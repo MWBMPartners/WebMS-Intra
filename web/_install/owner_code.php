@@ -338,15 +338,26 @@ function installCodeJudge(string $authDir, string $typed): string
     }
 
     if ($next !== null && $canWrite === true) {
-        $written = ftruncate($handle, 0) === true && rewind($handle) === true && fwrite($handle, $next) === strlen($next);
-        fflush($handle);
+        // Every step must have succeeded. fflush() is NOT a substitute for
+        // checking fclose() (#705): it pushes PHP's buffer at the operating
+        // system, which can still fail when the file is closed.
+        $written = ftruncate($handle, 0) === true && rewind($handle) === true
+            && fwrite($handle, $next) === strlen($next) && fflush($handle) === true;
         // "A new code was written" must be true before anybody is told so.
         if ($written === false && $answer === INSTALL_CODE_REPLACED) {
             $answer = INSTALL_CODE_WRONG;
         }
     }
     @flock($handle, LOCK_UN);
-    fclose($handle);
+    // A failed close means the new code may not have reached the disk, so it
+    // must not be reported as replaced. fclose() has always answered false on
+    // a failed final flush; PHP 8.6 reports more of it. Read once: a second
+    // fclose() throws a TypeError. No test here can make a close fail (no
+    // stream wrapper in tools/), so this is read, not driven.
+    $closed = fclose($handle);
+    if ($closed === false && $answer === INSTALL_CODE_REPLACED) {
+        $answer = INSTALL_CODE_WRONG;
+    }
 
     return $answer;
 }

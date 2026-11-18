@@ -380,9 +380,15 @@ function installWriteChannelFile(string $root): array
         return ['state' => 'not-written', 'word' => $word];
     }
     $written = fwrite($handle, $word . "\n");
-    fclose($handle);
+    // A close that fails counts as a failed write (#705). fclose() has
+    // always answered false when the final flush fails (a full disk, say);
+    // PHP 8.6 reports more of these. The answer is read ONCE: a second
+    // fclose() on a closed handle throws a TypeError. No test here can make a
+    // close fail (no stream wrapper is available in tools/), so this is read,
+    // not driven.
+    $closed = fclose($handle);
     clearstatcache(true, $file);
-    if ($written !== strlen($word) + 1) {
+    if ($written !== strlen($word) + 1 || $closed === false) {
         // Half a word must not be left to decide which copy this is.
         @unlink($file);
 
