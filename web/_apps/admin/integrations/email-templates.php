@@ -58,9 +58,8 @@ if (isset($_GET['render']) === true) {
 
     // Invoke the renderTemplate logic via reflection — quick and contained.
     $reflection = new \ReflectionMethod('Portal\\Core\\Mailer', 'renderBase');
-    $reflection->setAccessible(true);
     $partial   = new \ReflectionMethod('Portal\\Core\\Mailer', 'renderTemplate');
-    $partial->setAccessible(true);
+    // No setAccessible(): it has had no effect since PHP 8.1 and is deprecated from PHP 8.5 (it prints a notice).
     $rendered  = (string) $partial->invoke(null, $tpl, $vars);
     echo $reflection->invoke(null, $rendered);
     exit();

@@ -2653,7 +2653,6 @@ $limDb = new mysqli(
 );
 $authRef = new ReflectionClass(\Portal\Core\Auth::class);
 $askedProp = $authRef->getProperty('activeAccountAsked');
-$askedProp->setAccessible(true);
 /** What one call answered: 'threw <code>' or 'answered <value>'. */
 $outcome = static function (callable $call): string {
     try {
@@ -2668,11 +2667,9 @@ $outcome = static function (callable $call): string {
 $_SESSION = ['user_id' => PEOPLE['zulu'], 'sign_in_version' => 12345];
 $askedProp->setValue(null, null);
 $endCheck = $authRef->getMethod('endSessionOfInactiveAccount');
-$endCheck->setAccessible(true);
 $sessionCheck = $outcome(static fn () => $endCheck->invoke(null));
 $writeCheck   = $outcome(static fn () => \Portal\Core\Auth::endOtherSessionsOf($limDb, PEOPLE['zulu']));
 $readMethod   = $authRef->getMethod('accountVersion');
-$readMethod->setAccessible(true);
 $readCheck    = $outcome(static fn () => $readMethod->invoke(null, $limDb, PEOPLE['zulu']));
 ok('Q4a the per-request sign-out check does NOT fall back on a refused read of the number (1143): the error stands (planted catch-all: it fell back in silence)', $sessionCheck === 'threw 1143', $sessionCheck);
 ok('Q4b nor does raising the number after a password change: the error stands, never a quiet "could not sign them out"', $writeCheck === 'threw 1143', $writeCheck);
