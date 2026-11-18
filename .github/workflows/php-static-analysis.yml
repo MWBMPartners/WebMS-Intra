@@ -41,8 +41,7 @@
 # warning step says in plain words when 8.6 did not pass or could not run.
 # The 8.6 steps use the strict script `check_php_lint_clean.py`, which fails on
 # a deprecation notice as well as a syntax error. The blocking 8.4 and 8.5
-# steps still use plain `php -l`: whether they should be strict too is the
-# owner's open question Q2 (strict form pending owner question Q2).
+# steps use it too (owner decision 18 November 2026: the blocking lint also fails on deprecation output).
 #
 # The two permissions Psalm's report upload needed (security-events: write
 # and actions: read) went with it. This job only reads the checked-out code.
@@ -82,44 +81,31 @@ jobs:
       # a matrix renames the check and orphans the branch rule that requires
       # it.
       #
-      # `php -l` judges by its exit code, which is 0 for a DEPRECATION, so
-      # this will not go red merely because 8.5 deprecated something. It
-      # catches syntax that one version accepts and the other does not —
-      # which is the whole reason to run it twice.
+      # `php -l` judges by its exit code, which is 0 for a DEPRECATION, so a
+      # plain `php -l` would not fail on one. The strict script below fails on
+      # any output other than "No syntax errors detected" (owner decision 18 November 2026: the blocking lint also fails on deprecation output).
+      # Running it on two versions catches syntax that one version accepts and
+      # the other does not, which is the whole reason to run it twice.
       # ====================================================================
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
       - name: Lint every PHP file on PHP 8.4 (the oldest supported)
-        # Plain `php -l`. Strict form pending owner question Q2: replace the
-        # body with `python3 -I tools/audit-checks/check_php_lint_clean.py --expect-series 8.4`.
-        run: |
-          find web -type f -name "*.php" \
-            -not -path "*/vendor/*" \
-            -not -path "*/_libraries/*" \
-            -print0 \
-          | xargs -0 -n1 -P4 php -l
+        # owner decision 18 November 2026: the blocking lint also fails on deprecation output.
+        # --expect-series refuses to run unless setup-php really made 8.4 the
+        # active PHP, so a version that did not switch cannot pass as 8.4.
+        run: python3 -I tools/audit-checks/check_php_lint_clean.py --expect-series 8.4
 
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
       - name: Lint every PHP file on PHP 8.5 (the recommended version)
-        # Plain `php -l`. Strict form pending owner question Q2: replace the
-        # body with `python3 -I tools/audit-checks/check_php_lint_clean.py --expect-series 8.5`.
-        run: |
-          # ASSERT THE SWITCH REALLY HAPPENED. `php -v` printing on its own
-          # checks nothing: if setup-php ever stopped switching the active
-          # version, this step would lint on 8.4 a second time, print "8.4" and
-          # stay green — a step that looks like coverage and is a duplicate.
-          # Raised by an independent check on 4 November 2026.
-          php -v
-          php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 ? 0 : 1);' \
-            || { echo "::error::Expected PHP 8.5 to be active here, got $(php -r 'echo PHP_VERSION;')"; exit 1; }
-          find web -type f -name "*.php" \
-            -not -path "*/vendor/*" \
-            -not -path "*/_libraries/*" \
-            -print0 \
-          | xargs -0 -n1 -P4 php -l
+        # owner decision 18 November 2026: the blocking lint also fails on deprecation output.
+        # --expect-series ASSERTS THE SWITCH REALLY HAPPENED: if setup-php ever
+        # stopped switching the active version, the script refuses instead of
+        # linting on 8.4 a second time and passing as 8.5 coverage. This
+        # replaces the older inline `php -r` assert (raised 4 November 2026).
+        run: python3 -I tools/audit-checks/check_php_lint_clean.py --expect-series 8.5
 
       # ====================================================================
       # PHP 8.6 PREVIEW. Never blocks (step-level continue-on-error), see the

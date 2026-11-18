@@ -282,8 +282,8 @@ jobs:
       # CHANGED 18 November 2026 (PHP 8.6 work): until now this linted on
       # whatever PHP the runner image carried (8.3), which knows nothing of
       # the syntax the portal is written in. It now lints on 8.4 (the oldest
-      # supported) and then 8.5 (the recommended version), both BLOCKING, plain
-      # `php -l` (strict form pending owner question Q2). setup-php is pinned
+      # supported) and then 8.5 (the recommended version), both BLOCKING and
+      # strict, so deprecation output fails them too (owner decision 18 November 2026: the blocking lint also fails on deprecation output). setup-php is pinned
       # by COMMIT, like package.yml, because this job holds deploy secrets.
       # PHP 8.6 is a preview that never blocks.
       - name: Set up PHP 8.4
@@ -292,15 +292,10 @@ jobs:
           php-version: '8.4'
           coverage: none
       - name: Lint PHP on 8.4
+        # owner decision 18 November 2026: the blocking lint also fails on deprecation output. --expect-series refuses unless 8.4 is really the active PHP.
         run: |
           echo "::group::PHP 8.4 lint"
-          php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 4 ? 0 : 1);' \
-            || { echo "::error::Expected PHP 8.4 to be active"; exit 1; }
-          find ./web -type f -name "*.php" \
-            -not -path "*/_vendor/*" \
-            -not -path "*/_libraries/*" \
-            -print0 \
-          | xargs -0 -n1 -P4 php -l
+          python3 -I tools/audit-checks/check_php_lint_clean.py --root web --expect-series 8.4
           echo "::endgroup::"
       - name: Set up PHP 8.5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -308,15 +303,10 @@ jobs:
           php-version: '8.5'
           coverage: none
       - name: Lint PHP on 8.5
+        # owner decision 18 November 2026: the blocking lint also fails on deprecation output. --expect-series refuses unless 8.5 is really the active PHP.
         run: |
           echo "::group::PHP 8.5 lint"
-          php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 ? 0 : 1);' \
-            || { echo "::error::Expected PHP 8.5 to be active"; exit 1; }
-          find ./web -type f -name "*.php" \
-            -not -path "*/_vendor/*" \
-            -not -path "*/_libraries/*" \
-            -print0 \
-          | xargs -0 -n1 -P4 php -l
+          python3 -I tools/audit-checks/check_php_lint_clean.py --root web --expect-series 8.5
           echo "::endgroup::"
       # PHP 8.6 preview: never blocks the deploy (flip under issue I1, and bump
       # the pinned setup-php commit here and in package.yml together).
