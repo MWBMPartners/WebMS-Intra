@@ -31,6 +31,13 @@ WHAT THIS CHECK CANNOT SEE
    version string read out of a settings row, a build file or another server's
    answer.
 
+6. The split constants are matched only next to a comparison operator or inside
+   a version_compare() on the same statement. A part copied into a variable
+   first (`$minor = PHP_MINOR_VERSION; if ($minor >= 6)`), a `match`/`switch`
+   on it, or arithmetic such as `PHP_MAJOR_VERSION * 100 + PHP_MINOR_VERSION`
+   compared later, is not seen. Same for `PHP_VERSION` cut apart with
+   explode() or substr().
+
 This list was WRONG when it was written, and the correction is worth keeping.
 It did not mention `phpversion()`, and the pattern below only looked for the
 PHP_VERSION constant -- so `version_compare(phpversion(), '8.4.0', '<')` passed
@@ -80,6 +87,19 @@ COMPARE = re.compile(
 # The integer form of the same idea.
 VERSION_ID = re.compile(r"PHP_VERSION_ID\s*[<>=!]")
 
+# The split spelling of the same idea: PHP_MAJOR_VERSION / PHP_MINOR_VERSION
+# (and PHP_RELEASE_VERSION) compared with something, on either side of a
+# comparison operator, or handed to version_compare(). PHP 8.6 makes a
+# `PHP_MINOR_VERSION >= 6` branch a likely thing to write. `=>` and `->` are
+# not comparisons, hence the look-behind. Added 18 November 2026 (php86 P5);
+# none exist under web/ today.
+_SPLIT = r"""PHP_(?:MAJOR|MINOR|RELEASE)_VERSION"""
+VERSION_PARTS = re.compile(
+    _SPLIT + r"""\s*(?:<=>|[<>]=?|[!=]==?)"""
+    r"""|(?<![=\-])(?:<=>|[<>]=?|[!=]==?)\s*""" + _SPLIT +
+    r"""|version_compare\s*\([^;]*""" + _SPLIT
+)
+
 # PHP comments explain the OLD rule in prose in several of these files, and a
 # check that reads prose judges the wrong thing -- that mistake was made on
 # this project on 27 October 2026 and is written down. Comments are stripped
@@ -119,7 +139,8 @@ def main() -> int:
         bare = without_comments(code)
 
         for pattern, what in ((COMPARE, "version_compare() on this PHP's own version"),
-                              (VERSION_ID, "a test on PHP_VERSION_ID")):
+                              (VERSION_ID, "a test on PHP_VERSION_ID"),
+                              (VERSION_PARTS, "a test on PHP_MAJOR_VERSION / PHP_MINOR_VERSION / PHP_RELEASE_VERSION")):
             for found in pattern.finditer(bare):
                 # The line number within the comment-free text, which is the
                 # only honest number available: stripping comments moves every

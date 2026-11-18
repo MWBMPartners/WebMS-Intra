@@ -5,7 +5,7 @@ r"""
  Description: Refuses a call to any PHP function that PHP itself marks as
               deprecated, under web/ and tools/. The portal recommends PHP 8.5,
               and each such call writes a "Deprecated" line into the error log
-              every time it runs.
+              every time it runs. Also refuses the 26 more that PHP 8.6 adds.
  Package:     Portal\\Tools\\AuditChecks
  Author:      MWBM Partners Ltd (t/a MWservices)
  Copyright:   2026-present MWBM Partners Ltd (t/a MWservices) - All Rights Reserved
@@ -25,7 +25,8 @@ WHY THIS EXISTS
     somebody runs it on a PHP that deprecates it.
 
 WHERE THE LIST COMES FROM
-    Two sources, joined:
+    Three sources, joined (MEASURED_86 is the third, described after the
+    second):
       1. MEASURED_85 below: every internal function PHP 8.5.12 marks deprecated,
          read on 12 November 2026 with
              php -r 'foreach (get_defined_functions()["internal"] as $f)
@@ -37,6 +38,14 @@ WHERE THE LIST COMES FROM
          that deprecates something else makes this check go red on its first
          run, which is the point: that is a real fault on the version the
          portal recommends.
+      3. MEASURED_86 below: the 26 functions PHP 8.6.0RC4 deprecates that 8.5
+         does not. Measured on 18 November 2026 with the same command, run on
+         8.6.0RC4 and on 8.5.12, and taking the difference (exactly 26). It is
+         written down for the same reason as MEASURED_85: the blocking runs are
+         on PHP 8.3, 8.4 and 8.5, which do not know these are deprecated, so
+         only the running-PHP source would miss them until an 8.6 run. RE-MEASURE
+         on the finished 8.6.0 (an issue is to be raised for that): the list is
+         from a release candidate.
     A function the running PHP does not have at all (an extension that is not
     installed) is still refused if it is in MEASURED_85: the name is enough.
 
@@ -132,6 +141,19 @@ MEASURED_85 = (
     "zip_entry_compressionmethod",
 )
 
+# The 26 functions PHP 8.6.0RC4 newly deprecates (not deprecated on 8.5.12);
+# measured 18 November 2026, see the header. LOWERCASE.
+MEASURED_86 = (
+    "doubleval", "is_double", "is_integer", "is_long",
+    "mb_ereg", "mb_ereg_match", "mb_ereg_replace", "mb_ereg_replace_callback",
+    "mb_ereg_search", "mb_ereg_search_getpos", "mb_ereg_search_getregs",
+    "mb_ereg_search_init", "mb_ereg_search_pos", "mb_ereg_search_regs",
+    "mb_ereg_search_setpos", "mb_eregi", "mb_eregi_replace",
+    "mb_regex_encoding", "mb_regex_set_options", "mb_split",
+    "metaphone", "mysqli_get_charset", "mysqli_stmt_init",
+    "spl_classes", "spl_object_hash", "strcoll",
+)
+
 # (path relative to the repository, function) -> (how many calls, why it is
 # left for now). Fails BOTH ways: a listed call that has gone is reported, so
 # the line is deleted rather than left to excuse a future one; and a count that
@@ -205,7 +227,7 @@ def scan(roots):
     """Tokenise every PHP file under `roots`. Returns the decoded answer."""
     try:
         proc = subprocess.run(
-            ["php", "-r", PHP_SCAN, "--", ",".join(MEASURED_85)] + [str(r) for r in roots],
+            ["php", "-r", PHP_SCAN, "--", ",".join(MEASURED_85 + MEASURED_86)] + [str(r) for r in roots],
             capture_output=True, text=True, timeout=300,
         )
     except FileNotFoundError:
@@ -330,10 +352,26 @@ def selftest() -> int:
         ("the global one, qualified, beside it", "<?php namespace A;\nfunction imagedestroy($i) {}\n\\imagedestroy($g);", True),
         ("only a METHOD of that name here", "<?php namespace A;\nclass K { public function imagedestroy() {} }\nimagedestroy($i);", True),
         ("declared, but no namespace",    "<?php if (false) { function imagedestroy($i) {} }\nimagedestroy($i);", True),
+        # PHP 8.6.0RC4 additions (MEASURED_86). Refused, though 8.5 is silent.
+        ("8.6: is_long",                  "<?php is_long(1);",                                             True),
+        ("8.6: strcoll",                  "<?php strcoll('a', 'b');",                                      True),
+        ("8.6: mb_ereg",                  "<?php mb_ereg('a', 'b');",                                      True),
+        ("8.6: spl_object_hash",          "<?php spl_object_hash($o);",                                    True),
+        ("8.6: a method is_long is fine", "<?php $o->is_long();",                                          False),
+        ("is_int is fine",                "<?php is_int(1);",                                              False),
+        ("spl_object_id is fine",         "<?php spl_object_id($o);",                                      False),
         ("a method after a ::class",      "<?php namespace A;\n$c = K::class;\nclass K { function imagedestroy() {} }\nimagedestroy($i);", True),
     ]
     failures = 0
     total = 0
+    # Pins on the two hard-coded lists, as literals: a deleted name would stop
+    # being refused on PHP 8.3-8.5 with every case above still green. Counted
+    # with len() on 18 November 2026; change on purpose, never to quieten.
+    for name, listed, want in (("MEASURED_85", MEASURED_85, 67), ("MEASURED_86", MEASURED_86, 26)):
+        total += 1
+        ok = len(listed) == want and len(set(listed)) == want and all(n == n.lower() for n in listed)
+        failures += 0 if ok else 1
+        print("%s %-32s length pinned at %d, got %d (distinct %d)" % ("✓" if ok else "✗", name, want, len(listed), len(set(listed))))
     with tempfile.TemporaryDirectory() as tmp:
         box = pathlib.Path(tmp)
         for i, (name, body, refuse) in enumerate(cases):
