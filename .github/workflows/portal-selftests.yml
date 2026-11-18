@@ -1858,3 +1858,72 @@ jobs:
           SELFTEST_DB_NAME: selftest_topbar
           SELFTEST_WEB_PORT: '9682'
         run: php -d memory_limit=512M tools/top-bar-selftest.php
+
+  # ===========================================================================
+  # 🔮 PHP 8.6 PREVIEW: the WHOLE self-test suite on PHP 8.6 (18 November 2026)
+  # ===========================================================================
+  # An independent job: it touches no other job, so no existing check name
+  # changes. It NEVER blocks (job-level continue-on-error): setup-php's '8.6'
+  # is a nightly until a setup-php release marks 8.6 stable. Deprecation lines
+  # the suite prints are surfaced as warnings so they are seen. Flip to
+  # blocking under issue I1. Like the rest of this file it runs only once a
+  # pull request exists (#754). Values go through `env:`, never `${{ }}` inside
+  # a script (GitHub's 21,000-character ceiling on such a value, #745).
+  php86_suite:
+    name: 'Whole self-test suite on PHP 8.6 (preview, does not block)'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup PHP 8.6 (preview)
+        id: php86_setup
+        continue-on-error: true
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.6'
+          # The union of the extensions the other jobs in this file ask for.
+          extensions: mysqli, openssl, sodium, curl, mbstring, intl, gd, dom, fileinfo
+          coverage: none
+
+      - name: Say plainly when PHP 8.6 could not be set up
+        if: steps.php86_setup.outcome != 'success'
+        run: echo "::warning::PHP 8.6 could not be set up, so the whole suite was NOT run on 8.6. This does not block."
+
+      - name: Install qrencode (so the QR self-test can prove its reader)
+        if: steps.php86_setup.outcome == 'success'
+        continue-on-error: true
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qrencode
+
+      - name: Install rclone for the off-site backup self-test
+        if: steps.php86_setup.outcome == 'success'
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rclone
+          rclone version
+
+      - name: Run the whole self-test suite on PHP 8.6
+        id: suite86
+        if: steps.php86_setup.outcome == 'success'
+        run: |
+          php -v
+          # ASSERT THE SWITCH HAPPENED: a suite meant for 8.6 that ran on
+          # another version would look like coverage and be a duplicate.
+          php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 6 ? 0 : 1);' \
+            || { echo "::error::Expected PHP 8.6 to be active, got $(php -r 'echo PHP_VERSION;')"; exit 1; }
+          # --keep leaves the logs; the runner VM is discarded, so leaving
+          # containers behind costs nothing.
+          TMPDIR="$RUNNER_TEMP" tools/run-all-selftests.sh --keep 2>&1 | tee "$RUNNER_TEMP/suite86.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: List every distinct Deprecated line the suite printed (warnings, non-failing)
+        if: always() && steps.php86_setup.outcome == 'success'
+        run: |
+          grep -rhs 'Deprecated:' "$RUNNER_TEMP"/run-all-selftests-*/logs "$RUNNER_TEMP/suite86.log" 2>/dev/null \
+            | sed -E 's/ on line [0-9]+//' | sort -u | head -100 \
+            | while IFS= read -r line; do echo "::warning::PHP 8.6: ${line}"; done
+          exit 0

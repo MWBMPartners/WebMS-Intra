@@ -597,6 +597,33 @@ jobs:
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/summary.md"
 
+      # PHP 8.6 PREVIEW (18 November 2026). It is the LAST step of this job on
+      # purpose: setup-php switches the active PHP for every step after it, and
+      # the package build and checks above were proved on 8.4 and must not
+      # silently move to 8.6. It lints the web/ folder strictly (a deprecation
+      # is a failure) and NEVER blocks the package (step-level
+      # continue-on-error). Flip under issue I1 and bump the pinned commit here
+      # and in deploy.yml together. Like all of this file it cannot run on
+      # GitHub until the merge (#754).
+      - name: Set up PHP 8.6 (preview)
+        id: php86_setup
+        continue-on-error: true
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.6'
+          coverage: none
+      - name: Lint web/ on PHP 8.6, strictly (preview, does not block yet)
+        id: php86_lint
+        if: steps.php86_setup.outcome == 'success'
+        continue-on-error: true
+        run: python3 -I tools/audit-checks/check_php_lint_clean.py --root web --expect-series 8.6
+      - name: Say plainly when PHP 8.6 was not checked
+        if: always() && (steps.php86_setup.outcome != 'success' || steps.php86_lint.outcome != 'success')
+        env:
+          SETUP_OUTCOME: ${{ steps.php86_setup.outcome }}
+          LINT_OUTCOME: ${{ steps.php86_lint.outcome }}
+        run: echo "::warning::PHP 8.6 was NOT shown clean (setup ${SETUP_OUTCOME}, lint ${LINT_OUTCOME}). The package is not blocked by this yet."
+
   publish:
     name: Publish the package
     needs: build

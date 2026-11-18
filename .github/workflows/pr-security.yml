@@ -2143,6 +2143,16 @@ jobs:
         if: always()
         run: python3 -I tools/audit-checks/check_no_deprecated_php_functions.py
 
+      # 🔮 PHP 8.6 deprecations that no other check can see (a name PHP reserves,
+      #    `return` in `finally`, setAccessible() ...) and the two lines that
+      #    keep argument values out of 8.6's warning text. Reads source only, so
+      #    the runner's PHP 8.3 is fine. Its own --self-test is run by the audit
+      #    self-tests step (#919). Blocks now.
+      - name: 'No PHP 8.6 deprecation or 8.6 hardening missing (hard gate)'
+        id: php86_compat
+        if: always()
+        run: python3 -I tools/audit-checks/check_php86_compat.py
+
       # 🗂️ A worker's data download lists every record that keeps their name
       #    as the worker (#929, D-142): each `retain` instruction on a worker
       #    column in GdprEraser::catalogue() must be in
