@@ -175,6 +175,28 @@ if ($portalChannel['showErrors'] === true) {
 }
 unset($portalChannel);
 
+// 🤫 PHP 8.6 adds a setting, error_include_args. When it is on, PHP copies the
+//    first 15 characters of each argument into the TEXT of a warning or
+//    notice, e.g. "htmlspecialchars('a', 99999, 'nope-enc-SEC...')".
+//    zend.exception_ignore_args (set further down) does NOT cover this: it
+//    only strips arguments from stack traces, and this setting writes them
+//    into the message itself (measured on PHP 8.6.0RC4).
+//
+//    WHY IT MATTERS HERE: Logger::phpError() stores every warning's text in
+//    tblErrors, which every administrator can read in Admin, Error log. A
+//    hosting company turning the setting on would put the start of a
+//    password or key into that table.
+//
+//    It is set here, BEFORE DbServer::connect() and before the settings load,
+//    so the database password and every stored secret are never in reach of
+//    a message written with arguments. On PHP 8.4 and 8.5 the setting does
+//    not exist and ini_set() quietly returns false, so no version check is
+//    needed (and a version check would be one more thing to go stale).
+//
+//    WHAT IT CANNOT DO: stop code that puts a secret into the words of a
+//    message it writes itself.
+ini_set('error_include_args', '0');
+
 // 🕐 Default timezone until settings load (overridden later)
 date_default_timezone_set('UTC');
 

@@ -109,6 +109,17 @@ define('INSTALL_VERSION', (string) (require INSTALL_ROOT . DIRECTORY_SEPARATOR .
 //    gets the plain page drawn by the handler further down.
 ini_set('display_errors', '0');
 
+// 🤫 The installer handles the database password and cannot load
+//    _core/bootstrap.php, so it sets the two "keep argument values out of
+//    error records" settings itself. zend.exception_ignore_args strips
+//    arguments from stack traces; error_include_args (a PHP 8.6 setting,
+//    which quietly does nothing on 8.4 and 8.5) stops PHP copying the start
+//    of each argument into the words of a warning. Neither stops code from
+//    writing a secret into its own message. Both come before the first
+//    database connection below.
+ini_set('zend.exception_ignore_args', '1');
+ini_set('error_include_args', '0');
+
 // 🔌 What steps 3 and 4 say when installGetDb() hands back no connection.
 //    It used to read "Database connection lost. Please go back to Step 2.",
 //    which was untrue for one of the three reasons installGetDb() gives up:
