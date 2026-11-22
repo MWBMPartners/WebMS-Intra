@@ -16,14 +16,14 @@ package, only realistic harm blocks, narrow findings become issues (D-204). The 
 
 ## Branch
 
-`claude/alpha-wip`, pushed. HEAD `a0ab6b67`. Everything planned for the pilot has landed (see CHANGELOG and the issue
+`claude/alpha-wip`, pushed. HEAD `50241c40`, **7 commits ahead of origin, not pushed (push needs the owner's approval)**: PHP 8.5/8.6 hardening (`setAccessible()` removed, `error_include_args` guard, installer treats a failed file close as a failed write, new deprecation hard gate, CI lint changes). Everything planned for the pilot has landed (see CHANGELOG and the issue
 tracker: milestone "Pilot install" holds what remains). Migration numbers in use: 290, 292, 294-306. **After the pilot is
 installed, every schema change needs a numbered migration again and the migration harness must upgrade from the installed
 commit (D-135 ends).**
 
 ## The pilot zip
 
-`webms-intra-1.4.1-live-a0ab6b67.zip` (14 MB, LIVE channel, never published, no tag; D-222), with its `.sha256`, kept in
+`webms-intra-1.4.1-live-50241c40.zip` (14 MB, rebuilt 22 November because five `web/` files changed after `a0ab6b67`; build guards all passed; NOT yet re-rehearsed on a host; the older `a0ab6b67` zip sits beside it) — the rest of this paragraph describes the older zip (14 MB, LIVE channel, never published, no tag; D-222), with its `.sha256`, kept in
 `Build Infrastructure/Releases/LocalReview/WebMS-Intra-pilot/`. Built by `bash tools/package/build.sh a0ab6b67 live <empty
 folder>`; the package self-test passed 340 of 340. Three independent local rehearsals (fresh install, first-use journey,
 every fix re-proved over real HTTP and a real browser) found no data leak, wrongful access, money misstatement or broken
