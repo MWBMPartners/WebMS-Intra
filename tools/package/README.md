@@ -13,13 +13,14 @@ These scripts build the zip a customer downloads to install or upgrade the porta
 | `dompdf-files.sha256` | Every file inside dompdf's release, with a checksum each. Written by `../download-dompdf.sh --write-list`, never by hand. |
 | `gitleaks-settings.toml` | The settings the secrets search is always given: its own built-in rules, and nothing from the build machine. |
 | `package-selftest.sh` | Plants faults and requires each to fail for its own reason. It proves the guards catch what is planted there, and nothing more. |
+| `name-release-selftest.sh` | Lifts the release-naming rule and the release-notes program out of `.github/workflows/package.yml` and drives them in a throwaway repository. It does not run anything on GitHub. |
 | `../download-dompdf.sh` | Fetches the PDF library, checked against a pinned checksum and then file by file against the list. The deploy uses it too. |
 | `../download-cdn-fallbacks.sh` | Fetches the local copies of Bootstrap and Font Awesome that pages fall back to, each checked against the fingerprint in `web/_core/Asset.php`. |
 
 ## Building one
 
 ```bash
-bash tools/package/build.sh <commit> <live|beta|alpha> <a new, empty folder>
+bash tools/package/build.sh <commit> <live|beta|alpha> <a new, empty folder>   # a release-candidate is built as beta
 ```
 
 Needs the internet (it downloads dompdf and the fallback copies) and these programs: `git tar zip unzip curl shasum openssl php python3`, plus `gitleaks` (a program that searches for secrets). PHP must be 8.4 or later, the same as the portal.
@@ -30,7 +31,7 @@ One switch exists, for a machine without `gitleaks`: `--allow-no-gitleaks`. It s
 
 There is no switch for a missing guide. A commit without `docs/INSTALL.md` is not built, and the checker refuses a package without `INSTALL.md` whatever it is told. (`--allow-missing-guide` existed until 13 October 2026, from the weeks before the guide was written. It is now refused as an unknown option.)
 
-A build that will be published names its tag: `--tag v1.5.0` with `live`, or `--tag v1.5.0-beta.1` with `beta`. The tag must agree with `web/_core/version.php`. `--tag` is a label the build checks against the version; it does not look for a git tag of that name.
+A build that will be published names its tag: `--tag v1.5.0` with `live`, `--tag v1.5.0-beta.1` or `--tag v1.5.0-rc.1` with `beta`, or `--tag v1.5.0-alpha.1` with `alpha`. The tag must agree with `web/_core/version.php`. `--tag` is a label the build checks against the version; it does not look for a git tag of that name.
 
 ## The rules the build follows
 
@@ -41,7 +42,7 @@ A build that will be published names its tag: `--tag v1.5.0` with `live`, or `--
 - **The zip has no wrapper folder.** Its top level is the portal's folder, so "extract here" is the same act for a first install and for an upgrade.
 - **Nothing of the customer's is in it.** No folder called `_auth_keys`, `_uploads` or `_backups` is in the package at any depth, even empty, so replacing a folder wholesale during an upgrade cannot wipe the encryption key.
 - **No package holds a `.channel` file, and git must not hold one either.** The file says which copy of the portal an installation is (`live`, `beta`, `alpha`), and it belongs to the installation. Until 13 October 2026 the build wrote one into every package, so unpacking a newer package REPLACED the installation's own word: a test copy given a live package called itself live and lost its staff sign-in gate, and a live portal given a beta package shut out every member. The word now travels only as the `Channel:` line of `VERSION.txt`. The installer's finish reads that line and writes `.channel` only when there is none (`installWriteChannelFile()` in `web/_install/install_common.php`); an upgrade never runs the installer, so nothing an upgrade does can touch the file. The checker refuses a package that holds one (G9), and a commit at which git holds `web/.channel`.
-- **A pilot zip that carries a migration takes a new last version number (D-218).** Raise the last number of `web/_core/version.php` in its own commit before building, after checking the next free number (a branch `hotfix/sign-in-1.4.2` exists, so the second rehearsal zip used 1.4.3). With an equal number the portal does not notice the waiting migration and runs the new code on the old database until somebody presses Run on Admin, Upgrade. A pilot zip is built with `live` and no `--tag` (D-222), and is never uploaded as a release.
+- **A pilot zip that carries a migration takes a new last version number (D-218).** Raise the last number of `web/_core/version.php` in its own commit before building, after checking the next free number (a branch `hotfix/sign-in-1.4.2` exists, so the second rehearsal zip used 1.4.3). With an equal number the portal does not notice the waiting migration and runs the new code on the old database until somebody presses Run on Admin, Upgrade. A pilot zip is built with `live` and no `--tag` (D-222), and is never uploaded as a published release (D-224 allows a private draft).
 - **Our own domains have one list.** The domain guard takes its names from `OWN_DOMAINS` in `tools/audit-checks/check_no_hardcoded_domains.py` and keeps none of its own. If that file is missing, its list is empty, or it ends the program when it is read, the guard fails. It reads every file itself, pictures and fonts included, because that check, run on a folder, reads text files only. **It finds a name only where it is written out whole.** Split across two lines, with a letter written as `%xx` or `&#x..;`, in base64, or inside the packed text of a PNG, a name gets through; nothing here decodes anything.
 - **The zip holds nothing but its files.** It carries no comment, and every byte of it belongs to an entry, to the list of entries or to the end record. What it says it unpacks to is held to two limits before anything is unpacked: 16 MB for one file, 150 MB in all. (Only the zip's own size used to be measured, and a 150 MB script travelled inside an 11 MB zip.)
 - **No file or folder is writable by group or others**, whoever builds: the build sets the bits, and a guard reads them back from the folder and from the zip.
@@ -53,7 +54,7 @@ A build that will be published names its tag: `--tag v1.5.0` with `live`, or `--
 
 Everything git holds under `web/`, except: the three placeholder folders (`private_html`, `public_html_landing`, `public_html_redir`), the two empty ones (`_includes`, `_functions`) and every `.gitkeep`. Each file left out is printed by name. A real file in `_includes` or `_functions` stops the build, because leaving it out would lose it without anybody deciding that. The one file let through there is the folder's own "refuse everything" `.htaccess`, and only while it is byte for byte the copy in `_core`: it protects nothing but the folder it sits in, so it is left out with the folder.
 
-Added by the build: `_libraries/dompdf/` (every file on `dompdf-files.sha256`, plus `VERSION.txt`, which the fetch script writes last, and nothing else); the fallback copies under `<web folder>/assets/`; and at the top `VERSION.txt` (five lines: product, version, channel, commit, time built), `CHANGELOG.md` and `INSTALL.md`. No `.channel`: see the rules above.
+Added by the build: `_libraries/dompdf/` (every file on `dompdf-files.sha256`, plus `VERSION.txt`, which the fetch script writes last, and nothing else); the fallback copies under `<web folder>/assets/`; and at the top `VERSION.txt` (five lines: product, version, channel, commit, time built), `CHANGELOG.md`, `RELEASE-NOTES.md` and `INSTALL.md`. No `.channel`: see the rules above.
 
 ### The kinds of file a package may hold
 
@@ -171,7 +172,7 @@ Review of what is committed under `web/`, and git's own ignore rules, are the fi
 
 ## Not done by these scripts
 
-- Publishing. The proposed workflow does that, and it is not in the repository until the owner has read it.
+- Publishing, naming a release and writing its notes: `.github/workflows/package.yml` does that (D-225).
 - Deciding which channel a commit belongs to. The caller says.
 - The list of files an upgrade should delete (`REMOVED-FILES.txt`), which is left for a later release: the first package has nothing earlier to remove.
 - Checking for our own domain anywhere but inside a package. `tools/audit-checks/check_no_hardcoded_domains.py` does that for the repository, and holds the one list of names (in base64, so that the plain name is nowhere under `tools/`). To see them: `python3 tools/audit-checks/check_no_hardcoded_domains.py --print-own-domains`.

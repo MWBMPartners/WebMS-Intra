@@ -268,7 +268,7 @@ REMOVED_FILE_NAMES = (".gitkeep",)
 
 CODE_FOLDERS = ("_apps", "_core", "_install", "_lang", "_sql", "_vendor", "_libraries")
 # No ".channel" here: a package must not carry one (see G9 at the top).
-ROOT_FILES = ("VERSION.txt", "CHANGELOG.md", "INSTALL.md")
+ROOT_FILES = ("VERSION.txt", "CHANGELOG.md", "INSTALL.md", "RELEASE-NOTES.md")
 CHANNEL_FILE = ".channel"
 DOMPDF_FOLDER = "_libraries/dompdf/"
 DOMPDF_LIST = HERE / "dompdf-files.sha256"
@@ -731,7 +731,7 @@ class Package:
     def positively_named(self) -> set[str]:
         """Files the kinds rule does not judge, because each is allowed by
         its exact name AND has its exact contents checked by another guard:
-        the package's own three files (G9, G10, G1), the fallback copies
+        the package's own four files (G9, G10, G1), the fallback copies
         (their fingerprints), dompdf's files (the committed list, G1) and
         the two files the build writes into _libraries/ (G1, G8)."""
         return (
@@ -787,8 +787,8 @@ def guard_listing(pkg: Package, report: Report) -> None:
         else:
             problems.append(f"{rel!r} — not in git at this commit, and not one of the documented additions")
 
-    # The two documents copied in from outside web/ must be git's own copies.
-    for name, source in (("CHANGELOG.md", "CHANGELOG.md"), ("INSTALL.md", "docs/INSTALL.md")):
+    # The documents copied in from outside web/ must be git's own copies.
+    for name, source in (("CHANGELOG.md", "CHANGELOG.md"), ("INSTALL.md", "docs/INSTALL.md"), ("RELEASE-NOTES.md", "RELEASE-NOTES.md")):
         if name in pkg.files and pkg.files[name].read_bytes() != git_file(pkg.repo, pkg.commit, source):
             problems.append(f"{name} — differs from {source} in git at this commit")
 
@@ -1740,8 +1740,10 @@ def expected_version(pkg: Package, channel: str, tag: str | None, problems: list
         problems.append(f"the channel is live, but the tag {tag} carries the suffix -{suffix}")
     if channel == "beta" and (suffix is None or re.match(r"(beta|rc)", suffix) is None):
         problems.append(f"the channel is beta, so the tag must end -beta… or -rc…; it is {tag}")
-    if channel == "alpha":
-        problems.append("alpha packages are never tagged; they are build-only")
+    # Alpha builds were never tagged until D-225 (4 December 2026). An alpha
+    # tag is now exactly -alpha.N: nothing else may label an alpha package.
+    if channel == "alpha" and (suffix is None or re.fullmatch(r"alpha\.(0|[1-9]\d*)", suffix) is None):
+        problems.append(f"the channel is alpha, so the tag must end -alpha.N (a plain number); it is {tag}")
     return tag[1:]
 
 

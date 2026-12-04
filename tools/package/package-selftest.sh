@@ -496,6 +496,10 @@ if ! git -C "$R" cat-file -e "$BASE_COMMIT:docs/INSTALL.md" 2> /dev/null; then
     printf '# Installing (a stand-in written by the package self-test)\n\nPoint your address at the %s folder.\n' "$WEB_FOLDER" > "$C/guide"
     EXTRA+=("docs/INSTALL.md" "$C/guide")
 fi
+if ! git -C "$R" cat-file -e "$BASE_COMMIT:RELEASE-NOTES.md" 2> /dev/null; then
+    printf '# Release notes (a stand-in written by the package self-test)\n\n## Unreleased\n\n- A change.\n' > "$C/notes"
+    EXTRA+=("RELEASE-NOTES.md" "$C/notes")
+fi
 PASSABLE="$(new_commit "$BASE_COMMIT" passable ${EXTRA[@]+"${EXTRA[@]}"})" || { echo "ERROR: could not make the passable scratch commit" >&2; exit 1; }
 
 # The 64 files an independent check planted on 12 October 2026 (36 of them
@@ -658,6 +662,11 @@ BIG_FILE="$(new_commit "$PASSABLE" big-file web/_core/PlantedBig.php "$C/big")" 
 export GIT_INDEX_FILE="$SCRATCH/index.no-guide"
 git -C "$R" read-tree "$PASSABLE" && git -C "$R" update-index --force-remove docs/INSTALL.md || exit 1
 NO_GUIDE="$(git -C "$R" -c user.name=selftest -c user.email=selftest@invalid commit-tree "$(git -C "$R" write-tree)" -p "$PASSABLE" -m "self-test: no guide (never kept)")" || exit 1
+unset GIT_INDEX_FILE
+# The passable commit with its release notes taken away (D-225).
+export GIT_INDEX_FILE="$SCRATCH/index.no-notes"
+git -C "$R" read-tree "$PASSABLE" && git -C "$R" update-index --force-remove RELEASE-NOTES.md || exit 1
+NO_NOTES="$(git -C "$R" -c user.name=selftest -c user.email=selftest@invalid commit-tree "$(git -C "$R" write-tree)" -p "$PASSABLE" -m "self-test: no release notes (never kept)")" || exit 1
 unset GIT_INDEX_FILE
 # The ONE file a left-out folder may hold is its own "refuse everything" file,
 # byte for byte the copy in _core/ (roll-out package F5). Two that are not
@@ -976,6 +985,29 @@ if wanted B05; then
     build B05 "$PASSABLE" --tag "v$VERSION"
     check "B05 a tagged build: builds" rc_is B05 0
     check "B05 … and is called webms-intra-$VERSION.zip" test -f "$SCRATCH/out/B05/webms-intra-$VERSION.zip"
+fi
+if wanted B05a; then
+    # D-225: alpha releases are tagged now, and only with -alpha.N.
+    run B05a bash "$BUILD" "$PASSABLE" alpha "$SCRATCH/out/B05a" --tag "v$VERSION-alpha.1"
+    check "B05a an alpha-tagged build: builds" rc_is B05a 0
+    check "B05a … and is called webms-intra-$VERSION-alpha.1.zip" test -f "$SCRATCH/out/B05a/webms-intra-$VERSION-alpha.1.zip"
+    check "B05a … and carries the release notes" bash -c "unzip -Z1 '$SCRATCH/out/B05a/webms-intra-$VERSION-alpha.1.zip' | grep -qx 'RELEASE-NOTES.md'"
+    run B05b bash "$BUILD" "$PASSABLE" beta "$SCRATCH/out/B05b" --tag "v$VERSION-alpha.1"
+    check "B05a an alpha tag on the beta channel: refused" rc_is B05b 1
+    check "B05a … saying why" has B05b "the channel is beta, so the tag must end -beta… or -rc…"
+    run B05c bash "$BUILD" "$PASSABLE" alpha "$SCRATCH/out/B05c" --tag "v$VERSION-beta.1"
+    check "B05a a beta tag on the alpha channel: refused" rc_is B05c 1
+    check "B05a … saying why" has B05c "the channel is alpha, so the tag must end -alpha.N"
+    run B05d bash "$BUILD" "$PASSABLE" live "$SCRATCH/out/B05d" --tag "v$VERSION-alpha.1"
+    check "B05a an alpha tag on the live channel: refused" rc_is B05d 1
+    check "B05a … saying why" has B05d "the channel is live, but the tag v$VERSION-alpha.1 carries the suffix"
+    run B05e bash "$BUILD" "$PASSABLE" alpha "$SCRATCH/out/B05e" --tag "v$VERSION"
+    check "B05a a plain tag on the alpha channel: refused" rc_is B05e 1
+    check "B05a … saying why" has B05e "the channel is alpha, so the tag must end -alpha.N"
+    run B05f bash "$BUILD" "$NO_NOTES" live "$SCRATCH/out/B05f"
+    check "B05a a commit with no release notes: refused" rc_is B05f 1
+    check "B05a … and it says why" has B05f "RELEASE-NOTES.md does not exist"
+    check "B05a … and nothing was made" no_zip B05f
 fi
 if wanted B06; then
     build B06 "$PLANT_CHECK"

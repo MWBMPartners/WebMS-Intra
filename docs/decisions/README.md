@@ -62,7 +62,7 @@ appended with its real date and a note that it was added later.
 | [D-004](004-no-web-address-is-ever-built-in.md) | 2026-09-13 | No web address is ever built in | in force |
 | [D-005](005-commit-and-push-after-an-independent-claude-check.md) | 2026-09-16 | Commit and push after an independent Claude check | in force |
 | [D-006](006-times-respect-the-zone-and-both-clock-changes.md) | 2026-09-23 | Times respect the zone, and both clock changes | in force |
-| [D-007](007-one-comprehensive-codex-review-at-the-end-of-the-queue.md) | 2026-09-24 | One comprehensive Codex review at the end of the queue | in force |
+| [D-007](007-one-comprehensive-codex-review-at-the-end-of-the-queue.md) | 2026-09-24 | One comprehensive Codex review at the end of the queue | in force, in part superseded |
 | [D-008](008-throwaway-containers-and-volumes-are-removed.md) | 2026-09-24 | Throwaway containers and volumes are removed | superseded |
 | [D-009](009-never-wait-for-a-nudge.md) | 2026-09-24 | Never wait for a nudge | in force |
 | [D-010](010-nothing-may-look-unfinished-or-ai-made.md) | 2026-10-04 | Nothing may look unfinished or AI-made | in force |
@@ -280,7 +280,9 @@ appended with its real date and a note that it was added later.
 | [D-222](222-the-pilot-zip-is-built-as-the-live-channel.md) | 2026-11-17 | D-222 · The pilot zip is built as the live channel | in force |
 | [D-223](223-remove-is-hidden-on-a-one-organisation-portal.md) | 2026-11-17 | D-223 · "Remove" on the organisation users page is hidden on a one-organisation portal | in force |
 | [D-224](224-the-pilot-zip-is-kept-as-a-draft-github-release.md) | 2026-11-17 | D-224 · The pilot zip is also kept as a DRAFT GitHub release | in force |
+| [D-225](225-every-release-branch-publishes-its-package-automatically.md) | 2026-12-04 | D-225 · Every release branch publishes its package to GitHub Releases automatically | in force |
+| [D-226](226-the-work-is-merged-into-alpha-before-the-codex-review.md) | 2026-12-04 | D-226 · The work is merged into `alpha` once the missing deploy secrets are in place, ahead of the Codex review | in force |
 
-*223 decisions. This index is checked against the folder by
+*226 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

@@ -1,7 +1,8 @@
 # D-007 · One comprehensive Codex review at the end of the queue
 
 **Date:** 2026-09-24  
-**Status:** in force
+**Status:** in force, in part superseded  
+**Superseded in part by:** D-226 (the merge into `alpha` only)
 
 **Question:** review package by package, or once at the end?
 **Answer:** once, at the very end of the whole queue. If more tasks are added,

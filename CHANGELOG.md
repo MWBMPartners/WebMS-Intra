@@ -4,6 +4,19 @@
 ## [Unreleased] (alpha)
 <!-- #474, #476, #748 -->
 
+### Every release branch publishes its package as a GitHub release (#1166; D-225)
+
+- `package.yml` now publishes for `main`, `release-candidate`, `beta` and `alpha`: `v<version>` on `main`,
+  `v<version>-rc.N`, `-beta.N` and `-alpha.N` as pre-releases. One zip serves a new installation and an upgrade.
+- Each release's notes are written from the new `RELEASE-NOTES.md`, which a change under `web/` must add a line to
+  (new hard gate `check_release_notes.py`). The file is also carried inside the package. The notes say whether a
+  database upgrade is needed, how to install or upgrade, and give the checksum.
+- The workflows now name the third branch `release-candidate` (it was `rc`).
+- `auto-merge-alpha.yml` asks for publication when it starts the package build; that works only once `package.yml`
+  is on the default branch.
+- The version-bump workflow heads `RELEASE-NOTES.md` with the new number.
+- Nothing is published until the repository variable `PACKAGE_PUBLISH_ENABLED` is `true`. None of this has run on GitHub.
+
 ### Exchange rates, and spending with outside companies in each company's own currency (#993; D-173, D-192, D-194)
 
 - **Exchange rates (package A, migration 301).** The portal holds exchange rates, fetched once a day from the European

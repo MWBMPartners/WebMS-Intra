@@ -5,6 +5,19 @@
 *Overwritten, never appended. Current state only. 17 November 2026. Updated at every landing and every change of a
 package's state (the owner, 10 November 2026).*
 
+## Now: automatic releases and the alpha deploy (#1166; D-225, D-226) — 4 December 2026
+
+Built and independently checked (Opus, two rounds) on `claude/alpha-wip`; Codex has not reviewed it; nothing has run on
+GitHub. **Waiting on the owner:** the secrets `SFTP_PATH_ALPHA_DIR`, `SFTP_PATH_BETA_DIR`, `SFTP_PATH_LIVE_DIR` (one
+folder name each, all different) and a check that `SFTP_PATH_ROOT_DIR` is the full path of the folder above them; and
+whether `alpha` pre-releases may be published before the Codex review. Then merge into `alpha` (D-226) in this order:
+alpha's folder must be a new empty one, never the folder live runs from; set `SFTP_ENABLED` to `false`; keep
+`PACKAGE_PUBLISH_ENABLED` unset; open the pull request **as a draft** (otherwise it is auto-squash-merged); merge it by
+hand with a **merge commit** (one commit message in the range quotes `[skip ci]`); then `SFTP_ENABLED=true` and a **dry
+run** of the deploy from `alpha` before a real one. Smaller findings: #1167, #1168, #1169. Alpha deploys fail until the
+merge (alpha's old `deploy.yml` wants a secret that does not exist). `docs/INSTALL.md` changed, so the pilot zip's guide
+is out of date: rebuild the zip before using it. The text below is the pilot state of 17 November.
+
 ## Aim: the PILOT install (D-205)
 
 The first install is a pilot for the owner's own organisation; D-055 (whole backlog) and the full Codex review (D-007)

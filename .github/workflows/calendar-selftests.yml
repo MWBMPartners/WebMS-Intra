@@ -90,10 +90,10 @@ name: Calendar Self-Tests
 
 on:
   pull_request:
-    # "rc" is the release-candidate branch, between beta and main (owner,
-    # 13 October 2026; see package.yml). It does not exist yet: naming it
-    # early changes nothing until somebody makes it.
-    branches: [main, rc, beta, alpha]
+    # "release-candidate" sits between beta and main (D-225; this said "rc"
+    # until 4 December 2026). It does not exist yet: naming it early changes
+    # nothing until somebody makes it.
+    branches: [main, release-candidate, beta, alpha]
   # Lets the check be started by hand from the Actions page. GitHub only
   # offers this once the file is on the default branch.
   workflow_dispatch:

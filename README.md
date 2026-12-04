@@ -388,21 +388,30 @@ layout, tick "adopt existing folder" as well, once.
 **The version number is set when a release is prepared, not on every push** (the owner,
 4 November 2026 — [D-024](docs/decisions/024-the-version-number-moves-to-release-time.md)).
 `version-bump.yml` and `changelog.yml` are started **by hand only**, against the working branch a
-release is being prepared on, and both refuse to run against `alpha`, `beta`, `main` or `rc`: a
+release is being prepared on, and both refuse to run against `alpha`, `beta`, `main` or `release-candidate`: a
 branch that requires its tests to pass refuses every direct push, including theirs. The number then
-reaches `main` through the merge like everything else, and `package.yml` refuses to build a release
+reaches `main` through the merge like everything else, and `package.yml` refuses to build a live release
 whose number was not raised above the last tag — which is what makes the by-hand step impossible to
 forget.
 
-**A merge into `main` BUILDS the release by itself** — `package.yml` works out the version
-and makes the installation zip. Nobody pushes a `v*` tag any more, and a tag pushed by hand
-publishes nothing.
+**A merge into `main`, `release-candidate`, `beta` or `alpha` BUILDS a release by itself**
+([D-225](docs/decisions/225-every-release-branch-publishes-its-package-automatically.md)) —
+`package.yml` reads the version, makes the zip (one zip serves a new installation and an upgrade)
+and writes its notes from [RELEASE-NOTES.md](RELEASE-NOTES.md). `main` is released as
+`v<version>`; the other three as pre-releases `v<version>-rc.N`, `-beta.N` and `-alpha.N`. Add a
+plain-English line to `RELEASE-NOTES.md` with every change under `web/`. Nobody pushes a `v*` tag
+by hand, and a tag pushed by hand publishes nothing.
+
+**Not yet true of every merge:** nothing runs until these files are on the branch, nothing is published
+until publishing is switched on, and until `package.yml` is also on `main`, a pull request into `alpha`
+that GitHub merges by itself (auto-merge) produces no build. A merge commit made by a person should (not
+yet seen on GitHub).
 
 **Whether it is PUBLISHED is a separate switch:** the repository variable
 `PACKAGE_PUBLISH_ENABLED` must be exactly `true`. With it off — which is how it sits today —
 the run still builds the zip and keeps it on the run, makes no tag, and prints what it would
-have done. This paragraph said a merge "publishes the release by itself" until 27 October 2026,
-which would have had somebody expecting a release that never appeared.
+have done. Nothing at all happens on a branch until these files are on it, and none of this has
+yet run on GitHub.
 
 ### Workflows in `.github/workflows/`
 
@@ -413,23 +422,24 @@ which would have had somebody expecting a release that never appeared.
   into the workflow
 - `version-bump.yml` — works out the next version number and writes it to
   `web/_core/version.php`. **Started by hand only**, and it refuses to run against `alpha`, `beta`,
-  `main` or `rc`. It used to run on every push to `alpha` and `beta`
+  `main` or `release-candidate`. It used to run on every push to `alpha` and `beta`
   (`git show c61211e:.github/workflows/version-bump.yml`, which still carries
   `push: branches: [alpha, beta]`); that stopped on 4 November 2026 in `e50738d`, because a job
   writing straight to a branch is what stopped those branches from being guarded at all
 - `changelog.yml` — appends commit-message entries to CHANGELOG.md. **Started by hand only**, for
   the same reason as `version-bump.yml`, and with the same refusal
-- `package.yml` — builds the installation zip by itself on every push to `main`, `rc`, `beta` or
-  `alpha`, and publishes a GitHub Release for `main` and `rc` **only while `PACKAGE_PUBLISH_ENABLED`
-  is on**. It replaced `release.yml`, which made a Release only when somebody pushed a
-  `v*` tag by hand; pushing a tag now publishes nothing
+- `package.yml` — builds the installation zip by itself on every push to `main`,
+  `release-candidate`, `beta` or `alpha`, and publishes a GitHub Release for each (a pre-release
+  except on `main`) **only while `PACKAGE_PUBLISH_ENABLED` is on**. It replaced `release.yml`,
+  which made a Release only when somebody pushed a `v*` tag by hand; pushing a tag now publishes
+  nothing
 - `auto-merge-alpha.yml` — enables auto-merge on PRs whose base is `alpha`,
   then starts `deploy.yml` and `package.yml` itself. GitHub raises no event
   for a merge it makes with its own token, so nothing that listens for a push
   to `alpha` would otherwise hear these merges
 - `pr-security.yml` — the hard gate. Checks every PHP file for syntax errors, scans for committed
   secrets, and runs all but two of the scripts in `tools/audit-checks/`, on every pull request into
-  `main`, `rc`, `beta` or `alpha`, with no path filter. **No step in it uses `continue-on-error`**,
+  `main`, `release-candidate`, `beta` or `alpha`, with no path filter. **No step in it uses `continue-on-error`**,
   so any finding turns the run red.
 
   **Never trust a count written here.** Count them with

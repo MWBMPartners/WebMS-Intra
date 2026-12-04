@@ -2137,20 +2137,27 @@ does not look like that channel's own.
 
 - `deploy.yml` — push to alpha/beta/main, or manual dispatch. PHP-lint, fetch
   pinned dompdf, SFTP via lftp (SSH key first, password fallback).
-- `version-bump.yml` — push to alpha or beta. Alpha always bumps PATCH; beta
-  uses Conventional Commits (BREAKING/`!:` → major, `feat(` → minor, else patch).
-- `changelog.yml` — push to alpha or beta only (NOT main — the ruleset
-  on main blocks the bot's direct push). Appends per-branch sections to
-  `CHANGELOG.md` from commit messages since the last `v*` tag. Entries
-  propagate to main via the normal beta → main merge.
-- `package.yml` — merge into `alpha`, `beta`, `rc` or `main`, or a manual
-  run. Builds the installation zip and checks it. For `main` it publishes a
-  GitHub Release, for `rc` a pre-release; for `alpha` and `beta` the zip is
-  only a download on the run. A manual run never publishes, whatever the
-  branch. **It replaced `release.yml`**, which made a Release when somebody
-  pushed a `v*` tag by hand; such a push now gets a run that says it
-  published nothing, rather than silence. Publishing waits on a repository
-  variable, so nothing is published until that is switched on.
+- `version-bump.yml` — started by hand only (D-024), when a release is being
+  prepared, on the working branch. Also heads `RELEASE-NOTES.md` with the new
+  number.
+- `changelog.yml` — started by hand only, the same way. Appends sections to
+  `CHANGELOG.md` from commit messages since the last `v*` tag.
+- `package.yml` — merge into `alpha`, `beta`, `release-candidate` or `main`.
+  Builds the installation zip, checks it, writes plain-English notes from
+  `RELEASE-NOTES.md`, and publishes a GitHub Release (D-225, #1166): `v<n>` on
+  `main`; `v<n>-rc.N`, `v<n>-beta.N` and `v<n>-alpha.N` as pre-releases. The
+  next free N is worked out from the tags; a build whose contents match the last
+  release of the same number is not released again. A run started by hand
+  publishes nothing unless its `publish` box is ticked (that is how
+  `auto-merge-alpha.yml` releases a merge GitHub made itself; `gh workflow run`
+  only works once the file is on the default branch). **It replaced
+  `release.yml`**; a `v*` tag pushed by hand gets a run that says it published
+  nothing. Publishing waits on the repository variable
+  `PACKAGE_PUBLISH_ENABLED`. The naming rule is written twice in the workflow
+  and `tools/package/name-release-selftest.sh` fails if the copies differ; it
+  also drives the notes program. **Lesson:** the version on a test branch never
+  changes (D-024), so a test release that brings a database upgrade cannot close
+  the portal by itself; its notes say to open Admin, Upgrade.
 - `auto-merge-alpha.yml` — PR opened or synchronised against `alpha`. Enables
   GitHub native auto-merge, then dispatches BOTH `deploy.yml` and
   `package.yml` after the merge. The bridge is required here because GitHub's
@@ -2254,9 +2261,8 @@ issue #557.
    counts as taken, so do not do it. If the run is red because "The version
    number was not raised", raise the number and merge again.
 
-   A release candidate works the same way on the `rc` branch, which does not
-   exist yet: a merge there publishes `v<version>-rc.<n>` marked as a
-   pre-release.
+   A merge into `release-candidate`, `beta` or `alpha` publishes a pre-release
+   the same way (D-225). The `release-candidate` branch does not exist yet.
 
 ### Manual Deploy Override
 
@@ -2400,6 +2406,11 @@ gh variable set SFTP_ENABLED --body 'true'
 ```
 
 While `SFTP_ENABLED != 'true'`, all deploy runs no-op.
+
+**Why alpha deploy runs failed in November and December 2026 (#1166):** a branch runs its own
+copy of a workflow, and `alpha` still held the old `deploy.yml`, which reads `SFTP_DEV_PATH`, a
+secret that does not exist. It stopped before connecting to any server. The current `deploy.yml`
+reads the settings in the table above; it takes effect on `alpha` only when it is merged there.
 
 ### 5. Repo settings (one-time UI clicks)
 

@@ -155,12 +155,12 @@ name: PR Security Checks
 
 on:
   pull_request:
-    # "rc" is the release-candidate branch, between beta and main (owner,
-    # 13 October 2026; see package.yml). It does not exist yet: naming it
-    # early changes nothing until somebody makes it.
+    # "release-candidate" sits between beta and main (D-225; this said "rc"
+    # until 4 December 2026). It does not exist yet: naming it early changes
+    # nothing until somebody makes it.
     branches:
       - main
-      - rc
+      - release-candidate
       - beta
       - alpha
 
@@ -2195,6 +2195,26 @@ jobs:
         id: network_address_periods
         if: always()
         run: python3 -I tools/audit-checks/check_network_address_periods.py
+
+      # 📰 Every release carries plain-English notes written by hand (#1166,
+      #    D-225). Fails when the file is badly formed, or when this pull
+      #    request changes web/ and adds no line to it (and not every such
+      #    commit says "Release-note: none"). It cannot tell whether a line is
+      #    true. Its --self-test is run by the audit self-tests step (#919).
+      - name: 'A change under web/ has a plain-English release note (hard gate)'
+        id: release_notes
+        if: always()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I tools/audit-checks/check_release_notes.py --base "$BASE_SHA" --head HEAD
+
+      # 🏷️ The rule that names a release stands twice in package.yml, and the
+      #    release notes are written inside it. This lifts both out and drives
+      #    them against a made-up repository (D-225). Needs no network.
+      - name: 'A release is named and described by the proved rule (hard gate)'
+        id: name_release
+        if: always()
+        run: bash tools/package/name-release-selftest.sh
 
       # 🧪 EVERY AUDIT CHECK'S OWN SELF-TEST, FOUND RATHER THAN LISTED (#919).
       #

@@ -109,7 +109,7 @@ jobs:
       - name: Refuse to run against a guarded branch
         run: |
           case "${{ github.ref_name }}" in
-            alpha|beta|main|release-candidate|rc)
+            alpha|beta|main|release-candidate)
               echo "::error::This cannot write to ${{ github.ref_name }}: that branch requires its tests to pass, and such a rule refuses every direct push (#474). Run this against the WORKING branch you are preparing the release on, then let the number travel through the merge. Or edit web/_core/version.php in that branch's pull request by hand."
               exit 1
               ;;

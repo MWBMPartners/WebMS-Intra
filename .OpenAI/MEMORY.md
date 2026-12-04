@@ -28,13 +28,11 @@ internet used for common scripts and stylesheets) at page-load time needs a
 local copy it can fall back to, because some customers' own networks block
 those servers outright. Full detail in `.OpenAI/CONTEXT.md`.
 
-**Branches are meant to move through four steps on the way to production —
-per the 7 September 2026 memory: `alpha` → `beta` → `rc` → `main`, where
-`main` is what customers actually run — and one working branch at a time,
-judged by contents not commit titles.** The third branch is called `rc`, not
-`release-candidate`, and it does not exist: nothing in the repository creates
-it, and `.github/workflows/package.yml` says so in its own header while
-describing what it would build if it did. Treat the four-step flow as the
+**Branches are meant to move through four steps on the way to production:
+`alpha` → `beta` → `release-candidate` → `main`, where `main` is what customers
+actually run — and one working branch at a time, judged by contents not commit
+titles.** The third branch is called `release-candidate` (D-225, 4 December
+2026; earlier notes called it `rc`), and it does not exist yet. Treat the four-step flow as the
 intended design; `alpha` → `beta` → `main` is what runs today. All new work happens on a single
 branch created from `alpha`; only one pull request is open against `alpha` at once, to avoid
 two pull requests racing to merge and conflicting. When several branches

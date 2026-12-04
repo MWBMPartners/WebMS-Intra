@@ -18,21 +18,17 @@
 #                     - starts with "feat("       -> MINOR (x.Y.0)
 #                     - everything else           -> PATCH (x.y.Z)
 #
-# The number is never raised on main, or on rc (the release-candidate branch,
-# which does not exist yet), by this file: each carries whatever number
-# arrives with the merge, normally the one beta had. Nobody tags a release by
-# hand any more (owner, 13 October 2026): package.yml names a release after
-# that number, v<number> on main and v<number>-rc.N on rc, and makes the tag
-# itself, only when publishing is switched on. If main receives a change
+# The number is never raised on main or release-candidate by this file: each
+# carries whatever number arrives with the merge. Nobody tags a release by
+# hand (owner, 13 October 2026): package.yml names a release after that
+# number, v<number> on main and v<number>-rc.N, -beta.N or -alpha.N on the
+# other three (D-225), and makes the tag itself, only when publishing is
+# switched on. This file also heads RELEASE-NOTES.md with the new number.
+# If main receives a change
 # under web/ while the number is still that of the last live release,
 # package.yml stops and says the version number was not raised. (Until
 # 14 October 2026 this said a production release was tagged by hand, with
 # `git tag vX.Y.Z` on main.)
-#
-# THE ZIP OF A MERGE CARRIES THE NUMBER FROM BEFORE THIS FILE'S RISE. The
-# commit made below is pushed with GitHub's built-in token, and GitHub starts
-# no workflow for such a push, so package.yml builds the merged commit and
-# not this one. package.yml's header says why that was left so.
 #
 # SOURCE OF TRUTH
 # ---------------
@@ -134,7 +130,7 @@ jobs:
       - name: Refuse to run against a guarded branch
         run: |
           case "${{ github.ref_name }}" in
-            alpha|beta|main|release-candidate|rc)
+            alpha|beta|main|release-candidate)
               echo "::error::This cannot write to ${{ github.ref_name }}: that branch requires its tests to pass, and such a rule refuses every direct push (#474). Run this against the WORKING branch you are preparing the release on, then let the number travel through the merge. Or edit web/_core/version.php in that branch's pull request by hand."
               exit 1
               ;;
@@ -260,6 +256,41 @@ jobs:
           grep "^return" "$VERSION_FILE"
 
       # -----------------------------------------------------------------------
+      # Release notes (D-225): "## Unreleased" becomes "## <number> — <date>"
+      # and a new empty "## Unreleased" is started above it. The live release
+      # is not published without that numbered section. With nothing written
+      # under "Unreleased" the file is left alone, with a warning, so that no
+      # empty section is ever made.
+      # -----------------------------------------------------------------------
+      - name: Head the release notes with the new number
+        env:
+          NEW_NUMBER: ${{ steps.new_version.outputs.version }}
+        run: |
+          python3 -I - <<'PYEOF'
+          import datetime
+          import os
+          import re
+          import sys
+
+          number = os.environ["NEW_NUMBER"]
+          with open("RELEASE-NOTES.md", encoding="utf-8") as handle:
+              text = handle.read()
+          found = re.search(r"^## Unreleased[ \t]*\n(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
+          if found is None:
+              sys.exit("::error::RELEASE-NOTES.md has no '## Unreleased' section.")
+          if re.search(r"^- ", found[1], flags=re.M) is None:
+              print(f"::warning::Nothing is written under '## Unreleased', so no section for {number} was made. "
+                    "The live release will not publish until RELEASE-NOTES.md has one.")
+              sys.exit(0)
+          today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          new = f"## Unreleased\n\n## {number} — {today}\n\n" + found[1].strip("\n") + "\n\n"
+          text = text[:found.start()] + new + text[found.end():]
+          with open("RELEASE-NOTES.md", "w", encoding="utf-8") as handle:
+              handle.write(text.rstrip("\n") + "\n")
+          print(f"Release notes headed {number} — {today}")
+          PYEOF
+
+      # -----------------------------------------------------------------------
       # Commit + push with [skip ci]; retry if changelog.yml lands first
       # -----------------------------------------------------------------------
       - name: Commit version bump
@@ -271,7 +302,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add web/_core/version.php
+          git add web/_core/version.php RELEASE-NOTES.md
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0

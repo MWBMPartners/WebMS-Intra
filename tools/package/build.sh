@@ -26,7 +26,8 @@
 #                      stage/                       the package, unpacked
 #                      webms-intra-….zip            the package
 #                      webms-intra-….zip.sha256     its checksum
-#   --tag <tag>      for a build that will be published (v1.5.0, v1.5.0-beta.1)
+#   --tag <tag>      for a build that will be published (v1.5.0, v1.5.0-rc.1,
+#                    v1.5.0-beta.1, v1.5.0-alpha.1)
 #   --allow-no-gitleaks
 #                    for a machine without gitleaks: see "THE ONE ALLOW
 #                    SWITCH" in check-package.py. It skips ONE guard (the
@@ -180,6 +181,11 @@ SHORT="$(git -C "$REPO_ROOT" rev-parse --short "$COMMIT")"
 if ! git -C "$REPO_ROOT" cat-file -e "$COMMIT:docs/INSTALL.md" 2> /dev/null; then
     stop "docs/INSTALL.md does not exist at $SHORT. A package is never made without the installation guide: a customer with only a hosting panel cannot install without it"
 fi
+# The plain-English "what changed" file (D-225). The GitHub release's notes
+# are written from the copy inside the zip.
+if ! git -C "$REPO_ROOT" cat-file -e "$COMMIT:RELEASE-NOTES.md" 2> /dev/null; then
+    stop "RELEASE-NOTES.md does not exist at $SHORT. Every package carries the plain-English release notes (D-225)"
+fi
 
 # This script deletes nothing it did not make, so it will not build into a
 # folder that already holds something.
@@ -322,6 +328,7 @@ PACKAGE_VERSION="$VERSION"
 # page reads it.
 git -C "$REPO_ROOT" show "$COMMIT:CHANGELOG.md" > "$STAGE/CHANGELOG.md"
 git -C "$REPO_ROOT" show "$COMMIT:docs/INSTALL.md" > "$STAGE/INSTALL.md"
+git -C "$REPO_ROOT" show "$COMMIT:RELEASE-NOTES.md" > "$STAGE/RELEASE-NOTES.md"
 
 echo "== 6. Setting the same permission bits whoever builds"
 # What a customer's "extract" gives each file comes from the bits stored in

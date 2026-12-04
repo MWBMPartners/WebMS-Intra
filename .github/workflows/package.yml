@@ -14,210 +14,180 @@
 # Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
 # Proprietary. Unauthorised copying, modification or distribution prohibited.
 #
-# PURPOSE (#499)
-# --------------
-# Builds the zip a customer downloads to install or upgrade the portal,
-# whenever one of four branches receives a merge:
+# PURPOSE (#499, #1166; D-225)
+# ----------------------------
+# Builds the zip a customer downloads to install OR upgrade the portal (one
+# zip does both) whenever one of four branches receives a push, and, if
+# publishing is switched on, makes a tag and a GitHub Release with the zip
+# and its checksum attached.
 #
-#   main    The live package. The run names it v<number> (the number in
-#           web/_core/version.php) and, if publishing is switched on, makes
-#           that tag and a GitHub Release with the zip attached.
-#   rc      A release candidate. "rc" is a branch between beta and main, for
-#           packaging only: nothing deploys from it and nothing raises its
-#           number. The run names it v<number>-rc.N and, if publishing is
-#           switched on, makes that tag and a Release marked as a PRE-RELEASE,
-#           so that "Latest" under Releases is always a live one.
-#   beta,   Built and checked, and kept as a download on the run (the run's
-#   alpha   page, "Artifacts", "installation-package"). NEVER put under
-#           Releases. On a public repository anybody signed in to GitHub can
-#           download it, and GitHub removes it after 90 days; the owner knows.
+#   branch              tag and Release        marked            channel word
+#   main                v<number>              the "Latest" one  live
+#   release-candidate   v<number>-rc.N         pre-release       beta
+#   beta                v<number>-beta.N       pre-release       beta
+#   alpha               v<number>-alpha.N      pre-release       alpha
 #
-#   A manual run ("Run workflow") on any of the four builds and checks only.
-#   It never publishes and never makes a tag.
+# <number> is the one in web/_core/version.php at the commit. It is raised
+# when a release is prepared and never on alpha or beta (D-024), so the three
+# pre-release branches count N upwards under the same number.
 #
-# THE rc BRANCH DOES NOT EXIST YET, and nothing here creates it. Until
-# somebody makes it, the rules for it simply never apply. MAKING THE BRANCH
-# IS ITSELF A PUSH TO IT: a run starts at once for the commit it was made
-# from, and with publishing on that commit becomes a candidate. So it should
-# be made while publishing is off, or from the commit meant as the first
-# candidate.
+# The zip is called webms-intra-<tag without its v>.zip, with .sha256 beside
+# it. A build that is given no release name is called
+# webms-intra-<number>-<channel>-<commit>.zip and is only a download on the
+# run ("Artifacts", "installation-package").
+#
+# The owner asked for this on 4 December 2026. It replaces the decision of
+# 13 October 2026, written in this header until then and never put in the
+# register, that alpha and beta zips were never put under Releases.
+#
+# THE release-candidate BRANCH DOES NOT EXIST YET, and nothing here creates
+# it. MAKING THE BRANCH IS ITSELF A PUSH TO IT: a run starts at once for the
+# commit it was made from. (It was called "rc" here until 4 December 2026.)
+#
+# NONE OF THIS RUNS ON A BRANCH UNTIL THIS FILE IS ON THAT BRANCH. GitHub
+# runs each branch's own copy of a workflow. AND UNTIL IT IS ON main TOO, a
+# pull request into alpha that auto-merge-alpha.yml merges produces no build:
+# GitHub starts no push run for it, and that workflow's own start of this
+# file works only once the file is on the default branch.
 #
 # All the logic of the package itself is in tools/package/build.sh and
 # tools/package/check-package.py, which run the same on a developer's
-# machine. This file decides the channel word and the name, calls them, and
-# publishes.
+# machine. This file decides the channel word and the name, calls them,
+# writes the release notes and publishes.
 #
-# HOW A RELEASE IS NAMED (the function name_the_release, further down)
+# HOW A RELEASE IS NAMED (the function name_the_release, further down; proved
+# by tools/package/name-release-selftest.sh, which lifts it out of this file)
 #   main: v<number>.
 #     - No such tag yet: this commit becomes that release.
 #     - The tag is already on this very commit: nothing is made twice. If its
 #       Release is there too, the run says so and ends green. If only the tag
 #       is there (an earlier run stopped half way), the Release is made for it.
-#     - The tag is on another commit and nothing under web/ differs from it (a
-#       merge that changed only documents, say): there is nothing new to
-#       release. The zip is built without a release name and kept on the run,
-#       the run says so, and it ends green.
+#     - The tag is on another commit and nothing under web/ differs from it:
+#       there is nothing new to release. The run ends green.
 #     - The tag is on another commit and web/ DOES differ: the run STOPS and
 #       says the version number was not raised.
-#   rc: v<number>-rc.N, N being one more than the highest -rc. tag that number
-#     already has (after rc.1 and rc.3 comes rc.4: a gap is never filled). If
-#     a candidate tag of that number is already on this very commit, that is
-#     this commit's candidate and no new number is taken, so running a run
-#     again never makes a second candidate out of the same commit.
-#     A candidate carries the channel word "beta": the portal has no channel
-#     of its own for candidates, and none is added. (Guard G9 in
-#     check-package.py already allowed a -rc tag with the word beta.)
-#   A tag is never moved, and a Release that exists is never replaced. (Until
-#   this rework, a run for a tag that already had a Release replaced its two
-#   files, with a warning. Nothing does that now.)
+#   release-candidate, beta, alpha: v<number>-<rc|beta|alpha>.N, N being one
+#     more than the highest tag of that kind already has for that number
+#     (after .1 and .3 comes .4: a gap is never filled).
+#     - A tag of that kind and number already on this very commit is this
+#       commit's release, and no new number is taken, so running a run again
+#       never makes a second release out of the same commit.
+#     - If web/, docs/INSTALL.md and RELEASE-NOTES.md are all the same as at
+#       the previous release of that kind, no release is made and the run ends
+#       green. So a change to tests or workflows alone makes no release.
+#   A tag is never moved, and a Release that exists is never replaced.
 #
-# THE NUMBER ON AN alpha OR beta ZIP IS THE MERGED COMMIT'S, NOT THE RAISED ONE
-#   version-bump.yml raises the number after a push to alpha or beta that
-#   changed anything under web/, or CHANGELOG.md, in a commit of its own.
-#   That commit is pushed with GitHub's built-in token, and GitHub starts no
-#   workflow for such a push, so no build follows it. The build that does run
-#   is the one the merge's own push started: it builds the commit that was
-#   merged, which still carries the number from before the rise. So after
-#   such a push the branch is one number ahead of its zip. The zip's name
-#   carries the commit (webms-intra-<number>-<channel>-<commit>.zip), and
-#   every such run says this in its summary.
-#   WHY IT IS NOT BUILT AFTER THE RISE. Two ways were looked at and set aside:
-#     - version-bump.yml starting this file once it has pushed the rise (the
-#       way auto-merge-alpha.yml starts the deploy), or GitHub starting this
-#       file when version-bump.yml finishes. As far as GitHub's documentation
-#       says (not looked up again for this, and not tested), both start a run
-#       only when the file is on the DEFAULT branch, main. This file reaches
-#       alpha and beta long before it reaches main, and the owner wants even
-#       the first run to be automatic. Both would also build nothing for a
-#       push that raises no number.
-#     - Building "whatever the branch's tip is by then", as deploy.yml checks
-#       out. Whether the rise has landed by then is a race: the same merge
-#       would carry one number on one day and the next number on another.
-#   A zip that always carries the merged commit, and says so, was judged
-#   better than one that usually carries the raised number.
+# RELEASE NOTES (D-225). Written by the publish job from RELEASE-NOTES.md, a
+# plain-English file kept by hand beside CHANGELOG.md and checked by
+# tools/audit-checks/check_release_notes.py. No AI writes anything. A
+# pre-release says what is new since the previous release of its kind; main
+# shows the whole "## <number>" section and REFUSES to publish without one
+# (version-bump.yml makes that heading when a release is prepared). The notes
+# also say whether a database upgrade is needed, how to install or upgrade,
+# and give the checksum.
+#
+# A DATABASE UPGRADE IN A TEST BUILD. A pre-release that brings a new database
+# upgrade keeps the same version number, so a portal already showing that
+# number does not close itself while the upgrade waits (the fact behind
+# D-218). The notes say so whenever it applies.
 #
 # SAFETY, IN ORDER OF IMPORTANCE
 #   1. build.sh puts no zip in its output folder unless check-package.py
 #      passed on the folder and then on the zip.
 #   2. The job that downloads outside code and builds can only READ the
 #      repository. Only the separate publish job can write. That job takes no
-#      FILE from the repository: it has no checkout, only git's own record of
-#      the commits and tags (a "bare" copy, which has no working files, so
-#      nothing from the repository can be run there). It checks the zip
-#      against the checksum the build job reported, reads the changelog out
-#      of that checked zip, and uploads. WHAT it may publish, and under which
+#      PROGRAM from the repository: it has no checkout, only git's own record
+#      of the commits and tags (a "bare" copy, which has no working files, so
+#      nothing from the repository can be run there). It reads two TEXT files
+#      as data: RELEASE-NOTES.md out of the checked zip, and the previous
+#      release's copy out of that record. It checks the zip against the
+#      checksum the build job reported. WHAT it may publish, and under which
 #      name, it works out for itself: from GitHub's own word for what started
 #      the run (github.ref and github.sha) and from that record. The build
 #      job's word for the tag and the zip's name is only COMPARED with it and
-#      must agree. The build job runs outside code, and if that code were
-#      ever to lie about the tag, the job that can write must not follow it.
+#      must agree.
 #   3. Publishing has its own switch: the repository variable
 #      PACKAGE_PUBLISH_ENABLED must be exactly 'true' (small letters; 'TRUE'
 #      and 'True' are OFF). The switch is read ONCE, by one step of the
-#      publish job, which says which way it is and hands that one answer to
-#      every later step. So the words and the deeds cannot disagree, and a
-#      green run with nothing published is never taken for a release. With it
-#      off, a run for main or rc builds, keeps the download on the run, makes
-#      no tag, and says what it would have published.
-#   4. WHO MAKES A TAG. This point used to read: "This workflow never creates
-#      a tag. Tagging stays a person's act." The owner changed that on
-#      13 October 2026: zips are to be made by themselves, with no tag pushed
-#      by a person. What stands in its place: ONLY the publish job makes a
-#      tag; only for a push to main or rc; only with publishing switched on;
-#      only on the commit GitHub named for the run; and only a tag that does
-#      not exist yet. It never moves one and never deletes one.
-#   5. Publishing is refused for anything but a push to main or rc, inside
-#      the publish job itself, whatever started the run. The rule on the job
-#      (its "if:") keeps other runs away from it; the job's first step asks
-#      again, in bash, where a name means exactly its letters.
-#   6. No step is allowed to fail quietly: there is no continue-on-error.
+#      publish job. With it off, a run builds, keeps the download on the run,
+#      writes the notes it would have used into the run's summary, makes no
+#      tag, and says what it would have published.
+#   4. WHO MAKES A TAG. Only the publish job; only for one of the four
+#      branches; only with publishing switched on; only on the commit GitHub
+#      named for the run; and only a tag that does not exist yet. It never
+#      moves one and never deletes one (owner, 13 October 2026).
+#   5. Publishing is refused for anything but a push to one of the four
+#      branches, or a run started by hand with the "publish" box ticked, from
+#      one of the four. That tick exists for auto-merge-alpha.yml: a merge it
+#      makes starts no push run, so it starts this file itself. A run without
+#      the tick only builds and checks.
+#   6. No step that publishes is allowed to fail quietly: there is no
+#      continue-on-error there.
 #   7. The one outside action (the PHP set-up) is named by its commit, not by
 #      a tag its publisher can move.
 #
-# A TAG PUSHED BY HAND (v1.5.0, v1.5.0-beta.1 and the like)
-#   Until this rework it built and published: a -beta tag on beta put a beta
-#   zip under Releases, which the owner does not want. Now it starts a run
-#   that stops in its first step after the checkout, in red, and says why:
-#   nothing is built and nothing is published. The tag itself is left where
-#   it is, and it COUNTS from then on: a hand-made v1.5.0-rc.7 makes the next
-#   candidate rc.8, and a hand-made v1.5.0 on the wrong commit makes the next
-#   run for main stop with "the version number was not raised".
-#   (The tags this file makes are pushed with GitHub's built-in token, which
-#   starts no run. If they are ever pushed with another kind of token, each
-#   would start a run here that stops with that message.)
+# A TAG PUSHED BY HAND (v1.5.0, v1.5.0-beta.1 and the like) publishes nothing.
+# It starts a run that stops, in red, and says why. The tag itself is left
+# where it is, and it COUNTS from then on: a hand-made v1.5.0-rc.7 makes the
+# next candidate rc.8, and a hand-made v1.5.0 on the wrong commit makes the
+# next run for main stop with "the version number was not raised".
 #
-# TWO MERGES CLOSE TOGETHER (the "concurrency" rule below)
-#   Runs started by a push to main wait for one another, and so do those for
-#   rc: the second starts only when the first has finished, build and publish
-#   both, so it sees the tag the first one made and takes the next number.
-#   If a third arrives while the second is still waiting, GitHub drops the
-#   waiting one and keeps the newest; the newest commit holds the dropped
-#   one's changes. If two runs did ever reach for the same name, git refuses
-#   the second one's tag ("already exists") and that run stops with nothing
-#   published. Every other run (alpha, beta, a manual run, a tag pushed by
-#   hand) never waits and is never dropped: it takes no number.
+# TWO PUSHES CLOSE TOGETHER (the "concurrency" rule below). Publishing runs
+# for one branch wait for one another, so the second sees the tag the first
+# one made. If a third arrives while the second is still waiting, GitHub drops
+# the waiting one and keeps the newest; nothing is lost, because the notes are
+# worked out against the previous release, so they include the dropped
+# commit's changes. Runs for different branches never wait for each other.
 #
 # WHAT THIS CANNOT DO
 #   - With publishing OFF nothing remembers a name, because no tag is made:
 #     the next run for the same number takes the same name, so two runs'
 #     downloads can share a file name and differ inside (VERSION.txt in each
-#     names its commit), and "the version number was not raised" is not
-#     noticed.
+#     names its commit).
 #   - It does not make a Release for a tag that sits on ANOTHER commit, even
 #     if that tag never had one.
-#   - It does not stop a candidate for a number that is already live; it only
-#     warns. Such a candidate stops later, on main, unless web/ is unchanged.
-#   - Running an old run again publishes that old commit, if its number was
-#     never published.
-#   - A merge made with GitHub's built-in token (auto-merge-alpha.yml merges
-#     that way) starts no run here, as it starts none anywhere.
+#   - It does not stop a pre-release for a number that is already live; it
+#     warns, and the notes say so.
+#   - Running an old run again publishes that old commit, if its name was
+#     never published. Run again on main, it would also take "Latest".
+#   - It never deletes an old pre-release; they accumulate until somebody
+#     removes them.
 #
-# WHERE THIS DIFFERS FROM THE OUTLINE IN THE ROLL-OUT PLAN (section 5, W2):
-# two jobs instead of one; the zip is checked a third time just before
-# upload; the version-against-tag test is guard G9 in check-package.py, not a
-# step; gitleaks is installed by a checksum-pinned download; the publish job
-# has no checkout and takes nothing on the build job's word but the checksum.
-# (The owner was shown these differences before the file was first placed.
-# Since the rework the plan's outline is further off still: it had a person
-# push the tag.)
-#
-# NO SWITCH LETS A PACKAGE THROUGH WITHOUT A GUARD. The build has one allow
-# switch left (--allow-no-gitleaks, for a machine without that program) and
-# this file never gives it: gitleaks is installed below, and a build that
-# cannot find it stops. The older switch for a missing installation guide was
-# removed on 13 October 2026, and so was the tick box that gave it.
-#
-# NOT PROVED ANYWHERE YET: nothing in this file has run on GitHub. Every
-# script below was run by hand on a developer's Mac, against a made-up
-# repository and a stand-in for the gh program. Only GitHub can show: whether
-# its built-in token may push a tag, signed in the way the publish job signs
-# git in (and what happens where the repository has rules about tags); that
-# the checkout brings every tag; that runs for one branch really wait for one
-# another; whether a run started again reads the switch afresh; the two
-# upload and download actions; and the first run on each branch. Keep
-# publishing OFF until a run for main or rc has ended green and said what it
-# would have published.
+# NOT PROVED ANYWHERE YET: nothing in this file has run on GitHub (#754). The
+# naming rule and the notes writer are driven locally by
+# tools/package/name-release-selftest.sh; only GitHub can show whether its
+# built-in token may push these tags, how the pre-release and "Latest" marks
+# behave, that runs for one branch really wait for one another, the upload and
+# download actions, and the first run on each branch. Keep publishing OFF
+# until a run on a branch has ended green and shown notes you would be happy
+# to publish.
 # =============================================================================
 
 name: Build installation package
 
 on:
   push:
-    # Every merge into one of the four. "rc" does not exist yet: naming it
-    # early changes nothing until somebody makes the branch.
-    branches: [main, rc, beta, alpha]
-    # A tag pushed by a person publishes nothing any more. It is listed here
-    # only so that such a push gets a run that says so, instead of silence.
+    # Every merge into one of the four.
+    branches: [main, release-candidate, beta, alpha]
+    # A tag pushed by a person publishes nothing. It is listed here only so
+    # that such a push gets a run that says so, instead of silence.
     tags: ['v*']
-  workflow_dispatch:      # build and check only: the zip is kept on the run, nothing is published
+  workflow_dispatch:
+    inputs:
+      publish:
+        # auto-merge-alpha.yml ticks this: GitHub starts no push run for a
+        # merge it makes, so this run is the only one that merge gets.
+        description: "Also publish a Release (only on main, release-candidate, beta or alpha, and only with PACKAGE_PUBLISH_ENABLED on). Unticked: build and check only."
+        required: false
+        type: boolean
+        default: false
 
-# Runs started by a push to main share one queue, and so do those for rc: see
-# "TWO MERGES CLOSE TOGETHER" above. Everything else gets a group of its own
-# (the run's number), so it never waits and is never dropped. A manual run on
-# main or rc is kept OUT of the queue on purpose: joining it would let a
+# Runs that may publish share one queue per branch, because each takes the
+# next tag: see "TWO PUSHES CLOSE TOGETHER" above. A manual run without the
+# "publish" tick is kept OUT of the queue on purpose: joining it would let a
 # manual run push a waiting release out.
 concurrency:
-  group: package-${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rc') && github.ref || github.run_id }}
+  group: package-${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) || (github.event_name == 'workflow_dispatch' && inputs.publish == true)) && github.ref || github.run_id }}
   cancel-in-progress: false   # never abandon a release half made
 
 permissions:
@@ -269,27 +239,59 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
+          PUBLISH_ASKED: ${{ inputs.publish }}
         run: |
           set -euo pipefail
 
           # ---- THE ONE RULE FOR THE NAME OF A RELEASE ----------------------
           # This function is in this file TWICE, word for word: in the build
           # job's naming step and in the publish job's first step. The publish
-          # job cannot borrow it from the build job, because it takes no file
-          # from the repository. CHANGE BOTH TOGETHER. If the two ever
-          # disagree, the publish job's comparison fails and nothing is
-          # published.
+          # job cannot borrow it from the build job, because it takes no program
+          # from the repository. CHANGE BOTH TOGETHER.
+          # tools/package/name-release-selftest.sh fails if the two differ, and
+          # drives them against a made-up repository.
           # It reads only git's own record, never a file on disk: the number
           # from version.php AT the commit (read the way build.sh reads it),
-          # and the tags that exist. $1 is "main" or "rc"; $2 is the commit.
-          # It sets NUMBER, TAG, TAG_COMMIT and STATE. STATE is one of:
-          #   new          no such tag yet
-          #   same-commit  the tag is already on this very commit
-          #   same-web     main only: the tag is on another commit, where web/ is the same
-          #   not-raised   main only: the tag is on another commit, where web/ differs
+          # and the tags that exist. $1 is "main", "rc", "beta" or "alpha";
+          # $2 is the commit. It sets NUMBER, TAG, TAG_COMMIT, PREVIOUS (the
+          # release of the same kind before this one, or empty) and STATE:
+          #   new           no such tag yet
+          #   same-commit   the tag is already on this very commit
+          #   same-web      main only: the tag is on another commit, where web/ is the same
+          #   not-raised    main only: the tag is on another commit, where web/ differs
+          #   same-content  the other three: nothing that goes into a package has
+          #                 changed since the release before (PREVIOUS)
+          release_before() {
+            # The newest tag of kind $1 that sorts before number $2, count $3.
+            # Compared as numbers, part by part: .10 comes after .9.
+            local kind="$1" number="$2" count="$3" pattern one key mine best_key="" best=""
+            if [[ "$kind" == "main" ]]; then
+              pattern='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+            else
+              pattern="^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-${kind}\\.(0|[1-9][0-9]*)\$"
+            fi
+            mine="$(printf '%09d%09d%09d%09d' $(( 10#${number%%.*} )) $(( 10#$(cut -d. -f2 <<< "$number") )) $(( 10#${number##*.} )) "$count")"
+            while IFS= read -r one; do
+              [[ "$one" =~ $pattern ]] || continue
+              key="$(printf '%09d%09d%09d%09d' $(( 10#${BASH_REMATCH[1]} )) $(( 10#${BASH_REMATCH[2]} )) $(( 10#${BASH_REMATCH[3]} )) $(( 10#${BASH_REMATCH[4]:-0} )))"
+              if [[ "$key" < "$mine" ]] && [[ -z "$best_key" || "$key" > "$best_key" ]]; then
+                best_key="$key"
+                best="$one"
+              fi
+            done <<< "$(git tag --list 'v*')"
+            printf '%s' "$best"
+          }
+          package_contents() {
+            # git's fingerprints of everything of ours that goes into a package and
+            # that a person reads or runs. A path that is not there reads as "-".
+            local commit="$1" path
+            for path in web docs/INSTALL.md RELEASE-NOTES.md; do
+              git rev-parse --quiet --verify "${commit}:${path}" || echo "-"
+            done
+          }
           name_the_release() {
-            local kind="$1" commit="$2" text tags one n highest here web_here web_there
-            NUMBER=""; TAG=""; TAG_COMMIT=""; STATE=""
+            local kind="$1" commit="$2" text tags one n highest here count=0 web_here web_there
+            NUMBER=""; TAG=""; TAG_COMMIT=""; STATE=""; PREVIOUS=""
             if ! text="$(git show "${commit}:web/_core/version.php")"; then
               echo "::error::Could not read web/_core/version.php at commit ${commit}. No release can be named."
               return 1
@@ -318,15 +320,16 @@ jobs:
                     STATE="not-raised"
                   fi
                 fi
+                PREVIOUS="$(release_before main "$NUMBER" 0)"
                 ;;
-              rc)
+              rc | beta | alpha)
                 highest=0
                 here=""
-                tags="$(git tag --list "v${NUMBER}-rc.*")"
+                tags="$(git tag --list "v${NUMBER}-${kind}.*")"
                 while IFS= read -r one; do
-                  n="${one#"v${NUMBER}-rc."}"
-                  # Only a plain whole number counts: rc.2 does; rc.02 and rc.2b do not.
-                  [[ "$one" == "v${NUMBER}-rc."* && "$n" =~ ^(0|[1-9][0-9]*)$ ]] || continue
+                  n="${one#"v${NUMBER}-${kind}."}"
+                  # Only a plain whole number counts: .2 does; .02 and .2b do not.
+                  [[ "$one" == "v${NUMBER}-${kind}."* && "$n" =~ ^(0|[1-9][0-9]*)$ ]] || continue
                   if (( n > highest )); then
                     highest="$n"
                   fi
@@ -337,16 +340,23 @@ jobs:
                   fi
                 done <<< "$tags"
                 if [[ -n "$here" ]]; then
-                  TAG="v${NUMBER}-rc.${here}"
+                  count="$here"
+                  TAG="v${NUMBER}-${kind}.${count}"
                   TAG_COMMIT="$commit"
                   STATE="same-commit"
                 else
-                  TAG="v${NUMBER}-rc.$(( highest + 1 ))"
+                  count=$(( highest + 1 ))
+                  TAG="v${NUMBER}-${kind}.${count}"
                   STATE="new"
+                fi
+                PREVIOUS="$(release_before "$kind" "$NUMBER" "$count")"
+                if [[ "$STATE" == "new" && -n "$PREVIOUS" ]] && [[ "$(package_contents "$commit")" == "$(package_contents "refs/tags/${PREVIOUS}^{commit}")" ]]; then
+                  STATE="same-content"
+                  TAG_COMMIT="$(git rev-parse --verify "refs/tags/${PREVIOUS}^{commit}")"
                 fi
                 ;;
               *)
-                echo "::error::A release is named only for main or rc, not for '${kind}'."
+                echo "::error::A release is named only for main, rc, beta or alpha, not for '${kind}'."
                 return 1
                 ;;
             esac
@@ -359,34 +369,38 @@ jobs:
             exit 1
           fi
           COMMIT="$SHA"
-          NUMBER=""; TAG=""; TAG_COMMIT=""; STATE=""
+          NUMBER=""; TAG=""; TAG_COMMIT=""; STATE=""; PREVIOUS=""
           case "$EVENT $REF" in
-            "push refs/heads/main")               CHANNEL="live";  KIND="main" ;;
-            "push refs/heads/rc")                 CHANNEL="beta";  KIND="rc" ;;
-            "push refs/heads/beta")               CHANNEL="beta";  KIND="" ;;
-            "push refs/heads/alpha")              CHANNEL="alpha"; KIND="" ;;
-            "workflow_dispatch refs/heads/main")  CHANNEL="live";  KIND="" ;;
-            "workflow_dispatch refs/heads/rc")    CHANNEL="beta";  KIND="" ;;
-            "workflow_dispatch refs/heads/beta")  CHANNEL="beta";  KIND="" ;;
-            "workflow_dispatch refs/heads/alpha") CHANNEL="alpha"; KIND="" ;;
+            "push refs/heads/main")                            CHANNEL="live";  KIND="main" ;;
+            "push refs/heads/release-candidate")               CHANNEL="beta";  KIND="rc" ;;
+            "push refs/heads/beta")                            CHANNEL="beta";  KIND="beta" ;;
+            "push refs/heads/alpha")                           CHANNEL="alpha"; KIND="alpha" ;;
+            "workflow_dispatch refs/heads/main")               CHANNEL="live";  KIND="main" ;;
+            "workflow_dispatch refs/heads/release-candidate")  CHANNEL="beta";  KIND="rc" ;;
+            "workflow_dispatch refs/heads/beta")               CHANNEL="beta";  KIND="beta" ;;
+            "workflow_dispatch refs/heads/alpha")              CHANNEL="alpha"; KIND="alpha" ;;
             "push refs/tags/"*)
-              echo "::error::The tag ${REF#refs/tags/} was pushed by a person. By the owner's decision of 13 October 2026 this workflow makes the tags itself (v<number> on main, v<number>-rc.N on rc), and a tag pushed by hand publishes nothing. Nothing was built. The tag was left where it is, and it counts from now on: see 'A TAG PUSHED BY HAND' at the top of package.yml before leaving it there."
+              echo "::error::The tag ${REF#refs/tags/} was pushed by a person. This workflow makes the tags itself (owner, 13 October 2026), and a tag pushed by hand publishes nothing. Nothing was built. The tag was left where it is, and it counts from now on: see 'A TAG PUSHED BY HAND' at the top of package.yml before leaving it there."
               exit 1
               ;;
             *)
-              echo "::error::A package is built for the BRANCH main, rc, beta or alpha: by a push to it, or by a manual run started from it. This run was started by '$EVENT' of '$REF'."
+              echo "::error::A package is built for the BRANCH main, release-candidate, beta or alpha: by a push to it, or by a manual run started from it. This run was started by '$EVENT' of '$REF'."
               exit 1
               ;;
           esac
-          BRANCH="${REF#refs/heads/}"
+          # A manual run without the "publish" tick builds and checks only, and
+          # takes no release name.
+          if [[ "$EVENT" == "workflow_dispatch" && "$PUBLISH_ASKED" != "true" ]]; then
+            KIND=""
+          fi
 
           if [[ -n "$KIND" ]]; then
             name_the_release "$KIND" "$SHA"
-            if [[ "$KIND" == "main" ]]; then
-              WHAT="the live release"
-            else
-              WHAT="the release candidate"
-            fi
+            case "$KIND" in
+              main)  WHAT="the live release" ;;
+              rc)    WHAT="the release candidate" ;;
+              *)     WHAT="the ${KIND} pre-release" ;;
+            esac
             case "$STATE" in
               new)
                 WORDS="This commit is to be ${WHAT} ${TAG}. Whether it is published is the next job's decision: only with the switch PACKAGE_PUBLISH_ENABLED on. Either way the zip is kept on this run."
@@ -400,8 +414,12 @@ jobs:
                 # after the release must never exist.
                 TAG=""
                 ;;
+              same-content)
+                WORDS="Nothing new to release: web/, the installation guide and the release notes are all the same as at ${PREVIOUS} (commit ${TAG_COMMIT:0:12}). The zip of this commit is built without a release name and kept on this run. Nothing is published."
+                TAG=""
+                ;;
               not-raised)
-                echo "::error::The version number was not raised. web/_core/version.php on main says ${NUMBER}, and the tag ${TAG} is already on commit ${TAG_COMMIT:0:12}, where the web/ folder is not the same as this commit's (${SHA:0:12}). A tag is never moved and a Release is never replaced, so nothing is built and nothing is published. Raise the number in web/_core/version.php and merge again. (Nothing raises it on main by itself; it normally arrives already raised, from beta. If somebody pushed ${TAG} by hand onto the wrong commit, that tag is what is in the way.)"
+                echo "::error::The version number was not raised. web/_core/version.php on main says ${NUMBER}, and the tag ${TAG} is already on commit ${TAG_COMMIT:0:12}, where the web/ folder is not the same as this commit's (${SHA:0:12}). A tag is never moved and a Release is never replaced, so nothing is built and nothing is published. Raise the number in web/_core/version.php and merge again. (Nothing raises it on main by itself. If somebody pushed ${TAG} by hand onto the wrong commit, that tag is what is in the way.)"
                 exit 1
                 ;;
               *)
@@ -410,14 +428,14 @@ jobs:
                 ;;
             esac
             # A candidate for a number that is already live is allowed, but it
-            # is almost certainly a number somebody forgot to raise.
+            # is almost certainly a number somebody forgot to raise. Alpha and
+            # beta keep the number until the next release is prepared (D-024),
+            # so for them it is expected and only the notes mention it.
             if [[ "$KIND" == "rc" ]] && git rev-parse --quiet --verify "refs/tags/v${NUMBER}^{commit}" > /dev/null; then
-              echo "::warning::v${NUMBER} is already a live tag, so ${TAG} is a candidate for a number that was already released. When it reaches main the run there will stop with 'the version number was not raised', unless nothing under web/ has changed."
+              echo "::warning::v${NUMBER} is already a live tag, so ${TAG:-this commit} is a candidate for a number that was already released. When it reaches main the run there will stop with 'the version number was not raised', unless nothing under web/ has changed."
             fi
-          elif [[ "$EVENT" == "push" ]]; then
-            WORDS="Nothing is published from ${BRANCH}: this zip is only a download on this run. It was built from the commit that was merged, and carries that commit's version number. If the merge changed anything under web/, or CHANGELOG.md, version-bump.yml raises the number straight afterwards in a commit of its own, and GitHub starts no build for that commit: so ${BRANCH} then reads one number higher than this zip."
           else
-            WORDS="A manual run never publishes and never makes a tag. The zip is built without a release name and kept on this run."
+            WORDS="A manual run without the \"publish\" tick never publishes and never makes a tag. The zip is built without a release name and kept on this run."
           fi
 
           echo "Commit $COMMIT, channel $CHANNEL, name '${TAG:-none}'"
@@ -497,7 +515,8 @@ jobs:
           [[ "$INSTALLED" == "$VERSION" || "$INSTALLED" == "v$VERSION" ]] || { echo "::error::Asked for gitleaks ${VERSION}, got '${INSTALLED}'."; exit 1; }
 
       # Whether the name suits the channel word (no suffix on live; -beta or
-      # -rc on beta) and agrees with version.php is checked by guard G9.
+      # -rc on beta; -alpha.N on alpha) and agrees with version.php is checked
+      # by guard G9.
       # Neither build.sh nor the checker looks the name up among git's tags,
       # which is what lets a package be named for a tag that the publish job
       # has not made yet.
@@ -572,9 +591,7 @@ jobs:
           retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
 
       # The run's summary page says in words what was made and what was not,
-      # so that nobody has to read a log to find out. On alpha and beta this
-      # is also where the run says which version number the zip carries, and
-      # why it is not the raised one.
+      # so that nobody has to read a log to find out.
       - name: Say plainly what this run made
         env:
           ZIP: ${{ steps.build.outputs.zip }}
@@ -627,11 +644,14 @@ jobs:
   publish:
     name: Publish the package
     needs: build
-    # Only a push to main or rc reaches this job. A run for alpha or beta, a
-    # manual run and a tag pushed by hand never do. GitHub compares these
-    # names without minding capitals, so the job's first step asks again in
-    # bash, where "main" means exactly those four letters.
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rc')
+    # A push to one of the four branches, or a run started with the "publish"
+    # tick. A tag pushed by a person never reaches here (the build job stops).
+    # GitHub compares these names without minding capitals, so the job's first
+    # step asks again in bash, where "main" means exactly those four letters.
+    if: >-
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == true))
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release-candidate'
+      || github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/alpha')
     runs-on: ubuntu-latest
     permissions:
       contents: write     # to make the tag and the Release and attach the two files; nothing else here writes
@@ -670,6 +690,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
+          PUBLISH_ASKED: ${{ inputs.publish }}
           BUILT_TAG: ${{ needs.build.outputs.tag }}
           BUILT_ZIP: ${{ needs.build.outputs.zip }}
         run: |
@@ -692,21 +713,52 @@ jobs:
           # ---- THE ONE RULE FOR THE NAME OF A RELEASE ----------------------
           # This function is in this file TWICE, word for word: in the build
           # job's naming step and in the publish job's first step. The publish
-          # job cannot borrow it from the build job, because it takes no file
-          # from the repository. CHANGE BOTH TOGETHER. If the two ever
-          # disagree, the publish job's comparison fails and nothing is
-          # published.
+          # job cannot borrow it from the build job, because it takes no program
+          # from the repository. CHANGE BOTH TOGETHER.
+          # tools/package/name-release-selftest.sh fails if the two differ, and
+          # drives them against a made-up repository.
           # It reads only git's own record, never a file on disk: the number
           # from version.php AT the commit (read the way build.sh reads it),
-          # and the tags that exist. $1 is "main" or "rc"; $2 is the commit.
-          # It sets NUMBER, TAG, TAG_COMMIT and STATE. STATE is one of:
-          #   new          no such tag yet
-          #   same-commit  the tag is already on this very commit
-          #   same-web     main only: the tag is on another commit, where web/ is the same
-          #   not-raised   main only: the tag is on another commit, where web/ differs
+          # and the tags that exist. $1 is "main", "rc", "beta" or "alpha";
+          # $2 is the commit. It sets NUMBER, TAG, TAG_COMMIT, PREVIOUS (the
+          # release of the same kind before this one, or empty) and STATE:
+          #   new           no such tag yet
+          #   same-commit   the tag is already on this very commit
+          #   same-web      main only: the tag is on another commit, where web/ is the same
+          #   not-raised    main only: the tag is on another commit, where web/ differs
+          #   same-content  the other three: nothing that goes into a package has
+          #                 changed since the release before (PREVIOUS)
+          release_before() {
+            # The newest tag of kind $1 that sorts before number $2, count $3.
+            # Compared as numbers, part by part: .10 comes after .9.
+            local kind="$1" number="$2" count="$3" pattern one key mine best_key="" best=""
+            if [[ "$kind" == "main" ]]; then
+              pattern='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+            else
+              pattern="^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-${kind}\\.(0|[1-9][0-9]*)\$"
+            fi
+            mine="$(printf '%09d%09d%09d%09d' $(( 10#${number%%.*} )) $(( 10#$(cut -d. -f2 <<< "$number") )) $(( 10#${number##*.} )) "$count")"
+            while IFS= read -r one; do
+              [[ "$one" =~ $pattern ]] || continue
+              key="$(printf '%09d%09d%09d%09d' $(( 10#${BASH_REMATCH[1]} )) $(( 10#${BASH_REMATCH[2]} )) $(( 10#${BASH_REMATCH[3]} )) $(( 10#${BASH_REMATCH[4]:-0} )))"
+              if [[ "$key" < "$mine" ]] && [[ -z "$best_key" || "$key" > "$best_key" ]]; then
+                best_key="$key"
+                best="$one"
+              fi
+            done <<< "$(git tag --list 'v*')"
+            printf '%s' "$best"
+          }
+          package_contents() {
+            # git's fingerprints of everything of ours that goes into a package and
+            # that a person reads or runs. A path that is not there reads as "-".
+            local commit="$1" path
+            for path in web docs/INSTALL.md RELEASE-NOTES.md; do
+              git rev-parse --quiet --verify "${commit}:${path}" || echo "-"
+            done
+          }
           name_the_release() {
-            local kind="$1" commit="$2" text tags one n highest here web_here web_there
-            NUMBER=""; TAG=""; TAG_COMMIT=""; STATE=""
+            local kind="$1" commit="$2" text tags one n highest here count=0 web_here web_there
+            NUMBER=""; TAG=""; TAG_COMMIT=""; STATE=""; PREVIOUS=""
             if ! text="$(git show "${commit}:web/_core/version.php")"; then
               echo "::error::Could not read web/_core/version.php at commit ${commit}. No release can be named."
               return 1
@@ -735,15 +787,16 @@ jobs:
                     STATE="not-raised"
                   fi
                 fi
+                PREVIOUS="$(release_before main "$NUMBER" 0)"
                 ;;
-              rc)
+              rc | beta | alpha)
                 highest=0
                 here=""
-                tags="$(git tag --list "v${NUMBER}-rc.*")"
+                tags="$(git tag --list "v${NUMBER}-${kind}.*")"
                 while IFS= read -r one; do
-                  n="${one#"v${NUMBER}-rc."}"
-                  # Only a plain whole number counts: rc.2 does; rc.02 and rc.2b do not.
-                  [[ "$one" == "v${NUMBER}-rc."* && "$n" =~ ^(0|[1-9][0-9]*)$ ]] || continue
+                  n="${one#"v${NUMBER}-${kind}."}"
+                  # Only a plain whole number counts: .2 does; .02 and .2b do not.
+                  [[ "$one" == "v${NUMBER}-${kind}."* && "$n" =~ ^(0|[1-9][0-9]*)$ ]] || continue
                   if (( n > highest )); then
                     highest="$n"
                   fi
@@ -754,16 +807,23 @@ jobs:
                   fi
                 done <<< "$tags"
                 if [[ -n "$here" ]]; then
-                  TAG="v${NUMBER}-rc.${here}"
+                  count="$here"
+                  TAG="v${NUMBER}-${kind}.${count}"
                   TAG_COMMIT="$commit"
                   STATE="same-commit"
                 else
-                  TAG="v${NUMBER}-rc.$(( highest + 1 ))"
+                  count=$(( highest + 1 ))
+                  TAG="v${NUMBER}-${kind}.${count}"
                   STATE="new"
+                fi
+                PREVIOUS="$(release_before "$kind" "$NUMBER" "$count")"
+                if [[ "$STATE" == "new" && -n "$PREVIOUS" ]] && [[ "$(package_contents "$commit")" == "$(package_contents "refs/tags/${PREVIOUS}^{commit}")" ]]; then
+                  STATE="same-content"
+                  TAG_COMMIT="$(git rev-parse --verify "refs/tags/${PREVIOUS}^{commit}")"
                 fi
                 ;;
               *)
-                echo "::error::A release is named only for main or rc, not for '${kind}'."
+                echo "::error::A release is named only for main, rc, beta or alpha, not for '${kind}'."
                 return 1
                 ;;
             esac
@@ -771,17 +831,19 @@ jobs:
           }
           # ---- END OF THE ONE RULE ----------------------------------------
 
-          # THE REFUSAL (owner, 13 October 2026): nothing but a push to main
-          # or rc is ever published, whatever started the run.
-          if [[ "$EVENT" != "push" ]]; then
-            echo "::error::Publishing is refused for anything but a push to the branch main or rc. This run was started by '$EVENT' of '$REF'. Nothing is published."
+          # THE REFUSAL: nothing but a push to one of the four branches, or a
+          # run somebody started with the "publish" tick, is ever published.
+          if [[ "$EVENT" != "push" ]] && ! [[ "$EVENT" == "workflow_dispatch" && "$PUBLISH_ASKED" == "true" ]]; then
+            echo "::error::Publishing is refused for anything but a push, or a manual run with the publish box ticked. This run was started by '$EVENT' of '$REF'. Nothing is published."
             exit 1
           fi
           case "$REF" in
-            refs/heads/main) BRANCH="main"; PRERELEASE="no" ;;
-            refs/heads/rc)   BRANCH="rc";   PRERELEASE="yes" ;;
+            refs/heads/main)              BRANCH="main";              KIND="main";  PRERELEASE="no" ;;
+            refs/heads/release-candidate) BRANCH="release-candidate"; KIND="rc";    PRERELEASE="yes" ;;
+            refs/heads/beta)              BRANCH="beta";              KIND="beta";  PRERELEASE="yes" ;;
+            refs/heads/alpha)             BRANCH="alpha";             KIND="alpha"; PRERELEASE="yes" ;;
             *)
-              echo "::error::Publishing is refused for anything but a push to the branch main or rc. This run was started by '$EVENT' of '$REF'. Nothing is published."
+              echo "::error::Publishing is refused for anything but the branches main, release-candidate, beta and alpha. This run was started by '$EVENT' of '$REF'. Nothing is published."
               exit 1
               ;;
           esac
@@ -802,12 +864,12 @@ jobs:
             exit 1
           fi
 
-          name_the_release "$BRANCH" "$SHA"
+          name_the_release "$KIND" "$SHA"
           case "$STATE" in
             new | same-commit)
               EXPECTED_TAG="$TAG"
               ;;
-            same-web)
+            same-web | same-content)
               EXPECTED_TAG=""
               ;;
             not-raised)
@@ -835,14 +897,188 @@ jobs:
               exit 1
             fi
           fi
-          echo "Branch $BRANCH, commit ${SHA:0:12}, tag $TAG ($STATE), package '${ZIP:-none}', pre-release: $PRERELEASE"
+          LIVE_EXISTS="no"
+          if [[ "$KIND" != "main" ]] && git rev-parse --quiet --verify "refs/tags/v${NUMBER}^{commit}" > /dev/null; then
+            LIVE_EXISTS="yes"
+          fi
+          echo "Branch $BRANCH, commit ${SHA:0:12}, tag $TAG ($STATE), previous '${PREVIOUS:-none}', package '${ZIP:-none}', pre-release: $PRERELEASE"
           {
+            echo "kind=$KIND"
+            echo "number=$NUMBER"
+            echo "previous=$PREVIOUS"
+            echo "live_exists=$LIVE_EXISTS"
             echo "tag=$TAG"
             echo "zip=$ZIP"
             echo "prerelease=$PRERELEASE"
             echo "state=$STATE"
             echo "tag_commit=${TAG_COMMIT:0:12}"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the zip the build job checked
+        if: steps.decide.outputs.state == 'new' || steps.decide.outputs.state == 'same-commit'
+        uses: actions/download-artifact@v8
+        with:
+          name: installation-package
+          path: ${{ runner.temp }}/package
+
+      # The checksum comes from the build job's own report, not from the file
+      # that travelled with the zip, so the two cannot have been changed together.
+      - name: Check the zip is the one the build job checked
+        if: steps.decide.outputs.state == 'new' || steps.decide.outputs.state == 'same-commit'
+        env:
+          ZIP: ${{ steps.decide.outputs.zip }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/package"
+          echo "${SHA256}  ${ZIP}" | sha256sum -c -
+          sha256sum -c "${ZIP}.sha256"
+
+      # THE RELEASE NOTES (D-225). Written BEFORE the publish switch is read,
+      # so that a run with publishing off shows exactly what would be posted,
+      # and so that main's refusal ("no notes") comes before any tag is made.
+      #
+      # Everything read here is TEXT: RELEASE-NOTES.md out of the zip that has
+      # just been checked (guard G1 proved it is git's own copy), the previous
+      # release's copy out of git's record, and git's list of files added
+      # under web/_sql/. No program from the repository is run. Python is
+      # started with -I and from an empty folder, so it cannot pick up a file
+      # of somebody else's as one of its own modules.
+      # tools/package/name-release-selftest.sh lifts the program below out of
+      # this file and drives it.
+      - name: Write the release notes
+        if: steps.decide.outputs.state == 'new' || steps.decide.outputs.state == 'same-commit'
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+          ZIP: ${{ steps.decide.outputs.zip }}
+          KIND: ${{ steps.decide.outputs.kind }}
+          NUMBER: ${{ steps.decide.outputs.number }}
+          PREVIOUS: ${{ steps.decide.outputs.previous }}
+          LIVE_EXISTS: ${{ steps.decide.outputs.live_exists }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/notes"
+          cd "$RUNNER_TEMP/notes"
+          unzip -p "$RUNNER_TEMP/package/$ZIP" RELEASE-NOTES.md > current.md
+          : > previous.md
+          : > added.txt
+          : > changed.txt
+          if [[ -n "$PREVIOUS" ]]; then
+            # A release from before RELEASE-NOTES.md existed has none: then
+            # everything in today's file is new.
+            git -C "$RUNNER_TEMP/record.git" show "refs/tags/${PREVIOUS}:RELEASE-NOTES.md" > previous.md 2> /dev/null || : > previous.md
+            git -C "$RUNNER_TEMP/record.git" diff --no-renames --name-only --diff-filter=A "refs/tags/${PREVIOUS}" "$SHA" -- web/_sql/ > added.txt
+            git -C "$RUNNER_TEMP/record.git" diff --no-renames --name-only "refs/tags/${PREVIOUS}" "$SHA" -- web/_sql/full_schema.sql > changed.txt
+          fi
+          export REPO_ADDRESS="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          python3 -I - > notes.md <<'PYEOF'
+          import os
+          import re
+          import sys
+
+          # ---- THE RELEASE NOTES PROGRAM ----
+          env = os.environ
+          tag, kind, number = env["TAG"], env["KIND"], env["NUMBER"]
+          previous, zip_name = env["PREVIOUS"], env["ZIP"]
+
+
+          def read(name):
+              with open(name, encoding="utf-8") as handle:
+                  return handle.read()
+
+
+          def sections(text):
+              """{heading: [bullet, ...]} for every "## " section. A bullet is a
+              line starting "- " with its indented continuation lines."""
+              found, heading, inside = {}, None, False
+              text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+              for line in text.split("\n"):
+                  if line.startswith("## "):
+                      heading, inside = line[3:].strip(), False
+                      found.setdefault(heading, [])
+                  elif heading is None:
+                      continue
+                  elif line.startswith("- "):
+                      found[heading].append(line.rstrip())
+                      inside = True
+                  elif inside and line.startswith(" ") and line.strip() != "":
+                      found[heading][-1] += "\n" + line.rstrip()
+                  else:
+                      inside = False
+              return found
+
+
+          current, before = sections(read("current.md")), sections(read("previous.md"))
+
+
+          def of_number(found):
+              for heading, bullets in found.items():
+                  if heading == number or heading.startswith(number + " "):
+                      return bullets
+              return []
+
+
+          out = []
+          if kind == "main":
+              new = of_number(current)
+              if not new:
+                  print(f"::error::RELEASE-NOTES.md has no section \"## {number}\" with at least one line in it, so the live release is not published. "
+                        "Run the Version Bump workflow when preparing a release (it turns \"## Unreleased\" into that section), or add the section by hand, "
+                        "and merge again.", file=sys.stderr)
+                  sys.exit(1)
+              out += [f"The finished release of WebMS Intra {number}, for a portal in real use.", ""]
+              out += [f"## What's new in {number}", ""] + new
+          else:
+              words = {"rc": "Release candidate", "beta": "Beta test build", "alpha": "Alpha test build"}[kind]
+              count = tag.rsplit(".", 1)[1]
+              out += [f"**{words} {count} of WebMS Intra {number}. This is a pre-release, for trying out on a test copy, not for a portal your members use.**",
+                      "A new installation made from it is marked as a test copy, which only staff can sign in to. "
+                      "Unpacked over an existing portal, it does not change which kind of copy that portal is."]
+              if env["LIVE_EXISTS"] == "yes":
+                  out += ["", f"Version {number} has already been released as a finished version. This build carries later work under the same number."]
+              if previous:
+                  seen = {bullet for bullets in before.values() for bullet in bullets}
+                  new = [bullet for bullets in current.values() for bullet in bullets if bullet not in seen]
+                  out += ["", f"## What's new since {previous}", ""]
+              else:
+                  new = current.get("Unreleased", []) + of_number(current)
+                  out += ["", "## What's new", ""]
+              out += new or ["No user-visible change was described for this build."]
+
+          out += ["", "## Database upgrade", ""]
+          added = [path for path in read("added.txt").split("\n") if re.fullmatch(r"web/_sql/[0-9]+_[^/]+\.sql", path)]
+          unnumbered = "" if kind == "main" else (
+              f" A test build keeps the version number, so a portal that already shows {number} will not close itself while the upgrade waits: "
+              "open Admin, then the Upgrade page, and run it before anybody uses the portal.")
+          if not previous:
+              out += ["This is the first release of its kind, so there is nothing to compare it with. If you unpack it over an existing portal, "
+                      "open Admin, then the Upgrade page, straight away and run anything it lists." + unnumbered]
+          elif added:
+              out += [f"**Yes.** Since {previous} there {'is 1 new database upgrade step' if len(added) == 1 else f'are {len(added)} new database upgrade steps'}. "
+                      "Make a backup first. After unpacking, open Admin, then the Upgrade page, and press its button." + unnumbered]
+          elif read("changed.txt").strip():
+              out += [f"No new upgrade step since {previous}, but the database layout used for a NEW installation has changed. "
+                      "A portal upgraded from an earlier package does not receive that change."]
+          else:
+              out += [f"No. Nothing about the database changed since {previous}."]
+
+          out += ["", "## Installing or upgrading", "",
+                  f"One download does both: `{zip_name}`. Unpack it for a new installation, or over an existing portal to upgrade it "
+                  "(make a backup first). The steps, using only your hosting panel's file manager, are in `INSTALL.md` inside the zip.",
+                  "", "## Checking your download", "",
+                  f"SHA-256 checksum of `{zip_name}`: `{env['SHA256']}` (also in `{zip_name}.sha256`).",
+                  "", f"Built from commit `{env['SHA']}`. Technical detail for developers: "
+                  f"[CHANGELOG.md]({env['REPO_ADDRESS']}/blob/{tag}/CHANGELOG.md)."]
+          print("\n".join(out))
+          # ---- END OF THE RELEASE NOTES PROGRAM ----
+          PYEOF
+          cat notes.md
+          {
+            echo "### Release notes for $TAG"
+            echo
+            cat notes.md
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # THE ONE DECISION about publishing. It is made here, once, in bash,
       # where 'true' means exactly those four small letters. Every later step
@@ -865,6 +1101,7 @@ jobs:
           TAG: ${{ steps.decide.outputs.tag }}
           STATE: ${{ steps.decide.outputs.state }}
           TAG_COMMIT: ${{ steps.decide.outputs.tag_commit }}
+          PREVIOUS: ${{ steps.decide.outputs.previous }}
         run: |
           set -euo pipefail
           say() {
@@ -875,10 +1112,16 @@ jobs:
             case "$STATE" in
               new)         WOULD="it would have made the tag $TAG and a Release for it" ;;
               same-commit) WOULD="it would have made the Release for the tag $TAG, which is already on this commit, unless that Release is already there" ;;
+              same-content) WOULD="it would have published nothing all the same, because nothing in a package has changed since $PREVIOUS" ;;
               *)           WOULD="it would have published nothing all the same, because $TAG is already the tag of commit $TAG_COMMIT and nothing under web/ differs" ;;
             esac
             echo "publish=no" >> "$GITHUB_OUTPUT"
             say "Publishing is OFF (the repository variable PACKAGE_PUBLISH_ENABLED is not exactly 'true'). The package was built and checked and is kept as a download on this run. NOTHING was released and no tag was made. With publishing on, $WOULD."
+            exit 0
+          fi
+          if [[ "$STATE" == "same-content" ]]; then
+            echo "publish=no" >> "$GITHUB_OUTPUT"
+            say "Publishing is on, and there is nothing new to release: nothing in a package has changed since $PREVIOUS. NOTHING was released."
             exit 0
           fi
           if [[ "$STATE" == "same-web" ]]; then
@@ -909,71 +1152,6 @@ jobs:
             say "Publishing is ON: the tag $TAG is already on this commit and has no Release yet, so the Release will be made for it."
           fi
 
-      - name: Fetch the zip the build job checked
-        if: steps.switch.outputs.publish == 'yes'
-        uses: actions/download-artifact@v8
-        with:
-          name: installation-package
-          path: ${{ runner.temp }}/package
-
-      # The checksum comes from the build job's own report, not from the file
-      # that travelled with the zip, so the two cannot have been changed together.
-      - name: Check the zip is the one the build job checked
-        if: steps.switch.outputs.publish == 'yes'
-        env:
-          ZIP: ${{ steps.decide.outputs.zip }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/package"
-          echo "${SHA256}  ${ZIP}" | sha256sum -c -
-          sha256sum -c "${ZIP}.sha256"
-
-      # Every "## [version] …" section of CHANGELOG.md for this version, as
-      # release.yml did. Unlike release.yml, a missing section is said out loud.
-      # The changelog is read out of the zip that has just been checked: it is
-      # git's own copy at the commit of this run (guard G1 proved that). Python
-      # is started with -I and from an empty folder, so it cannot pick up a
-      # file of somebody else's as one of its own modules.
-      - name: Write the release notes
-        if: steps.switch.outputs.publish == 'yes'
-        env:
-          TAG: ${{ steps.decide.outputs.tag }}
-          ZIP: ${{ steps.decide.outputs.zip }}
-        run: |
-          set -euo pipefail
-          VERSION="${TAG#v}"
-          mkdir "$RUNNER_TEMP/notes"
-          cd "$RUNNER_TEMP/notes"
-          unzip -p "$RUNNER_TEMP/package/$ZIP" CHANGELOG.md > changelog.md
-          python3 -I - "$VERSION" changelog.md > notes.md <<'PYEOF'
-          import re
-          import sys
-
-          version, changelog = sys.argv[1], sys.argv[2]
-          # A release candidate (1.5.0-rc.1) is described by the section for 1.5.0.
-          number = version.split('-')[0]
-          with open(changelog, encoding='utf-8') as handle:
-              content = handle.read()
-          pattern = r'## \[' + re.escape(number) + r'\][^\n]*\n(?:(?!^## \[).*\n?)*'
-          sections = re.findall(pattern, content, flags=re.MULTILINE)
-          if sections:
-              print('\n'.join(section.rstrip() for section in sections))
-          else:
-              print(f'Release {version}')
-              print(f'::warning::CHANGELOG.md has no section for {number}; the release notes say only "Release {version}".', file=sys.stderr)
-          PYEOF
-          # Where somebody who has just downloaded the zip starts. The guide
-          # is inside it (guard G10 refuses a package without one).
-          {
-            echo
-            echo "---"
-            echo "To install or to upgrade, read \`INSTALL.md\`, which is inside \`${ZIP}\`. It needs a hosting panel's file manager and nothing else."
-            echo
-            echo "Checksum (SHA-256) of \`${ZIP}\`: \`${SHA256}\`"
-            echo "To check a download: \`sha256sum -c ${ZIP}.sha256\`"
-          } >> notes.md
-          cat notes.md
-
       # THE ONLY STEP THAT WRITES TO THE REPOSITORY. It runs last, after the
       # zip has been checked and the notes written, so that a fault earlier on
       # leaves no tag behind.
@@ -984,11 +1162,10 @@ jobs:
       # push is refused the step stops and nothing is published.
       #
       # THE RELEASE is made with the gh program, not a third-party action: it
-      # is what release.yml already used, and it is one fewer outside thing to
-      # trust. "--verify-tag" makes gh stop if the tag is not there, instead
-      # of making one of its own on whatever the default branch holds. A
-      # release candidate is marked as a pre-release, so "Latest" is always a
-      # live one. There is no "attach to a Release that already exists" any
+      # is one fewer outside thing to trust. "--verify-tag" makes gh stop if
+      # the tag is not there, instead of making one of its own on whatever the
+      # default branch holds. Everything but main is marked as a pre-release,
+      # so "Latest" is always a live one. There is no "attach to a Release that already exists" any
       # more: the deciding step above answers "no" in that case.
       #
       # IF THE TAG IS MADE AND THE RELEASE THEN FAILS, the tag stays (it is
@@ -1030,12 +1207,15 @@ jobs:
           fi
           cd "$RUNNER_TEMP/package"
           ARGS=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "WebMS Intra $TAG" --notes-file "$RUNNER_TEMP/notes/notes.md" --verify-tag)
+          # Only a release from main may ever be shown as "Latest".
           if [[ "$PRERELEASE" == "yes" ]]; then
-            ARGS+=(--prerelease)
+            ARGS+=(--prerelease --latest=false)
+          else
+            ARGS+=(--latest)
           fi
           gh "${ARGS[@]}" "$ZIP" "${ZIP}.sha256"
           if [[ "$PRERELEASE" == "yes" ]]; then
-            DONE="Published $ZIP as the release candidate $TAG, marked as a pre-release."
+            DONE="Published $ZIP as $TAG, marked as a pre-release."
           else
             DONE="Published $ZIP as the live release $TAG."
           fi

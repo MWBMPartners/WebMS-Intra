@@ -1,0 +1,47 @@
+# Release notes
+
+<!--
+What changed, in plain English, for the people who use and run the portal
+(D-225). CHANGELOG.md beside this file is the technical record; this one is
+what appears on each GitHub release and is carried inside every package.
+
+HOW TO WRITE IT
+  - Add a line under "## Unreleased" with every change under web/. One line
+    per change, starting "- "; a long one carries on with an indented line.
+  - Say what somebody using or running the portal will notice. No file names,
+    table names or code.
+  - A change nobody could notice may instead carry the line
+    "Release-note: none" in its commit message.
+  - When a release is prepared, the Version Bump workflow turns
+    "## Unreleased" into "## <number> — <date>" and starts a new one. The live
+    release (from main) is not published without that section.
+
+tools/audit-checks/check_release_notes.py checks the shape.
+-->
+
+## Unreleased
+
+- This is the first set of release notes. The lines below describe the most recent work; the full history is in
+  the developer change log.
+- Exchange rates: the portal fetches them daily from the European Central Bank, an administrator can type their
+  own, and monthly spending limits for AI, translation and transcription are now checked in each company's own
+  currency. Spending on text messages is recorded but has no
+  monthly money limit; the daily limit on the number of texts still applies.
+- Two accounts that belong to one person can be merged: an administrator starts it, and only the person can
+  complete it.
+- Leaving and consent: the portal records when somebody's membership was switched off, and old consent records
+  can be cleared after a period you choose.
+- Erasure requests remove more: remembered map positions of the person's own addresses and more network addresses.
+- When an offboarded person is brought back, an erasure request that offboarding filed and that is still waiting
+  is cancelled. Offboarding somebody signs them out.
+- Administrators are told when an erasure request is waiting.
+- A member's full copy of their data includes more of their own records, with plain names.
+- Restoring a whole database signs everybody out.
+- Invitations can grant a role; wording about tax receipts follows each organisation's own choice; a giving
+  statement names the organisation that issued it.
+- The follow-up list of first-time visitors is only for the people who follow them up.
+- The API documentation is only for administrators and people holding an API key.
+- Linking a Microsoft or Google sign-in never creates an account or switches who is signed in.
+- An event held at somebody's home no longer asks an outside map company for a map.
+- The privacy pages name every outside company the portal can contact.
+- Many smaller corrections to forms, error messages, the installation guide and pages on phones.

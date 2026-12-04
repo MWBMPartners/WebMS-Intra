@@ -1468,12 +1468,15 @@ place (`Geocoder::answer()`) and must be a real position; the cache is kept per 
 - `gitleaks` CLI for secret scanning (free MIT binary, not the licensed action).
 - Repo config audit workflow (#108).
 - `version-bump.yml`, `changelog.yml`, `auto-merge-alpha.yml`.
-- Installation zips built by themselves (#499): `package.yml` builds and checks
-  one on every merge into `alpha`, `beta`, `rc` or `main`, and publishes a
-  GitHub Release for `rc` (pre-release) and `main`. Nobody pushes a tag any
-  more — a tag pushed by hand publishes nothing. `release.yml`, which did that,
-  is gone. Publishing stays off until a repository variable switches it on, and
-  none of this has yet run on GitHub.
+- Installation zips and releases made by themselves (#499, #1166; D-225):
+  `package.yml` builds and checks one on every merge into `alpha`, `beta`,
+  `release-candidate` or `main` and publishes it as a GitHub Release (a
+  pre-release except on `main`) with plain-English notes from
+  `RELEASE-NOTES.md`; one zip serves installing and upgrading. A tag pushed by
+  hand publishes nothing. Publishing stays off until a repository variable
+  switches it on, and none of this has yet run on GitHub. Until `package.yml`
+  is on `main`, an `alpha` pull request that GitHub auto-merges produces no
+  build.
 - Most self-tests run on every pull request (`portal-selftests.yml`,
   `mail-selftests.yml`, `calendar-selftests.yml`). `portal-selftests.yml` and
   `mail-selftests.yml` run their database checks against both MySQL 8.0.36 and

@@ -15,7 +15,10 @@ anything to show, and step 11 after it has finished. Each heading below says whi
 
 ## Before you start
 
-You need the package, a file named like `webms-intra-1.5.0.zip`. Beside it on the download page is a small file
+You need the package, a file named like `webms-intra-1.5.0.zip`, from the "Releases" page of the project (or from
+whoever supplies your portal). The same file is used for a new installation and for an upgrade. A release marked
+"Pre-release", with `alpha`, `beta` or `rc` in its name, is a test copy: do not use one for a portal people rely on.
+A new installation of a test copy asks everybody to sign in as staff. Beside the package on the download page is a small file
 with the same name and `.sha256` on the end. It holds the package's checksum: a long line of letters and digits
 worked out from the whole zip, which comes out differently if anything at all in the zip has changed. Comparing it
 is optional. It shows that your download is complete and is the file that was published. To work out the checksum
@@ -449,7 +452,8 @@ which copy this is (`.channel`) stay as they are: no package holds any of them.
   database one small question on every request. So open the Upgrade page all the same.
 
 A package that brings a database upgrade always carries a higher version number than the one you run, and that
-is how the portal knows to close itself. If step 10 below shows the same version as before while database
+is how the portal knows to close itself. **Test copies (pre-releases) are the exception:** they keep the same version
+number from one to the next, so after unpacking one, always open the Upgrade page yourself. If step 10 below shows the same version as before while database
 upgrades are listed as waiting, run them before anybody uses the portal: open Admin, then the "Open the Upgrade page" card, and press the
 "Run … Pending Migration" button. The portal takes a safety copy of the database first.
 
@@ -462,9 +466,9 @@ has another name" below before you unpack: there is one more thing to do.
 
 ### Before you unpack anything
 
-1. **Read the new version's notes first.** They are in the new zip, in the file `CHANGELOG.md`: open the zip on
-   your own computer and open that file with any text editor, such as Notepad. It is long, and the newest changes
-   are at the top. Look for the entries whose headings mention **upgrading**. Some things have to be done
+1. **Read the new version's notes first.** The short, plain notes are on the release's page and in the new zip, in
+   `RELEASE-NOTES.md`. The full record is in `CHANGELOG.md` beside it: open the zip on your own computer and open
+   that file with any text editor, such as Notepad. It is long, and the newest changes are at the top. Look for the entries whose headings mention **upgrading**. Some things have to be done
    **before** the new files are uploaded, and those entries are where they are written. For a portal installed
    before October 2026, read these five entries in full. Each is given here by words from its heading, so that
    the text editor's "Find" takes you to it:

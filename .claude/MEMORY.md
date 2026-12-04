@@ -75,10 +75,11 @@ suspicion — they have gone stale before. Confirm against the code:
 
 ## Branch and release rules
 
-Promotion is planned as `alpha` → `beta` → `rc` → `main`, with `main` as
-production. **The branch is called `rc`, not `release-candidate`, and it does
-not exist yet** — nothing in the repository creates it, and
-`.github/workflows/package.yml` says so in its own header. So the promotion
+Promotion is planned as `alpha` → `beta` → `release-candidate` → `main`, with
+`main` as production. **The third branch is called `release-candidate` (D-225,
+4 December 2026; earlier notes called it `rc`), and it does not exist yet** —
+nothing in the repository creates it.
+So the promotion
 that really runs today is `alpha` → `beta` → `main`, each branch deploying to
 its own web folder (the table is in `DEV_NOTES.md`).
 

@@ -13,7 +13,7 @@ Before doing anything else, read:
 4. The top of `.claude/HANDOFF.md` — the current state of the work and what
    to do next.
 
-The three most important rules, in one line each:
+The most important rules, briefly:
 
 - **Write everything in plain, ordinary English** — chat replies, code
   comments, commit messages, issues, pull requests — for a capable reader
@@ -25,5 +25,8 @@ The three most important rules, in one line each:
   real problem (what counts as one is defined in `.OpenAI/CONTEXT.md`,
   rule 2).
 - **One source of truth per job (D-214):** `.claude/HANDOFF.md` (the one handoff) and `docs/PROJECT.md` (goals, requirements and prerequisites, plans) are kept current as the work happens and are written for any LLM platform to resume from; GitHub issues and milestones are the source of truth for what is done; documentation and the API description are corrected with every change.
+- **Merging into `alpha` (D-226):** allowed ahead of the Codex review once the deploy secrets are in place; no other branch.
+- **Releases are made by the release branches (D-225):** add a plain-English line to `RELEASE-NOTES.md` with every
+  change under `web/`, and never push a `v*` tag by hand.
 - **Keep `.claude/HANDOFF.md` current as the work happens**, so any AI
   coding tool can resume the work cold at any point.

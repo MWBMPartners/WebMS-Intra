@@ -1797,11 +1797,11 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     - **Not every test runs automatically.** `tools/page-scripts-selftest.php`, `tools/qr-selftest.php` and seven of
       the 32 scripts in `tools/audit-checks/` are named in no workflow — two of those seven being the tripwires added
       for #625 and #622. A tripwire nothing runs is a comment. Tracked as #637.
-    - **Installation zips and releases are automatic** (`package.yml`): a merge into `main` publishes the release, a
-      merge into `rc` a pre-release, and a merge into `alpha` or `beta` keeps the zip as a download on the run.
-      **Pushing a `v*` tag by hand publishes nothing and still takes the name.** `release.yml` is deleted. A merge
-      GitHub makes by itself raises no event, so `auto-merge-alpha.yml` starts both `deploy.yml` and `package.yml`
-      after an alpha merge; anything else that should happen on such a merge needs a line there too.
+    - **Installation zips and releases are automatic** (`package.yml`; rule 47): a merge into `main`,
+      `release-candidate`, `beta` or `alpha` publishes a release (a pre-release except `main`), once the repository's
+      publishing switch is on. **Pushing a `v*` tag by hand publishes nothing and still takes the name.** `release.yml`
+      is deleted. A merge GitHub makes by itself raises no event, so `auto-merge-alpha.yml` starts both `deploy.yml`
+      and `package.yml` after an alpha merge; anything else that should happen on such a merge needs a line there too.
     *(`.claude/CLAUDE.md` → "Monitor and fix the pull-request security checks".)*
 
 23. **Erasure and the activity log (#626).** Every activity record must NAME ITS PERSON in `userID`:
@@ -2768,7 +2768,7 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     '.workflows[].path' | sort > /tmp/reg; ls .github/workflows/*.yml | sort | comm -13 /tmp/reg -`.
     `pr-security.yml` IS registered, so its hard gates are real. Two of the six are worse than
     "never run": they cannot run. `package.yml` — the thing that builds the customer's installation
-    zip — triggers only on a push to `main`/`rc`/`beta`/`alpha` or a `v*` tag, and on
+    zip — triggers only on a push to `main`/`release-candidate`/`beta`/`alpha` or a `v*` tag, and on
     `workflow_dispatch`, which needs the file on the DEFAULT branch; so pushing this working branch
     fires nothing and nothing can dispatch it, and the release build will first be executed by
     GitHub at the merge. `end-of-life-watch.yml`'s `schedule` is in the same position, though its
@@ -2853,6 +2853,15 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     instead of an aside, and the owner then has to nudge for work that was already decided. The only reasons to end
     a turn remain a question only the owner can answer (ask it and carry on with everything not blocked), or
     something genuinely destructive needing approval first. Sharpens rule D-009 (never wait for a nudge).
+47. **Releases are made by the release branches (D-225).** Add a plain-English line to `RELEASE-NOTES.md` under
+    "## Unreleased" with every change under `web/` (or put `Release-note: none` in the commit message), and never push
+    a `v*` tag by hand. Details: `docs/decisions/225-every-release-branch-publishes-its-package-automatically.md`;
+    Claude reads the same rule in `.claude/CLAUDE.md`. Until `package.yml` is on `main`, an `alpha` pull request that
+    GitHub auto-merges produces no build.
+48. **The merge into `alpha` may go ahead of the Codex review (D-226)** once the deploy secrets are in place; every
+    other branch still waits for it. Leave `PACKAGE_PUBLISH_ENABLED` unset until the owner says whether `alpha`
+    pre-releases may be published before that review.
+
 
 ## A member's chosen language is applied now (#763, migration 251 — D-060, D-061)
 
@@ -3727,13 +3736,10 @@ codebase answer it?* If not, it is not ready.
 ## A few more things worth knowing
 
 - **Branches are meant to be promoted through four steps on the way to
-  production, per the 7 September 2026 memory: `alpha` → `beta` → `rc` →
-  `main`.** `main` is what customers actually run. **The third branch is
-  called `rc`, not `release-candidate`, and it does not exist** — nothing in
-  the repository creates it, and `.github/workflows/package.yml` says exactly
-  that in its own header while describing what it would build if it did. So
-  the four-step flow is the intended design; what runs today is `alpha` →
-  `beta` → `main`. **One
+  production: `alpha` → `beta` → `release-candidate` → `main`.** `main` is what
+  customers actually run. **The third branch is called `release-candidate`
+  (D-225; older notes called it `rc`), and it does not exist yet** — nothing in
+  the repository creates it. What runs today is `alpha` → `beta` → `main`. **One
   working branch at a time**, currently
   `claude/alpha-wip`, created from the tip of `alpha`. All new work happens
   there; no second pull request is opened while one is already open against
