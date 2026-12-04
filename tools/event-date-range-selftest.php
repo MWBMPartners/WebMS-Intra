@@ -139,6 +139,9 @@ try {
     refuse("could not reach {$dbName} on {$dbHost}:{$dbPort}");
 }
 $state['db'] = $db;
+// Two plants below depend on how the database reads a value the portal should
+// never have sent it, and MariaDB reads both differently from MySQL.
+$isMariaDb = stripos((string) $db->server_info, 'mariadb') !== false;
 
 $tables = (int) ($db->query(
     'SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()'
@@ -1022,8 +1025,13 @@ $plant('_apps/calendar/manage/save.php', "\$endRead   = \$endDateTime === '' ? '
 $clearEvents();
 $pg  = $offsetRun();
 $unplant('_apps/calendar/manage/save.php', $was);
-check('P4e the text fallback back: the offset start is STORED past the range again', [$pg['start']['saved'], $rowNamed('P1045 offset start')['startDateTime'] ?? null],
-    [1, ($L + 1) . '-01-01 04:30:00']);
+// MySQL converts the offset and stores a date past the edge; MariaDB cannot
+// read an offset in a date and stores nothing, so there the database itself
+// stops it (seen on 10.x/11.4/12.3, first run on GitHub, 4 December 2026).
+check($isMariaDb === true ? 'P4e the text fallback back: MariaDB itself refuses the offset start, so nothing is stored'
+        : 'P4e the text fallback back: the offset start is STORED past the range again',
+    [$pg['start']['saved'], $rowNamed('P1045 offset start')['startDateTime'] ?? null],
+    $isMariaDb === true ? [0, null] : [1, ($L + 1) . '-01-01 04:30:00']);
 
 // Plants C and D: the end-before-start comparison weakened two ways.
 $was = $plant('_apps/calendar/manage/save.php', "if (\$endDateTime !== '' && \$endDateTime < \$startDateTime) {",
@@ -1056,7 +1064,10 @@ $clearEvents();
 $pg  = $rawRun();
 $unplant('_apps/calendar/manage/save.php', $was);
 check('P10 the INSERT binding the raw post: the create checks go red (lower-case t and fraction no longer stored as the reading)',
-    [$pg['t'][0] === '2030-06-01 10:00:00', $pg['fraction'][0] === '2030-06-01 10:00:45'], [false, false]);
+    [$pg['t'][0] === '2030-06-01 10:00:00', $pg['fraction'][0] === '2030-06-01 10:00:45'],
+    // MariaDB drops a fraction of a second where MySQL rounds it, so there the
+    // raw fraction stores the same value as the reading; the lower-case t still shows the plant.
+    [false, $isMariaDb]);
 
 // Plant B: the UPDATE binds the raw posted start and end again.
 $was = $plant('_apps/calendar/manage/save.php', '$eventName, $description, $startDateTime, $endDt,',

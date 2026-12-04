@@ -109,7 +109,15 @@ foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $name) {
     //   - "Factory": offset 0 but shown "-00", which means "place unknown".
     // "Iceland" fails the last part (it once had an offset of -968 seconds):
     // it is a place that happens to be on GMT today, not UTC.
-    $zone  = new DateTimeZone($name);
+    // A Linux PHP built to read the system's zone files can LIST a name that
+    // is not a zone ("leapseconds", seen on GitHub's Ubuntu runner on
+    // 4 December 2026) and throws when asked to open it. Nobody can use such a
+    // name as a time zone, so it is passed over rather than ending the check.
+    try {
+        $zone = new DateTimeZone($name);
+    } catch (Exception $e) {
+        continue;
+    }
     $steps = $zone->getTransitions(-2147483648, 4102444800);
     $isUtcItself = true;
     foreach (['2026-01-15 12:00:00', '2026-07-15 12:00:00'] as $moment) {

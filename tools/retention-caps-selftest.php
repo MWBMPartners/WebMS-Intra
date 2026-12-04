@@ -1818,7 +1818,12 @@ rc_check('…and nor is a +05:00 one (ended 17:00 on its clock = 12:00 UTC)',
 $rcEarliestOffset = PHP_INT_MAX;
 $rcEarliestZone   = '';
 foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $rcZone) {
-    $rcOff = (new DateTimeImmutable('now', new DateTimeZone($rcZone)))->getOffset();
+    // A Linux PHP may list a name it cannot open ("leapseconds"): not a zone.
+    try {
+        $rcOff = (new DateTimeImmutable('now', new DateTimeZone($rcZone)))->getOffset();
+    } catch (Exception $e) {
+        continue;
+    }
     if ($rcOff < $rcEarliestOffset) {
         $rcEarliestOffset = $rcOff;
         $rcEarliestZone   = $rcZone;
