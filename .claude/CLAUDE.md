@@ -580,7 +580,7 @@ merge made by a person does. **Add a plain-English line to `RELEASE-NOTES.md` un
 `Release-note: none` in the commit message. **Never push a `v*` tag by hand.** Details:
 `docs/decisions/225-every-release-branch-publishes-its-package-automatically.md`. Codex reads the same rule as rule 47
 of `.OpenAI/CONTEXT.md`. **The merge into `alpha` may go ahead of the Codex review once the deploy secrets are in
-place (D-226);** every other branch still waits for it. `alpha` pre-releases may be published before that review
+place (D-226; the first one went ahead without them, with deploying off, D-230);** every other branch still waits for it. `alpha` pre-releases may be published before that review
 (D-228). Old releases are all kept (D-227).
 
 ## Report at a commit boundary — and keep going in the same turn (D-045)

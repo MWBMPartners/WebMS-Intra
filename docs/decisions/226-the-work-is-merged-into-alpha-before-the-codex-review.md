@@ -1,7 +1,8 @@
 # D-226 · The work is merged into `alpha` once the missing deploy secrets are in place, ahead of the Codex review
 
 **Date:** 2026-12-04  
-**Status:** in force
+**Status:** in force, in part superseded  
+**Superseded in part by:** D-230
 
 **Question:** automatic releases and the fixed deploy only work once the working branch is merged into `alpha`. D-007 says no merge request is raised until the one full Codex review is done, and the pilot comes first. Does that still stand?
 

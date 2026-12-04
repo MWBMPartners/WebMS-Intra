@@ -281,11 +281,12 @@ appended with its real date and a note that it was added later.
 | [D-223](223-remove-is-hidden-on-a-one-organisation-portal.md) | 2026-11-17 | D-223 · "Remove" on the organisation users page is hidden on a one-organisation portal | in force |
 | [D-224](224-the-pilot-zip-is-kept-as-a-draft-github-release.md) | 2026-11-17 | D-224 · The pilot zip is also kept as a DRAFT GitHub release | in force |
 | [D-225](225-every-release-branch-publishes-its-package-automatically.md) | 2026-12-04 | D-225 · Every release branch publishes its package to GitHub Releases automatically | in force |
-| [D-226](226-the-work-is-merged-into-alpha-before-the-codex-review.md) | 2026-12-04 | D-226 · The work is merged into `alpha` once the missing deploy secrets are in place, ahead of the Codex review | in force |
+| [D-226](226-the-work-is-merged-into-alpha-before-the-codex-review.md) | 2026-12-04 | D-226 · The work is merged into `alpha` once the missing deploy secrets are in place, ahead of the Codex review | in force, in part superseded |
 | [D-227](227-old-releases-are-all-kept.md) | 2026-12-04 | D-227 · Old releases are all kept | in force |
 | [D-228](228-alpha-pre-releases-may-be-published-before-the-codex-review.md) | 2026-12-04 | D-228 · `alpha` pre-releases may be published before the Codex review | in force |
 | [D-229](229-the-pilot-draft-release-is-replaced-when-the-zip-is-rebuilt.md) | 2026-12-04 | D-229 · The pilot draft release is replaced when the pilot zip is rebuilt | in force |
+| [D-230](230-the-merge-into-alpha-goes-ahead-before-the-secrets-with-deploying-off.md) | 2026-12-04 | D-230 · The merge into `alpha` goes ahead now, with deploying switched off until the folder secrets exist | in force |
 
-*229 decisions. This index is checked against the folder by
+*230 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

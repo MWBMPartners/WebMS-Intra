@@ -2858,7 +2858,7 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     a `v*` tag by hand. Details: `docs/decisions/225-every-release-branch-publishes-its-package-automatically.md`;
     Claude reads the same rule in `.claude/CLAUDE.md`. Until `package.yml` is on `main`, an `alpha` pull request that
     GitHub auto-merges produces no build.
-48. **The merge into `alpha` may go ahead of the Codex review (D-226)** once the deploy secrets are in place; every
+48. **The merge into `alpha` may go ahead of the Codex review (D-226)** once the deploy secrets are in place (the first one went ahead without them, with deploying off, D-230); every
     other branch still waits for it. `alpha` pre-releases may be published before that review (D-228). Old
     releases are all kept (D-227).
 

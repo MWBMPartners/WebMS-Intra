@@ -25,7 +25,7 @@ The most important rules, briefly:
   real problem (what counts as one is defined in `.OpenAI/CONTEXT.md`,
   rule 2).
 - **One source of truth per job (D-214):** `.claude/HANDOFF.md` (the one handoff) and `docs/PROJECT.md` (goals, requirements and prerequisites, plans) are kept current as the work happens and are written for any LLM platform to resume from; GitHub issues and milestones are the source of truth for what is done; documentation and the API description are corrected with every change.
-- **Merging into `alpha` (D-226):** allowed ahead of the Codex review once the deploy secrets are in place; no other branch.
+- **Merging into `alpha` (D-226):** allowed ahead of the Codex review once the deploy secrets are in place (the first one went ahead without them, with deploying off, D-230); no other branch.
 - **Releases are made by the release branches (D-225):** add a plain-English line to `RELEASE-NOTES.md` with every
   change under `web/`, and never push a `v*` tag by hand.
 - **Keep `.claude/HANDOFF.md` current as the work happens**, so any AI
