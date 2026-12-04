@@ -33,7 +33,10 @@
  *  F. #606. The Admin home links Upgrade, Organisation settings and E-mail to
  *     a global administrator and only the organisation's page to an ordinary
  *     administrator; the sign-in page carries the favicon link; the Release
- *     Notes page has one top-level heading.
+ *     Notes page has one top-level heading; it shows the notes that came
+ *     with the copy as text, never as markup, a developer view shows the
+ *     change log, a copy without the file says so with no server path, and a
+ *     member is refused (#1168).
  *  G. PLANTS. Each new guard is switched off in a COPY of the page and the
  *     matching check must go red; the copy is put back byte for byte.
  *
@@ -747,6 +750,44 @@ check('F4 the sign-in page carries the favicon link (#606 item 5, already done)'
 $signIn('global');
 $notes = $http('GET', '/admin/release-notes');
 check('F5 the Release Notes page has ONE top-level heading', $notes['status'] === 200 && preg_match_all('/<h1[\s>]/i', $notes['body']) === 1, 'h1 count: ' . preg_match_all('/<h1[\s>]/i', $notes['body']));
+// #1168: the page shows the notes that came with the copy. The test copy holds
+// web/ only, so it starts with neither file: that is the "missing" case.
+$sandboxWeb = $child . $sep . 'web';
+$missing = $http('GET', '/admin/release-notes');
+check('F7 a copy with no release-notes file says so in a plain sentence, and prints no server path',
+    $missing['status'] === 200 && str_contains($missing['body'], 'data-release-notes-missing')
+    && str_contains($missing['body'], $child) === false);
+file_put_contents($sandboxWeb . $sep . 'RELEASE-NOTES.md', "# Release notes\n\n<!--\nHOW TO WRITE IT: p2ewriter\n-->\n\n## Unreleased\n\n- p2efirst line\n  p2ecarried on\n- <script>p2eplant</script>\n");
+file_put_contents($sandboxWeb . $sep . 'CHANGELOG.md', "# Changelog\n\n- p2edeveloper\n");
+$shown = $http('GET', '/admin/release-notes');
+check('F8 an installed copy\'s notes are shown, whole, with one top-level heading',
+    $shown['status'] === 200 && str_contains($shown['body'], '</html>') && preg_match_all('/<h1[\s>]/i', $shown['body']) === 1
+    && preg_match('#<li>p2efirst line p2ecarried on</li>#', $shown['body']) === 1);
+check('F9 the writer\'s comment is not shown, markup in a note is text, and the change log is not mixed in',
+    str_contains($shown['body'], 'p2ewriter') === false && str_contains($shown['body'], '<script>p2eplant') === false
+    && str_contains($shown['body'], '&lt;script&gt;p2eplant') && str_contains($shown['body'], 'p2edeveloper') === false);
+$developer = $http('GET', '/admin/release-notes?view=developer');
+check('F10 the second view shows the developer change log',
+    $developer['status'] === 200 && str_contains($developer['body'], 'p2edeveloper') && preg_match_all('/<h1[\s>]/i', $developer['body']) === 1);
+unlink($sandboxWeb . $sep . 'RELEASE-NOTES.md');
+unlink($sandboxWeb . $sep . 'CHANGELOG.md');
+file_put_contents($child . $sep . 'RELEASE-NOTES.md', "- p2echeckout\n");
+check('F11 a checkout, with the file one level above the portal folder, is read too',
+    str_contains($http('GET', '/admin/release-notes')['body'], 'p2echeckout'));
+unlink($child . $sep . 'RELEASE-NOTES.md');
+$rendered = \Portal\Core\ReleaseNotes::toHtml("[a](javascript:alert(1)) [b](&#106;avascript:x) [c](//p2e.invalid/x) [d](/\\p2e.invalid) [e](/admin) [f](https://p2e.invalid/)");
+check('F12 only http, https, mailto, an anchor or a page here become links',
+    substr_count($rendered, '<a ') === 2 && str_contains($rendered, 'href="/admin"') && str_contains($rendered, 'href="https://p2e.invalid/"'), $rendered);
+check('F13 no other file name is read, whatever is asked for',
+    \Portal\Core\ReleaseNotes::locate('auth_creds.php', $sandboxWeb . $sep . '_auth_keys') === null);
+run($db, 'INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, ?, 1, 0, 0, NOW())', 'ss', ['Selftest member', 'member@p2e.invalid']);
+$memberId = (int) $db->insert_id;
+run($db, 'INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 1, 0, 0)', 'ii', [$site, $memberId]);
+run($db, 'DELETE FROM `tblLocalAccounts` WHERE `username` = ?', 's', ['p2e-member']);
+run($db, 'INSERT INTO `tblLocalAccounts` (`userID`, `username`, `passwordHash`, `isVerified`) VALUES (?, ?, ?, 1)', 'iss', [$memberId, 'p2e-member', password_hash($password, PASSWORD_DEFAULT)]);
+$signIn('member');
+check('F14 an ordinary member is refused the page', $http('GET', '/admin/release-notes')['status'] === 403);
+$signIn('global');
 check('F6 the Backup page names the private _backups folder, not web/_backups',
     str_contains($http('GET', '/admin/maintenance/backup')['body'], 'web/_backups') === false);
 

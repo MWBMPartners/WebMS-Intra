@@ -27,7 +27,8 @@
 #   <base folder>/<channel folder>/
 #     .channel          one word (live, beta or alpha); written by this workflow,
 #                       read by the portal to know which channel it is
-#     CHANGELOG.md      for the release-notes page
+#     CHANGELOG.md      for the release-notes page (its developer view)
+#     RELEASE-NOTES.md  for the release-notes page: the plain-English notes
 #     <staff web folder>/   <- web/public_html/   (point the staff address here)
 #     _apps/ _core/ _install/ _lang/ _sql/ _vendor/ _libraries/   <- the same folders in web/
 #     _auth_keys/ _uploads/ _backups/   the server's own: created if missing,
@@ -367,15 +368,17 @@ jobs:
         if: steps.changes.outputs.has_changes == 'true'
         run: bash tools/download-dompdf.sh
 
-      # Two files that exist only for the upload: a copy of the change log for
-      # the release-notes page, and the one-word channel file.
-      - name: Stage the change log and the channel file
+      # Three files that exist only for the upload: copies of the release notes
+      # and the change log for the release-notes page, and the one-word channel
+      # file.
+      - name: Stage the release notes, the change log and the channel file
         if: steps.changes.outputs.has_changes == 'true'
         env:
           CHANNEL: ${{ steps.plan.outputs.channel }}
         run: |
           set -euo pipefail
           cp CHANGELOG.md web/CHANGELOG.md
+          cp RELEASE-NOTES.md web/RELEASE-NOTES.md
           printf '%s\n' "$CHANNEL" > web/.channel
 
       # Still connecting to nothing: is web/ safe to mirror from? Refuses a
@@ -431,7 +434,7 @@ jobs:
       #   4. the three folders the server keeps for itself, if any is missing
       #   5. the staff pages
       #   6. the code folders, one at a time
-      #   7. the change log
+      #   7. the change log and the release notes
       # Why the channel file goes first: if the run stops afterwards, the
       # folder already says which channel it is, and the next run is let in.
       # The order of 5 and 6 does not make a deploy safe part way through:
@@ -586,9 +589,10 @@ jobs:
             echo "::endgroup::"
           done
 
-          echo "::group::7. The change log"
+          echo "::group::7. The change log and the release notes"
           if [[ -z "$DRY" ]]; then
             run_lftp "set cmd:fail-exit yes; put web/CHANGELOG.md -o $ROOT/CHANGELOG.md"
+            run_lftp "set cmd:fail-exit yes; put web/RELEASE-NOTES.md -o $ROOT/RELEASE-NOTES.md"
           else
             echo "Dry run: not uploaded."
           fi

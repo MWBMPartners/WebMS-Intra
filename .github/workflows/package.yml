@@ -149,9 +149,9 @@
 #   - It does not stop a pre-release for a number that is already live; it
 #     warns, and the notes say so.
 #   - Running an old run again publishes that old commit, if its name was
-#     never published. Run again on main, it would also take "Latest".
-#   - It never deletes an old pre-release; they accumulate until somebody
-#     removes them.
+#     never published. Run again on main, it is not shown as "Latest" while a
+#     higher number has been released.
+#   - It never deletes an old release: all are kept (the owner, D-227).
 #
 # NOT PROVED ANYWHERE YET: nothing in this file has run on GitHub (#754). The
 # naming rule and the notes writer are driven locally by
@@ -939,8 +939,8 @@ jobs:
       #
       # Everything read here is TEXT: RELEASE-NOTES.md out of the zip that has
       # just been checked (guard G1 proved it is git's own copy), the previous
-      # release's copy out of git's record, and git's list of files added
-      # under web/_sql/. No program from the repository is run. Python is
+      # release's copy out of git's record, and the database files of both
+      # commits. No program from the repository is run. Python is
       # started with -I and from an empty folder, so it cannot pick up a file
       # of somebody else's as one of its own modules.
       # tools/package/name-release-selftest.sh lifts the program below out of
@@ -961,14 +961,23 @@ jobs:
           cd "$RUNNER_TEMP/notes"
           unzip -p "$RUNNER_TEMP/package/$ZIP" RELEASE-NOTES.md > current.md
           : > previous.md
-          : > added.txt
-          : > changed.txt
+          mkdir old new
           if [[ -n "$PREVIOUS" ]]; then
             # A release from before RELEASE-NOTES.md existed has none: then
             # everything in today's file is new.
             git -C "$RUNNER_TEMP/record.git" show "refs/tags/${PREVIOUS}:RELEASE-NOTES.md" > previous.md 2> /dev/null || : > previous.md
-            git -C "$RUNNER_TEMP/record.git" diff --no-renames --name-only --diff-filter=A "refs/tags/${PREVIOUS}" "$SHA" -- web/_sql/ > added.txt
-            git -C "$RUNNER_TEMP/record.git" diff --no-renames --name-only "refs/tags/${PREVIOUS}" "$SHA" -- web/_sql/full_schema.sql > changed.txt
+            # The database files as each commit holds them. Releases up to
+            # v0.12.0 kept them in web/sql/, later ones in web/_sql/, so they
+            # are compared by file name and by what is in them, never by path
+            # (#1169: the move alone read as every step being new).
+            for dir in web/sql web/_sql; do
+              if git -C "$RUNNER_TEMP/record.git" cat-file -e "refs/tags/${PREVIOUS}:${dir}" 2> /dev/null; then
+                git -C "$RUNNER_TEMP/record.git" archive "refs/tags/${PREVIOUS}" "$dir" | tar -x -C old
+              fi
+              if git -C "$RUNNER_TEMP/record.git" cat-file -e "${SHA}:${dir}" 2> /dev/null; then
+                git -C "$RUNNER_TEMP/record.git" archive "$SHA" "$dir" | tar -x -C new
+              fi
+            done
           fi
           export REPO_ADDRESS="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           python3 -I - > notes.md <<'PYEOF'
@@ -1045,8 +1054,25 @@ jobs:
                   out += ["", "## What's new", ""]
               out += new or ["No user-visible change was described for this build."]
 
+          def sql_files(top):
+              """{file name: what it says} for the database files under top. Blank
+              lines and lines holding only a "--" comment say nothing."""
+              found = {}
+              for folder, _dirs, names in os.walk(top):
+                  for name in names:
+                      if name.endswith(".sql"):
+                          with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                              lines = [line.strip() for line in handle.read().split("\n")]
+                          found[name] = [line for line in lines if line and not line.startswith("--")]
+              return found
+
+
           out += ["", "## Database upgrade", ""]
-          added = [path for path in read("added.txt").split("\n") if re.fullmatch(r"web/_sql/[0-9]+_[^/]+\.sql", path)]
+          old_sql, new_sql = sql_files("old"), sql_files("new")
+          steps = {name for name in new_sql if re.fullmatch(r"[0-9]+_.+\.sql", name)}
+          added = sorted(steps - set(old_sql))
+          edited = sorted(name for name in steps & set(old_sql) if new_sql[name] != old_sql[name])
+          layout_changed = new_sql.get("full_schema.sql") != old_sql.get("full_schema.sql")
           unnumbered = "" if kind == "main" else (
               f" A test build keeps the version number, so a portal that already shows {number} will not close itself while the upgrade waits: "
               "open Admin, then the Upgrade page, and run it before anybody uses the portal.")
@@ -1056,11 +1082,16 @@ jobs:
           elif added:
               out += [f"**Yes.** Since {previous} there {'is 1 new database upgrade step' if len(added) == 1 else f'are {len(added)} new database upgrade steps'}. "
                       "Make a backup first. After unpacking, open Admin, then the Upgrade page, and press its button." + unnumbered]
-          elif read("changed.txt").strip():
+          elif layout_changed:
               out += [f"No new upgrade step since {previous}, but the database layout used for a NEW installation has changed. "
                       "A portal upgraded from an earlier package does not receive that change."]
-          else:
+          elif not edited:
               out += [f"No. Nothing about the database changed since {previous}."]
+          else:
+              out += [f"No new upgrade step since {previous}."]
+          if previous and edited:
+              out += ["", ("An existing upgrade step has" if len(edited) == 1 else f"{len(edited)} existing upgrade steps have")
+                      + f" changed since {previous}. A portal that already ran {'it' if len(edited) == 1 else 'them'} does not receive the change."]
 
           out += ["", "## Installing or upgrading", "",
                   f"One download does both: `{zip_name}`. Unpack it for a new installation, or over an existing portal to upgrade it "
@@ -1207,11 +1238,19 @@ jobs:
           fi
           cd "$RUNNER_TEMP/package"
           ARGS=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "WebMS Intra $TAG" --notes-file "$RUNNER_TEMP/notes/notes.md" --verify-tag)
-          # Only a release from main may ever be shown as "Latest".
+          # Only a release from main may ever be shown as "Latest", and only
+          # while no higher number has been released: running the jobs of an
+          # older main run again must not move "Latest" back (#1169).
           if [[ "$PRERELEASE" == "yes" ]]; then
             ARGS+=(--prerelease --latest=false)
           else
-            ARGS+=(--latest)
+            HIGHEST="$({ git -C "$RUNNER_TEMP/record.git" tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "$TAG"; } | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+            if [[ "v${HIGHEST}" == "$TAG" ]]; then
+              ARGS+=(--latest)
+            else
+              ARGS+=(--latest=false)
+              echo "::notice::$TAG is not shown as \"Latest\": the higher number v${HIGHEST} has been released."
+            fi
           fi
           gh "${ARGS[@]}" "$ZIP" "${ZIP}.sha256"
           if [[ "$PRERELEASE" == "yes" ]]; then

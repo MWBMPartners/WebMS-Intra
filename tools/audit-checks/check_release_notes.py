@@ -22,9 +22,13 @@ WHAT IT CHECKS
     - no line in a section holds developer words: ".php", a table name
       (tbl...), "::" or a backtick.
   A change under web/ (when a range of commits is known):
-    - at least one line in the file is new compared with the start of the
-      range, unless EVERY commit in the range that changes web/ carries the
-      line "Release-note: none" in its message.
+    - what changed is judged from where the head left the base (base...head);
+    - at least one line in the file is new compared with that point, unless
+      EVERY commit that changes web/ and is not already on the base carries
+      the line "Release-note: none" in its message. A merge counts as such a
+      commit when somebody changed web/ by hand while making it (a conflict
+      settled, or an edit slipped in). If web/ changed and no such commit can
+      be found, every merge in the range must carry the line.
     - web/_core/version.php alone does not count: raising the number is not a
       change anybody reads about.
 
@@ -40,7 +44,8 @@ WHAT IT CANNOT DO
 -----------------
 It cannot tell whether a line is TRUE, whether it describes THIS change, or
 whether a reader would understand it. One new line satisfies a range of many
-changes. A push straight to a branch with no pull request is only checked on
+changes. A merge of more than two branches at once is not examined for hand
+edits. A push straight to a branch with no pull request is only checked on
 the machine that pushes, and only if the hook is installed.
 
 Run:  python3 tools/audit-checks/check_release_notes.py [--self-test]
@@ -138,13 +143,28 @@ def range_problems(root, base, head):
     after = git(root, "show", f"{head}:{NOTES}", check=False)
     if bullets(after) - bullets(before):
         return [], f"{len(touched)} file(s) under web/ changed, and the notes gained a line"
-    silent = []
-    for commit in git(root, "rev-list", "--no-merges", f"{start}..{head}").split():
+    # "base..head", not "start..head": what is already on the base is somebody
+    # else's, whichever way it reached the head.
+    own = []
+    for commit in git(root, "rev-list", "--no-merges", f"{base}..{head}").split():
         names = git(root, "diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", commit).splitlines()
-        if changes_web(names) and not TRAILER.search(git(root, "log", "-1", "--format=%B", commit)):
-            silent.append(git(root, "log", "-1", "--format=%h %s", commit).strip())
-    if not silent:
+        if changes_web(names):
+            own.append(commit)
+    merges = git(root, "rev-list", "--merges", f"{base}..{head}").split()
+    for commit in merges:
+        # --remerge-diff shows only where the merge differs from what git would
+        # have made by itself: a conflict settled, or an edit slipped in.
+        names = git(root, "log", "-1", "--remerge-diff", "--name-only", "--no-renames", "--format=", commit).splitlines()
+        if changes_web(names):
+            own.append(commit)
+    if not own:
+        own = merges
+    silent = [git(root, "log", "-1", "--format=%h %s", commit).strip() for commit in own
+              if not TRAILER.search(git(root, "log", "-1", "--format=%B", commit))]
+    if own and not silent:
         return [], 'every commit that changes web/ says "Release-note: none"'
+    if not own:
+        silent = ["(no commit of the range accounts for the change)"]
     return [
         f'{len(touched)} file(s) under web/ changed but {NOTES} gained no line. Add one under "## Unreleased", or put '
         '"Release-note: none" in the message of every commit nobody could notice. Commits without it: ' + "; ".join(silent[:10])
@@ -238,6 +258,31 @@ def self_test():
         expect("raising the version alone needs no note", range_problems(root, number, raised)[0] == [])
         docs = commit("docs", docs__x="1")
         expect("a change outside web/ needs no note", range_problems(root, raised, docs)[0] == [])
+
+        # A web change that exists only in a merge commit.
+        do("checkout", "-q", "-b", "side", docs)
+        commit("side", docs__y="1")
+        do("checkout", "-q", "-b", "trunk", docs)
+        commit("trunk", docs__z="1")
+        do("merge", "-q", "--no-ff", "--no-commit", "side")
+        slipped = commit("merge side", web__a="slipped in")
+        expect("a web change made inside a merge needs a note", range_problems(root, docs, slipped)[0] != [])
+        do("commit", "-q", "--amend", "-m", "merge side\n\nRelease-note: none")
+        amended = git(root, "rev-parse", "HEAD").strip()
+        expect("... and that merge may carry the line", range_problems(root, docs, amended)[0] == [])
+
+        # The base moves on with somebody else's unnoted web change.
+        do("checkout", "-q", "-b", "mine", docs)
+        mine = commit("mine\n\nRelease-note: none", web__mine="1")
+        do("checkout", "-q", "-b", "theirs", docs)
+        theirs = commit("theirs, no note", web__theirs="1")
+        expect("somebody else's change on a base that moved asks nothing of me", range_problems(root, theirs, mine)[0] == [])
+        do("checkout", "-q", "mine")
+        do("merge", "-q", "--no-ff", "-m", "bring the base in", "theirs")
+        merged = git(root, "rev-parse", "HEAD").strip()
+        expect("nor when I have merged the base in", range_problems(root, theirs, merged)[0] == [])
+        quiet = commit("mine again, no note", web__mine="2")
+        expect("my own unnoted change still asks", range_problems(root, theirs, quiet)[0] != [])
 
     if failures:
         print(f"SELF-TEST FAILED: {len(failures)} of {total}: " + "; ".join(failures))

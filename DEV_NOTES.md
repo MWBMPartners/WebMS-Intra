@@ -25291,3 +25291,15 @@ D-174 residual: `ErrorMonitor::currentUrl()` sends the page's whole address to a
   and the map script's call shape, and #1137 ends every sign-in at a whole restore, which two tests had not been taught.
   No portal fault. Lesson: run `tools/run-all-selftests.sh` after every few packages, not once at the end (D-055's
   "red baseline" warning, repeated); a rule change in `web/public_html/.htaccess` needs its checksum updated in the same commit.
+
+### Release notes in the portal, and the release answers (#1168, #1169)
+
+- `Portal\Core\ReleaseNotes` is the one finder and renderer. It looks only beside `_core` and one level above; the page
+  prints no path. A document's headings are shown one level down, and a link beginning `//` is refused.
+- Comparing two releases' database files by PATH is wrong across the `web/sql/` to `web/_sql/` move (293 "new" steps
+  against v0.12.0; 249 by file name). The program compares names and non-comment lines. Against v0.12.0 it also says 17
+  old steps changed, which is true: they were rewritten to be safe to run twice.
+- In a `pull_request` job HEAD is GitHub's trial merge, which holds the base branch's newer work. Anything asking "what
+  did this pull request change" passes `github.event.pull_request.head.sha`.
+- `git log --remerge-diff --name-only` lists what a person changed while making a merge; `--no-merges` never sees it.
+

@@ -9,12 +9,11 @@ package's state (the owner, 10 November 2026).*
 
 Built and independently checked (Opus, two rounds) on `claude/alpha-wip`; Codex has not reviewed it; nothing has run on
 GitHub. **Waiting on the owner:** the secrets `SFTP_PATH_ALPHA_DIR`, `SFTP_PATH_BETA_DIR`, `SFTP_PATH_LIVE_DIR` (one
-folder name each, all different) and a check that `SFTP_PATH_ROOT_DIR` is the full path of the folder above them; and
-whether `alpha` pre-releases may be published before the Codex review. Then merge into `alpha` (D-226) in this order:
+folder name each, all different) and a check that `SFTP_PATH_ROOT_DIR` is the full path of the folder above them. Then merge into `alpha` (D-226) in this order:
 alpha's folder must be a new empty one, never the folder live runs from; set `SFTP_ENABLED` to `false`; keep
 `PACKAGE_PUBLISH_ENABLED` unset; open the pull request **as a draft** (otherwise it is auto-squash-merged); merge it by
 hand with a **merge commit** (one commit message in the range quotes `[skip ci]`); then `SFTP_ENABLED=true` and a **dry
-run** of the deploy from `alpha` before a real one. Smaller findings: #1167, #1168, #1169. Alpha deploys fail until the
+run** of the deploy from `alpha` before a real one. #1167 is closed (keep every release, D-227); #1168 and #1169 are built; their minor leftovers are #1169's successor #1170. `alpha` pre-releases may be published before Codex (D-228): turn `PACKAGE_PUBLISH_ENABLED` on during the merge, after reading the first run's notes. Alpha deploys fail until the
 merge (alpha's old `deploy.yml` wants a secret that does not exist). `docs/INSTALL.md` changed, so the pilot zip's guide
 is out of date: rebuild the zip before using it. The text below is the pilot state of 17 November.
 

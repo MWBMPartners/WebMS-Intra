@@ -529,6 +529,7 @@ printf 'x\n' > "$GOOD/public_html/index.php"; printf 'x\n' > "$GOOD/public_html/
 : > "$GOOD/_includes/.gitkeep"; : > "$GOOD/_functions/.gitkeep"; : > "$GOOD/private_html/.gitkeep"
 printf 'x\n' > "$GOOD/public_html_landing/index.html"; printf 'x\n' > "$GOOD/public_html_redir/index.html"
 printf '# Changes\n' > "$GOOD/CHANGELOG.md"
+printf '# What changed\n' > "$GOOD/RELEASE-NOTES.md"
 printf 'alpha\n' > "$GOOD/.channel"
 
 TREE_N=0
@@ -636,6 +637,7 @@ fresh_tree; rm "$T/.channel"; tree; expect_refused '7.12 no channel file' tree-c
 fresh_tree; tree beta; expect_refused '7.13 the channel file names another channel' tree-channel-file
 fresh_tree; printf 'alpha\nlive\n' > "$T/.channel"; tree; expect_refused '7.14 a channel file with two lines' tree-channel-file
 fresh_tree; rm "$T/CHANGELOG.md"; tree; expect_refused '7.15 no change log copy' tree-no-changelog
+fresh_tree; rm "$T/RELEASE-NOTES.md"; tree; expect_refused '7.15b no release notes copy' tree-no-release-notes
 fresh_tree; printf '<?php // guesses the channel from the folder name\n' > "$T/_core/bootstrap.php"; tree; expect_refused '7.16 code from before the channel file existed' tree-predates-channel-file
 fresh_tree; printf '<?php // old\n' > "$T/_core/bootstrap.php"; printf '<?php\nfinal class Channel {\n    private const FILE = "/.channel";\n}\n' > "$T/_core/Channel.php"; tree; expect_ok '7.17 the channel file may be read from Channel.php instead' 'TREE OK'
 # A comment that merely mentions the file is not code that reads it.
@@ -702,7 +704,7 @@ remote alpha --listing "$L" --fetched "$WORK/fetched-is-a-folder"; expect_refuse
 # --- A portal with no channel file, and NOTHING else: the one thing the tick is for.
 # First as the old shared layout left it, then as a deploy in this layout leaves it.
 OLD_LAYOUT='_apps _core _install _lang _sql _vendor _libraries public_html public_html_beta public_html_dev CHANGELOG.md'
-NEW_LAYOUT="_apps _core _install _lang _sql _vendor _libraries $DEFAULT_WEB CHANGELOG.md"
+NEW_LAYOUT="_apps _core _install _lang _sql _vendor _libraries $DEFAULT_WEB CHANGELOG.md RELEASE-NOTES.md"
 for ch in live beta alpha; do
     # shellcheck disable=SC2086  # the names are meant to be split into separate words
     holds $OLD_LAYOUT

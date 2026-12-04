@@ -1474,7 +1474,9 @@ place (`Geocoder::answer()`) and must be a real position; the cache is kept per 
   pre-release except on `main`) with plain-English notes from
   `RELEASE-NOTES.md`; one zip serves installing and upgrading. A tag pushed by
   hand publishes nothing. Publishing stays off until a repository variable
-  switches it on, and none of this has yet run on GitHub. Until `package.yml`
+  switches it on, and none of this has yet run on GitHub. In the portal,
+  Admin, Release Notes shows the same plain-English notes and the installed
+  version, with the developer change log as a second view (#1168). Until `package.yml`
   is on `main`, an `alpha` pull request that GitHub auto-merges produces no
   build.
 - Most self-tests run on every pull request (`portal-selftests.yml`,

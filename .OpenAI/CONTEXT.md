@@ -2859,8 +2859,8 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     Claude reads the same rule in `.claude/CLAUDE.md`. Until `package.yml` is on `main`, an `alpha` pull request that
     GitHub auto-merges produces no build.
 48. **The merge into `alpha` may go ahead of the Codex review (D-226)** once the deploy secrets are in place; every
-    other branch still waits for it. Leave `PACKAGE_PUBLISH_ENABLED` unset until the owner says whether `alpha`
-    pre-releases may be published before that review.
+    other branch still waits for it. `alpha` pre-releases may be published before that review (D-228). Old
+    releases are all kept (D-227).
 
 
 ## A member's chosen language is applied now (#763, migration 251 — D-060, D-061)

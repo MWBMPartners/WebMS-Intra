@@ -30,8 +30,10 @@ WebMS-Intra/                         # Git repository root (NOT deployed)
 ├── .claude/                         # Claude AI context and project brief
 ├── .github/workflows/deploy.yml     # Uploads the staff pages and the code
 │                                    # folders to one channel's own folder
-├── CHANGELOG.md                     # Project-wide changelog (also uploaded,
+├── CHANGELOG.md                     # Developer change log (also uploaded,
 │                                    # for the release-notes page)
+├── RELEASE-NOTES.md                 # What changed, in plain English (also
+│                                    # uploaded; the release-notes page shows it)
 ├── DEV_NOTES.md                     # Developer guide
 ├── README.md                        # This file
 └── web/                             # Everything that can be deployed lives
@@ -349,7 +351,8 @@ of one channel cannot change what another runs. Inside a channel's folder:
 ```text
 <SFTP_PATH_ROOT_DIR>/<the channel's folder>/
   .channel        one word (live, beta or alpha), uploaded first, read by the portal
-  CHANGELOG.md    for the release-notes page
+  CHANGELOG.md    for the release-notes page (its developer view)
+  RELEASE-NOTES.md  for the release-notes page: what changed, in plain English
   admin_html/     <- web/public_html/  (point the website's address HERE and nowhere else)
   _apps/ _core/ _install/ _lang/ _sql/ _vendor/ _libraries/   <- the same folders in web/
   _auth_keys/ _uploads/ _backups/   the server's own: created once if missing,

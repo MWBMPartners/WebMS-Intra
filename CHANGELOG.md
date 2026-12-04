@@ -4,6 +4,20 @@
 ## [Unreleased] (alpha)
 <!-- #474, #476, #748 -->
 
+### Release notes in the portal, and five smaller packaging faults (#1168, #1169)
+
+- Admin, Release Notes shows `RELEASE-NOTES.md` and the installed version; the developer change log is a second view.
+  `Portal\Core\ReleaseNotes` finds the files (beside `_core` on an installation, above `web/` in a checkout) and
+  renders them. The page no longer prints a server path. The deploy now uploads `RELEASE-NOTES.md` and refuses a
+  tree without it.
+- A release's database answer compares upgrade steps by file name and content, ignoring comment lines: the move from
+  `web/sql/` no longer counts every step as new, and a step changed in place is said.
+- The release notes check judges a pull request from its own tip, so somebody else's work on a moved base asks
+  nothing of it, and a change slipped into a merge now needs a note.
+- The version bump stops cleanly when a rebase conflicts, and heading one number twice keeps one section.
+- Running an older `main` release again no longer takes "Latest".
+- None of the workflow changes has run on GitHub.
+
 ### Every release branch publishes its package as a GitHub release (#1166; D-225)
 
 - `package.yml` now publishes for `main`, `release-candidate`, `beta` and `alpha`: `v<version>` on `main`,

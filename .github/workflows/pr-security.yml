@@ -2206,7 +2206,11 @@ jobs:
         if: always()
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 -I tools/audit-checks/check_release_notes.py --base "$BASE_SHA" --head HEAD
+          # The pull request's OWN tip, not HEAD: HEAD here is GitHub's trial
+          # merge, which also holds whatever reached the base branch since
+          # (#1169).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I tools/audit-checks/check_release_notes.py --base "$BASE_SHA" --head "$HEAD_SHA"
 
       # 🏷️ The rule that names a release stands twice in package.yml, and the
       #    release notes are written inside it. This lifts both out and drives

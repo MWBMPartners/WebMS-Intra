@@ -16,7 +16,12 @@
 #
 #   1. the naming rule (name_the_release), which stands in the file TWICE and
 #      must be the same both times;
-#   2. the whole "Write the release notes" step, its shell and its Python.
+#   2. which branch makes which kind of release, and which are pre-releases
+#      (the two "case" blocks of the two "decide" steps);
+#   3. the whole "Write the release notes" step, its shell and its Python;
+#   4. the step that makes the Release, with a stand-in for the gh program:
+#      what is marked as a pre-release and what may be "Latest";
+#   5. the program in version-bump.yml that heads RELEASE-NOTES.md.
 #
 # Nothing here is a copy of the rule: change the workflow and this tests the
 # changed words.
@@ -25,8 +30,8 @@
 # Needs:   git, python3, unzip, zip. No network, no database.
 #
 # WHAT THIS CANNOT SHOW: anything GitHub does. Whether its token may push the
-# tags, how "pre-release" and "Latest" behave, the queueing of runs, and the
-# two "decide" steps' surrounding shell are not run here.
+# tags, what "pre-release" and "Latest" then do, the queueing of runs, the push
+# of a new tag, and the rest of the two "decide" steps are not run here.
 # =============================================================================
 set -uo pipefail
 
@@ -50,7 +55,7 @@ holds() { if grep -qF -- "$3" "$2"; then ok "$1"; else not_ok "$1" "'$3' is not 
 lacks() { if grep -qF -- "$3" "$2"; then not_ok "$1" "'$3' is in the output"; else ok "$1"; fi; }
 
 # ---- Lift the code out of the workflow ------------------------------------
-if ! python3 -I - "$WORKFLOW" "$SCRATCH" << 'PYEOF'
+if ! python3 -I - "$WORKFLOW" "$SCRATCH" "$REPO_ROOT/.github/workflows/version-bump.yml" << 'PYEOF'
 import re
 import sys
 import textwrap
@@ -64,28 +69,72 @@ if rules[0] != rules[1]:
 open(f"{out}/rule.sh", "w", encoding="utf-8").write(textwrap.dedent(rules[0]))
 
 lines = text.split("\n")
-starts = [i for i, line in enumerate(lines) if line.strip() == "- name: Write the release notes"]
-if len(starts) != 1:
-    sys.exit("could not find the one step called 'Write the release notes'")
-i = starts[0]
-while lines[i].strip() != "run: |":
-    i += 1
-indent = len(lines[i]) - len(lines[i].lstrip())
-body = []
-for line in lines[i + 1:]:
-    if line.strip() and len(line) - len(line.lstrip()) <= indent:
-        break
-    body.append(line)
-script = textwrap.dedent("\n".join(body)) + "\n"
-if "${{" in script:
-    sys.exit("the release notes step puts a ${{ }} expression inside its script")
-open(f"{out}/notes.sh", "w", encoding="utf-8").write(script)
+
+
+def step(name, target):
+    starts = [i for i, line in enumerate(lines) if line.strip() == "- name: " + name]
+    if len(starts) != 1:
+        sys.exit(f"could not find the one step called '{name}'")
+    i = starts[0]
+    while lines[i].strip() != "run: |":
+        i += 1
+    indent = len(lines[i]) - len(lines[i].lstrip())
+    body = []
+    for line in lines[i + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line)
+    script = textwrap.dedent("\n".join(body)) + "\n"
+    if "${{" in script:
+        sys.exit(f"the step '{name}' puts a ${{{{ }}}} expression inside its script")
+    open(f"{out}/{target}", "w", encoding="utf-8").write(script)
+
+
+step("Write the release notes", "notes.sh")
+step("Make the tag if it is new, then the Release", "release.sh")
+
+
+def case_block(first, target):
+    found = re.findall(rf"^( *){re.escape(first)}\n(.*?)^\1esac\n", text, re.S | re.M)
+    if len(found) != 1:
+        sys.exit(f"expected the one block starting '{first}'; found {len(found)}")
+    indent, body = found[0]
+    open(f"{out}/{target}", "w", encoding="utf-8").write(textwrap.dedent(f"{indent}{first}\n{body}{indent}esac\n"))
+
+
+case_block('case "$EVENT $REF" in', "build-case.sh")
+case_block('case "$REF" in', "publish-case.sh")
+
+bump = re.findall(r"python3 -I - <<'PYEOF'\n(.*?)^ *PYEOF$", open(sys.argv[3], encoding="utf-8").read(), re.S | re.M)
+if len(bump) != 1:
+    sys.exit("could not find the one program in version-bump.yml")
+open(f"{out}/bump.py", "w", encoding="utf-8").write(textwrap.dedent(bump[0]))
 PYEOF
 then
     echo "SELF-TEST FAILED — the code could not be lifted out of the workflow; reached the end."
     exit 1
 fi
 ok "the naming rule stands twice in the workflow, word for word the same"
+
+# ---- Which branch makes what ------------------------------------------------
+# build_says <ref>: "KIND CHANNEL" for a push of that ref
+build_says() {
+    EVENT=push REF="$1" bash -c 'set -euo pipefail; KIND=""; CHANNEL=""; source "$0" > /dev/null; echo "$KIND $CHANNEL"' "$SCRATCH/build-case.sh" 2> /dev/null || echo "REFUSED"
+}
+# publish_says <ref>: "BRANCH KIND PRERELEASE"
+publish_says() {
+    EVENT=push REF="$1" bash -c 'set -euo pipefail; source "$0" > /dev/null; echo "$BRANCH $KIND $PRERELEASE"' "$SCRATCH/publish-case.sh" 2> /dev/null || echo "REFUSED"
+}
+same "build: main is the live release" "$(build_says refs/heads/main)" "main live"
+same "build: release-candidate" "$(build_says refs/heads/release-candidate)" "rc beta"
+same "build: beta" "$(build_says refs/heads/beta)" "beta beta"
+same "build: alpha" "$(build_says refs/heads/alpha)" "alpha alpha"
+same "build: another branch is refused" "$(build_says refs/heads/feature)" "REFUSED"
+same "publish: only main is not a pre-release" "$(publish_says refs/heads/main)" "main main no"
+same "publish: release-candidate is a pre-release" "$(publish_says refs/heads/release-candidate)" "release-candidate rc yes"
+same "publish: beta is a pre-release" "$(publish_says refs/heads/beta)" "beta beta yes"
+same "publish: alpha is a pre-release" "$(publish_says refs/heads/alpha)" "alpha alpha yes"
+same "publish: another branch is refused" "$(publish_says refs/heads/feature)" "REFUSED"
 
 # ---- A made-up repository ---------------------------------------------------
 R="$SCRATCH/repo"
@@ -202,14 +251,41 @@ holds "… linking the developer changelog at the tag" "$OUT" "https://example.i
 
 git -C "$R" tag same-notes "$UPGRADE"
 notes nothing beta v1.4.1-beta.2 same-notes "$UPGRADE" yes
+holds "… beta notes saying they are a beta pre-release" "$OUT" "Beta test build 2 of WebMS Intra 1.4.1. This is a pre-release"
 holds "nothing new written: the notes say so honestly" "$OUT" "No user-visible change was described for this build."
 holds "… no database change: says No" "$OUT" "No. Nothing about the database changed since same-notes."
 holds "… and says the number is already live" "$OUT" "has already been released as a finished version"
 
 cd "$R" || exit 1
-put web/_sql/full_schema.sql "-- layout, changed\n"
+put web/_sql/full_schema.sql "-- layout, with better words\n\n-- and more of them\n"
+WORDS="$(save comments)"
+notes comments alpha v1.4.1-alpha.4 same-notes "$WORDS"
+holds "only comments in the layout changed: says No" "$OUT" "No. Nothing about the database changed since same-notes."
+
+put web/_sql/001_first.sql "-- one\nSELECT 1;\n"
+EDITED="$(save edited)"
+notes edited alpha v1.4.1-alpha.5 same-notes "$EDITED"
+holds "an upgrade step changed in place: said plainly" "$OUT" "An existing upgrade step has changed since same-notes. A portal that already ran it does not receive the change."
+lacks "… and never that nothing changed" "$OUT" "Nothing about the database changed"
+lacks "… nor counted as a new step" "$OUT" "**Yes.**"
+git -C "$R" reset -q --hard "$WORDS"
+
+# A release from the old arrangement, with the same files in web/sql/.
+git -C "$R" checkout -q --detach "$WORDS"
+git -C "$R" mv web/_sql web/sql
+OLDSHAPE="$(save old-arrangement)"
+git -C "$R" tag old-shape "$OLDSHAPE"
+git -C "$R" mv web/sql web/_sql
+put web/_sql/003_third.sql "-- three\nSELECT 3;\n"
+MOVED="$(save moved)"
+notes moved alpha v1.4.1-alpha.6 old-shape "$MOVED"
+holds "the database folder was renamed since: only the new step is counted" "$OUT" "there is 1 new database upgrade step"
+git -C "$R" checkout -q --detach "$WORDS"
+
+put web/_sql/full_schema.sql "-- layout\nCREATE TABLE t (id INT);\n"
 LAYOUT="$(save layout)"
 notes layout rc v1.4.1-rc.2 same-notes "$LAYOUT"
+holds "… release-candidate notes saying they are a pre-release" "$OUT" "Release candidate 2 of WebMS Intra 1.4.1. This is a pre-release"
 holds "the layout changed with no upgrade step: said plainly" "$OUT" "A portal upgraded from an earlier package does not receive that change."
 
 notes first alpha v1.4.1-alpha.1 "" "$LAYOUT"
@@ -231,6 +307,64 @@ put RELEASE-NOTES.md "# Release notes\n\n## 1.4.10 — x\n\n- Another number.\n"
 OTHER="$(save other)"
 notes mainother main v1.4.1 v0.12.0 "$OTHER"
 same "a section for 1.4.10 is not a section for 1.4.1" "$RC" "1"
+
+# ---- Making the Release ------------------------------------------------------
+mkdir -p "$SCRATCH/fake"
+printf '#!/usr/bin/env bash\nif [[ "$1" == "release" ]]; then printf "%%s\\n" "$@" > "$GH_SAW"; fi\n' > "$SCRATCH/fake/gh"
+chmod +x "$SCRATCH/fake/gh"
+
+# release <name> <tag> <pre-release yes|no>: sets ARGS_FILE
+release() {
+    local run="$SCRATCH/rel/$1"
+    mkdir -p "$run/package" "$run/notes"
+    git clone -q --bare "$R" "$run/record.git"
+    ARGS_FILE="$run/args"
+    : > "$ARGS_FILE"
+    PATH="$SCRATCH/fake:$PATH" GH_SAW="$ARGS_FILE" RUNNER_TEMP="$run" GITHUB_REPOSITORY="o/r" GITHUB_SERVER_URL="https://example.invalid" \
+        GITHUB_STEP_SUMMARY="$run/summary.md" GH_TOKEN="none" SHA="$LAYOUT" TAG="$2" ZIP="p.zip" PRERELEASE="$3" STATE="same-commit" \
+        bash "$SCRATCH/release.sh" > "$run/log" 2>&1
+}
+has_arg() { if grep -qxF -- "$2" "$ARGS_FILE"; then ok "$1"; else not_ok "$1" "'$2' was not given to gh"; fi; }
+no_arg() { if grep -qxF -- "$2" "$ARGS_FILE"; then not_ok "$1" "'$2' was given to gh"; else ok "$1"; fi; }
+
+release pre v1.5.0-alpha.1 yes
+has_arg "a test build is released as a pre-release" "--prerelease"
+has_arg "… and never as Latest" "--latest=false"
+no_arg "… (not asked to be Latest)" "--latest"
+release live v1.5.0 no
+has_arg "the highest live number is shown as Latest" "--latest"
+no_arg "… and is not a pre-release" "--prerelease"
+git -C "$R" tag v1.5.1-alpha.1 "$LAYOUT"
+release above-test v1.5.0 no
+has_arg "a higher TEST build does not take Latest from a live number" "--latest"
+git -C "$R" tag v1.10.0 "$LAYOUT"
+release older v1.5.0 no
+has_arg "an older live number run again is not Latest" "--latest=false"
+no_arg "… (not asked to be Latest)" "--latest"
+release newer v2.0.0 no
+has_arg "a new highest number, its tag not yet fetched, is Latest" "--latest"
+
+# ---- Heading the release notes with a number ---------------------------------
+B="$SCRATCH/bump"
+mkdir -p "$B"
+printf '# Release notes\n\n## Unreleased\n\n- One.\n\n## 1.4.0 — 2026-07-22\n\n- Old.\n' > "$B/RELEASE-NOTES.md"
+bump() { (cd "$B" && NEW_NUMBER="$1" python3 -I "$SCRATCH/bump.py" > "$B/log" 2>&1); }
+# shape: the "## " headings and bullets, on one line
+shape_of() { grep -E '^(## |- )' "$B/RELEASE-NOTES.md" | sed 's/ — [0-9-]*$//' | tr '\n' '|'; }
+bump 1.4.1
+same "the lines move under the new number" "$(shape_of)" "## Unreleased|## 1.4.1|- One.|## 1.4.0|- Old.|"
+python3 - "$B/RELEASE-NOTES.md" << 'PYEOF'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read().replace("## Unreleased\n", "## Unreleased\n\n- Two.\n", 1)
+open(path, "w", encoding="utf-8").write(text)
+PYEOF
+bump 1.4.1
+same "the same number a second time keeps ONE section, holding both" "$(shape_of)" "## Unreleased|## 1.4.1|- One.|- Two.|## 1.4.0|- Old.|"
+cp "$B/RELEASE-NOTES.md" "$B/before.md"
+bump 1.4.2
+if cmp -s "$B/before.md" "$B/RELEASE-NOTES.md"; then ok "with nothing new written the file is left alone"; else not_ok "with nothing new written the file is left alone"; fi
+if python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_release_notes as c; sys.exit(1 if c.shape(open(sys.argv[2], encoding="utf-8").read()) else 0)' "$REPO_ROOT/tools/audit-checks" "$B/RELEASE-NOTES.md"; then ok "and the result passes the release notes check"; else not_ok "and the result passes the release notes check"; fi
 
 echo
 if [[ "$BAD" -gt 0 ]]; then

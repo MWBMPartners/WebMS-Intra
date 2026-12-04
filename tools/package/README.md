@@ -13,7 +13,7 @@ These scripts build the zip a customer downloads to install or upgrade the porta
 | `dompdf-files.sha256` | Every file inside dompdf's release, with a checksum each. Written by `../download-dompdf.sh --write-list`, never by hand. |
 | `gitleaks-settings.toml` | The settings the secrets search is always given: its own built-in rules, and nothing from the build machine. |
 | `package-selftest.sh` | Plants faults and requires each to fail for its own reason. It proves the guards catch what is planted there, and nothing more. |
-| `name-release-selftest.sh` | Lifts the release-naming rule and the release-notes program out of `.github/workflows/package.yml` and drives them in a throwaway repository. It does not run anything on GitHub. |
+| `name-release-selftest.sh` | Lifts the release-naming rule, the branch-to-kind choices, the release-notes program and the step that makes the Release (with a stand-in for `gh`) out of `.github/workflows/package.yml`, and the notes-heading program out of `version-bump.yml`, and drives them in a throwaway repository. It does not run anything on GitHub. |
 | `../download-dompdf.sh` | Fetches the PDF library, checked against a pinned checksum and then file by file against the list. The deploy uses it too. |
 | `../download-cdn-fallbacks.sh` | Fetches the local copies of Bootstrap and Font Awesome that pages fall back to, each checked against the fingerprint in `web/_core/Asset.php`. |
 

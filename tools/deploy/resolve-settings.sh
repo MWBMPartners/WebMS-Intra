@@ -136,7 +136,7 @@ CODE_FOLDERS='_apps _core _install _lang _sql _vendor _libraries'   # each goes 
 KEPT_FOLDERS='_auth_keys _uploads _backups'   # the server's own: created if missing, never uploaded to, never deleted from
 PLACEHOLDER_FOLDERS='_includes _functions'    # not deployed; may hold .gitkeep and the "refuse everything" file below, and nothing else
 OTHER_NOT_DEPLOYED='private_html public_html_landing public_html_redir'  # kept in the repository by the owner's choice (14 September 2026); never deployed
-TOP_FILES='CHANGELOG.md .channel'             # single files placed in the channel's folder
+TOP_FILES='CHANGELOG.md RELEASE-NOTES.md .channel'  # single files placed in the channel's folder
 # The three web folders the OLD shared layout kept side by side in one folder
 # (the deploy workflow before this script named exactly these). They matter
 # only to the "remote" question, which must recognise an old-layout portal.
@@ -830,6 +830,10 @@ do_tree() {
     if [[ ! -f "$dir/CHANGELOG.md" ]]; then
         refuse tree-no-changelog 'web/CHANGELOG.md is missing. The workflow copies it there for the release-notes page.'
     fi
+    # The plain-English notes the same page shows first (#1168).
+    if [[ ! -f "$dir/RELEASE-NOTES.md" ]]; then
+        refuse tree-no-release-notes 'web/RELEASE-NOTES.md is missing. The workflow copies it there for the release-notes page.'
+    fi
 
     # --- The code must be new enough to READ the channel file. Older code
     #     guesses the channel from the web folder's name; in the new layout every
@@ -898,7 +902,7 @@ do_remote() {
 
     # Every name a deploy of the portal puts in a channel's folder, under the
     # old shared layout or this one. Anything else is somebody else's.
-    own_names="$CODE_FOLDERS $KEPT_FOLDERS $PLACEHOLDER_FOLDERS $OTHER_NOT_DEPLOYED $REPO_WEB_FOLDER $OLD_LAYOUT_WEB_FOLDERS admin_html $STAFF_WEB_DIR_DEFAULT CHANGELOG.md"
+    own_names="$CODE_FOLDERS $KEPT_FOLDERS $PLACEHOLDER_FOLDERS $OTHER_NOT_DEPLOYED $REPO_WEB_FOLDER $OLD_LAYOUT_WEB_FOLDERS admin_html $STAFF_WEB_DIR_DEFAULT CHANGELOG.md RELEASE-NOTES.md"
     get DEPLOY_STAFF_WEB_DIR
     if [[ "$REPLY" =~ $RE_DIR ]]; then own_names="$own_names $REPLY"; fi
 

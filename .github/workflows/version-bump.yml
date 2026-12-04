@@ -283,8 +283,17 @@ jobs:
                     "The live release will not publish until RELEASE-NOTES.md has one.")
               sys.exit(0)
           today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-          new = f"## Unreleased\n\n## {number} — {today}\n\n" + found[1].strip("\n") + "\n\n"
-          text = text[:found.start()] + new + text[found.end():]
+          body = found[1].strip("\n")
+          rest = text[:found.start()] + "## Unreleased\n\n" + text[found.end():]
+          already = re.search(rf"^## {re.escape(number)} — [^\n]*\n(.*?)(?=^## |\Z)", rest, flags=re.M | re.S)
+          if already is None:
+              new = f"## Unreleased\n\n## {number} — {today}\n\n" + body + "\n\n"
+              text = text[:found.start()] + new + text[found.end():]
+          else:
+              # The same number headed twice would make two sections, which the
+              # release notes check refuses: the new lines join the old ones.
+              joined = already[1].strip("\n") + "\n" + body + "\n\n"
+              text = rest[:already.start(1)] + "\n" + joined + rest[already.end(1):]
           with open("RELEASE-NOTES.md", "w", encoding="utf-8") as handle:
               handle.write(text.rstrip("\n") + "\n")
           print(f"Release notes headed {number} — {today}")
@@ -317,7 +326,11 @@ jobs:
             fi
             echo "Push rejected on attempt $attempt — rebasing and retrying"
             git fetch origin "${BRANCH}"
-            git rebase "origin/${BRANCH}"
+            if ! git rebase "origin/${BRANCH}"; then
+              git rebase --abort
+              echo "::error::Somebody else changed web/_core/version.php or RELEASE-NOTES.md on ${BRANCH} while this was running, and the two changes cannot be joined by themselves. Nothing was pushed. Run the Version Bump workflow again."
+              exit 1
+            fi
             sleep $((attempt * 2))
           done
 

@@ -45,3 +45,5 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - An event held at somebody's home no longer asks an outside map company for a map.
 - The privacy pages name every outside company the portal can contact.
 - Many smaller corrections to forms, error messages, the installation guide and pages on phones.
+- Admin, Release Notes now shows these plain-English notes and the installed version number. The developer
+  change log is one click away.
