@@ -25303,3 +25303,30 @@ D-174 residual: `ErrorMonitor::currentUrl()` sends the page's whole address to a
   did this pull request change" passes `github.event.pull_request.head.sha`.
 - `git log --remerge-diff --name-only` lists what a person changed while making a merge; `--no-merges` never sees it.
 
+## Local transcription runs one named program (#1172)
+
+- Why the name rule: a recording's bytes are chosen by an organisation administrator, so a setting naming `/usr/bin/php`
+  would run an upload as a script. One exact name (`whisper-cli`), judged on `realpath()` of the typed path, and the
+  REAL location is what runs (a shortcut named whisper-cli pointing at /bin/sh is refused). The name test "begins with
+  whisper" in the issue was rejected: it admits openai-whisper, which has a different command line.
+- `Transcription::localSetup()` is the ONE judge, asked at save, at readiness (`providerIsReady()`) and again just before
+  the program starts (`localTranscribe()`). Test U21 proves the third ask.
+- whisper.cpp facts, from its README and source (NO real whisper.cpp was run): `-oj` takes no value; `-of <base>` writes
+  `<base>.json`; the JSON has no top-level `text`, words are in `transcription[].text`, offsets are in MILLISECONDS under
+  `offsets.from/to`; an argument it does not know makes it exit 0, so a missing json file is the failure signal
+  (`local-no-json`). It escapes only quotes and backslashes, so broken UTF-8 would make `json_decode()` refuse the file:
+  decode with `JSON_INVALID_UTF8_SUBSTITUTE`.
+- `proc_open()` is given a LIST, so no shell and no escaping; stdout and stderr go to files in the private folder and are
+  never logged (they hold what people said).
+- Temporary output: a private folder (0700) in the system temp folder, removed in `finally`; `sweepLeftovers()` removes our
+  named real folders older than `STUCK_AFTER_MINUTES` and never follows a link. A NUL byte in a path is judged before any
+  file function (they throw in PHP 8.6).
+- `save.php` did all its writes before its retention check, so "Nothing was saved" was untrue; checks now come first. A post
+  with no `local_bin` used to empty the program (#677 shape); now only a field that arrived and changed counts.
+- Test trap: section R of `tools/transcription-pages-selftest.php` leaves this month's spend at the cap; section U calls
+  `spendUsd(ORG, 0)` first or every run is refused for the wrong reason (the row stays `queued`). A link test whose target
+  is brand new passes with the link checks removed: the target must be old too (U50d).
+- Limits: no real whisper.cpp was run; decoding audio still exposes whisper.cpp's decoder to bytes an organisation
+  administrator controls; no time limit beyond the host's own. Remaining hardening and untested paths are on a follow-up
+  issue (the sweep works by path and could be raced by another account on a shared server, though modern Linux refuses
+  to follow another user's link in the temporary folder).

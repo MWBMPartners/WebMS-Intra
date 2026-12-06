@@ -80,9 +80,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php foreach ($segments as $s):
                     $start = (float) ($s['start'] ?? 0);
                     $text  = (string) ($s['text']  ?? '');
-                    $h = (int) floor($start / 3600);
-                    $m = (int) floor(($start % 3600) / 60);
-                    $sec = (int) floor($start % 60);
+                    // Whole seconds first: `%` on a float such as 2.5 is a deprecation
+                    // notice in PHP 8.5 (it loses the fraction), and the local route
+                    // and OpenAI both report fractional start times (#1172).
+                    $whole = (int) floor($start);
+                    $h = intdiv($whole, 3600);
+                    $m = intdiv($whole % 3600, 60);
+                    $sec = $whole % 60;
                     $ts = ($h > 0 ? sprintf('%d:%02d:%02d', $h, $m, $sec) : sprintf('%d:%02d', $m, $sec));
                 ?>
                     <a href="<?php echo htmlspecialchars(Site::url('recordings/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>&t=<?php echo (int) $start; ?>#t=<?php echo (int) $start; ?>"

@@ -4,6 +4,18 @@
 ## [Unreleased] (alpha)
 <!-- #474, #476, #748 -->
 
+### Local transcription runs only whisper.cpp's whisper-cli (#1172, D-231)
+
+- The "local" route now runs only whisper.cpp's `whisper-cli`, found by following the typed path to the real file, with
+  a model file named in a new setting (`transcription.local.modelPath`, migration 307). Both are changed only on
+  Admin, Transcription, by a global administrator, and the general Settings page refuses them. The program is
+  started as a list (no shell) in a private working folder that is removed afterwards, including after a failure;
+  folders left by a killed run are swept after two hours. The old command could never have worked (wrong program
+  name, no model, a value given to a flag that takes none, wrong reading of the result). The save page now checks
+  everything before writing anything, so "Nothing was saved" is true. A transcript's page no longer raises a
+  PHP 8.5 notice on a fractional start time. A transcript with a half-written character is kept (invalid text is
+  replaced) rather than failing the whole run. Not run against a real whisper.cpp.
+
 ### Small findings from the #1171 triage (#1173)
 
 - "Run now" for the off-site backup quotes the script's path with `escapeshellarg()`; a folder name with a space

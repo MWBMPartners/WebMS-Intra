@@ -504,6 +504,22 @@ if ($settingId > 0) {
         exit();
     }
 
+    // 🖥️ #1172: which program the server RUNS for local transcription, and which
+    //    model file it is given. Its own page checks the program is whisper.cpp's
+    //    whisper-cli and records the change; this editor does neither, so a path
+    //    typed here would be a program nobody judged.
+    if (\Portal\Core\Transcription::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" decides which program the server runs and is written only on Admin, Transcription',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\Transcription::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
     if (\Portal\Core\TranscriptRetention::lockedInGeneralEditor($storedKey) === true) {
         Logger::activity(
             'SettingsUpdateRefused',
@@ -1141,6 +1157,22 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\GeocodeCacheRetention::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
+    // 🖥️ #1172: which program the server RUNS for local transcription, and which
+    //    model file it is given. Its own page checks the program is whisper.cpp's
+    //    whisper-cli and records the change; this editor does neither, so a path
+    //    typed here would be a program nobody judged.
+    if (\Portal\Core\Transcription::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsInsertRefused',
+            'Refused: "' . $settingKey . '" decides which program the server runs and is written only on Admin, Transcription',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\Transcription::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();

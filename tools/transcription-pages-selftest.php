@@ -797,6 +797,9 @@ if ($copied < 100) {
 mkdir($child . $sep . 'web' . $sep . '_auth_keys', 0700);
 mkdir($child . $sep . 'web' . $sep . '_uploads' . $sep . 'recordings', 0700, true);
 mkdir($child . $sep . 'sessions', 0700);
+// 🗑️ The server's own temporary folder (#1172): the local route makes its private
+//    working folder here, and section U looks inside to prove it is removed.
+mkdir($child . $sep . 'tmp', 0700);
 
 // 🎧 The media files themselves. `processQueue()` refuses a job whose file is
 //    missing BEFORE it calls anybody, so without these section L would prove
@@ -854,6 +857,7 @@ $state['proc']     = proc_open(
     [
         PHP_BINARY,
         '-d', 'session.save_path=' . $child . $sep . 'sessions',
+        '-d', 'sys_temp_dir=' . $child . $sep . 'tmp',
         '-d', 'error_log=' . $child . $sep . 'php-errors.log',
         '-d', 'log_errors=1',
         '-d', 'display_errors=0',
@@ -920,19 +924,77 @@ foreach (['global', 'orgadmin', 'member'] as $who) {
 //    written as the fourth at first and every end-to-end check failed with the
 //    row marked "failed" — which reads exactly like a fault in the portal.
 //    Measured with a one-line probe rather than counted off the source.
-$stub = $child . $sep . 'stand-in-whisper.sh';
+// 🎛️ (#1172) The stand-in is now shaped like whisper.cpp's real `whisper-cli`,
+//    which is what the portal runs: it must be NAMED whisper-cli, it needs a
+//    model file given with -m, it writes `<of>.json` in whisper.cpp's own
+//    layout (words in transcription[].text, times in MILLISECONDS under
+//    offsets), and an argument it does not know makes it exit 0 having done
+//    nothing -- which is what the real one does. No real whisper.cpp was run;
+//    the shape is from its README and source. It records its arguments and its
+//    working folder so section U can check them, and reads `stand-in-mode` so a
+//    check can make it fail, write nothing or write rubbish.
+mkdir($child . $sep . 'bin', 0700);
+mkdir($child . $sep . 'bin2', 0700);
+mkdir($child . $sep . 'models', 0700);
+$stub      = $child . $sep . 'bin' . $sep . 'whisper-cli';
+$stubModel = $child . $sep . 'models' . $sep . 'ggml-selftest.bin';
+$stubArgs  = $child . $sep . 'stand-in-args.txt';
+$stubCwd   = $child . $sep . 'stand-in-cwd.txt';
+$stubMode  = $child . $sep . 'stand-in-mode';
+$stubJson  = '{"result":{"language":"en"},"transcription":['
+    . '{"offsets":{"from":0,"to":2500},"text":" the stand in heard every word"},'
+    . '{"offsets":{"from":2500,"to":4800},"text":" of this talk"}]}';
+file_put_contents($stubModel, 'not a real model');
 file_put_contents(
     $stub,
     "#!/bin/sh\n"
-    . "# Written by tools/transcription-pages-selftest.php for ONE run.\n"
-    . "printf '%s' '{\"text\":\"the stand in heard every word of this talk\"}' > \"\$3.json\"\n"
+    . "# Written by tools/transcription-pages-selftest.php for ONE run. Test only.\n"
+    . 'ARGS=' . escapeshellarg($stubArgs) . "\n"
+    . 'CWDF=' . escapeshellarg($stubCwd) . "\n"
+    . 'MODEF=' . escapeshellarg($stubMode) . "\n"
+    . 'JSON=' . escapeshellarg($stubJson) . "\n"
+    . ": > \"\$ARGS\"\n"
+    . "for a in \"\$@\"; do printf '%s\\n' \"\$a\" >> \"\$ARGS\"; done\n"
+    . "pwd > \"\$CWDF\"\n"
+    . "MODE=ok\n"
+    . "[ -f \"\$MODEF\" ] && MODE=\$(cat \"\$MODEF\")\n"
+    . "MODEL=''; INPUT=''; OF=''\n"
+    . "while [ \$# -gt 0 ]; do\n"
+    . "  case \"\$1\" in\n"
+    . "    -m) MODEL=\$2; shift 2;;\n"
+    . "    -f) INPUT=\$2; shift 2;;\n"
+    . "    -l) shift 2;;\n"
+    . "    -of) OF=\$2; shift 2;;\n"
+    . "    -oj|-np) shift;;\n"
+    . "    *) exit 0;;\n"
+    . "  esac\n"
+    . "done\n"
+    . "[ -f \"\$MODEL\" ] || exit 3\n"
+    . "[ -f \"\$INPUT\" ] || exit 2\n"
+    . "case \"\$MODE\" in\n"
+    . "  nojson) exit 0;;\n"
+    . "  badjson) printf 'this is not json' > \"\$OF.json\"; exit 0;;\n"
+    . "  fail) printf '%s' \"\$JSON\" > \"\$OF.json\"; exit 11;;\n"
+    . "  stray) : > leftover.txt; printf '%s' \"\$JSON\" > \"\$OF.json\"; exit 0;;\n"
+    . "esac\n"
+    . "printf '%s' \"\$JSON\" > \"\$OF.json\"\n"
+    . "printf '%s\\n' 'the stand in heard every word of this talk'\n"
     . "exit 0\n"
 );
 chmod($stub, 0700);
 if (is_executable($stub) === false) {
     refuse('the stand-in transcription program could not be made runnable, so nothing below could transcribe anything');
 }
+// A program that is NOT whisper.cpp's, which records that it was ever run, and a
+// shortcut named whisper-cli that points at it.
+$notWhisper = $child . $sep . 'bin' . $sep . 'not-whisper';
+$notRan     = $child . $sep . 'not-whisper-ran';
+file_put_contents($notWhisper, "#!/bin/sh\ntouch " . escapeshellarg($notRan) . "\nexit 0\n");
+chmod($notWhisper, 0700);
+$linkProgram = $child . $sep . 'bin2' . $sep . 'whisper-cli';
+symlink($notWhisper, $linkProgram);
 installSetting('transcription.local.binPath', $stub);
+installSetting('transcription.local.modelPath', $stubModel);
 
 $recPage   = '/recordings/view?id=' . REC_FILE;
 $linkPage  = '/recordings/view?id=' . REC_LINK;
@@ -1769,6 +1831,7 @@ ok('O01 the stand-in program is in place and runnable', is_executable($stub) ===
 
 installSetting('transcription.provider', 'local');
 installSetting('transcription.local.binPath', $stub);
+installSetting('transcription.local.modelPath', $stubModel);
 
 q('DELETE FROM tblTranscript WHERE recordingID = ?', 'i', [REC_FILE]);
 $e2ePage = req($jar['global'], 'GET', $recPage);
@@ -2027,6 +2090,7 @@ ok(
 //    passes for the wrong reason is the thing this file exists to avoid.
 installSetting('transcription.provider', 'local');
 installSetting('transcription.local.binPath', $stub);
+installSetting('transcription.local.modelPath', $stubModel);
 installSetting('transcription.assemblyai.apiKey', 'unused-by-this-run');
 
 // 💳 obs6 — the budget stopping a run PART-WAY, which nothing exercised.
@@ -2431,6 +2495,285 @@ ok(
     'a sentence that is always shown says nothing'
 );
 clearSiteSetting(ORG, 'transcription.retentionDays');
+
+// =============================================================================
+// 🆄 U. The local route runs only whisper-cli, and leaves nothing behind (#1172)
+// =============================================================================
+head('U. The local route runs only whisper.cpp\'s whisper-cli, and leaves nothing behind (#1172)');
+
+// 🧪 What this section can and cannot show, said first. The stand-in is shaped
+//    like whisper.cpp's whisper-cli from its README and source; NO real
+//    whisper.cpp was run. So these checks prove what THE PORTAL does with a
+//    program of that shape (which file it will run, with which arguments, what
+//    it reads back, what it cleans up), not that real whisper.cpp accepts the
+//    arguments.
+require_once $repo . $sep . 'web' . $sep . '_core' . $sep . 'Transcription.php';
+
+$why = static fn (string $kind, string $path): string => $kind === 'model'
+    ? \Portal\Core\Transcription::whyLocalModelUnusable($path)
+    : \Portal\Core\Transcription::whyLocalProgramUnusable($path);
+
+// ---- the judges, called directly (no database, no server) -------------------
+mkdir($child . $sep . 'bin3' . $sep . 'whisper-cli', 0700, true);            // a FOLDER named whisper-cli
+mkdir($child . $sep . 'bin4', 0700);
+file_put_contents($child . $sep . 'bin4' . $sep . 'whisper-cli', 'not runnable'); // a file named whisper-cli, mode 0600
+chmod($child . $sep . 'bin4' . $sep . 'whisper-cli', 0600);
+mkdir($child . $sep . 'models' . $sep . 'ggml-folder.bin', 0700);              // a FOLDER named like a model
+
+ok('U01 a shortcut named whisper-cli that points at another program is refused (wrong-name)', $why('program', $linkProgram) === 'wrong-name', 'answered "' . $why('program', $linkProgram) . '"');
+ok('U02 a program with any other name is refused (wrong-name)', $why('program', $notWhisper) === 'wrong-name', 'answered "' . $why('program', $notWhisper) . '"');
+ok('U03 a folder named whisper-cli is not a program', $why('program', $child . $sep . 'bin3' . $sep . 'whisper-cli') === 'not-a-program', 'answered "' . $why('program', $child . $sep . 'bin3' . $sep . 'whisper-cli') . '"');
+ok('U04 a file named whisper-cli that is not runnable is not a program', $why('program', $child . $sep . 'bin4' . $sep . 'whisper-cli') === 'not-a-program', 'answered "' . $why('program', $child . $sep . 'bin4' . $sep . 'whisper-cli') . '"');
+ok('U05 a path that does not start with / is refused (not-absolute)', $why('program', 'bin/whisper-cli') === 'not-absolute', 'answered "' . $why('program', 'bin/whisper-cli') . '"');
+$nulAnswer = null;
+$nulThrew  = false;
+try {
+    $nulAnswer = $why('program', $stub . "\0.x");
+} catch (Throwable $e) {
+    $nulThrew = true;
+}
+ok('U06 a path holding a NUL byte is refused (bad-characters) and nothing is thrown', $nulThrew === false && $nulAnswer === 'bad-characters', 'threw=' . var_export($nulThrew, true) . ' answer=' . var_export($nulAnswer, true));
+ok('U07 a path that does not exist is refused (not-found)', $why('program', $child . $sep . 'bin' . $sep . 'nothing-here') === 'not-found');
+ok('U08 the stand-in whisper-cli is accepted', $why('program', $stub) === '', 'answered "' . $why('program', $stub) . '"');
+ok('U09 a model file with the wrong name is refused (wrong-name)', $why('model', $notWhisper) === 'wrong-name', 'answered "' . $why('model', $notWhisper) . '"');
+ok('U10 a model file that does not exist is refused (not-found)', $why('model', $child . $sep . 'models' . $sep . 'ggml-nope.bin') === 'not-found');
+ok('U11 a folder named like a model file is not readable as one (not-readable)', $why('model', $child . $sep . 'models' . $sep . 'ggml-folder.bin') === 'not-readable', 'answered "' . $why('model', $child . $sep . 'models' . $sep . 'ggml-folder.bin') . '"');
+ok('U12 the stand-in model file is accepted', $why('model', $stubModel) === '', 'answered "' . $why('model', $stubModel) . '"');
+ok(
+    'U13 the general settings editor is told both keys are locked, and not the language',
+    \Portal\Core\Transcription::lockedInGeneralEditor('transcription.local.binPath') === true
+        && \Portal\Core\Transcription::lockedInGeneralEditor('Transcription.Local.ModelPath') === true
+        && \Portal\Core\Transcription::lockedInGeneralEditor('transcription.language') === false
+);
+
+// ---- small helpers for what follows -----------------------------------------
+$settingNow = static fn (string $key): ?string => (($r = one('SELECT settingValue FROM tblSettings WHERE settingKey = ? AND siteID IS NULL', 's', [$key])) === null) ? null : (string) $r['settingValue'];
+$logBefore  = static fn (): int => (int) (one('SELECT COALESCE(MAX(logID), 0) AS m FROM tblActivityLogs')['m'] ?? 0);
+$logSince   = static fn (int $since, string $type): int => count(q('SELECT logID FROM tblActivityLogs WHERE logID > ? AND activityType = ?', 'is', [$since, $type]));
+$leftovers  = static fn (): array => glob($child . $sep . 'tmp' . $sep . 'webms-whisper-*') ?: [];
+$queueLocal = static function () {
+    q('DELETE FROM tblTranscript WHERE recordingID BETWEEN 921100 AND 921199');
+    q("INSERT INTO tblTranscript (recordingID, provider, status) VALUES (?, 'local', 'queued')", 'i', [REC_FILE]);
+};
+$pressRun = static function () use ($jar, $adminPage): array {
+    $page = req($jar['global'], 'GET', $adminPage);
+
+    return req($jar['global'], 'POST', '/admin/transcription/run', ['csrf_token' => token($page['body'])]);
+};
+$rowNow = static fn (): ?array => one(
+    'SELECT status, errorMsg, `fullText`, jsonSegments, durationSec FROM tblTranscript WHERE recordingID = ? LIMIT 1',
+    'i',
+    [REC_FILE]
+);
+$setMode = static function (string $mode) use ($stubMode, $stubArgs): void {
+    if ($mode === 'ok') {
+        @unlink($stubMode);
+    } else {
+        file_put_contents($stubMode, $mode);
+    }
+    @unlink($stubArgs);
+};
+$saveForm = static function (array $extra) use ($jar, $adminPage): string {
+    $page = req($jar['global'], 'GET', $adminPage);
+    $post = array_merge([
+        'csrf_token' => token($page['body']),
+        'provider'   => 'local',
+        'language'   => 'en',
+        'batchSize'  => '5',
+    ], $extra);
+    req($jar['global'], 'POST', '/admin/transcription/save', $post);
+
+    // The flash is shown on the next page load.
+    return text(req($jar['global'], 'GET', $adminPage)['body']);
+};
+
+// 💳 Section R left this month's spend at the cap to prove the budget stops a run;
+//    these runs are about the program, not the money, so start from none spent.
+spendUsd(ORG, 0);
+
+// ---- the page and the run refuse a program that is not whisper-cli ----------
+installSetting('transcription.provider', 'local');
+installSetting('transcription.language', 'en');
+installSetting('transcription.local.modelPath', $stubModel);
+foreach (['U20' => $notWhisper, 'U22' => $linkProgram] as $label => $bad) {
+    installSetting('transcription.local.binPath', $bad);
+    @unlink($notRan);
+    $queueLocal();
+    $pageBad = req($jar['global'], 'GET', $adminPage);
+    $words   = text($pageBad['body']);
+    ok(
+        $label . 'a the page says why the program cannot be used, in words',
+        str_contains($words, 'Only whisper.cpp\'s own program, named whisper-cli, can be used') === true
+            && str_contains($words, 'cannot be used yet') === true,
+        'the page does not explain the refusal'
+    );
+    ok(
+        $label . 'b and "Process next" is drawn disabled',
+        preg_match('#<button[^>]*\bdisabled\b[^>]*>\s*(?:<i[^>]*></i>)?\s*Process next#', $pageBad['body']) === 1,
+        'the button is offered although the run would be refused'
+    );
+    $pressRun();
+    $afterBad = $rowNow();
+    ok($label . 'c a posted run changes nothing: the recording is still waiting', $afterBad !== null && (string) $afterBad['status'] === 'queued', 'the row became "' . (string) ($afterBad['status'] ?? 'gone') . '"');
+    ok($label . 'd and the other program was never started', file_exists($notRan) === false, 'the marker file exists: the portal RAN the program it was told to refuse');
+}
+
+// 🔁 U21: the third moment. The provider reads as ready (a made-up OpenAI key), so
+//    the run starts, and the row's own provider is `local`: `localTranscribe()`
+//    must ask the judge AGAIN before it starts anything.
+installSetting('transcription.provider', 'openai');
+installSetting('transcription.openai.apiKey', 'unused-by-this-run');
+installSetting('transcription.local.binPath', $notWhisper);
+@unlink($notRan);
+$queueLocal();
+$pressRun();
+$u21 = $rowNow();
+ok(
+    'U21 even when the run starts, the program is judged again just before it would be started',
+    $u21 !== null && (string) $u21['status'] === 'failed' && str_starts_with((string) $u21['errorMsg'], 'local-not-ready-wrong-name') === true && file_exists($notRan) === false,
+    'row is "' . (string) ($u21['status'] ?? 'gone') . '" / "' . (string) ($u21['errorMsg'] ?? '') . '", marker present: ' . var_export(file_exists($notRan), true)
+);
+installSetting('transcription.provider', 'local');
+installSetting('transcription.openai.apiKey', '');
+
+// ---- saving on Admin, Transcription -----------------------------------------
+installSetting('transcription.local.binPath', $stub);
+installSetting('transcription.local.modelPath', $stubModel);
+installSetting('transcription.language', 'en');
+installSetting('transcription.enabled', '0');
+
+$logStart = $logBefore();
+$flash    = $saveForm(['local_bin' => $notWhisper, 'language' => 'cy', 'enabled' => '1']);
+ok(
+    'U30a a program that is not whisper-cli is refused on save, with the reason in words and "Nothing was saved."',
+    str_contains($flash, 'Nothing was saved.') === true && str_contains($flash, 'Only whisper.cpp\'s own program, named whisper-cli, can be used') === true,
+    'the page said: ' . mb_substr($flash, 0, 300)
+);
+ok('U30b the stored program is unchanged', $settingNow('transcription.local.binPath') === $stub, 'now ' . var_export($settingNow('transcription.local.binPath'), true));
+ok(
+    'U30c and so is everything else posted in the same request (language and the switch)',
+    $settingNow('transcription.language') === 'en' && $settingNow('transcription.enabled') === '0',
+    'language ' . var_export($settingNow('transcription.language'), true) . ', enabled ' . var_export($settingNow('transcription.enabled'), true)
+);
+ok('U30d and the refusal is recorded', $logSince($logStart, 'TranscriptionSettingRefused') === 1, 'no TranscriptionSettingRefused record');
+
+$saveForm(['language' => 'en']);
+ok('U31 a save that leaves the program box out leaves the program as it was', $settingNow('transcription.local.binPath') === $stub, 'now ' . var_export($settingNow('transcription.local.binPath'), true));
+
+$saveForm(['local_bin' => '']);
+ok('U32a an empty program box is allowed and stored as empty', $settingNow('transcription.local.binPath') === '', 'now ' . var_export($settingNow('transcription.local.binPath'), true));
+$logStart = $logBefore();
+$saveForm(['local_bin' => $stub]);
+ok('U32b the real program is accepted and stored', $settingNow('transcription.local.binPath') === $stub, 'now ' . var_export($settingNow('transcription.local.binPath'), true));
+ok('U32c and the change is recorded without the path', $logSince($logStart, 'TranscriptionLocalProgramChanged') === 1, 'no TranscriptionLocalProgramChanged record');
+
+$flash = $saveForm(['local_model' => '/etc/hosts']);
+ok(
+    'U33a a model file with the wrong name is refused the same way',
+    str_contains($flash, 'Nothing was saved.') === true && str_contains($flash, 'ggml-') === true,
+    'the page said: ' . mb_substr($flash, 0, 300)
+);
+ok('U33b and the stored model file is unchanged', $settingNow('transcription.local.modelPath') === $stubModel, 'now ' . var_export($settingNow('transcription.local.modelPath'), true));
+
+// ---- what the run really does -------------------------------------------------
+installSetting('transcription.local.binPath', $stub);
+installSetting('transcription.local.modelPath', $stubModel);
+installSetting('transcription.provider', 'local');
+installSetting('transcription.language', 'en');
+
+$setMode('ok');
+$queueLocal();
+$pressRun();
+$args = is_file($stubArgs) === true ? (file($stubArgs, FILE_IGNORE_NEW_LINES) ?: []) : [];
+$outArg = (string) ($args[8] ?? '');
+ok(
+    'U40 premise: the output goes to a private working folder inside the server\'s temporary folder',
+    preg_match('#^' . preg_quote($child . $sep . 'tmp' . $sep . 'webms-whisper-', '#') . '[0-9a-f]{32}' . preg_quote($sep, '#') . 'transcript$#', $outArg) === 1,
+    'the -of argument was "' . $outArg . '" (arguments seen: ' . count($args) . ')'
+);
+ok(
+    'U41 the program is given exactly: -m model -f recording -l en -oj -of folder/transcript -np',
+    count($args) === 10
+        && $args[0] === '-m' && $args[1] === (string) realpath($stubModel)
+        && $args[2] === '-f' && str_ends_with($args[3], $sep . 'selftest-talk.mp3') === true
+        && $args[4] === '-l' && $args[5] === 'en'
+        && $args[6] === '-oj' && $args[7] === '-of' && $args[9] === '-np',
+    'arguments: ' . implode(' | ', $args)
+);
+$u42 = $rowNow();
+$segs = $u42 !== null && $u42['jsonSegments'] !== null ? json_decode((string) $u42['jsonSegments'], true) : null;
+ok(
+    'U42a an ordinary run completes with the words joined',
+    $u42 !== null && (string) $u42['status'] === 'completed' && (string) $u42['fullText'] === 'the stand in heard every word of this talk',
+    'row: ' . var_export($u42, true)
+);
+ok(
+    'U42b the two segments carry their times, converted from milliseconds to seconds',
+    is_array($segs) === true && count($segs) === 2
+        && abs((float) $segs[0]['start'] - 0.0) < 0.001 && abs((float) $segs[0]['end'] - 2.5) < 0.001
+        && abs((float) $segs[1]['start'] - 2.5) < 0.001 && abs((float) $segs[1]['end'] - 4.8) < 0.001,
+    'segments: ' . var_export($segs, true)
+);
+ok('U42c and the duration is the last segment\'s end, rounded (5 seconds)', $u42 !== null && (int) ($u42['durationSec'] ?? -1) === 5, 'duration ' . var_export($u42['durationSec'] ?? null, true));
+ok(
+    'U43 the working folder is gone afterwards, and the temporary folder holds nothing of ours',
+    $outArg !== '' && file_exists(dirname($outArg)) === false && $leftovers() === [],
+    'left behind: ' . implode(', ', $leftovers())
+);
+$cwd = is_file($stubCwd) === true ? trim((string) file_get_contents($stubCwd)) : '';
+ok('U43b and the program was started inside that working folder, not the portal\'s', $cwd !== '' && str_contains($cwd, 'webms-whisper-') === true, 'working folder was "' . $cwd . '"');
+
+foreach ([
+    ['U44', 'fail', 'failed', 'local-exit-11'],
+    ['U45', 'nojson', 'failed', 'local-no-json'],
+    ['U46', 'badjson', 'failed', 'local-bad-json'],
+    ['U47', 'stray', 'completed', ''],
+] as [$label, $mode, $wantStatus, $wantError]) {
+    $setMode($mode);
+    $queueLocal();
+    $pressRun();
+    $r = $rowNow();
+    ok(
+        $label . 'a mode "' . $mode . '" ends as ' . $wantStatus . ($wantError !== '' ? ' with "' . $wantError . '"' : ''),
+        $r !== null && (string) $r['status'] === $wantStatus && ($wantError === '' || (string) $r['errorMsg'] === $wantError),
+        'row: ' . var_export($r, true)
+    );
+    ok($label . 'b and no working folder is left behind, even though the run did not go well', $leftovers() === [], 'left behind: ' . implode(', ', $leftovers()));
+}
+$setMode('ok');
+
+// ---- the sweep of folders a killed run left behind ---------------------------
+$hex      = static fn (): string => bin2hex(random_bytes(16));
+$oldDir   = $child . $sep . 'tmp' . $sep . 'webms-whisper-' . $hex();
+$freshDir = $child . $sep . 'tmp' . $sep . 'webms-whisper-' . $hex();
+$keepDir  = $child . $sep . 'tmp' . $sep . 'webms-whisper-keepme';
+$linkDir  = $child . $sep . 'tmp' . $sep . 'webms-whisper-' . $hex();
+$outside  = $child . $sep . 'outside';
+foreach ([$oldDir, $freshDir, $keepDir, $outside] as $d) {
+    mkdir($d, 0700);
+    file_put_contents($d . $sep . 'x.txt', 'x');
+}
+touch($oldDir, time() - 3 * 3600);   // AFTER writing the file: writing a file moves the folder's own time
+touch($keepDir, time() - 3 * 3600);
+// The link's TARGET is made old too: a brand-new target is skipped by the age test before the link question
+// matters, which let U50d pass with both is_link() checks removed (independent check of #1172).
+touch($outside, time() - 3 * 3600);
+symlink($outside, $linkDir);
+$queueLocal();
+$pressRun();
+ok('U50a a folder of ours, older than a stuck job\'s allowance, is swept away', file_exists($oldDir) === false, 'still there');
+ok('U50b a folder of ours made just now is left alone', is_dir($freshDir) === true, 'it was removed: a run in progress would lose its files');
+ok('U50c an old folder whose name is not ours exactly is left alone', is_dir($keepDir) === true, 'it was removed: the name test is not being applied');
+ok('U50d a link with our name is never followed: what it points at survives', is_file($outside . $sep . 'x.txt') === true, 'the file the link pointed at was deleted');
+@unlink($linkDir);
+foreach ([$freshDir, $keepDir, $outside] as $d) {
+    @unlink($d . $sep . 'x.txt');
+    @rmdir($d);
+}
+
+// 🧹 Put the stand-in back as this run found it, for any section after this one.
+@unlink($stubMode);
+q('DELETE FROM tblTranscript WHERE recordingID BETWEEN 921100 AND 921199');
 
 head('P. The server logged no fault');
 

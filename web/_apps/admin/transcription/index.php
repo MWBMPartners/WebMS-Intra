@@ -93,6 +93,12 @@ $hasOaKey   = ((string) ($settings['openai']['apiKey'] ?? '')) !== '';
 $oaModel    = (string) ($settings['openai']['model'] ?? 'whisper-1');
 $hasAaKey   = ((string) ($settings['assemblyai']['apiKey'] ?? '')) !== '';
 $localBin   = (string) ($settings['local']['binPath'] ?? '');
+$localModel = (string) ($settings['local']['modelPath'] ?? '');
+// 🖥️ Why the STORED program / model file cannot be used, in words (#1172). Asked
+//    of the same judge the save and the run ask, so the page cannot say "fine"
+//    about a path the run would refuse.
+$localBinWhy   = trim($localBin) === '' ? '' : Transcription::whyLocalProgramUnusable($localBin);
+$localModelWhy = trim($localModel) === '' ? '' : Transcription::whyLocalModelUnusable($localModel);
 
 // ⚖️ TWO LAYERS, TWO DIFFERENT QUESTIONS, and the page must not confuse them.
 //
@@ -187,11 +193,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       //    the top rather than left for somebody to work out from a queue that
       //    never moves. ?>
 <?php if ($ready === false): ?>
+    <?php $localSetupNow = (string) ($merged['provider'] ?? 'openai') === 'local' ? Transcription::localSetup($merged) : null; ?>
+    <?php if ($localSetupNow !== null): ?>
+    <div class="alert alert-warning" data-local-not-ready="1">
+        <strong>The local whisper.cpp route is chosen but cannot be used yet:</strong>
+        <?php echo htmlspecialchars(Transcription::localSetupWords($localSetupNow['which'], $localSetupNow['why']), ENT_QUOTES, 'UTF-8'); ?>
+    </div>
+    <?php else: ?>
     <div class="alert alert-warning">
         <strong>No transcription company is set up yet.</strong>
         Recordings can be put in the queue, but nothing will be transcribed until
         <?php echo $isGlobal === true ? 'you choose a company below and enter its key.' : 'a global administrator chooses one and enters its key.'; ?>
     </div>
+    <?php endif; ?>
 <?php endif; ?>
 
 <?php // ⏱️ A job that says "processing" but was handed over too long ago to
@@ -394,8 +408,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-md-3">
                     <h6 class="text-muted">Local</h6>
-                    <label class="form-label small" for="tLocalBin">whisper program on this server</label>
+                    <label class="form-label small" for="tLocalBin">whisper.cpp program (whisper-cli)</label>
                     <input type="text" class="form-control form-control-sm" id="tLocalBin" name="local_bin" value="<?php echo htmlspecialchars($localBin, ENT_QUOTES, 'UTF-8'); ?>">
+                    <div class="form-text">The full path to whisper.cpp's whisper-cli program, for example /usr/local/bin/whisper-cli. No other program is accepted.</div>
+                    <?php if ($localBinWhy !== ''): ?>
+                        <div class="form-text text-danger" data-local-unusable="program"><?php echo htmlspecialchars(Transcription::localSetupWords('program', $localBinWhy), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <?php endif; ?>
+                    <label class="form-label small mt-2" for="tLocalModel">whisper.cpp model file</label>
+                    <input type="text" class="form-control form-control-sm" id="tLocalModel" name="local_model" value="<?php echo htmlspecialchars($localModel, ENT_QUOTES, 'UTF-8'); ?>">
+                    <div class="form-text">The full path to a whisper.cpp model file, for example /usr/local/share/whisper/ggml-base.en.bin.</div>
+                    <?php if ($localModelWhy !== ''): ?>
+                        <div class="form-text text-danger" data-local-unusable="model"><?php echo htmlspecialchars(Transcription::localSetupWords('model', $localModelWhy), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <?php endif; ?>
                 </div>
                 <div class="col-12">
                     <button class="btn btn-primary" type="submit">Save</button>

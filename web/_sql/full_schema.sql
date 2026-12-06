@@ -5336,7 +5336,12 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'transcription.openai.apiKey',   '', '', 1),
     (NULL, 'transcription.openai.model',    'whisper-1', 'whisper-1', 0),
     (NULL, 'transcription.assemblyai.apiKey','', '', 1),
-    (NULL, 'transcription.local.binPath',   '/usr/local/bin/whisper', '/usr/local/bin/whisper', 0)
+    -- 🖥️ The local route's program and model file (#1172, migration 307). Both ship
+    --    EMPTY, so the route is off until a global administrator names them: the old
+    --    '/usr/local/bin/whisper' never worked (the program is whisper-cli, and it
+    --    needs a model file). Only Admin, Transcription changes them.
+    (NULL, 'transcription.local.binPath',   '', '', 0),
+    (NULL, 'transcription.local.modelPath', '', '', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 -- =============================================================================
@@ -12104,6 +12109,12 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('305_membership_leaving_date.sq
 -- ── from 306_two_job_tokens_secret.sql (#1154) ──────────────────────────────
 -- The two seed rows above now carry the secret mark. This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('306_two_job_tokens_secret.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 307_local_transcription_program.sql (#1172) ────────────────────────
+-- The two local-route seed rows above carry the new shipped values. This is
+-- the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('307_local_transcription_program.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

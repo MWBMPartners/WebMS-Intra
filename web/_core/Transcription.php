@@ -198,11 +198,264 @@ class Transcription
         return match ((string) ($settings['provider'] ?? 'openai')) {
             'openai'     => ((string) ($settings['openai']['apiKey'] ?? '')) !== '',
             'assemblyai' => ((string) ($settings['assemblyai']['apiKey'] ?? '')) !== '',
-            // A path on disk, so this is the one provider whose readiness
-            // cannot be answered from the settings alone.
-            'local'      => is_executable((string) ($settings['local']['binPath'] ?? '')) === true,
+            // Files on disk, so this is the one provider whose readiness
+            // cannot be answered from the settings alone. localSetup() is the
+            // ONE judge of the program and model file (#1172, D-231).
+            'local'      => self::localSetup($settings)['why'] === '',
             default      => false,
         };
+    }
+
+    // -------------------------------------------------------------------------
+    // 🖥️ The local route: which program and which model file may be run (#1172)
+    // -------------------------------------------------------------------------
+
+    /** The setting naming the program the local route runs. */
+    public const LOCAL_BIN_KEY = 'transcription.local.binPath';
+
+    /** The setting naming the model file that program is given. */
+    public const LOCAL_MODEL_KEY = 'transcription.local.modelPath';
+
+    /**
+     * The ONLY program name the local route will run: whisper.cpp's own.
+     *
+     * A list, not a prefix. The first idea was "any name beginning whisper",
+     * and it was rejected: the file is run with the recording's name on its
+     * command line and the recording's BYTES are chosen by an organisation
+     * administrator, so a setting that named `/usr/bin/php` would have run an
+     * uploaded file as a script. A name the portal recognises exactly, checked
+     * on the REAL file (after following any shortcut), is what makes the
+     * setting safe to keep.
+     *
+     * @var list<string>
+     */
+    public const LOCAL_PROGRAM_NAMES = ['whisper-cli'];
+
+    /** What a whisper.cpp model file is called: ggml-base.en.bin, ggml-small.bin and so on. */
+    public const LOCAL_MODEL_PATTERN = '/^ggml-[A-Za-z0-9._-]+\.bin$/';
+
+    /** Every private working folder this class makes starts with this. */
+    public const TEMP_PREFIX = 'webms-whisper-';
+
+    /** Said where the general settings editor refuses the two keys above. */
+    public const LOCKED_MESSAGE = 'Which local transcription program and model file the server runs is set on '
+        . 'Admin, Transcription, by a global administrator. It is not changed here, because that page checks '
+        . 'the program is whisper.cpp\'s whisper-cli and records the change.';
+
+    /**
+     * Shared first tests for a typed path. '' means "so far so good".
+     *
+     * The characters are judged BEFORE any file function is called, because
+     * `realpath()` and `is_file()` throw on a NUL byte in some PHP versions
+     * (8.6 measured) where 8.4 and 8.5 answered false.
+     */
+    private static function whyPathUnusable(string $path): string
+    {
+        $path = trim($path);
+        if ($path === '') {
+            return 'not-set';
+        }
+        if (strlen($path) > 1024 || preg_match('/[\x00-\x1f\x7f]/', $path) === 1) {
+            return 'bad-characters';
+        }
+        if (substr($path, 0, 1) !== DIRECTORY_SEPARATOR) {
+            return 'not-absolute';
+        }
+        if (realpath($path) === false) {
+            return 'not-found';
+        }
+        return '';
+    }
+
+    /**
+     * 🖥️ Why this path cannot be the local program, or '' when it can.
+     *
+     * The judgement is made on the REAL location (`realpath()`), so a shortcut
+     * named `whisper-cli` that points at `/bin/sh` is refused. Pure: no
+     * database, no session, so a test calls it directly.
+     */
+    public static function whyLocalProgramUnusable(string $path): string
+    {
+        $why = self::whyPathUnusable($path);
+        if ($why !== '') {
+            return $why;
+        }
+        $real = (string) realpath(trim($path));
+        if (in_array(basename($real), self::LOCAL_PROGRAM_NAMES, true) === false) {
+            return 'wrong-name';
+        }
+        if (is_file($real) === false || is_executable($real) === false) {
+            return 'not-a-program';
+        }
+        return '';
+    }
+
+    /** 🖥️ Why this path cannot be the model file, or '' when it can. */
+    public static function whyLocalModelUnusable(string $path): string
+    {
+        $why = self::whyPathUnusable($path);
+        if ($why !== '') {
+            return $why;
+        }
+        $real = (string) realpath(trim($path));
+        if (preg_match(self::LOCAL_MODEL_PATTERN, basename($real)) !== 1) {
+            return 'wrong-name';
+        }
+        if (is_file($real) === false || is_readable($real) === false) {
+            return 'not-readable';
+        }
+        return '';
+    }
+
+    /**
+     * 🖥️ Plain words for a refusal from the two methods above.
+     *
+     * @param string $which  'program', 'model' or 'server'
+     * @param string $reason The code those methods (or `localSetup()`) gave.
+     */
+    public static function localSetupWords(string $which, string $reason): string
+    {
+        $thing = $which === 'model' ? 'model file' : 'program';
+        switch ($reason) {
+            case 'not-set':
+                return $which === 'model'
+                    ? 'No whisper.cpp model file has been entered. whisper-cli needs one, for example /usr/local/share/whisper/ggml-base.en.bin.'
+                    : 'No whisper.cpp program has been entered.';
+            case 'bad-characters':
+                return 'The path to the ' . $thing . ' contains characters a file name cannot hold.';
+            case 'not-absolute':
+                return 'Enter the full path to the ' . $thing . ', starting with /.';
+            case 'not-found':
+                return 'There is no ' . $thing . ' at that path, or the portal is not allowed to look there.';
+            case 'wrong-name':
+                return $which === 'model'
+                    ? 'A whisper.cpp model file is named like ggml-base.en.bin: it starts with ggml- and ends with .bin.'
+                    : 'Only whisper.cpp\'s own program, named whisper-cli, can be used. The file at that path, after following any shortcut, has a different name.';
+            case 'not-a-program':
+                return 'The file at that path is not a program this server can run: it is a folder, or it is not marked as runnable.';
+            case 'not-readable':
+                return 'The portal cannot read the model file at that path: it is a folder, or its permissions do not allow it.';
+            case 'cannot-start':
+                return 'This server does not let the portal start programs (PHP\'s proc_open function is switched off), so the local route cannot be used here.';
+        }
+        return 'The local transcription settings cannot be used.';
+    }
+
+    /**
+     * 🖥️ THE ONE JUDGE of the local route's settings (#1172, D-231).
+     *
+     * Asked at three moments, so they cannot disagree: when an administrator
+     * saves, when the page and the queue ask whether the route is ready
+     * (`providerIsReady()`), and again just before the program is started
+     * (`localTranscribe()`), because a file can change between the first two.
+     *
+     * @param array<string,mixed> $settings The `transcription` sub-array.
+     * @return array{program:string, model:string, why:string, which:string}
+     *         The real locations when `why` is '', otherwise the first reason.
+     */
+    public static function localSetup(array $settings): array
+    {
+        $binRaw   = (string) ($settings['local']['binPath'] ?? '');
+        $modelRaw = (string) ($settings['local']['modelPath'] ?? '');
+        $why = self::whyLocalProgramUnusable($binRaw);
+        if ($why !== '') {
+            return ['program' => '', 'model' => '', 'why' => $why, 'which' => 'program'];
+        }
+        $why = self::whyLocalModelUnusable($modelRaw);
+        if ($why !== '') {
+            return ['program' => '', 'model' => '', 'why' => $why, 'which' => 'model'];
+        }
+        if (function_exists('proc_open') === false) {
+            return ['program' => '', 'model' => '', 'why' => 'cannot-start', 'which' => 'server'];
+        }
+        return [
+            'program' => (string) realpath(trim($binRaw)),
+            'model'   => (string) realpath(trim($modelRaw)),
+            'why'     => '',
+            'which'   => '',
+        ];
+    }
+
+    /**
+     * 🔒 Is this settings key changed only on Admin, Transcription?
+     *
+     * The general settings editor asks this before changing, adding, deleting
+     * or drawing a row. Capitals are ignored because a server may store names
+     * in lower case. The constants are named INSIDE this body on purpose:
+     * `tools/settings-locks-selftest.php` finds the locked keys by reading it.
+     */
+    public static function lockedInGeneralEditor(string $key): bool
+    {
+        return strcasecmp($key, self::LOCAL_BIN_KEY) === 0
+            || strcasecmp($key, self::LOCAL_MODEL_KEY) === 0;
+    }
+
+    /**
+     * 🧹 Remove working folders a killed run left behind.
+     *
+     * Only a real folder (never a link) whose name is exactly our prefix and
+     * 32 hex digits, and only when it is older than a stuck job's allowance.
+     * Never follows a link and never throws.
+     */
+    public static function sweepLeftovers(): void
+    {
+        try {
+            $tmp = sys_get_temp_dir();
+            $names = @scandir($tmp);
+            if ($names === false) {
+                return;
+            }
+            $cutoff = time() - self::STUCK_AFTER_MINUTES * 60;
+            foreach ($names as $name) {
+                if (preg_match('/^' . preg_quote(self::TEMP_PREFIX, '/') . '[0-9a-f]{32}$/', $name) !== 1) {
+                    continue;
+                }
+                $full = $tmp . DIRECTORY_SEPARATOR . $name;
+                if (is_link($full) === true || is_dir($full) === false) {
+                    continue;
+                }
+                $mtime = @filemtime($full);
+                if ($mtime === false || $mtime >= $cutoff) {
+                    continue;
+                }
+                self::removePrivateDir($full);
+            }
+        } catch (\Throwable $e) {
+            // A tidy-up must never stop a transcription.
+            return;
+        }
+    }
+
+    /** A private (mode 0700) working folder for one run, or null when none can be made. */
+    private static function makePrivateDir(): ?string
+    {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . self::TEMP_PREFIX . bin2hex(random_bytes(16));
+        if (@mkdir($dir, 0700) === false) {
+            return null;
+        }
+        @chmod($dir, 0700);
+        return $dir;
+    }
+
+    /** Remove a working folder and the files directly inside it. Nothing for a link or a non-folder. */
+    private static function removePrivateDir(string $dir): void
+    {
+        if (is_link($dir) === true || is_dir($dir) === false) {
+            return;
+        }
+        $names = @scandir($dir);
+        if (is_array($names) === true) {
+            foreach ($names as $name) {
+                if ($name === '.' || $name === '..') {
+                    continue;
+                }
+                $full = $dir . DIRECTORY_SEPARATOR . $name;
+                if (is_link($full) === true || is_file($full) === true) {
+                    @unlink($full);
+                }
+            }
+        }
+        @rmdir($dir);
     }
 
     // -------------------------------------------------------------------------
@@ -916,37 +1169,123 @@ class Transcription
     }
 
     /**
-     * Local whisper.cpp wrapper. Expects `whisper -m <model> -f <wav>
-     * --output-json` to be installed on the server. For DreamHost
-     * this is rarely viable — it's here for self-hosted deployments.
+     * 🖥️ The local route: whisper.cpp's `whisper-cli`, run on this server.
+     *
+     * WHAT IT RUNS. Only whisper.cpp's program, named exactly `whisper-cli`,
+     * found by following the typed path to the real file (`localSetup()`), with
+     * a model file named on Admin, Transcription. The command line is
+     * `whisper-cli -m <model> -f <audio> -l <language> -oj -of <folder>/transcript -np`
+     * handed to `proc_open()` as a LIST, so no shell is involved and nothing in
+     * a path can be read as a command.
+     *
+     * WHY THE NAME RULE. The audio's bytes are chosen by an organisation
+     * administrator. If the setting could name any program, naming
+     * `/usr/bin/php` would run an uploaded file as a script. Hence one exact
+     * name, checked on the real file, and asked again just before the program
+     * starts.
+     *
+     * WHY THIS REPLACED THE OLD WRAPPER (#1172). The old command could never
+     * have worked: the program is now called `whisper-cli`; `--output-json`
+     * (`-oj`) takes no value, so the temporary path was read as a second input
+     * file; no `-m` was given, so it looked for a default model that is not
+     * there (exit 3); and the JSON has no top-level `text` (the words are in
+     * `transcription[].text`, with times in MILLISECONDS under `offsets`). That
+     * is from whisper.cpp's README and source: no real whisper.cpp was run.
+     * Also from its source: an argument it does not know makes it exit 0, so
+     * "exit 0" proves nothing and a missing `transcript.json` is the failure.
+     *
+     * AUDIO FORMATS. whisper.cpp reads WAV, MP3, FLAC and OGG unless it was
+     * built with FFmpeg support. Nothing here converts or checks a format.
+     * There is no time limit beyond the host's own.
+     *
+     * PRIVACY. The output goes in a private (mode 0700) folder in the system's
+     * temporary folder, removed on success AND failure; leftovers of a killed
+     * run are swept after STUCK_AFTER_MINUTES. The program's own output holds
+     * what people said, so it is written to files inside that folder and is
+     * never logged or returned.
+     *
+     * @param array<string,mixed> $settings The `transcription` sub-array.
+     * @return array<string,mixed>
      */
     private static function localTranscribe(array $settings, string $path): array
     {
-        $bin = (string) ($settings['local']['binPath'] ?? '/usr/local/bin/whisper');
-        if (is_executable($bin) === false) {
-            return ['ok' => false, 'error' => 'local-not-installed'];
+        self::sweepLeftovers();
+
+        // Asked again here, not only at "is the provider ready": a file can
+        // change between the two, and this is the moment that matters.
+        $setup = self::localSetup($settings);
+        if ($setup['why'] !== '') {
+            return ['ok' => false, 'error' => 'local-not-ready-' . $setup['why']];
         }
-        $tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'whisper-' . bin2hex(random_bytes(4));
-        $cmd = escapeshellcmd($bin) . ' ' . escapeshellarg($path) . ' --output-json ' . escapeshellarg($tmp) . ' 2>&1';
-        $exit = 0;
-        $out = [];
-        exec($cmd, $out, $exit);
-        if ($exit !== 0) {
-            return ['ok' => false, 'error' => 'local-exit-' . $exit];
+        $dir = self::makePrivateDir();
+        if ($dir === null) {
+            return ['ok' => false, 'error' => 'local-no-temp'];
         }
-        $json = @file_get_contents($tmp . '.json');
-        if ($json === false) {
-            return ['ok' => false, 'error' => 'local-no-json'];
+        try {
+            $lang = strtolower(trim((string) ($settings['language'] ?? '')));
+            if (preg_match('/^(auto|[a-z]{2,3})$/', $lang) !== 1) {
+                $lang = 'auto';
+            }
+            $sep = DIRECTORY_SEPARATOR;
+            $cmd = [$setup['program'], '-m', $setup['model'], '-f', $path, '-l', $lang, '-oj', '-of', $dir . $sep . 'transcript', '-np'];
+            $pipes = [];
+            $proc = @proc_open($cmd, [
+                0 => ['pipe', 'r'],
+                1 => ['file', $dir . $sep . 'out.log', 'w'],
+                2 => ['file', $dir . $sep . 'err.log', 'w'],
+            ], $pipes, $dir);
+            if (is_resource($proc) === false) {
+                return ['ok' => false, 'error' => 'local-cannot-start'];
+            }
+            if (isset($pipes[0]) === true && is_resource($pipes[0]) === true) {
+                fclose($pipes[0]);
+            }
+            $exit = proc_close($proc);
+            if ($exit !== 0) {
+                return ['ok' => false, 'error' => 'local-exit-' . $exit];
+            }
+            $json = @file_get_contents($dir . $sep . 'transcript.json');
+            if ($json === false) {
+                return ['ok' => false, 'error' => 'local-no-json'];
+            }
+            // JSON_INVALID_UTF8_SUBSTITUTE: whisper.cpp escapes only quotes and backslashes, so a half-written
+            // character in some languages would make PHP refuse the whole file and lose the transcript (#1172 check).
+            $decoded = json_decode($json, true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
+            if (is_array($decoded) === false || isset($decoded['transcription']) === false || is_array($decoded['transcription']) === false) {
+                return ['ok' => false, 'error' => 'local-bad-json'];
+            }
+            $segments = [];
+            $texts    = [];
+            $lastMs   = 0;
+            foreach ($decoded['transcription'] as $s) {
+                if (is_array($s) === false) {
+                    continue;
+                }
+                $t = trim((string) ($s['text'] ?? ''));
+                if ($t === '') {
+                    continue;
+                }
+                $fromMs = (int) ($s['offsets']['from'] ?? 0);
+                $toMs   = (int) ($s['offsets']['to'] ?? 0);
+                $lastMs = max($lastMs, $toMs);
+                $segments[] = ['start' => $fromMs / 1000, 'end' => $toMs / 1000, 'text' => $t];
+                $texts[]    = $t;
+            }
+            $text = implode(' ', $texts);
+            if ($text === '') {
+                return ['ok' => false, 'error' => 'local-no-words'];
+            }
+            $found = $decoded['result']['language'] ?? '';
+            return [
+                'ok'       => true,
+                'text'     => $text,
+                'segments' => $segments,
+                'language' => is_string($found) === true && $found !== '' ? $found : (string) ($settings['language'] ?? ''),
+                'duration' => (int) round($lastMs / 1000),
+            ];
+        } finally {
+            self::removePrivateDir($dir);
         }
-        $decoded = json_decode($json, true);
-        $text    = is_array($decoded) === true ? (string) ($decoded['text'] ?? '') : '';
-        return [
-            'ok' => $text !== '',
-            'text' => $text,
-            'segments' => null,
-            'language' => (string) ($settings['language'] ?? 'en'),
-            'duration' => 0,
-        ];
     }
 
     // -------------------------------------------------------------------------
