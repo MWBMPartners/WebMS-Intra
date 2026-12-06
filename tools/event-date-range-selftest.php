@@ -1023,15 +1023,37 @@ $was = $plant('_apps/calendar/manage/save.php', '$startRead = I18n::wallClockFro
 $plant('_apps/calendar/manage/save.php', "\$endRead   = \$endDateTime === '' ? '' : I18n::wallClockFromInput(\$endDateTime);",
     "\$endRead   = \$endDateTime === '' ? '' : (I18n::wallClockFromInput(\$endDateTime) ?? trim(str_replace('T', ' ', \$endDateTime)));");
 $clearEvents();
+// How many times the DATABASE has refused the raw offset start, read from the
+// portal's own error log. Counted before and after, so only this plant counts.
+$dbRefusals = static function () use ($db, $L): int {
+    $like = "%Incorrect datetime value: '{$L}-12-31 23:30:00-05:00'%startDateTime%";
+    $stmt = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblErrors` WHERE `errorTitle` LIKE ?');
+    $stmt->bind_param('s', $like);
+    $stmt->execute();
+    $n = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
+    $stmt->close();
+    return $n;
+};
+$refusalsBefore = $dbRefusals();
 $pg  = $offsetRun();
 $unplant('_apps/calendar/manage/save.php', $was);
-// MySQL converts the offset and stores a date past the edge; MariaDB cannot
-// read an offset in a date and stores nothing, so there the database itself
-// stops it (seen on 10.x/11.4/12.3, first run on GitHub, 4 December 2026).
-check($isMariaDb === true ? 'P4e the text fallback back: MariaDB itself refuses the offset start, so nothing is stored'
-        : 'P4e the text fallback back: the offset start is STORED past the range again',
-    [$pg['start']['saved'], $rowNamed('P1045 offset start')['startDateTime'] ?? null],
-    $isMariaDb === true ? [0, null] : [1, ($L + 1) . '-01-01 04:30:00']);
+// MySQL converts the offset and stores a date past the edge. MariaDB cannot
+// read an offset in a date and stores nothing (seen on 10.x/11.4/12.3, first
+// run on GitHub, 4 December 2026), so "nothing stored" is true there with the
+// guard AND without it, and asserting it proved nothing (#1173). What differs
+// without the guard: the portal's own plain-words refusal is gone, and the
+// raw value reaches the database, which refuses it and the portal logs that.
+// The log line is asked for as well, so a run where the form was never sent
+// (no refusal either) cannot pass.
+if ($isMariaDb === true) {
+    check('P4e the text fallback back: the portal\'s plain-words refusal is gone and the raw offset start reaches MariaDB, which refuses it',
+        [$pg['start']['saved'], str_contains($pg['start']['message'], $unreadable), $dbRefusals() - $refusalsBefore],
+        [0, false, 1]);
+} else {
+    check('P4e the text fallback back: the offset start is STORED past the range again',
+        [$pg['start']['saved'], $rowNamed('P1045 offset start')['startDateTime'] ?? null],
+        [1, ($L + 1) . '-01-01 04:30:00']);
+}
 
 // Plants C and D: the end-before-start comparison weakened two ways.
 $was = $plant('_apps/calendar/manage/save.php', "if (\$endDateTime !== '' && \$endDateTime < \$startDateTime) {",

@@ -157,7 +157,13 @@ if (is_file($script) === false || is_executable($script) === false) {
 }
 
 $adminId = (int) ($_SESSION['user_id'] ?? 0);
-$cmd = escapeshellcmd($script) . ' 2>&1';
+// 🐚 escapeshellarg(), not escapeshellcmd() (#1173). The script's path is the
+//    portal's own folder plus a fixed name, and a customer's folder may hold a
+//    space. escapeshellcmd() puts no quotes round it, so the shell took the
+//    path as two words and the script never ran. escapeshellarg() quotes the
+//    whole path as one word. `2>&1` stays outside the quotes so error output
+//    is still captured.
+$cmd = escapeshellarg($script) . ' 2>&1';
 
 // 🔢 THE HIGHEST logID THAT EXISTED BEFORE THIS RUN, read before the script
 //    starts.

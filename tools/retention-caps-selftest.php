@@ -144,7 +144,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const RC_EXPECTED_CHECKS = 143; // 64 until #491 added section F's sixteen; 80 until #810 added section G's thirty-six; 116 until #932 replaced section F's three 0-means-a-year pins with twenty-two; 135 until D-118/D-119 (#932 round 2) added six, including the race and the unreadable case; 141 until check round 1 added the race the other way; 142 until check round 2 added never saved over organisations' days.
+const RC_EXPECTED_CHECKS = 144; // 143 until #1173 added the premise that at least one listed zone opens. Before that:64 until #491 added section F's sixteen; 80 until #810 added section G's thirty-six; 116 until #932 replaced section F's three 0-means-a-year pins with twenty-two; 135 until D-118/D-119 (#932 round 2) added six, including the race and the unreadable case; 141 until check round 1 added the race the other way; 142 until check round 2 added never saved over organisations' days.
 
 $dbName = (string) getenv('SELFTEST_DB_NAME');
 if (str_starts_with($dbName, 'selftest_') === false) {
@@ -1817,6 +1817,7 @@ rc_check('…and nor is a +05:00 one (ended 17:00 on its clock = 12:00 UTC)',
 //    strict reporting it throws, and the sweep deletes nothing.)
 $rcEarliestOffset = PHP_INT_MAX;
 $rcEarliestZone   = '';
+$rcZonesOpened    = 0;
 foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $rcZone) {
     // A Linux PHP may list a name it cannot open ("leapseconds"): not a zone.
     try {
@@ -1824,11 +1825,16 @@ foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $rcZone) {
     } catch (Exception $e) {
         continue;
     }
+    $rcZonesOpened++;
     if ($rcOff < $rcEarliestOffset) {
         $rcEarliestOffset = $rcOff;
         $rcEarliestZone   = $rcZone;
     }
 }
+// 🧯 Passing over one bad name is right; if NONE could be opened, the starting
+//    value PHP_INT_MAX would satisfy the premise below without a single zone
+//    having been looked at (#1173), so that is a failure of its own.
+rc_check('PREMISE: at least one zone PHP lists could be opened', $rcZonesOpened > 0, 'none could be opened');
 rc_check('PREMISE: no zone PHP knows reads EARLIER than Etc/GMT+12 right now (so it really is the latest-deleting clock)',
     $rcEarliestOffset >= -12 * 3600, $rcEarliestZone . ' at ' . $rcEarliestOffset . 's');
 
