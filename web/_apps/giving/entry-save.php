@@ -31,11 +31,15 @@ $db        = App::db();
 $siteId    = Site::id();
 $userId    = (int) ($_SESSION['user_id'] ?? 0);
 $settings  = App::settings()['giving'] ?? [];
-$currency  = (string) ($settings['currency'] ?? 'GBP');
+$currency  = \Portal\Core\Currency::ofSite();
 
 $donorName   = trim((string) ($_POST['donorName'] ?? ''));
 $categoryId  = (int) ($_POST['categoryID'] ?? 0);
-$amount      = Giving::parseAmount((string) ($_POST['amount'] ?? ''));
+// 💷 Read by the ONE converter, Currency::parseAmount() (#1004), in the
+//    organisation's currency, which the gift is stored in. A figure it refuses
+//    is said back with the reason below, and nothing is saved.
+$amountTyped = is_string($_POST['amount'] ?? null) === true ? (string) $_POST['amount'] : '';
+$amount      = \Portal\Core\Currency::parseAmount($amountTyped, $currency);
 $date        = (string) ($_POST['donatedAt'] ?? '');
 $method      = (string) ($_POST['method'] ?? 'cash');
 $reference   = trim((string) ($_POST['reference'] ?? ''));
@@ -48,10 +52,16 @@ $campaignSel = (int) ($_POST['campaignID'] ?? 0);
 if (in_array($method, ['cash','cheque','bank-transfer','card','standing-order','other'], true) === false) {
     $method = 'cash';
 }
-if ($amount <= 0 || $categoryId <= 0 || $date === '' || strtotime($date) === false) {
+if (trim($amountTyped) !== '' && is_string($amount) === true) {
+    $_SESSION['flash_msg']  = 'Amount: ' . $amount . ' Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('giving/manage'));
+    exit();
+}
+if (is_string($amount) === true || $amount <= 0 || $categoryId <= 0 || $date === '' || strtotime($date) === false) {
     $_SESSION['flash_msg']  = 'Amount, category, and date are required.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/manage');
+    header('Location: ' . Site::url('giving/manage'));
     exit();
 }
 
@@ -83,6 +93,7 @@ $attr        = Giving::attributeGift($siteId, $donorId, $date, $campaignSel);
 $campaignBind = $attr['campaignID'];
 $pledgeBind   = $attr['pledgeID'];
 
+$entryId = 0;
 $stmt = $db->prepare(
     'INSERT INTO tblGivingEntry '
     . '(siteID, donorID, donorName, categoryID, amountPence, currency, donatedAt, method, reference, notes, recordedByID, campaignID, pledgeID) '
@@ -95,12 +106,25 @@ if ($stmt !== false) {
         $date, $method, $reference, $notes, $userId, $campaignBind, $pledgeBind
     );
     $stmt->execute();
+    $entryId = (int) $stmt->insert_id;
     $stmt->close();
 }
 
-Logger::activity('GivingEntryRecorded', 'Recorded ' . Giving::formatAmount($amount, $currency) . ' from ' . ($donorName !== '' ? $donorName : 'anonymous'), $userId);
+// #933: the entry's NUMBER and whose it is by account NUMBER, never the
+//    donor's name. A name typed for somebody with no account here could never
+//    be reached by an erasure once it is in the log's words; the gift's own
+//    row carries it, and the giving-records rule decides how long.
+//    (Worked out first, so the record's words are built from numbers and
+//    fixed words alone: tools/audit-checks/check_activity_descriptions_personal.py
+//    reads which names a description is built from.)
+$giverWords = $donorId !== null ? 'from account #' . $donorId : ($freeTextName !== null ? 'from a giver named by hand' : 'anonymously');
+Logger::activity(
+    'GivingEntryRecorded',
+    'Recorded ' . Giving::formatAmount($amount, $currency) . ' as entry #' . $entryId . ' ' . $giverWords,
+    $userId
+);
 
 $_SESSION['flash_msg']  = 'Entry recorded.';
 $_SESSION['flash_type'] = 'success';
-header('Location: /giving/manage');
+header('Location: ' . Site::url('giving/manage'));
 exit();

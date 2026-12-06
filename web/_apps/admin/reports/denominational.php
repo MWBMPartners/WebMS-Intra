@@ -65,19 +65,23 @@ if ($report === 'attendance-by-quarter' && $qStart !== null) {
 } elseif ($report === 'events-summary' && $qStart !== null) {
     $data['title']   = 'Events held — ' . $quarter;
     $data['columns'] = ['Date', 'Event', 'RSVPs'];
+    // Imported events are read-only (#514 D5) and are not the organisation's own; this report only
+    // ever counts events an administrator here actually manages.
     $stmt = $mysqli->prepare(
         'SELECT e.startDateTime, e.eventName, COALESCE(c.cnt, 0) AS rsvps '
         . 'FROM tblEvents e LEFT JOIN ('
         . '  SELECT eventID, COUNT(*) cnt FROM tblEventRSVPs WHERE status = "confirmed" GROUP BY eventID'
         . ') c ON c.eventID = e.eventID '
-        . 'WHERE e.siteID = ? AND e.isDeleted = 0 AND e.startDateTime BETWEEN ? AND ? '
+        . 'WHERE e.siteID = ? AND e.isDeleted = 0 AND e.externalFeedID IS NULL AND e.startDateTime BETWEEN ? AND ? '
         . 'ORDER BY e.startDateTime'
     );
     if ($stmt !== false) {
         $stmt->bind_param('iss', $siteId, $qStart, $qEnd);
         $stmt->execute();
         $r = $stmt->get_result();
-        while ($row = $r->fetch_assoc()) { $data['rows'][] = [date('j M Y', strtotime((string) $row['startDateTime'])), $row['eventName'], (int) $row['rsvps']]; }
+        // #777: a wall-clock reading on the event's own clock — never strtotime(),
+        // which moves a reading inside the hour the clocks skip.
+        while ($row = $r->fetch_assoc()) { $data['rows'][] = [\Portal\Core\I18n::formatClockDateTime((string) $row['startDateTime'], 'j M Y'), $row['eventName'], (int) $row['rsvps']]; }
         $stmt->close();
     }
 } elseif ($report === 'membership-snapshot') {
@@ -100,8 +104,8 @@ if ($report !== '' && ($_GET['format'] ?? '') === 'csv' && count($data['rows']) 
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="report-' . $report . '-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
-    fputcsv($out, $data['columns']);
-    foreach ($data['rows'] as $row) { fputcsv($out, $row); }
+    fputcsv($out, $data['columns'], ',', '"', '');
+    foreach ($data['rows'] as $row) { fputcsv($out, $row, ',', '"', ''); }
     fclose($out);
     exit();
 }

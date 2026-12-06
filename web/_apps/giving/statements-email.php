@@ -31,8 +31,10 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Giving;
 use Portal\Core\Logger;
+use Portal\Core\Mailer;
 use Portal\Core\Router;
 use Portal\Core\Site;
+use Portal\Core\TimeLimit;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -55,7 +57,7 @@ $toTs   = strtotime($to);
 if ($fromTs === false || $toTs === false || $fromTs > $toTs) {
     $_SESSION['flash_msg']  = 'Invalid date range.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/statements');
+    header('Location: ' . Site::url('giving/statements'));
     exit();
 }
 $periodKey = Giving::statementPeriodKey($from, $to);
@@ -70,12 +72,17 @@ $db = App::db();
 // -----------------------------------------------------------------------------
 if ($resend === true) {
     $stmt = $db->prepare(
+        // ⏳ NOT a statement whose e-mail is still WAITING in the mail queue
+        //    (#592): its row carries the "e-mailed" stamp, but it has not
+        //    gone, and sending it again here would give the donor two.
         'UPDATE tblGivingStatementLog SET emailedAt = NULL, errorMsg = NULL, queuedAt = NOW() '
-        . 'WHERE siteID = ? AND periodKey = ? AND pdfPath IS NOT NULL AND emailedAt IS NOT NULL'
+        . 'WHERE siteID = ? AND periodKey = ? AND pdfPath IS NOT NULL AND emailedAt IS NOT NULL '
+        . 'AND (errorMsg IS NULL OR errorMsg <> ?)'
     );
     $resentCount = 0;
     if ($stmt !== false) {
-        $stmt->bind_param('is', $siteId, $periodKey);
+        $mailWaiting = Giving::MAIL_WAITING;
+        $stmt->bind_param('iss', $siteId, $periodKey, $mailWaiting);
         $stmt->execute();
         $resentCount = $stmt->affected_rows;
         $stmt->close();
@@ -110,7 +117,7 @@ if ($cap < 1) {
 
 // 🕰️ Defensive backstop only — batching is the actual mechanism that keeps
 // this inside DreamHost's FastCGI limits (offsite-backup-run.php precedent).
-@set_time_limit(300);
+TimeLimit::atLeast(300);
 
 $pending = [];
 $stmt = $db->prepare(
@@ -128,8 +135,9 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$sent   = 0;
-$failed = 0;
+$sent    = 0;
+$failed  = 0;
+$waiting = 0; // kept in the mail queue, not sent (#592): never counted as sent
 foreach ($pending as $row) {
     $logRow = [
         'logID'    => (int) $row['logID'],
@@ -140,7 +148,8 @@ foreach ($pending as $row) {
         'toDate'   => (string) $row['toDate'],
     ];
     if (Giving::sendStatementEmail($logRow) === true) {
-        $sent++;
+        // "true" is sent OR kept to be sent: Mailer says which.
+        Mailer::lastIsWaiting() === true ? $waiting++ : $sent++;
     } else {
         $failed++;
     }
@@ -161,16 +170,19 @@ if ($stmt !== false) {
 
 Logger::activity(
     'GivingStatementsEmail',
-    sprintf('Period %s: sent %d, failed %d, %d remaining', $periodKey, $sent, $failed, $remaining),
+    sprintf('Period %s: sent %d, waiting in the mail queue %d, failed %d, %d remaining', $periodKey, $sent, $waiting, $failed, $remaining),
     $userId
 );
 
 $msg = sprintf('Sent %d, failed %d', $sent, $failed);
+if ($waiting > 0) {
+    $msg .= sprintf(', %d waiting in the mail queue (each is marked as emailed only once it has gone)', $waiting);
+}
 $msg .= $remaining > 0
-    ? sprintf('. %d remaining — re-run, or configure the giving cron to finish (see DEV_NOTES.md).', $remaining)
+    ? sprintf('. %d remaining — re-run, or add the scheduled job /cron/giving-statements (the installation guide, INSTALL.md, step 11) to finish unattended.', $remaining)
     : '. Done.';
 
 $_SESSION['flash_msg']  = $msg;
 $_SESSION['flash_type'] = $failed > 0 ? 'warning' : 'success';
-header('Location: /giving/statements?from=' . urlencode($from) . '&to=' . urlencode($to));
+header('Location: ' . Site::url('giving/statements') . '?from=' . urlencode($from) . '&to=' . urlencode($to));
 exit();

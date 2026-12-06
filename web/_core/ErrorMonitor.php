@@ -42,7 +42,10 @@ class ErrorMonitor
      *
      * Called from Logger::errorPlatform() after the DB insert; wrapped
      * in try/catch by the caller so transport failures never break
-     * the logging path.
+     * the logging path. The words arrive with any e-mail address already
+     * taken out (D-174). `$namesNobody` is true only from
+     * Logger::errorNamingNobody() (#1044): then no browser name and no
+     * account number is sent.
      */
     public static function capture(
         string $platform,
@@ -50,7 +53,8 @@ class ErrorMonitor
         string $code,
         string $title,
         string $detail = '',
-        ?int $userId = null
+        ?int $userId = null,
+        bool $namesNobody = false
     ): void {
         $settings = App::settings()['monitoring'] ?? [];
         if ((string) ($settings['enabled'] ?? '0') !== '1') {
@@ -77,6 +81,11 @@ class ErrorMonitor
         }
         $environment = (string) ($settings['environment'] ?? App::env());
         $payload = self::buildPayload($platform, $severity, $code, $title, $detail, $userId, $environment);
+        // 🕶️ #1044: for a form promising anonymity (Logger::errorNamingNobody())
+        //    the monitor is told nothing of the browser or the account either.
+        if ($namesNobody === true) {
+            unset($payload['request']['headers'], $payload['user']);
+        }
 
         self::send($parsed, $payload);
     }
@@ -203,7 +212,9 @@ class ErrorMonitor
         curl_setopt($ch, CURLOPT_TIMEOUT, 5);
         curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        // No curl_close() here: the handle has been an object since PHP 8.0 and is
+        // freed when it goes out of scope. The call has done nothing since then,
+        // and PHP 8.5 raises a "deprecated" notice every time it runs (#673).
         return $code >= 200 && $code < 300;
     }
 
@@ -235,11 +246,23 @@ class ErrorMonitor
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
     }
 
+    /**
+     * The address this request asked for, as it is SENT TO THE OUTSIDE
+     * service, with a scheduled job's token and any e-mail address typed into
+     * the query cut out of it (Logger::recordableAddress(), #1096).
+     *
+     * WHAT WAS HERE: the whole address. A scheduled job's address carries
+     * the job's token after the "?", so the first error on such a request
+     * handed that token to another company. Nobody had seen it happen only
+     * because this adapter never worked before #497: its own secret was
+     * never decrypted. Logger::withoutJobToken() says what is cut, what that
+     * costs, and what it cannot do (it cannot take back what was sent).
+     */
     private static function currentUrl(): string
     {
         $scheme = (($_SERVER['HTTPS'] ?? '') !== '' && (string) ($_SERVER['HTTPS'] ?? '') !== 'off') ? 'https' : 'http';
         $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'unknown');
-        $uri    = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        $uri    = Logger::recordableAddress((string) ($_SERVER['REQUEST_URI'] ?? '/'));
         return $scheme . '://' . $host . $uri;
     }
 }

@@ -32,14 +32,14 @@ if (App::isAdmin() === false) {
 
 // 🛡️ Only accept POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /leadership');
+    header('Location: ' . Site::url('leadership'));
     exit();
 }
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /leadership');
+    header('Location: ' . Site::url('leadership'));
     exit();
 }
 
@@ -61,7 +61,7 @@ $notes      = trim($_POST['notes'] ?? '') !== '' ? trim($_POST['notes']) : null;
 if ($roleID <= 0) {
     $_SESSION['flash_msg']  = 'Please select a leadership role.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /leadership/assign');
+    header('Location: ' . Site::url('leadership/assign'));
     exit();
 }
 
@@ -84,7 +84,7 @@ if ($stmtRole !== false) {
 if ($roleValid === false) {
     $_SESSION['flash_msg']  = 'Invalid leadership role selected.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /leadership/assign');
+    header('Location: ' . Site::url('leadership/assign'));
     exit();
 }
 
@@ -97,7 +97,7 @@ if ($personType === 'user') {
     if ($assignUser <= 0) {
         $_SESSION['flash_msg']  = 'Please select a portal user.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership/assign?roleID=' . $roleID);
+        header('Location: ' . Site::url('leadership/assign') . '?roleID=' . $roleID);
         exit();
     }
     $assignUserID = $assignUser;
@@ -105,7 +105,7 @@ if ($personType === 'user') {
     if ($personName === '') {
         $_SESSION['flash_msg']  = 'Please enter the person\'s name.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership/assign?roleID=' . $roleID);
+        header('Location: ' . Site::url('leadership/assign') . '?roleID=' . $roleID);
         exit();
     }
     $assignName  = $personName;
@@ -121,7 +121,7 @@ if ($startDate !== '') {
     if ($dateObj === false || $dateObj->format('Y-m-d') !== $startDate) {
         $_SESSION['flash_msg']  = 'Invalid start date format.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership/assign?roleID=' . $roleID);
+        header('Location: ' . Site::url('leadership/assign') . '?roleID=' . $roleID);
         exit();
     }
     $startDateVal = $startDate;
@@ -132,7 +132,7 @@ if ($endDate !== '') {
     if ($dateObj === false || $dateObj->format('Y-m-d') !== $endDate) {
         $_SESSION['flash_msg']  = 'Invalid end date format.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership/assign?roleID=' . $roleID);
+        header('Location: ' . Site::url('leadership/assign') . '?roleID=' . $roleID);
         exit();
     }
     $endDateVal = $endDate;
@@ -142,7 +142,7 @@ if ($endDate !== '') {
 if ($startDateVal !== null && $endDateVal !== null && $endDateVal < $startDateVal) {
     $_SESSION['flash_msg']  = 'End date must be on or after the start date.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /leadership/assign?roleID=' . $roleID);
+    header('Location: ' . Site::url('leadership/assign') . '?roleID=' . $roleID);
     exit();
 }
 
@@ -192,7 +192,7 @@ if ($action === 'create') {
     if ($stmt === false) {
         $_SESSION['flash_msg']  = t('error.database');
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership/assign?roleID=' . $roleID);
+        header('Location: ' . Site::url('leadership/assign') . '?roleID=' . $roleID);
         exit();
     }
 
@@ -205,8 +205,11 @@ if ($action === 'create') {
     $newId = $stmt->insert_id;
     $stmt->close();
 
-    $displayName = $assignName ?? 'User #' . $assignUserID;
-    $logDetail = 'Assigned ' . $displayName . ' to ' . $roleName . ' (ID:' . $newId . ')';
+    // #933: WHO by account NUMBER, never by name. A holder who is not a member
+    //    is named by hand, and that name could never be reached by an erasure
+    //    once it is in the log's words; it lives on the assignment row.
+    $holderWords = $assignUserID !== null && (int) $assignUserID > 0 ? 'account #' . (int) $assignUserID : 'a holder named by hand';
+    $logDetail = 'Assigned ' . $holderWords . ' to ' . $roleName . ' (ID:' . $newId . ')';
     if ($transitionedCount > 0) {
         $logDetail .= ' — transitioned ' . $transitionedCount . ' outgoing holder(s)';
     }
@@ -218,7 +221,7 @@ if ($action === 'create') {
     }
     $_SESSION['flash_msg']  = $flashMsg;
     $_SESSION['flash_type'] = 'success';
-    header('Location: /leadership');
+    header('Location: ' . Site::url('leadership'));
     exit();
 }
 
@@ -228,7 +231,7 @@ if ($action === 'update') {
     if ($assignmentID <= 0) {
         $_SESSION['flash_msg']  = 'Invalid assignment ID.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership');
+        header('Location: ' . Site::url('leadership'));
         exit();
     }
 
@@ -241,7 +244,7 @@ if ($action === 'update') {
     if ($stmt === false) {
         $_SESSION['flash_msg']  = t('error.database');
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /leadership');
+        header('Location: ' . Site::url('leadership'));
         exit();
     }
 
@@ -254,17 +257,18 @@ if ($action === 'update') {
     $stmt->execute();
     $stmt->close();
 
-    $displayName = $assignName ?? 'User #' . $assignUserID;
-    Logger::activity('LeadershipUpdated', 'Updated assignment #' . $assignmentID . ' (' . $displayName . ' as ' . $roleName . ')', $userId);
+    // #933: by account NUMBER, never by name (see LeadershipAssigned above).
+    $holderWords = $assignUserID !== null && (int) $assignUserID > 0 ? 'account #' . (int) $assignUserID : 'a holder named by hand';
+    Logger::activity('LeadershipUpdated', 'Updated assignment #' . $assignmentID . ' (' . $holderWords . ' as ' . $roleName . ')', $userId);
 
     $_SESSION['flash_msg']  = 'Assignment updated successfully.';
     $_SESSION['flash_type'] = 'success';
-    header('Location: /leadership');
+    header('Location: ' . Site::url('leadership'));
     exit();
 }
 
 // 🚫 Unknown action
 $_SESSION['flash_msg']  = 'Unknown action.';
 $_SESSION['flash_type'] = 'warning';
-header('Location: /leadership');
+header('Location: ' . Site::url('leadership'));
 exit();

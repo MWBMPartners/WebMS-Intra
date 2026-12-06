@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Approvals';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Approvals' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Approvals' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -27,7 +27,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-check-double me-2"></i>Approvals Guide</h1>
         <p class="text-secondary mb-0">For approvers: how to review, approve, or reject expense claims.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -36,7 +36,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="alert alert-info d-flex gap-2 mb-4" role="alert">
     <i class="fa-solid fa-user-shield mt-1"></i>
     <div>
-        <strong>Who is this for?</strong> This guide is for users who have been designated as expense approvers. If you only need to submit claims, see the <a href="/help/expenses" class="alert-link">Expenses Guide</a> instead.
+        <strong>Who is this for?</strong> This guide is for users who have been designated as expense approvers. If you only need to submit claims, see the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Expenses Guide</a> instead.
     </div>
 </div>
 
@@ -49,6 +49,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="#reviewing" class="badge text-bg-secondary text-decoration-none">Reviewing a Claim</a>
             <a href="#deciding" class="badge text-bg-secondary text-decoration-none">Approving or Rejecting</a>
             <a href="#comments" class="badge text-bg-secondary text-decoration-none">Adding Comments</a>
+            <a href="#imported" class="badge text-bg-secondary text-decoration-none">Imported Events</a>
         </div>
     </div>
 </div>
@@ -64,7 +65,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1">1</span>
             <div>
                 <strong>Navigate to Expenses</strong>
-                <p class="mb-0 small text-secondary">Click <strong>Expenses</strong> in the top navigation bar.</p>
+                <p class="mb-0 small text-secondary">Open the <strong>Apps</strong> menu in the top navigation bar and choose <strong>Expense Claims</strong>.</p>
             </div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
@@ -121,11 +122,64 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     </div>
 
+    <!-- 🏢 #517: who approves a claim, in plain words, matching
+         expenses/approve/index.php and approve/save.php. -->
+    <p>
+        <strong>Who approves a claim.</strong> A claim is approved by members of the department it is charged to,
+        in that organisation, who are flagged there as <strong>lead</strong>, <strong>approver</strong> or
+        <strong>required approver</strong> (Admin &rarr; Departments, the Members page). Any rejection rejects the
+        claim at once. A claim is fully approved only when every lead and every required approver, other than
+        the person who made the claim, has approved it; if there is nobody like that, one approval is enough.
+        The flag is all you need: you do not also
+        need the <strong>Expense Approver</strong> role, and the role on its own does not let you decide a
+        department's claims. An administrator can decide any claim except one they made themselves. If a
+        department is retired, no new claim can be charged to it, but claims already submitted to it are still
+        finished by its approvers in the usual way.
+    </p>
+    <!-- #545: the two exceptions above ("other than the person who made the claim", "except one they
+         made themselves") and this paragraph. The page used to say an administrator could decide ANY
+         claim, which stopped being true when deciding your own claim was refused. -->
+    <p>
+        <strong>Nobody decides their own claim.</strong> A claim you made yourself is not in your approvals list,
+        and the portal refuses if you try to approve or reject it, whatever your role. It must be decided by
+        the other leads and required approvers of its department or, when there are none, by another approver
+        or an administrator.
+    </p>
+    <?php
+    // #648 (D-103, the owner, 10 November 2026): who can READ a claim, and what the Export button
+    // downloads. Until then the Expense Approver role opened any claim in the organisation and its
+    // spreadsheet held every claim, while this list showed only the person's own departments. Checked
+    // against Portal\Core\ExpenseRules::reachToSee() and ::mayExportClaims().
+    ?>
+    <p id="who-can-see-a-claim">
+        <strong>Who can see a claim.</strong> You can open a claim when it is charged to a department you are a
+        lead, approver or required approver of. The Expense Approver role does not add any other department.
+        Administrators and treasurers can see every claim in the organisation, and you can always see your own.
+    </p>
+    <p id="who-gets-the-spreadsheet">
+        <strong>The spreadsheet.</strong> The <strong>Export</strong> button is offered only to administrators,
+        treasurers and holders of the Expense Approver role. Being a department's lead or approver does not, on its
+        own, give you the button. Administrators and treasurers get every claim in the file; a holder of the Expense
+        Approver role gets only the claims of the departments they approve for.
+    </p>
+    <p>
+        <strong>Somebody else's claim that you may not open, change, decide or delete</strong> is answered exactly
+        as though it did not exist, so nobody can find out which claim numbers are real.
+    </p>
+    <!-- #542: this used to say the Expense Approver role was ALSO needed unless you were an
+         administrator. That was true, and it was a trap: the role and the flags are set on different
+         pages, so a lead or required approver without the role was refused while the claim still
+         waited for their approval, which an administrator's approval never stands in for. -->
+
     <div class="alert alert-warning d-flex gap-2" role="alert">
         <i class="fa-solid fa-triangle-exclamation mt-1"></i>
         <div>
             <strong>Best practice:</strong> Always verify that the claimed amount seems reasonable for the description provided, and check that any attached receipts match the amounts shown.
+            To see them, press the claim's number in the list: it opens the claim's own page, where each receipt is a link that downloads it.
+            The same is true on the Treasury list.
+            Each look is recorded in the activity log with who looked: opening a claim records its number, a receipt the receipt's and the claim's numbers, the approvals and treasury lists how many claims they showed, and the spreadsheet which departments it covered and how many claims &mdash; never a title, name or amount, and nothing at all for a list or spreadsheet that held no claim. The <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>#viewing">Expenses guide</a> lists every kind.
         </div>
+        <!-- #867: until 11 November 2026 nothing in the portal could open a receipt, so this advice could not be followed. -->
     </div>
 </div>
 
@@ -216,12 +270,45 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
+<!-- Section 5: Imported events (#514 part 8, chunk P8-4). Its links come from
+     Site::url(), so they keep the organisation's own address prefix. -->
+<div class="portal-card p-4 mb-4" id="imported">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-rss me-2 text-primary"></i>Imported Events</h2>
+    <p>
+        Events copied in from an outside calendar can wait for approval too: when a rule or a choice would show
+        one to more people than its calendar's own setting — or, for an event the outside calendar marks private,
+        to anyone but administrators. They are listed in their own section of the
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('approvals') . '#imports', ENT_QUOTES, 'UTF-8'); ?>">Approvals</a>
+        inbox, <strong>Imported events waiting for approval</strong>, because they are not workflow items like the
+        claims above, and only administrators of your organisation see that section.
+    </p>
+    <p>
+        Deciding one date of a repeating event also settles its other dates that wait for the same request with
+        exactly the same details; the list shows where each one now stands. If your organisation has switched the
+        Approvals app off, these dates are decided on each outside calendar's own page instead.
+    </p>
+    <!-- 🔔 #514 part 9, written in part 11. Checked against Portal\Core\ImportNotifier and the two
+         switches on auth/account/notifications.php. -->
+    <p>
+        Administrators are told when dates are waiting: a card on the dashboard, one e-mail a day on a day when
+        something is waiting, and a push notification when something newer starts waiting. Only administrators of your
+        organisation are told. On the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('account/notifications'), ENT_QUOTES, 'UTF-8'); ?>">Notification preferences</a> page,
+        <strong>Approval requests</strong> also switches off that daily e-mail, and <strong>Imported events waiting
+        for approval</strong> switches off the push notification.
+    </p>
+    <p class="mb-0">
+        The <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/calendar-imports') . '#approval', ENT_QUOTES, 'UTF-8'); ?>">Outside Calendars Guide</a>
+        explains why a date waits and what sends it back for approval, and
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/calendar-imports') . '#told', ENT_QUOTES, 'UTF-8'); ?>">how administrators are told</a>.
+    </p>
+</div>
+
 <!-- Navigation -->
 <div class="d-flex justify-content-between">
-    <a href="/help/expenses" class="btn btn-outline-secondary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i>Expenses Guide
     </a>
-    <a href="/help/treasury" class="btn btn-primary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/treasury'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
         Treasury Guide<i class="fa-solid fa-arrow-right ms-1"></i>
     </a>
 </div>

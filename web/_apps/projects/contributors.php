@@ -34,8 +34,8 @@ if ($project === null) {
 }
 
 $projectId = (int) $project['projectID'];
-$currency  = (string) ($project['currency'] ?? 'GBP');
-$sym       = match ($currency) { 'GBP' => '£', 'EUR' => '€', 'USD' => '$', default => $currency . ' ' };
+$currency  = (string) ($project['currency'] ?? '');
+$sym       = \Portal\Core\Currency::prefix($currency);
 
 $rows = [];
 $stmt = $db->prepare(
@@ -55,7 +55,7 @@ if ($stmt !== false) {
 
 $pageTitle   = 'Contributors — ' . $project['title'];
 $pageSection = 'projects';
-$breadcrumbs = ['Dashboard' => '/', 'Projects' => '/projects', (string) $project['title'] => '/projects/view?slug=' . $slug, 'Contributors' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Projects' => Site::url('projects'), (string) $project['title'] => Site::url('projects/view') . '?slug=' . $slug, 'Contributors' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 

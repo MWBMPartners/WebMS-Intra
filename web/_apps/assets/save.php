@@ -14,7 +14,7 @@
  * its caller completely and performs no re-validation — see that class's
  * createAsset()/updateAsset() docblocks.
  *
- * Manager-gated (admin OR asset_manager role) — mirrors every other
+ * Manager-gated (an administrator, or a role this organisation has pointed "Manage the asset register" at — #727, `asset_manager` as shipped) — mirrors every other
  * mutating Asset Tracker handler (#395's isResponsibleFor() ownership
  * bypass is deliberately NOT extended here: editing/deleting the asset
  * record itself is management-only, unlike attaching a resource, which an
@@ -58,13 +58,18 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 
-// 🛡️ Manager gate — admins or the asset_manager role only.
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before.
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     http_response_code(403);
     exit('Forbidden');
 }
@@ -73,7 +78,7 @@ if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -95,7 +100,7 @@ if ((string) ($_POST['action'] ?? '') === 'regenerate-token') {
         : 'Could not regenerate the public token — the asset may no longer exist.';
     $_SESSION['flash_type'] = $newToken !== null ? 'success' : 'danger';
 
-    header('Location: /assets/item?id=' . $assetId);
+    header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
     exit();
 }
 
@@ -107,7 +112,7 @@ if ((string) ($_POST['action'] ?? '') === 'regenerate-token') {
 $fail = static function (string $msg) use ($assetId): never {
     $_SESSION['flash_msg']  = $msg;
     $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . ($assetId > 0 ? '/assets/edit?id=' . $assetId : '/assets/edit'));
+    header('Location: ' . ($assetId > 0 ? Site::url('assets/edit') . '?id=' . $assetId : Site::url('assets/edit')));
     exit();
 };
 
@@ -127,14 +132,25 @@ $intOrNull = static function (string $key): ?int {
     $v = trim((string) ($_POST[$key] ?? ''));
     return $v === '' ? null : (int) $v;
 };
-$pence = static function (string $key): ?int {
-    $v = trim((string) ($_POST[$key] ?? ''));
-    if ($v === '' || is_numeric($v) === false) {
+$pence = static function (string $key, string $label) use ($fail): ?int {
+    $posted = $_POST[$key] ?? '';
+    $v      = is_string($posted) === true ? trim($posted) : '';
+    if ($v === '') {
         return null;
     }
-    // 💷 Pounds → pence (house money convention, #266) — round to avoid
-    // float-precision artefacts (e.g. 19.99 * 100 = 1998.9999999999998).
-    return (int) round(((float) $v) * 100);
+    // 💷 Whole units → hundredths through the ONE converter,
+    //    Currency::parseAmount() (#1004), never a float. The old
+    //    `(int) round((float) $v * 100)` wrapped an absurd figure into a small
+    //    or negative one, and text that was not a figure became "no value",
+    //    which on an edit CLEARED the stored amount without a word. A refused
+    //    figure now goes back to the form, with the reason, and nothing is
+    //    saved. Figures only (D-152); no currency is passed.
+    $hundredths = \Portal\Core\Currency::parseAmount($v, '');
+    if (is_string($hundredths) === true) {
+        $fail($label . ': ' . $hundredths . ' Nothing was saved.');
+    }
+
+    return $hundredths;
 };
 $dateOrNull = static function (string $key): ?string {
     $v = trim((string) ($_POST[$key] ?? ''));
@@ -213,11 +229,27 @@ if ($parentAssetId !== null) {
 }
 
 // -----------------------------------------------------------------------------
-// 💷 Currency — 3-letter ISO 4217 shape check, falls back to GBP.
+// 💷 Currency — empty means the organisation's (#966); anything else must be a
+//    currency the portal can store in hundredths. It used to fall back to
+//    GBP silently whatever was typed.
 // -----------------------------------------------------------------------------
-$currency = strtoupper(trim((string) ($_POST['currency'] ?? 'GBP')));
-if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-    $currency = 'GBP';
+// Round 3 of #966's check (D-139): an unusable currency is REFUSED, as the
+// venue pages refuse one, instead of being replaced by the organisation's
+// without a word; an empty box means "keep" on an edit (null: updateAsset()
+// keeps the stored one) and "the organisation's" on a new asset; and a change
+// is refused once repairs or valuations are recorded in the old currency,
+// because those rows keep theirs and the asset would then disagree with its
+// own history. A refusal can be lifted later; a relabel cannot be undone.
+$currency = strtoupper(trim((string) ($_POST['currency'] ?? '')));
+if ($currency === '') {
+    $currency = null;
+} elseif (\Portal\Core\Currency::isChoosable($currency) === false) {
+    $fail('The currency is not one the portal can use. Nothing was saved.');
+} elseif ($assetId > 0) {
+    $currencyRefusal = AssetRegister::whyCurrencyCannotChange($assetId, $currency);
+    if ($currencyRefusal !== '') {
+        $fail($currencyRefusal . ' Nothing was saved.');
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -253,7 +285,7 @@ $data = [
     'status'             => $enumOrDefault('status', AssetRegister::ASSET_STATUSES, 'in-service'),
     'purchaseDate'       => $dateOrNull('purchaseDate'),
     'purchaseStore'      => $str('purchaseStore', 255),
-    'purchaseCostPence'  => $pence('purchaseCostPounds'),
+    'purchaseCostPence'  => $pence('purchaseCostPounds', 'Purchase cost'),
     'currency'           => $currency,
     'warrantyExpiry'     => $dateOrNull('warrantyExpiry'),
     'warrantyDetails'    => $str('warrantyDetails', 500),
@@ -267,7 +299,7 @@ $data = [
     'accessUrl'          => $accessUrl,
     'depreciationMethod' => $enumOrDefault('depreciationMethod', AssetRegister::DEPRECIATION_METHODS, 'none'),
     'usefulLifeMonths'   => $intOrNull('usefulLifeMonths'),
-    'salvageValuePence'  => $pence('salvageValuePounds'),
+    'salvageValuePence'  => $pence('salvageValuePounds', 'Salvage value'),
     // 🛡️ Insurance (#404 columns, first persisted this pass — #408). Same
     // pounds→pence/date coercion helpers as every other money/date field
     // in this file — insuredValuePence follows the house pence convention
@@ -275,7 +307,7 @@ $data = [
     // purchaseDate/warrantyExpiry above.
     'insurerName'           => $str('insurerName', 150),
     'insurancePolicyNumber' => $str('insurancePolicyNumber', 100),
-    'insuredValuePence'     => $pence('insuredValuePounds'),
+    'insuredValuePence'     => $pence('insuredValuePounds', 'Insured value'),
     'insuranceRenewalDate'  => $dateOrNull('insuranceRenewalDate'),
     'isConfidential'     => $bool01('isConfidential'),
     'publicPageEnabled'  => $bool01('publicPageEnabled'),
@@ -291,6 +323,13 @@ $data = [
 // -----------------------------------------------------------------------------
 if ($assetId > 0) {
     $ok = AssetRegister::updateAsset($assetId, $data, $userId);
+    if ($ok === false && $currency !== null) {
+        // 💷 A refusal UNDER the asset's lock (#966 round 6) is said as such.
+        $currencyRefusal = AssetRegister::whyCurrencyCannotChange($assetId, $currency);
+        if ($currencyRefusal !== '') {
+            $fail($currencyRefusal . ' Nothing was saved.');
+        }
+    }
     if ($ok === false) {
         $fail('Could not save the asset — it may no longer exist, or the asset tag code is already in use on this site.');
     }
@@ -319,5 +358,5 @@ if ($assetId > 0) {
 // -----------------------------------------------------------------------------
 AssetRegister::updateOwnershipTerms($assetId, (string) ($_POST['ownershipTerms'] ?? ''), $userId);
 
-header('Location: /assets/item?id=' . $assetId);
+header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
 exit();

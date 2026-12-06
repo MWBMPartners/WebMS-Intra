@@ -19,6 +19,8 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\EventVisibility;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 $slug = trim((string) ($_GET['slug'] ?? ''));
@@ -26,18 +28,96 @@ if ($slug === '' || preg_match('/^[a-z0-9][a-z0-9\-]{0,79}$/i', $slug) !== 1) {
     http_response_code(400); exit('Invalid event.');
 }
 
-$siteId = Site::id();
+// 🛡️ #532 (20 September 2026): WHAT WAS WRONG BEFORE. The lookup above
+//    tested only "published, not deleted", and the sign-in decision ran
+//    AFTERWARDS, in PHP, once the row was already known to exist. That let a
+//    signed-out visitor tell a REAL internal event apart from a MADE-UP
+//    slug: a real one sent them to sign in (302), a made-up one said "Event
+//    not found." (404). Event slugs are made from event names — often
+//    guessable ("staff-meeting-march", "safeguarding-review") — so that
+//    difference alone told a stranger which internal events exist, even
+//    though the same visitor could never actually open one. #503 and #519
+//    already closed this exact shape of leak on four other calendar
+//    handlers; this is the same fix applied here.
+//
+//    THE RULE NOW. The viewer test moves INSIDE the WHERE clause, so a
+//    refused row and a genuinely missing one cost the database exactly the
+//    same work and come back as exactly the same "no row" — nothing is
+//    decided in PHP afterwards. Until #514 part P2 this WHERE clause was
+//    written out by hand in the same shape as `calendar/anon-checkin.php`'s
+//    (after #533 removed that page's single-organisation branch), so that
+//    #514 could replace such call sites with one shared method without any of
+//    them behaving differently first. Part P2 has now done that here (see
+//    the last paragraph of this comment).
+//
+//    A public, published event: open to everyone, exactly as before.
+//    An internal event: a member of THAT event's own organisation, or a
+//    global root administrator (or, since #514 part P2, that organisation's
+//    own site administrator — see below). Everybody else — a signed-in member of a
+//    DIFFERENT organisation, an account holding only the older portal-wide
+//    `isAdmin` flag with no membership row here, or a signed-out visitor —
+//    gets refused. The older `isAdmin` flag is deliberately NOT tested here,
+//    for the same reason anon-checkin.php does not test it: any site
+//    administrator can switch it on for any account in any organisation, so
+//    it proves nothing about which organisation somebody actually belongs
+//    to (#511, #514 finding 3).
+//
+//    ONE PAGE FOR BOTH CASES — changed again, 20 September 2026. This used
+//    to send a signed-out visitor to sign in (302) for anything that was
+//    not a public published event, so a real internal slug and a made-up
+//    one looked the same until AFTER signing in. The owner's answer: that
+//    still asked somebody with a DEAD registration link (the event since
+//    deleted, or the link simply mistyped) to sign in for something that
+//    no longer exists. Both cases now answer with the SAME page —
+//    `Router::renderEventUnavailable()`, 404 underneath, with a sign-in
+//    link for anybody who does have an account — and cost the same
+//    database work either way, because the viewer test is inside the WHERE
+//    clause below, not decided afterwards in PHP. A SIGNED-IN visitor who
+//    may not see the event gets the same page too, just without the
+//    sign-in link (they are already signed in).
+//
+//    WHAT THIS CANNOT DO. Inside MySQL, a slug that matches a real internal
+//    row still costs reading that row before the WHERE clause rejects it —
+//    microseconds, the same limit `rsvp.php`'s own comment already accepts
+//    for the same reason.
+//
+//    #514 part P2 (21 September 2026): THE RULE NOW LIVES IN ONE PLACE. The
+//    hand-written block that used to sit in this WHERE clause (public, or a
+//    global administrator, or a member of THIS organisation) is replaced by
+//    the shared rule, EventVisibility::where() in "session" mode — the same
+//    test in meaning for the portal's own events, now also covering events
+//    copied in from outside calendars by their own level, and written once
+//    for every page instead of copied into each. The rule also has an
+//    administrator branch for an active site administrator of the event's
+//    own organisation. For the portal's own events that admits nobody new:
+//    such a person needs an active account and an active membership row
+//    there, which the old block's member test already accepted. The
+//    reasoning above still holds; only where the rule is written changed. It is appended LAST, after this page's own
+//    literal conditions (tools/audit-checks/check_sql_columns.py reads only
+//    those; the fragment's own column names are checked by
+//    tools/event-visibility-selftest.php), and its values are bound after
+//    the slug and the organisation.
+$viewerId   = EventVisibility::sessionViewerId(); // 0 when signed out — the rule then admits public events only
+$siteId     = Site::id();
+$visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, date('Y-m-d'));
 $stmt = $mysqli->prepare(
-    'SELECT eventID, eventName, eventSlug, startDateTime, registrationEnabled, '
-    . '       registrationOpensAt, registrationClosesAt '
-    . 'FROM tblEvents WHERE eventSlug = ? AND siteID = ? AND isDeleted = 0 AND status = "published" LIMIT 1'
+    'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.registrationEnabled, '
+    . '       e.registrationOpensAt, e.registrationClosesAt, e.isPublic '
+    . 'FROM tblEvents e '
+    . 'WHERE e.eventSlug = ? AND e.siteID = ? AND e.isDeleted = 0 '
+    . "  AND e.status = 'published'"
+    . $visibility['sql'] . ' LIMIT 1'
 );
-$stmt->bind_param('si', $slug, $siteId);
+$stmt->bind_param('si' . $visibility['types'], $slug, $siteId, ...$visibility['params']);
 $stmt->execute();
 $event = $stmt->get_result()->fetch_assoc() ?: null;
 $stmt->close();
 
-if ($event === null) { http_response_code(404); exit('Event not found.'); }
+if ($event === null) {
+    Router::renderEventUnavailable();
+    return;
+}
+
 if ((int) $event['registrationEnabled'] !== 1) {
     http_response_code(404); exit('Registration is not open for this event.');
 }
@@ -63,9 +143,64 @@ if ($captchaConfigured === true) {
     <h1 class="h3 mb-1"><i class="fa-solid fa-user-plus me-2 text-primary"></i>Register for <?php echo htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF-8'); ?></h1>
     <p class="text-muted small mb-4">Please fill in the details below. Required fields are marked with <span class="text-danger">*</span>.</p>
 
-    <form method="post" action="/calendar/event/register/save" class="needs-validation">
+    <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/register/save'), ENT_QUOTES, 'UTF-8'); ?>" class="needs-validation">
         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
         <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">
+
+        <?php
+        // 👤 WHO IS THIS REGISTRATION FOR? (#492 part 3, the owner, 3 November
+        //    2026.) Only a signed-in person is asked, because only they have
+        //    an account to attach the registration to.
+        //
+        //    WHY THE QUESTION EXISTS. A registration is DELETED, not merely
+        //    unnamed, when the person it belongs to asks to be forgotten —
+        //    rightly, because it holds the registered person's name, date of
+        //    birth, allergies and medical notes. Until now the portal recorded
+        //    only who TYPED the form in, so erasing a volunteer who had
+        //    registered somebody else's child deleted that child's
+        //    registration, and that child's family had asked for nothing.
+        //    There was no way for the volunteer to say so. This is it.
+        //
+        //    NEITHER ANSWER IS PRE-SELECTED, on purpose. A default would
+        //    decide for somebody who did not read the question, and both
+        //    defaults are wrong in a way that matters: "me" put the old fault
+        //    back whenever a volunteer did not notice, and "somebody else"
+        //    would quietly leave a member's own registration beyond the reach
+        //    of their own erasure request. `required` makes a browser ask.
+        //
+        //    AND THE HANDLER DOES NOT REFUSE A REQUEST THAT ANSWERS NEITHER,
+        //    which is said here rather than left to be discovered: this form
+        //    can be posted to directly, and `required` is a courtesy to
+        //    somebody filling the form in, never a boundary. An unanswered
+        //    request is treated as "somebody else" — the registration stays
+        //    and nobody else's record is destroyed, which is the safe
+        //    direction of the two.
+        if (isset($_SESSION['user_id']) === true && (int) $_SESSION['user_id'] > 0) {
+            ?>
+        <fieldset class="mb-4">
+            <legend class="h6">Whose registration is this?</legend>
+            <p class="text-muted small mb-2">
+                You are signed in, so please tell us whether this registration is your own. It
+                decides whose it is if either of you later asks us to delete everything we hold
+                about them.
+            </p>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="registeredFor" id="registeredForMe" value="me" required>
+                <label class="form-check-label" for="registeredForMe">
+                    It is for <strong>me</strong>
+                </label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="registeredFor" id="registeredForOther" value="other" required>
+                <label class="form-check-label" for="registeredForOther">
+                    It is for <strong>somebody else</strong> &mdash; my child, or someone I am
+                    filling this in on behalf of
+                </label>
+            </div>
+        </fieldset>
+            <?php
+        }
+        ?>
 
         <fieldset class="mb-4">
             <legend class="h6">Participant</legend>
@@ -144,7 +279,7 @@ if ($captchaConfigured === true) {
         <?php endif; ?>
 
         <button type="submit" class="btn btn-primary btn-lg"><i class="fa-solid fa-paper-plane me-1"></i>Submit registration</button>
-        <a href="/calendar/event?slug=<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-link">Cancel</a>
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-link">Cancel</a>
     </form>
 </div>
 

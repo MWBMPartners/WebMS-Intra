@@ -11,13 +11,18 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 
-// 🛡️ Role gate — care_team or admin only.
-if (App::isAdmin() === false && App::hasRole('care_team') === false) {
+// 🛡️ Role gate — an administrator, or whoever this organisation has
+//    pointed "Open the pastoral care register" at (#727). It ships
+//    pointing at the `care_team` role, so this answers exactly what
+//    `App::hasRole('care_team')` answered before. The other three files
+//    here (case.php, case-save.php, visit-save.php) ask the same one.
+if (App::isAdmin() === false && App::can(Capabilities::CARE_REGISTER) === false) {
     http_response_code(403);
     exit('This area is restricted to the care team.');
 }
@@ -42,13 +47,34 @@ if ($rs !== false) {
     $rs->free();
 }
 
+// 👥 Who the worker may choose as the person a case is about (#1066): the one
+//    list in Site::membersForPicker(), never a query of this page's own. A
+//    failed read leaves the list empty and says so, rather than a page that
+//    throws part-way.
+$pickable = [];
+try {
+    $pickable = Site::membersForPicker($siteId, $db);
+} catch (\Throwable $e) {
+    $_SESSION['flash_type'] = 'danger';
+    $_SESSION['flash_msg']  = 'The list of members could not be read, so a case about a member cannot be opened just now.';
+}
+
 $pageTitle   = 'Care Register';
 $pageSection = 'care';
-$breadcrumbs = ['Dashboard' => '/', 'Care Register' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Care Register' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
 
+<?php
+// 💬 This page prints the message the save handler leaves (it is not printed centrally).
+$flashMsg = $_SESSION['flash_msg'] ?? null;
+if (is_string($flashMsg) === true && $flashMsg !== '') {
+    $flashType = ($_SESSION['flash_type'] ?? '') === 'success' ? 'success' : 'danger';
+    unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+    echo '<div class="alert alert-' . $flashType . '" role="alert" data-care-flash>' . htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8') . '</div>';
+}
+?>
 <div class="alert alert-warning small mb-3">
     <i class="fa-solid fa-lock me-1"></i>
     <strong>Confidential.</strong> All access is audit-logged. Notes are visible only to the care team.
@@ -65,11 +91,19 @@ $csrf = Auth::csrfToken();
     <div class="card">
         <div class="card-body">
             <h2 class="h6">Open new case</h2>
-            <form method="post" action="/care/case-save" class="row g-2">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('care/case-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="col-md-4">
-                    <label class="form-label small">Person (name, if not a portal user)</label>
-                    <input type="text" name="personName" class="form-control form-control-sm" maxlength="255">
+                    <label class="form-label small" for="careCasePerson">Who is this case about?</label>
+                    <select name="personUserID" id="careCasePerson" class="form-select form-select-sm" required>
+                        <option value="" selected disabled>Choose who this case is about</option>
+                        <option value="none">Somebody without an account here (type their name)</option>
+                        <?php foreach ($pickable as $member): ?>
+                            <option value="<?php echo (int) $member['userID']; ?>"><?php echo htmlspecialchars($member['fullName'], ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <label class="form-label small mt-2" for="careCaseName">Their name, if they have no account here</label>
+                    <input type="text" name="personName" id="careCaseName" class="form-control form-control-sm" maxlength="255">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small">Category</label>
@@ -110,7 +144,7 @@ $csrf = Auth::csrfToken();
                     };
                 ?>
                     <div class="row py-2 border-bottom align-items-center">
-                        <div class="col-md-3"><a href="/care/case?id=<?php echo (int) $c['caseID']; ?>"><strong><?php echo htmlspecialchars((string) $c['personName'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
+                        <div class="col-md-3"><a href="<?php echo htmlspecialchars(Site::url('care/case'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $c['caseID']; ?>"><strong><?php echo htmlspecialchars((string) $c['personName'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
                         <div class="col-md-2"><span class="badge bg-<?php echo $statusClass; ?>"><?php echo htmlspecialchars((string) $c['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2"><span class="text-muted small"><?php echo htmlspecialchars((string) $c['category'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 small"><?php echo htmlspecialchars((string) $c['summary'], ENT_QUOTES, 'UTF-8'); ?></div>

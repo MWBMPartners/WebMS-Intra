@@ -51,7 +51,7 @@ if (Venues::canManage() !== true) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /venues/agreements');
+    header('Location: ' . Site::url('venues/agreements'));
     exit();
 }
 
@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /venues/agreements');
+    header('Location: ' . Site::url('venues/agreements'));
     exit();
 }
 
@@ -71,7 +71,7 @@ $agreementId = (int) ($_POST['agreementID'] ?? 0);
 $fail = static function (string $msg) use ($agreementId): never {
     $_SESSION['flash_msg']  = $msg;
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /venues/agreements?edit=' . $agreementId);
+    header('Location: ' . Site::url('venues/agreements') . '?edit=' . $agreementId);
     exit();
 };
 
@@ -87,7 +87,7 @@ if ($action === 'delete') {
         $_SESSION['flash_msg']  = 'File not found.';
         $_SESSION['flash_type'] = 'danger';
     }
-    header('Location: /venues/agreements?edit=' . $agreementId);
+    header('Location: ' . Site::url('venues/agreements') . '?edit=' . $agreementId);
     exit();
 }
 
@@ -131,7 +131,10 @@ if ($finfo === false) {
     $fail('Unable to inspect uploaded file.');
 }
 $sniffedMime = finfo_buffer($finfo, $binary);
-finfo_close($finfo);
+// ⚠️ No `finfo_close()` (#1003). It has done nothing since PHP 8.1 — the
+//    finfo object is freed when it goes out of scope — and PHP 8.5 deprecates
+//    it, so every upload here wrote a deprecation notice into the portal's
+//    error log. Removing it changes nothing about the type found above.
 if ($sniffedMime === false || array_key_exists($sniffedMime, Venues::AGREEMENT_FILE_MIME_EXT) === false) {
     $fail('Unsupported file type (pdf, png, jpg, webp or docx only)' . ($sniffedMime !== false ? ': ' . $sniffedMime : '') . '.');
 }
@@ -157,5 +160,5 @@ if ($result['fileID'] <= 0) {
 
 $_SESSION['flash_msg']  = 'File uploaded.';
 $_SESSION['flash_type'] = 'success';
-header('Location: /venues/agreements?edit=' . $agreementId);
+header('Location: ' . Site::url('venues/agreements') . '?edit=' . $agreementId);
 exit();

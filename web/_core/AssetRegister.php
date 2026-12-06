@@ -251,10 +251,10 @@
  *      simply absent from the result rather than erroring. `labelPublicUrl()`
  *      builds the QR payload — ALWAYS `https://{our own request host}/a/
  *      {this asset's own stored publicToken}`, via the private
- *      `siteBaseUrl()` helper, which mirrors the existing house convention
- *      for absolute outbound links (`Newsletter::baseUrl()`, `PrayerChain`'s
- *      own inline scheme+host resolution, `calendar/export.php`,
- *      `account-feed.php`) — `$_SERVER['HTTP_HOST']`/`['HTTPS']` are set by
+ *      `siteBaseUrl()` helper, which builds the address the same way
+ *      `calendar/export.php` and `account-feed.php` do (links in E-MAILS
+ *      no longer do: they come from `PortalAddress`, #500) —
+ *      `$_SERVER['HTTP_HOST']`/`['HTTPS']` are set by
  *      the webserver/vhost from the connection itself, never from a
  *      request BODY, and the token component is re-validated against the
  *      same `^[a-f0-9]{32}$` shape `tag.php`/`Router` already enforce
@@ -433,9 +433,9 @@
  *      `isResponsibleFor()` — the SAME gate as the Ownership & legal
  *      vault, point 8 above, since a policy number/insured value sits at
  *      roughly that same sensitivity). Neither total in this section
- *      currency-converts — every pence figure is summed as-is, matching
- *      the register's existing single-reporting-currency assumption (see
- *      `_apps/assets/index.php`'s own CSV export, which hard-codes "(GBP)").
+ *      currency-converts. Since #966 (D-139) every asset keeps its own
+ *      currency and the totals are taken ONE currency at a time
+ *      (valueSummaryForSite($siteId, $currency)), never across two.
  *
  *  14. Kiosk self check-in/out (#414, Phase 3 Pass 5). Unattended, PUBLIC
  *      terminal access — `_apps/assets/kiosk.php`/`kiosk-action.php` carry
@@ -652,6 +652,14 @@ class AssetRegister
     /** @var string[] tblAssetOwners.roleKind */
     public const OWNER_ROLE_KINDS = ['owner', 'co-owner', 'custodian', 'stakeholder'];
 
+    /**
+     * 🗑️ What a person reads when they press Approve or Check out on a loan
+     * whose asset has been deleted (#1047). The loans register still lists such
+     * a loan with its buttons, so it says what they CAN do with it: declining
+     * and cancelling are never refused for a deleted asset (see loanAction()).
+     */
+    public const LOAN_ASSET_DELETED_WORDS = 'This asset has been deleted, so the loan cannot be approved or checked out. Decline or cancel it instead.';
+
     /** @var string[] tblAssetLoans.direction — 'out' = we lend; 'in' = we borrow (#398) */
     public const LOAN_DIRECTIONS = ['out', 'in'];
 
@@ -752,16 +760,28 @@ class AssetRegister
         $oldToken = (string) ($old['publicToken'] ?? '');
         $newToken = self::generatePublicToken();
 
-        $stmt = $db->prepare('UPDATE tblAssets SET publicToken = ? WHERE assetID = ? AND siteID = ?');
-        if ($stmt === false) {
-            error_log('AssetRegister::regeneratePublicToken() prepare failed: ' . $db->error);
+        // 🗑️🔒 Written under the asset's lock, and only while it is still
+        //    there (#1047): an asset deleted while this waited for the lock is
+        //    refused (null, nothing written), exactly as self::get() above
+        //    refuses one deleted earlier. The "before" for the audit is the
+        //    token as the locked row holds it.
+        try {
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $assetId, $siteId, $newToken, &$oldToken): bool {
+                    $oldToken = (string) ($locked['publicToken'] ?? '');
+                    $stmt = $db->prepare('UPDATE `tblAssets` SET `publicToken` = ? WHERE `assetID` = ? AND `siteID` = ?');
+                    $stmt->bind_param('sii', $newToken, $assetId, $siteId);
+                    $done = $stmt->execute();
+                    $stmt->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::regeneratePublicToken() failed: ' . $e->getMessage());
             return null;
         }
-        $stmt->bind_param('sii', $newToken, $assetId, $siteId);
-        $ok = $stmt->execute();
-        $stmt->close();
 
-        if ($ok === false) {
+        if ($ok !== true) {
             return null;
         }
 
@@ -1104,20 +1124,25 @@ class AssetRegister
     }
 
     /**
-     * Client IP resolution — mirrors Logger::clientIp() (private on that
-     * class, so re-implemented here rather than reached into). Honours
-     * Cloudflare / standard proxy headers.
+     * Client IP resolution. Delegates to RateLimiter::clientIp(), the one
+     * place in the portal that decides which address to believe.
      */
     private static function clientIp(): string
     {
-        if (isset($_SERVER['HTTP_CF_CONNECTING_IP']) === true) {
-            return (string) $_SERVER['HTTP_CF_CONNECTING_IP'];
-        }
-        if (isset($_SERVER['HTTP_X_FORWARDED_FOR']) === true) {
-            $parts = explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']);
-            return trim($parts[0]);
-        }
-        return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        // 🛑 This used to read the Cloudflare and X-Forwarded-For headers
+        //    directly and believe them. Anybody can send those headers, so
+        //    anybody could claim any address they liked. RateLimiter::clientIp()
+        //    is now the ONE place in the portal that decides which address to
+        //    believe: it trusts those headers only when the request really
+        //    arrived through a proxy listed in the portal.trustedProxies
+        //    setting, and otherwise uses the address the connection actually
+        //    came from. Delegating means a fix to that rule reaches this code
+        //    too, instead of this copy quietly drifting out of step - which is
+        //    exactly how it went wrong. It matters here because the public
+        //    lost-and-found form buckets its five-reports-per-fifteen-minutes
+        //    limit on a hash of this address, so varying one header per request
+        //    switched the limit off entirely.
+        return RateLimiter::clientIp();
     }
 
     /**
@@ -1190,8 +1215,15 @@ class AssetRegister
                 $warnings[] = 'Value is not purely numeric — GS1 mod-10 check digit could not be verified.';
             }
         } elseif ($scheme === 'gmn-mod1021') {
-            // 🚧 Stub — see gmnMod1021Check() doc comment.
-            $warnings[] = 'GMN check-character validation is not implemented yet — value accepted without verification.';
+            $result = self::gmnMod1021Check($value);
+            if ($result === false) {
+                $valid = false;
+                $warnings[] = 'The last two characters of this Global Model Number do not match the rest of it — '
+                    . 'check the value. (They are a deliberate safeguard against a typing mistake.)';
+            } elseif ($result === null) {
+                $warnings[] = 'This value cannot carry a Global Model Number safeguard — it is either too long, '
+                    . 'too short, or uses a character the standard does not allow — so it was accepted unchecked.';
+            }
         }
 
         return ['valid' => $valid, 'warnings' => $warnings];
@@ -1210,6 +1242,97 @@ class AssetRegister
      *                    wasn't purely numeric so the digit couldn't be
      *                    computed at all
      */
+    /**
+     * 🔢 Is the check character PAIR on a Global Model Number right? (#569)
+     *
+     * A GMN ends in two characters worked out from everything before them, so
+     * a single mistyped character almost always shows up. This is section
+     * 7.9.5 of the GS1 General Specifications.
+     *
+     * HOW IT WORKS, in order:
+     *   1. Take the value without its last two characters.
+     *   2. Give each character its position in GS1's 82-character set below.
+     *   3. Multiply each by a weight, taken from a fixed list of primes and
+     *      lined up FROM THE RIGHT, so the weight a character gets depends on
+     *      how far it is from the end.
+     *   4. Add those up and take the remainder on division by 1021.
+     *   5. Split that remainder into two: the whole part of it divided by 32,
+     *      and what is left. Each becomes one character of the pair, from the
+     *      32-character set below.
+     *
+     * WHY THE TWO CHARACTER SETS ARE DIFFERENT, since it looks like a mistake.
+     * The 82-character set is what a GMN may CONTAIN. The 32-character set is
+     * what the check pair itself may be, and it deliberately leaves out 0, O,
+     * 1 and I, because those are the pairs people misread and mistype. They
+     * are not the same set and must not be merged.
+     *
+     * THIS WAS A STUB UNTIL 29 OCTOBER 2026. The method was referred to by
+     * name from the caller and did not exist, and the caller told the user
+     * "GMN check-character validation is not implemented yet". It is now real
+     * and PROVED against the five published examples from the GS1 reference
+     * implementation, including GS1's own "95212349521234" → "R9":
+     * see section F of `tools/asset-identifier-selftest.php`. A check-digit
+     * routine that is almost right is worse than none, because it REFUSES
+     * valid identifiers — which is why it was proved before being wired in.
+     *
+     * WHAT IT CANNOT DO:
+     *   - It cannot tell whether the GMN is one anybody issued; only that its
+     *     last two characters agree with the rest.
+     *   - The weight list holds 28 entries, so a value whose body is longer
+     *     than 28 characters cannot be checked at all. That is the standard's
+     *     own limit, not ours. Such a value gives null, not false.
+     *   - It says nothing about the format: the regex above does that.
+     *
+     * @param string $value The whole GMN, including its two check characters.
+     *
+     * @return bool|null true if the pair matches, false if it does not, and
+     *                   null when no answer is possible — too short, too long
+     *                   for the weights, or holding a character the standard
+     *                   does not allow.
+     */
+    private static function gmnMod1021Check(string $value): ?bool
+    {
+        // What a GMN may contain, in the order the standard numbers them.
+        $cset82 = '!"%&\'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
+        // What a check character may be: no 0, O, 1 or I, so the pair cannot
+        // be misread. A DIFFERENT set from the one above, on purpose.
+        $cset32  = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $weights = [107, 103, 101, 97, 89, 83, 79, 73, 71, 67, 61, 59, 53, 47, 43, 41, 37, 31, 29, 23, 19, 17, 13, 11, 7, 5, 3, 2];
+
+        // Two characters of check pair plus at least one of body.
+        if (strlen($value) < 3) {
+            return null;
+        }
+        $body     = substr($value, 0, -2);
+        $given    = substr($value, -2);
+        $bodyLen  = strlen($body);
+
+        // Lined up from the RIGHT: a body longer than the weight list cannot
+        // be checked by this scheme at all.
+        $firstWeight = count($weights) - $bodyLen;
+        if ($firstWeight < 0) {
+            return null;
+        }
+
+        $sum = 0;
+        for ($i = 0; $i < $bodyLen; $i++) {
+            $position = strpos($cset82, $body[$i]);
+            if ($position === false) {
+                // A character the standard does not allow. "Cannot tell",
+                // never "wrong": the format check is what objects to it.
+                return null;
+            }
+            $sum += $position * $weights[$firstWeight + $i];
+        }
+        $sum %= 1021;
+
+        $expected = $cset32[intdiv($sum, 32)] . $cset32[$sum % 32];
+
+        // Plain comparison, not hash_equals(): this is a typing safeguard on a
+        // model number, not a secret, and nothing is being authenticated.
+        return $expected === $given;
+    }
+
     private static function gs1Mod10Check(string $value): ?bool
     {
         if (preg_match('/^\d{2,}$/', $value) !== 1) {
@@ -1256,9 +1379,11 @@ class AssetRegister
      * ordered by sortOrder. Migration 159's seed data puts GIAI/GRAI first
      * (the two GS1 keys purpose-built for identifying assets), then the
      * rest of the GS1-key family, retail barcodes, RFID/EPC carriers, and
-     * classification codes. GLOBAL reference data — no siteID column
-     * (mirrors tblRoles, see migration 159's header) — so no site filter
-     * applies. Feeds the add-identifier `<select>`'s `<optgroup>` grouping
+     * classification codes. GLOBAL reference data — no siteID column at
+     * all, see migration 159's header — so no site filter applies. (Roles
+     * used to be portal-wide global reference data too; since #516 each
+     * organisation has its own list, so tblRoles is no longer a comparable
+     * example here.) Feeds the add-identifier `<select>`'s `<optgroup>` grouping
      * on item.php; `category` is the grouping key.
      *
      * @return array<int, array<string, mixed>>
@@ -1267,9 +1392,11 @@ class AssetRegister
     {
         $db = App::db();
         // 🪞 No user input in this query (a static, unparameterised read of
-        // global reference data) — a plain query() is safe and matches the
-        // house convention already used for the equally-global tblGroups
-        // read in _apps/assets/item.php's owner-picker.
+        // global reference data) — a plain query() is safe. (This comment
+        // used to cite "the equally-global tblGroups read" in
+        // _apps/assets/item.php's owner picker as the precedent. Since #517
+        // groups belong to one organisation each and that picker is a
+        // per-organisation lookup, so it is no longer a comparable example.)
         $result = $db->query(
             'SELECT * FROM tblAssetIdentifierTypes WHERE isActive = 1 ORDER BY sortOrder ASC, label ASC'
         );
@@ -1336,7 +1463,7 @@ class AssetRegister
      * (`identifiers-save.php`) surfaces via a flash message. `isVerified`
      * is set to 1 only when validation passed with ZERO warnings — a known
      * type whose format/check-digit both confirm cleanly; an unknown type,
-     * a non-numeric check-digit target, or the stubbed GMN scheme all
+     * a non-numeric check-digit target, or a GMN this scheme cannot check all
      * still SAVE, just unverified (no ✔ badge on item.php).
      *
      * $data keys: typeCode (required, ≤20 chars — VARCHAR(20) column),
@@ -1413,7 +1540,7 @@ class AssetRegister
         $validation = self::validateIdentifier($typeCode, $value);
         $warnings   = $validation['warnings'];
         // 🏅 "Cleanly" verified = valid AND zero warnings — an unknown
-        // type, a non-numeric mod-10 target, or the GMN stub all still
+        // type, a non-numeric mod-10 target, or a GMN too long to check all still
         // save, but none of them earn the ✔ verified badge (see method
         // doc above).
         $isVerified = ($validation['valid'] === true && count($warnings) === 0) ? 1 : 0;
@@ -1434,44 +1561,47 @@ class AssetRegister
 
         // 💾 Transaction — "clear other primaries" + "insert" are one
         // atomic unit whenever isPrimary is requested. See this section's
-        // header comment for why.
-        App::beginTransaction();
+        // header comment for why. 🗑️🔒 It is the transaction
+        // self::withLiveAssetLocked() opens (#1047): the asset's row is locked
+        // first and the identifier is written only while the asset is still
+        // there, so one deleted while this waited is refused like one deleted
+        // before the self::get() above. (The helper rolls back on any throw.)
         $newId = 0;
         try {
-            if ($isPrimary === 1) {
-                $clearStmt = $db->prepare('UPDATE tblAssetIdentifiers SET isPrimary = 0 WHERE assetID = ? AND siteID = ?');
-                if ($clearStmt === false) {
-                    throw new \RuntimeException('Failed to prepare primary-clear: ' . $db->error);
-                }
-                $clearStmt->bind_param('ii', $assetId, $siteId);
-                $clearStmt->execute();
-                $clearStmt->close();
-            }
+            $newId = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $assetId, $siteId, $isPrimary, $columns, $placeholders, $types, $params): int {
+                    if ($isPrimary === 1) {
+                        $clearStmt = $db->prepare('UPDATE tblAssetIdentifiers SET isPrimary = 0 WHERE assetID = ? AND siteID = ?');
+                        $clearStmt->bind_param('ii', $assetId, $siteId);
+                        $clearStmt->execute();
+                        $clearStmt->close();
+                    }
 
-            $stmt = $db->prepare('INSERT INTO tblAssetIdentifiers (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-            if ($stmt === false) {
-                throw new \RuntimeException('Failed to prepare identifier insert: ' . $db->error);
-            }
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-            $newId = (int) $stmt->insert_id;
-            $stmt->close();
+                    $stmt = $db->prepare('INSERT INTO tblAssetIdentifiers (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
 
-            App::commit();
+                    return $id;
+                });
         } catch (\mysqli_sql_exception $e) {
             // 🪞 Most likely cause: uq_asset_ident (assetID, typeCode,
             // value) — this exact type+value is already recorded for this
             // asset. A friendly, non-fatal warning rather than a 500 — see
-            // method doc.
-            App::rollback();
+            // method doc. (Already rolled back by the helper.)
             error_log('AssetRegister::addIdentifier() insert failed: ' . $e->getMessage());
             return ['id' => 0, 'warnings' => ['This identifier is already recorded on this asset.']];
         } catch (\Throwable $e) {
-            App::rollback();
             error_log('AssetRegister::addIdentifier() failed: ' . $e->getMessage());
             return ['id' => 0, 'warnings' => ['Could not save the identifier — please try again.']];
         }
 
+        if ($newId === null) {
+            // 🗑️ Deleted while this waited for the lock (#1047): the same
+            //    words as the check above gives an asset already gone.
+            return ['id' => 0, 'warnings' => ['Asset not found.']];
+        }
         if ($newId <= 0) {
             return ['id' => 0, 'warnings' => ['Could not save the identifier — please try again.']];
         }
@@ -1496,6 +1626,10 @@ class AssetRegister
      */
     public static function removeIdentifier(int $identifierId, int $assetId, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it REMOVES a record.
+        //    identifiers-save.php refuses a deleted asset with get() first; if the asset is
+        //    deleted while this runs, the only effect is that an identifier of an asset no page
+        //    shows is removed (and audited). Nothing is created on it.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -1563,29 +1697,30 @@ class AssetRegister
             return true; // 🔁 no-op — already primary
         }
 
-        App::beginTransaction();
+        // 🗑️🔒 One transaction, the asset's row locked first and the change
+        //    made only while the asset is still there (#1047) — see
+        //    self::lockedLiveAsset(). The helper rolls back on any throw.
         try {
-            $clearStmt = $db->prepare('UPDATE tblAssetIdentifiers SET isPrimary = 0 WHERE assetID = ? AND siteID = ?');
-            if ($clearStmt === false) {
-                throw new \RuntimeException('Failed to prepare primary-clear: ' . $db->error);
-            }
-            $clearStmt->bind_param('ii', $assetId, $siteId);
-            $clearStmt->execute();
-            $clearStmt->close();
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $identifierId, $assetId, $siteId): bool {
+                    $clearStmt = $db->prepare('UPDATE tblAssetIdentifiers SET isPrimary = 0 WHERE assetID = ? AND siteID = ?');
+                    $clearStmt->bind_param('ii', $assetId, $siteId);
+                    $clearStmt->execute();
+                    $clearStmt->close();
 
-            $setStmt = $db->prepare('UPDATE tblAssetIdentifiers SET isPrimary = 1 WHERE identifierID = ? AND assetID = ? AND siteID = ?');
-            if ($setStmt === false) {
-                throw new \RuntimeException('Failed to prepare primary-set: ' . $db->error);
-            }
-            $setStmt->bind_param('iii', $identifierId, $assetId, $siteId);
-            $setStmt->execute();
-            $setStmt->close();
+                    $setStmt = $db->prepare('UPDATE tblAssetIdentifiers SET isPrimary = 1 WHERE identifierID = ? AND assetID = ? AND siteID = ?');
+                    $setStmt->bind_param('iii', $identifierId, $assetId, $siteId);
+                    $setStmt->execute();
+                    $setStmt->close();
 
-            App::commit();
+                    return true;
+                });
         } catch (\Throwable $e) {
-            App::rollback();
             error_log('AssetRegister::setPrimaryIdentifier() failed: ' . $e->getMessage());
             return false;
+        }
+        if ($ok !== true) {
+            return false; // 🗑️ the asset is not there (deleted, even while this waited)
         }
 
         self::audit('identifier', $identifierId, $assetId, 'update', ['isPrimary' => 0], ['isPrimary' => 1]);
@@ -1866,7 +2001,9 @@ class AssetRegister
 
         if ($checkDigitOk === false) {
             $note = 'Check digit invalid';
-            self::applyVerifyResult($identifierId, $siteId, 0, $note);
+            if (self::applyVerifyResult($identifierId, $assetId, $siteId, 0, $note) === false) {
+                return ['ok' => false, 'msg' => 'Identifier not found.', 'verified' => false, 'note' => ''];
+            }
             self::audit(
                 'identifier',
                 $identifierId,
@@ -1894,7 +2031,14 @@ class AssetRegister
                 : $localNote . ' (GEPIR lookup unavailable)';
         }
 
-        self::applyVerifyResult($identifierId, $siteId, 1, $note);
+        // 🗑️ The look-up above may have taken a while (GEPIR is a network
+        //    call, made deliberately OUTSIDE any lock). applyVerifyResult()
+        //    asks again under the asset's lock and writes nothing to an asset
+        //    deleted meanwhile (#1047); the answer is then the same as for an
+        //    identifier that is not there.
+        if (self::applyVerifyResult($identifierId, $assetId, $siteId, 1, $note) === false) {
+            return ['ok' => false, 'msg' => 'Identifier not found.', 'verified' => false, 'note' => ''];
+        }
         self::audit(
             'identifier',
             $identifierId,
@@ -1914,21 +2058,33 @@ class AssetRegister
      * `verifiedAt` is ALWAYS stamped `NOW()` regardless of `$isVerified`
      * — see `verifyIdentifier()`'s own doc for why.
      */
-    private static function applyVerifyResult(int $identifierId, int $siteId, int $isVerified, string $note): bool
+    private static function applyVerifyResult(int $identifierId, int $assetId, int $siteId, int $isVerified, string $note): bool
     {
         $db = App::db();
-        $stmt = $db->prepare(
-            'UPDATE tblAssetIdentifiers SET isVerified = ?, verifiedAt = NOW(), verifyNote = ? '
-            . 'WHERE identifierID = ? AND siteID = ?'
-        );
-        if ($stmt === false) {
-            error_log('AssetRegister::applyVerifyResult() prepare failed: ' . $db->error);
+        // 🗑️🔒 Written under the asset's lock and only while it is still
+        //    there (#1047) — see self::lockedLiveAsset(). False means nothing
+        //    was written: the asset was deleted (perhaps while this waited),
+        //    or the write failed. The identifier must also belong to THIS
+        //    asset (assetID in the WHERE), because the lock is the asset's.
+        try {
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $identifierId, $assetId, $siteId, $isVerified, $note): bool {
+                    $stmt = $db->prepare(
+                        'UPDATE tblAssetIdentifiers SET isVerified = ?, verifiedAt = NOW(), verifyNote = ? '
+                        . 'WHERE identifierID = ? AND assetID = ? AND siteID = ?'
+                    );
+                    $stmt->bind_param('isiii', $isVerified, $note, $identifierId, $assetId, $siteId);
+                    $done = $stmt->execute();
+                    $stmt->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::applyVerifyResult() failed: ' . $e->getMessage());
             return false;
         }
-        $stmt->bind_param('isii', $isVerified, $note, $identifierId, $siteId);
-        $ok = $stmt->execute();
-        $stmt->close();
-        return $ok;
+
+        return $ok === true;
     }
 
     /**
@@ -1995,7 +2151,9 @@ class AssetRegister
         $raw       = curl_exec($ch);
         $httpCode  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErrNo = curl_errno($ch);
-        curl_close($ch);
+        // No curl_close() here: the handle has been an object since PHP 8.0 and is
+        // freed when it goes out of scope. The call has done nothing since then,
+        // and PHP 8.5 raises a "deprecated" notice every time it runs (#673).
 
         if ($raw === false || $curlErrNo !== 0) {
             error_log('AssetRegister::gepirLookup() transport failure: errno=' . $curlErrNo);
@@ -2106,9 +2264,20 @@ class AssetRegister
 
         // 🏢 Department ownership — the asset is owned by a dept this user
         //    belongs to (tblUserDepts).
+        //    #517: the membership must be in the SAME organisation as the
+        //    ownership row (o.siteID is always the asset's own organisation:
+        //    addOwner() writes Site::id() into it), the department must not
+        //    be retired, and the person's membership of that organisation
+        //    must be active. Before #517 this join had none of the three, so
+        //    a membership row left behind in an organisation the person had
+        //    left still counted. The same shape is used by every department
+        //    and group join in this file (canApproveLoan(), the maintenance
+        //    check, the "my assets" list and the authority e-mail list).
         $stmt = $db->prepare(
             'SELECT 1 FROM tblAssetOwners o '
-            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID '
+            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID AND ud.siteID = o.siteID '
+            . 'JOIN tblDepts dd ON dd.deptID = ud.deptID AND dd.siteID = ud.siteID AND dd.isActive = 1 '
+            . 'JOIN tblUserSites uds ON uds.userID = ud.userID AND uds.siteID = ud.siteID AND uds.isActive = 1 '
             . 'WHERE o.assetID = ? AND o.partyType = "dept" AND ud.userID = ? LIMIT 1'
         );
         if ($stmt !== false) {
@@ -2122,10 +2291,13 @@ class AssetRegister
         }
 
         // 👥 Group ownership — the asset is owned by a group this user
-        //    belongs to (tblUserGroups).
+        //    belongs to (tblUserGroups). #517: the same three conditions as
+        //    the department join above; a retired group grants nothing.
         $stmt = $db->prepare(
             'SELECT 1 FROM tblAssetOwners o '
-            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID '
+            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID AND ug.siteID = o.siteID '
+            . 'JOIN tblGroups gg ON gg.groupID = ug.groupID AND gg.siteID = ug.siteID AND gg.isActive = 1 '
+            . 'JOIN tblUserSites ugs ON ugs.userID = ug.userID AND ugs.siteID = ug.siteID AND ugs.isActive = 1 '
             . 'WHERE o.assetID = ? AND o.partyType = "group" AND ug.userID = ? LIMIT 1'
         );
         if ($stmt !== false) {
@@ -2207,7 +2379,7 @@ class AssetRegister
         $sql = 'SELECT a.assetID, a.assetKind, a.name, a.description, a.categoryID, a.locationID, '
              . '       a.manufacturer, a.model, a.serialNumber, a.assetTagCode, a.conditionState, '
              . '       a.status, a.isConfidential, a.publicToken, a.publicPageEnabled, a.updatedAt, '
-             . '       a.purchaseDate, a.purchaseCostPence, '
+             . '       a.purchaseDate, a.purchaseCostPence, a.`currency`, '
              . '       c.categoryName, l.locationName '
              . 'FROM tblAssets a '
              . 'LEFT JOIN tblAssetCategories c ON c.categoryID = a.categoryID '
@@ -2262,6 +2434,141 @@ class AssetRegister
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
         return $row !== false && $row !== null ? $row : null;
+    }
+
+    /**
+     * 🗑️🔒 THE ONE LOCKED QUESTION "is this asset still here?" (#1031, #1047).
+     *
+     * Reads the asset's row with `FOR UPDATE` — so the caller now holds its
+     * lock until its transaction ends — and answers it only while it is on
+     * this organisation and NOT soft-deleted (`isDeleted` = 0). Null means
+     * "not there": deleted (perhaps a moment ago, by somebody else, while the
+     * caller waited for this very lock), or never on this organisation.
+     *
+     * Why it exists: every page that changes an asset asks self::get() first
+     * and refuses a deleted one, but that read takes no lock, so an asset
+     * soft-deleted between that read and the write used to be written anyway
+     * (#1031 found it in updateAsset(); #1047 found the same shape in every
+     * other single-asset write). softDeleteAsset() is an UPDATE of this same
+     * row, so it takes the same row lock: whichever runs second sees what the
+     * first committed. Asked under the lock, a deletion either happened before
+     * (null — nothing is written) or waits until the write has committed.
+     *
+     * ⚠️ MUST be called INSIDE an open transaction. Outside one, the lock is
+     * released the moment the statement ends and the answer is already stale
+     * when the write runs — a lock outside a transaction is decoration. Use
+     * self::withLiveAssetsLocked(), which begins the transaction first, unless
+     * the caller already runs inside one that locked this row (updateAsset(),
+     * addMaintenance() and recordValueSnapshot() run inside
+     * Currency::withParentLocked(), which does).
+     *
+     * Do not write a second `isDeleted` test for a locked write: ask this.
+     *
+     * @return array<string, mixed>|null The whole row as it is now, or null
+     */
+    private static function lockedLiveAsset(\mysqli $db, int $assetId, int $siteId): ?array
+    {
+        if ($assetId <= 0) {
+            return null;
+        }
+        $stmt = $db->prepare('SELECT * FROM `tblAssets` WHERE `assetID` = ? AND `siteID` = ? AND `isDeleted` = 0 FOR UPDATE');
+        $stmt->bind_param('ii', $assetId, $siteId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return is_array($row) === true ? $row : null;
+    }
+
+    /**
+     * 🗑️🔒 Run $work with one or more assets' rows locked and still live,
+     * inside ONE transaction (#1047).
+     *
+     * Begins the transaction FIRST, then locks every asset named in $assetIds
+     * through self::lockedLiveAsset(), in ascending number order (two writers
+     * that lock the same pair always take them in the same order, so they
+     * queue rather than deadlock). If ANY of them is not there — deleted,
+     * including while this call waited for its lock — nothing is written, the
+     * transaction is rolled back and the answer is null. Otherwise $work is
+     * handed the locked rows (keyed by asset number), its answer is returned
+     * and the transaction is committed. A throw from $work rolls back and is
+     * thrown on, so a caller keeps its own catch and its own words.
+     *
+     * $alsoLockIfLive names assets locked IN THE SAME ascending order but whose
+     * absence refuses nothing: one that is gone is simply left out of the rows
+     * $work is handed. A kit's checkout uses it for the kit's components (a
+     * deleted component is skipped, the kit still goes out), and a check-in for
+     * every asset it touches (ending a loan is never refused, see loanAction()).
+     *
+     * 🔢 THE ONE LOCK ORDER (#1047 round 2). Every write that locks MORE THAN
+     * ONE asset takes them through here, so all of them take them lowest number
+     * first. A write that locked a kit and then its component in the kit's own
+     * order deadlocked against a seat being linked lowest-first (measured: the
+     * seat's save failed "please try again"). Never lock a second asset row any
+     * other way while one is held — add it to this call instead. The `sort()`
+     * is the whole guarantee, and tools/assets-deleted-writes-selftest.php
+     * section O drives two writes that deadlock without it.
+     *
+     * $work must never answer null itself: null is reserved for "an asset was
+     * not there", which is how every caller tells that refusal apart.
+     *
+     * Not to be called inside another transaction: mysqli's begin_transaction()
+     * silently commits whatever was open (App::beginTransaction() does not
+     * nest). A write that already runs inside one asks lockedLiveAsset().
+     *
+     * @template T
+     * @param list<int>                                      $assetIds       refused when any is gone
+     * @param callable(array<int, array<string, mixed>>): T  $work
+     * @param list<int>                                      $alsoLockIfLive locked, never refusing
+     * @return T|null
+     */
+    private static function withLiveAssetsLocked(\mysqli $db, array $assetIds, int $siteId, callable $work, array $alsoLockIfLive = []): mixed
+    {
+        $required = array_map('intval', $assetIds);
+        $ids      = array_values(array_unique(array_merge($required, array_map('intval', $alsoLockIfLive))));
+        sort($ids);
+        $db->begin_transaction();
+        try {
+            $rows = [];
+            foreach ($ids as $id) {
+                $row = self::lockedLiveAsset($db, $id, $siteId);
+                if ($row === null) {
+                    if (in_array($id, $required, true) === false) {
+                        continue;
+                    }
+                    $db->rollback();
+
+                    return null;
+                }
+                $rows[$id] = $row;
+            }
+            $result = $work($rows);
+            $db->commit();
+
+            return $result;
+        } catch (\Throwable $e) {
+            try {
+                $db->rollback();
+            } catch (\Throwable $ignored) {
+                // The connection itself has gone: there is nothing left to roll back.
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * 🗑️🔒 self::withLiveAssetsLocked() for ONE asset: $work is handed that
+     * asset's locked row. Null means the asset was not there (deleted, even
+     * while this call waited for its lock) and nothing was written.
+     *
+     * @template T
+     * @param callable(array<string, mixed>): T $work
+     * @return T|null
+     */
+    private static function withLiveAssetLocked(\mysqli $db, int $assetId, int $siteId, callable $work): mixed
+    {
+        return self::withLiveAssetsLocked($db, [$assetId], $siteId,
+            static fn (array $rows): mixed => $work($rows[$assetId]));
     }
 
     /**
@@ -2429,7 +2736,9 @@ class AssetRegister
             'purchaseDate'       => [$data['purchaseDate'] ?? null, 's'],
             'purchaseStore'      => [$data['purchaseStore'] ?? null, 's'],
             'purchaseCostPence'  => [$data['purchaseCostPence'] ?? null, 'i'],
-            'currency'           => [(string) ($data['currency'] ?? 'GBP'), 's'],
+            // The organisation's currency unless the caller chose one (#966):
+            // the column has no default, so this line is what names it.
+            'currency'           => [(string) ($data['currency'] ?? Currency::ofOrganisation($siteId)), 's'],
             'warrantyExpiry'     => [$data['warrantyExpiry'] ?? null, 's'],
             'warrantyDetails'    => [$data['warrantyDetails'] ?? null, 's'],
             'licenseKey'         => [$licenseKeyCipher, 's'],
@@ -2504,6 +2813,50 @@ class AssetRegister
     }
 
     /**
+     * 💷 Why an asset's currency may NOT change to $newCurrency, or '' when it
+     * may (#966, D-139). Refused while ANY repair or valuation is in another
+     * currency than $newCurrency — an unrecorded ('') one included: those rows
+     * keep their own currency, so relabelling the asset would leave it
+     * disagreeing with its own history, and its value report would read the
+     * old figures as the new money. (Round 3 counted only rows in the asset's
+     * CURRENT currency, so an unrecorded repair, or an unrecorded asset, let a
+     * change through.) A refusal can be lifted later; a relabel cannot be
+     * undone. Unreadable answers refuse, never allow. Asked by both callers
+     * and again under the asset's lock in updateAsset() (Currency::withParentLocked()).
+     */
+    public static function whyCurrencyCannotChange(int $assetId, string $newCurrency): string
+    {
+        $old = self::get($assetId);
+        if ($old === null) {
+            return '';
+        }
+        $was = (string) ($old['currency'] ?? '');
+        $new = strtoupper(trim($newCurrency));
+        if ($new === $was) {
+            return '';
+        }
+        // Any repair or valuation NOT already in the new currency blocks the
+        // change — an unrecorded asset's unrecorded repairs too (round 4).
+        try {
+            $db   = App::db();
+            $stmt = $db->prepare(
+                'SELECT (SELECT COUNT(*) FROM `tblAssetMaintenance` WHERE `assetID` = ? AND `currency` <> ?)'
+                . ' + (SELECT COUNT(*) FROM `tblAssetValueHistory` WHERE `assetID` = ? AND `currency` <> ?) AS `n`'
+            );
+            $stmt->bind_param('isis', $assetId, $new, $assetId, $new);
+            $stmt->execute();
+            $n = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
+            $stmt->close();
+        } catch (\Throwable $e) {
+            return 'The asset\'s currency could not be checked, so it was not changed.';
+        }
+
+        return $n > 0
+            ? 'This asset has ' . $n . ' repair or valuation record(s) in another currency than ' . $new . ', so its currency cannot change to ' . $new . '.'
+            : '';
+    }
+
+    /**
      * Update an existing asset. `licenseKey` follows a "leave blank to
      * keep" convention — edit.php never pre-fills this field with the
      * decrypted value (it's write-only in the UI), so an empty submission
@@ -2512,12 +2865,49 @@ class AssetRegister
      * Same caller contract as createAsset(): $data must already be
      * validated/coerced by the caller (`_apps/assets/save.php`).
      *
+     * 🧩 TWO KINDS OF CALLER, chosen by $onlyFields (#1001):
+     *
+     *   - `null` (the edit page, `_apps/assets/save.php`): a FULL write. The
+     *     form always posts every field, so every column is written from
+     *     $data, and a key absent from $data means NULL/0/false, exactly as
+     *     before.
+     *   - a list of field names (the REST API, `_apps/assets/api/update.php`,
+     *     documented as "only fields present in the body are touched"): a
+     *     PARTIAL write. Only the named columns are taken from $data; every
+     *     other column is written back with the value read UNDER THE ASSET'S
+     *     LOCK, in the same transaction as the write.
+     *
+     * Why the partial write reads under the lock rather than trusting the
+     * caller: the API used to fill every field it was NOT sent from a row it
+     * read BEFORE this method took the lock, and pass those values in as if
+     * they had been posted. A change somebody else made in between — the
+     * edit page moving the asset to another room, a stocktake setting its
+     * status — was then silently put back by an API call that never
+     * mentioned that field. Reading the row again with `FOR UPDATE` inside
+     * the transaction means the value written back is the one in the row at
+     * the moment of the write, so the other change survives. (Writing ONLY
+     * the named columns would also work, but needs a second, narrower UPDATE
+     * statement and a second audit shape; writing every column, the unsent
+     * ones from the locked row, keeps ONE statement and ONE audit diff.)
+     * `currency` is not affected by $onlyFields: it already follows
+     * Currency::onEdit() under the lock (NULL ⇒ keep the locked currency),
+     * and `licenseKey` already means "blank ⇒ leave the stored key alone".
+     *
      * @param array<string, mixed> $data
+     * @param list<string>|null    $onlyFields Field names the caller was
+     *        actually SENT (partial write), or null for a full write.
+     *
+     * 🗑️ A DELETED asset is never written (#1031), including one soft-deleted
+     * by somebody else while this call waited for the asset's lock: the row is
+     * read again under the lock with `isDeleted` = 0, and the answer is false.
+     * A caller that wants to say WHY asks self::get() afterwards — null means
+     * the asset is gone (there is no un-delete), so the API answers 404.
      *
      * @return bool True on success, false if the asset doesn't exist (or
-     *              isn't on this site) or the update failed
+     *              isn't on this site, or has been deleted — even while this
+     *              call waited for its lock) or the update failed
      */
-    public static function updateAsset(int $assetId, array $data, int $actorUserId): bool
+    public static function updateAsset(int $assetId, array $data, int $actorUserId, ?array $onlyFields = null): bool
     {
         $db     = App::db();
         $siteId = Site::id();
@@ -2526,7 +2916,6 @@ class AssetRegister
         if ($old === null || (int) $old['siteID'] !== $siteId) {
             return false;
         }
-
         $rawLicenseKey      = trim((string) ($data['licenseKey'] ?? ''));
         $licenseKeyChanged  = $rawLicenseKey !== '';
         $licenseKeyCipher   = $licenseKeyChanged === true ? encrypt_setting($rawLicenseKey) : null;
@@ -2547,7 +2936,8 @@ class AssetRegister
             'purchaseDate'       => [$data['purchaseDate'] ?? null, 's'],
             'purchaseStore'      => [$data['purchaseStore'] ?? null, 's'],
             'purchaseCostPence'  => [$data['purchaseCostPence'] ?? null, 'i'],
-            'currency'           => [(string) ($data['currency'] ?? $old['currency']), 's'],
+            // ✏️ Filled in UNDER the asset's lock below, by Currency::onEdit().
+            'currency'           => [(string) $old['currency'], 's'],
             'warrantyExpiry'     => [$data['warrantyExpiry'] ?? null, 's'],
             'warrantyDetails'    => [$data['warrantyDetails'] ?? null, 's'],
             'licenseSeats'       => [$data['licenseSeats'] ?? null, 'i'],
@@ -2571,30 +2961,115 @@ class AssetRegister
             $fields['licenseKey'] = [$licenseKeyCipher, 's'];
         }
 
-        ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
-        $setClause = implode(', ', array_map(static fn (string $c): string => '`' . $c . '` = ?', $columns));
-        $types    .= 'ii';
-        $params[]  = $assetId;
-        $params[]  = $siteId;
-
-        $stmt = $db->prepare('UPDATE tblAssets SET ' . $setClause . ' WHERE assetID = ? AND siteID = ?');
-        if ($stmt === false) {
-            error_log('AssetRegister::updateAsset() prepare failed: ' . $db->error);
-            return false;
-        }
-
+        // 🔒 #647's rule for money (#966 rounds 5-6): the write runs inside
+        //    Currency::withParentLocked(), which begins the transaction, locks
+        //    the asset row FIRST, and rolls back on ANY throw (a lock-wait
+        //    timeout included). Under that lock the asset's currency and its
+        //    repairs and valuations are read AGAIN, so a repair recorded
+        //    between the callers' own check and this write cannot leave the
+        //    asset in a currency its own history disagrees with. The callers
+        //    ask whyCurrencyCannotChange() first so they can say why; this is
+        //    the authoritative second ask.
+        $postedCurrency = isset($data['currency']) === true ? (string) $data['currency'] : null;
         try {
-            $stmt->bind_param($types, ...$params);
-            $ok = $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
-            // 🪞 Most likely cause: a duplicate assetTagCode within this
-            // site (uq_asset_tag) — see createAsset()'s matching comment.
+            $ok = Currency::withParentLocked($db, 'tblAssets', $assetId, $siteId,
+                static function (?string $lockedCurrency) use ($db, $assetId, $siteId, $postedCurrency, $onlyFields, &$fields, &$old): bool {
+                    if ($lockedCurrency === null) {
+                        return false;
+                    }
+                    // 🔒 The whole row AS IT IS NOW (#1001). withParentLocked()
+                    //    has already begun the transaction and locked this row;
+                    //    asking again with FOR UPDATE (a lock we already hold)
+                    //    is a LOCKING read, so it sees the latest committed
+                    //    row, never an older snapshot of it. It becomes the
+                    //    audit's "before" for both kinds of caller (the row
+                    //    this write really replaced, not one read before
+                    //    somebody else's change), and the source of every
+                    //    field a partial write was not sent. (A plain SELECT
+                    //    here would give the same answer TODAY only because
+                    //    it would be this transaction's first plain read, and
+                    //    so take its snapshot after the lock; over HTTP no
+                    //    test can tell the two apart. FOR UPDATE does not
+                    //    depend on that order: section S of
+                    //    tools/assets-api-update-selftest.php begins the
+                    //    transaction WITH a consistent snapshot, and goes red
+                    //    when FOR UPDATE is removed.)
+                    //
+                    //    🗑️ `isDeleted` = 0 IS PART OF THE QUESTION (#1031). The
+                    //    caller's own check (self::get(), above, and the API's
+                    //    existence check) ran BEFORE this lock. An asset
+                    //    soft-deleted by somebody else while this request
+                    //    waited for the lock used to be written anyway — and
+                    //    the API answered 200 — because nothing after the wait
+                    //    asked again. A deleted asset is now "not there" here,
+                    //    exactly as self::get() says it is anywhere else, and
+                    //    nothing is written. The callers then find it gone:
+                    //    the API answers 404 with the words it gives any
+                    //    missing asset, and the edit page sends the person to the
+                    //    asset list saying it could not be found and nothing was
+                    //    changed. There is no un-delete, so the after-the-fact
+                    //    look the callers make cannot mislead the other way.
+                    //    The question is asked by self::lockedLiveAsset(), the
+                    //    ONE place it is written (#1047), inside the transaction
+                    //    withParentLocked() opened.
+                    $lockedRow = self::lockedLiveAsset($db, $assetId, $siteId);
+                    if ($lockedRow === null) {
+                        // Deleted while this request waited (#1031) — or, in
+                        // principle, gone from this organisation, though
+                        // $lockedCurrency was read from this same row under
+                        // this same lock. Either way: refused, nothing written.
+                        return false;
+                    }
+                    $old = $lockedRow;
+                    if ($onlyFields !== null) {
+                        // 🧩 Partial write: a field the caller was NOT sent is
+                        //    written back exactly as the locked row holds it,
+                        //    so a change made by somebody else between the
+                        //    caller's own read and this lock survives.
+                        //    `currency` has its own rule just below
+                        //    (Currency::onEdit()); `licenseKey` is only in
+                        //    $fields when a new key was actually given.
+                        foreach (array_keys($fields) as $col) {
+                            if ($col === 'currency' || $col === 'licenseKey') {
+                                continue;
+                            }
+                            if (in_array($col, $onlyFields, true) === false) {
+                                $fields[$col][0] = $lockedRow[$col];
+                            }
+                        }
+                    }
+                    $old['currency'] = $lockedCurrency;
+                    if ($postedCurrency !== null && self::whyCurrencyCannotChange($assetId, $postedCurrency) !== '') {
+                        return false;
+                    }
+                    // ✏️ Currency::onEdit(): its own unless one was posted (#966, D-139).
+                    $fields['currency'] = [Currency::onEdit($lockedCurrency, $postedCurrency), 's'];
+                    ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
+                    $setClause = implode(', ', array_map(static fn (string $c): string => '`' . $c . '` = ?', $columns));
+                    $types    .= 'ii';
+                    $params[]  = $assetId;
+                    $params[]  = $siteId;
+                    // `isDeleted` = 0 here as well (#1031): under the lock the
+                    // read above has already settled it, so this changes
+                    // nothing today. It is a backstop for the DATA only: with
+                    // the read above's `isDeleted` test removed, this alone
+                    // writes nothing yet still lets the method report success
+                    // (measured: the API answered 200 and an audit record of
+                    // an "update" was written). The read is the guard.
+                    $stmt = $db->prepare('UPDATE `tblAssets` SET ' . $setClause . ' WHERE `assetID` = ? AND `siteID` = ? AND `isDeleted` = 0');
+                    $stmt->bind_param($types, ...$params);
+                    $done = $stmt->execute();
+                    $stmt->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            // 🪞 Most likely cause: a duplicate assetTagCode within this site
+            // (uq_asset_tag) — see createAsset()'s matching comment — or a
+            // lock-wait timeout. The transaction is already rolled back.
             error_log('AssetRegister::updateAsset() update failed: ' . $e->getMessage());
-            $stmt->close();
             return false;
         }
-        $stmt->close();
-
         if ($ok === false) {
             return false;
         }
@@ -2814,7 +3289,8 @@ class AssetRegister
      * @param array<string, mixed> $data
      *
      * @return int The location's id (new or existing), or 0 on failure /
-     *             validation error (blank name)
+     *             validation error (blank name, or a typed map position
+     *             that cannot be used, #1030)
      */
     public static function saveLocation(int $siteId, int $locationId, array $data, int $actorUserId): int
     {
@@ -2835,6 +3311,15 @@ class AssetRegister
         // field; invalid non-empty W3W is treated as null here (the HTTP
         // handler has no dedicated flash for this field yet, so a bad
         // value simply doesn't persist rather than the whole save failing).
+        //
+        // A map position TYPED but unusable is refused (#1030), unlike the
+        // what3words value: the handler (assets/locations.php) asks
+        // GeoLocation::positionRefusal() first and words it, and this asks
+        // again so no other caller can drop a typed position, or wipe a stored
+        // one on an edit, without a word. It used to be saved as none.
+        if (GeoLocation::typedPositionProblem($data['latitude'] ?? null, $data['longitude'] ?? null) !== '') {
+            return 0;
+        }
         $coords = GeoLocation::validateCoords($data['latitude'] ?? null, $data['longitude'] ?? null);
         $w3w    = GeoLocation::validateW3W($data['what3words'] ?? null);
         $geocodedAt    = null;
@@ -2998,24 +3483,29 @@ class AssetRegister
         ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
-        $stmt = $db->prepare('INSERT INTO tblAssetResources (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-        if ($stmt === false) {
-            error_log('AssetRegister::addResource() prepare failed: ' . $db->error);
-            return 0;
-        }
-
+        // 🗑️🔒 Inserted under the asset's lock, only while it is still there
+        //    (#1047) — see self::lockedLiveAsset(). This method asked nothing
+        //    about the asset before; its caller (resource-save.php) refuses a
+        //    deleted one with self::get() first, and now an asset deleted while
+        //    the upload was being handled is refused too (0, nothing written;
+        //    the caller then removes the file it saved).
         try {
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
+            $newId = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $columns, $placeholders, $types, $params): int {
+                    $stmt = $db->prepare('INSERT INTO tblAssetResources (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
+        } catch (\Throwable $e) {
             error_log('AssetRegister::addResource() insert failed: ' . $e->getMessage());
-            $stmt->close();
             return 0;
         }
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
 
-        if ($newId <= 0) {
+        if ($newId === null || $newId <= 0) {
             return 0;
         }
 
@@ -3043,6 +3533,10 @@ class AssetRegister
      */
     public static function deleteResource(int $resourceId, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it REMOVES a record (and its
+        //    file). resource-save.php refuses a deleted asset with get() first; in the race, a
+        //    resource of an asset no page shows is removed (and audited). Nothing is created on
+        //    it.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -3133,8 +3627,11 @@ class AssetRegister
             . '      org.orgName  AS orgName '
             . 'FROM tblAssetOwners o '
             . 'LEFT JOIN tblUsers u      ON u.userID = o.userID '
-            . 'LEFT JOIN tblDepts d      ON d.deptID = o.deptID '
-            . 'LEFT JOIN tblGroups g     ON g.groupID = o.groupID '
+            // #517: the names are looked up within the ownership row's own
+            // organisation too. o.siteID and the party's siteID always agree
+            // (addOwner() checks it), so this is a belt, not a behaviour change.
+            . 'LEFT JOIN tblDepts d      ON d.deptID = o.deptID AND d.siteID = o.siteID '
+            . 'LEFT JOIN tblGroups g     ON g.groupID = o.groupID AND g.siteID = o.siteID '
             . 'LEFT JOIN tblAssetOrgs org ON org.orgID = o.orgID '
             . 'WHERE o.assetID = ? '
             . "ORDER BY FIELD(o.roleKind, 'owner', 'co-owner', 'custodian', 'stakeholder'), o.ownerID ASC"
@@ -3171,10 +3668,19 @@ class AssetRegister
      * section's header comment for why that's a deliberate deviation from
      * createAsset()/updateAsset()'s "caller validates" convention.
      *
-     * tblGroups carries no siteID column (global reference data, like
-     * tblRoles — see full_schema.sql) so a group is checked for existence
-     * only, with no site filter; every other party type is scoped to
-     * $siteId.
+     * Every party type is scoped to $siteId. Before #517 a group was the
+     * exception: tblGroups had no organisation column, so a group was
+     * checked for existence only, and an asset in one organisation could be
+     * given to a group belonging to ANY organisation (measured before #517:
+     * an organisation B asset accepted a hand-made group attached to an
+     * organisation A asset). Since migration 203 every group belongs to one
+     * organisation, and the group case below matches the department case.
+     *
+     * WHAT THIS DOES NOT CHECK: whether the department or group is retired.
+     * The owner picker only offers ones that are switched on, and a retired
+     * one's ownership grants nothing anyway — every membership join in this
+     * file requires the department or group to be switched on
+     * (`dd.isActive = 1` / `gg.isActive = 1`).
      */
     private static function partyExistsOnSite(string $partyType, int $partyId, int $siteId): bool
     {
@@ -3208,12 +3714,12 @@ class AssetRegister
                 break;
 
             case 'group':
-                // 🌐 Global — no siteID column on tblGroups, see doc above.
-                $stmt = $db->prepare('SELECT 1 FROM tblGroups WHERE groupID = ? LIMIT 1');
+                // 👥 #517: scoped to this organisation, exactly like 'dept'.
+                $stmt = $db->prepare('SELECT 1 FROM tblGroups WHERE groupID = ? AND siteID = ? LIMIT 1');
                 if ($stmt === false) {
                     return false;
                 }
-                $stmt->bind_param('i', $partyId);
+                $stmt->bind_param('ii', $partyId, $siteId);
                 break;
 
             case 'org':
@@ -3351,24 +3857,26 @@ class AssetRegister
         ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
-        $stmt = $db->prepare('INSERT INTO tblAssetOwners (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-        if ($stmt === false) {
-            error_log('AssetRegister::addOwner() prepare failed: ' . $db->error);
-            return 0;
-        }
-
+        // 🗑️🔒 Inserted under the asset's lock, only while it is still there
+        //    (#1047): an asset deleted while this waited is refused like one
+        //    deleted before the self::get() above. See self::lockedLiveAsset().
         try {
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
+            $newId = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $columns, $placeholders, $types, $params): int {
+                    $stmt = $db->prepare('INSERT INTO tblAssetOwners (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
+        } catch (\Throwable $e) {
             error_log('AssetRegister::addOwner() insert failed: ' . $e->getMessage());
-            $stmt->close();
             return 0;
         }
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
 
-        if ($newId <= 0) {
+        if ($newId === null || $newId <= 0) {
             return 0;
         }
 
@@ -3393,6 +3901,10 @@ class AssetRegister
      */
     public static function removeOwner(int $ownerId, int $assetId, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it REMOVES a record.
+        //    owners-save.php refuses a deleted asset with get() first; if the asset is deleted
+        //    while this runs, an owner row of an asset no page shows is removed (and audited).
+        //    Nothing is created on it.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -3479,15 +3991,25 @@ class AssetRegister
             return true; // no-op — already at the requested state
         }
 
-        $updStmt = $db->prepare('UPDATE tblAssetOwners SET `' . $field . '` = ? WHERE ownerID = ? AND assetID = ? AND siteID = ?');
-        if ($updStmt === false) {
+        // 🗑️🔒 Under the asset's lock, only while it is still there (#1047):
+        //    who may lend or maintain an asset is not changed on one deleted
+        //    while this waited. See self::lockedLiveAsset().
+        try {
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $field, $newVal, $ownerId, $assetId, $siteId): bool {
+                    $updStmt = $db->prepare('UPDATE tblAssetOwners SET `' . $field . '` = ? WHERE ownerID = ? AND assetID = ? AND siteID = ?');
+                    $updStmt->bind_param('iiii', $newVal, $ownerId, $assetId, $siteId);
+                    $done = $updStmt->execute();
+                    $updStmt->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::setOwnerAuthority() failed: ' . $e->getMessage());
             return false;
         }
-        $updStmt->bind_param('iiii', $newVal, $ownerId, $assetId, $siteId);
-        $ok = $updStmt->execute();
-        $updStmt->close();
 
-        if ($ok === false) {
+        if ($ok !== true) {
             return false;
         }
 
@@ -3520,16 +4042,25 @@ class AssetRegister
         $terms = trim($terms);
         $termsOrNull = $terms !== '' ? $terms : null;
 
-        $stmt = $db->prepare('UPDATE tblAssets SET ownershipTerms = ? WHERE assetID = ? AND siteID = ?');
-        if ($stmt === false) {
-            error_log('AssetRegister::updateOwnershipTerms() prepare failed: ' . $db->error);
+        // 🗑️🔒 Under the asset's lock, only while it is still there (#1047) —
+        //    see self::lockedLiveAsset(). The audit's "before" is the locked row's.
+        try {
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $assetId, $siteId, $termsOrNull, &$old): bool {
+                    $old = $locked;
+                    $stmt = $db->prepare('UPDATE `tblAssets` SET `ownershipTerms` = ? WHERE `assetID` = ? AND `siteID` = ?');
+                    $stmt->bind_param('sii', $termsOrNull, $assetId, $siteId);
+                    $done = $stmt->execute();
+                    $stmt->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::updateOwnershipTerms() failed: ' . $e->getMessage());
             return false;
         }
-        $stmt->bind_param('sii', $termsOrNull, $assetId, $siteId);
-        $ok = $stmt->execute();
-        $stmt->close();
 
-        if ($ok === false) {
+        if ($ok !== true) {
             return false;
         }
 
@@ -3704,14 +4235,16 @@ class AssetRegister
     /**
      * Does the given user (default: current session user) have LENDING
      * authority for this asset? True when EITHER:
-     *   - The user is an admin or holds the asset_manager role, OR
+     *   - The user is an administrator, or holds a role this organisation
+     *     has pointed "Manage the asset register" at (#727 — the
+     *     `asset_manager` role as the portal ships it), OR
      *   - The user is a direct `tblAssetOwners` party for this asset with
      *     `isLendingAuthority = 1`, or belongs to a dept/group that IS such
      *     a party (modelled on isResponsibleFor()'s own three joins above,
      *     narrowed to the lending-authority flag).
      *
      * UNLIKE isResponsibleFor(), this method folds the admin/manager bypass
-     * in itself (per #398's spec) — but `App::isAdmin()`/`App::hasRole()`
+     * in itself (per #398's spec) — but `App::isAdmin()`/`App::can()`
      * are both session-bound (they read `App::user()`, which is keyed off
      * `$_SESSION['user_id']` — see App.php), so that bypass is applied ONLY
      * when `$userId` is null (defaults to the session user) or explicitly
@@ -3741,9 +4274,12 @@ class AssetRegister
             return false;
         }
 
-        // 🛡️ Admin / asset_manager bypass — session-user-only, see doc above.
+        // 🛡️ Administrator / "Manage the asset register" bypass (#727) —
+        //    session-user-only, see doc above. `App::can()` reads the
+        //    SESSION account, which is why the bypass is applied only when
+        //    the id asked about is the session user's.
         if ($checkingSessionUser === true
-            && (App::isAdmin() === true || App::hasRole('asset_manager') === true)
+            && (App::isAdmin() === true || App::can(Capabilities::ASSETS_MANAGE) === true)
         ) {
             return true;
         }
@@ -3770,7 +4306,9 @@ class AssetRegister
         //    isResponsibleFor()'s dept join.
         $stmt = $db->prepare(
             'SELECT 1 FROM tblAssetOwners o '
-            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID '
+            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID AND ud.siteID = o.siteID '
+            . 'JOIN tblDepts dd ON dd.deptID = ud.deptID AND dd.siteID = ud.siteID AND dd.isActive = 1 '
+            . 'JOIN tblUserSites uds ON uds.userID = ud.userID AND uds.siteID = ud.siteID AND uds.isActive = 1 '
             . 'WHERE o.assetID = ? AND o.partyType = "dept" AND o.isLendingAuthority = 1 AND ud.userID = ? LIMIT 1'
         );
         if ($stmt !== false) {
@@ -3786,7 +4324,9 @@ class AssetRegister
         // 👥 Group lending authority — mirrors isResponsibleFor()'s group join.
         $stmt = $db->prepare(
             'SELECT 1 FROM tblAssetOwners o '
-            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID '
+            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID AND ug.siteID = o.siteID '
+            . 'JOIN tblGroups gg ON gg.groupID = ug.groupID AND gg.siteID = ug.siteID AND gg.isActive = 1 '
+            . 'JOIN tblUserSites ugs ON ugs.userID = ug.userID AND ugs.siteID = ug.siteID AND ugs.isActive = 1 '
             . 'WHERE o.assetID = ? AND o.partyType = "group" AND o.isLendingAuthority = 1 AND ug.userID = ? LIMIT 1'
         );
         if ($stmt !== false) {
@@ -4072,24 +4612,28 @@ class AssetRegister
         ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
-        $stmt = $db->prepare('INSERT INTO tblAssetLoans (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-        if ($stmt === false) {
-            error_log('AssetRegister::createLoanRequest() prepare failed: ' . $db->error);
-            return 0;
-        }
-
+        // 🗑️🔒 Inserted under the asset's lock, only while it is still there
+        //    (#1047): a loan is never requested for an asset deleted while this
+        //    waited. See self::lockedLiveAsset(). (The "one unresolved loan at a
+        //    time" probe above still runs before the lock, as it always has;
+        //    that is a separate question from deletion.)
         try {
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
+            $newId = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $columns, $placeholders, $types, $params): int {
+                    $stmt = $db->prepare('INSERT INTO tblAssetLoans (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
+        } catch (\Throwable $e) {
             error_log('AssetRegister::createLoanRequest() insert failed: ' . $e->getMessage());
-            $stmt->close();
             return 0;
         }
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
 
-        if ($newId <= 0) {
+        if ($newId === null || $newId <= 0) {
             return 0;
         }
 
@@ -4150,6 +4694,16 @@ class AssetRegister
         $isRequester = (int) $loan['requestedByID'] === $actorUserId;
         $canApprove  = self::canApproveLoan($assetId, $actorUserId);
 
+        // 🗑️ A DELETED asset (#1047). 'approve' and 'checkout' START something
+        //    and refuse an asset that is not there, judged under its lock (see
+        //    each helper). 'decline', 'cancel' and 'checkin' END something and
+        //    are deliberately NOT refused: the loans register (listLoans())
+        //    lists every loan, a deleted asset's included, and loan-action.php
+        //    asks nothing about deletion, so ending a deleted asset's open loan
+        //    is how it ever leaves the open and overdue lists. Refusing them
+        //    would strand it there for ever with no page able to close it.
+        //    What they write to a deleted asset's own row (check-in sets its
+        //    status and condition) is shown by no page.
         return match ($action) {
             'approve'  => self::loanApprove($loan, $canApprove, $actorUserId),
             'decline'  => self::loanDecline($loan, $data, $canApprove, $actorUserId),
@@ -4186,20 +4740,37 @@ class AssetRegister
         $assetId = (int) $loan['assetID'];
         $siteId  = (int) $loan['siteID'];
 
-        $stmt = $db->prepare(
-            "UPDATE tblAssetLoans SET status = 'approved', approvedByID = ?, approvedAt = NOW() "
-            . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status = 'requested'"
-        );
-        if ($stmt === false) {
-            error_log('AssetRegister::loanApprove() prepare failed: ' . $db->error);
+        // 🗑️🔒 Under the asset's lock, only while it is still there (#1047).
+        //    Nothing before this asked about deletion at all: the loans
+        //    register (listLoans()) lists every loan, a deleted asset's
+        //    included, and loan-action.php does not ask either. So approving a
+        //    loan of a deleted asset is refused now whether it was deleted long
+        //    ago or while this waited — a loan is never approved for an asset
+        //    the register no longer has. (Declining, cancelling and checking
+        //    in are deliberately NOT refused: see loanAction()'s note.)
+        try {
+            $affected = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $actorUserId, $loanId, $assetId, $siteId): int {
+                    $stmt = $db->prepare(
+                        "UPDATE tblAssetLoans SET status = 'approved', approvedByID = ?, approvedAt = NOW() "
+                        . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status = 'requested'"
+                    );
+                    $stmt->bind_param('iiii', $actorUserId, $loanId, $assetId, $siteId);
+                    $stmt->execute();
+                    $n = $stmt->affected_rows;
+                    $stmt->close();
+
+                    return $n;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::loanApprove() failed: ' . $e->getMessage());
             return ['ok' => false, 'msg' => 'Could not approve the loan — please try again.'];
         }
-        $stmt->bind_param('iiii', $actorUserId, $loanId, $assetId, $siteId);
-        $ok = $stmt->execute();
-        $affected = $stmt->affected_rows;
-        $stmt->close();
 
-        if ($ok === false || $affected <= 0) {
+        if ($affected === null) {
+            return ['ok' => false, 'msg' => self::LOAN_ASSET_DELETED_WORDS];
+        }
+        if ($affected <= 0) {
             return ['ok' => false, 'msg' => 'Could not approve the loan — it may have already changed state.'];
         }
 
@@ -4226,6 +4797,7 @@ class AssetRegister
      */
     private static function loanDecline(array $loan, array $data, bool $canApprove, int $actorUserId): array
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it ENDS a loan — the reason is beside loanAction().
         if ($canApprove === false) {
             return ['ok' => false, 'msg' => 'You do not have lending authority for this asset.'];
         }
@@ -4325,58 +4897,79 @@ class AssetRegister
         $newAssetStatus = $direction === 'out' ? 'on-loan' : 'borrowed';
 
         $db = App::db();
-        App::beginTransaction();
+        // 🗑️🔒 The transaction is the one self::withLiveAssetLocked() opens
+        //    (#1047): the asset's row is locked first, and an asset that is
+        //    not there — deleted long ago (the loans register lists every
+        //    loan, and nothing before this asked) or while this waited — is
+        //    never handed over: nothing is written and the answer is "Asset
+        //    not found." Every throw below rolls the whole unit back, as the
+        //    App::beginTransaction() block it replaces did.
+        //
+        //    🔢 The kit's COMPONENTS are locked in the same call, up front and
+        //    lowest number first (#1047 round 2) — never one by one after the
+        //    kit, which is a second lock order and deadlocked against a seat
+        //    linked between a component and its kit (measured). A component
+        //    that is gone is left out, never refusing the kit's checkout.
+        //    Only a top-level checkout sweeps components (see below), so only
+        //    it locks them.
+        $kitSummary   = ['swept' => [], 'skipped' => []];
+        $components   = $loan['parentLoanID'] === null ? self::kitChildren($assetId, $siteId) : [];
+        $componentIds = array_map(static fn (array $c): int => (int) $c['assetID'], $components);
         try {
-            // approvedByID/approvedAt are backfilled via COALESCE so a
-            // direct requested→active checkout (the approver skipping the
-            // separate 'approve' step) still records who authorised it.
-            $stmt = $db->prepare(
-                "UPDATE tblAssetLoans SET status = 'active', dateOut = NOW(), "
-                . 'conditionOut = ?, conditionOutNotes = ?, '
-                . 'approvedByID = COALESCE(approvedByID, ?), approvedAt = COALESCE(approvedAt, NOW()) '
-                . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status IN ('requested', 'approved')"
-            );
-            if ($stmt === false) {
-                throw new \RuntimeException('Failed to prepare loan checkout: ' . $db->error);
-            }
-            $stmt->bind_param('ssiiii', $conditionOut, $conditionOutNotes, $actorUserId, $loanId, $assetId, $siteId);
-            $stmt->execute();
-            $affected = $stmt->affected_rows;
-            $stmt->close();
-            if ($affected <= 0) {
-                // 🏁 Race — status moved since loanAction()'s read. Thrown
-                // here so the catch block below rolls back cleanly and
-                // reports the same friendly message as every other guard.
-                throw new \RuntimeException('Loan row did not update — status already changed');
-            }
+            $live = self::withLiveAssetsLocked($db, [$assetId], $siteId,
+                static function (array $lockedRows) use ($db, $loan, $conditionOut, $conditionOutNotes, $actorUserId, $loanId, $assetId, $siteId, $newAssetStatus, $components, &$kitSummary): bool {
+                    // approvedByID/approvedAt are backfilled via COALESCE so a
+                    // direct requested→active checkout (the approver skipping the
+                    // separate 'approve' step) still records who authorised it.
+                    $stmt = $db->prepare(
+                        "UPDATE tblAssetLoans SET status = 'active', dateOut = NOW(), "
+                        . 'conditionOut = ?, conditionOutNotes = ?, '
+                        . 'approvedByID = COALESCE(approvedByID, ?), approvedAt = COALESCE(approvedAt, NOW()) '
+                        . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status IN ('requested', 'approved')"
+                    );
+                    if ($stmt === false) {
+                        throw new \RuntimeException('Failed to prepare loan checkout: ' . $db->error);
+                    }
+                    $stmt->bind_param('ssiiii', $conditionOut, $conditionOutNotes, $actorUserId, $loanId, $assetId, $siteId);
+                    $stmt->execute();
+                    $affected = $stmt->affected_rows;
+                    $stmt->close();
+                    if ($affected <= 0) {
+                        // 🏁 Race — status moved since loanAction()'s read. Thrown
+                        // here so the catch block below rolls back cleanly and
+                        // reports the same friendly message as every other guard.
+                        throw new \RuntimeException('Loan row did not update — status already changed');
+                    }
 
-            $assetStmt = $db->prepare('UPDATE tblAssets SET status = ? WHERE assetID = ? AND siteID = ?');
-            if ($assetStmt === false) {
-                throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
-            }
-            $assetStmt->bind_param('sii', $newAssetStatus, $assetId, $siteId);
-            $assetStmt->execute();
-            $assetStmt->close();
+                    $assetStmt = $db->prepare('UPDATE tblAssets SET status = ? WHERE assetID = ? AND siteID = ?');
+                    if ($assetStmt === false) {
+                        throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
+                    }
+                    $assetStmt->bind_param('sii', $newAssetStatus, $assetId, $siteId);
+                    $assetStmt->execute();
+                    $assetStmt->close();
 
-            // 🧰 Kit cascade (#413) — a TOP-LEVEL checkout (this loan's own
-            // parentLoanID is null) of an asset that has kit components
-            // also sweeps every eligible, currently-available component
-            // into its own chained active loan (parentLoanID = this
-            // loan's id). A CHILD loan's own checkout never re-cascades —
-            // the guard below is what stops that, since a swept-in child
-            // loan always carries a non-null parentLoanID. Inside this
-            // same transaction so a failure here rolls back the parent's
-            // own checkout too — see cascadeKitCheckout()'s own doc.
-            $kitSummary = ['swept' => [], 'skipped' => []];
-            if ($loan['parentLoanID'] === null) {
-                $kitSummary = self::cascadeKitCheckout($loan, $newAssetStatus, $actorUserId);
-            }
+                    // 🧰 Kit cascade (#413) — a TOP-LEVEL checkout (this loan's own
+                    // parentLoanID is null) of an asset that has kit components
+                    // also sweeps every eligible, currently-available component
+                    // into its own chained active loan (parentLoanID = this
+                    // loan's id). A CHILD loan's own checkout never re-cascades —
+                    // the guard below is what stops that, since a swept-in child
+                    // loan always carries a non-null parentLoanID. Inside this
+                    // same transaction so a failure here rolls back the parent's
+                    // own checkout too — see cascadeKitCheckout()'s own doc.
+                    if ($loan['parentLoanID'] === null) {
+                        $kitSummary = self::cascadeKitCheckout($loan, $newAssetStatus, $actorUserId, $components, $lockedRows);
+                    }
 
-            App::commit();
+                    return true;
+                }, $componentIds);
         } catch (\Throwable $e) {
-            App::rollback();
             error_log('AssetRegister::loanCheckout() failed: ' . $e->getMessage());
             return ['ok' => false, 'msg' => 'Could not check out this loan — it may have already changed state.'];
+        }
+        if ($live === null) {
+            return ['ok' => false, 'msg' => self::LOAN_ASSET_DELETED_WORDS];
         }
 
         self::audit(
@@ -4393,9 +4986,12 @@ class AssetRegister
         $msg = 'Loan checked out — condition and dates recorded.';
         if (count($kitSummary['swept']) > 0) {
             $msg .= ' ' . count($kitSummary['swept']) . ' kit component(s) checked out too.';
-            if (count($kitSummary['skipped']) > 0) {
-                $msg .= ' (skipped: ' . implode(', ', $kitSummary['skipped']) . ')';
-            }
+        }
+        // ⏭️ Said even when NO component went out (#1047 round 3): a kit whose
+        //    only component was deleted, moved out or added a moment ago must
+        //    not read as if it had none.
+        if (count($kitSummary['skipped']) > 0) {
+            $msg .= ' Kit component(s) not checked out: ' . implode(', ', $kitSummary['skipped']) . '.';
         }
 
         return ['ok' => true, 'msg' => $msg];
@@ -4423,6 +5019,7 @@ class AssetRegister
      */
     private static function loanCheckin(array $loan, array $data, bool $canApprove, bool $isRequester): array
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it ENDS a loan — the reason is beside loanAction().
         if ($canApprove === false && $isRequester === false) {
             return ['ok' => false, 'msg' => 'Only the original requester or someone with lending authority can check this loan in.'];
         }
@@ -4443,53 +5040,76 @@ class AssetRegister
         $assetId = (int) $loan['assetID'];
         $siteId  = (int) $loan['siteID'];
 
+        $kitReturned = ['returned' => []];
         $db = App::db();
-        App::beginTransaction();
+        // 🔢 One lock order (#1047 round 2): the asset and, for a kit, every
+        //    component this check-in will write to are locked FIRST, together,
+        //    lowest number first, through self::withLiveAssetsLocked() — the
+        //    order every multi-asset write takes. Writing the kit's row and
+        //    then each component's (as this did) is a second order, the one
+        //    that deadlocked a kit's checkout against a seat. They are all
+        //    passed as "lock if live", so NOTHING here is refused for a deleted
+        //    asset: ending a loan is deliberately allowed (see loanAction()).
+        //    A deleted row is simply not locked first and is written as before.
+        $lockAlso = [$assetId];
+        if ($loan['parentLoanID'] === null) {
+            foreach (self::activeKitChildLoans($loanId, $siteId) as $childLoan) {
+                $lockAlso[] = (int) $childLoan['assetID'];
+            }
+        }
         try {
-            $stmt = $db->prepare(
-                "UPDATE tblAssetLoans SET status = 'returned', dateIn = NOW(), conditionIn = ?, conditionInNotes = ? "
-                . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status = 'active'"
-            );
-            if ($stmt === false) {
-                throw new \RuntimeException('Failed to prepare loan checkin: ' . $db->error);
-            }
-            $stmt->bind_param('ssiii', $conditionIn, $conditionInNotes, $loanId, $assetId, $siteId);
-            $stmt->execute();
-            $affected = $stmt->affected_rows;
-            $stmt->close();
-            if ($affected <= 0) {
-                throw new \RuntimeException('Loan row did not update — status already changed');
-            }
+            $done = self::withLiveAssetsLocked($db, [], $siteId,
+                static function (array $lockedRows) use ($db, $loan, $data, $conditionIn, $conditionInNotes, $loanId, $assetId, $siteId, &$kitReturned): bool {
+                    $stmt = $db->prepare(
+                        "UPDATE tblAssetLoans SET status = 'returned', dateIn = NOW(), conditionIn = ?, conditionInNotes = ? "
+                        . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status = 'active'"
+                    );
+                    if ($stmt === false) {
+                        throw new \RuntimeException('Failed to prepare loan checkin: ' . $db->error);
+                    }
+                    $stmt->bind_param('ssiii', $conditionIn, $conditionInNotes, $loanId, $assetId, $siteId);
+                    $stmt->execute();
+                    $affected = $stmt->affected_rows;
+                    $stmt->close();
+                    if ($affected <= 0) {
+                        throw new \RuntimeException('Loan row did not update — status already changed');
+                    }
 
-            $assetStmt = $db->prepare('UPDATE tblAssets SET status = ?, conditionState = ? WHERE assetID = ? AND siteID = ?');
-            if ($assetStmt === false) {
-                throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
-            }
-            $inService = 'in-service';
-            $assetStmt->bind_param('ssii', $inService, $conditionIn, $assetId, $siteId);
-            $assetStmt->execute();
-            $assetStmt->close();
+                    $assetStmt = $db->prepare('UPDATE tblAssets SET status = ?, conditionState = ? WHERE assetID = ? AND siteID = ?');
+                    if ($assetStmt === false) {
+                        throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
+                    }
+                    $inService = 'in-service';
+                    $assetStmt->bind_param('ssii', $inService, $conditionIn, $assetId, $siteId);
+                    $assetStmt->execute();
+                    $assetStmt->close();
 
-            // 🧰 Kit cascade (#413) — a TOP-LEVEL checkin (this loan's own
-            // parentLoanID is null) of a kit parent also checks in every
-            // one of its still-active swept-in component loans. A CHILD
-            // loan's own checkin never re-cascades, for the same reason as
-            // loanCheckout()'s mirror-image guard above. `childConditions`
-            // (an optional array<int assetID, string condition> posted by
-            // item.php's checkin form) lets the person checking the kit in
-            // record a DIFFERENT return condition per component; any
-            // component left unspecified falls back to the parent's own
-            // $conditionIn — see cascadeKitCheckin()'s own doc.
-            $kitReturned = ['returned' => []];
-            if ($loan['parentLoanID'] === null) {
-                $childConditions = is_array($data['childConditions'] ?? null) ? $data['childConditions'] : [];
-                $kitReturned = self::cascadeKitCheckin($loan, $conditionIn, $childConditions);
-            }
+                    // 🧰 Kit cascade (#413) — a TOP-LEVEL checkin (this loan's own
+                    // parentLoanID is null) of a kit parent also checks in every
+                    // one of its still-active swept-in component loans. A CHILD
+                    // loan's own checkin never re-cascades, for the same reason as
+                    // loanCheckout()'s mirror-image guard above. `childConditions`
+                    // (an optional array<int assetID, string condition> posted by
+                    // item.php's checkin form) lets the person checking the kit in
+                    // record a DIFFERENT return condition per component; any
+                    // component left unspecified falls back to the parent's own
+                    // $conditionIn — see cascadeKitCheckin()'s own doc.
+                    if ($loan['parentLoanID'] === null) {
+                        $childConditions = is_array($data['childConditions'] ?? null) ? $data['childConditions'] : [];
+                        $kitReturned = self::cascadeKitCheckin($loan, $conditionIn, $childConditions);
+                    }
 
-            App::commit();
+                    return true;
+                }, $lockAlso);
         } catch (\Throwable $e) {
-            App::rollback();
             error_log('AssetRegister::loanCheckin() failed: ' . $e->getMessage());
+            return ['ok' => false, 'msg' => 'Could not check in this loan — it may have already changed state.'];
+        }
+        // Nothing here is REQUIRED, so today the helper never answers null. Its
+        // answer is still asked (#1047 round 3): with the helper changed to
+        // refuse a gone asset, ignoring it reported "Loan checked in" while
+        // nothing had been written (measured). Null means nothing was written.
+        if ($done !== true) {
             return ['ok' => false, 'msg' => 'Could not check in this loan — it may have already changed state.'];
         }
 
@@ -4527,6 +5147,7 @@ class AssetRegister
      */
     private static function loanCancel(array $loan, bool $canApprove, bool $isRequester): array
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it ENDS a loan — the reason is beside loanAction().
         if ($canApprove === false && $isRequester === false) {
             return ['ok' => false, 'msg' => 'Only the requester or someone with lending authority can cancel this loan.'];
         }
@@ -4771,17 +5392,67 @@ class AssetRegister
         }
 
         // 🔒 Narrow, race-safe UPDATE — see method doc.
-        $stmt = $db->prepare(
-            'UPDATE tblAssets SET parentAssetID = ? WHERE assetID = ? AND siteID = ? AND parentAssetID IS NULL'
-        );
-        if ($stmt === false) {
-            error_log('AssetRegister::attachToKit() prepare failed: ' . $db->error);
+        // 🗑️🔒 Made with BOTH assets' rows locked (in number order, so two
+        //    writers on the same pair queue rather than deadlock), and only
+        //    while both are still there (#1047): a component is never put in a
+        //    kit that was deleted while this waited, nor a deleted component
+        //    into a kit. Which one went is said with the same words as the
+        //    checks above.
+        try {
+            $affected = self::withLiveAssetsLocked($db, [$childAssetId, $parentAssetId], $siteId,
+                static function (array $locked) use ($db, $parentAssetId, $childAssetId, $siteId): int|string {
+                    // 🧰 "Kits are one level deep", asked AGAIN under both locks
+                    //    (#1047 round 2). The checks above ran before any lock,
+                    //    so two attaches at once — 30 into 31 and 31 into 30 —
+                    //    each passed them and made a loop (measured). Under the
+                    //    locks the second sees the first: its kit is now itself
+                    //    a component, or its component now has components.
+                    //    Another ATTACH that adds a component to $childAssetId
+                    //    locks $childAssetId too, so it waits for us (or we for
+                    //    it); the count below is the transaction's first plain
+                    //    read, taken after the locks, so it sees what such a
+                    //    write committed. ⚠️ NOT every writer of parentAssetID
+                    //    is an attach: updateAsset() and createAsset() write it
+                    //    too (the edit page's "Parent asset (bundle/kit)" box,
+                    //    the API's _coerce.php) without this kit's lock and
+                    //    without these checks, so a loop through the edit page
+                    //    is NOT closed here — raised as its own issue.
+                    if ($locked[$parentAssetId]['parentAssetID'] !== null) {
+                        return 'The chosen parent is itself a component of another kit — kits are only one level deep.';
+                    }
+                    if ($locked[$childAssetId]['parentAssetID'] !== null) {
+                        return 'That asset is already part of a kit — detach it first.';
+                    }
+                    $kids = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblAssets` WHERE `parentAssetID` = ? AND `siteID` = ? AND `isDeleted` = 0');
+                    $kids->bind_param('ii', $childAssetId, $siteId);
+                    $kids->execute();
+                    $hasKids = (int) ($kids->get_result()->fetch_assoc()['n'] ?? 0) > 0;
+                    $kids->close();
+                    if ($hasKids === true) {
+                        return "That asset already has its own components, so it can't become a component of another kit.";
+                    }
+                    $stmt = $db->prepare(
+                        'UPDATE tblAssets SET parentAssetID = ? WHERE assetID = ? AND siteID = ? AND parentAssetID IS NULL'
+                    );
+                    $stmt->bind_param('iii', $parentAssetId, $childAssetId, $siteId);
+                    $stmt->execute();
+                    $n = $stmt->affected_rows;
+                    $stmt->close();
+
+                    return $n;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::attachToKit() failed: ' . $e->getMessage());
             return ['ok' => false, 'msg' => 'Could not attach that component — please try again.'];
         }
-        $stmt->bind_param('iii', $parentAssetId, $childAssetId, $siteId);
-        $stmt->execute();
-        $affected = $stmt->affected_rows;
-        $stmt->close();
+        if ($affected === null) {
+            return self::get($childAssetId) === null
+                ? ['ok' => false, 'msg' => 'Component asset not found.']
+                : ['ok' => false, 'msg' => 'Parent (kit) asset not found.'];
+        }
+        if (is_string($affected) === true) {
+            return ['ok' => false, 'msg' => $affected]; // refused under the locks, nothing written
+        }
         if ($affected <= 0) {
             return ['ok' => false, 'msg' => 'Could not attach that component — it may have changed since you loaded this page.'];
         }
@@ -4809,6 +5480,14 @@ class AssetRegister
      */
     public static function detachFromKit(int $childAssetId, int $actorUserId): array
     {
+        // 🗑️ Not given the locked refusal (#1047), on purpose — but be exact about what happens:
+        //    self::get() just below ALREADY refuses a component deleted before this call
+        //    ("Component asset not found.", measured in round 3). Only one deleted in the
+        //    instant between that read and the UPDATE is detached anyway: its link is removed
+        //    on a row no page shows (kitChildren() leaves deleted components out), and the only
+        //    new record is self::audit()'s line saying it was detached. Detaching an
+        //    already-deleted component is not offered, because
+        //    no page lists one to detach.
         $child = self::get($childAssetId);
         if ($child === null) {
             return ['ok' => false, 'msg' => 'Component asset not found.'];
@@ -4934,14 +5613,28 @@ class AssetRegister
      * since a future pass may want the components to inherit the
      * confirmed/overridden value instead.
      *
+     * 🔢🗑️ LOCKS (#1047 round 2): this takes NO lock of its own. loanCheckout()
+     * locked the kit and every component in $components in ONE call, lowest
+     * number first (self::withLiveAssetsLocked(), the one lock order), and
+     * hands over the rows it holds in $lockedRows. A component missing from
+     * them is not there any more (deleted, perhaps while the checkout waited)
+     * and is skipped. A component that is no longer part of THIS kit by the
+     * time its row was locked, or one added to the kit after the list was
+     * read (so not locked here), is skipped too, with its reason, rather than
+     * locked out of order.
+     *
      * @param array<string, mixed> $parentLoan The parent's own freshly
      *        (pre-UPDATE) loaded loan row, exactly as loanCheckout()
      *        received it.
+     * @param list<array<string, mixed>>      $components The kit's components
+     *        as kitChildren() read them before the lock.
+     * @param array<int, array<string, mixed>> $lockedRows The rows loanCheckout()
+     *        holds locked, keyed by asset number.
      *
      * @return array{swept: string[], skipped: string[]} Component asset
      *         names actually swept in, and names+reason for any skipped.
      */
-    private static function cascadeKitCheckout(array $parentLoan, string $newAssetStatus, int $actorUserId): array
+    private static function cascadeKitCheckout(array $parentLoan, string $newAssetStatus, int $actorUserId, array $components, array $lockedRows): array
     {
         $db            = App::db();
         $parentAssetId = (int) $parentLoan['assetID'];
@@ -4953,10 +5646,33 @@ class AssetRegister
 
         $openPlaceholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
 
-        foreach (self::kitChildren($parentAssetId, $siteId) as $child) {
+        // ➕ Added to the kit after loanCheckout() read the list: not locked
+        //    here, so not swept (locking it now would be out of order).
+        $listed = array_map(static fn (array $c): int => (int) $c['assetID'], $components);
+        foreach (self::kitChildren($parentAssetId, $siteId) as $late) {
+            if (in_array((int) $late['assetID'], $listed, true) === false) {
+                $skipped[] = (string) $late['name'] . ' (added to the kit just now — check it out on its own)';
+            }
+        }
+
+        foreach ($components as $child) {
             $childAssetId = (int) $child['assetID'];
             $childName    = (string) $child['name'];
-            $childStatus  = (string) $child['status'];
+
+            // 🗑️🔒 The component's own row as loanCheckout() holds it locked
+            //    (#1047). Missing means it is not there any more — deleted,
+            //    perhaps while this checkout waited — so it is skipped rather
+            //    than handed over. Its status is the locked row's, as it is now.
+            $lockedChild = $lockedRows[$childAssetId] ?? null;
+            if ($lockedChild === null) {
+                $skipped[] = $childName . ' (no longer in the register)';
+                continue;
+            }
+            if ((int) ($lockedChild['parentAssetID'] ?? 0) !== $parentAssetId) {
+                $skipped[] = $childName . ' (no longer part of this kit)';
+                continue;
+            }
+            $childStatus = (string) $lockedChild['status'];
 
             if (in_array($childStatus, ['in-service', 'in-storage'], true) === false) {
                 $skipped[] = $childName . ' (not available)';
@@ -5001,7 +5717,11 @@ class AssetRegister
                 'conditionOutNotes'    => [$parentLoan['conditionOutNotes'], 's'],
                 'dueDate'              => [$parentLoan['dueDate'], 's'],
                 'parentLoanID'         => [$parentLoanId, 'i'],
-                'requestedByID'        => [(int) $parentLoan['requestedByID'], 'i'],
+                // Empty stays empty. `requestedByID` is emptied when whoever
+                // asked for the loan is forgotten (migration 208). Turned
+                // into a number, an empty value became account "0", which
+                // does not exist, and the database refused the whole loan.
+                'requestedByID'        => [$parentLoan['requestedByID'] !== null ? (int) $parentLoan['requestedByID'] : null, 'i'],
                 'notes'                => ['Auto-added as part of kit loan #' . $parentLoanId, 's'],
             ];
             ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
@@ -5083,6 +5803,7 @@ class AssetRegister
      */
     private static function cascadeKitCheckin(array $parentLoan, string $conditionIn, array $childConditions): array
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it ENDS a loan — the reason is beside loanAction().
         $db           = App::db();
         $parentLoanId = (int) $parentLoan['loanID'];
         $siteId       = (int) $parentLoan['siteID'];
@@ -5161,7 +5882,9 @@ class AssetRegister
      * session-scoped admin/asset_manager bypass and why `$userId` is
      * treated the way it is; every line below is identical to that method
      * except the ownership flag it checks. True when EITHER:
-     *   - The user is an admin or holds the asset_manager role, OR
+     *   - The user is an administrator, or holds a role this organisation
+     *     has pointed "Manage the asset register" at (#727 — the
+     *     `asset_manager` role as the portal ships it), OR
      *   - The user is a direct `tblAssetOwners` party for this asset with
      *     `isMaintenanceAuthority = 1`, or belongs to a dept/group that IS
      *     such a party.
@@ -5182,10 +5905,10 @@ class AssetRegister
             return false;
         }
 
-        // 🛡️ Admin / asset_manager bypass — session-user-only, see
-        // canApproveLoan()'s doc for why.
+        // 🛡️ Administrator / "Manage the asset register" bypass (#727) —
+        //    session-user-only, see canApproveLoan()'s doc for why.
         if ($checkingSessionUser === true
-            && (App::isAdmin() === true || App::hasRole('asset_manager') === true)
+            && (App::isAdmin() === true || App::can(Capabilities::ASSETS_MANAGE) === true)
         ) {
             return true;
         }
@@ -5211,7 +5934,9 @@ class AssetRegister
         //    dept join, narrowed to isMaintenanceAuthority.
         $stmt = $db->prepare(
             'SELECT 1 FROM tblAssetOwners o '
-            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID '
+            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID AND ud.siteID = o.siteID '
+            . 'JOIN tblDepts dd ON dd.deptID = ud.deptID AND dd.siteID = ud.siteID AND dd.isActive = 1 '
+            . 'JOIN tblUserSites uds ON uds.userID = ud.userID AND uds.siteID = ud.siteID AND uds.isActive = 1 '
             . 'WHERE o.assetID = ? AND o.partyType = "dept" AND o.isMaintenanceAuthority = 1 AND ud.userID = ? LIMIT 1'
         );
         if ($stmt !== false) {
@@ -5227,7 +5952,9 @@ class AssetRegister
         // 👥 Group maintenance authority — mirrors canApproveLoan()'s group join.
         $stmt = $db->prepare(
             'SELECT 1 FROM tblAssetOwners o '
-            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID '
+            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID AND ug.siteID = o.siteID '
+            . 'JOIN tblGroups gg ON gg.groupID = ug.groupID AND gg.siteID = ug.siteID AND gg.isActive = 1 '
+            . 'JOIN tblUserSites ugs ON ugs.userID = ug.userID AND ugs.siteID = ug.siteID AND ugs.isActive = 1 '
             . 'WHERE o.assetID = ? AND o.partyType = "group" AND o.isMaintenanceAuthority = 1 AND ug.userID = ? LIMIT 1'
         );
         if ($stmt !== false) {
@@ -5448,6 +6175,7 @@ class AssetRegister
      *
      * @return int New maintID, or 0 on validation failure or insert failure
      */
+
     public static function addMaintenance(int $assetId, array $data, int $actorUserId): int
     {
         $db     = App::db();
@@ -5524,32 +6252,47 @@ class AssetRegister
             'performedByUserID' => [$performedByUserId, 'i'],
             'performedByName'   => [$performedByName, 's'],
             'costPence'         => [$costPence, 'i'],
+            // 💷 A repair is in its ASSET's currency, kept on the row (D-139),
+            //    read under the asset's lock just below the field list.
+            'currency'          => ['', 's'],
             'performedAt'       => [$performedAt, 's'],
             'nextDueDate'       => [$nextDueDate, 's'],
             'status'            => [$status, 's'],
             'createdByID'       => [$actorUserId, 'i'],
         ];
 
-        ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
-        $placeholders = implode(', ', array_fill(0, count($columns), '?'));
-
-        $stmt = $db->prepare('INSERT INTO tblAssetMaintenance (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-        if ($stmt === false) {
-            error_log('AssetRegister::addMaintenance() prepare failed: ' . $db->error);
-            return 0;
-        }
-
+        // 🔒 Inside Currency::withParentLocked() (#966 rounds 5-6): the asset
+        //    row is locked first, and the repair takes the currency that locked
+        //    read answers, so the asset's currency cannot change between reading
+        //    it and writing the repair; any throw rolls back.
         try {
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
+            $newId = Currency::withParentLocked($db, 'tblAssets', $assetId, $siteId,
+                static function (?string $assetCurrency) use ($db, $assetId, $siteId, &$fields): int {
+                    if ($assetCurrency === null) {
+                        return 0;
+                    }
+                    // 🗑️ withParentLocked() has locked the asset's row but asks
+                    //    nothing about deletion; asked here, under that lock
+                    //    (#1047), so a repair is never recorded against an
+                    //    asset deleted while this waited.
+                    if (self::lockedLiveAsset($db, $assetId, $siteId) === null) {
+                        return 0;
+                    }
+                    $fields['currency'] = [$assetCurrency, 's'];
+                    ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
+                    $placeholders = implode(', ', array_fill(0, count($columns), '?'));
+                    $stmt = $db->prepare('INSERT INTO tblAssetMaintenance (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
+        } catch (\Throwable $e) {
             error_log('AssetRegister::addMaintenance() insert failed: ' . $e->getMessage());
-            $stmt->close();
             return 0;
         }
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
-
         if ($newId <= 0) {
             return 0;
         }
@@ -5675,23 +6418,26 @@ class AssetRegister
         $params[]  = $assetId;
         $params[]  = $siteId;
 
-        $stmt = $db->prepare('UPDATE tblAssetMaintenance SET ' . $setClause . ' WHERE maintID = ? AND assetID = ? AND siteID = ?');
-        if ($stmt === false) {
-            error_log('AssetRegister::updateMaintenance() prepare failed: ' . $db->error);
-            return false;
-        }
-
+        // 🗑️🔒 Under the asset's lock, only while it is still there (#1047):
+        //    the page refuses a deleted asset with self::get() first; one
+        //    deleted while this waited is refused the same way (false, nothing
+        //    written). See self::lockedLiveAsset().
         try {
-            $stmt->bind_param($types, ...$params);
-            $ok = $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $setClause, $types, $params): bool {
+                    $stmt = $db->prepare('UPDATE tblAssetMaintenance SET ' . $setClause . ' WHERE maintID = ? AND assetID = ? AND siteID = ?');
+                    $stmt->bind_param($types, ...$params);
+                    $done = $stmt->execute();
+                    $stmt->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
             error_log('AssetRegister::updateMaintenance() update failed: ' . $e->getMessage());
-            $stmt->close();
             return false;
         }
-        $stmt->close();
 
-        if ($ok === false) {
+        if ($ok !== true) {
             return false;
         }
 
@@ -5718,6 +6464,9 @@ class AssetRegister
      */
     public static function deleteMaintenance(int $maintId, int $assetId, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it REMOVES a record.
+        //    maintenance-save.php refuses a deleted asset with get() first; in the race, a repair
+        //    of an asset no page shows is removed (and audited). Nothing is created on it.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -6404,23 +7153,33 @@ class AssetRegister
         ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
-        $stmt = $db->prepare('INSERT INTO tblAssetLicenseAssignments (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-        if ($stmt === false) {
-            error_log('AssetRegister::assignSeat() prepare failed: ' . $db->error);
-            return ['id' => 0, 'warnings' => ['Could not save the seat assignment — please try again.']];
-        }
-
+        // 🗑️🔒 Inserted with the licence's row locked — and the device's, when
+        //    the seat is linked to one of this register's assets — only while
+        //    every one of them is still there (#1047): a seat is never handed
+        //    out on a licence deleted while this waited, nor linked to a
+        //    deleted device. Locked in number order (self::withLiveAssetsLocked()).
+        $lockIds = $deviceAssetId !== null ? [$licenseAssetId, $deviceAssetId] : [$licenseAssetId];
         try {
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
+            $newId = self::withLiveAssetsLocked($db, $lockIds, $siteId,
+                static function (array $locked) use ($db, $columns, $placeholders, $types, $params): int {
+                    $stmt = $db->prepare('INSERT INTO tblAssetLicenseAssignments (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
+        } catch (\Throwable $e) {
             error_log('AssetRegister::assignSeat() insert failed: ' . $e->getMessage());
-            $stmt->close();
             return ['id' => 0, 'warnings' => ['Could not save the seat assignment — please try again.']];
         }
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
 
+        if ($newId === null) {
+            return self::get($licenseAssetId) === null
+                ? ['id' => 0, 'warnings' => ['Licence asset not found.']]
+                : ['id' => 0, 'warnings' => ['That device asset was not found on this site.']];
+        }
         if ($newId <= 0) {
             return ['id' => 0, 'warnings' => ['Could not save the seat assignment — please try again.']];
         }
@@ -6461,6 +7220,10 @@ class AssetRegister
      */
     public static function releaseSeat(int $assignmentId, int $licenseAssetId, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it ENDS a seat.
+        //    license-action.php asks nothing about deletion, and refusing would leave a seat
+        //    'active' for ever on a licence no page shows, counted against nothing. Nothing new is
+        //    created on the deleted licence.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -6555,6 +7318,11 @@ class AssetRegister
      */
     public static function createFoundReport(int $assetId, array $data, string $ipHash): int
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it RECORDS what a member of the
+        //    public told us. found-save.php resolves the token with isDeleted = 0 first; a report
+        //    landing in the instant after a deletion is still a true message from a stranger, kept
+        //    to its own retention period, and refusing it would throw it away with no way to say
+        //    why.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -6693,6 +7461,9 @@ class AssetRegister
      */
     public static function setFoundReportStatus(int $reportId, int $siteId, string $status, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it triages a REPORT, keyed by
+        //    the report, not the asset; marking a stranger's report handled is right whether or
+        //    not the asset is still in the register.
         if (in_array($status, ['new', 'actioned', 'closed'], true) === false) {
             return false;
         }
@@ -6756,16 +7527,17 @@ class AssetRegister
      * to erase it for); age-based retention is the only cleanup path a
      * row like this gets.
      *
-     * TODO(#405 reminders cron / Phase 2): this method is ready to call
-     * but NOT wired into any scheduled job by this pass — none of the
-     * existing `web/_apps/cron/*.php` endpoints (event-reminders.php,
-     * import-feeds.php, discipleship-sweep.php) already loop "every site,
-     * every day" in a shape this could just slot into without inventing a
-     * new one, and this sub-issue's scope explicitly excludes adding a new
-     * cron route/migration. Whichever future sub-issue adds a general
-     * daily housekeeping sweep should call
-     * `AssetRegister::purgeExpiredFoundReports($siteId)` once per active
-     * site from there.
+     * WIRED IN. `web/_apps/cron/asset-reminders.php` calls this once per
+     * active site, so expired found-reports are cleared by the scheduled job
+     * without anybody pressing anything.
+     *
+     * This used to carry a TODO saying the opposite — that the method was
+     * "ready to call but NOT wired into any scheduled job" and that some
+     * future sub-issue should do it. That stopped being true when
+     * asset-reminders.php was written, and the note stayed behind, so anybody
+     * reading this file would have believed old found-reports were piling up
+     * for ever. Corrected in the #569 sweep for exactly that reason: a stale
+     * note about unfinished work is as misleading as unfinished work.
      *
      * @return int Number of rows deleted
      */
@@ -7071,10 +7843,12 @@ class AssetRegister
     }
 
     /**
-     * Absolute scheme+host for the CURRENT request — mirrors the existing
-     * house convention for building absolute outbound links
-     * (`Newsletter::baseUrl()`, `PrayerChain`'s own inline resolution,
-     * `_apps/calendar/export.php`, `_apps/calendar/account-feed.php`).
+     * Absolute scheme+host for the CURRENT request — built the same way as
+     * in `_apps/calendar/export.php` and `_apps/calendar/account-feed.php`.
+     * (Links in E-MAILS are no longer built like this: they come from
+     * `PortalAddress`, #500. A printed label still carries whatever address
+     * the person printing it was using; moving it to `PortalAddress` is
+     * part of the wider sweep of request-host readers, not done here.)
      * `$_SERVER['HTTP_HOST']`/`['HTTPS']` are populated by the webserver/
      * vhost from the connection itself — never from a request BODY — so
      * this can't be steered by anything a POST/GET parameter supplies;
@@ -7534,7 +8308,9 @@ class AssetRegister
             'SELECT ea.*, e.eventName, e.eventSlug, e.startDateTime, e.endDateTime, '
             . '       u.fullName AS assignedByName '
             . 'FROM tblAssetEventAssignments ea '
-            . 'JOIN tblEvents e ON e.eventID = ea.eventID '
+            // Imported events are read-only (#514 D5); this JOIN carries its own marker so an
+            // assignment row that names an imported event still stops showing that event's detail.
+            . 'JOIN tblEvents e ON e.eventID = ea.eventID AND e.externalFeedID IS NULL '
             . 'LEFT JOIN tblUsers u ON u.userID = ea.assignedByID '
             . 'WHERE ea.assetID = ? AND ea.siteID = ? '
             . 'ORDER BY ea.createdAt DESC'
@@ -7642,9 +8418,10 @@ class AssetRegister
         if ($eventId <= 0) {
             return ['id' => 0, 'warnings' => ['An event is required.']];
         }
+        // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
         $eStmt = $db->prepare(
             'SELECT eventID, eventName, startDateTime, endDateTime FROM tblEvents '
-            . 'WHERE eventID = ? AND siteID = ? AND isDeleted = 0 LIMIT 1'
+            . 'WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1'
         );
         if ($eStmt === false) {
             error_log('AssetRegister::assignToEvent() event lookup prepare failed: ' . $db->error);
@@ -7701,9 +8478,11 @@ class AssetRegister
         // migration 160's column comments and this method's own docblock.
         $windowStart = $assignedFrom ?? (string) $event['startDateTime'];
         $windowEnd   = $assignedUntil ?? (string) ($event['endDateTime'] ?? $event['startDateTime']);
+        // Imported events are read-only (#514 D5); this JOIN carries its own marker so an old
+        // assignment row that names an imported event is not weighed as an overlap warning.
         $overlapStmt = $db->prepare(
             'SELECT e.eventName FROM tblAssetEventAssignments ea '
-            . 'JOIN tblEvents e ON e.eventID = ea.eventID '
+            . 'JOIN tblEvents e ON e.eventID = ea.eventID AND e.externalFeedID IS NULL '
             . 'WHERE ea.assetID = ? AND ea.siteID = ? AND ea.eventID != ? '
             . 'AND COALESCE(ea.assignedFrom, e.startDateTime) <= ? '
             . 'AND COALESCE(ea.assignedUntil, e.endDateTime, e.startDateTime) >= ? '
@@ -7731,16 +8510,24 @@ class AssetRegister
         ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
+        // 🗑️🔒 Inserted under the asset's lock, only while it is still there
+        //    (#1047): an asset deleted while this waited is not booked for an
+        //    event. See self::lockedLiveAsset().
         $newId = 0;
         try {
-            $stmt = $db->prepare('INSERT INTO tblAssetEventAssignments (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-            if ($stmt === false) {
-                throw new \RuntimeException('Failed to prepare event-assignment insert: ' . $db->error);
+            $newId = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $columns, $placeholders, $types, $params): int {
+                    $stmt = $db->prepare('INSERT INTO tblAssetEventAssignments (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+                    $stmt->bind_param($types, ...$params);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
+            if ($newId === null) {
+                return ['id' => 0, 'warnings' => ['Asset not found.']];
             }
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-            $newId = (int) $stmt->insert_id;
-            $stmt->close();
         } catch (\mysqli_sql_exception $e) {
             // 🪞 Most likely cause: uq_astev_asset_event — this asset is
             // already assigned to this event. Friendly, non-fatal warning
@@ -7775,6 +8562,10 @@ class AssetRegister
      */
     public static function unassignFromEvent(int $assignmentId, int $assetId, int $actorUserId): bool
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it REMOVES a booking.
+        //    event-assign.php refuses a deleted asset with get() first; in the race, the booking
+        //    of an asset no page shows is removed (and audited), which is what nobody would want
+        //    kept anyway.
         $db     = App::db();
         $siteId = Site::id();
 
@@ -7836,6 +8627,10 @@ class AssetRegister
      */
     public static function recordScan(int $assetId, string $context, ?int $actorUserId): void
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it RECORDS that somebody scanned
+        //    a label, a fact that happened. tag.php resolves the token with isDeleted = 0 first; a
+        //    scan landing in the instant after a deletion is still true, and the log is cleared on
+        //    its own retention period. Locking an asset on a public page would add nothing.
         if ($assetId <= 0) {
             return;
         }
@@ -8039,7 +8834,9 @@ class AssetRegister
         $stmt = $db->prepare(
             'SELECT a.assetID, a.name, a.assetKind, a.assetTagCode, a.status, a.conditionState '
             . 'FROM tblAssetOwners o '
-            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID '
+            . 'JOIN tblUserDepts ud ON ud.deptID = o.deptID AND ud.siteID = o.siteID '
+            . 'JOIN tblDepts dd ON dd.deptID = ud.deptID AND dd.siteID = ud.siteID AND dd.isActive = 1 '
+            . 'JOIN tblUserSites uds ON uds.userID = ud.userID AND uds.siteID = ud.siteID AND uds.isActive = 1 '
             . 'JOIN tblAssets a ON a.assetID = o.assetID '
             . "WHERE o.partyType = 'dept' AND ud.userID = ? AND a.siteID = ? AND a.isDeleted = 0"
         );
@@ -8057,7 +8854,9 @@ class AssetRegister
         $stmt = $db->prepare(
             'SELECT a.assetID, a.name, a.assetKind, a.assetTagCode, a.status, a.conditionState '
             . 'FROM tblAssetOwners o '
-            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID '
+            . 'JOIN tblUserGroups ug ON ug.groupID = o.groupID AND ug.siteID = o.siteID '
+            . 'JOIN tblGroups gg ON gg.groupID = ug.groupID AND gg.siteID = ug.siteID AND gg.isActive = 1 '
+            . 'JOIN tblUserSites ugs ON ugs.userID = ug.userID AND ugs.siteID = ug.siteID AND ugs.isActive = 1 '
             . 'JOIN tblAssets a ON a.assetID = o.assetID '
             . "WHERE o.partyType = 'group' AND ug.userID = ? AND a.siteID = ? AND a.isDeleted = 0"
         );
@@ -8351,10 +9150,19 @@ class AssetRegister
             $joins = [
                 // direct
                 'JOIN tblUsers u ON u.userID = o.userID WHERE o.assetID = ? AND o.partyType = "user" AND o.' . $authorityColumn . ' = 1',
-                // dept
-                'JOIN tblUserDepts ud ON ud.deptID = o.deptID JOIN tblUsers u ON u.userID = ud.userID WHERE o.assetID = ? AND o.partyType = "dept" AND o.' . $authorityColumn . ' = 1',
-                // group
-                'JOIN tblUserGroups ug ON ug.groupID = o.groupID JOIN tblUsers u ON u.userID = ug.userID WHERE o.assetID = ? AND o.partyType = "group" AND o.' . $authorityColumn . ' = 1',
+                // dept — #517: the same three conditions as isResponsibleFor()'s
+                // department join (membership in the ownership row's own
+                // organisation, department not retired, organisation
+                // membership active), so nobody who has left is e-mailed.
+                'JOIN tblUserDepts ud ON ud.deptID = o.deptID AND ud.siteID = o.siteID '
+                    . 'JOIN tblDepts dd ON dd.deptID = ud.deptID AND dd.siteID = ud.siteID AND dd.isActive = 1 '
+                    . 'JOIN tblUserSites uds ON uds.userID = ud.userID AND uds.siteID = ud.siteID AND uds.isActive = 1 '
+                    . 'JOIN tblUsers u ON u.userID = ud.userID WHERE o.assetID = ? AND o.partyType = "dept" AND o.' . $authorityColumn . ' = 1',
+                // group — #517: the same, for groups; a retired group e-mails nobody.
+                'JOIN tblUserGroups ug ON ug.groupID = o.groupID AND ug.siteID = o.siteID '
+                    . 'JOIN tblGroups gg ON gg.groupID = ug.groupID AND gg.siteID = ug.siteID AND gg.isActive = 1 '
+                    . 'JOIN tblUserSites ugs ON ugs.userID = ug.userID AND ugs.siteID = ug.siteID AND ugs.isActive = 1 '
+                    . 'JOIN tblUsers u ON u.userID = ug.userID WHERE o.assetID = ? AND o.partyType = "group" AND o.' . $authorityColumn . ' = 1',
             ];
             foreach ($joins as $joinSql) {
                 $stmt = $db->prepare(
@@ -8381,12 +9189,29 @@ class AssetRegister
         // hierarchy App::isAdmin() checks (tblUsers.isRootAdmin,
         // tblUserSites.isSiteAdmin/isSiteRootAdmin, legacy tblUsers.isAdmin)
         // plus the asset_manager role.
+        //
+        // ⚠️ DELIBERATELY THE ROLE ITSELF AND NOT THE `assets.manage`
+        //    CAPABILITY (#727). This is an AUDIENCE — who gets an e-mail
+        //    about a found asset — and not a gate deciding who may do
+        //    something. The capability is a per-person question asked of
+        //    the signed-in account; this needs a LIST of addresses out of
+        //    the database, which is a different query and a different
+        //    decision. Pointing an audience at a re-pointable door would
+        //    also mean an organisation changing who may manage assets
+        //    silently changed who is e-mailed, which is not what somebody
+        //    ticking a box on the roles page is asking for. If it should
+        //    follow the capability, that is a decision for the owner and a
+        //    new reader on `Capabilities`, not a tidy-up here.
         $roleKey = 'asset_manager';
         $stmt = $db->prepare(
             'SELECT DISTINCT u.emailAddress AS email FROM tblUsers u '
             . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-            . 'LEFT JOIN tblUserRoles ur ON ur.userID = u.userID '
-            . 'LEFT JOIN tblRoles r ON r.roleID = ur.roleID '
+            // 🏷️ #516: tblUserSites is joined FIRST here, so tblUserRoles is
+            // tied to it (ur.siteID = us.siteID) and tblRoles to
+            // tblUserRoles (r.siteID = ur.siteID) — otherwise
+            // asset_manager held in a DIFFERENT organisation would count.
+            . 'LEFT JOIN tblUserRoles ur ON ur.userID = u.userID AND ur.siteID = us.siteID '
+            . 'LEFT JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID '
             . 'WHERE u.isActive = 1 AND u.emailAddress IS NOT NULL AND u.emailAddress != "" '
             . 'AND (u.isAdmin = 1 OR u.isRootAdmin = 1 OR us.isSiteAdmin = 1 OR us.isSiteRootAdmin = 1 OR r.roleKey = ?)'
         );
@@ -8550,19 +9375,37 @@ class AssetRegister
             //    "recently updated" order meaningless. Explicitly setting
             //    the column (even to its own value) suppresses the auto-
             //    update on both MySQL 8 and MariaDB.
-            $upd = $db->prepare(
-                'UPDATE tblAssets SET currentValuePence = ?, valuationDate = ?, updatedAt = updatedAt '
-                . 'WHERE assetID = ? AND siteID = ?'
-            );
-            if ($upd === false) {
+            //
+            // 🗑️🔒 Each asset's value is written under ITS lock, only while it
+            //    is still there (#1047): the list above (isDeleted = 0) was read
+            //    without a lock, and on a busy register an asset can be deleted
+            //    between that read and this write. One that has gone is skipped,
+            //    its history row as well. One asset at a time, so this job never
+            //    holds more than one asset's lock.
+            try {
+                $changed = self::withLiveAssetLocked($db, $assetId, $siteId,
+                    static function (array $locked) use ($db, $value, $today, $assetId, $siteId): int {
+                        $upd = $db->prepare(
+                            'UPDATE tblAssets SET currentValuePence = ?, valuationDate = ?, updatedAt = updatedAt '
+                            . 'WHERE assetID = ? AND siteID = ?'
+                        );
+                        $upd->bind_param('isii', $value, $today, $assetId, $siteId);
+                        $upd->execute();
+                        $n = $upd->affected_rows;
+                        $upd->close();
+
+                        return $n;
+                    });
+            } catch (\Throwable $e) {
+                error_log('AssetRegister::persistCurrentValues() asset #' . $assetId . ': ' . $e->getMessage());
                 continue;
             }
-            $upd->bind_param('isii', $value, $today, $assetId, $siteId);
-            $upd->execute();
-            if ($upd->affected_rows > 0) {
+            if ($changed === null) {
+                continue;
+            }
+            if ($changed > 0) {
                 $written++;
             }
-            $upd->close();
 
             // 📈 #412 — record today's snapshot into the value-history
             // table regardless of $upd's own affected_rows (see method
@@ -8646,25 +9489,38 @@ class AssetRegister
             return true;
         }
 
-        $ins = $db->prepare(
-            'INSERT INTO tblAssetValueHistory '
-            . '(siteID, assetID, valueDate, currentValuePence, method, source, recordedByID) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?) '
-            . 'ON DUPLICATE KEY UPDATE currentValuePence = VALUES(currentValuePence), '
-            . 'method = VALUES(method), source = VALUES(source), recordedByID = VALUES(recordedByID)'
-        );
-        if ($ins === false) {
-            error_log('AssetRegister::recordValueSnapshot() insert prepare failed: ' . $db->error);
+        // 🔒 Inside Currency::withParentLocked() (#966 rounds 5-6): the asset
+        //    row is locked first, so its currency cannot change between the
+        //    subquery below reading it and the row landing; any throw rolls back.
+        try {
+            return Currency::withParentLocked($db, 'tblAssets', $assetId, $siteId,
+                static function (?string $assetCurrency) use ($db, $siteId, $assetId, $valueDate, $valuePence, $method, $source, $recordedById): bool {
+                    if ($assetCurrency === null) {
+                        return false;
+                    }
+                    // 🗑️ Asked under the lock withParentLocked() took (#1047):
+                    //    no valuation is recorded for an asset deleted since.
+                    if (self::lockedLiveAsset($db, $assetId, $siteId) === null) {
+                        return false;
+                    }
+                    $ins = $db->prepare(
+                        // 💷 A valuation is in its ASSET's currency, kept on the row (D-139).
+                        'INSERT INTO tblAssetValueHistory '
+                        . '(siteID, assetID, valueDate, currentValuePence, method, source, recordedByID, `currency`) '
+                        . 'VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT `a`.`currency` FROM `tblAssets` `a` WHERE `a`.`assetID` = ?)) '
+                        . 'ON DUPLICATE KEY UPDATE currentValuePence = VALUES(currentValuePence), `currency` = VALUES(`currency`), '
+                        . 'method = VALUES(method), source = VALUES(source), recordedByID = VALUES(recordedByID)'
+                    );
+                    $ins->bind_param('iisissii', $siteId, $assetId, $valueDate, $valuePence, $method, $source, $recordedById, $assetId);
+                    $done = $ins->execute();
+                    $ins->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::recordValueSnapshot() insert failed: ' . $e->getMessage());
             return false;
         }
-        $ins->bind_param('iisissi', $siteId, $assetId, $valueDate, $valuePence, $method, $source, $recordedById);
-        $success = $ins->execute();
-        if ($success === false) {
-            error_log('AssetRegister::recordValueSnapshot() insert execute failed: ' . $ins->error);
-        }
-        $ins->close();
-
-        return $success;
     }
 
     /**
@@ -8751,22 +9607,29 @@ class AssetRegister
      *   byStatus: array<int, array<string, mixed>>
      * }
      */
-    public static function valueSummaryForSite(int $siteId): array
+    public static function valueSummaryForSite(int $siteId, ?string $currency = null): array
     {
         $db = App::db();
 
+        // 💷 `$currency` keeps every total to ONE currency (D-139): an asset
+        //    keeps the currency it was bought in, and two are never added.
         $stmt = $db->prepare(
             'SELECT a.assetID, a.status, a.categoryID, c.categoryName, '
             . '       a.purchaseCostPence, a.currentValuePence, a.depreciationMethod, '
             . '       a.usefulLifeMonths, a.salvageValuePence, a.purchaseDate, a.insuredValuePence '
             . 'FROM tblAssets a LEFT JOIN tblAssetCategories c ON c.categoryID = a.categoryID '
             . 'WHERE a.siteID = ? AND a.isDeleted = 0'
+            . ($currency !== null ? ' AND a.`currency` = ?' : '')
         );
         if ($stmt === false) {
             error_log('AssetRegister::valueSummaryForSite() prepare failed: ' . $db->error);
             return ['totals' => [], 'byCategory' => [], 'byStatus' => []];
         }
-        $stmt->bind_param('i', $siteId);
+        if ($currency !== null) {
+            $stmt->bind_param('is', $siteId, $currency);
+        } else {
+            $stmt->bind_param('i', $siteId);
+        }
         $stmt->execute();
         $result = $stmt->get_result();
 
@@ -8869,23 +9732,58 @@ class AssetRegister
      *         isEstimate (bool), valuationDate (nullable),
      *         pctDepreciated (nullable float), insuredValuePence (nullable)
      */
-    public static function depreciationReportRows(int $siteId): array
+    /**
+     * 💷 The currencies this organisation's register holds (assets not deleted),
+     * code => number of assets, so the value report can show ONE at a time
+     * (D-139) and say what else there is.
+     *
+     * @return array<string, int>
+     */
+    public static function currenciesHeld(int $siteId): array
+    {
+        $held = [];
+        try {
+            $db   = App::db();
+            $stmt = $db->prepare('SELECT `currency`, COUNT(*) AS `n` FROM `tblAssets` WHERE `siteID` = ? AND `isDeleted` = 0 GROUP BY `currency` ORDER BY `currency`');
+            if ($stmt === false) {
+                return [];
+            }
+            $stmt->bind_param('i', $siteId);
+            $stmt->execute();
+            $rs = $stmt->get_result();
+            while (($row = $rs->fetch_assoc()) !== null) {
+                $held[(string) $row['currency']] = (int) $row['n'];
+            }
+            $stmt->close();
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        return $held;
+    }
+
+    public static function depreciationReportRows(int $siteId, ?string $currency = null): array
     {
         $db = App::db();
 
         $stmt = $db->prepare(
             'SELECT a.assetID, a.name, a.assetTagCode, c.categoryName, a.purchaseCostPence, '
             . '       a.depreciationMethod, a.usefulLifeMonths, a.salvageValuePence, a.purchaseDate, '
-            . '       a.currentValuePence, a.valuationDate, a.insuredValuePence '
+            . '       a.currentValuePence, a.valuationDate, a.insuredValuePence, a.`currency` '
             . 'FROM tblAssets a LEFT JOIN tblAssetCategories c ON c.categoryID = a.categoryID '
             . 'WHERE a.siteID = ? AND a.isDeleted = 0 '
+            . ($currency !== null ? 'AND a.`currency` = ? ' : '')
             . 'ORDER BY a.name ASC'
         );
         if ($stmt === false) {
             error_log('AssetRegister::depreciationReportRows() prepare failed: ' . $db->error);
             return [];
         }
-        $stmt->bind_param('i', $siteId);
+        if ($currency !== null) {
+            $stmt->bind_param('is', $siteId, $currency);
+        } else {
+            $stmt->bind_param('i', $siteId);
+        }
         $stmt->execute();
         $result = $stmt->get_result();
 
@@ -9256,19 +10154,34 @@ class AssetRegister
 
         // 💾 UPSERT — uq_aststi_stocktake_asset makes a re-scan an in-place
         // update rather than a second row.
-        $upsert = $db->prepare(
-            'INSERT INTO tblAssetStocktakeItems (stocktakeID, siteID, assetID, verifyStatus, scannedByID, scannedAt, foundLocationID) '
-            . 'VALUES (?, ?, ?, ?, ?, NOW(), ?) '
-            . 'ON DUPLICATE KEY UPDATE verifyStatus = VALUES(verifyStatus), scannedByID = VALUES(scannedByID), '
-            . 'scannedAt = VALUES(scannedAt), foundLocationID = VALUES(foundLocationID)'
-        );
-        if ($upsert === false) {
-            error_log('AssetRegister::recordStocktakeScan() prepare failed: ' . $db->error);
+        //
+        // 🗑️🔒 Written under the asset's lock, only while it is still there
+        //    (#1047): findByScanCode() above leaves deleted assets out but
+        //    takes no lock, so one deleted while this scan waited is answered
+        //    exactly as a deleted one always was — not recognised — and
+        //    nothing is written. See self::lockedLiveAsset().
+        try {
+            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $stocktakeId, $siteId, $assetId, $verifyStatus, $actorUserId, $storedFoundLocationId): bool {
+                    $upsert = $db->prepare(
+                        'INSERT INTO tblAssetStocktakeItems (stocktakeID, siteID, assetID, verifyStatus, scannedByID, scannedAt, foundLocationID) '
+                        . 'VALUES (?, ?, ?, ?, ?, NOW(), ?) '
+                        . 'ON DUPLICATE KEY UPDATE verifyStatus = VALUES(verifyStatus), scannedByID = VALUES(scannedByID), '
+                        . 'scannedAt = VALUES(scannedAt), foundLocationID = VALUES(foundLocationID)'
+                    );
+                    $upsert->bind_param('iiisii', $stocktakeId, $siteId, $assetId, $verifyStatus, $actorUserId, $storedFoundLocationId);
+                    $done = $upsert->execute();
+                    $upsert->close();
+
+                    return $done;
+                });
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::recordStocktakeScan() failed: ' . $e->getMessage());
             return ['ok' => false, 'msg' => 'Could not record the scan — please try again.'];
         }
-        $upsert->bind_param('iiisii', $stocktakeId, $siteId, $assetId, $verifyStatus, $actorUserId, $storedFoundLocationId);
-        $ok = $upsert->execute();
-        $upsert->close();
+        if ($ok === null) {
+            return ['ok' => false, 'msg' => 'Code not recognised on this site.'];
+        }
         if ($ok === false) {
             return ['ok' => false, 'msg' => 'Could not record the scan — please try again.'];
         }
@@ -10058,38 +10971,47 @@ class AssetRegister
 
         $newLoanId  = 0;
         $newStatus  = 'on-loan';
-        App::beginTransaction();
+        // 🗑️🔒 The transaction is the one self::withLiveAssetLocked() opens
+        //    (#1047): the asset's row is locked first and the item is handed
+        //    over only while it is still there, so one deleted while this
+        //    waited gets the same "Item not found." as one deleted earlier.
+        //    Any throw rolls the loan and the status back together.
         try {
-            $stmt = $db->prepare(
-                'INSERT INTO tblAssetLoans '
-                . '(siteID, assetID, direction, counterpartyType, counterpartyUserID, status, '
-                . 'conditionOut, dateOut, requestedByID, approvedByID, approvedAt) '
-                . "VALUES (?, ?, 'out', 'user', ?, 'active', ?, NOW(), ?, ?, NOW())"
-            );
-            if ($stmt === false) {
-                throw new \RuntimeException('Failed to prepare kiosk checkout: ' . $db->error);
-            }
-            $stmt->bind_param('iiisii', $siteId, $assetId, $kioskUserId, $conditionOut, $kioskUserId, $kioskUserId);
-            $stmt->execute();
-            $newLoanId = (int) $stmt->insert_id;
-            $stmt->close();
-            if ($newLoanId <= 0) {
-                throw new \RuntimeException('Kiosk checkout insert did not return an id');
-            }
+            $live = self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $siteId, $assetId, $kioskUserId, $conditionOut, $newStatus, &$newLoanId): bool {
+                    $stmt = $db->prepare(
+                        'INSERT INTO tblAssetLoans '
+                        . '(siteID, assetID, direction, counterpartyType, counterpartyUserID, status, '
+                        . 'conditionOut, dateOut, requestedByID, approvedByID, approvedAt) '
+                        . "VALUES (?, ?, 'out', 'user', ?, 'active', ?, NOW(), ?, ?, NOW())"
+                    );
+                    if ($stmt === false) {
+                        throw new \RuntimeException('Failed to prepare kiosk checkout: ' . $db->error);
+                    }
+                    $stmt->bind_param('iiisii', $siteId, $assetId, $kioskUserId, $conditionOut, $kioskUserId, $kioskUserId);
+                    $stmt->execute();
+                    $newLoanId = (int) $stmt->insert_id;
+                    $stmt->close();
+                    if ($newLoanId <= 0) {
+                        throw new \RuntimeException('Kiosk checkout insert did not return an id');
+                    }
 
-            $assetStmt = $db->prepare('UPDATE tblAssets SET status = ? WHERE assetID = ? AND siteID = ?');
-            if ($assetStmt === false) {
-                throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
-            }
-            $assetStmt->bind_param('sii', $newStatus, $assetId, $siteId);
-            $assetStmt->execute();
-            $assetStmt->close();
+                    $assetStmt = $db->prepare('UPDATE tblAssets SET status = ? WHERE assetID = ? AND siteID = ?');
+                    if ($assetStmt === false) {
+                        throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
+                    }
+                    $assetStmt->bind_param('sii', $newStatus, $assetId, $siteId);
+                    $assetStmt->execute();
+                    $assetStmt->close();
 
-            App::commit();
+                    return true;
+                });
         } catch (\Throwable $e) {
-            App::rollback();
             error_log('AssetRegister::kioskCheckout() failed: ' . $e->getMessage());
             return ['ok' => false, 'msg' => 'Could not check out this item — please try again or ask a manager for help.'];
+        }
+        if ($live === null) {
+            return ['ok' => false, 'msg' => 'Item not found.'];
         }
 
         self::audit(
@@ -10134,6 +11056,9 @@ class AssetRegister
      */
     public static function kioskCheckin(int $assetId, int $kioskUserId, int $kioskTokenId, ?string $conditionIn): array
     {
+        // 🗑️ NOT refused for a DELETED asset, on purpose (#1047): it ENDS a loan, for the same
+        //    reason loanAction() gives for check-in: refusing would leave the member's loan open
+        //    for ever.
         $db     = App::db();
         $siteId = Site::id();
 

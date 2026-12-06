@@ -33,13 +33,15 @@ use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\Logger;
 use Portal\Core\RateLimiter;
+use Portal\Core\Router;
+use Portal\Core\Site;
 
 // -----------------------------------------------------------------------------
 // 1. 🔀 If already logged in, redirect to dashboard
 // -----------------------------------------------------------------------------
 
 if (Auth::check() === true) {
-    $target = Auth::safeRedirectUrl($_GET['redirect'] ?? '/');
+    $target = Auth::safeRedirectUrl($_GET['redirect'] ?? Site::url(''));
     header('Location: ' . $target, true, 302);
     exit();
 }
@@ -57,32 +59,69 @@ if (isset($_GET['reset']) === true && $_GET['reset'] === '1') {
     $successMsg = t('auth.password_reset_success');
 }
 
+// 📣 #922: why this browser was just signed out, if it was. Read (and taken
+//    out of the session) on every request to this page, a sign-in attempt
+//    included, so it is said once and never again on a reload.
+$signedOutMsg = Auth::takeSignedOutNotice();
+
+// ❌ #1042: why a Microsoft or Google sign-in just failed. Auth::oauthError()
+//    sends the browser HERE, and this page never printed its words, so every
+//    refusal from either callback ("This account has been deactivated", a
+//    failed token, and now "No account on this portal matches this sign-in")
+//    reached the person as a bare sign-in page with no reason, and the words
+//    then surfaced on whatever later page happened to print messages.
+//    `Auth::takeSignInProblem()` is the ONE reader of those words, kept under
+//    their OWN session key: printing the general `flash_msg` here was tried
+//    first and is WRONG — a message somebody ELSE left waiting in this browser
+//    would be shown to whoever opens the sign-in page next (#900's concern;
+//    part K of two-step-selftest.php went red on it). Said once.
+//    This page says it only to somebody NOT signed in: a signed-in browser
+//    was sent on at the top of this page, so `oauthError()` sends a signed-in
+//    member to the Account page or "Add a password" instead, which read it.
+$signInProblem = Auth::takeSignInProblem();
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+    // 🧾 Who refused this try. The two flags decide which record, if any, this
+    //    page writes at the end (see "One record per refused try" below).
+    $addressBlocked = false; // this address already has too many failed tries
+    $signInRefused  = false; // Auth::loginLocal() said no, and wrote its own record
+
+    // 🧵 A form field is text or it is nothing (#580). A browser sends text;
+    //    a request written by hand can send a LIST instead ("username[]=x"),
+    //    and handing a list to trim() stopped this page with an error 500.
+    //    Anything that is not text is read as empty and answered like any
+    //    other empty or wrong value.
+    $text = static fn (mixed $value): string => is_string($value) === true ? $value : '';
 
     // 🚦 Rate-limit check (block brute-force attempts)
     if (RateLimiter::isBlocked() === true) {
-        $remaining = RateLimiter::lockoutRemaining();
-        $errorMsg  = t('auth.too_many_attempts', ['minutes' => $remaining]);
+        // At least 1: in the last second of a block the time left rounds to
+        // 0, and "try again in 0 minute(s)" was shown to somebody who had
+        // just been refused (#580).
+        $remaining      = max(1, RateLimiter::lockoutRemaining());
+        $errorMsg       = t('auth.too_many_attempts', ['minutes' => $remaining]);
+        $addressBlocked = true;
     }
 
     // 🔒 CSRF check
     if ($errorMsg === '') {
-        if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
+        if (Auth::verifyCsrf($text($_POST['csrf_token'] ?? '')) === false) {
             $errorMsg = t('auth.invalid_session_token');
         }
     }
 
     // 🤖 Captcha check (if configured)
     if ($errorMsg === '') {
-        if (Captcha::verify($_POST) === false) {
+        if (Captcha::verify($_POST, Captcha::FOR_SIGN_IN) === false) {
             $errorMsg = t('auth.captcha_failed');
         }
     }
 
     // 📝 Validate required fields
     if ($errorMsg === '') {
-        $username = trim($_POST['username'] ?? '');
-        $password = $_POST['password'] ?? '';
+        $username = trim($text($_POST['username'] ?? ''));
+        $password = $text($_POST['password'] ?? '');
         if ($username === '' || $password === '') {
             $errorMsg = t('auth.enter_credentials');
         }
@@ -103,23 +142,102 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 && Auth::userRequires2fa($loggedInUserId) === true
                 && Auth::deviceIsTrusted($loggedInUserId) === false
             ) {
-                $_SESSION['2fa_user_id']   = $loggedInUserId;
-                $_SESSION['login_redirect'] = Auth::safeRedirectUrl($_GET['redirect'] ?? '/');
+                // 🛡️ Take the sign-in away FIRST (see the matching comment in
+                //    Auth.php's two callbacks). This built login_redirect before the
+                //    unset(), and Auth::safeRedirectUrl() TOOK `string $url` at the
+                //    time (it takes `mixed` now, by the same fix), so
+                //    POSTing to /login?redirect[]=x threw a TypeError with user_id
+                //    already set by loginLocal() — leaving a session signed in
+                //    without the second factor, on nothing but the password. That is
+                //    what two-factor is for, so this ordering is load-bearing.
+                $_SESSION['2fa_user_id'] = $loggedInUserId;
                 unset($_SESSION['user_id'], $_SESSION['2fa_passed']);
-                header('Location: /auth/2fa/verify', true, 302);
+                $_SESSION['login_redirect'] = Auth::safeRedirectUrl($_GET['redirect'] ?? Site::url(''));
+                header('Location: ' . Site::url('auth/2fa/verify'), true, 302);
                 exit();
             }
 
             // ✅ No 2FA required (or device already trusted) — go straight in.
-            $target = Auth::safeRedirectUrl($_GET['redirect'] ?? '/');
+            $target = Auth::safeRedirectUrl($_GET['redirect'] ?? Site::url(''));
             header('Location: ' . $target, true, 302);
             exit();
         }
-        $errorMsg = t('auth.invalid_credentials');
+        // 🚦 Refused. Say WHY truthfully (#580): a limit that was reached, or
+        //    a wrong name or password.
+        //
+        //    WHAT WAS WRONG. When the limit for one NAME was reached (ten
+        //    failures, from any number of addresses), this said "Invalid
+        //    credentials." to the account's real owner typing the RIGHT
+        //    password, with nothing to say that waiting would help.
+        //
+        //    Saying "Too many failed attempts" gives nothing away: a made-up
+        //    name is counted, blocked and answered in exactly the same way.
+        //    The same message covers a try that Auth::loginLocal() found the
+        //    address blocked for (tries sent at the same moment get past the
+        //    check at the top of this page, and are caught there).
+        //    A THIRD answer since #887: the database would not answer the
+        //    sign-in lock at all. Nobody tried too often and no password was
+        //    checked, so "Too many failed attempts" would be untrue — and on
+        //    MySQL 9.7 it was shown to every member, for ever, while the real
+        //    fault reached no record. The fault is in the error log now.
+        $waitMinutes   = Auth::localSignInWaitMinutes();
+        if (Auth::localSignInUnavailable() === true) {
+            $errorMsg = t('auth.signin_unavailable');
+        } elseif ($waitMinutes > 0) {
+            $errorMsg = t('auth.too_many_attempts', ['minutes' => $waitMinutes]);
+        } else {
+            $errorMsg = t('auth.invalid_credentials');
+        }
+        $signInRefused = true;
     }
 
+    // 🧾 One record per refused try (#580).
+    //
+    //    WHAT WAS WRONG. This page used to write a 'LoginFailed' record for
+    //    EVERY refusal. Two faults came out of that one line:
+    //
+    //    1. A wrong password was counted twice. Auth::loginLocal() already
+    //       writes a 'LoginFailed' record when it refuses (and that one names
+    //       the person, which the per-name limit depends on). This page then
+    //       wrote a second. The limit is 5 records in 15 minutes for one
+    //       address, so THREE wrong passwords blocked an address, not five.
+    //    2. A try made while the address was already blocked wrote one more
+    //       'LoginFailed' record. Each one pushed the end of the block further
+    //       away, so somebody who kept trying stayed blocked, and the "try
+    //       again in N minutes" on screen promised less than the real wait.
+    //
+    //    WHAT IT DOES NOW.
+    //    - Auth::loginLocal() refused: nothing is written here. It has already
+    //      written the record for this try: 'LoginFailed' for an unknown name
+    //      or a wrong password, 'LoginBlocked' when a limit was reached (the
+    //      name's own, or this address's when tries arrive together).
+    //      'LoginUnavailable' when the sign-in lock could not be asked for at
+    //      all (#887), with an error record beside it; not counted either.
+    //    - The address is already blocked: 'LoginBlocked', the name
+    //      Auth::loginLocal() uses for the same thing. RateLimiter counts
+    //      'LoginFailed' only, so this record is kept for the audit trail and
+    //      does not make the block last longer. No password was checked.
+    //    - This page's own refusals (an expired form, a failed captcha, an
+    //      empty field): one 'LoginFailed' record, exactly as before.
+    //
+    //    WHEN A BLOCK ENDS. The address is blocked while five 'LoginFailed'
+    //    records are less than 15 minutes old (both numbers are settings), so
+    //    it ends when the OLDEST of the five turns 15 minutes old. Five wrong
+    //    passwords typed one after another therefore block for 15 minutes; if
+    //    they were spread over ten minutes, the block lasts the five that are
+    //    left. That is the figure RateLimiter::lockoutRemaining() shows on
+    //    screen, and it is now true.
+    //
+    //    REJECTED: taking the record out of Auth::loginLocal() instead. That
+    //    record is the one that names the person, so the per-name limit (ten
+    //    wrong passwords for one name, from any number of addresses) would
+    //    have stopped working.
     if ($errorMsg !== '') {
-        Logger::activity('LoginFailed', $errorMsg);
+        if ($addressBlocked === true) {
+            Logger::activity('LoginBlocked', 'Sign-in try refused: too many failed tries from this address. No password was checked.');
+        } elseif ($signInRefused === false) {
+            Logger::activity('LoginFailed', $errorMsg);
+        }
     }
 }
 
@@ -133,6 +251,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo htmlspecialchars(t('auth.sign_in_title'), ENT_QUOTES, 'UTF-8'); ?> &bull; <?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></title>
+    <?php
+    // 🔗 #569 — the description, canonical address and preview card.
+    //    This page prints its own <head>, so it includes the shared
+    //    file itself rather than inheriting it from header.php.
+    $pageTitle       = t('auth.sign_in_title');
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
+    ?>
+
 
     <!-- 🎨 Stylesheets (CDN with local fallback) -->
     <?php echo Asset::bootstrapCss(\Portal\Core\I18n::isRtl()); ?>
@@ -175,6 +301,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
     <?php endif; ?>
 
+    <!-- 📣 Why this browser was signed out (#922) -->
+    <?php if ($signedOutMsg !== ''): ?>
+        <div class="alert alert-warning small" role="status" aria-live="polite" id="signed-out-notice">
+            <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
+            <?php echo htmlspecialchars($signedOutMsg, ENT_QUOTES, 'UTF-8'); ?>
+        </div>
+    <?php endif; ?>
+
+    <!-- ❌ Why a Microsoft or Google sign-in just failed (#1042) -->
+    <?php if ($signInProblem !== ''): ?>
+        <div class="alert alert-danger small" role="alert" aria-live="assertive" id="sign-in-problem">
+            <i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i>
+            <?php echo htmlspecialchars($signInProblem, ENT_QUOTES, 'UTF-8'); ?>
+        </div>
+    <?php endif; ?>
+
     <!-- ❌ Error message -->
     <?php if ($errorMsg !== ''): ?>
         <div class="alert alert-danger small" role="alert" aria-live="assertive">
@@ -203,10 +345,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <!-- 🔗 Forgot password link -->
         <div class="text-end mb-3">
-            <a href="/forgot-password" class="small text-decoration-none"><?php echo htmlspecialchars(t('auth.forgot_password'), ENT_QUOTES, 'UTF-8'); ?></a>
+            <a href="<?php echo htmlspecialchars(Site::url('forgot-password'), ENT_QUOTES, 'UTF-8'); ?>" class="small text-decoration-none"><?php echo htmlspecialchars(t('auth.forgot_password'), ENT_QUOTES, 'UTF-8'); ?></a>
         </div>
 
-        <?php echo Captcha::widget(); ?>
+        <?php echo Captcha::widget(Captcha::FOR_SIGN_IN); ?>
 
         <button type="submit" class="btn btn-success w-100">
             <i class="fa-solid fa-right-to-bracket me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.sign_in'), ENT_QUOTES, 'UTF-8'); ?>
@@ -220,13 +362,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
 
         <?php if (Auth::isMS365Configured() === true): ?>
-            <a href="/login/ms365" class="btn btn-outline-primary w-100 mb-2">
+            <a href="<?php echo htmlspecialchars(Site::url('login/ms365'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 mb-2">
                 <i class="fa-brands fa-microsoft me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.sign_in_with_ms365'), ENT_QUOTES, 'UTF-8'); ?>
             </a>
         <?php endif; ?>
 
         <?php if (Auth::isGoogleConfigured() === true): ?>
-            <a href="/login/google" class="btn btn-outline-danger w-100 mb-2">
+            <a href="<?php echo htmlspecialchars(Site::url('login/google'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-danger w-100 mb-2">
                 <i class="fa-brands fa-google me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.sign_in_with_google'), ENT_QUOTES, 'UTF-8'); ?>
             </a>
         <?php endif; ?>
@@ -284,7 +426,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         try {
             // 📋 Step 1: Get authentication options from server
-            var optResp = await fetch('/login/webauthn', {
+            var optResp = await fetch('<?php echo Router::urlForScript('login/webauthn'); ?>', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({action: 'auth_options'})
@@ -309,13 +451,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Verifying...';
 
             // 📋 Step 3: Send assertion to server
+<?php
+// 🏢 The two fall-backs below (after "||") used to be a bare slash. Where organisations are told
+//    apart by the first part of the address, that is the DEFAULT organisation's front page, not
+//    this one's. They are now built by Router::urlForScript() (#536): this organisation's own
+//    front page, which with no first part in use is still exactly the same one character.
+//    WHAT THIS DID NOT CHANGE: where anybody lands today. login/webauthn.php already hands the
+//    address it is sent to Auth::safeRedirectUrl(), which refuses a bare slash under a first
+//    part and answers with the organisation's front page, and it always names an address when
+//    the sign-in works. So neither fall-back is trusted, and the second is not reached at all;
+//    they are written this way so the page never names an address outside its organisation.
+//    (A PHP comment whose tags start and end a line prints nothing, so the page is unchanged.)
+?>
             var params = new URLSearchParams(window.location.search);
-            var verifyResp = await fetch('/login/webauthn', {
+            var verifyResp = await fetch('<?php echo Router::urlForScript('login/webauthn'); ?>', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
                     action: 'auth_verify',
-                    redirect: params.get('redirect') || '/',
+                    redirect: params.get('redirect') || '<?php echo Router::urlForScript(''); ?>',
                     credential: {
                         id:    assertion.id,
                         rawId: bufferToBase64url(assertion.rawId),
@@ -332,7 +486,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             var verifyData = await verifyResp.json();
 
             if (verifyData.success) {
-                window.location.href = verifyData.redirect || '/';
+                window.location.href = verifyData.redirect || '<?php echo Router::urlForScript(''); ?>';
             } else {
                 throw new Error(verifyData.error || 'Authentication failed');
             }

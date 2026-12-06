@@ -26,6 +26,17 @@
  *   • Unsubscribe = subscription.unsubscribe() then POST the endpoint to
  *     /api/push/unsubscribe.
  *
+ * Both addresses are built by Portal.url() (portal.js), so that where
+ * organisations are told apart by the first part of the address the
+ * subscription is saved in, and removed from, the organisation being
+ * looked at (#536). They were written bare, which asked the DEFAULT
+ * organisation: a member of another one was refused ("not a member").
+ * This file is loaded BEFORE the page footer, so it runs before portal.js
+ * does. That is safe only because neither request is made until somebody
+ * presses the button, long after every deferred script has run. Do not
+ * make a request from this file while it is loading, and do not load it
+ * on a page without the shared footer.
+ *
  * @see https://github.com/MWBMPartners/WebMS-Intra/issues/322
  */
 (function () {
@@ -51,6 +62,21 @@
     function updateCsrfToken(token) {
         if (typeof token === 'string' && token !== '') {
             cachedCsrfToken = token;
+            /* 🔑 HAND IT TO THE PAGE AS WELL, NOT JUST TO OURSELVES (#774).
+               `api/push/subscribe` goes through `Auth::verifyCsrf()`, which
+               ROTATES the token, and returns the replacement. Keeping it only
+               in this file's own variable left the page's hidden fields and
+               its meta tag holding a spent one — so on
+               `/account/notifications`, which carries the preferences form AND
+               loads this script, turning push on and then pressing Save was
+               REFUSED and the member's changes were lost.
+
+               `Portal.writeCsrf()` is the one place every carrier is written
+               (#768). The private cache stays, because this file posts again
+               and reads it at the moment of posting. */
+            if (window.Portal && typeof window.Portal.writeCsrf === 'function') {
+                window.Portal.writeCsrf(token);
+            }
         }
     }
 
@@ -148,7 +174,7 @@
                                 applicationServerKey: urlBase64ToUint8Array(vapidKey)
                             }).then(function (newSub) {
                                 var json = newSub.toJSON();
-                                return postJson('/api/push/subscribe', {
+                                return postJson(window.Portal.url('api/push/subscribe'), {
                                     endpoint: json.endpoint,
                                     keys: json.keys,
                                     channels: channels
@@ -171,7 +197,7 @@
                             }
                             var endpoint = existing.endpoint;
                             existing.unsubscribe().finally(function () {
-                                postJson('/api/push/unsubscribe', { endpoint: endpoint }).finally(function () {
+                                postJson(window.Portal.url('api/push/unsubscribe'), { endpoint: endpoint }).finally(function () {
                                     renderState(container, 'unsubscribed', 'Notifications disabled on this device.');
                                 });
                             });

@@ -21,9 +21,11 @@
 declare(strict_types=1);
 require_once dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'bootstrap.php';
 
-use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\PasskeyAddress;
+use Portal\Core\SelfServicePassword;
+use Portal\Core\Site;
 use Portal\Core\WebAuthn;
 
 Auth::ensureSession();
@@ -34,10 +36,21 @@ header('Content-Type: application/json; charset=utf-8');
 $input  = json_decode(file_get_contents('php://input'), true) ?? [];
 $action = $input['action'] ?? '';
 
-// 📋 Get WebAuthn RP settings
-$rpID   = App::settings('auth.webauthn.rpID') ?? ($_SERVER['HTTP_HOST'] ?? 'localhost');
-$scheme = (isset($_SERVER['HTTPS']) === true && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-$origin = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+// 🔑 The name a passkey is tied to (the "relying party ID") and the origin
+//    the browser must report. `PasskeyAddress::relyingParty()` is the ONE
+//    place that decides both (#903). WHAT WAS HERE: the setting read with
+//    `?? $_SERVER['HTTP_HOST']`. The install script seeds that setting as an
+//    EMPTY string and `??` falls back only on null, so every installation
+//    where nobody had typed a value sent `rpId: ""`, which a browser refuses
+//    (measured), so nobody could sign in with a passkey.
+$rp     = PasskeyAddress::relyingParty();
+$rpID   = $rp['id'];
+$origin = $rp['origin'];
+if (($action === 'auth_options' || $action === 'auth_verify') && $rpID === '') {
+    // Never send an empty rpId, and never check an answer against one.
+    echo json_encode(['success' => false, 'error' => $rp['problem']]);
+    exit();
+}
 
 // =========================================================================
 // 📋 Action: auth_options — generate assertion options
@@ -115,8 +128,16 @@ if ($action === 'auth_verify') {
 
             $webauthnUserId = (int) $row['userID'];
 
-            // 🔄 Create session
-            session_regenerate_id(true);
+            // 🔑 `Auth::beginSessionFor()` is the ONE place a sign-in decides
+            //    what it keeps of the session before it (#900). This endpoint
+            //    signs in whoever's authenticator answered, including into a
+            //    browser somebody ELSE is signed in on, so the previous person's
+            //    waiting messages and typing must go — and the same person
+            //    proving themselves again from the "Add a password" page (#731)
+            //    must keep theirs. It also replaces the identifier, which the
+            //    bare `session_regenerate_id(true)` here used to do on its own
+            //    while keeping every entry.
+            Auth::beginSessionFor($webauthnUserId);
 
             $_SESSION['user_id']    = $webauthnUserId;
             $_SESSION['user_name']  = $row['fullName'];
@@ -125,13 +146,31 @@ if ($action === 'auth_verify') {
             // 🌐 Set active site ID for multi-site context
             Auth::initSessionSite($webauthnUserId, $mysqli);
 
-            // 🛡️ Route through Auth::safeRedirectUrl() (security-review
-            // follow-up) — the previous inline check missed backslash/scheme
-            // tricks that the shared helper rejects, so a value like
-            // "/\evil.com" (browsers normalise "/\" → "//") slipped through as
-            // a protocol-relative open redirect. The password + SSO paths
-            // already use safeRedirectUrl(); this brings WebAuthn to parity.
-            $redirect = Auth::safeRedirectUrl($input['redirect'] ?? '/');
+            // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
+            //    `Portal\Core\SelfServicePassword` is the ONE place that
+            //    records and reads that proof, and this is one of the FOUR
+            //    paths allowed to record it, because a passkey assertion has
+            //    just been verified above. A proof must NEVER come from an
+            //    existing session: a session can be borrowed, which is the
+            //    whole reason the gate on "add a password to my own account"
+            //    exists.
+            //
+            //    IT IS RECORDED FOR THE PASSKEY'S OWNER, which may not be the
+            //    person who was signed in a moment ago — this endpoint signs in
+            //    whoever's authenticator answered, and it has just replaced the
+            //    session's identity to say so. `recentlyProvedThemselves()`
+            //    compares the proof against the SIGNED-IN person for exactly
+            //    that reason, so somebody who presents their own passkey into
+            //    somebody else's borrowed session proves themselves for their
+            //    OWN account and nobody else's.
+            //
+            //    Recorded here rather than after the two-factor gate below,
+            //    for the reason given at the matching call in `Auth.php`: that
+            //    gate takes the sign-in away and answers with a redirect, so a
+            //    proof written after it would never exist for an account that
+            //    uses two-factor authentication.
+            SelfServicePassword::recordProof($webauthnUserId, SelfServicePassword::METHOD_PASSKEY);
+
 
             // ------------------------------------------------------------
             // 🔐 2FA gate (#B2)
@@ -148,20 +187,52 @@ if ($action === 'auth_verify') {
             // silent full bypass of 2FA. Mirrors the password login path
             // (`_apps/auth/login/index.php`) EXACTLY: same session keys
             // (`2fa_user_id`, `login_redirect`), same unset() pair, same
-            // deviceIsTrusted() "remembered device" bypass. The response
+            // deviceIsTrusted() "remembered device" bypass — and, since
+            // 27 October 2026, the same ORDER as well: the unset() comes
+            // before the address is worked out. It did not before, which is
+            // what the note below is about. The response
             // shape stays `{success, redirect}` — the login page's JS
             // already just follows `redirect`, so no front-end change is
             // needed to route it to the 2FA challenge instead of home.
+            //
+            // 🛡️ TAKE THE SIGN-IN AWAY FIRST, and work out the address AFTER.
+            //    Until 27 October 2026 the address was worked out ABOVE this
+            //    gate, and `Auth::safeRedirectUrl()` was declared `string $url`.
+            //    `$input` is the posted JSON, so the CALLER chooses the type:
+            //    `{"redirect":["x"]}` made that call throw a TypeError while
+            //    `$_SESSION['user_id']` was already set. The `catch (\Throwable)`
+            //    at the foot of this block swallowed it and answered
+            //    "Authentication failed." — so somebody holding a passkey for a
+            //    two-factor account was told they had FAILED while being left
+            //    signed in, with the second factor never asked for. The quietest
+            //    of the five places this shape appeared, and the last found: a
+            //    search for `safeRedirectUrl($_GET[` cannot see a JSON body.
             if (Auth::userRequires2fa($webauthnUserId) === true && Auth::deviceIsTrusted($webauthnUserId) === false) {
-                $_SESSION['2fa_user_id']    = $webauthnUserId;
-                $_SESSION['login_redirect'] = $redirect;
+                $_SESSION['2fa_user_id'] = $webauthnUserId;
                 unset($_SESSION['user_id'], $_SESSION['2fa_passed']);
-                Logger::activity('LoginWebAuthnPending2fa', 'Passkey login pending 2FA challenge: ' . ($row['friendlyName'] ?? 'Passkey'));
-                echo json_encode(['success' => true, 'redirect' => '/auth/2fa/verify']);
+                $_SESSION['login_redirect'] = Auth::safeRedirectUrl($input['redirect'] ?? Site::url(''));
+                // #933: the passkey's NUMBER, never its name, and the account
+                //    in its own column: nobody is signed in yet at this step,
+                //    so without it the record named nobody an erasure could
+                //    find. The passkey has just been verified as this account's.
+                Logger::activity('LoginWebAuthnPending2fa', 'Passkey login pending 2FA challenge: passkey #' . (int) $row['credID'], $webauthnUserId);
+                echo json_encode(['success' => true, 'redirect' => Site::url('auth/2fa/verify')]);
                 exit();
             }
 
-            Logger::activity('LoginWebAuthn', 'User logged in via passkey: ' . ($row['friendlyName'] ?? 'Passkey'));
+            // 🛡️ Route through Auth::safeRedirectUrl() (security-review
+            // follow-up) — the previous inline check missed backslash/scheme
+            // tricks that the shared helper rejects, so a value like
+            // "/\evil.com" (browsers normalise "/\" → "//") slipped through as
+            // a protocol-relative open redirect. The password + SSO paths
+            // already use safeRedirectUrl(); this brings WebAuthn to parity.
+            // Worked out HERE, below the two-factor gate, so that nothing which
+            // touches caller-chosen input can run while this session still holds
+            // an identity it has not finished earning.
+            $redirect = Auth::safeRedirectUrl($input['redirect'] ?? Site::url(''));
+
+            // #933: the passkey's NUMBER, never its name.
+            Logger::activity('LoginWebAuthn', 'User logged in via passkey #' . (int) $row['credID']);
 
             echo json_encode(['success' => true, 'redirect' => $redirect]);
             exit();

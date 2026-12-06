@@ -11,8 +11,9 @@
  *
  * WALL-CLOCK RULE (make-or-break, non-negotiable): Booking rows are
  * wall-clock venue-local DATE+TIME. tblEvents datetimes are wall-clock
- * event-local in event.timezone/eventTimezone (the column comment saying
- * "stored in UTC" is a known doc bug — see #429 follow-ups).
+ * event-local in tblEvents.timezone, the one column an event's zone is kept
+ * in since #604 (the column comment saying "stored in UTC" is a known doc
+ * bug — see #429 follow-ups).
  * classifyEventCoverage() compares wall-clock to wall-clock; when the two
  * IANA zones are equal there is NO conversion at all; UTC is never involved.
  * Never "fix" bookings or events into UTC.
@@ -183,10 +184,67 @@ class Venues
      * 🌐 Gate & seeding
      * ======================================================================== */
 
-    /** The ONE capability check every manager handler calls. */
+    /**
+     * The ONE capability check every manager handler calls.
+     *
+     * 🚪 #739: was `App::hasRole('venue_manager')`, the role key written into
+     *    this file. It is now the `venues.manage` capability, which an
+     *    organisation may point at roles of its own on the Roles page. It
+     *    SHIPS pointing at `venue_manager` and falls open for a global
+     *    administrator, so on an installation that has never opened that page
+     *    this answers exactly what it answered before.
+     *
+     *    ⚠️ IT IS THE MANAGER'S DOOR ONLY. `canView()` below is the read-only
+     *       test and asks no role, so pointing this capability at nobody
+     *       leaves the year schedule, the exports and the two data endpoints
+     *       working exactly as they did. And the `venue_manager` role is
+     *       separately the AUDIENCE of the booking reminder e-mails, which is
+     *       a list of who is written to rather than a gate, so it is not part
+     *       of this capability and was not changed.
+     */
     public static function canManage(): bool
     {
-        return App::isAdmin() === true || App::hasRole('venue_manager') === true;
+        return App::isAdmin() === true || App::can(Capabilities::VENUES_MANAGE) === true;
+    }
+
+    /**
+     * The ONE "may this person see this organisation's venue bookings at
+     * all?" test, for the read-only pages and data endpoints.
+     *
+     * WHY IT EXISTS (12 October 2026): the viewer pages (the year schedule,
+     * one booking, the CSV and PDF exports, and the two data endpoints)
+     * asked only for a sign-in. The bookings they show belong to the
+     * organisation in the ADDRESS, so any signed-in account, a member of a
+     * different organisation included, could read this organisation's
+     * dates, rooms, times, statuses and notes.
+     *
+     * The answer is yes for somebody who may manage venues here
+     * (`canManage()`), and for an active member of the organisation that is
+     * open right now. A global administrator counts as a member everywhere
+     * (`Site::userBelongsTo()` says so itself).
+     *
+     * Two more places were found showing the same details and now ask it
+     * too (the fix round of 12 October 2026): the page for one venue
+     * (venues/venue.php), and the strip of booked days on the calendar
+     * page, which a signed-out visitor could see (calendar/index.php).
+     *
+     * WHAT THIS CANNOT DO: it is a yes or no about the organisation, not
+     * about one venue or one booking; each page still looks its venue or
+     * booking up by organisation as before. It also answers no for a
+     * request that carries no signed-in session, so it is not a test for an
+     * API key (none of the pages that call it accept one).
+     */
+    public static function canView(): bool
+    {
+        if (self::canManage() === true) {
+            return true;
+        }
+        $user = App::user();
+        if ($user === null) {
+            return false;
+        }
+
+        return Site::userBelongsTo((int) $user['userID'], Site::id(), self::db());
     }
 
     /**
@@ -412,6 +470,120 @@ class Venues
     }
 
     /**
+     * 🕰️ THE ONE RULE for which zone a venue save stores (#782), asked by the
+     * save handler (`venues/venue-save.php`, so a refusal can be worded) and
+     * again by saveVenue(), so no caller can store what it refuses.
+     *
+     *   - Empty (or not text at all): the ORGANISATION's own zone,
+     *     `Site::timezone()` — the one answer to that question (#604).
+     *   - A zone name PHP's main list knows (`Site::isZoneName()`, the test the
+     *     event form and the organisation form use): that zone.
+     *   - The venue's OWN stored text, unchanged, even if it fails that test:
+     *     a venue saved long ago as, say, "US/Eastern" must still be savable
+     *     when somebody only corrects its caretaker's number. Ask whether the
+     *     field CHANGED, not only what it holds (#667, #677).
+     *   - Anything else: null, meaning REFUSE. Nothing is stored.
+     *
+     * WHAT WAS WRONG. Empty became "Europe/London", and text PHP could not
+     * open was silently REPLACED by "Europe/London", for every customer
+     * anywhere; the form also arrived with "Europe/London" typed in. A
+     * booking's dates and times are a reading on the venue's clock, so a hall
+     * in Sydney saved that way had every event compared with its bookings on
+     * London's clock. Refused rather than replaced, because a zone nobody
+     * chose is the fault.
+     *
+     * @param mixed       $posted The posted zone (anything; only text counts).
+     * @param int         $siteId The organisation the venue belongs to.
+     * @param string|null $stored The venue's stored zone when editing; null when creating.
+     */
+    public static function zoneToStore(mixed $posted, int $siteId, ?string $stored): ?string
+    {
+        $zone = is_string($posted) === true ? trim($posted) : '';
+        if ($zone === '') {
+            return Site::timezone($siteId);
+        }
+        if (Site::isZoneName($zone) === true) {
+            return $zone;
+        }
+        if ($stored !== null && $zone === trim($stored)) {
+            return $zone;
+        }
+
+        return null;
+    }
+
+    /**
+     * 🌍 The organisation's country, as a two-letter code, or '' when none is
+     * known a venue could use (#935).
+     *
+     * Asked of Countries::ofOrganisation(), the ONE answer since #942: the
+     * organisation's own `org.address.countryCode` when it has chosen one at
+     * Admin, Settings, Organisation, else the installation's (asked by the
+     * installer, D-133), else ''. A value that is not two letters, or a read
+     * that fails, is '' (no country known), never a made-up one.
+     *
+     * The known limit #935 recorded here — that the install script seeded
+     * 'GB' and the shared address form filled an empty box with 'GB', so this
+     * still answered 'GB' wherever nobody had chosen — is gone with #942:
+     * nothing seeds or fills a country any more.
+     */
+    public static function organisationCountry(int $siteId): string
+    {
+        return Countries::ofOrganisation($siteId);
+    }
+
+    /**
+     * 🌍 THE ONE RULE for which country a venue save stores (#935), asked by the
+     * save handler (`venues/venue-save.php`, so a refusal can be worded) and
+     * again by saveVenue(), so no caller can store what it refuses. The same
+     * shape as zoneToStore().
+     *
+     *   - Not sent at all (or not text): on an EDIT, the venue's own stored
+     *     country, unchanged. Ask whether the field ARRIVED (#677): a form that
+     *     did not send it has not asked for a change.
+     *   - Empty, or not sent on a CREATE: the ORGANISATION's own country
+     *     (organisationCountry()), when it has one.
+     *   - Two letters: that country, in capitals.
+     *   - The venue's OWN stored text, unchanged, even if it fails that test, so
+     *     a venue can still be saved when somebody only corrects its caretaker.
+     *   - Anything else, or empty with no organisation country: null, meaning
+     *     REFUSE. Nothing is stored.
+     *
+     * WHAT WAS WRONG. The column defaulted to 'GB', the save turned a missing,
+     * empty or unreadable country into 'GB', and the form arrived with 'GB'
+     * typed in, for every customer anywhere: the same fault as the zone
+     * (#782). The country is handed to the geocoder as a hint, so a venue in
+     * France saved that way was looked up in Britain.
+     *
+     * @param mixed       $posted The posted country (anything; only text counts).
+     * @param int         $siteId The organisation the venue belongs to.
+     * @param string|null $stored The venue's stored country when editing; null when creating.
+     */
+    public static function countryToStore(mixed $posted, int $siteId, ?string $stored): ?string
+    {
+        if (is_string($posted) === false) {
+            if ($stored !== null) {
+                return $stored;
+            }
+            $posted = '';
+        }
+        $country = strtoupper(trim($posted));
+        if ($country === '') {
+            $own = self::organisationCountry($siteId);
+
+            return $own !== '' ? $own : null;
+        }
+        if (preg_match('/^[A-Z]{2}$/', $country) === 1) {
+            return $country;
+        }
+        if ($stored !== null && trim($posted) === trim($stored)) {
+            return $stored;
+        }
+
+        return null;
+    }
+
+    /**
      * $venueId = 0 creates; a positive id updates that row (site-scoped).
      * On create, seeds the six default usage types. Returns the id, or 0 on
      * validation failure (blank name / invalid landlord / etc).
@@ -449,15 +621,40 @@ class Venues
         $region = self::nullableTrim($data['region'] ?? null, 100);
         $postcode = self::nullableTrim($data['postcode'] ?? null, 20);
 
-        $countryCode = strtoupper(trim((string) ($data['countryCode'] ?? 'GB')));
-        if (preg_match('/^[A-Z]{2}$/', $countryCode) !== 1) {
-            $countryCode = 'GB';
+        // 📝 The venue as it stands, when editing: read here (it used to be read further
+        //    down) because the country rule needs the stored country (#935).
+        $old = null;
+        if ($venueId > 0) {
+            $old = self::getVenue($venueId, $siteId);
+            if ($old === null) {
+                return 0;
+            }
+        }
+
+        // 🌍 The venue's country (#935): asked of countryToStore(), the one rule, which the
+        //    save handler asks FIRST so it can word a refusal. It used to become 'GB' when
+        //    missing, empty or unreadable, for every customer anywhere.
+        $countryCode = self::countryToStore(
+            array_key_exists('countryCode', $data) === true ? $data['countryCode'] : null,
+            $siteId,
+            $old !== null ? (string) ($old['countryCode'] ?? '') : null
+        );
+        if ($countryCode === null) {
+            return 0;
         }
 
         // 📍 Geocoordinates / what3words (#456 Chunk A) — validated the
         // same as every other new location field; invalid non-empty W3W
         // is treated as null here (the HTTP handler pre-validates and
         // flashes — the model layer never fatals).
+        //
+        // A position TYPED but unusable is refused (#1030): the save handler
+        // asks GeoLocation::positionRefusal() FIRST so it can word the refusal;
+        // asked again here so that no other caller can drop a typed position
+        // (or wipe a stored one) without a word. It used to be saved as none.
+        if (GeoLocation::typedPositionProblem($data['latitude'] ?? null, $data['longitude'] ?? null) !== '') {
+            return 0;
+        }
         $coords = GeoLocation::validateCoords($data['latitude'] ?? null, $data['longitude'] ?? null);
         $w3w    = GeoLocation::validateW3W($data['what3words'] ?? null);
         $geocodedAt    = null;
@@ -486,7 +683,9 @@ class Venues
                 'region' => $region ?? null, 'postcode' => $postcode ?? null,
             ]);
             if ($addressForGeocode !== '') {
-                $geocoded = Geocoder::forward($addressForGeocode, $countryCode);
+                // 🏛️ A venue is a public place (D-183), so its remembered
+                //    answer is not personal data.
+                $geocoded = Geocoder::forward($addressForGeocode, $countryCode, Geocoder::KIND_PUBLIC);
                 if ($geocoded !== null) {
                     $coords = ['lat' => $geocoded['lat'], 'lng' => $geocoded['lng']];
                     $geocodedAt = date('Y-m-d H:i:s');
@@ -498,23 +697,17 @@ class Venues
         $latVal = $coords['lat'] ?? null;
         $lngVal = $coords['lng'] ?? null;
 
-        $timezone = trim((string) ($data['timezone'] ?? 'Europe/London'));
-        try {
-            new \DateTimeZone($timezone);
-        } catch (\Throwable $e) {
-            $timezone = 'Europe/London';
-        }
-
         $caretakerName = self::nullableTrim($data['caretakerName'] ?? null, 150);
         $caretakerPhone = self::nullableTrim($data['caretakerPhone'] ?? null, 50);
         $notes = self::nullableTrim($data['notes'] ?? null, 65000);
 
-        $old = null;
-        if ($venueId > 0) {
-            $old = self::getVenue($venueId, $siteId);
-            if ($old === null) {
-                return 0;
-            }
+        // 🕰️ The venue's clock (#782): asked of zoneToStore(), the one rule, which the save
+        //    handler asks FIRST so it can word a refusal. Asked again here so that no other
+        //    caller can store a zone the rule refuses. It used to become "Europe/London" when
+        //    empty or unreadable, for every customer anywhere.
+        $timezone = self::zoneToStore($data['timezone'] ?? '', $siteId, $old !== null ? (string) ($old['timezone'] ?? '') : null);
+        if ($timezone === null) {
+            return 0;
         }
 
         try {
@@ -1217,7 +1410,16 @@ class Venues
             . 'JOIN tblVenueStatuses st ON st.statusID = b.statusID '
             . 'LEFT JOIN tblVenueBookingGroups g ON g.groupID = b.groupID '
             . 'LEFT JOIN tblVenueAgreements ag ON ag.agreementID = b.agreementID '
-            . 'LEFT JOIN tblEvents e ON e.eventID = b.eventID '
+            // 👁️ EventVisibility (#514 D5, fix round 1: checker finding 2). Imported events are
+            // read-only, but a booking can still carry an eventID that was linked to one BEFORE
+            // this fix landed (validateEventForSite() below now refuses the link going forward,
+            // but it cannot reach back and unlink what is already in the database). This condition
+            // does not touch b.eventID itself — the stored number, and saveBooking()'s own audit
+            // snapshot which reads that number, are both untouched — it only stops the imported
+            // event's NAME (e.eventName above) reaching a viewer who the visibility rule would
+            // otherwise refuse the event to. Proven: without this, a plain member who gets a 404
+            // for the hidden event itself could still read its title on the booking page.
+            . 'LEFT JOIN tblEvents e ON e.eventID = b.eventID AND e.externalFeedID IS NULL '
             . 'WHERE b.bookingID = ? AND b.siteID = ? LIMIT 1'
         );
         if ($stmt === false) {
@@ -1407,9 +1609,22 @@ class Venues
                 $costPence = null;
             }
         }
-        $currency = strtoupper(trim((string) ($data['currency'] ?? 'GBP')));
-        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-            $currency = 'GBP';
+        // 💷 A currency the portal cannot store in hundredths, or does not know,
+        //    is REFUSED (it used to become GBP without a word). A NEW booking takes
+        //    the posted currency, else the organisation's. An EDITED one goes
+        //    through Currency::onEdit() (#966, D-139, round 4): its own unless a
+        //    currency was posted for it — never today's, and an unrecorded one
+        //    ('') stays unrecorded. (Round 3 kept a recorded one but stamped an
+        //    unrecorded one with today's, while its children stayed ''.)
+        $currency = strtoupper(trim((string) ($data['currency'] ?? '')));
+        if ($currency !== '' && Currency::isChoosable($currency) === false) {
+            $errors[] = 'The currency is not one the portal can use.';
+        }
+        $kept = $bookingId > 0 ? self::getBooking($bookingId, $siteId) : null;
+        if (is_array($kept) === true) {
+            $currency = Currency::onEdit((string) ($kept['currency'] ?? ''), $currency);
+        } elseif ($currency === '') {
+            $currency = Currency::ofOrganisation($siteId);
         }
 
         // ⏰ Time resolution (§3.4 rule)
@@ -1669,6 +1884,8 @@ class Venues
                 }
             }
 
+            // 💷 The column has no default since #966: name the organisation's currency.
+            $seriesCurrency = Currency::ofOrganisation($siteId);
             $created = [];
             foreach ($expansion['dates'] as $date) {
                 $window = self::resolveWindow($usageTypeId, $date, $siteId);
@@ -1676,15 +1893,16 @@ class Venues
                 $end = $window['end'] ?? null;
                 $bstmt = $db->prepare(
                     'INSERT INTO tblVenueBookings (siteID, venueID, roomID, groupID, bookingDate, usageTypeID, '
-                    . 'startTime, endTime, timesOverridden, statusID, notes, createdByID) '
-                    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)'
+                    . 'startTime, endTime, timesOverridden, statusID, notes, createdByID, `currency`) '
+                    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)'
                 );
                 if ($bstmt === false) {
                     continue;
                 }
                 $bstmt->bind_param(
-                    'iiiisissisi',
-                    $siteId, $venueId, $roomVal, $groupId, $date, $usageTypeId, $start, $end, $statusId, $notes, $actorUserId
+                    'iiiisissisis',
+                    $siteId, $venueId, $roomVal, $groupId, $date, $usageTypeId, $start, $end, $statusId, $notes, $actorUserId,
+                    $seriesCurrency
                 );
                 $ok = $bstmt->execute();
                 $bstmt->close();
@@ -2469,12 +2687,14 @@ class Venues
                 $notes = self::nullableTrim($row['rawNotes'] ?? null, 65000);
                 $ins = $db->prepare(
                     'INSERT INTO tblVenueBookings (siteID, venueID, bookingDate, usageTypeID, startTime, endTime, '
-                    . 'timesOverridden, statusID, notes, createdByID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    . 'timesOverridden, statusID, notes, createdByID, `currency`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
                 if ($ins === false) {
                     continue;
                 }
-                $ins->bind_param('iisississi', $siteId, $venueId, $bookingDate, $usageTypeId, $start, $end, $overridden, $statusId, $notes, $actorUserId);
+                // 💷 The column has no default since #966: name the organisation's currency.
+                $importCurrency = Currency::ofOrganisation($siteId);
+                $ins->bind_param('iisississis', $siteId, $venueId, $bookingDate, $usageTypeId, $start, $end, $overridden, $statusId, $notes, $actorUserId, $importCurrency);
                 $ok = $ins->execute();
                 $newBookingId = (int) $ins->insert_id;
                 $ins->close();
@@ -2688,9 +2908,22 @@ class Venues
         }
         $rateUnit = (string) ($data['rateUnit'] ?? '');
         $rateUnitVal = in_array($rateUnit, self::RATE_UNITS, true) === true ? $rateUnit : null;
-        $currency = strtoupper(trim((string) ($data['currency'] ?? 'GBP')));
-        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-            $currency = 'GBP';
+        // 💷 A currency the portal cannot store in hundredths, or does not know,
+        //    is REFUSED (it used to become GBP without a word). A NEW agreement takes
+        //    the posted currency, else the organisation's. An EDITED one goes
+        //    through Currency::onEdit() (#966, D-139, round 4): its own unless a
+        //    currency was posted for it — never today's, and an unrecorded one
+        //    ('') stays unrecorded. (Round 3 kept a recorded one but stamped an
+        //    unrecorded one with today's, while its children stayed ''.)
+        $currency = strtoupper(trim((string) ($data['currency'] ?? '')));
+        if ($currency !== '' && Currency::isChoosable($currency) === false) {
+            $errors[] = 'The currency is not one the portal can use.';
+        }
+        $kept = $agreementId > 0 ? self::getAgreement($agreementId, $siteId) : null;
+        if (is_array($kept) === true) {
+            $currency = Currency::onEdit((string) ($kept['currency'] ?? ''), $currency);
+        } elseif ($currency === '') {
+            $currency = Currency::ofOrganisation($siteId);
         }
         $status = (string) ($data['status'] ?? 'draft');
         if (in_array($status, self::AGREEMENT_STATUSES, true) === false) {
@@ -2969,6 +3202,46 @@ class Venues
     }
 
     /**
+     * 💷 Why an invoice's currency may NOT change to $newCurrency, or '' when
+     * it may (#966, D-139): refused while ANY of its lines or payments is in
+     * another currency than $newCurrency — an unrecorded ('') one included,
+     * so an unrecorded invoice with unrecorded payments cannot be given a
+     * currency its payments do not have. (Round 3 counted only children in
+     * the invoice's CURRENT currency and let an unrecorded invoice change
+     * freely.) Unreadable answers refuse, never allow. Asked once before the
+     * write and again under the invoice's lock (Currency::withParentLocked()).
+     */
+    public static function whyInvoiceCurrencyCannotChange(int $invoiceId, int $siteId, string $newCurrency): string
+    {
+        $old = self::getInvoice($invoiceId, $siteId);
+        $was = is_array($old) === true ? (string) ($old['currency'] ?? '') : '';
+        $new = strtoupper(trim($newCurrency));
+        if (is_array($old) === false || $new === $was) {
+            return '';
+        }
+        // Any line or payment NOT already in the new currency blocks the
+        // change — an unrecorded ('') invoice's unrecorded payments too, so
+        // the invoice and its payments always agree (round 4).
+        try {
+            $db   = App::db();
+            $stmt = $db->prepare(
+                'SELECT (SELECT COUNT(*) FROM `tblVenueInvoiceLines` WHERE `invoiceID` = ? AND `currency` <> ?)'
+                . ' + (SELECT COUNT(*) FROM `tblVenueInvoicePayments` WHERE `invoiceID` = ? AND `currency` <> ?) AS `n`'
+            );
+            $stmt->bind_param('isis', $invoiceId, $new, $invoiceId, $new);
+            $stmt->execute();
+            $n = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
+            $stmt->close();
+        } catch (\Throwable $e) {
+            return 'The invoice\'s currency could not be checked, so it was not changed.';
+        }
+
+        return $n > 0
+            ? 'This invoice has ' . $n . ' line(s) or payment(s) in another currency than ' . $new . ', so its currency cannot change to ' . $new . '.'
+            : '';
+    }
+
+    /**
      * @param array{tmp_name?: string, name?: string, size?: int, mime?: string} $data may include an optional single-file attachment already finfo-sniffed by the caller
      * @return array{id: int, errors: string[]}
      */
@@ -3000,11 +3273,35 @@ class Venues
         $dueDate = self::nullableDate($data['dueDate'] ?? null);
         $amountPence = (int) ($data['amountPence'] ?? -1);
         if ($amountPence <= 0) {
-            $errors[] = 'Amount must be a positive number of pence.';
+            $errors[] = 'The amount must be more than zero.';
         }
-        $currency = strtoupper(trim((string) ($data['currency'] ?? 'GBP')));
-        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-            $currency = 'GBP';
+        // 💷 A currency the portal cannot store in hundredths, or does not know,
+        //    is REFUSED (it used to become GBP without a word). A NEW invoice takes
+        //    the posted currency, else the organisation's. An EDITED one goes
+        //    through Currency::onEdit() (#966, D-139, round 4): its own unless a
+        //    currency was posted for it — never today's, and an unrecorded one
+        //    ('') stays unrecorded. (Round 3 kept a recorded one but stamped an
+        //    unrecorded one with today's, while its children stayed ''.)
+        $currency = strtoupper(trim((string) ($data['currency'] ?? '')));
+        if ($currency !== '' && Currency::isChoosable($currency) === false) {
+            $errors[] = 'The currency is not one the portal can use.';
+        }
+        $postedCurrency = $currency; // asked again under the invoice's lock below
+        $kept = $invoiceId > 0 ? self::getInvoice($invoiceId, $siteId) : null;
+        if (is_array($kept) === true) {
+            $currency = Currency::onEdit((string) ($kept['currency'] ?? ''), $currency);
+        } elseif ($currency === '') {
+            $currency = Currency::ofOrganisation($siteId);
+        }
+        // 💷 An invoice with lines or payments in its currency keeps that
+        //    currency (#966, D-139): those rows keep theirs, so relabelling the
+        //    invoice would make it disagree with its own payments. Refused rather
+        //    than relabelled: a refusal can be lifted later, a relabel cannot.
+        if ($invoiceId > 0 && $errors === []) {
+            $currencyRefusal = self::whyInvoiceCurrencyCannotChange($invoiceId, $siteId, $currency);
+            if ($currencyRefusal !== '') {
+                $errors[] = $currencyRefusal;
+            }
         }
         $notes = self::nullableTrim($data['notes'] ?? null, 65000);
 
@@ -3038,6 +3335,18 @@ class Venues
             }
         }
 
+        /** Delete the file THIS request stored, when the save does not happen. */
+        $dropNewFile = static function () use ($filePath): void {
+            if ($filePath === null) {
+                return;
+            }
+            $full = rtrim(PORTAL_ROOT, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR
+                . 'venues' . DIRECTORY_SEPARATOR . 'invoices' . DIRECTORY_SEPARATOR . basename($filePath);
+            if (is_file($full) === true) {
+                unlink($full);
+            }
+        };
+
         $newData = [
             'venueID' => $venueId, 'agreementID' => $agreementId, 'invoiceRef' => $invoiceRef,
             'issueDate' => $issueDate, 'dueDate' => $dueDate, 'amountPence' => $amountPence, 'currency' => $currency,
@@ -3045,46 +3354,76 @@ class Venues
 
         try {
             if ($invoiceId > 0) {
-                $old = self::getInvoice($invoiceId, $siteId);
-                if ($old === null) {
-                    return ['id' => 0, 'errors' => ['Invoice not found.']];
+                // 🔒 #647's rule for money (#966 rounds 5-6): inside
+                //    Currency::withParentLocked(), which begins the transaction,
+                //    locks the invoice row FIRST and rolls back on ANY throw. Under
+                //    that lock the invoice's currency, and its lines and payments,
+                //    are read AGAIN, so a payment recorded between the check above
+                //    and this write cannot leave the invoice in a currency its own
+                //    payments disagree with. Line and payment writers take the
+                //    same lock.
+                $outcome = Currency::withParentLocked($db, 'tblVenueInvoices', $invoiceId, $siteId,
+                    static function (?string $lockedCurrency) use (
+                        $db, $invoiceId, $siteId, $postedCurrency, $agreementId, $invoiceRef, $description, $periodStart,
+                        $periodEnd, $issueDate, $dueDate, $amountPence, $notes, $fileName, $filePath, $fileSize, $mimeType,
+                        &$newData
+                    ): array {
+                        if ($lockedCurrency === null) {
+                            return ['error' => 'Invoice not found.', 'id' => 0];
+                        }
+                        $currency = Currency::onEdit($lockedCurrency, $postedCurrency);
+                        $lockedRefusal = self::whyInvoiceCurrencyCannotChange($invoiceId, $siteId, $currency);
+                        if ($lockedRefusal !== '') {
+                            return ['error' => $lockedRefusal, 'id' => $invoiceId];
+                        }
+                        $newData['currency'] = $currency;
+                        $old = self::getInvoice($invoiceId, $siteId);
+                        $oldFilePath = $old['filePath'] ?? null;
+                        // 📎 A file was uploaded: write its columns whether or not the
+                        //    invoice had one before (#966 round 7). This used to ask
+                        //    for an OLD file as well, so attaching the FIRST file to an
+                        //    invoice took the no-file UPDATE, answered "Invoice saved."
+                        //    and left the stored PDF named by no row. $oldFilePath is
+                        //    only for deleting a file this one REPLACES, after commit.
+                        if ($filePath !== null) {
+                            $stmt = $db->prepare(
+                                'UPDATE tblVenueInvoices SET agreementID = ?, invoiceRef = ?, description = ?, periodStart = ?, '
+                                . 'periodEnd = ?, issueDate = ?, dueDate = ?, amountPence = ?, currency = ?, notes = ?, '
+                                . 'fileName = ?, filePath = ?, fileSize = ?, mimeType = ? WHERE invoiceID = ? AND siteID = ?'
+                            );
+                            // SEC-01 fix: 16 placeholders (14 SET + 2 WHERE)/16 vars need 16 type chars (was 15: 'issssssisssssii').
+                            $stmt->bind_param(
+                                'issssssissssisii',
+                                $agreementId, $invoiceRef, $description, $periodStart, $periodEnd, $issueDate, $dueDate,
+                                $amountPence, $currency, $notes, $fileName, $filePath, $fileSize, $mimeType, $invoiceId, $siteId
+                            );
+                        } else {
+                            $stmt = $db->prepare(
+                                'UPDATE tblVenueInvoices SET agreementID = ?, invoiceRef = ?, description = ?, periodStart = ?, '
+                                . 'periodEnd = ?, issueDate = ?, dueDate = ?, amountPence = ?, currency = ?, notes = ? '
+                                . 'WHERE invoiceID = ? AND siteID = ?'
+                            );
+                            $stmt->bind_param(
+                                'issssssissii',
+                                $agreementId, $invoiceRef, $description, $periodStart, $periodEnd, $issueDate, $dueDate,
+                                $amountPence, $currency, $notes, $invoiceId, $siteId
+                            );
+                        }
+                        $ok = $stmt->execute();
+                        $stmt->close();
+                        if ($ok === false) {
+                            throw new \RuntimeException('The invoice update was not written.');
+                        }
+
+                        return ['error' => null, 'id' => $invoiceId, 'old' => $old, 'oldFilePath' => $oldFilePath];
+                    });
+                if ($outcome['error'] !== null) {
+                    // A refused save keeps nothing it stored: the file this request
+                    // moved in would otherwise be left with no row naming it.
+                    $dropNewFile();
+                    return ['id' => $outcome['id'], 'errors' => [$outcome['error']]];
                 }
-                $oldFilePath = $old['filePath'] ?? null;
-                if ($filePath !== null && $oldFilePath !== null) {
-                    $stmt = $db->prepare(
-                        'UPDATE tblVenueInvoices SET agreementID = ?, invoiceRef = ?, description = ?, periodStart = ?, '
-                        . 'periodEnd = ?, issueDate = ?, dueDate = ?, amountPence = ?, currency = ?, notes = ?, '
-                        . 'fileName = ?, filePath = ?, fileSize = ?, mimeType = ? WHERE invoiceID = ? AND siteID = ?'
-                    );
-                } else {
-                    $stmt = $db->prepare(
-                        'UPDATE tblVenueInvoices SET agreementID = ?, invoiceRef = ?, description = ?, periodStart = ?, '
-                        . 'periodEnd = ?, issueDate = ?, dueDate = ?, amountPence = ?, currency = ?, notes = ? '
-                        . 'WHERE invoiceID = ? AND siteID = ?'
-                    );
-                }
-                if ($stmt === false) {
-                    return ['id' => 0, 'errors' => ['Could not save invoice.']];
-                }
-                if ($filePath !== null) {
-                    // SEC-01 fix: 16 placeholders (14 SET + 2 WHERE)/16 vars need 16 type chars (was 15: 'issssssisssssii').
-                    $stmt->bind_param(
-                        'issssssissssisii',
-                        $agreementId, $invoiceRef, $description, $periodStart, $periodEnd, $issueDate, $dueDate,
-                        $amountPence, $currency, $notes, $fileName, $filePath, $fileSize, $mimeType, $invoiceId, $siteId
-                    );
-                } else {
-                    $stmt->bind_param(
-                        'issssssissii',
-                        $agreementId, $invoiceRef, $description, $periodStart, $periodEnd, $issueDate, $dueDate,
-                        $amountPence, $currency, $notes, $invoiceId, $siteId
-                    );
-                }
-                $ok = $stmt->execute();
-                $stmt->close();
-                if ($ok === false) {
-                    return ['id' => 0, 'errors' => ['Could not save invoice.']];
-                }
+                $oldFilePath = $outcome['oldFilePath'];
                 if ($filePath !== null && $oldFilePath !== null) {
                     $oldFull = rtrim(PORTAL_ROOT, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR
                         . 'venues' . DIRECTORY_SEPARATOR . 'invoices' . DIRECTORY_SEPARATOR . basename((string) $oldFilePath);
@@ -3092,7 +3431,7 @@ class Venues
                         unlink($oldFull);
                     }
                 }
-                self::audit('tblVenueInvoices', $invoiceId, 'update', $old, $newData, $actorUserId);
+                self::audit('tblVenueInvoices', $invoiceId, 'update', $outcome['old'], $newData, $actorUserId);
                 return ['id' => $invoiceId, 'errors' => []];
             }
 
@@ -3118,7 +3457,10 @@ class Venues
             }
             self::audit('tblVenueInvoices', $newId, 'create', null, $newData, $actorUserId);
             return ['id' => $newId, 'errors' => []];
-        } catch (\mysqli_sql_exception $e) {
+        } catch (\Throwable $e) {
+            // Currency::withParentLocked() has already rolled back an update; a
+            // failed create wrote nothing. Either way the stored file goes.
+            $dropNewFile();
             error_log('Venues::saveInvoice() failed: ' . $e->getMessage());
             return ['id' => $invoiceId, 'errors' => ['Could not save invoice.']];
         }
@@ -3203,22 +3545,44 @@ class Venues
         }
 
         try {
-            $stmt = $db->prepare('INSERT INTO tblVenueInvoiceLines (siteID, invoiceID, bookingID, amountPence) VALUES (?, ?, ?, ?)');
-            if ($stmt === false) {
-                return ['lineID' => 0, 'error' => 'Could not allocate line.'];
-            }
-            $stmt->bind_param('iiii', $siteId, $invoiceId, $bookingId, $amountPence);
-            $ok = $stmt->execute();
-            $newId = (int) $stmt->insert_id;
-            $stmt->close();
-            if ($ok === false || $newId <= 0) {
-                return ['lineID' => 0, 'error' => 'Could not allocate line.'];
-            }
-            self::audit('tblVenueInvoiceLines', $newId, 'create', null, ['invoiceID' => $invoiceId, 'bookingID' => $bookingId], $actorUserId);
-            return ['lineID' => $newId, 'error' => null];
+            // 🔒 Inside Currency::withParentLocked() (#966 rounds 5-6): the invoice
+            //    row is locked first, so its currency cannot change between the
+            //    subquery below reading it and the line landing; any throw rolls back.
+            $newId = Currency::withParentLocked($db, 'tblVenueInvoices', $invoiceId, $siteId,
+                static function (?string $invoiceCurrency) use ($db, $siteId, $invoiceId, $bookingId, $amountPence): int {
+                    if ($invoiceCurrency === null) {
+                        return 0;
+                    }
+                    // 💷 A line is in its INVOICE's currency, kept on the row (D-139).
+                    $stmt = $db->prepare('INSERT INTO tblVenueInvoiceLines (siteID, invoiceID, bookingID, amountPence, `currency`) '
+                        . 'VALUES (?, ?, ?, ?, (SELECT `i`.`currency` FROM `tblVenueInvoices` `i` WHERE `i`.`invoiceID` = ?))');
+                    $stmt->bind_param('iiiii', $siteId, $invoiceId, $bookingId, $amountPence, $invoiceId);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return $id;
+                });
         } catch (\mysqli_sql_exception $e) {
-            return ['lineID' => 0, 'error' => 'That booking is already allocated to this invoice.'];
+            // 1062 is the one-line-per-booking key: the booking is already on
+            // this invoice. Anything else (a lock-wait timeout, 1205, included)
+            // is NOT that, and saying so would be untrue (round 6 of the check).
+            if ($e->getCode() === 1062) {
+                return ['lineID' => 0, 'error' => 'That booking is already allocated to this invoice.'];
+            }
+            // 1264 (out of range) is the VALUE, not the moment: trying again
+            // would fail the same way, so it is not "try again" (round 8).
+            if ($e->getCode() === 1264) {
+                return ['lineID' => 0, 'error' => 'The amount is too large to store. Nothing was allocated.'];
+            }
+            error_log('Venues::allocateInvoiceLine() failed: ' . $e->getMessage());
+            return ['lineID' => 0, 'error' => 'The line could not be allocated just now. Please try again.'];
         }
+        if ($newId <= 0) {
+            return ['lineID' => 0, 'error' => 'Could not allocate line.'];
+        }
+        self::audit('tblVenueInvoiceLines', $newId, 'create', null, ['invoiceID' => $invoiceId, 'bookingID' => $bookingId], $actorUserId);
+        return ['lineID' => $newId, 'error' => null];
     }
 
     public static function removeInvoiceLine(int $lineId, int $siteId, int $actorUserId): bool
@@ -3251,7 +3615,7 @@ class Venues
         $errors = [];
         $amountPence = (int) ($data['amountPence'] ?? -1);
         if ($amountPence <= 0) {
-            $errors[] = 'Amount must be a positive number of pence.';
+            $errors[] = 'The amount must be more than zero.';
         }
         $paidDate = self::nullableDate($data['paidDate'] ?? null);
         if ($paidDate === null) {
@@ -3264,42 +3628,56 @@ class Venues
         $reference = self::nullableTrim($data['reference'] ?? null, 100);
         $notes = self::nullableTrim($data['notes'] ?? null, 500);
 
-        // 🛡️ SEC-03: reject a payment that would push total-paid past the
-        //     invoice's amountPence. Mirrors the already-paid SUM query in
-        //     recomputeInvoiceStatus() below. Partial payments that sum to
-        //     <= the invoice total are still allowed.
-        if ($amountPence > 0) {
-            $sumStmt = $db->prepare('SELECT COALESCE(SUM(amountPence), 0) AS total FROM tblVenueInvoicePayments WHERE invoiceID = ? AND siteID = ?');
-            if ($sumStmt !== false) {
-                $sumStmt->bind_param('ii', $invoiceId, $siteId);
-                $sumStmt->execute();
-                $alreadyPaid = (int) ($sumStmt->get_result()->fetch_assoc()['total'] ?? 0);
-                $sumStmt->close();
-                $invoiceAmount = (int) ($invoice['amountPence'] ?? 0);
-                if (($alreadyPaid + $amountPence) > $invoiceAmount) {
-                    $errors[] = 'Payment exceeds the invoice\'s outstanding balance.';
-                }
-            }
-        }
-
         if (count($errors) > 0) {
             return ['payID' => 0, 'errors' => $errors];
         }
 
-        $stmt = $db->prepare(
-            'INSERT INTO tblVenueInvoicePayments (siteID, invoiceID, paidDate, amountPence, method, reference, notes, recordedByID) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        if ($stmt === false) {
+        // 🔒 Inside Currency::withParentLocked() (#966 rounds 5-6): the invoice
+        //    row is locked first, so its currency cannot change between the
+        //    subquery reading it and the payment landing, and two payments at
+        //    once cannot both pass the balance check below (each waits for the
+        //    other's lock, then sees its payment). Any throw rolls back.
+        try {
+            $outcome = Currency::withParentLocked($db, 'tblVenueInvoices', $invoiceId, $siteId,
+                static function (?string $invoiceCurrency) use ($db, $siteId, $invoiceId, $paidDate, $amountPence, $method, $reference, $notes, $actorUserId): array {
+                    if ($invoiceCurrency === null) {
+                        return ['payID' => 0, 'error' => 'Invoice not found.'];
+                    }
+                    // 🛡️ SEC-03, now UNDER the lock (round 6 of #966's check): reject a
+                    //     payment that would push total-paid past the invoice's
+                    //     amountPence. Partial payments up to the total are allowed.
+                    $sumStmt = $db->prepare(
+                        'SELECT COALESCE(SUM(`p`.`amountPence`), 0) AS `paid`, MAX(`i`.`amountPence`) AS `owed` '
+                        . 'FROM `tblVenueInvoices` `i` LEFT JOIN `tblVenueInvoicePayments` `p` ON `p`.`invoiceID` = `i`.`invoiceID` '
+                        . 'WHERE `i`.`invoiceID` = ? AND `i`.`siteID` = ?'
+                    );
+                    $sumStmt->bind_param('ii', $invoiceId, $siteId);
+                    $sumStmt->execute();
+                    $sums = $sumStmt->get_result()->fetch_assoc();
+                    $sumStmt->close();
+                    if (((int) ($sums['paid'] ?? 0) + $amountPence) > (int) ($sums['owed'] ?? 0)) {
+                        return ['payID' => 0, 'error' => 'Payment exceeds the invoice\'s outstanding balance.'];
+                    }
+                    $stmt = $db->prepare(
+                        // 💷 A payment is in its INVOICE's currency, kept on the row (D-139).
+                        'INSERT INTO tblVenueInvoicePayments (siteID, invoiceID, paidDate, amountPence, method, reference, notes, recordedByID, `currency`) '
+                        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT `i`.`currency` FROM `tblVenueInvoices` `i` WHERE `i`.`invoiceID` = ?))'
+                    );
+                    $stmt->bind_param('iisisssii', $siteId, $invoiceId, $paidDate, $amountPence, $method, $reference, $notes, $actorUserId, $invoiceId);
+                    $stmt->execute();
+                    $id = (int) $stmt->insert_id;
+                    $stmt->close();
+
+                    return ['payID' => $id, 'error' => $id > 0 ? null : 'Could not record payment.'];
+                });
+        } catch (\Throwable $e) {
+            error_log('Venues::recordPayment() failed: ' . $e->getMessage());
             return ['payID' => 0, 'errors' => ['Could not record payment.']];
         }
-        $stmt->bind_param('iisisssi', $siteId, $invoiceId, $paidDate, $amountPence, $method, $reference, $notes, $actorUserId);
-        $ok = $stmt->execute();
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
-        if ($ok === false || $newId <= 0) {
-            return ['payID' => 0, 'errors' => ['Could not record payment.']];
+        if ($outcome['error'] !== null) {
+            return ['payID' => 0, 'errors' => [$outcome['error']]];
         }
+        $newId = (int) $outcome['payID'];
         self::audit('tblVenueInvoicePayments', $newId, 'create', null, ['amountPence' => $amountPence, 'paidDate' => $paidDate], $actorUserId);
         self::recomputeInvoiceStatus($invoiceId);
         return ['payID' => $newId, 'errors' => []];
@@ -3506,12 +3884,10 @@ class Venues
             $roomId = null;
         }
 
-        try {
-            $evTzName = (string) ($event['timezone'] ?? '');
-            $evTz = new \DateTimeZone($evTzName !== '' ? $evTzName : 'Europe/London');
-        } catch (\Throwable $e) {
-            $evTz = new \DateTimeZone('Europe/London');
-        }
+        // 🕰️ The event's own zone, or the organisation's when the stored one
+        //    cannot be opened (#604). The fallback used to be "Europe/London",
+        //    typed in here, which is wrong for a customer anywhere else.
+        $evTz = Site::zoneFor((string) ($event['timezone'] ?? ''));
         $venTz = self::venueTimezone($venue);
 
         $startRaw = (string) $event['startDateTime'];
@@ -3590,6 +3966,15 @@ class Venues
             $confirmedCovering = array_values(array_filter($rows, static function (array $r) use ($ls, $le): bool {
                 return (int) $r['countsAsConfirmed'] === 1 && (int) $r['isBookable'] === 1
                     && $r['startTime'] !== null && $r['endTime'] !== null
+                    // 🕐 COMPARED AS TEXT, AND THAT IS THE FIX, NOT AN
+                    //    OVERSIGHT (#435, #777). These are readings from a
+                    //    clock — "19:00 to 21:00" — and a reading is not a
+                    //    point in history until something gives it a date AND
+                    //    a zone. Comparing them as moments broke on the
+                    //    clock-change weekend, which is what #435 was; as
+                    //    text, `'19:00' <= '21:00'` is right on every day of
+                    //    the year in every zone. Do not "improve" this into a
+                    //    `strtotime()` or a `DateTimeImmutable`.
                     && (string) $r['startTime'] <= $ls && (string) $r['endTime'] >= $le;
             }));
             $anyConfirmedBookable = array_values(array_filter($rows, static fn (array $r): bool => (int) $r['countsAsConfirmed'] === 1 && (int) $r['isBookable'] === 1));
@@ -3827,8 +4212,12 @@ class Venues
         $placeholders = implode(',', array_fill(0, count($roleKeys), '?'));
         $sql = 'SELECT DISTINCT u.emailAddress AS email FROM tblUsers u '
             . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-            . 'LEFT JOIN tblUserRoles ur ON ur.userID = u.userID '
-            . 'LEFT JOIN tblRoles r ON r.roleID = ur.roleID '
+            // 🏷️ #516: tblUserSites joined first, so tblUserRoles ties to
+            // it and tblRoles to tblUserRoles — a venue_manager (or
+            // configured reminder role) held in a DIFFERENT organisation
+            // must not count for this one.
+            . 'LEFT JOIN tblUserRoles ur ON ur.userID = u.userID AND ur.siteID = us.siteID '
+            . 'LEFT JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID '
             . 'WHERE u.isActive = 1 AND u.emailAddress IS NOT NULL AND u.emailAddress != "" '
             . "AND (u.isAdmin = 1 OR u.isRootAdmin = 1 OR us.isSiteAdmin = 1 OR us.isSiteRootAdmin = 1 OR r.roleKey IN ({$placeholders}))";
         $stmt = $db->prepare($sql);
@@ -3973,15 +4362,25 @@ class Venues
         return ($result >= '2000-01-01' && $result <= '2100-12-31') ? $result : null;
     }
 
-    /** Guarded DateTimeZone construction — fallback Europe/London on any invalid stored value. */
+    /**
+     * 🕰️ The clock a venue's bookings are read on (#782): its stored zone when
+     * PHP can open it, and the venue's ORGANISATION's own zone when it cannot,
+     * through `Site::zoneFor()` — the portal's one rule for a stored zone,
+     * which the event's side of classifyEventCoverage() already asks.
+     *
+     * WHAT WAS WRONG. Empty or unreadable text fell back to "Europe/London",
+     * typed in here, while the EVENT beside it fell back to the organisation's
+     * own zone. So for a hall in Sydney whose zone could not be read, an event
+     * at 08:00 Sydney was converted to London's clock and compared with the
+     * PREVIOUS day's bookings.
+     *
+     * @param array<string, mixed> $venue A venue row (needs `timezone` and `siteID`).
+     */
     private static function venueTimezone(array $venue): \DateTimeZone
     {
-        try {
-            $tz = (string) ($venue['timezone'] ?? '');
-            return new \DateTimeZone($tz !== '' ? $tz : 'Europe/London');
-        } catch (\Throwable $e) {
-            return new \DateTimeZone('Europe/London');
-        }
+        $siteId = isset($venue['siteID']) === true ? (int) $venue['siteID'] : null;
+
+        return Site::zoneFor((string) ($venue['timezone'] ?? ''), $siteId);
     }
 
     /* -- Cross-tenant validation probes (security item 2) -- one prepared SELECT each -- */
@@ -4085,7 +4484,16 @@ class Venues
             return null;
         }
         $db = self::db();
-        $stmt = $db->prepare('SELECT * FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 LIMIT 1');
+        // 👁️ EventVisibility (#514 D5, fix round 1: checker finding 2). Imported events are
+        // read-only everywhere outside the calendar itself, so a venue booking must never be able
+        // to link one — proven before this fix that a forged save linked a HIDDEN imported event
+        // to a booking, and the linked event's name then leaked (see getBooking() above) to a
+        // plain member the visibility rule refuses the event itself to. This makes an imported
+        // event's number answer "Invalid event." here exactly as a missing number already does —
+        // the #503 shape: a refusal must not be distinguishable from "not found".
+        $stmt = $db->prepare(
+            'SELECT * FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1'
+        );
         if ($stmt === false) {
             return null;
         }

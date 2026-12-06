@@ -57,7 +57,8 @@ class ExpensePdf
 
         // 📦 Load line items
         $it = $mysqli->prepare(
-            'SELECT itemName, quantity, unitCost, lineTotal FROM tblExpenseClaimItems WHERE claimID = ?'
+            'SELECT itemName, quantity, unitCost, lineTotal, `quotedCurrency`, `quotedLineTotal` '
+            . 'FROM tblExpenseClaimItems WHERE claimID = ?'
         );
         if ($it === false) {
             return false;
@@ -70,9 +71,12 @@ class ExpensePdf
         // ✅ Load approval history (if any approvals exist)
         $approvals = [];
         $apStmt = $mysqli->prepare(
+            // LEFT JOIN, not JOIN: an approver who has been forgotten has
+            // their number emptied on the approval (migration 192), and a
+            // plain JOIN then dropped the approval from the printed claim.
             'SELECT A.decision, A.comments, A.approverRole, A.decidedAt, U.fullName AS approverName '
             . 'FROM tblExpenseClaimApprovals A '
-            . 'JOIN tblUsers U ON U.userID = A.userID '
+            . 'LEFT JOIN tblUsers U ON U.userID = A.userID '
             . 'WHERE A.claimID = ? '
             . 'ORDER BY A.decidedAt ASC'
         );
@@ -101,6 +105,11 @@ class ExpensePdf
 
         // 📋 Get org name from settings for PDF header
         $orgName = $SETTINGS['site']['name'] ?? 'Organisation';
+
+        // 💷 The claim's OWN currency (#966, D-139): the one it was made in.
+        //    An older claim that recorded none prints no currency rather than
+        //    borrowing today's.
+        $claimCurrency = (string) ($claim['currency'] ?? '');
 
         // 🖨️ Build HTML
         ob_start(); ?>
@@ -144,21 +153,28 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
 
 <!-- 📦 Line Items -->
 <table class="table">
-    <thead><tr><th>Description</th><th>Qty</th><th>Unit &pound;</th><th>Line &pound;</th></tr></thead>
+    <thead><tr><th>Description</th><th>Qty</th><th>Unit, as quoted</th><th>Line, in the claim's currency</th></tr></thead>
     <tbody>
     <?php foreach ($items as $item): ?>
         <tr>
             <td><?php echo htmlspecialchars($item['itemName'], ENT_QUOTES, 'UTF-8'); ?></td>
             <td><?php echo (int) $item['quantity']; ?></td>
-            <td><?php echo number_format((float) $item['unitCost'], 2); ?></td>
-            <td><?php echo number_format((float) $item['lineTotal'], 2); ?></td>
+            <?php
+            $lineQuoted = (string) ($item['quotedCurrency'] ?? '') !== '' ? (string) $item['quotedCurrency'] : $claimCurrency;
+            $lineRate   = $item['quotedLineTotal'] !== null
+                ? \Portal\Core\ExpenseRules::rateWords((float) $item['quotedLineTotal'], $lineQuoted, (float) $item['lineTotal'], $claimCurrency)
+                : '';
+            ?>
+            <td><?php echo htmlspecialchars(\Portal\Core\Currency::formatMajor((float) $item['unitCost'], $lineQuoted), ENT_QUOTES, 'UTF-8'); ?></td>
+            <td><?php echo htmlspecialchars(\Portal\Core\Currency::formatMajor((float) $item['lineTotal'], $claimCurrency), ENT_QUOTES, 'UTF-8'); ?>
+                <?php if ($lineRate !== ''): ?><br><small><?php echo htmlspecialchars(\Portal\Core\Currency::formatMajor((float) $item['quotedLineTotal'], $lineQuoted) . ' quoted; ' . $lineRate, ENT_QUOTES, 'UTF-8'); ?></small><?php endif; ?></td>
         </tr>
     <?php endforeach; ?>
     </tbody>
     <tfoot>
         <tr>
             <td colspan="3" class="total">Total</td>
-            <td class="total">&pound;<?php echo number_format((float) $claim['totalAmount'], 2); ?></td>
+            <td class="total"><?php echo htmlspecialchars(\Portal\Core\Currency::formatMajor((float) $claim['totalAmount'], $claimCurrency), ENT_QUOTES, 'UTF-8'); ?></td>
         </tr>
     </tfoot>
 </table>
@@ -171,7 +187,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
     <tbody>
     <?php foreach ($approvals as $ap): ?>
         <tr>
-            <td><?php echo htmlspecialchars($ap['approverName'], ENT_QUOTES, 'UTF-8'); ?></td>
+            <td><?php echo htmlspecialchars((string) ($ap['approverName'] ?? 'Approver\'s details removed'), ENT_QUOTES, 'UTF-8'); ?></td>
             <td><?php echo htmlspecialchars(self::formatRole($ap['approverRole'] ?? 'approver'), ENT_QUOTES, 'UTF-8'); ?></td>
             <td>
                 <span class="badge badge-<?php echo strtolower($ap['decision']) === 'approved' ? 'approved' : 'rejected'; ?>">
@@ -230,11 +246,12 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
                 break;
         }
 
-        // 💾 Save PDF to uploads directory
-        $storeDir = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'pdfs';
-        $filename = 'claim_' . $claimID . '.pdf';
-        $path = $storeDir . DIRECTORY_SEPARATOR . $filename;
-        $saved = Pdf::create($html, $path, $wm);
+        // 💾 Save PDF to uploads directory — at the ONE path `pathFor()` names,
+        //    which the submit handler also asks so it can remove this file
+        //    when the claim is not saved (#869).
+        $path     = self::pathFor($claimID);
+        $filename = basename($path);
+        $saved    = Pdf::create($html, $path, $wm);
 
         if ($saved !== false) {
             // 📋 Update tblExpenseClaims.fileName
@@ -247,13 +264,15 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
 
             // 📋 Record file version in tblExpenseClaimFiles with stage
             $fileStmt = $mysqli->prepare(
-                'INSERT INTO tblExpenseClaimFiles (claimID, originalFilename, storedFilename, fileSize, fileType, stage) '
+                'INSERT INTO tblExpenseClaimFiles (claimID, fileLabel, storedFilename, fileSize, fileType, stage) '
                 . 'VALUES (?, ?, ?, 0, ?, ?)'
             );
             if ($fileStmt !== false) {
-                $origName = 'Claim_' . $claimID . '_' . ucfirst(strtolower($status)) . '.pdf';
+                // Named `$label` and not `$origName` since #714: it never was
+                // an original name, and the column is `fileLabel` now.
+                $label   = 'Claim_' . $claimID . '_' . ucfirst(strtolower($status)) . '.pdf';
                 $pdfType  = 'application/pdf';
-                $fileStmt->bind_param('issss', $claimID, $origName, $filename, $pdfType, $status);
+                $fileStmt->bind_param('issss', $claimID, $label, $filename, $pdfType, $status);
                 $fileStmt->execute();
                 $fileStmt->close();
             }
@@ -261,6 +280,29 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
             return $saved;
         }
         return false;
+    }
+
+    /**
+     * 📍 Where a claim's PDF is kept: the ONE place the path is built.
+     *
+     * Every stage of a claim writes the SAME file (`claim_<id>.pdf`), each
+     * replacing the last. `generate()` writes it here, and
+     * `expenses/submit/save.php` asks this too, so that a claim which is NOT
+     * saved takes its PDF with it (#869). Before that, a claim rolled back
+     * after this file had been written left it on disk — the claimant's name,
+     * department and every figure — with no claim row pointing at it, so no
+     * erasure could ever find it. Two places building the name would be two
+     * places to change, and the one that drifted would be the clean-up, which
+     * would then simply stop finding anything.
+     *
+     * @param int $claimID The claim's number.
+     *
+     * @return string An absolute path under `_uploads/pdfs`.
+     */
+    public static function pathFor(int $claimID): string
+    {
+        return PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'pdfs'
+            . DIRECTORY_SEPARATOR . 'claim_' . $claimID . '.pdf';
     }
 
     /**

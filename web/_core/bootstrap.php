@@ -8,12 +8,13 @@
  * into a multidimensional array, initialises the App registry and Debug timer,
  * registers the PSR-4-lite autoloader, and wires global error/exception handlers.
  *
- * This file is loaded by the single front controller (public_html/index.php),
- * and can also be conditionally loaded by individual app files for
- * standalone/debug use. Branch-based deploy targets the same source dir to
- * different server destinations (alpha → public_html_dev/ on server,
- * beta → public_html_beta/ on server, main → public_html/ on server) — so
- * there's no longer a per-channel front controller in the repo.
+ * This file is loaded by the single front controller (index.php in the web
+ * folder), and can also be conditionally loaded by individual app files for
+ * standalone/debug use. There is one front controller for every release
+ * channel. Which channel an installation is comes from the PORTAL_ENV
+ * setting, else its `.channel` file, else one of three known web folder
+ * names, else it is assumed to be live (see _core/Channel.php). The web
+ * folder may be called anything the hosting calls it.
  *
  * All conditional logic uses full IF notation for human readability, per code
  * style guidelines.
@@ -59,6 +60,36 @@ define('PORTAL_APPS',   PORTAL_ROOT . DIRECTORY_SEPARATOR . '_apps');
 define('PORTAL_VENDOR', PORTAL_ROOT . DIRECTORY_SEPARATOR . '_vendor');
 define('PORTAL_SQL',    PORTAL_ROOT . DIRECTORY_SEPARATOR . '_sql');
 
+// 🌐 PORTAL_WEBROOT — the web folder: the one the web server serves, which
+//    holds index.php, the offline page, the manifest and /assets.
+//
+//    The two front controllers (index.php and error.php) define it as their
+//    OWN folder before loading this file, so it is right whatever the hosting
+//    calls that folder: public_html, httpdocs, www, admin_html.
+//
+//    WHAT WAS WRONG: five places built the path with the name 'public_html'
+//    typed in (Router twice, Auth, ReservedKeys, manifest.php). On hosting
+//    with any other name the manifest, robots.txt, the sitemap and the API
+//    description answered "page not found", the offline page could not be
+//    shown at all, and no name was reserved against an organisation's key
+//    for being a real file or folder in the web folder.
+//
+//    The line below is only for code that loads this file WITHOUT a front
+//    controller: a command-line tool, or a test. It falls back to the name the
+//    product is shipped with. WHAT IT CANNOT DO: know a renamed web folder.
+//    Such a tool must define PORTAL_WEBROOT itself, before loading this file,
+//    if it needs anything from the web folder of a renamed installation.
+//
+//    $portalWebrootStated remembers which of the two happened, BEFORE the
+//    stand-in is defined. The release channel (just below) may be read from
+//    the web folder's name, and the stand-in is not this installation's
+//    folder: a command-line tool on a beta copy would otherwise be told
+//    "public_html, so live".
+$portalWebrootStated = defined('PORTAL_WEBROOT');
+if ($portalWebrootStated === false) {
+    define('PORTAL_WEBROOT', PORTAL_ROOT . DIRECTORY_SEPARATOR . 'public_html');
+}
+
 // 📌 Authoritative portal version — single source of truth shared with the
 // bootstrap-free installer (web/_install/) so they cannot drift apart.
 // See _core/version.php for the release-bump procedure.
@@ -81,50 +112,90 @@ define('PORTAL_PRODUCT_TAGLINE_DEFAULT',   (string) $PORTAL_BRAND_DEFAULTS['tagl
 define('PORTAL_PRODUCT_PUBLISHER_DEFAULT', (string) $PORTAL_BRAND_DEFAULTS['publisher']);
 unset($PORTAL_BRAND_DEFAULTS);
 
-// 🌍 Determine runtime environment flag (dev | beta | prod)
-// Priority: 1) PORTAL_ENV env var  2) directory name detection  3) default 'dev'
-// Primary directories: public_html (prod), public_html_beta (beta), public_html_dev (dev)
-// Legacy alpha_html / beta_html checks kept for backwards compatibility.
-// IMPORTANT: order matters — public_html_dev / public_html_beta must be tested
-// BEFORE public_html, since str_contains() would otherwise match "public_html"
-// inside the beta/dev directory names and misclassify them as prod.
-// See: https://www.php.net/manual/en/function.getenv.php
-$env = getenv('PORTAL_ENV');
-if ($env === false || $env === '') {
-    // 🔍 Auto-detect from the front-controller directory name
-    $docRoot = $_SERVER['DOCUMENT_ROOT'] ?? '';
-    if (str_contains($docRoot, 'public_html_dev') === true || str_contains($docRoot, 'alpha_html') === true) {
-        $env = 'dev';
-    } elseif (str_contains($docRoot, 'public_html_beta') === true || str_contains($docRoot, 'beta_html') === true) {
-        $env = 'beta';
-    } elseif (str_contains($docRoot, 'public_html') === true) {
-        $env = 'prod';
-    } else {
-        $env = 'dev'; // Default to dev for safety
-    }
-}
-define('PORTAL_ENV', $env);
+// 🌍 The release channel: PORTAL_ENV ('prod' | 'beta' | 'alpha' | 'dev') and
+//    PORTAL_ENV_SOURCE (how it was decided: 'environment' | 'file' |
+//    'folder' | 'assumed').
+// -----------------------------------------------------------------------------
+// Decided in ONE place, Portal\Core\Channel (_core/Channel.php), in this
+// order: the PORTAL_ENV setting; else the first line of the `.channel` file
+// beside _core; else the web folder's own name, when it is exactly
+// public_html, public_html_beta or public_html_dev; else the portal ASSUMES
+// IT IS LIVE ('prod', source 'assumed'). Read that file's header for the
+// words understood, for what it cannot do, and for "fail closed", which was
+// built first and replaced by the owner on 12 October 2026.
+//
+// THE FOLDER'S NAME IS GIVEN ONLY WHEN A FRONT CONTROLLER STATED IT (index.php
+// and error.php set PORTAL_WEBROOT to their own folder). Never from
+// DOCUMENT_ROOT: on some hosting a visitor's Host header shapes that value,
+// and the last release searched it for the names anywhere in the path.
+// tools/channel-selftest.php fails if this file reads it again.
+//
+// WHAT WAS WRONG, until 12 October 2026: an unrecognised folder name became
+// 'dev' with errors SHOWN and the gate OFF. A live portal on hosting that
+// names the web folder `httpdocs` or `www` printed PHP errors to the public.
+//
+// Channel.php is loaded by name because the class loader is not registered
+// until further down this file.
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'Channel.php';
+$portalChannel = \Portal\Core\Channel::decide(PORTAL_ROOT, $portalWebrootStated === true ? PORTAL_WEBROOT : null);
+unset($portalWebrootStated);
+define('PORTAL_ENV', $portalChannel['channel']);
+define('PORTAL_ENV_SOURCE', $portalChannel['source']);
 
 // 🛡️ PHP error display hardening
 // -----------------------------------------------------------------------------
-// In production we MUST NOT echo PHP errors / warnings into the response —
-// they can leak file paths, query fragments, and credential variable names.
-// Errors are still captured by Logger / tblErrors for admin diagnosis.
+// PHP's own error text can leak file paths, query fragments and the names of
+// credential variables, so it is printed into a page ONLY on a pre-release
+// channel that was stated (the setting, the file or the folder's name says
+// beta, alpha or dev).
 //
-// In dev / beta we surface errors at the top of the page so developers see
-// them during active work. Admin staff on beta are expected to be technical.
+// THAT IS NOT THE SAME AS "ONLY STAFF SEE IT". On a pre-release copy the staff
+// gate leaves the sign-in pages, Help, the offline page and /health open, and
+// a PHP warning raised on one of those IS printed to a visitor who is not
+// signed in. It was so before this rule was written. (This comment used to
+// say the people who reach those pages are staff, behind the gate: untrue.)
+//
+// On the live channel, stated OR assumed, nothing is printed. Errors are
+// still REPORTED either way, so Logger / tblErrors and PHP's own log see
+// them for an administrator to read.
+//
+// WHAT WAS WRONG: this used to print errors whenever PORTAL_ENV was not
+// 'prod', which included the last-resort guess. Channel::decide() now gives
+// the answer, so the rule and the channel cannot disagree.
 //
 // See: https://www.php.net/manual/en/errorfunc.configuration.php
-if (PORTAL_ENV === 'prod') {
+if ($portalChannel['showErrors'] === true) {
+    ini_set('display_errors', '1');
+    error_reporting(E_ALL);
+} else {
     ini_set('display_errors', '0');
     ini_set('display_startup_errors', '0');
     ini_set('html_errors', '0');
-    // Errors are still REPORTED so PHP's logger sees them; just not DISPLAYED.
-    error_reporting(E_ALL);
-} else {
-    ini_set('display_errors', '1');
     error_reporting(E_ALL);
 }
+unset($portalChannel);
+
+// 🤫 PHP 8.6 adds a setting, error_include_args. When it is on, PHP copies the
+//    first 15 characters of each argument into the TEXT of a warning or
+//    notice, e.g. "htmlspecialchars('a', 99999, 'nope-enc-SEC...')".
+//    zend.exception_ignore_args (set further down) does NOT cover this: it
+//    only strips arguments from stack traces, and this setting writes them
+//    into the message itself (measured on PHP 8.6.0RC4).
+//
+//    WHY IT MATTERS HERE: Logger::phpError() stores every warning's text in
+//    tblErrors, which every administrator can read in Admin, Error log. A
+//    hosting company turning the setting on would put the start of a
+//    password or key into that table.
+//
+//    It is set here, BEFORE DbServer::connect() and before the settings load,
+//    so the database password and every stored secret are never in reach of
+//    a message written with arguments. On PHP 8.4 and 8.5 the setting does
+//    not exist and ini_set() quietly returns false, so no version check is
+//    needed (and a version check would be one more thing to go stale).
+//
+//    WHAT IT CANNOT DO: stop code that puts a secret into the words of a
+//    message it writes itself.
+ini_set('error_include_args', '0');
 
 // 🕐 Default timezone until settings load (overridden later)
 date_default_timezone_set('UTC');
@@ -170,22 +241,64 @@ spl_autoload_register(function (string $class): void {
 
 if (function_exists('encrypt_setting') === false) {
     /**
+     * 🗝️ What is in the key file, or null when there is NO KEY: the file is
+     * missing, cannot be read, is not a file at all (a folder of that name,
+     * say), or is EMPTY.
+     *
+     * WHAT WAS WRONG (found 13 October 2026, by running it): the two
+     * functions below only asked is_readable(), and then used whatever
+     * file_get_contents() gave. An EMPTY file, and a folder of that name
+     * (which PHP reads as nothing), both made a key out of nothing, which
+     * is the same key on every installation in the world. A secret saved
+     * like that looked protected and was not, and turned into a scramble
+     * the moment the real key file was put back.
+     *
+     * WHERE THE LINE IS: only "nothing at all" is refused. The key is the
+     * SHA-256 of the WHOLE file, so a file of any other length, however
+     * short, is a working key that secrets are already stored under, and it
+     * is used exactly as before. Refusing short files was considered and
+     * REJECTED: it would lose every secret on such an installation.
+     *
+     * The same test is in Portal\Core\SecretSettings::keyFileContents().
+     * Change both together; tools/settings-secrets-selftest.php holds them
+     * to the same answer.
+     */
+    function portal_key_file_contents(): ?string
+    {
+        $keyPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key';
+        // is_file() first: is_readable() says yes to a folder, and reading one
+        // gives nothing at all plus a PHP notice on every request.
+        if (is_file($keyPath) === false || is_readable($keyPath) === false) {
+            return null;
+        }
+        $contents = file_get_contents($keyPath);
+
+        return ($contents === false || $contents === '') ? null : $contents;
+    }
+
+    /**
      * Encrypt a plaintext setting value for secure database storage.
      *
      * @param string $plain The plaintext value to encrypt
      *
      * @return string Base64-encoded ciphertext (nonce prepended)
+     *
+     * @throws \RuntimeException When there is no key: see portal_key_file_contents().
      */
     function encrypt_setting(string $plain): string
     {
-        $keyPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key';
-
-        if (is_readable($keyPath) === false) {
-            throw new \RuntimeException('Encryption key file not found: ' . $keyPath);
+        $keyFile = portal_key_file_contents();
+        if ($keyFile === null) {
+            // Was "Encryption key file not found", which is untrue of a file
+            // that is there and empty.
+            throw new \RuntimeException(
+                'Encryption key file is missing, is empty or cannot be read: '
+                . PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key'
+            );
         }
 
         // 🔑 Derive a 256-bit key from the key file contents
-        $keyHash = hash('sha256', file_get_contents($keyPath));
+        $keyHash = hash('sha256', $keyFile);
         $key     = sodium_hex2bin($keyHash);
 
         // 🎲 Generate a random nonce for this encryption operation
@@ -219,14 +332,14 @@ if (function_exists('encrypt_setting') === false) {
         $nonce  = substr($bin, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $cipher = substr($bin, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
 
-        $keyPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key';
-
-        if (is_readable($keyPath) === false) {
+        // No key (see portal_key_file_contents()): nothing can be opened.
+        $keyFile = portal_key_file_contents();
+        if ($keyFile === null) {
             return '';
         }
 
         // 🔑 Derive the same key used during encryption
-        $keyHash = hash('sha256', file_get_contents($keyPath));
+        $keyHash = hash('sha256', $keyFile);
         $key     = sodium_hex2bin($keyHash);
 
         // 🔓 Attempt decryption - returns false if tampered or wrong key
@@ -281,7 +394,15 @@ $creds = require $authFile; // Returns array with db_host, db_user, db_pass, db_
 // 🛢️ ---------------------------------------------------------------------------
 // 5. Open MySQLi connection
 // -----------------------------------------------------------------------------
-// Using MYSQLI_REPORT_STRICT enables exceptions instead of silent failures.
+// BOTH flags are needed, and this comment used to credit STRICT alone.
+// Measured on PHP 8.5.11 with a `prepare()` on a missing table:
+//   MYSQLI_REPORT_ERROR  - returns false and raises a warning, no exception
+//   MYSQLI_REPORT_STRICT - returns false SILENTLY, no warning, no exception
+//   STRICT | ERROR       - throws mysqli_sql_exception
+// ERROR is what makes a statement error get reported at all; STRICT turns a
+// reported error into an exception. A CONNECT error is reported whatever
+// ERROR says, so STRICT alone DOES throw there - which is how the old
+// wording came to look right when measured the easy way (#694).
 // See: https://www.php.net/manual/en/mysqli-driver.report-mode.php
 
 mysqli_report(MYSQLI_REPORT_STRICT | MYSQLI_REPORT_ERROR);
@@ -291,17 +412,27 @@ try {
         $dbPort = (int) $creds['db_port'];
     }
 
-    $mysqli = new mysqli(
+    // 🔒 Opened through Portal\Core\DbServer::connect() rather than with
+    //    `new mysqli` here, since 12 October 2026. That one method sets the
+    //    character set (utf8mb4, as this block always did) AND makes the
+    //    connection strict, so the database refuses a value that does not fit
+    //    instead of quietly changing it. The portal used to run as loosely as
+    //    its host allowed; the reasons are beside the STRICT_MODE lists in
+    //    DbServer.php. The installation wizard opens its connections the same
+    //    way, so there is one place to get this right.
+    //
+    //    If the database refuses to be made strict, the portal still starts:
+    //    stopping would lock people out of their own data on every page,
+    //    including the page that explains why. DbServer writes the refusal to
+    //    the error log, and the health page, the admin dashboard and Admin →
+    //    Server Information each read the setting back and say so.
+    $mysqli = \Portal\Core\DbServer::connect(
         $creds['db_host'],
         $creds['db_user'],
         $creds['db_pass'],
         $creds['db_name'],
         $dbPort
     );
-
-    // 🔤 Set charset to utf8mb4 for full Unicode support (including emoji)
-    // See: https://dev.mysql.com/doc/refman/8.0/en/charset-unicode-utf8mb4.html
-    $mysqli->set_charset('utf8mb4');
 
 } catch (\mysqli_sql_exception $e) {
     error_log('❌ DB connection failed: ' . $e->getMessage());
@@ -316,6 +447,22 @@ try {
 // siteID to use when fetching site-specific settings overrides.
 // Returns siteID=1 if multisite is disabled or detection fails.
 // See: _core/Site.php — preDetect() method
+//
+// Since 12 October 2026 (#502) this is the ONE place the organisation is
+// decided, in all three ways of telling organisations apart. Two things
+// follow that the lines above do not say:
+//   - When organisations are told apart by the sign-in session, preDetect()
+//     takes a read-only look at the session here (Auth::peekSession()) and
+//     closes it again at once. No session is left active, so the rest of
+//     this file runs exactly as before; web/public_html/index.php starts the
+//     session properly afterwards. A request with no session cookie, and
+//     anything run from the command line, is not given a session at all.
+//   - "Returns siteID=1 if detection fails" is still what this file gets,
+//     because the lines below need a number. But a failed detection is now
+//     remembered (Site::detectionFailed()), and web/public_html/index.php
+//     then shows a "try again" page (SiteGate) instead of organisation 1's
+//     pages. A front controller that does not call SiteGate does not get
+//     that protection.
 //
 // 🛡️ Wrapped in try/catch because this runs BEFORE the global exception
 //    handler is registered (line ~420) and BEFORE settings are loaded. Under
@@ -344,6 +491,63 @@ try {
 
 $SETTINGS = [];
 
+// 🏢 THE INSTALLATION-WIDE LAYER, KEPT SEPARATELY (#569, 29 October 2026).
+//
+//    $SETTINGS below is the MERGED answer: installation-wide rows first, then
+//    this organisation's own laid over them. That is right for almost every
+//    setting, where an organisation's choice should simply win.
+//
+//    It is WRONG for a setting that is a LIMIT. One installation may serve
+//    many organisations, and the owner's rule for a limit is that the
+//    installation's value takes precedence over an organisation's: an
+//    organisation may hold itself to a LOWER limit, never raise its own above
+//    what the installation allows. Otherwise one organisation on a shared
+//    install could help itself to resources the host had deliberately capped.
+//
+//    The merged array cannot express that, because by then the two values have
+//    become one and there is no way to tell "the organisation chose 500" from
+//    "the installation allows 500". This second array keeps ONLY the
+//    installation-wide rows, so a reader that needs the distinction has it
+//    without a second query — the loop below is already reading both layers
+//    and was simply throwing the first away.
+//
+//    It is a LAYER, not a list of limits: nothing here decides which settings
+//    are limits. `EventRecurrence::limitsFrom()` is the first reader to use
+//    it. Code that just wants a setting's value should keep using $SETTINGS.
+//
+//    IT IS HANDED TO `Portal\Core\InstallationSettings` just below, and that
+//    is how a PAGE reads it. This variable alone is not enough: Router.php
+//    does `global $mysqli, $SETTINGS;` before loading a page and those two are
+//    the only things a page inherits, so a third global is simply not there
+//    (see .claude/rules/app-pages.md). The first version of this got that
+//    wrong and an organisation's 500-date series sailed past an installation
+//    limit of 6, because the page read an empty layer.
+$SETTINGS_INSTALLATION = [];
+
+// 🤫 From here on this request holds REAL secrets (see the load just below),
+//    so the record PHP keeps of an error must not carry what a function was
+//    called with.
+//
+//    WHY: when something fails, PHP notes each function on the way there
+//    together with the first 15 characters of every argument, unless this
+//    option is on. The portal stores that note (Logger::exception() writes
+//    it to tblErrors, which Admin, Error log shows to every administrator,
+//    and the alert e-mail carries it). So one failure inside any code that
+//    was handed a secret would have written the start of that secret into
+//    the error log. Run on 12 October 2026 with a planted fault: the start
+//    of a client secret, typed while the key file was missing, turned up on
+//    that page, for an administrator of one organisation too.
+//
+//    Most hosts already have it on (PHP's own production settings do). This
+//    makes it so everywhere, for every release channel: a development copy
+//    holds real secrets too. The file and line of each step are still kept.
+//
+//    WHAT IT CANNOT DO: stop code that puts a secret into the TEXT of an
+//    error it raises itself. Nor does it change what else is stored with an
+//    error: the address that was asked for is, and a scheduled job's
+//    address carries that job's token.
+ini_set('zend.exception_ignore_args', '1');
+
 // 🛡️ Wrapped in try/catch because this runs BEFORE the global exception
 //    handler is registered (line ~420). Under PHP 8.1+ strict mysqli mode
 //    any error here — tblSettings missing/corrupt, connection blip, charset
@@ -361,17 +565,94 @@ try {
         $settingsStmt->bind_param('i', $preDetectedSiteID);
         $settingsStmt->execute();
         $result = $settingsStmt->get_result();
+        $secretsReadAsStored = '';
         while ($row = $result->fetch_assoc()) {
+            // 🔢 ONE SETTING IS READ FROM THE INSTALLATION'S OWN ROW ONLY: the
+            //    version the database is recorded at (#499). The upgrade gate
+            //    (Maintenance) compares it with the files' version to decide
+            //    whether the portal is closed. A row of the same name saved
+            //    for ONE organisation used to be laid over it like any other
+            //    setting, and one that said a newer version opened the
+            //    portal, for that organisation, with a database upgrade
+            //    waiting (found 13 October 2026). Such a row is passed over
+            //    here, so nothing in the portal ever sees it; the Settings
+            //    page refuses to make one (Maintenance::lockedInGeneralEditor()).
+            //    The name is written out, not asked of that class: this runs
+            //    before anything can be trusted to be loaded, and files reach
+            //    a shared host one at a time. Only rows of ONE organisation
+            //    are tested, so an installation with none pays nothing.
+            if ($row['siteID'] !== null && strcasecmp((string) $row['settingKey'], 'portal.installed_version') === 0) {
+                continue;
+            }
+
             $value = $row['settingValue'];
 
-            // 🔓 Decrypt sensitive settings (API keys, secrets etc)
-            if ($row['isSensitive'] === '1' && $value !== '' && $value !== null) {
-                $value = decrypt_setting($value);
+            // 🔓 A secret (a row whose isSensitive mark is on) is handed to
+            //    the rest of the portal as its REAL value.
+            //
+            //    WHAT WAS HERE, AND WHY IT NEVER RAN (#497):
+            //        if ($row['isSensitive'] === '1' && …) { decrypt_setting($value) }
+            //    This row comes from a prepared statement, which hands the
+            //    mark back as the NUMBER 1. The text '1' never equals it, so
+            //    no secret was ever decrypted and every reader got the
+            //    scramble (run on 12 October 2026, MySQL 8.0.36 and 8.4.11).
+            //
+            //    WHY NOT JUST CORRECT THAT COMPARISON: decrypt_setting()
+            //    throws on a marked row that holds short plain text, and a
+            //    fresh install seeds one (auth.ms365.tenantOnly = 'true').
+            //    This runs before any error handler exists, and the catch
+            //    below only catches database errors, so every page would
+            //    have stopped. SecretSettings::forReader() never throws: a
+            //    marked row this installation's key does not open is used
+            //    exactly as stored, which is what readers are handed today.
+            //    The reasons, and what it cannot do, are at the top of
+            //    web/_core/SecretSettings.php.
+            //
+            //    WHY IT IS WRAPPED ANYWAY: files reach a shared host one at a
+            //    time. If this file arrives before SecretSettings.php, the
+            //    class is not there yet, and without the catch every page
+            //    would stop until it was. With it, that request reads the
+            //    row as stored, as before this change. One try per row, not
+            //    one round the loop: a single try would drop every setting
+            //    after the first row that failed.
+            //
+            //    THE NAME IS PASSED TOO, so that a secret which cannot be read
+            //    at all is remembered by name for step 7c below, for the bot
+            //    check (Captcha.php) and for the health page.
+            try {
+                $value = \Portal\Core\SecretSettings::forReader($row['isSensitive'], $value, (string) $row['settingKey']);
+            } catch (\Throwable $e) {
+                $secretsReadAsStored = $e->getMessage();
             }
 
             assign_setting($SETTINGS, $row['settingKey'], $value);
+
+            // 🏢 And again into the installation-wide layer, for the rows
+            //    that ARE installation-wide. Kept so that a limit can be
+            //    capped by the installation rather than overridden by an
+            //    organisation; see the note where $SETTINGS_INSTALLATION is
+            //    declared.
+            if ($row['siteID'] === null) {
+                assign_setting($SETTINGS_INSTALLATION, $row['settingKey'], $value);
+            }
         }
         $settingsStmt->close();
+
+        // 🏢 Hand the installation-wide layer over, so a PAGE can read it:
+        //    a page inherits only $mysqli and $SETTINGS, never a third global.
+        //    Wrapped because files reach a shared host one at a time; if this
+        //    file arrives before the class, the request carries on with the
+        //    layer simply unknown, which every reader is written to survive.
+        try {
+            \Portal\Core\InstallationSettings::remember($SETTINGS_INSTALLATION);
+        } catch (\Throwable $e) {
+            error_log('[WebMS-Intra] The installation-wide settings layer could not be kept: ' . $e->getMessage());
+        }
+
+        if ($secretsReadAsStored !== '') {
+            // One line for the request, not one per row, and never a value.
+            error_log('[WebMS-Intra] Secret settings were read as stored, not decrypted: ' . $secretsReadAsStored);
+        }
     } else {
         // 🚨 Settings query failed — log error so it's visible in admin error log
         error_log('[WebMS-Intra] CRITICAL: Failed to prepare settings query: ' . $mysqli->error);
@@ -434,7 +715,8 @@ if ($hidePoweredBy === false) {
 // -----------------------------------------------------------------------------
 // Industry-standard defence-in-depth. All headers are unconditional except
 // HSTS (only sent when the request arrived over HTTPS, which is the case on
-// portal.millrdsdacambridge.uk via DreamHost's edge-redirect). Headers are
+// our own installation, where the host redirects http to https at its
+// edge). Headers are
 // sent BEFORE any app handler so they apply to every response including
 // error pages and the maintenance gate.
 //
@@ -475,8 +757,20 @@ if (headers_sent() === false) {
     }
 
     // 📌 Referrer-Policy — limit what's sent to cross-origin links.
+    //    (#1095) Only the eight standard values are sent. Anything else (a typo)
+    //    gets the default: a browser ignores an unknown value and would then use
+    //    its own, which is not what the administrator meant. An EMPTY value is
+    //    still the documented "send nothing".
     $referrer = (string) ($SETTINGS['portal']['headers']['referrer_policy']
                        ?? 'strict-origin-when-cross-origin');
+    if ($referrer !== '') {
+        $referrer = strtolower(trim($referrer));
+        if (in_array($referrer, ['no-referrer', 'no-referrer-when-downgrade', 'origin',
+            'origin-when-cross-origin', 'same-origin', 'strict-origin',
+            'strict-origin-when-cross-origin', 'unsafe-url'], true) === false) {
+            $referrer = 'strict-origin-when-cross-origin';
+        }
+    }
     if ($referrer !== '') {
         header('Referrer-Policy: ' . $referrer);
     }
@@ -514,15 +808,6 @@ if (headers_sent() === false) {
     }
 }
 
-// 🕐 Update timezone to the configured value (overrides the UTC default above)
-// Site-specific timezone from tblSites takes priority over the settings value
-if (isset($SETTINGS['site']['timezone']) === true && $SETTINGS['site']['timezone'] !== '') {
-    $tz = $SETTINGS['site']['timezone'];
-    if (in_array($tz, timezone_identifiers_list(), true) === true) {
-        date_default_timezone_set($tz);
-    }
-}
-
 // 🏛️ ---------------------------------------------------------------------------
 // 7. Initialise App registry
 // -----------------------------------------------------------------------------
@@ -541,6 +826,49 @@ if (isset($SETTINGS['site']['timezone']) === true && $SETTINGS['site']['timezone
 // See: core/Site.php
 
 \Portal\Core\Site::init($mysqli, $SETTINGS, $preDetectedSiteID);
+
+// 🕐 ---------------------------------------------------------------------------
+// 7b-2. PHP's time zone: the organisation's own (#604)
+// -----------------------------------------------------------------------------
+// From here on every `date()` on every page is in the organisation's zone.
+// Site::timezone() is the ONE place that answers which zone that is, and it
+// always answers a name PHP knows (UTC when none has been chosen), so this
+// cannot fail.
+//
+// WHAT WAS HERE, AND WHY IT MOVED. This used to sit just above step 7, and
+// read the `site.timezone` SETTING, under a comment saying the organisation's
+// own row took priority. It never read the row. So an installation had two
+// places for one fact, and the pages followed one while the mail lines, the
+// rota reminder and giving retention followed the other. It moved below
+// Site::init() because Site has to know the organisation before it can be
+// asked. Nothing between the old place and this one uses the clock: only
+// App::init() and Site::init() run there, and neither reads the time (both
+// were read through for this on 13 October 2026).
+//
+// On a database that has not run migration 217 yet, Site::timezone() answers
+// exactly what the old lines did, from the same setting, so the hour between
+// new files arriving and Upgrade being pressed moves nothing.
+date_default_timezone_set(\Portal\Core\Site::timezone());
+
+// 🚨 ---------------------------------------------------------------------------
+// 7c. Say so if a stored secret cannot be read (#497)
+// -----------------------------------------------------------------------------
+// A secret that looks encrypted and that this installation's key file does
+// not open is handed on exactly as stored (step 6), so nothing stops; but
+// whatever uses it will not work, and nobody would know why. This writes it
+// down, by name: see SecretSettings::reportUnreadable() for where, how often,
+// and why not while the portal is closed for an upgrade.
+//
+// It costs nothing when every secret reads. It sits AFTER App::init and
+// Site::init, because the error log needs both, and BEFORE the handlers
+// below, so that nothing here can be the first thing they catch. It is
+// wrapped as well: reporting a problem must never create one, and the class
+// file may not have arrived yet on a host that receives files one at a time.
+try {
+    \Portal\Core\SecretSettings::reportUnreadable($mysqli);
+} catch (\Throwable $e) {
+    error_log('[WebMS-Intra] Could not report on stored secrets: ' . get_class($e));
+}
 
 // ⏱️ ---------------------------------------------------------------------------
 // 8. Initialise Debug timer
@@ -596,20 +924,20 @@ if (defined('PORTAL_LANG') === false) {
 
 \Portal\Core\I18n::init();
 
-// 📋 Handle ?lang= query parameter for language switching
-if (isset($_GET['lang']) === true && $_GET['lang'] !== '') {
-    \Portal\Core\I18n::switchLocale($_GET['lang']);
-    // 🔀 Redirect to same page without the lang parameter to avoid sticky URL
-    $currentUri = $_SERVER['REQUEST_URI'] ?? '/';
-    $parsed     = parse_url($currentUri);
-    $path       = $parsed['path'] ?? '/';
-    parse_str($parsed['query'] ?? '', $queryParams);
-    unset($queryParams['lang']);
-    $newQuery = http_build_query($queryParams);
-    $redirect = $path . ($newQuery !== '' ? '?' . $newQuery : '');
-    header('Location: ' . $redirect, true, 302);
-    exit();
-}
+// 🌍 ?lang= IS HANDLED AFTER THE SESSION STARTS, NOT HERE (#763).
+//    This block used to sit at this point, and `I18n::switchLocale()` stores
+//    the chosen language in the session and writes it to `tblUsers.locale` —
+//    **both only when a session is active, and none is at this point.** So a
+//    language chosen from an address was applied to the one request that
+//    carried it, then thrown away by the redirect on the next line, and
+//    `tblUsers.locale` was never written by anything. It is the only writer
+//    there has ever been (`git log -S"switchLocale" -- web/`), which is why
+//    every account row still held the column's own default.
+//
+//    It now runs in `index.php`, straight after `Auth::ensureSession()`, where
+//    a session exists. It stays BEFORE the maintenance and membership gates,
+//    exactly as it was, so switching language is not something a person has to
+//    get past a gate to do.
 
 // 📋 Load user locale from DB into session on login (if not already set)
 //
@@ -620,27 +948,17 @@ if (isset($_GET['lang']) === true && $_GET['lang'] !== '') {
 //    transiently. In any of those cases we silently fall back to whatever
 //    locale I18n already picked from the session / Accept-Language header,
 //    which is far better UX than a 500.
-if (session_status() === PHP_SESSION_ACTIVE
-    && isset($_SESSION['user_id']) === true
-    && isset($_SESSION['user_locale']) === false
-) {
-    try {
-        $localeStmt = $mysqli->prepare('SELECT locale FROM tblUsers WHERE userID = ? LIMIT 1');
-        if ($localeStmt !== false) {
-            $localeUserId = (int) $_SESSION['user_id'];
-            $localeStmt->bind_param('i', $localeUserId);
-            $localeStmt->execute();
-            $localeRow = $localeStmt->get_result()->fetch_assoc();
-            $localeStmt->close();
-            if ($localeRow !== null && $localeRow['locale'] !== null && $localeRow['locale'] !== '') {
-                $_SESSION['user_locale'] = $localeRow['locale'];
-                \Portal\Core\I18n::setLocale($localeRow['locale']);
-            }
-        }
-    } catch (\mysqli_sql_exception $e) {
-        error_log('[WebMS-Intra] User locale lookup failed, continuing with default locale: ' . $e->getMessage());
-    }
-}
+// 🌍 THE MEMBER'S OWN LANGUAGE IS READ AFTER THE SESSION STARTS, NOT HERE.
+//    This block used to sit at this point, guarded by
+//    `session_status() === PHP_SESSION_ACTIVE` — and **no session is active
+//    when start-up finishes**, which index.php's own comment states in terms.
+//    So it could never run, #174 wrapped it in a try/catch, and nobody noticed
+//    it was unreachable. A member's saved language was applied nowhere (#763).
+//
+//    It now lives in `I18n::reconsiderNowSessionExists()`, called from
+//    index.php straight after `Auth::ensureSession()`, so there is ONE place
+//    that answers "what language does this person want" rather than two that
+//    can disagree.
 
 /**
  * Global translation helper function.

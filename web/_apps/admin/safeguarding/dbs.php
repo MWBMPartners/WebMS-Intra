@@ -13,21 +13,29 @@
  * Admin can record a new DBS check (or supersede an old row) from a
  * compact inline form.
  *
+ * #518 FIX (17 September 2026): the list used to show every active
+ * account on the whole installation, with its confidential safeguarding
+ * status, to any administrator. It is now scoped to accounts that belong
+ * to the organisation that is open, via
+ * Portal\Core\AccountGuard::memberScopeSql().
+ *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.0.0
+ * @version   1.1.0
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/310
  * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
 
+use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Settings;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -37,6 +45,13 @@ Logger::activity('SafeguardingDbsList', 'Admin viewed DBS list');
 
 $warningDays = (int) Settings::get('safeguarding.dbs_renewal_warning_days', '90');
 $requireForCoords = (string) Settings::get('safeguarding.dbs_required_for_coordinators', '0');
+
+// 🛡️ #518: limit the list, for a non-global administrator on a
+//    multi-organisation installation, to accounts that are active
+//    members of THIS organisation. tblDbsChecks has no organisation
+//    column of its own, so this is enforced through tblUsers/
+//    tblUserSites, the same as the save handler above.
+[$scopeSql, $scopeTypes, $scopeValues] = AccountGuard::memberScopeSql('u.userID');
 
 // 📋 Per-user latest DBS status. LEFT JOIN ensures users with no DBS row
 //     still appear (as Missing).
@@ -51,9 +66,18 @@ $sql = 'SELECT u.userID, u.fullName, u.emailAddress AS email, '
      . '    ) d2 ON d1.dbsCheckID = d2.latest '
      . ') d ON d.userID = u.userID '
      . 'WHERE u.isActive = 1 '
+     . ($scopeSql !== '' ? 'AND ' . $scopeSql . ' ' : '')
      . 'ORDER BY u.fullName ASC';
-$result = $mysqli->query($sql);
-while ($r = $result->fetch_assoc()) { $users[] = $r; }
+$stmt = $mysqli->prepare($sql);
+if ($stmt !== false) {
+    if ($scopeSql !== '') {
+        $stmt->bind_param($scopeTypes, ...$scopeValues);
+    }
+    $stmt->execute();
+    $result = $stmt->get_result();
+    while ($r = $result->fetch_assoc()) { $users[] = $r; }
+    $stmt->close();
+}
 
 $pageTitle = 'DBS Safeguarding';
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
@@ -69,7 +93,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card-body small">
             <strong>Settings</strong> — gate coordinator role on valid DBS:
             <span class="badge <?php echo $requireForCoords === '1' ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $requireForCoords === '1' ? 'ENFORCED' : 'Not enforced'; ?></span>
-            <span class="text-muted">(toggle <code>safeguarding.dbs_required_for_coordinators</code> in <a href="/admin/settings">Settings</a>)</span><br>
+            <span class="text-muted">(toggle <code>safeguarding.dbs_required_for_coordinators</code> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings</a>)</span><br>
             Renewal warning: <strong><?php echo $warningDays; ?> days</strong>
         </div>
     </div>
@@ -78,7 +102,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php foreach ($users as $u):
         $missing = ($u['dbsCheckID'] === null);
         $expiresTs = $missing ? null : strtotime((string) $u['expiresAt']);
-        $daysLeft  = $missing ? null : (int) (($expiresTs - $today) / 86400);
+        // #549 mistake 3: a day is 23 or 25 hours twice a year, so dividing a span
+        // by 86,400 counts EXACT days where this wants CALENDAR days. `diff()->days`
+        // is zone-aware and counts whole days between two moments.
+        $daysLeft  = $missing ? null : (int) (new DateTimeImmutable('@' . $today))
+            ->diff(new DateTimeImmutable('@' . $expiresTs))->days
+            * ($expiresTs < $today ? -1 : 1);
         $status = 'missing';
         if ($missing === false) {
             if ((string) $u['status'] === 'revoked') { $status = 'revoked'; }
@@ -107,7 +136,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="portal-data-row-aside">
                 <details>
                     <summary class="btn btn-sm btn-outline-primary">Record DBS</summary>
-                    <form method="post" action="/admin/safeguarding/dbs/save" class="bg-light p-2 rounded mt-2" style="min-width:380px;">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs/save'), ENT_QUOTES, 'UTF-8'); ?>" class="bg-light p-2 rounded mt-2" style="min-width:380px;">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="userID" value="<?php echo (int) $u['userID']; ?>">
                         <div class="row g-2">

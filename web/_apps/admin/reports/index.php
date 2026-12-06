@@ -30,7 +30,7 @@ Auth::requireLogin();
 if (App::isAdmin() !== true) {
     $_SESSION['flash_msg']  = t('error.access_denied_inline');
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /dashboard');
+    header('Location: ' . Site::url('dashboard'));
     exit();
 }
 
@@ -50,20 +50,28 @@ if ($s1 !== false) {
 
 // 📊 Total expense claims & amount
 $s2 = $mysqli->prepare(
-    'SELECT COUNT(*) AS cnt, COALESCE(SUM(totalAmount), 0) AS total FROM tblExpenseClaims WHERE siteID = ?'
+    // 💷 Per currency (D-139): a claim keeps the currency it was made in.
+    'SELECT COUNT(*) AS cnt, COALESCE(SUM(totalAmount), 0) AS total, `currency` FROM tblExpenseClaims WHERE siteID = ? GROUP BY `currency`'
 );
+$stats['totalClaims']   = 0;
+$stats['expenseTotals'] = [];
 if ($s2 !== false) {
     $s2->bind_param('i', $siteId);
     $s2->execute();
-    $r2 = $s2->get_result()->fetch_assoc();
-    $stats['totalClaims']  = (int) ($r2['cnt'] ?? 0);
-    $stats['totalExpenses'] = (float) ($r2['total'] ?? 0);
+    $r2s = $s2->get_result();
+    while (($r2 = $r2s->fetch_assoc()) !== null) {
+        $stats['totalClaims'] += (int) ($r2['cnt'] ?? 0);
+        // Claims are decimals of a currency: kept in hundredths for the one adder.
+        \Portal\Core\Currency::addTo($stats['expenseTotals'], (string) $r2['currency'], \Portal\Core\Currency::storedDecimalToHundredths($r2['total'] === null ? null : (string) $r2['total']));
+    }
     $s2->close();
 }
 
 // 📊 Total events
+// Imported events are read-only (#514 D5) and are not the organisation's own; this count only
+// ever counts events an administrator here actually manages.
 $s3 = $mysqli->prepare(
-    'SELECT COUNT(*) AS cnt FROM tblEvents WHERE siteID = ? AND isDeleted = 0'
+    'SELECT COUNT(*) AS cnt FROM tblEvents WHERE siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL'
 );
 if ($s3 !== false) {
     $s3->bind_param('i', $siteId);
@@ -73,8 +81,28 @@ if ($s3 !== false) {
 }
 
 // 📊 Total attendance sessions
+// The headcount isn't a column of tblAttendanceSessions itself — a session
+// can have several counted groups (Adults, Children, Visitors, ...), each
+// its own row in tblAttendanceCounts, linked back by sessionID. Reading
+// "headcount" straight off tblAttendanceSessions has never worked; MySQL
+// refused the query outright (unknown column), and because this app's
+// database connection is set to throw on that kind of error
+// (MYSQLI_REPORT_STRICT in bootstrap.php), the whole Reports page crashed
+// with a 500 on every single visit (#501). The correct shape — LEFT JOIN
+// to tblAttendanceCounts and SUM its headcount column — already exists
+// elsewhere in the Attendance app (see web/_apps/attendance/index.php's
+// "Quick stats" query).
+// 🛡️ The first fix (round 1) copied that shape but left out its
+// "s.isDeleted = 0" filter. Deleting a session in the Attendance app only
+// marks it deleted; the row and its headcount rows stay in the database.
+// Without this filter, a session someone deleted keeps inflating this card
+// forever. Round 2 (review gap, #501) adds the filter so this really does
+// mirror the Quick stats query, not just resemble it.
 $s4 = $mysqli->prepare(
-    'SELECT COUNT(*) AS cnt, COALESCE(SUM(headcount), 0) AS heads FROM tblAttendanceSessions WHERE siteID = ?'
+    'SELECT COUNT(DISTINCT s.sessionID) AS cnt, COALESCE(SUM(c.headcount), 0) AS heads '
+    . 'FROM tblAttendanceSessions s '
+    . 'LEFT JOIN tblAttendanceCounts c ON c.sessionID = s.sessionID '
+    . 'WHERE s.siteID = ? AND s.isDeleted = 0'
 );
 if ($s4 !== false) {
     $s4->bind_param('i', $siteId);
@@ -87,10 +115,26 @@ if ($s4 !== false) {
 
 // 📊 Monthly activity (last 12 months)
 $monthlyActivity = [];
+// tblActivityLogs has no "createdAt" column — the audit-trail timestamp is
+// called `timestamp` (see full_schema.sql). Backticked here because
+// "timestamp" is also a MySQL keyword (a non-reserved one, so the backticks
+// are not strictly required, but they make it unmistakably a column name;
+// an earlier version of this comment wrongly called it reserved). Same crash as the attendance
+// query above: the prepare() itself throws under MYSQLI_REPORT_STRICT, so
+// this took the whole Reports page down with a 500 on every visit (#501).
+// 🏢 Only this organisation's rows. This used to add "OR siteID IS NULL".
+// A blank siteID is never written: Logger::activity() always stores
+// Site::id(), which is never empty, and migration 015 filled in the old rows.
+// A row only becomes blank when its organisation is deleted, because the
+// column's link to tblSites is ON DELETE SET NULL. Such rows belong to no
+// current organisation, but they were counted in every organisation's
+// charts. The on-screen activity viewer (admin/activity/index.php) already
+// leaves them out for organisation administrators. Nothing in the portal
+// deletes an organisation today, so on current data this changes nothing.
 $ma = $mysqli->prepare(
-    'SELECT DATE_FORMAT(createdAt, \'%Y-%m\') AS month, COUNT(*) AS cnt '
-    . 'FROM tblActivityLogs WHERE (siteID = ? OR siteID IS NULL) '
-    . 'AND createdAt >= DATE_SUB(NOW(), INTERVAL 12 MONTH) '
+    'SELECT DATE_FORMAT(`timestamp`, \'%Y-%m\') AS month, COUNT(*) AS cnt '
+    . 'FROM tblActivityLogs WHERE siteID = ? '
+    . 'AND `timestamp` >= DATE_SUB(NOW(), INTERVAL 12 MONTH) '
     . 'GROUP BY month ORDER BY month'
 );
 if ($ma !== false) {
@@ -120,9 +164,12 @@ if ($es !== false) {
 
 // 📊 Top activity types (last 30 days)
 $topActivities = [];
+// Same fix as the monthly-activity query above — tblActivityLogs's
+// timestamp column is called `timestamp`, not createdAt (#501). Also only
+// this organisation's rows, for the reason given above that query.
 $ta = $mysqli->prepare(
     'SELECT activityType, COUNT(*) AS cnt FROM tblActivityLogs '
-    . 'WHERE (siteID = ? OR siteID IS NULL) AND createdAt >= DATE_SUB(NOW(), INTERVAL 30 DAY) '
+    . 'WHERE siteID = ? AND `timestamp` >= DATE_SUB(NOW(), INTERVAL 30 DAY) '
     . 'GROUP BY activityType ORDER BY cnt DESC LIMIT 10'
 );
 if ($ta !== false) {
@@ -138,7 +185,7 @@ if ($ta !== false) {
 // 📌 Page metadata
 $pageTitle   = 'Reports & Analytics';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'Reports' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Reports' => ''];
 
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -147,9 +194,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 📊 Reports Dashboard -->
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-chart-bar me-2"></i>Reports & Analytics</h1>
-    <a href="/admin/reports/builder" class="btn btn-primary">
-        <i class="fa-solid fa-table-list me-1"></i>Custom reports
-    </a>
+    <div class="d-flex flex-wrap gap-2">
+        <?php
+        // 🔗 The CCLI report worked and nothing linked to it (#569). Its
+        //    figures are written by the worship app as a service runs, so it
+        //    fills up whether or not anybody can find the page — which is the
+        //    worst combination: real data nobody reads.
+        ?>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/reports/ccli'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
+            <i class="fa-solid fa-music me-1"></i>Song reporting (CCLI)
+        </a>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/reports/builder'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
+            <i class="fa-solid fa-table-list me-1"></i>Custom reports
+        </a>
+    </div>
 </div>
 
 <!-- 📊 Summary Cards -->
@@ -217,7 +275,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                     <?php endforeach; ?>
                     <p class="small text-muted mt-3 mb-0">
-                        Total value: <strong>&pound;<?php echo number_format($stats['totalExpenses'] ?? 0, 2); ?></strong>
+                        Total value: <strong><?php echo \Portal\Core\Currency::totalsHtml($stats['expenseTotals'] ?? [], \Portal\Core\Currency::ofSite()); ?></strong>
                     </p>
                 <?php endif; ?>
             </div>

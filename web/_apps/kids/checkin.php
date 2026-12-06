@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -13,8 +14,11 @@ Auth::requireLogin();
 // 🛡️ Safeguarding gate (#298 gap fix) — this staff terminal lists every
 //     child at the site by name, with allergy/medical flags and live
 //     check-in state, so it must NOT be reachable by any logged-in member.
-//     Mirrors care/index.php's gate exactly: kids_team role OR admin.
-if (App::isAdmin() === false && App::hasRole('kids_team') === false) {
+//     An administrator, or whoever this organisation has pointed "Run
+//     children's check-in" at (#727) — the `kids_team` role as shipped,
+//     so this answers exactly what `App::hasRole('kids_team')` answered
+//     before. checkin-do.php and checkout.php ask the same one.
+if (App::isAdmin() === false && App::can(Capabilities::KIDS_CHECKIN) === false) {
     Router::renderError(403);
     return;
 }
@@ -97,7 +101,7 @@ if (isset($_SESSION['kids_badge_issued']) === true) {
                 </div>
                 <div class="portal-data-row-aside">
                     <?php if ((int) $m['isCheckedIn'] === 0): ?>
-                        <form method="post" action="/kids/checkin/do">
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('kids/checkin/do'), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                             <input type="hidden" name="childID" value="<?php echo (int) $m['childID']; ?>">
                             <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
@@ -131,6 +135,6 @@ if (isset($_SESSION['kids_badge_issued']) === true) {
     <?php endif; ?>
 
     <hr>
-    <p class="small text-muted">Parent picking up? Go to <a href="/kids/checkout">checkout</a> and enter the badge code.</p>
+    <p class="small text-muted">Parent picking up? Go to <a href="<?php echo htmlspecialchars(Site::url('kids/checkout'), ENT_QUOTES, 'UTF-8'); ?>">checkout</a> and enter the badge code.</p>
 </div>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

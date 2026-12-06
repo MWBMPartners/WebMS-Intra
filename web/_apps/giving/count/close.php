@@ -101,18 +101,20 @@ if ($session['status'] !== 'counting') {
         ? 'This session has an unresolved discrepancy — resolve it before closing.'
         : ($session['status'] === 'closed' ? 'This session is already closed.' : 'This session is not ready to close yet.');
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/count/session?id=' . $countSessionId);
+    header('Location: ' . Site::url('giving/count/session') . '?id=' . $countSessionId);
     exit();
 }
 if ($session['cashTotal'] === null || $session['chequeTotal'] === null || $session['envelopeTotal'] === null) {
     $_SESSION['flash_msg']  = 'Agreed totals are not set yet — both counters must agree, or an admin must resolve.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/count/session?id=' . $countSessionId);
+    header('Location: ' . Site::url('giving/count/session') . '?id=' . $countSessionId);
     exit();
 }
 
 // 💷 Work entirely in integer pence to avoid DECIMAL/float rounding drift.
-$toPence = static fn (string $v): int => (int) round(((float) $v) * 100);
+//    The stored DECIMAL text is read by Currency::storedDecimalToHundredths()
+//    (#1004), the same converter every typed amount goes through, never a float.
+$toPence = static fn (string $v): int => \Portal\Core\Currency::storedDecimalToHundredths($v);
 
 $agreedCashPence     = $toPence($session['cashTotal']);
 $agreedChequePence   = $toPence($session['chequeTotal']);
@@ -144,10 +146,12 @@ if ($stmt !== false) {
 // remainder is legitimate un-named/un-itemised envelope giving — see the
 // "loose envelope" row below) but must never OVER-shoot it.
 if ($envelopeSumPence > $agreedEnvelopePence) {
-    $_SESSION['flash_msg']  = 'Named envelopes (' . Giving::formatAmount($envelopeSumPence) . ') exceed the agreed envelope total ('
-        . Giving::formatAmount($agreedEnvelopePence) . '). Adjust the named envelopes or the agreed envelope total before closing.';
+    // 💷 In the count's own currency (#966, D-139), never a pound sign by default.
+    $countMoney = (string) ($session['currency'] ?? '');
+    $_SESSION['flash_msg']  = 'Named envelopes (' . Giving::formatAmount($envelopeSumPence, $countMoney) . ') exceed the agreed envelope total ('
+        . Giving::formatAmount($agreedEnvelopePence, $countMoney) . '). Adjust the named envelopes or the agreed envelope total before closing.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/count/session?id=' . $countSessionId);
+    header('Location: ' . Site::url('giving/count/session') . '?id=' . $countSessionId);
     exit();
 }
 
@@ -160,7 +164,12 @@ $looseEnvelopePence = $agreedEnvelopePence - $envelopeSumPence;
 // 💾 Write the gift log — one transaction, siteID + serviceDate on every row.
 // -----------------------------------------------------------------------------
 $settings   = App::settings()['giving'] ?? [];
-$currency   = (string) ($settings['currency'] ?? 'GBP');
+// 💷 The gifts a count writes are in the COUNT's currency (D-139), the one it
+//    was counted in, even if the organisation's has changed since.
+//    A count with NO recorded currency writes gifts with none either (round 4
+//    of #966's check): taking today's here made the gifts disagree with the
+//    count and its envelopes, which stay ''. They are labelled together.
+$currency   = (string) $session['currency'];
 $categoryId = (int) $session['categoryID'];
 $serviceDate = (string) $session['serviceDate'];
 $reference  = 'Count #' . $countSessionId;
@@ -296,5 +305,5 @@ try {
     $_SESSION['flash_type'] = 'danger';
 }
 
-header('Location: /giving/count/session?id=' . $countSessionId);
+header('Location: ' . Site::url('giving/count/session') . '?id=' . $countSessionId);
 exit();

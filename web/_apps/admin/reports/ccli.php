@@ -56,9 +56,9 @@ if (($_GET['format'] ?? '') === 'csv' && count($rows) > 0) {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="ccli-' . $quarter . '.csv"');
     $out = fopen('php://output', 'w');
-    fputcsv($out, ['Song Title', 'Author', 'CCLI #', 'Copyright', 'Plays']);
+    fputcsv($out, ['Song Title', 'Author', 'CCLI #', 'Copyright', 'Plays'], ',', '"', '');
     foreach ($rows as $r) {
-        fputcsv($out, [$r['title'], $r['author'] ?? '', $r['ccliNumber'] ?? '', $r['copyrightLine'] ?? '', (int) $r['plays']]);
+        fputcsv($out, [$r['title'], $r['author'] ?? '', $r['ccliNumber'] ?? '', $r['copyrightLine'] ?? '', (int) $r['plays']], ',', '"', '');
     }
     fclose($out);
     exit();
@@ -73,7 +73,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php if ($ccliAcct !== ''): ?>
         <p class="text-muted small">Reported under CCLI account <strong><?php echo htmlspecialchars($ccliAcct, ENT_QUOTES, 'UTF-8'); ?></strong>.</p>
     <?php else: ?>
-        <p class="text-muted small">Set <code>worship.ccli_account_number</code> in <a href="/admin/settings">Settings</a> to display your account on the report.</p>
+        <p class="text-muted small">Set <code>worship.ccli_account_number</code> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings</a> to display your account on the report.</p>
     <?php endif; ?>
 
     <form method="get" class="row g-2 align-items-end mb-4">

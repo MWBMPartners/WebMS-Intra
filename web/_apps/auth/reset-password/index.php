@@ -25,53 +25,66 @@ require_once dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEP
 use Portal\Core\Asset;
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\Site;
 
 // -----------------------------------------------------------------------------
 // 1. 🔀 If already logged in, redirect to account page
 // -----------------------------------------------------------------------------
 
 if (Auth::check() === true) {
-    header('Location: /account', true, 302);
+    header('Location: ' . Site::url('account'), true, 302);
     exit();
 }
+
+// 🔗 This page's address IS the reset link, so the browser is told never to
+//    pass it on (#580). Without this the browser names the page it came from
+//    when the form is sent, and a refused save used to store the whole link
+//    in the activity log (see Logger::redactSensitiveHeaders()). This
+//    replaces, for this page only, the policy the portal's start-up sets.
+//    WHAT IT CANNOT DO: it is a request to the browser. An old browser, or
+//    one set up otherwise, may ignore it; the logger's own cut is what the
+//    portal relies on.
+header('Referrer-Policy: no-referrer');
 
 // -----------------------------------------------------------------------------
 // 2. 🔑 Validate the reset token
 // -----------------------------------------------------------------------------
 
-$plaintextToken = $_GET['token'] ?? '';
+// Text or nothing: a list sent in its place ("token[]=x") is read as empty.
+$plaintextToken = (isset($_GET['token']) === true && is_string($_GET['token']) === true) ? $_GET['token'] : '';
 $tokenValid     = false;
 $errorMsg       = '';
 
 if ($plaintextToken === '') {
     $errorMsg = 'No reset token provided.';
 } else {
-    $tokenHash = hash('sha256', $plaintextToken);
+    // Auth::findResetLink() is the one place that decides. This page used to
+    // carry its own copy of the test, on the page's own clock (#580).
+    try {
+        $linkState = Auth::findResetLink($mysqli, $plaintextToken)['state'];
+    } catch (\Throwable $ex) {
+        $linkState = 'error';
+    }
 
-    $stmt = $mysqli->prepare(
-        'SELECT PR.resetID, PR.userID, PR.expiresAt '
-        . 'FROM tblPasswordResets PR '
-        . 'WHERE PR.tokenHash = ? AND PR.usedAt IS NULL '
-        . 'LIMIT 1'
-    );
-
-    if ($stmt === false) {
+    if ($linkState === 'usable') {
+        $tokenValid = true;
+    } elseif ($linkState === 'expired') {
+        $errorMsg = 'This reset link has expired. Please request a new one.';
+    } elseif ($linkState === 'error') {
         $errorMsg = 'A system error occurred. Please try again later.';
     } else {
-        $stmt->bind_param('s', $tokenHash);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $reset  = $result->fetch_assoc();
-        $stmt->close();
-
-        if ($reset === null) {
-            $errorMsg = 'This reset link is invalid or has already been used.';
-        } elseif (strtotime($reset['expiresAt']) < time()) {
-            $errorMsg = 'This reset link has expired. Please request a new one.';
-        } else {
-            $tokenValid = true;
-        }
+        $errorMsg = 'This reset link is invalid or has already been used.';
     }
+}
+
+// ⏳ Sent back here by the save page because this address has tried to use
+//    reset links too many times (#580). `wait` is a number of minutes the save
+//    page worked out. It arrives in the address, so a visitor can change it,
+//    but only what their own screen says: the limit itself is kept in the
+//    database. Held to 1 to 60 so that nothing odd can be printed.
+$waitMinutes = 0;
+if (isset($_GET['wait']) === true && is_string($_GET['wait']) === true && ctype_digit($_GET['wait']) === true) {
+    $waitMinutes = max(1, min(60, (int) $_GET['wait']));
 }
 
 // -----------------------------------------------------------------------------
@@ -91,6 +104,15 @@ $policyItems = $policy['rules'];
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Reset Password &bull; <?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></title>
+    <?php
+    // 🔗 #569 — the description, canonical address and preview card.
+    //    This page prints its own <head>, so it includes the shared
+    //    file itself rather than inheriting it from header.php.
+    $pageTitle       = 'Reset password';
+    $pageDescription = 'Choose a new password for your account.';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
+    ?>
+
 
     <!-- 🎨 Stylesheets (CDN with local fallback) -->
     <?php echo Asset::bootstrapCss(); ?>
@@ -120,23 +142,34 @@ $policyItems = $policy['rules'];
         <h1 class="h4 mb-1">Reset Password</h1>
     </div>
 
+    <?php if ($waitMinutes > 0): ?>
+        <!-- ⏳ Too many tries from this address. Shown whether or not the link
+             is a real one, so it gives nothing away about the link. -->
+        <div class="alert alert-warning small" role="alert">
+            <i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i>
+            Too many tries from this connection, so your password has not been changed.
+            Please wait about <?php echo $waitMinutes; ?> minute(s) and try again.
+            A reset link that has not run out will still work then.
+        </div>
+    <?php endif; ?>
+
     <?php if ($tokenValid === false): ?>
         <!-- ❌ Invalid or expired token -->
         <div class="alert alert-danger small" role="alert">
             <i class="fa-solid fa-circle-exclamation me-1"></i>
             <?php echo htmlspecialchars($errorMsg, ENT_QUOTES, 'UTF-8'); ?>
         </div>
-        <a href="/forgot-password" class="btn btn-outline-primary w-100 mb-2">
+        <a href="<?php echo htmlspecialchars(Site::url('forgot-password'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 mb-2">
             <i class="fa-solid fa-paper-plane me-1"></i> Request a New Reset Link
         </a>
-        <a href="/login" class="btn btn-outline-secondary w-100">
+        <a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
             <i class="fa-solid fa-arrow-left me-1"></i> Back to Sign In
         </a>
     <?php else: ?>
         <p class="text-muted small text-center mb-3">Enter your new password below.</p>
 
         <!-- 📝 New password form -->
-        <form method="post" action="/reset-password/save" novalidate>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('reset-password/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="token" value="<?php echo htmlspecialchars($plaintextToken, ENT_QUOTES, 'UTF-8'); ?>">
 
@@ -173,13 +206,13 @@ $policyItems = $policy['rules'];
                 </ul>
             </div>
 
-            <?php echo Captcha::widget(); ?>
+            <?php echo Captcha::widget(Captcha::FOR_PASSWORD_RESET); ?>
 
             <button type="submit" class="btn btn-success w-100 mb-3">
                 <i class="fa-solid fa-check me-1"></i> Update Password
             </button>
 
-            <a href="/login" class="btn btn-outline-secondary w-100">
+            <a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
                 <i class="fa-solid fa-arrow-left me-1"></i> Back to Sign In
             </a>
         </form>

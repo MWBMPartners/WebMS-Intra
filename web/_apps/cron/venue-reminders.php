@@ -67,6 +67,8 @@ use Portal\Core\App;
 use Portal\Core\I18n;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
+use Portal\Core\PortalAddress;
+use Portal\Core\ScheduledJobs;
 use Portal\Core\Settings;
 use Portal\Core\Site;
 use Portal\Core\Venues;
@@ -82,23 +84,26 @@ if ($expected === '' || hash_equals($expected, $incoming) === false) {
     exit('Forbidden');
 }
 
+// ⏰ The token was accepted, so this really is the scheduler
+//    calling. Record that the job began (#775). AFTER the gate
+//    on purpose: a request with the wrong token must never be
+//    able to make a job that has stopped look alive.
+ScheduledJobs::began(App::db(), 'cron/venue-reminders');
+
 header('Content-Type: text/plain; charset=utf-8');
 
 $db = App::db();
 
 // -----------------------------------------------------------------------------
-// 🔗 Absolute link builder for reminder emails — scheme+host resolution
-// mirrors `assetReminderUrl()` in cron/asset-reminders.php l.110-116.
-// $_SERVER values come from the webserver/connection itself, never a
-// request body.
+// 🔗 The link in each reminder comes from PortalAddress::linkHtml(), for the
+// organisation whose reminder it is (#500). This file used to hold a helper
+// of its own that put the request's host name in front of the page
+// ($_SERVER['HTTP_HOST'], or "localhost" when there was none). This job is
+// started by ONE request and works through EVERY organisation, so that gave
+// organisation B the address of whoever started the job, and no "/<B's
+// key>/" where organisations are told apart by the first part of the
+// address. With no address to give, the reminder still goes, without a link.
 // -----------------------------------------------------------------------------
-function venueReminderUrl(string $path): string
-{
-    $https  = (string) ($_SERVER['HTTPS'] ?? '');
-    $scheme = ($https !== '' && $https !== 'off') ? 'https' : 'http';
-    $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    return $scheme . '://' . $host . $path;
-}
 
 /**
  * Send one reminder email to every valid address in $recipients, UNLESS
@@ -110,8 +115,11 @@ function venueReminderUrl(string $path): string
  *
  * @param string[] $recipients
  *
- * @return int|null Recipients actually mailed, or NULL when this due item
- *         was already handled by an earlier run.
+ * @return int|null Recipients a mail service ACCEPTED a reminder for in this
+ *         run, or NULL when this due item was already handled by an earlier
+ *         run. A reminder that was only kept in the mail queue (#592) is not
+ *         counted: the job reports those as "waiting" at the end. (It used
+ *         to be counted as sent.)
  */
 function sendVenueReminder(int $siteId, string $refType, int $refId, string $dueDate, string $subject, string $bodyHtml, array $recipients): ?int
 {
@@ -122,7 +130,7 @@ function sendVenueReminder(int $siteId, string $refType, int $refId, string $due
     $sent = 0;
     foreach (array_unique($recipients) as $email) {
         if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
-            if (Mailer::send($email, $subject, $bodyHtml) === true) {
+            if (Mailer::send($email, $subject, $bodyHtml) === true && Mailer::lastOutcome() === Mailer::OUTCOME_SENT) {
                 $sent++;
             }
         }
@@ -204,11 +212,10 @@ foreach ($siteIds as $siteId) {
         $venueName = (string) $b['venueName'];
 
         $subject = I18n::t('venues.reminder.unagreed_subject', ['venue' => $venueName, 'date' => $dueDate]);
-        $url     = venueReminderUrl('/venues/booking?id=' . $refId);
         $body = '<p><strong>' . htmlspecialchars($venueName, ENT_QUOTES, 'UTF-8') . '</strong> on '
               . htmlspecialchars($dueDate, ENT_QUOTES, 'UTF-8') . ' is still awaiting agreement — '
               . 'it does not yet count as confirmed.</p>'
-              . '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">Review this booking</a></p>';
+              . PortalAddress::linkHtml('venues/booking?id=' . $refId, 'Review this booking', $siteId);
 
         $sent = sendVenueReminder($siteId, 'booking-unagreed', $refId, $dueDate, $subject, $body, $recipients);
         if ($sent === null) {
@@ -232,11 +239,10 @@ foreach ($siteIds as $siteId) {
         $triggerText = (string) $a['trigger'] === 'renewal' ? 'renewal is due' : 'its notice period begins';
 
         $subject = I18n::t('venues.reminder.renewal_subject', ['title' => $title]);
-        $url     = venueReminderUrl('/venues/agreements?edit=' . $refId);
         $body = '<p><strong>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</strong> for '
               . htmlspecialchars($venueName, ENT_QUOTES, 'UTF-8') . ': ' . htmlspecialchars($triggerText, ENT_QUOTES, 'UTF-8')
               . ' on ' . htmlspecialchars($dueDate, ENT_QUOTES, 'UTF-8') . '.</p>'
-              . '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">Review this agreement</a></p>';
+              . PortalAddress::linkHtml('venues/agreements?edit=' . $refId, 'Review this agreement', $siteId);
 
         $sent = sendVenueReminder($siteId, 'agreement-renewal', $refId, $dueDate, $subject, $body, $recipients);
         if ($sent === null) {
@@ -260,18 +266,17 @@ foreach ($siteIds as $siteId) {
 
         $venue     = Venues::getVenue((int) $inv['venueID'], $siteId);
         $venueName = $venue !== null ? (string) $venue['venueName'] : ('venue #' . (int) $inv['venueID']);
-        $amountStr = number_format(((int) $inv['amountPence']) / 100, 2);
         $isOverdue = $dueDate < $today;
         $overdueNote = $isOverdue === true
             ? (', OVERDUE by ' . (int) ((new \DateTimeImmutable($today))->diff(new \DateTimeImmutable($dueDate))->days) . ' day(s)')
             : '';
 
         $subject = I18n::t('venues.reminder.invoice_subject', ['ref' => $ref]);
-        $url     = venueReminderUrl('/venues/invoice?id=' . $refId);
         $body = '<p>Invoice <strong>' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '</strong> for '
-              . htmlspecialchars($venueName, ENT_QUOTES, 'UTF-8') . ' — £' . $amountStr . ', due '
+              . htmlspecialchars($venueName, ENT_QUOTES, 'UTF-8') . ' — '
+              . htmlspecialchars(\Portal\Core\Currency::format((int) $inv['amountPence'], (string) ($inv['currency'] ?? '')), ENT_QUOTES, 'UTF-8') . ', due '
               . htmlspecialchars($dueDate, ENT_QUOTES, 'UTF-8') . htmlspecialchars($overdueNote, ENT_QUOTES, 'UTF-8') . '.</p>'
-              . '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">Review this invoice</a></p>';
+              . PortalAddress::linkHtml('venues/invoice?id=' . $refId, 'Review this invoice', $siteId);
 
         $sent = sendVenueReminder($siteId, 'invoice-due', $refId, $dueDate, $subject, $body, $recipients);
         if ($sent === null) {
@@ -321,3 +326,11 @@ foreach ($grandTotals as $family => $t) {
         $t['skipped']
     );
 }
+// ⏰ THE WORK IS DONE, so record the finish (#775). A run that
+//    began and never reached here leaves `finishedAtUtc` empty,
+//    which is how a job dying part-way is told apart from one
+//    that is not being called at all.
+ScheduledJobs::finished(App::db(), 'cron/venue-reminders');
+
+// ⏳ Reminders only KEPT in the mail queue in this run (#592): not sent yet.
+echo "waiting-in-mail-queue=" . Mailer::keptThisRequest() . "\n";

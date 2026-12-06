@@ -5,6 +5,7 @@
  *
  * @package   Portal\Admin
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/277
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/943
  */
 
 declare(strict_types=1);
@@ -12,6 +13,7 @@ declare(strict_types=1);
 use Portal\Core\AiAssistant;
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -24,7 +26,24 @@ if (App::isAdmin() === false) {
 
 $db       = App::db();
 $siteId   = Site::id();
-$settings = App::settings()['ai_assist'] ?? [];
+// 🏢 THE INSTALLATION'S OWN ROWS, never the merged settings (#943, #674). save.php
+//    writes every field on this form installation-wide (`siteID IS NULL`), the
+//    monthly spending limit included, so every box and every "set" badge shows THAT
+//    row. WHAT WAS WRONG: they were read from the merged settings, where the open
+//    organisation's own row has already won, so a global administrator who opened
+//    this page inside such an organisation saw ITS values, pressed Save untouched,
+//    and made them every organisation's — a MONEY limit among them (#668).
+$settings = InstallationSettings::value('ai_assist') ?? [];
+$settings = is_array($settings) === true ? $settings : [];
+$installWideDiffering = InstallationSettings::differsHere('ai_assist');
+// 💷 The summary cards say what THIS organisation is really held to and using,
+//    which is what AiAssistant::improve() reads: the merged settings. Kept apart
+//    from the boxes on purpose. Only the provider card's label says so ("in use
+//    here"); the spend card now says each limit in ITS OWN currency, read from
+//    the database at each level and never from this merged array (#993, D-194).
+$inForce         = App::settings()['ai_assist'] ?? [];
+$inForce         = is_array($inForce) === true ? $inForce : [];
+$providerInForce = (string) ($inForce['provider'] ?? 'anthropic');
 $enabled  = (string) ($settings['enabled'] ?? '0') === '1';
 $provider = (string) ($settings['provider'] ?? 'anthropic');
 $cap      = (int) ($settings['monthCapPence'] ?? 5000);
@@ -35,7 +54,9 @@ $hasAnth = ((string) ($settings['anthropic']['apiKey'] ?? '')) !== '';
 $hasOa   = ((string) ($settings['openai']['apiKey']    ?? '')) !== '';
 $localBase = (string) ($settings['local']['baseUrl'] ?? '');
 
-$spend = AiAssistant::monthSpendPence($siteId);
+// 💷 What this month has cost and what each limit allows, in each currency's own
+//    terms, from the ONE place that works it out (ProviderSpend, #993).
+$spendLines = \Portal\Core\ProviderSpend::pageLines(\Portal\Core\ProviderSpend::monthSummary($db, $siteId, 'ai', $providerInForce));
 
 $callsToday = 0;
 $rs = $db->query('SELECT COUNT(*) AS n FROM tblAiUsage WHERE siteID = ' . (int) $siteId . ' AND DATE(occurredAt) = CURDATE()');
@@ -47,7 +68,7 @@ if ($rs !== false) {
 
 $recent = [];
 $stmt = $db->prepare(
-    'SELECT u.usageID, u.promptKind, u.provider, u.inputTokens, u.outputTokens, u.costPence, u.occurredAt, '
+    'SELECT u.usageID, u.promptKind, u.provider, u.inputTokens, u.outputTokens, u.costCurrency, u.costMillionths, u.occurredAt, '
     . '       us.fullName '
     . 'FROM tblAiUsage u LEFT JOIN tblUsers us ON us.userID = u.userID '
     . 'WHERE u.siteID = ? ORDER BY u.occurredAt DESC LIMIT 30'
@@ -69,7 +90,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'AI Assist';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'AI Assist' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'AI Assist' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -78,27 +99,55 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-wand-magic-sparkles me-2"></i>AI Assist</h1>
+<?php
+// ⚠️ A standing notice, deliberately NOT dismissible and NOT inside the flash
+//    block (#569, #658). Without it this page looks exactly like a finished
+//    feature with a provider key box, and a customer can spend an afternoon
+//    setting up an API key for something no member can reach. Delete this
+//    notice only when the member-facing half ships.
+?>
+<div class="alert alert-warning d-flex align-items-start" role="alert">
+    <i class="fa-solid fa-triangle-exclamation me-2 mt-1"></i>
+    <div>
+        <strong>Nothing is being improved yet.</strong>
+        The engine and these settings work, but there is no AI control on any form
+        a member can reach, so nothing ever asks for a suggestion. The spend figures
+        below will stay at zero and the prompt templates will never be used, however
+        this page is set up. Filling in a provider key is safe and costs nothing; it
+        simply has no effect until the rest of the feature is finished.
+    </div>
+</div>
 
 <div class="row g-3 mb-3">
     <div class="col-md-4"><div class="card"><div class="card-body">
         <div class="small text-muted">This month spend</div>
-        <div class="display-6">£<?php echo number_format($spend / 100, 2); ?></div>
-        <div class="small text-muted">of £<?php echo number_format($cap / 100, 2); ?> cap</div>
+        <div class="h4"><?php echo htmlspecialchars($spendLines['spent'], ENT_QUOTES, 'UTF-8'); ?></div>
+        <?php foreach ($spendLines['limits'] as $limitLine): ?>
+            <div class="small text-muted"><?php echo htmlspecialchars($limitLine, ENT_QUOTES, 'UTF-8'); ?></div>
+        <?php endforeach; ?>
+        <?php if ($spendLines['refusal'] !== ''): ?>
+            <div class="small text-danger mt-1"><?php echo htmlspecialchars($spendLines['refusal'], ENT_QUOTES, 'UTF-8'); ?>
+                <?php if (\Portal\Core\ProviderSpend::whyRefusedFor($db, $siteId, 'ai', $providerInForce) === 'no-rate'): ?>
+                    <a href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>">Exchange rates</a>
+                <?php endif; ?></div>
+        <?php endif; ?>
     </div></div></div>
     <div class="col-md-4"><div class="card"><div class="card-body">
         <div class="small text-muted">Calls today</div>
         <div class="display-6"><?php echo (int) $callsToday; ?></div>
     </div></div></div>
     <div class="col-md-4"><div class="card"><div class="card-body">
-        <div class="small text-muted">Active provider</div>
-        <div class="display-6"><?php echo htmlspecialchars($provider, ENT_QUOTES, 'UTF-8'); ?></div>
+        <div class="small text-muted">Provider in use here</div>
+        <div class="display-6"><?php echo htmlspecialchars($providerInForce, ENT_QUOTES, 'UTF-8'); ?></div>
     </div></div></div>
 </div>
+
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
 
 <div class="card mb-3">
     <div class="card-header"><strong>Configuration</strong></div>
     <div class="card-body">
-        <form method="post" action="/admin/ai-assist/save" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/ai-assist/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="col-md-3">
                 <label class="form-label">Provider</label>
@@ -109,7 +158,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </select>
             </div>
             <div class="col-md-3">
-                <label class="form-label">Monthly cap (£)</label>
+                <label class="form-label">Monthly cap <?php echo htmlspecialchars(\Portal\Core\Currency::label(\Portal\Core\Currency::ofInstallation()), ENT_QUOTES, 'UTF-8'); ?></label>
                 <input type="number" min="0" step="0.01" class="form-control" name="monthCap" value="<?php echo number_format($cap / 100, 2, '.', ''); ?>">
             </div>
             <div class="col-md-2">
@@ -161,7 +210,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="row g-2">
             <?php foreach (AiAssistant::KINDS as $k): ?>
                 <div class="col-md-6">
-                    <a href="/admin/ai-assist/prompt?kind=<?php echo urlencode($k); ?>" class="btn btn-outline-secondary w-100 text-start">
+                    <a href="<?php echo htmlspecialchars(Site::url('admin/ai-assist/prompt'), ENT_QUOTES, 'UTF-8'); ?>?kind=<?php echo urlencode($k); ?>" class="btn btn-outline-secondary w-100 text-start">
                         <i class="fa-solid fa-pen me-1"></i><?php echo htmlspecialchars($k, ENT_QUOTES, 'UTF-8'); ?>
                     </a>
                 </div>
@@ -184,7 +233,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $r['promptKind'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) $r['provider'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 text-muted"><?php echo (int) $r['inputTokens']; ?> in / <?php echo (int) $r['outputTokens']; ?> out</div>
-                        <div class="col-md-1 text-end">p<?php echo (int) $r['costPence']; ?></div>
+                        <div class="col-md-1 text-end"><?php echo htmlspecialchars(\Portal\Core\ProviderSpend::spendWords($r['costCurrency'] === null ? null : (string) $r['costCurrency'], $r['costMillionths'] === null ? null : (int) $r['costMillionths']), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>
                 <?php endforeach; ?>
             </div>

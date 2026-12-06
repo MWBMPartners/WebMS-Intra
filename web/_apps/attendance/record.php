@@ -21,19 +21,40 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\AttendanceAccess;
 use Portal\Core\Auth;
+use Portal\Core\EventVisibility;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata
 $pageTitle   = 'Record Attendance';
 $pageSection = 'attendance';
-$breadcrumbs = ['Dashboard' => '/', 'Attendance' => '/attendance', 'Record' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Attendance' => Site::url('attendance'), 'Record' => ''];
 
 // 🛡️ Auth check
 Auth::ensureSession();
 if (Auth::check() === false) {
     Auth::requireLogin();
+    return;
+}
+
+// 🛡️ Only this organisation's own people may record or delete a head count
+//    (12 October 2026). The sign-in test above used to be the only test, and
+//    the rows written here are tied to the organisation in the ADDRESS. So a
+//    member of another organisation, signed in and on this organisation's
+//    address, could add, change and delete its head counts.
+//
+//    Now: an administrator, or an active member of this organisation.
+//    AttendanceAccess::viewerIsMember() is the ONE membership test; the
+//    attendance report page asks it too, inside mayViewTotals(). Do not write
+//    a second copy of it here. WHICH members may record a NEW session is not
+//    narrowed: any active member still may (the owner's decision). The same
+//    test is in record.php, record/save.php and record/delete.php; change all
+//    three together.
+if (App::isAdmin() === false
+    && AttendanceAccess::viewerIsMember($mysqli, (int) ($_SESSION['user_id'] ?? 0), Site::id()) === false) {
+    Router::renderError(403);
     return;
 }
 
@@ -46,6 +67,19 @@ $siteId = Site::id();
 $editId      = (int) ($_GET['edit'] ?? 0);
 $editSession = null;
 $editCounts  = [];
+
+// 🔒 D-109 (#917): editing an EXISTING session shows its stored counts, so it
+//    is for administrators and holders of "See the attendance totals" only —
+//    AttendanceAccess::mayViewTotals(), the same rule as the totals. Anybody
+//    else gets the ordinary "page not found", the same as a session number
+//    that does not exist would give if this page refused one. Recording a NEW
+//    session (no `edit`) is unchanged. See that class for why "the person who
+//    recorded it" is not a way in.
+if ($editId > 0
+    && AttendanceAccess::mayViewTotals($mysqli, (int) ($_SESSION['user_id'] ?? 0), Site::id(), App::isAdmin(), App::isRootAdmin()) === false) {
+    Router::renderError(404);
+    return;
+}
 
 if ($editId > 0) {
     $stmt = $mysqli->prepare(
@@ -77,7 +111,7 @@ if ($editId > 0) {
         }
 
         $pageTitle   = 'Edit Attendance — ' . $editSession['typeName'];
-        $breadcrumbs = ['Dashboard' => '/', 'Attendance' => '/attendance', 'Edit' => ''];
+        $breadcrumbs = ['Dashboard' => Site::url(''), 'Attendance' => Site::url('attendance'), 'Edit' => ''];
     }
 }
 
@@ -153,15 +187,56 @@ if ($stmtTypes !== false) {
 }
 
 // 📅 Recent events for linking (optional — last 30 days + next 30 days)
+//
+// Imported events are read-only (#514 D5); this picker excludes them outright, because
+// attendance can only ever be linked to an event this organisation actually manages —
+// `externalFeedID IS NULL` on its own line, not folded into the visibility rule below.
+//
+// This also closes #511 for this picker. Before #514, every event of the site was offered
+// regardless of who was signing the attendance in, including a Members-only event to a viewer
+// with no membership row for this organisation. `EventVisibility::where()` in "session" mode is
+// the same rule every viewer-facing page in the portal now uses.
+//
+// 🩹 FIX ROUND 1 (checker finding 7, G7): corrected wording. This used to also say the rule
+// "applies the same test to a Selected-groups event too" — but the line above this comment
+// already excludes every imported event (`externalFeedID IS NULL`), and a Selected-groups level
+// only ever exists on an IMPORTED event (1.1 in the plan: the portal's own events have exactly
+// two levels, public or members, read straight from isPublic). So for THIS picker the rule can
+// only ever decide between public and members-only — Selected-groups and Hidden never reach it,
+// because those rows are excluded a line earlier, not because the rule treats them specially here.
 $recentEvents = [];
+$attViewerId   = EventVisibility::sessionViewerId();
+$attToday      = date('Y-m-d');
+$attVisibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $attViewerId, $attToday);
+if (str_starts_with($attVisibility['sql'], ' AND ') === false) {
+    throw new \LogicException('EventVisibility::where() no longer starts with " AND "; attendance/record.php must be updated.');
+}
+// Found and fixed while proving this part on a real database (#514 P3): the fragment
+// starts with " AND " so it can be appended straight after another condition (its own
+// docblock says so, and calendar/index.php relies on exactly that shape). An earlier
+// version of this edit used substr($attVisibility['sql'], 5) to strip that leading
+// " AND " — copying the shape calendar/index.php uses when it re-joins every condition
+// with implode(' AND ', ...) — but THIS query concatenates its pieces directly, with no
+// implode() to put an "AND" back in. Stripping it here left the date-range condition
+// and the rule's own parentheses sitting side by side with nothing between them, which
+// MySQL refused outright (error 1064). Using the fragment AS THE DOCS SAY, unstripped,
+// is correct here.
+// 🕰️ #804, LEFT ON PURPOSE: the ±30-day window below is on the DATABASE
+//    SERVER's clock, not each event's, so its two edges can be some hours out.
+//    It only chooses which nearby events the picker offers; nothing decides
+//    "upcoming", "past" or "today" from it, and an event thirty days away
+//    give or take half a day is equally fine to offer or leave out.
 $stmtEvents = $mysqli->prepare(
-    'SELECT eventID, eventName, startDateTime FROM tblEvents '
-    . "WHERE isDeleted = 0 AND status = 'published' AND siteID = ? "
-    . 'AND startDateTime BETWEEN DATE_SUB(NOW(), INTERVAL 30 DAY) AND DATE_ADD(NOW(), INTERVAL 30 DAY) '
-    . 'ORDER BY startDateTime DESC LIMIT 50'
+    'SELECT eventID, eventName, startDateTime FROM tblEvents e '
+    . "WHERE e.isDeleted = 0 AND e.status = 'published' AND e.siteID = ? AND e.externalFeedID IS NULL "
+    . 'AND e.startDateTime BETWEEN DATE_SUB(NOW(), INTERVAL 30 DAY) AND DATE_ADD(NOW(), INTERVAL 30 DAY) '
+    . $attVisibility['sql'] . ' '
+    . 'ORDER BY e.startDateTime DESC LIMIT 50'
 );
 if ($stmtEvents !== false) {
-    $stmtEvents->bind_param('i', $siteId);
+    $attTypes  = 'i' . $attVisibility['types'];
+    $attParams = array_merge([$siteId], $attVisibility['params']);
+    $stmtEvents->bind_param($attTypes, ...$attParams);
     $stmtEvents->execute();
     $resultEvents = $stmtEvents->get_result();
     while ($r = $resultEvents->fetch_assoc()) {
@@ -190,7 +265,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-<?php echo $editSession !== null ? 'pen' : 'plus'; ?> me-2"></i>
         <?php echo $editSession !== null ? 'Edit Attendance' : 'Record Attendance'; ?>
     </h1>
-    <a href="/attendance" class="btn btn-outline-secondary">
+    <a href="<?php echo htmlspecialchars(Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i> Back
     </a>
 </div>
@@ -204,7 +279,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </p>
         <div class="d-flex flex-wrap gap-2">
             <?php foreach ($allServiceTypes as $st): ?>
-                <a href="/attendance/record?copyFrom=last&amp;serviceTypeID=<?php echo (int) $st['serviceTypeID']; ?>"
+                <a href="<?php echo htmlspecialchars(Site::url('attendance/record'), ENT_QUOTES, 'UTF-8'); ?>?copyFrom=last&amp;serviceTypeID=<?php echo (int) $st['serviceTypeID']; ?>"
                    class="btn btn-sm btn-outline-primary<?php echo ($copyServiceType === (int) $st['serviceTypeID']) ? ' active' : ''; ?>">
                     <i class="fa-solid fa-copy me-1"></i>
                     Copy from last <?php echo htmlspecialchars($st['typeName'], ENT_QUOTES, 'UTF-8'); ?>
@@ -214,7 +289,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
-<form method="post" action="/attendance/record/save" id="attendanceForm">
+<form method="post" action="<?php echo htmlspecialchars(Site::url('attendance/record/save'), ENT_QUOTES, 'UTF-8'); ?>" id="attendanceForm">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="action" value="<?php echo $editSession !== null ? 'update' : 'create'; ?>">
     <?php if ($editSession !== null): ?>
@@ -279,7 +354,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php
                             $evSelected = ($editSession !== null && $editSession['eventID'] !== null
                                 && (int) $editSession['eventID'] === (int) $ev['eventID']) ? 'selected' : '';
-                            $evDate = (new DateTime($ev['startDateTime']))->format('j M Y');
+                            // #777: a wall-clock reading on the event's own clock. `new
+                            // DateTime()` of it moved a reading inside the hour the clocks
+                            // skip -- onto the NEXT DAY in a zone that skips 23:00.
+                            $evDate = \Portal\Core\I18n::formatClockDateTime((string) $ev['startDateTime'], 'j M Y');
                             ?>
                             <option value="<?php echo (int) $ev['eventID']; ?>" <?php echo $evSelected; ?>>
                                 <?php echo htmlspecialchars($ev['eventName'] . ' (' . $evDate . ')', ENT_QUOTES, 'UTF-8'); ?>
@@ -401,12 +479,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <i class="fa-solid fa-floppy-disk me-1"></i>
             <?php echo $editSession !== null ? 'Save Changes' : 'Save Attendance'; ?>
         </button>
-        <a href="/attendance" class="btn btn-secondary">Cancel</a>
+        <a href="<?php echo htmlspecialchars(Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-secondary">Cancel</a>
     </div>
 </form>
 
 <!-- 📜 JavaScript for dynamic count rows -->
-<script>
+<script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 document.addEventListener('DOMContentLoaded', function () {
     'use strict';
 

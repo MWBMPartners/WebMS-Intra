@@ -1,0 +1,512 @@
+# =============================================================================
+# WebMS-Intra — Calendar self-tests
+#
+# Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
+# Proprietary. Unauthorised copying, modification or distribution prohibited.
+#
+# PURPOSE
+# -------
+# Runs the self-tests that guard importing outside calendars (#514) on every
+# pull request, so they no longer depend on somebody remembering to run them
+# by hand (owner's decisions of 23 and 24 September 2026).
+#
+#   tools/ics-reader-selftest.php        reads calendar files; needs PHP only
+#   tools/event-visibility-selftest.php  who may see an event; needs a database
+#   tools/feed-resolver-selftest.php     choices, rules and approvals; database
+#   tools/feed-importer-selftest.php     the importer, which decides what is
+#                                        DELETED; a database AND a test
+#                                        calendar server on this machine
+#   tools/feed-admin-selftest.php        the administrator pages (#514 part 8);
+#                                        a database, and its part W drives the
+#                                        real pages through PHP's built-in web
+#                                        server on this machine (owner's
+#                                        decision of 25 September 2026)
+#   tools/ics-zone-sweep.php             every time zone on Earth, every
+#                                        ambiguous clock reading on the night
+#                                        the clocks go back (#653). No
+#                                        database, no port, 1.4 seconds. Run
+#                                        --dense; see the step for why that is
+#                                        not optional.
+#   tools/import-notifier-selftest.php   who is told that imported events are
+#                                        waiting for approval (#514 part 9);
+#                                        a database. It sends nothing: mail
+#                                        and push go to recorders inside it.
+#   tools/held-texts-selftest.php        texts held for quiet hours (#610);
+#                                        here because MySQL 9.7 reads a bound
+#                                        impossible date as a real one
+#                                        (#891, #892); a database only.
+#
+# THE THROWAWAY DATABASE
+# ----------------------
+# GitHub starts ONE MySQL 8.0.36 container beside the job (the `services:`
+# block) and removes it when the job ends. Its data lives only in memory
+# (`--tmpfs`), and the machine itself is thrown away after the job, so
+# nothing is kept anywhere. Five of the six tests below need a database —
+# the calendar reader self-test (tools/ics-reader-selftest.php) needs none,
+# just PHP — and each of those five gets a DATABASE of its own inside that
+# one container, because the importer test empties the tables it uses.
+# Each is built from web/_sql/full_schema.sql alone: measured on
+# 25 September 2026, the first three pass on that, with no migration
+# replayed on top; the administrator pages' test was built on exactly that
+# (#514 part 8), and so was the notifier's (#514 part 9). The notifier's test
+# also makes a trigger on its own table for a moment and changes its own
+# connection's time zone once; the job signs in as root, which may do both.
+# The administrator pages' part W changes the database server's own time zone
+# while it runs and puts it back; it refuses a server holding any database
+# but MySQL's own and selftest_ ones, which this container satisfies.
+#
+# The databases use MySQL's own default collation (utf8mb4_0900_ai_ci), which
+# is what a hosting control panel gives a customer. That is on purpose: the
+# visibility test's collation check can only catch a table that lost BOTH
+# its character set and its collation on a database like that (see that
+# test's header, "THE COLLATION CHECK").
+#
+# WHY EVERY TEST RUNS EVEN WHEN AN EARLIER ONE FAILED
+# ---------------------------------------------------
+# Each test step runs while the job has not been cancelled and its database
+# was built, so one failure cannot hide another test's result. A failing
+# test still turns this job red: nothing here uses continue-on-error.
+#
+# THE CALENDAR SERVER
+# -------------------
+# The importer test needs PHP's built-in web server with six workers
+# (PHP_CLI_SERVER_WORKERS=6): some checks cut a download off half way, and a
+# single worker would sit holding that dead connection and answer nothing
+# else. The workers outlive a stopped parent, so the step stops the workers
+# first (by their parent's process number) and then the parent. The test's
+# own header says to stop it by port with lsof, which is not installed on
+# GitHub's Ubuntu machines.
+#
+# WHAT THIS CANNOT PROVE
+# ----------------------
+# MySQL 8.4 and MariaDB (this job uses 8.0.36 only), and real Google or
+# Microsoft 365 calendars — see each test's own "WHAT THIS CANNOT PROVE".
+# The administrator pages' test runs PHP's built-in web server behind a
+# router that imitates web/public_html/.htaccess: real Apache, browsers
+# running the pages' scripts, and screen readers are not proved.
+# =============================================================================
+
+name: Calendar Self-Tests
+
+on:
+  pull_request:
+    # "release-candidate" sits between beta and main (D-225; this said "rc"
+    # until 4 December 2026). It does not exist yet: naming it early changes
+    # nothing until somebody makes it.
+    branches: [main, release-candidate, beta, alpha]
+  # Lets the check be started by hand from the Actions page. GitHub only
+  # offers this once the file is on the default branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-selftests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftests:
+    name: "Calendar self-tests (${{ matrix.label }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # 🗄️ THREE DATABASE ENGINES, not one (#487, 28 October 2026).
+    #
+    #    This job ran only on mysql:8.0.36 until now, and `.claude/CLAUDE.md`
+    #    said plainly that "MariaDB is not covered by any automated test here,
+    #    so its compatibility is unverified". It is covered from here on.
+    #
+    #    Measured before wiring it in, locally, on every test in this job:
+    #      MySQL 8.0.36    feed-admin 934/0/0, and the rest as always
+    #      MySQL 8.4.13    feed-admin 934/0/0, visibility 192, notifier 134,
+    #                      resolver 208, importer 139
+    #      MariaDB 11.4.13 feed-admin 933/0/**1**, visibility 192, notifier
+    #                      134, resolver 208, importer 139
+    #
+    #    The ONE skip is real and is not MariaDB's fault: `performance_schema`
+    #    is OFF by default there and it has no `PS_CURRENT_THREAD_ID()`, so one
+    #    check in part D has no instrument to ask. The PORTAL queries
+    #    `performance_schema` nowhere — that was checked, not assumed — so this
+    #    is a limit of the test, not of MariaDB support. The test says SKIPPED
+    #    with that reason and a skip is never read as a pass.
+    #
+    #    MOVING LINE TAGS HERE, unlike tools/e2e-migrations, and deliberately.
+    #    That harness demands exact versions because `run.sh` compares the
+    #    server's reported version against the one asked for and refuses on a
+    #    mismatch, which a moving tag would make meaningless. Nothing in THIS
+    #    job asserts a version, so `8.4` and `11.4` give free patch-level
+    #    coverage of the lines customers actually run. The exact builds this
+    #    was proved on are named above.
+    #
+    #    THE CLIENT PROGRAM IS NOT CALLED THE SAME THING. MariaDB 11.x has
+    #    DROPPED the `mysql` and `mysqladmin` compatibility symlinks — only
+    #    `mariadb` and `mariadb-admin` exist — so every `docker exec` into the
+    #    service and the health check take the name from the matrix. Verified
+    #    compatible: the mariadb image accepts `MYSQL_ROOT_PASSWORD`, and its
+    #    client honours `MYSQL_PWD`, `--protocol=TCP` and `--skip-column-names`.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: 'MySQL 8.0.36'
+            image: 'mysql:8.0.36'
+            client: 'mysql'
+            admin: 'mysqladmin'
+          - label: 'MySQL 8.4'
+            image: 'mysql:8.4'
+            client: 'mysql'
+            admin: 'mysqladmin'
+          - label: 'MariaDB 11.4'
+            image: 'mariadb:11.4'
+            client: 'mariadb'
+            admin: 'mariadb-admin'
+          # 🆕 The two engines #475 part 1 proved on the migration harness
+          #    (MySQL 9.7.4 and MariaDB 12.3.3, commit 52098f3). They are added
+          #    here because ONE step in this workflow depends on the engine's
+          #    own grammar: `reserved-words-live-selftest.php`, which compares
+          #    our hard-coded list with what the server really refuses. Against
+          #    these two the committed list FAILED -- measured locally, MySQL
+          #    9.7 reserves `external` and `library` and MariaDB 12.3 reserves
+          #    `conversion`, `current_path`, `to_date` and `vector`, none of
+          #    which the list held. So it had gone stale for exactly the two
+          #    engines part 1 had just proved, and nothing was pointed at
+          #    either.
+          #
+          #    These two and no others, deliberately: they are already in
+          #    `e2e-migrations.yml`'s matrix, so this opens no gap between what
+          #    is tested here and what `DbServer::TESTED_LINES` describes.
+          #    Adding, say, MariaDB 10.11 would create exactly the divergence
+          #    that constant's own guard says it cannot see.
+          #
+          #    ⚠️ `DbServer::TESTED_LINES` is NOT changed by this and must not
+          #    be: it describes the MIGRATION HARNESS alone, and folding these
+          #    tests into it would overstate what the sentence a customer reads
+          #    actually means.
+          - label: 'MySQL 9.7'
+            image: 'mysql:9.7'
+            client: 'mysql'
+            admin: 'mysqladmin'
+          - label: 'MariaDB 12.3'
+            image: 'mariadb:12.3'
+            client: 'mariadb'
+            admin: 'mariadb-admin'
+
+    # 🗄️ The throwaway database. The password is not a secret: this
+    # database exists only inside this one job, like the end-to-end
+    # test's own (tools/e2e-migrations/docker-compose.yml).
+    services:
+      mysql:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: selftest-root
+        ports:
+          - 33306:3306
+        # The health check asks over TCP on purpose. While the image is
+        # setting itself up it runs a temporary server that accepts no
+        # network connections, so a TCP answer means the real server is up.
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd="${{ matrix.admin }} ping -h 127.0.0.1 --protocol=TCP -uroot -pselftest-root"
+          --health-interval=2s
+          --health-timeout=5s
+          --health-retries=60
+
+    env:
+      SELFTEST_DB_HOST: 127.0.0.1
+      SELFTEST_DB_PORT: '33306'
+      SELFTEST_DB_USER: root
+      SELFTEST_DB_PASS: selftest-root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup PHP 8.4
+        id: php
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          # `intl` is here for ONE reason, and it is not decoration: without it
+          # `ics-reader-selftest.php` SKIPS checks L5 and L6, which are the only
+          # things holding the committed Windows-time-zone list against what this
+          # machine's ICU would really generate (#557). That test's own footer
+          # says "a skipped check is NOT a pass", and those two run NOWHERE else
+          # — no other workflow runs the reader test. Found by #754, by asking
+          # what each test NEEDS and comparing it with what the job provides,
+          # which is #646's lesson rather than a new one.
+          extensions: mysqli, openssl, sodium, curl, mbstring, intl
+          coverage: none
+
+      # 🧱 One database per test, each from full_schema.sql. The first loop
+      #    waits for a SIGNED-IN query, not just a ping (the same reason as
+      #    wait_for_mysql() in tools/e2e-migrations/run.sh).
+      #    The name carries no count on purpose: it said "five" while it built
+      #    six, and #790 made it seven. The list in the loop is the count.
+      - name: Build the throwaway databases from full_schema.sql
+        id: databases
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          # `mysql` on MySQL, `mariadb` on MariaDB — 11.x dropped the symlink.
+          DB_CLIENT: ${{ matrix.client }}
+        run: |
+          for i in $(seq 1 90); do
+            if docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e 'SELECT 1' >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$i" -eq 90 ]; then
+              echo "::error::MySQL did not accept a signed-in query within 90 seconds"
+              docker logs "$MYSQL_CID" 2>&1 | tail -30
+              exit 1
+            fi
+            sleep 1
+          done
+          docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e 'SELECT VERSION(), @@collation_server'
+          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts; do
+            docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE ${db}"
+            docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP "${db}" < web/_sql/full_schema.sql > /dev/null
+            echo "built ${db}"
+          done
+
+      - name: Calendar reader self-test (PHP only)
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php -d memory_limit=512M tools/ics-reader-selftest.php
+
+      # 🌍 Every zone on Earth, every ambiguous clock reading (#653).
+      #
+      #    The reader has to decide what a clock reading in the hour that
+      #    happens TWICE means. That one decision shipped as a NO-OP three
+      #    times, and all three times the self-test above passed in full. Its
+      #    checks pin five shapes that were each found broken once; this sweeps
+      #    the space, and it is what found the third fault.
+      #
+      #    --dense is not optional. Light sampling starts at 1900 and misses
+      #    the pre-filter form of that fault altogether, because the readings
+      #    that expose it sit a whole DAY apart (the 1867 Alaska, 1892 Samoa
+      #    and 1899 Rarotonga moves across the date line). Planting it was
+      #    caught by --dense and by nothing else, the 368 checks above
+      #    included.
+      #
+      #    It needs no database and no port, and it is NOT slow: 419 zones,
+      #    334,240 readings, 145,265 of them ambiguous, in 1.4 seconds. The
+      #    first draft of its own header guessed "minutes" and argued for
+      #    leaving it out of CI — wrong by two orders of magnitude, and #646 is
+      #    about exactly what happens to a guard that runs nowhere. A hard
+      #    gate, so a rename that leaves it nothing to test fails rather than
+      #    passing quietly.
+      - name: "Ambiguous clock readings in every time zone (hard gate, #653)"
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php -d memory_limit=1024M tools/ics-zone-sweep.php --dense
+
+      # 🗝️ The reserved-word list, checked against THIS engine (#719).
+      #
+      #    IT IS HERE FOR MARIADB. `portal-selftests.yml` already runs it on
+      #    MySQL 8.0.36 and 8.4.11, but MariaDB reserves words MySQL does not and
+      #    CANNOT BE ASKED which: its `INFORMATION_SCHEMA.KEYWORDS` has a `WORD`
+      #    column only, with no `RESERVED` flag, and membership does not mean
+      #    reserved — `FULLTEXT`, `STATUS` and `WINDOW` are all listed, yet only
+      #    `FULLTEXT` fails as a bare identifier. So on MariaDB the test TRIES
+      #    each candidate as a column name, which is slower and is the only
+      #    thing that answers the question.
+      #
+      #    This is the one matrix in the repository that runs self-tests on all
+      #    three engines, which is why it hangs here rather than in a job of its
+      #    own. It found seventeen MariaDB-reserved words the list did not carry
+      #    on its first run, `offset` and `returning` among them.
+      - name: 'Reserved-word list checked against this engine (#719)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_reservedwords
+        run: php tools/reserved-words-live-selftest.php
+
+      - name: Event visibility self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_visibility
+        run: php -d memory_limit=512M tools/event-visibility-selftest.php
+
+      - name: Feed resolver self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_resolver
+        run: php -d memory_limit=512M tools/feed-resolver-selftest.php
+
+      # 📡 The importer test writes its own calendar files, then needs them
+      #    served on this machine. The server is stopped on the way out
+      #    whether the test passed or failed (the EXIT trap), and the step
+      #    still ends with the test's own exit code.
+      - name: Feed importer self-test (with its test calendar server)
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_importer
+          SELFTEST_FEED_DIR: ${{ runner.temp }}/selftest-calendars
+          SELFTEST_FEED_PORT: '9055'
+        run: |
+          mkdir -p "$SELFTEST_FEED_DIR"
+          php tools/feed-importer-selftest.php --write-calendars
+          PHP_CLI_SERVER_WORKERS=6 php -S "127.0.0.1:${SELFTEST_FEED_PORT}" "${SELFTEST_FEED_DIR}/server.php" > "${SELFTEST_FEED_DIR}.server.log" 2>&1 &
+          SERVER_PID=$!
+          stop_server() {
+            pkill -P "$SERVER_PID" || true
+            kill "$SERVER_PID" 2>/dev/null || true
+          }
+          trap stop_server EXIT
+          for i in $(seq 1 40); do
+            if php -r 'exit(@fsockopen("127.0.0.1", (int) getenv("SELFTEST_FEED_PORT")) ? 0 : 1);'; then
+              break
+            fi
+            if [ "$i" -eq 40 ]; then
+              echo "::error::the test calendar server did not start"
+              cat "${SELFTEST_FEED_DIR}.server.log"
+              exit 1
+            fi
+            sleep 0.25
+          done
+          php -d memory_limit=512M tools/feed-importer-selftest.php
+
+      # 🖥️ The administrator pages' self-test (#514 part 8, plan item 8):
+      #    parts S and D, then part W, which drives the real pages through
+      #    PHP's built-in web server on a scratch copy of web/, made inside
+      #    its own empty folder under the runner's temporary space (the test
+      #    refuses a folder holding the repository, and deletes only the one
+      #    it made). Its --hold-lock checks start a second PHP process with
+      #    proc_open(), which setup-php leaves enabled; its server uses ports
+      #    9058 and 9059, which are free here (the importer test's server, on
+      #    9055, has stopped by now).
+      - name: Feed administrator pages self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_feedadmin
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/feed-admin-web
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          php -d memory_limit=512M tools/feed-admin-selftest.php
+
+      # 🔔 The notifier's self-test (#514 part 9): who is told that imported
+      #    events wait for approval, once a day, on the organisation's own
+      #    clock. It sends nothing: mail and push go to recorders inside the
+      #    test. It needs no web server and no port.
+      - name: Import notifier self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_notifier
+        run: php -d memory_limit=512M tools/import-notifier-selftest.php
+
+      # 📥 The calendar FILE import when the database refuses one row (#790).
+      #    It drives the real import page over HTTP with a file whose middle
+      #    row a trigger on tblEvents refuses, and reads the database back:
+      #    every row ends imported or refused with a true reason, the rows
+      #    after the refusal are still saved, and the activity record is
+      #    written. It creates a TRIGGER (root may) and removes it on exit,
+      #    and its web server takes a random port between 8790 and 8940.
+      #    ⚠️ This workflow has NEVER RUN ON GITHUB (#754): wiring it here is
+      #    not yet a live gate. It was run locally on MySQL 8.0.36 and
+      #    MariaDB 11.4 only.
+      - name: Calendar file import self-test (#790)
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_calimport
+        run: php -d memory_limit=512M tools/calendar-import-selftest.php
+
+      # 🔤 Every way an event is created gets a free web address (#883): the
+      #    events API (with a key and signed in), the Manage Events form and
+      #    the dates of a repeating event, the public suggestion form and the
+      #    series pattern page, each driven over HTTP with a repeated name and
+      #    a deleted event holding the address. Then a REAL second writer for
+      #    three of them: the test holds the address in an open transaction,
+      #    confirms the page's INSERT is waiting on it, commits, and the page
+      #    must save at `-2`. Its web server takes a random port between
+      #    18830 and 18980. ⚠️ Like every step here, not yet a live gate
+      #    (#754). Run locally on MySQL 8.0.36, MariaDB 11.4.13 and
+      #    MariaDB 12.3.3, all green.
+      - name: Event web address self-test (#883)
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_eventaddress
+        run: php -d memory_limit=512M tools/event-address-selftest.php
+
+      # 📅 An event's dates fall between 1900 and at least 2200 (#1045,
+      #    D-181): every writer refuses a date outside with the range in
+      #    words, a repeat is refused whole, Manage Events binds only the
+      #    reading it can read. Driven over HTTP. Its web server takes a
+      #    random port between 19450 and 19600. ⚠️ Like every step here, not
+      #    yet a live gate (#754). Run locally on MySQL 8.0.36.
+      - name: Event date range self-test (#1045)
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_eventdaterange
+        run: php -d memory_limit=512M tools/event-date-range-selftest.php
+
+      # 🔒 A visitor who suggests an event (#963): their name and e-mail
+      #    address stay on the event's own row for the approval e-mail
+      #    (D-134), and reach nobody else — not the events detail answer (an
+      #    ordinary member, a read-only key, by both addresses), not the
+      #    activity record, not the `calendar.event.submitted` webhook body.
+      #    Driven over HTTP: a real suggestion from a visitor with no session,
+      #    approved through the real moderation handler. Three plants put
+      #    each old leak back and must go red. Its web server takes a random
+      #    port between 19630 and 19780. ⚠️ Like every step here, not yet a
+      #    live gate (#754). Run locally on MySQL 8.0.36.
+      - name: Event suggester privacy self-test (#963)
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_eventsuggester
+        run: php -d memory_limit=512M tools/event-suggester-privacy-selftest.php
+
+      # 🔐 Password sign-in, on EVERY engine in this matrix (#887).
+      #
+      #    WHY IT IS HERE AS WELL AS IN portal-selftests.yml. That workflow runs
+      #    it on MySQL 8.0.36 and 8.4.11 only, and MySQL 9.7 has no SHA1(), SHA()
+      #    or MD5(): the sign-in lock was named with SHA1(), so on 9.7 every
+      #    password sign-in was refused as "Too many failed attempts" while every
+      #    test that signs in ran green elsewhere. Section 0 of this test takes
+      #    the portal's REAL lock on the server in front of it, so it can only
+      #    fail on an engine that lacks a function the lock uses — which means it
+      #    must run on such an engine, and this matrix is the one with MySQL 9.7
+      #    and MariaDB 12.3. (check_no_removed_sql_functions.py in
+      #    pr-security.yml is the text guard that works on every engine.)
+      #    Needs curl and openssl (both in the PHP step above) and time zones
+      #    known by name, which every image in the matrix loads itself. It takes
+      #    the web port, the mail port and the seven after it (9520-9528); the
+      #    feed stand-in left running above is on 9055. ⚠️ Like every step here,
+      #    not yet a live gate (#754). Run locally on MySQL 8.0.36, 8.4.11,
+      #    9.7.4 and MariaDB 11.4.13, 12.3.3.
+      - name: Sign-in limits self-test, on this engine (#887)
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_signinlimits
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/sign-in-limits
+          SELFTEST_WEB_PORT: '9520'
+          SELFTEST_MAIL_PORT: '9521'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          php -d memory_limit=512M tools/sign-in-limits-selftest.php
+
+      # 📱 Texts held for quiet hours, on EVERY engine in this matrix (#891, #892).
+      #
+      #    WHY IT IS HERE AS WELL AS IN portal-selftests.yml. That workflow runs
+      #    it on MySQL 8.0.36 and 8.4.11 only, and MySQL 9.7 reads a date that
+      #    does not exist differently: handed '2027-02-31 10:00:00' as a BOUND
+      #    value, TIMESTAMPDIFF counts the seconds to 3 March, where 8.0, 8.4
+      #    and MariaDB answer NULL. Sms::hold() leaned on that NULL, so on 9.7
+      #    a text whose use-by moment does not exist was KEPT for up to 48
+      #    hours. Check C7 is the one that catches it, and it can only fail on
+      #    an engine that behaves like 9.7 -- so it must run on 9.7, and this
+      #    matrix is the one that has it. (The same reason, the same shape, as
+      #    the sign-in step above for #887.)
+      #    A database of its own and nothing else: no web server, no port, and
+      #    SELFTEST_WEB_DIR must NOT be given (here it means "test this copy of
+      #    web/ instead", so an empty folder would test nothing). It makes a
+      #    TRIGGER for one check and drops two columns for a moment (root may)
+      #    and sets its connections' time zones by NAME, which every image in
+      #    the matrix loads itself. Sends nothing: the provider is a recorder.
+      #    ⚠️ Like every step here, not yet a live gate (#754). Run locally,
+      #    121 of 121, on MySQL 8.0.36, 8.4.11 and 9.7.4 and on MariaDB 11.4.13
+      #    and 12.3.3.
+      #    The name is QUOTED: an unquoted " #" starts a YAML comment and cut it
+      #    to "Held texts self-test, on this engine (#891," (the parse showed it).
+      - name: 'Held texts self-test, on this engine (#891, #892)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_heldtexts
+        run: php -d memory_limit=512M tools/held-texts-selftest.php

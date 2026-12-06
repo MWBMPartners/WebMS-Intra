@@ -13,7 +13,7 @@
  * 159_asset_tracker.sql, so folding delete into this handler avoids adding
  * one.
  *
- * Gate: admin OR asset_manager role OR a responsible owner-party for the
+ * Gate: an administrator, or "Manage the asset register" (#727), OR a responsible owner-party for the
  * asset (`AssetRegister::isResponsibleFor()`) — WIDER than save.php/
  * delete.php's manager-only gate, because attaching a receipt/manual to an
  * asset you're the custodian of is a much lower-stakes action than editing
@@ -50,6 +50,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
@@ -77,7 +78,7 @@ Auth::requireLogin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -91,13 +92,13 @@ $asset = $assetId > 0 ? AssetRegister::get($assetId) : null;
 if ($asset === null || (int) $asset['siteID'] !== $siteId) {
     $_SESSION['flash_msg']  = 'Asset not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
 // 🛡️ Manager OR responsible owner-party — matches item.php's own
 // visibility gate for the Resources panel this form lives on.
-$canManage = App::isAdmin() === true || App::hasRole('asset_manager') === true;
+$canManage = App::isAdmin() === true || App::can(Capabilities::ASSETS_MANAGE) === true;
 if ($canManage === false && AssetRegister::isResponsibleFor($assetId) === false) {
     http_response_code(403);
     exit('Forbidden');
@@ -130,7 +131,7 @@ if ($action === 'delete') {
             $_SESSION['flash_type'] = 'danger';
         }
     }
-    header('Location: /assets/item?id=' . $assetId);
+    header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
     exit();
 }
 
@@ -140,7 +141,7 @@ if ($action === 'delete') {
 $fail = static function (string $msg) use ($assetId): never {
     $_SESSION['flash_msg']  = $msg;
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets/item?id=' . $assetId);
+    header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
     exit();
 };
 
@@ -220,7 +221,10 @@ if ($linkUrlRaw !== '') {
         $fail('Unable to inspect uploaded file.');
     }
     $sniffedMime = finfo_buffer($finfo, $binary);
-    finfo_close($finfo);
+    // ⚠️ No `finfo_close()` (#1003). It has done nothing since PHP 8.1 — the
+    //    finfo object is freed when it goes out of scope — and PHP 8.5 deprecates
+    //    it, so every upload here wrote a deprecation notice into the portal's
+    //    error log. Removing it changes nothing about the type found above.
     if ($sniffedMime === false || array_key_exists($sniffedMime, ASSETS_RESOURCE_ALLOWED_MIME_EXT) === false) {
         $fail('Unsupported file type for asset resources (pdf/png/jpg/gif/webp/mp4/webm/txt/docx/xlsx only)'
             . ($sniffedMime !== false ? ': ' . $sniffedMime : '') . '.');
@@ -261,5 +265,5 @@ if ($newId > 0) {
     $_SESSION['flash_type'] = 'danger';
 }
 
-header('Location: /assets/item?id=' . $assetId);
+header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
 exit();

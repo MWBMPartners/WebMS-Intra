@@ -14,6 +14,22 @@
  * Included by header.php. Uses $pageSection to determine which nav item
  * is active. User information comes from App::user() and the session.
  *
+ * EVERY LINK HERE IS BUILT BY Site::url() (#536). Twenty of them used to be
+ * written out bare: the logo, the dashboard, the whole administration menu,
+ * "My account", "Sign out" and "Sign in". Where organisations are told apart
+ * by the first part of the address ("/north/calendar"), a bare "/admin" is
+ * the DEFAULT organisation's, so one click on the menu took a person out of
+ * the organisation they were working in, and nothing on the page they
+ * arrived at said so. Site::url() adds the organisation's part, and adds
+ * nothing when none is in use, so an ordinary installation gets exactly the
+ * addresses it always had.
+ *
+ * The two `href="#"` are not addresses: Bootstrap needs them on the buttons
+ * that open a drop-down menu. The logo and the placeholder picture are files
+ * in the web folder, the same for every organisation, and stay as they are.
+ * `tools/audit-checks/check_site_aware_addresses.py` fails if a bare address
+ * comes back, and `tools/site-addresses-selftest.php` reads the real menu.
+ *
  * @package   Portal\Core\Templates
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
@@ -41,21 +57,50 @@ $isLoggedIn = Auth::check();
 $navSiteName = Site::branding('name') ?? App::settings('site.name') ?? 'Portal';
 $navSiteLogo = Site::branding('logo') ?? '/assets/images/logo.svg';
 
-// 🌐 Multi-site switcher data (only when multisite enabled and user has 2+ sites)
+// 🌐 The organisation switcher: shown when several organisations are on and
+//    the person has two or more. The list is Site::organisationsFor(), the
+//    same list the chooser page and the members-only gate use. It used to be
+//    Site::userSites(), membership rows only, so a global administrator with
+//    no row of their own never saw a switcher (#502). If the list cannot be
+//    read the switcher is simply left out; a menu must not fail the page.
 $navShowSiteSwitcher = false;
 $navUserSites        = [];
+$navSiteMode         = Site::detectionMode();
 if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== null) {
-    $navUserSites = Site::userSites((int) $navUser['userID'], App::db());
+    try {
+        $navUserSites = Site::organisationsFor((int) $navUser['userID'], App::db());
+    } catch (\Throwable) {
+        $navUserSites = [];
+    }
     $navShowSiteSwitcher = (count($navUserSites) > 1);
 }
 ?>
 
 <nav class="navbar navbar-expand-lg portal-navbar bg-body-tertiary">
     <div class="container">
-        <!-- 🏠 Brand / Logo -->
-        <a class="navbar-brand d-flex align-items-center gap-2" href="/">
+        <?php
+        // 🏠 Brand / Logo.
+        //    A LONG ORGANISATION NAME IS CUT SHORT WITH "…", NEVER ALLOWED TO
+        //    WIDEN THE PAGE (#822). Bootstrap's brand is `white-space: nowrap`,
+        //    so a name such as "The Very Long Named Community Organisation of
+        //    Saint Somewhere-on-the-Marsh" drew an 814px brand and every phone
+        //    scrolled sideways (measured: 826px of page on a 320px screen). The
+        //    cut is made by `.portal-navbar-name` in portal.css, which is visual
+        //    only: a screen reader still reads the whole name, and `title`
+        //    shows it whole to anybody who points at it.
+        //    WHEN THE ORGANISATION SWITCHER IS SHOWING, the name is left out of
+        //    the brand on a wide screen (`.portal-navbar-name-beside-switcher`):
+        //    the switcher a few centimetres to the right already shows the same
+        //    name, and on a full bar the brand's copy was squeezed to a 0-4px
+        //    sliver of text beside the logo between 992 and 1439px, which reads
+        //    as a stray mark. On a phone the switcher is inside the closed menu
+        //    button, so there the brand keeps the name.
+        //    (A PHP comment on purpose: an HTML one would be sent to every
+        //    browser.)
+        ?>
+        <a class="navbar-brand d-flex align-items-center gap-2" href="<?php echo htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8'); ?>" title="<?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?>">
             <img src="<?php echo htmlspecialchars($navSiteLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="" width="28" height="28">
-            <span><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
+            <span class="portal-navbar-name<?php echo ($navShowSiteSwitcher === true) ? ' portal-navbar-name-beside-switcher' : ''; ?>"><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
         </a>
 
         <!-- 📱 Mobile toggle -->
@@ -71,14 +116,32 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
             <ul class="navbar-nav me-auto mb-2 mb-lg-0">
                 <li class="nav-item">
                     <a class="nav-link<?php echo ($navSection === 'dashboard' || $navSection === '') ? ' active' : ''; ?>"
-                       href="/"
+                       href="<?php echo htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8'); ?>"
                        <?php echo ($navSection === 'dashboard' || $navSection === '') ? 'aria-current="page"' : ''; ?>>
                         <i class="fa-solid fa-house-chimney me-1"></i> <?php echo htmlspecialchars(t('nav.dashboard'), ENT_QUOTES, 'UTF-8'); ?>
                     </a>
                 </li>
 
                 <?php
-                // 📋 One menu entry per app that is switched on.
+                // 📋 One menu entry per app that is switched on, gathered here
+                //    and drawn below as ONE "Apps" menu (#822).
+                //
+                //    WHY ONE MENU: every app used to be its own entry on the
+                //    bar itself. With every app switched on that is 41 entries
+                //    for a root administrator and 35 for an ordinary member
+                //    (measured in Edge, 7 November 2026), and the bar does not
+                //    wrap, so it was 5,091px wide on a 1024px screen and every
+                //    page scrolled sideways. Earlier audits missed it because
+                //    they ran signed out, or as an account with few apps.
+                //    Collapsing the bar at wider screens alone could not cure
+                //    that: 35 entries do not fit at 1440 either. So the apps
+                //    go into a menu whatever their number, which also keeps
+                //    the bar the same shape for everybody — a menu that is
+                //    sometimes there and sometimes not is harder to learn.
+                //    Nothing is taken away: every entry that used to be drawn
+                //    is in the menu, chosen by exactly the same tests below
+                //    (measured: the same 62 links in the bar for a root
+                //    administrator and 41 for a member, before and after).
                 //
                 //    Two things used to go wrong here, both fixed below.
                 //
@@ -103,6 +166,7 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 //    the list that actually knows it, and any entry whose
                 //    address does not exist is left out rather than drawn as a
                 //    dead link.
+                $navApps     = [];
                 $allSettings = App::settings();
                 if (is_array($allSettings) === true) {
                     $registry = AppRegistry::all();
@@ -136,22 +200,95 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                             continue;
                         }
 
+                        // 🛡️ Nor a link to an administrator's page, for
+                        //    somebody who is not one (#569). The same guard is
+                        //    in _apps/dashboard/index.php, which builds its
+                        //    cards the same way — change both together. The
+                        //    full reasoning, and the one thing it cannot
+                        //    cover, is written there.
+                        if (str_starts_with($appRoute, 'admin/') === true && App::isAdmin() !== true) {
+                            continue;
+                        }
+
+                        // 🛡️ Nor the Visitors app, for somebody who may not open it (#1151): its pages
+                        //    now refuse them, so a link would only lead to a refusal. The nav menu and
+                        //    the dashboard cards ask the same test; change both together.
+                        if ($appKey === 'visitors' && App::isAdmin() !== true
+                            && App::can(\Portal\Core\Capabilities::VISITORS_FOLLOW_UP) !== true) {
+                            continue;
+                        }
+
                         $appName = $appConf['displayName'] ?? ($registry[$appKey]['name'] ?? ucfirst($appKey));
                         $appIcon = $appConf['displayIcon'] ?? ($registry[$appKey]['icon'] ?? 'fa-solid fa-cube');
-                        $isActive = ($navSection === $appKey);
-                        ?>
-                        <li class="nav-item">
-                            <a class="nav-link<?php echo $isActive ? ' active' : ''; ?>"
-                               href="<?php echo htmlspecialchars(Router::url($appRoute), ENT_QUOTES, 'UTF-8'); ?>"
-                               <?php echo $isActive ? 'aria-current="page"' : ''; ?>>
-                                <i class="<?php echo htmlspecialchars($appIcon, ENT_QUOTES, 'UTF-8'); ?> me-1"></i>
-                                <?php echo htmlspecialchars($appName, ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php
+                        $navApps[] = [
+                            'href'   => Router::url($appRoute),
+                            'name'   => (string) $appName,
+                            'icon'   => (string) $appIcon,
+                            'active' => ($navSection === $appKey),
+                        ];
                     }
                 }
+
+                // 🔤 In the order a person looks for them: by name. The old
+                //    order was whatever order the settings happened to load
+                //    in, which nobody could predict. `strnatcasecmp` so that
+                //    capitals do not decide it.
+                usort($navApps, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+                $navAppsActive = in_array(true, array_column($navApps, 'active'), true);
                 ?>
+
+                <?php
+                // 🧩 The "Apps" menu (#822). A real <button>, not `href="#"`:
+                //    it opens a menu and goes nowhere, and Bootstrap's dropdown
+                //    gives it `aria-expanded`, Enter/Space to open, the arrow
+                //    keys to move through the entries and Escape to close —
+                //    the same keyboard and screen-reader behaviour as the Admin
+                //    menu beside it. The entry for the page you are on carries
+                //    `aria-current="page"`; the button only LOOKS active, because
+                //    the button itself is not the current page.
+                //    Its layout — a grid of columns, centred under the bar on a
+                //    wide screen and scrolling inside itself when it is taller
+                //    than the window — is `.portal-nav-apps-menu` in portal.css.
+                //    Left out entirely when there is no app to list, rather than
+                //    drawn as an empty menu.
+                if ($navApps !== []): ?>
+                <li class="nav-item dropdown portal-nav-apps">
+                    <button type="button" id="portalNavApps"
+                            class="nav-link dropdown-toggle<?php echo ($navAppsActive === true) ? ' active' : ''; ?>"
+                            data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="fa-solid fa-grip me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('nav.apps_menu'), ENT_QUOTES, 'UTF-8'); ?>
+                    </button>
+                    <ul class="dropdown-menu portal-nav-apps-menu" aria-labelledby="portalNavApps">
+                        <?php foreach ($navApps as $navApp): ?>
+                        <li>
+                            <a class="dropdown-item<?php echo ($navApp['active'] === true) ? ' active' : ''; ?>"
+                               href="<?php echo htmlspecialchars($navApp['href'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo ($navApp['active'] === true) ? ' aria-current="page"' : ''; ?>>
+                                <i class="<?php echo htmlspecialchars($navApp['icon'], ENT_QUOTES, 'UTF-8'); ?>" aria-hidden="true"></i>
+                                <span><?php echo htmlspecialchars($navApp['name'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            </a>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </li>
+                <?php endif; ?>
+
+                <?php
+                // 🌐 #493 P3: Admin → Public website is for whoever may set up the
+                //    public website (`PublicWebsiteSetup::maySetUp()`, D-085) —
+                //    a global administrator, or somebody given "Set up the public
+                //    website". That is NOT every administrator, so it is asked on
+                //    its own; and somebody holding it who is not an administrator
+                //    has no Admin menu, so they get a link of their own beside it.
+                //    `maySetUpHere()` never throws and remembers its answer.
+                $navMaySetUpWebsite = \Portal\Core\PublicWebsiteSetup::maySetUpHere();
+                ?>
+                <?php if (App::isAdmin() !== true && $navMaySetUpWebsite === true): ?>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?php echo htmlspecialchars(Site::url('admin/public-website'), ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-globe me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('nav.public_website'), ENT_QUOTES, 'UTF-8'); ?>
+                    </a>
+                </li>
+                <?php endif; ?>
 
                 <?php if (App::isAdmin() === true): ?>
                 <li class="nav-item dropdown">
@@ -162,39 +299,63 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                     </a>
                     <ul class="dropdown-menu">
                         <li>
-                            <a class="dropdown-item" href="/admin">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-gauge me-1"></i> <?php echo htmlspecialchars(t('nav.admin_dashboard'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/admin/errors">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-triangle-exclamation me-1"></i> <?php echo htmlspecialchars(t('nav.error_log'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/activity">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-clock-rotate-left me-1"></i> <?php echo htmlspecialchars(t('nav.activity_log'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/audit">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-shield-halved me-1"></i> <?php echo htmlspecialchars(t('nav.audit_trail'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/admin/users">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-users me-1"></i> <?php echo htmlspecialchars(t('nav.user_management'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
+                        <?php // Erasure requests (#1136): the page admits any administrator (App::isAdmin()), and this whole menu is already only for them. A request waits there under a one-month deadline, so the way to it must be on the menu. ?>
                         <li>
-                            <a class="dropdown-item" href="/admin/migrations">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/erasure-requests'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-eraser me-1"></i> <?php echo htmlspecialchars(t('nav.erasure_requests'), ENT_QUOTES, 'UTF-8'); ?>
+                            </a>
+                        </li>
+                        <?php // Migrations is for a global administrator only (#499): the page refuses everybody else, so nobody else is shown the way to it. ?>
+                        <?php if (App::isUmbrellaAdmin() === true): ?>
+                        <li>
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/migrations'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-database me-1"></i> <?php echo htmlspecialchars(t('nav.migrations'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
+                        <?php endif; ?>
+                        <?php if ($navMaySetUpWebsite === true): ?>
                         <li>
-                            <a class="dropdown-item" href="/settings">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/public-website'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-globe me-1"></i> <?php echo htmlspecialchars(t('nav.public_website'), ENT_QUOTES, 'UTF-8'); ?>
+                            </a>
+                        </li>
+                        <?php endif; ?>
+                        <?php // Outside calendars (#619): shown to whoever the page itself lets in, asked through FeedAdmin::menuEntryShown(). ?>
+                        <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
+                        <li>
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-calendar-plus me-1"></i> <?php echo htmlspecialchars(t('nav.outside_calendars'), ENT_QUOTES, 'UTF-8'); ?>
+                            </a>
+                        </li>
+                        <?php endif; ?>
+                        <li>
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-gear me-1"></i> <?php echo htmlspecialchars(t('nav.settings'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
@@ -202,46 +363,46 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                              reachable only by typing the URL directly). -->
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/admin/apps">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/apps'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-cubes me-1"></i> <?php echo htmlspecialchars(t('nav.apps'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/reports">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/reports'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-chart-bar me-1"></i> <?php echo htmlspecialchars(t('nav.reports'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/workflows">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/workflows'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-diagram-project me-1"></i> <?php echo htmlspecialchars(t('nav.workflows'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <!-- 📣 Notification/compliance admin screens (#gap-fix D3). -->
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/admin/sms">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/sms'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-comment-sms me-1"></i> <?php echo htmlspecialchars(t('nav.sms'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/transcription">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/transcription'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-closed-captioning me-1"></i> <?php echo htmlspecialchars(t('nav.transcription'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/safeguarding/dbs">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-user-shield me-1"></i> <?php echo htmlspecialchars(t('nav.safeguarding'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item" href="/admin/decision-cards">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-hand-holding-heart me-1"></i> <?php echo htmlspecialchars(t('nav.decision_cards'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <?php if (App::isUmbrellaAdmin() === true): ?>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/admin/sites">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-sitemap me-1"></i> <?php echo htmlspecialchars(t('nav.sites'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
@@ -251,33 +412,77 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 <?php endif; ?>
             </ul>
 
-            <!-- 👤 User area (right side) -->
-            <div class="d-flex align-items-center gap-2">
+            <?php
+            // 👤 User area (right side). `flex-wrap` so that, inside the opened
+            //    menu button on a phone, the language menu, the three display
+            //    buttons and the avatar go onto a second line rather than off
+            //    the side of the screen: in one line they are 332px, and a
+            //    320px phone has 296px inside the bar (measured, #822).
+            ?>
+            <div class="d-flex flex-wrap align-items-center gap-2">
                 <!-- 🌐 Language switcher -->
                 <?php echo I18n::languageSwitcher(); ?>
 
-                <?php if ($navShowSiteSwitcher === true): ?>
-                <!-- 🌐 Site switcher -->
+                <?php
+                // 🌐 The organisation switcher (#502). Three shapes, one per way of
+                //    telling organisations apart: a form that posts to /site/switch
+                //    (sign-in session), or a plain link to the other organisation's
+                //    own prefix or own address. It used to post to /site/switch in
+                //    every way, which in the two address ways changed nothing the
+                //    person could see.
+                //    The current organisation's name is shown at EVERY screen width.
+                //    It was hidden below desktop width, so on a phone nothing said
+                //    which organisation you were in. A long name is cut short with
+                //    "…" (at most 10rem, and at most 30% of a narrow screen) rather
+                //    than pushing the other buttons off the bar.
+                //    (A PHP comment on purpose: an HTML one would be sent to every
+                //    browser.)
+                if ($navShowSiteSwitcher === true): ?>
+                <!-- 🌐 Organisation switcher -->
                 <div class="dropdown">
                     <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
-                            data-bs-toggle="dropdown" aria-expanded="false" aria-label="Switch site">
+                            data-bs-toggle="dropdown" aria-expanded="false" aria-label="Switch organisation">
                         <i class="fa-solid fa-building me-1"></i>
-                        <span class="d-none d-lg-inline"><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
+                        <span class="d-inline-block text-truncate align-bottom" style="max-width: min(10rem, 30vw);"><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end">
                         <?php foreach ($navUserSites as $navSiteItem): ?>
+                        <?php
+                        $navSiteIsCurrent = ((int) $navSiteItem['siteID'] === Site::id());
+                        $navSiteAddress   = Site::addressOf($navSiteItem);
+                        $navSiteColour    = htmlspecialchars((string) ($navSiteItem['primaryColor'] ?? '#0d6efd'), ENT_QUOTES, 'UTF-8');
+                        ?>
                         <li>
-                            <form method="post" action="/site/switch" class="d-inline w-100">
+                            <?php if ($navSiteMode === Site::MODE_SESSION): ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('site/switch'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline w-100">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="site_id" value="<?php echo (int) $navSiteItem['siteID']; ?>">
-                                <button type="submit" class="dropdown-item<?php echo ((int) $navSiteItem['siteID'] === Site::id()) ? ' active' : ''; ?>">
-                                    <i class="fa-solid fa-building me-1" style="color:<?php echo htmlspecialchars($navSiteItem['primaryColor'] ?? '#0d6efd', ENT_QUOTES, 'UTF-8'); ?>"></i>
+                                <button type="submit" class="dropdown-item<?php echo ($navSiteIsCurrent === true) ? ' active' : ''; ?>"<?php echo ($navSiteIsCurrent === true) ? ' aria-current="true"' : ''; ?>>
+                                    <i class="fa-solid fa-building me-1" style="color:<?php echo $navSiteColour; ?>"></i>
                                     <?php echo htmlspecialchars($navSiteItem['siteName'], ENT_QUOTES, 'UTF-8'); ?>
-                                    <?php if ((int) $navSiteItem['siteID'] === Site::id()): ?>
+                                    <?php if ($navSiteIsCurrent === true): ?>
                                     <i class="fa-solid fa-check ms-2 text-success"></i>
                                     <?php endif; ?>
                                 </button>
                             </form>
+                            <?php elseif ($navSiteIsCurrent === true || $navSiteAddress !== ''): ?>
+                            <a class="dropdown-item<?php echo ($navSiteIsCurrent === true) ? ' active' : ''; ?>"<?php echo ($navSiteIsCurrent === true) ? ' aria-current="true"' : ''; ?>
+                               href="<?php echo htmlspecialchars($navSiteIsCurrent === true ? Site::url('') : $navSiteAddress, ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-building me-1" style="color:<?php echo $navSiteColour; ?>"></i>
+                                <?php echo htmlspecialchars($navSiteItem['siteName'], ENT_QUOTES, 'UTF-8'); ?>
+                                <?php if ($navSiteIsCurrent === true): ?>
+                                <i class="fa-solid fa-check ms-2 text-success"></i>
+                                <?php elseif ($navSiteMode === Site::MODE_HOST): ?>
+                                <span class="d-block small text-secondary">You will sign in again there</span>
+                                <?php endif; ?>
+                            </a>
+                            <?php else: ?>
+                            <span class="dropdown-item disabled" aria-disabled="true">
+                                <i class="fa-solid fa-building me-1" style="color:<?php echo $navSiteColour; ?>"></i>
+                                <?php echo htmlspecialchars($navSiteItem['siteName'], ENT_QUOTES, 'UTF-8'); ?>
+                                <span class="d-block small">No address set yet</span>
+                            </span>
+                            <?php endif; ?>
                         </li>
                         <?php endforeach; ?>
                     </ul>
@@ -310,7 +515,16 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                             echo '<img src="/assets/images/avatar-placeholder.svg" class="portal-avatar" alt="" width="32" height="32">';
                         }
                         ?>
-                        <span class="d-none d-lg-inline">
+                        <?php
+                        // The person's own name shows from 1200px up, and is cut with "…" by
+                        // `.portal-navbar-user` when long (#822). Between 992 and 1199 it used
+                        // to show too, and on a full bar it took the room the ORGANISATION's
+                        // name needed — measured at 1024, the brand was squeezed to "The …".
+                        // Nothing is lost by hiding it there: the picture beside it carries
+                        // the person's name as its alternative text, so a screen reader
+                        // still announces whose menu this is.
+                        ?>
+                        <span class="d-none d-xl-inline portal-navbar-user">
                             <?php echo htmlspecialchars($_SESSION['user_name'] ?? 'User', ENT_QUOTES, 'UTF-8'); ?>
                         </span>
                     </a>
@@ -320,13 +534,13 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                         </span></li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/account">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-user-gear me-1"></i> <?php echo htmlspecialchars(t('nav.my_account'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="/logout">
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-right-from-bracket me-1"></i> <?php echo htmlspecialchars(t('nav.sign_out'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
@@ -337,7 +551,7 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
             <!-- 🔑 Login link for unauthenticated users -->
             <ul class="navbar-nav ms-auto">
                 <li class="nav-item">
-                    <a class="nav-link" href="/login">
+                    <a class="nav-link" href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>">
                         <i class="fa-solid fa-right-to-bracket me-1"></i> <?php echo htmlspecialchars(t('nav.sign_in'), ENT_QUOTES, 'UTF-8'); ?>
                     </a>
                 </li>

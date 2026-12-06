@@ -97,7 +97,7 @@ function backToView(int $importId, string $msg, string $type): void
 {
     $_SESSION['flash_msg']  = $msg;
     $_SESSION['flash_type'] = $type;
-    header('Location: /giving/reconcile/view?id=' . $importId);
+    header('Location: ' . Site::url('giving/reconcile/view') . '?id=' . $importId);
     exit();
 }
 
@@ -171,20 +171,33 @@ if ($action === 'match-session') {
         backToView((int) $txn['importID'], 'This line is already matched — unmatch it first.', 'warning');
     }
 
+    // 💷 A statement with NO recorded currency matches no count (#966 round 5):
+    //    the automatic match skips counts for it and the statement's page says
+    //    so, and a hand-made post must not do what neither offers. (Before,
+    //    '' = '' let an unrecorded count be matched to it.)
+    if ((string) $txn['importCurrency'] === '') {
+        backToView((int) $txn['importID'], 'This statement has no currency recorded, so no count can be matched to it.', 'danger');
+    }
     $sessionValid = false;
     $stmt = $db->prepare(
+        // 💷 The count must be in the IMPORT's currency, as a gift must above
+        //    (#966, D-139, round 3 of the check): the list offers only those,
+        //    and this is the server-side half, so a posted count in another
+        //    currency is refused rather than matched to a bank line it cannot
+        //    equal.
         'SELECT cs.countSessionID FROM tblCountSessions cs '
-        . 'WHERE cs.countSessionID = ? AND cs.siteID = ? AND cs.status = \'closed\' '
+        . 'WHERE cs.countSessionID = ? AND cs.siteID = ? AND cs.status = \'closed\' AND cs.`currency` = ? '
         . 'AND NOT EXISTS (SELECT 1 FROM tblBankTxns bt2 WHERE bt2.matchedCountSessionID = cs.countSessionID) LIMIT 1'
     );
     if ($stmt !== false) {
-        $stmt->bind_param('ii', $countSessionId, $siteId);
+        $importCurrency = (string) $txn['importCurrency'];
+        $stmt->bind_param('iis', $countSessionId, $siteId, $importCurrency);
         $stmt->execute();
         $sessionValid = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     }
     if ($sessionValid === false) {
-        backToView((int) $txn['importID'], 'That count session is not available to match (not closed, wrong site, or already matched).', 'danger');
+        backToView((int) $txn['importID'], 'That count session is not available to match (not closed, wrong site or currency, or already matched).', 'danger');
     }
 
     $stmt = $db->prepare(
@@ -313,7 +326,7 @@ if ($action === 'delete-import') {
     Logger::activity('BankImportDeleted', 'Deleted bank import #' . $importId, $userId);
     $_SESSION['flash_msg']  = 'Import deleted.';
     $_SESSION['flash_type'] = 'success';
-    header('Location: /giving/reconcile');
+    header('Location: ' . Site::url('giving/reconcile'));
     exit();
 }
 

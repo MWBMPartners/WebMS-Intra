@@ -42,6 +42,11 @@
     --portal-primary-hover:  #4f5bbf;
     --portal-primary-active: #424da5;
     --portal-primary-subtle: #eef0fb;       /* tinted bg for callouts / hover */
+    /* The main colour used AS TEXT, and the words drawn ON it (D-091). On a
+     * page drawn by header.php both are worked out from the organisation's
+     * colour by Portal\Core\BrandColour, per theme, so they always read at
+     * 4.5:1 or better; these are the fallbacks for a page without it. */
+    --portal-primary-text:   var(--portal-primary);
 
     /* ----- Semantic colours ----- */
     --portal-secondary: #6b7280;
@@ -147,7 +152,12 @@
 /* ----------------------------------------------------------------------------
  * Derive primary-hover / primary-active / primary-subtle from --portal-primary
  * so per-site overrides (header.php injects --portal-primary on <html>) shift
- * the whole indigo family automatically. Wrapped in @supports because
+ * the whole indigo family automatically. ⚠️ D-091: on a page drawn by
+ * header.php these are REPLACED by the values Portal\Core\BrandColour works
+ * out (a style block with heavier selectors), because the plain dark block
+ * below overrode the dark half of this with fixed indigo, and neither half
+ * knew what text sits on the result. These stay as the fallback for a page
+ * that draws its own head. Wrapped in @supports because
  * color-mix() lands in Chrome 111 / Safari 16.2 / Firefox 113. Browsers that
  * don't support it fall back to the literal hex values defined inside :root.
  * --------------------------------------------------------------------------*/
@@ -340,6 +350,16 @@ textarea:focus-visible,
     /* Sticky-friendly backdrop for when pages opt into position: sticky later */
     -webkit-backdrop-filter: saturate(180%) blur(8px);
     backdrop-filter: saturate(180%) blur(8px);
+    /* ⚠️ `backdrop-filter` makes the bar a stacking context of its own, so
+       its menus can rise no higher than the bar itself — and with no z-index
+       the bar sat at the bottom, under anything positioned later in the page.
+       Measured (#822): with the Apps menu open over /calendar, the calendar's
+       Day/Week/Month buttons were drawn ON TOP of the menu. The Admin and
+       account menus had the same fault on any page with such buttons. 1020 is
+       Bootstrap's own level for a bar that stays at the top: above the page,
+       below the cookie notices (1080), dialogs (1055) and tooltips. */
+    position: relative;
+    z-index: 1020;
 }
 
 /* ----- Brand (logo + wordmark) ----- */
@@ -368,7 +388,7 @@ textarea:focus-visible,
     background-color: var(--portal-surface-hover);
 }
 .portal-navbar .nav-link.active {
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
     background-color: var(--portal-primary-subtle);
     font-weight: 600;
 }
@@ -430,11 +450,11 @@ textarea:focus-visible,
 .portal-navbar .dropdown-item:hover,
 .portal-navbar .dropdown-item:focus {
     background-color: var(--portal-primary-subtle);
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
 }
 .portal-navbar .dropdown-item:hover i,
 .portal-navbar .dropdown-item:focus i {
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
 }
 .portal-navbar .dropdown-item.active {
     background-color: var(--portal-primary);
@@ -450,6 +470,52 @@ textarea:focus-visible,
     margin: 0.375rem 0;
 }
 
+/* ----- Keyboard focus on the bar (#832) -----
+   A keyboard user tabbing along the bar must be able to see where they are
+   (WCAG 2.4.7) with a ring at least 3:1 against what is beside it (1.4.11).
+   Measured in Edge on 7 November 2026, before this rule:
+   * the bar's links (Dashboard, Apps, Admin) showed Bootstrap's own
+     `.nav-link:focus-visible` — `outline: 0` and a 25%-opacity blue shadow,
+     1.4:1 against the white bar and 1.3:1 against the dark one;
+   * the language button showed the portal's 25%/40% primary shadow, 1.4:1
+     and 1.6:1;
+   * the rest showed the portal's 3px `--portal-primary` outline, which is the
+     ORGANISATION'S chosen colour (header.php writes it on <html>, and it then
+     wins over the dark theme's lighter primary) — 3.7:1 on the dark bar with
+     the default indigo, but unknown for any other colour an organisation picks.
+   So the ring is drawn in `--portal-text`, the colour the bar's own words
+   are drawn in: the one colour each theme already guarantees against
+   `--portal-surface` (15.8:1 light, 14.5:1 dark), and one no organisation
+   setting or the colour-blind palette changes. The lowest the self-test
+   measures is 14.09:1 light and 12.11:1 dark, against
+   `--portal-surface-hover`: the background a FOCUSED outline button takes,
+   because Bootstrap's `.btn:focus-visible` paints `--bs-btn-hover-bg`, and the
+   language and organisation buttons are such buttons. (This used to say the
+   lowest was against the highlighted current-page entry, which gives 14.28:1
+   light and 12.56:1 dark, worked out from this stylesheet's own values; round
+   2 of the check put the dark figure at "about 14.1 to 14.9:1" from a mixed
+   colour that is overridden in dark mode and never applies, and round 3
+   corrected it.) `:focus-visible`
+   only, so a mouse click shows nothing new.
+   SPECIFICITY: `:is()` weighs as its most specific argument, the attribute
+   selector `[tabindex]`, so the rule is one class, one attribute and one
+   pseudo-class, (0,3,0). That beats Bootstrap's `.nav-link:focus-visible`,
+   `.btn:focus-visible` and `.navbar-toggler:focus` (each (0,2,0)), and ties
+   `.btn.show:focus-visible`, which it wins by being loaded later. Take
+   `[tabindex]` out of the list and it drops to (0,2,1) and loses its
+   `box-shadow: none` to that rule while the language menu is open. While a
+   bar button is physically PRESSED, Bootstrap's `:active:focus-visible` rules
+   (0,4,0) bring their faint shadow back for that moment; they set no outline,
+   so the ring stays. The shadow is removed so the faint one does not sit
+   beside the real ring.
+   tools/top-bar-selftest.mjs tabs along the bar in both themes, with and
+   without the colour-blind palette, and fails below 3:1. */
+.portal-navbar :is(a, button, input, select, [tabindex]):focus-visible {
+    outline: 3px solid var(--portal-text);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
 /* ----- Mobile menu collapse ----- */
 @media (max-width: 991.98px) {
     .portal-navbar .navbar-collapse {
@@ -458,6 +524,169 @@ textarea:focus-visible,
         border-top: 1px solid var(--portal-border);
     }
     .portal-navbar .navbar-nav .nav-link { padding-block: 0.625rem; }
+}
+
+/* ----- Keeping the bar inside the screen (#822) -----
+   Signed in as a root administrator with every app switched on, the bar was
+   5,091px wide on a 1024px screen, and a long organisation name alone made a
+   phone 826px wide. Three things put it right, all measured in Edge at 320,
+   390, 768, 1024 and 1440 for a root administrator and an ordinary member:
+
+   1. The apps are one "Apps" menu (nav.php) instead of one entry each.
+   2. The organisation's name, and the signed-in person's, are cut short with
+      "…" instead of widening the bar. Bootstrap's brand is `nowrap` and a
+      flex item will not shrink below its content unless told `min-width: 0`,
+      which is the whole trick here. The cut is visual only: a screen reader
+      reads the whole name, and the brand's `title` shows it on pointing.
+   3. The Apps menu is a grid that fits the screen and scrolls inside itself
+      when it is taller than the window, rather than a 41-row list. */
+.portal-navbar .navbar-brand {
+    min-width: 0;
+    /* Leave room for the menu button beside it on a narrow screen. 4.5rem is
+       the button (about 3.5rem) plus the gap Bootstrap puts between them. */
+    max-width: calc(100% - 4.5rem);
+}
+.portal-navbar .navbar-brand img { flex-shrink: 0; }
+.portal-navbar .portal-navbar-name,
+.portal-navbar .portal-navbar-user {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.portal-navbar .portal-navbar-user { max-width: 10rem; }
+/* With the organisation switcher on the bar, its button names the
+   organisation, so on a wide screen the brand shows only the logo rather than
+   a sliver of the same name (nav.php explains; measured 0-4px at 992-1439). */
+@media (min-width: 992px) {
+    .portal-navbar .portal-navbar-name-beside-switcher { display: none; }
+}
+
+/* A bar entry is one line. Without this, a squeezed bar broke "Dashboard"
+   under its own icon and made the bar twice as tall (measured at 1024 and
+   1440 before this rule), while the brand beside it still had room to give. */
+.portal-navbar .navbar-nav .nav-link { white-space: nowrap; }
+
+/* The two menus ON the bar (Apps and Admin) look like the links beside them.
+   `.portal-navbar .dropdown-toggle` above is for the avatar button and gives
+   a smaller padding and a brighter colour, so the Admin menu used to sit
+   3px higher than "Dashboard" and in a different colour; with Apps beside
+   it that difference was on show twice. The colour is left alone when the
+   entry is active, so the active colour still wins. */
+.portal-navbar .navbar-nav .nav-link.dropdown-toggle { padding: 0.4375rem 0.75rem; }
+.portal-navbar .navbar-nav .nav-link.dropdown-toggle:not(.active) { color: var(--portal-text-muted); }
+.portal-navbar .navbar-nav .nav-link.dropdown-toggle:not(.active):hover { color: var(--portal-text); }
+
+/* On a wide screen the brand is the one thing that gives way: at most 18rem
+   (about the width of thirty characters), and less when the bar is full, down
+   to the logo alone. Every other entry keeps its full width, because those
+   are the controls. */
+@media (min-width: 992px) {
+    .portal-navbar .navbar-brand {
+        max-width: 18rem;
+        flex: 0 1 auto;
+    }
+    .portal-navbar .navbar-collapse { flex-shrink: 0; }
+}
+
+/* The Apps menu's entries, as a grid: as many 13rem columns as fit, and
+   never a column wider than the menu (`min(13rem, 100%)`). 13rem holds the
+   longest app name in the registry, "Discipleship Pathways", with its icon,
+   at the menu's own font size. A name that does not fit — a longer name an
+   administrator has typed, or a larger text size — WRAPS onto a second line
+   rather than being cut short, because a cut-off app name can be impossible
+   to tell from another. Measured: one column at 320 and 390, three at 768
+   (inside the opened menu button), four at 1024 and 1440. The
+   `display` rules repeat Bootstrap's own `.show`, and the "open on hover"
+   rule in section 12 below, because both say `display: block` and a grid
+   needs `display: grid`; the `.navbar` in each selector makes them win
+   whichever comes first in the file. */
+.navbar.portal-navbar .portal-nav-apps-menu.show {
+    display: grid;
+}
+@media (hover: hover) {
+    html:not([data-portal-menus]) .navbar.portal-navbar .portal-nav-apps:hover > .portal-nav-apps-menu,
+    html:not([data-portal-menus]) .navbar.portal-navbar .portal-nav-apps:focus-within > .portal-nav-apps-menu {
+        display: grid;
+    }
+}
+.portal-navbar .portal-nav-apps-menu {
+    grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+    gap: 0.125rem 0.375rem;
+}
+.portal-navbar .portal-nav-apps-menu > li { min-width: 0; }
+.portal-navbar .portal-nav-apps-menu .dropdown-item {
+    white-space: normal;        /* Bootstrap says nowrap; see above */
+    overflow-wrap: anywhere;    /* even one very long word cannot widen it */
+}
+
+/* On a wide screen the menu is laid out under the WHOLE bar, centred and at
+   most 60rem wide, instead of hanging from its button: hung from the button,
+   a grid of four columns would run off the right-hand side at 1024. The menu
+   is placed against `.navbar` (which Bootstrap makes `position: relative`)
+   because its own list item is made `position: static` here. It scrolls
+   inside itself when it is taller than the window, so no entry is ever out
+   of reach. */
+/* 🌉 THE BRIDGE, for opening the Apps menu by hover without JavaScript.
+   On a wide screen the menu hangs from the bottom of the whole bar, while its
+   button is only as tall as itself, so a 13-14px gap lay between them; the
+   pointer left the menu's list item crossing it and the menu closed —
+   measured in Edge with scripts off, at 1024 and 1440: no app could be
+   reached with a mouse. The bridge is an invisible extension of the BUTTON,
+   hanging below it while it is hovered, so the pointer never leaves the item.
+   3rem is deliberately more than the gap: the open menu (z-index 1000) is
+   drawn above it, so the part that reaches into the menu is never hit. */
+@media (min-width: 992px) and (hover: hover) {
+    html:not([data-portal-menus]) .portal-navbar .portal-nav-apps > .dropdown-toggle { position: relative; }
+    html:not([data-portal-menus]) .portal-navbar .portal-nav-apps:hover > .dropdown-toggle::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        height: 3rem;
+    }
+}
+
+@media (min-width: 992px) {
+    .portal-navbar .portal-nav-apps { position: static; }
+    .portal-navbar .portal-nav-apps-menu,
+    .portal-navbar .portal-nav-apps-menu[data-bs-popper] {
+        top: 100%;
+        left: max(1rem, calc(50% - 30rem));
+        right: max(1rem, calc(50% - 30rem));
+        width: auto;
+        max-height: calc(100vh - 6rem);
+        overflow-y: auto;
+        margin-top: 0;
+    }
+}
+
+/* ----- The notices at the foot of the screen (#822) -----
+   The cookie banner and the "Install app" prompt (footer.php) used to be two
+   separate `position-fixed bottom-0` boxes and, when both showed, they sat on
+   exactly the same pixels. They now live in this one fixed column, which
+   stacks them with a gap, so neither can cover the other however tall it
+   grows. The column itself lets every click through (`pointer-events: none`)
+   so that, empty or not, it never blocks the page behind its own margins;
+   each notice takes clicks again. z-index 1080 is what both boxes had. */
+.portal-bottom-notices {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 1080;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem;
+    pointer-events: none;
+}
+.portal-bottom-notice {
+    pointer-events: auto;
+    width: 100%;
+    background: var(--portal-surface);
+    border: 1px solid var(--portal-border);
 }
 
 /* ============================================================================
@@ -561,6 +790,143 @@ textarea:focus-visible,
 
 .portal-data-row:hover {
     background-color: var(--portal-surface-hover);
+}
+
+/* 📱 On a phone, a cell that spans the row must never be wider than it (#833).
+   Three shapes of ordinary data made whole pages wider than a phone, measured
+   in Edge at 320 and 390px with real-looking rows: a long e-mail address on
+   /admin/users (434px wide), a setting whose value is a comma list with no
+   spaces on /settings (603px), and a long service-type name in a badge on
+   /attendance (356px). None has a space a browser may break at in the right
+   place, and a badge is `white-space: nowrap` in Bootstrap, so the text ran
+   out of the row and the page scrolled sideways.
+   WHY SO NARROW — round 1 of the check. The first version applied to every
+   cell of every list at every width, and broke "£12,345.6" / "7" in a narrow
+   DESKTOP money column at 1024px, and "Leadershi/p" and a one-word badge
+   "Propo/sed" in a phone's FRACTION-of-a-row cell (a bare `col-3`, as
+   /venues/statuses and /admin/workflows use). So it applies only below
+   Bootstrap's `md`, where the row stacks into a column (none of #833's faults
+   existed at 768px or above), and only to cells that span the whole row there
+   (`.col-12`, and the component's own `.portal-data-cell`). A
+   fraction-of-a-row cell is not touched by THIS rule at all (a badge's
+   wrapping at its spaces is set for every width by the #852 rule below).
+   WHY `break-word` AND NOT `anywhere` — round 2 of the check. Both break a
+   word that would otherwise run out of its line. `anywhere` ALSO lets the
+   breaks count towards an element's smallest possible width (CSS Text 3,
+   "min-content"), and the property is inherited by everything in the cell,
+   so a flex item inside it could be squeezed below its own one-word label:
+   on /giving/reconcile/view the "Ignore" button beside a note box was split
+   mid-word on a phone, and the "Match" buttons beside long text would be
+   too. `break-word` leaves every element's smallest width alone and breaks
+   only a word that would overflow, so a word that fits is never broken.
+   A badge in such a cell may wrap at its SPACES (a long name becomes two
+   lines; since #852 that comes from the every-width rule below) but never
+   inside a word. `overflow-wrap: normal` on it says so
+   outright, though an inline-block badge is sized to its longest word anyway.
+   A `min-width: 0` here was REMOVED in round 2, with the sentence crediting
+   it: on a phone the row is a COLUMN flex box (see "Mobile: stacked layout"
+   below), and a flex item's automatic minimum applies along the main axis,
+   its height, so it changed nothing.
+   Guarded by tools/top-bar-selftest.mjs: the four pages at 320 and 390, with
+   enough rows that /attendance and /admin/users draw a long page list; a
+   money figure in a narrow column at 768 and 1024; and, at 390 and 320, a
+   word and a one-word badge in a fraction cell and a button beside a note
+   box in a full-row cell. */
+@media (max-width: 767.98px) {
+    .portal-data-row > .col-12,
+    .portal-data-row > .portal-data-cell {
+        overflow-wrap: break-word;
+    }
+    .portal-data-row > .col-12 .badge,
+    .portal-data-row > .portal-data-cell .badge {
+        overflow-wrap: normal;
+    }
+}
+
+/* A badge in a list row may wrap at its SPACES, at every width (#852 item 4).
+   Bootstrap makes a badge `white-space: nowrap`, so above the phone widths a
+   long name in a narrow column — /attendance's service type in a col-md-3
+   cell at 768px and wider (measured at 768 and 1024) — ran over the next
+   columns. This was phone-only until then (#833). It does not split a word: `overflow-wrap` and `word-break` are
+   set back to normal on the badge itself, because a `.text-break` cell around
+   it (the outside-calendar pages use one) passes Bootstrap's
+   `word-break: break-word` down, which would otherwise split a long word once
+   the badge may wrap (round 1 of the check). A badge marked `.text-nowrap`
+   keeps Bootstrap's !important. Guarded by tools/top-bar-selftest.mjs at 768
+   and 1024 on /attendance. */
+.portal-data-row .badge {
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+/* …except a badge in a row's ASIDE, which stays on one line as before #852
+   (round 2 of the check). Above the phone widths the row is a flex box and
+   neither half has flex rules, so a badge that may wrap lets the aside shrink
+   beside a long title, and "2/3 reminders sent" (/admin/calendar/reminders)
+   or "12 sessions" (/admin/livestream/dashboard) split over two lines where
+   the title used to wrap instead. Same specificity and later, so this wins.
+   Guarded by tools/top-bar-selftest.mjs at 768 and 1024. */
+.portal-data-row-aside .badge {
+    white-space: nowrap;
+}
+
+/* 📱 A message can quote a setting's name or an address: one long "word"
+   with nowhere a browser may break it, and an alert wider than the screen
+   makes the whole page scroll sideways (#833 round 2: /settings after saving
+   `safeguarding.dbs_required_for_coordinators` on a 320px phone). Breaking
+   such a word only where it would overflow leaves every ordinary message as
+   it was. Guarded by the same browser test (an alert in its fixture). */
+.alert {
+    overflow-wrap: break-word;
+}
+
+/* ----- 📱 Page headers wrap on a phone (#848) -----
+   Most pages open with a flex row holding the page's <h1> and a group of
+   buttons: `d-flex justify-content-between align-items-center`. A flex row
+   never wraps unless told to, so on a 320-390px phone a title beside its
+   buttons ran off the right-hand side and the whole page scrolled sideways.
+   #833 fixed four such pages one at a time by adding `flex-wrap`; #848
+   counted the rest (count them with
+   `python3 -I tools/audit-checks/check_page_headers_wrap.py`, which prints
+   how many rows rely on this rule — never from here).
+   WHY ONE RULE KEYED ON THE SHAPE, AND NOT A CLASS ON EVERY PAGE: a class
+   would have to be remembered on every page written from now on, and the
+   rows got onto so many pages by being copied from older ones. `:has()`
+   matches the row by what it holds — the <h1> as a child, or as a grandchild
+   inside a title-and-subtitle block — so a page written tomorrow in the same
+   shape is covered without touching it. (This stylesheet also uses `:has()`
+   for `.portal-data-list`, further down. A browser without `:has()` simply
+   keeps the old behaviour; nothing breaks.)
+   WHAT IT DOES: below 768px the header row may wrap, so its buttons go onto
+   a line under the title instead of off the screen, and a button group that
+   is itself a `d-flex` (and is not the block holding the <h1>) may wrap
+   too — /attendance's five buttons alone were wider than a 320px phone.
+   `gap` keeps 8px between the title and the buttons, and `row-gap` 8px
+   between wrapped lines of buttons; a page's own `gap-*` class wins, being
+   `!important` in Bootstrap, and so does an explicit `flex-nowrap`.
+   WHY ONLY BELOW 768px: wrapping a row also changes how wide its parts may
+   be. A title block holding a long sentence of explanation is measured at
+   its full one-line width when the row may wrap, so on a desktop its buttons
+   would drop under it where today the sentence wraps beside them. Below
+   768px that is the right layout; above it nothing here changes at all.
+   WHY A COLUMN IS LEFT ALONE: a `flex-column flex-md-row` header is already
+   one item per line on a phone; making it wrap does nothing, and a `gap`
+   would add space nobody asked for. Its button group still wraps (second
+   selector), which matters because a column of one wide button row
+   overflows just the same.
+   Guarded by tools/audit-checks/check_page_headers_wrap.py (a hard gate: it
+   pins this rule word for word and fails on a header the rule cannot reach)
+   and tools/page-headers-wrap-selftest.mjs (every header the check finds,
+   drawn in a real browser at 320 and 390px). */
+@media (max-width: 767.98px) {
+    .d-flex:not(.flex-column):has(> h1, > * > h1) {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .d-flex:has(> h1, > * > h1) > .d-flex:not(:has(> h1)) {
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
+    }
 }
 
 /* Mobile: stacked layout with data-label */
@@ -750,7 +1116,7 @@ textarea:focus-visible,
     font-size: 6rem;
     font-weight: 800;
     line-height: 1;
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
     opacity: 0.3;
     margin-bottom: var(--portal-spacing-sm);
 }
@@ -803,7 +1169,7 @@ textarea:focus-visible,
 .portal-cb-toggle[aria-pressed="true"],
 /* Visual cue when dyslexia-friendly reading mode is active */
 .portal-read-toggle[aria-pressed="true"] {
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
     background-color: var(--portal-primary-subtle);
 }
 
@@ -957,10 +1323,22 @@ textarea:focus-visible,
    When JavaScript is disabled, ensure critical UI remains functional.
    ============================================================================ */
 
-/* Nav dropdowns: open on hover when JS is unavailable */
+/* Nav dropdowns: open on hover, and on keyboard focus, ONLY when JavaScript
+   is unavailable (#822). Without scripts a menu button does nothing, so this
+   is the only way into the menus. It used to apply with scripts too, and then
+   it did harm: focusing a menu button showed its menu while the button still
+   said `aria-expanded="false"`, and Escape — which closes the menu and puts
+   focus back on the button — left it on screen, because the returned focus
+   matched `:focus-within` again (WCAG 1.4.13 and 4.1.2; measured in Edge on
+   the Apps menu, and the Admin and account menus had the same rule). It also
+   popped menus open under a passing pointer. `data-portal-menus` is set on
+   <html> by portal.js, and only once Bootstrap's dropdown code exists — so
+   where it is missing, the buttons cannot open their menus and this is the
+   way in. (Round 1 set it from header.php's head script, which proves only
+   that scripts run: with Bootstrap blocked every menu was dead.) */
 @media (hover: hover) {
-    .navbar .dropdown:hover > .dropdown-menu,
-    .navbar .dropdown:focus-within > .dropdown-menu {
+    html:not([data-portal-menus]) .navbar .dropdown:hover > .dropdown-menu,
+    html:not([data-portal-menus]) .navbar .dropdown:focus-within > .dropdown-menu {
         display: block;
         margin-top: 0;
     }
@@ -1159,6 +1537,18 @@ body.d-flex.min-vh-100 > .card h1 {
     font-size: var(--portal-font-size-sm);
     line-height: 1.5;
 }
+/* A dismissible alert keeps room for its close button (#852 item 2). The
+   padding above replaces Bootstrap's own, which loads earlier, so it replaced
+   `.alert-dismissible { padding-right: 3rem }` as well and an alert's text
+   could run underneath the X. Same specificity and later, so this wins.
+   `padding-inline-end`, not `padding-right` (round 1 of the check): on a
+   right-to-left page (Arabic, Hebrew, Farsi, Urdu) Bootstrap's RTL build puts
+   the X on the LEFT, and inline-end is whichever side the X is on.
+   Guarded by tools/top-bar-selftest.mjs (the fixture's alert, left-to-right
+   only: no right-to-left page is drawn by any test). */
+.alert-dismissible {
+    padding-inline-end: 3rem;
+}
 .alert-info {
     background-color: #eef2ff;
     border-color:     #c7d2fe;
@@ -1238,6 +1628,11 @@ body.d-flex.min-vh-100 > .card h1 {
     }
 }
 .btn-primary {
+    /* D-091: the words on the button follow the colour (Bootstrap's own is
+     * always white, unreadable on a pale organisation colour). */
+    --bs-btn-color:               var(--portal-text-on-primary);
+    --bs-btn-hover-color:         var(--portal-text-on-primary);
+    --bs-btn-active-color:        var(--portal-text-on-primary);
     --bs-btn-bg:                  var(--portal-primary);
     --bs-btn-border-color:        var(--portal-primary);
     --bs-btn-hover-bg:            var(--portal-primary-hover);
@@ -1263,7 +1658,16 @@ body.d-flex.min-vh-100 > .card h1 {
     --bs-btn-hover-border-color:  #b91c1c;
 }
 .btn-outline-primary {
-    --bs-btn-color:               var(--portal-primary);
+    /* D-091: outlined, its words are the colour AS text; filled on hover,
+     * they are the words ON the colour. */
+    --bs-btn-color:               var(--portal-primary-text);
+    --bs-btn-hover-color:         var(--portal-text-on-primary);
+    --bs-btn-active-color:        var(--portal-text-on-primary);
+    /* Selected or pressed (the calendar's Day/Week/Month switcher): the
+     * organisation's pressed shade, not Bootstrap's own blue, which the
+     * computed words were never measured against (round 1: 4.20:1). */
+    --bs-btn-active-bg:           var(--portal-primary-active);
+    --bs-btn-active-border-color: var(--portal-primary-active);
     --bs-btn-border-color:        var(--portal-primary);
     --bs-btn-hover-bg:            var(--portal-primary);
     --bs-btn-hover-border-color:  var(--portal-primary);
@@ -1436,10 +1840,10 @@ body.d-flex.min-vh-100 > .card h1 {
     --bs-pagination-color: var(--portal-text);
     --bs-pagination-bg: var(--portal-surface);
     --bs-pagination-border-color: var(--portal-border);
-    --bs-pagination-hover-color: var(--portal-primary);
+    --bs-pagination-hover-color: var(--portal-primary-text);
     --bs-pagination-hover-bg: var(--portal-primary-subtle);
     --bs-pagination-hover-border-color: var(--portal-border-strong);
-    --bs-pagination-focus-color: var(--portal-primary);
+    --bs-pagination-focus-color: var(--portal-primary-text);
     --bs-pagination-focus-bg: var(--portal-primary-subtle);
     --bs-pagination-focus-box-shadow: 0 0 0 3px rgba(var(--portal-primary-rgb), 0.18);
     --bs-pagination-active-color: var(--portal-text-on-primary);
@@ -1492,7 +1896,7 @@ body.d-flex.min-vh-100 > .card h1 {
 .progress-bar.bg-info    { background-color: var(--portal-accent)  !important; }
 
 /* ----- Spinners (Bootstrap .spinner-border) ----- */
-.spinner-border { color: var(--portal-primary); }
+.spinner-border { color: var(--portal-primary-text); }
 .spinner-border.text-success { color: var(--portal-success) !important; }
 .spinner-border.text-danger  { color: var(--portal-danger)  !important; }
 .spinner-border.text-warning { color: var(--portal-warning) !important; }
@@ -1524,7 +1928,7 @@ body.d-flex.min-vh-100 > .card h1 {
     text-decoration: none;
     transition: color var(--portal-transition-fast);
 }
-.portal-breadcrumb .breadcrumb-item a:hover { color: var(--portal-primary); }
+.portal-breadcrumb .breadcrumb-item a:hover { color: var(--portal-primary-text); }
 .portal-breadcrumb .breadcrumb-item.active {
     color: var(--portal-text);
     font-weight: var(--portal-font-weight-medium);
@@ -1541,7 +1945,7 @@ body.d-flex.min-vh-100 > .card h1 {
     text-decoration: none;
     transition: color var(--portal-transition-fast);
 }
-.portal-footer a:hover { color: var(--portal-primary); }
+.portal-footer a:hover { color: var(--portal-primary-text); }
 
 /* "Powered by WebMS Intra" attribution — shown by footer.php when the site
    uses custom branding and the admin hasn't opted out. Subtle by design;
@@ -1656,7 +2060,26 @@ body.d-flex.min-vh-100 > .card h1 {
 .card.border-info    { border-color: var(--portal-accent)  !important; }
 .card.border-danger  { border-color: var(--portal-danger)  !important; }
 
-.text-primary, .text-bg-primary { color: var(--portal-primary) !important; }
+/* D-091 (round 1 of its check): two different pairs. .text-primary is the
+ * colour AS words on the page; .text-bg-primary is words ON the colour, and
+ * used to take the colour as its words on Bootstrap's own blue background
+ * (about 1.1:1 in light mode). */
+.text-primary { color: var(--portal-primary-text) !important; }
+.text-bg-primary {
+    color: var(--portal-text-on-primary) !important;
+    background-color: var(--portal-primary) !important;
+}
+/* Its remove "x" (the report builder's column chips use btn-close-white):
+ * white only under white words, so it never vanishes on a pale colour
+ * (round 2 of D-091's check). Heavier than .btn-close-white, so this wins. */
+.text-bg-primary .btn-close {
+    filter: var(--portal-close-filter-on-primary, invert(1) grayscale(100%) brightness(200%));
+    --bs-btn-close-opacity: .85;
+    /* Full strength on hover: Bootstrap's own hover value (.75) is lower than
+     * .85, so pointing at the x would dim it, below 3:1 on some colours
+     * (round 3 of the check). */
+    --bs-btn-close-hover-opacity: 1;
+}
 .text-success { color: var(--portal-success) !important; }
 .text-warning { color: var(--portal-warning) !important; }
 .text-info    { color: var(--portal-accent)  !important; }
@@ -1777,7 +2200,7 @@ a:focus > .app-card {
 .portal-cal-dayhead:last-child { border-right: none; }
 .portal-cal-dayhead.is-today {
     background: var(--portal-primary-subtle);
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
     font-weight: 600;
 }
 
@@ -1981,7 +2404,7 @@ a:focus > .app-card {
     text-overflow: ellipsis;
 }
 .portal-cal-month-more {
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
     text-decoration: none;
     margin-top: 0.1rem;
 }
@@ -2074,7 +2497,7 @@ a:focus > .app-card {
     border-right: 1px solid var(--portal-border);
 }
 .portal-cal-yearplan-monthhead:hover {
-    color: var(--portal-primary);
+    color: var(--portal-primary-text);
     background: var(--portal-primary-subtle);
 }
 .portal-cal-yearplan-monthhead-name {

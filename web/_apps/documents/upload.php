@@ -29,7 +29,7 @@ Auth::requireLogin();
 if (App::isAdmin() !== true) {
     $_SESSION['flash_msg']  = 'You do not have permission to upload documents.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /documents');
+    header('Location: ' . Site::url('documents'));
     exit();
 }
 
@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /documents/upload');
+        header('Location: ' . Site::url('documents/upload'));
         exit();
     }
 
@@ -52,6 +52,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 📅 Optional per-event linkage (#351). Accept eventID from POST OR
     //     pre-fill via ?eventID=N query string (deep-link from event page).
     $eventId     = ($_POST['eventID'] ?? '') !== '' ? (int) $_POST['eventID'] : null;
+
+    // 👁️ EventVisibility (#514 D5, fix round 1: checker finding 4). The prefill lookup below
+    // (`$prefillEventId`) already refuses an imported event, so the FORM never offers one — but
+    // that alone does not stop a forged POST naming an event number directly, and this page had
+    // no check of its own at all. Reproduced before this fix: a forged upload linked to an
+    // imported event (even a HIDDEN one) succeeded, another organisation's event number was
+    // accepted too, and a made-up number crashed with HTTP 500 (the foreign key on tblDocuments
+    // refused the INSERT) instead of quietly doing nothing — so an imported event and a missing
+    // one did NOT behave alike, which is exactly the #503 shape D5 exists to close. This re-checks
+    // the posted number the same way `attendance/record/save.php` already does, and silently
+    // drops it to NULL when it fails — a document with no linked event is always a valid save.
+    if ($eventId !== null) {
+        $eventCheck = $mysqli->prepare(
+            'SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1'
+        );
+        if ($eventCheck !== false) {
+            $eventCheck->bind_param('ii', $eventId, $siteId);
+            $eventCheck->execute();
+            $validEvent = $eventCheck->get_result()->fetch_assoc();
+            $eventCheck->close();
+            if ($validEvent === null) {
+                $eventId = null;
+            }
+        } else {
+            $eventId = null;
+        }
+    }
 
     // 🔍 Validate file
     if (isset($_FILES['document']) === false || $_FILES['document']['error'] !== UPLOAD_ERR_OK) {
@@ -64,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errCode = $_FILES['document']['error'] ?? UPLOAD_ERR_NO_FILE;
         $_SESSION['flash_msg']  = $errorMessages[$errCode] ?? 'File upload failed.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /documents/upload');
+        header('Location: ' . Site::url('documents/upload'));
         exit();
     }
 
@@ -73,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ((int) $file['size'] > $maxSize) {
         $_SESSION['flash_msg']  = 'File exceeds maximum size of ' . round($maxSize / 1048576, 1) . ' MB.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /documents/upload');
+        header('Location: ' . Site::url('documents/upload'));
         exit();
     }
 
@@ -95,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (move_uploaded_file($file['tmp_name'], $destPath) === false) {
         $_SESSION['flash_msg']  = 'Failed to save uploaded file.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /documents/upload');
+        header('Location: ' . Site::url('documents/upload'));
         exit();
     }
 
@@ -119,7 +146,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Logger::activity('DocumentUploaded', 'Uploaded document: ' . $title, $userId);
     $_SESSION['flash_msg']  = 'Document uploaded successfully.';
     $_SESSION['flash_type'] = 'success';
-    header('Location: /documents');
+    header('Location: ' . Site::url('documents'));
     exit();
 }
 
@@ -144,7 +171,8 @@ if ($catStmt !== false) {
 $prefillEvent = null;
 $prefillEventId = (int) ($_GET['eventID'] ?? 0);
 if ($prefillEventId > 0) {
-    $eStmt = $mysqli->prepare('SELECT eventID, eventName FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 LIMIT 1');
+    // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+    $eStmt = $mysqli->prepare('SELECT eventID, eventName FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1');
     if ($eStmt !== false) {
         $eStmt->bind_param('ii', $prefillEventId, $siteId);
         $eStmt->execute();
@@ -156,7 +184,7 @@ if ($prefillEventId > 0) {
 // 📌 Page metadata
 $pageTitle   = 'Upload Document';
 $pageSection = 'documents';
-$breadcrumbs = ['Dashboard' => '/', 'Documents' => '/documents', 'Upload' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Documents' => Site::url('documents'), 'Upload' => ''];
 
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -167,7 +195,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="card">
     <div class="card-body">
-        <form method="post" action="/documents/upload" enctype="multipart/form-data">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
             <div class="mb-3">
@@ -214,7 +242,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <button type="submit" class="btn btn-primary">
                     <i class="fa-solid fa-upload me-1"></i>Upload
                 </button>
-                <a href="/documents" class="btn btn-outline-secondary">Cancel</a>
+                <a href="<?php echo htmlspecialchars(Site::url('documents'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>
     </div>

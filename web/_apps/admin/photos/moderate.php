@@ -54,7 +54,7 @@ if ($stmt !== false) {
 if ($photo === null) {
     $_SESSION['flash_msg']  = 'Photo not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /admin/photos/queue');
+    header('Location: ' . Site::url('admin/photos/queue'));
     exit();
 }
 
@@ -115,10 +115,14 @@ if ($action === 'approve') {
             }
         }
     }
-    Logger::activity('PhotoRejected', 'Rejected photo #' . $photoId . ' (' . $reason . ')', $adminId);
+    // #933: the reason is typed about somebody's photo. It is stored on the
+    //    photo's own row (the UPDATE above) and offered to the uploader by
+    //    e-mail; it is not copied into the log's words, which no erasure can
+    //    empty. (Not "it was sent": the e-mail is best effort.)
+    Logger::activity('PhotoRejected', 'Rejected photo #' . $photoId . ($reason !== '' ? ' (a reason is on the photo\'s record)' : ''), $adminId);
     $_SESSION['flash_msg']  = 'Photo rejected and uploader notified.';
     $_SESSION['flash_type'] = 'info';
 }
 
-header('Location: /admin/photos/queue');
+header('Location: ' . Site::url('admin/photos/queue'));
 exit();

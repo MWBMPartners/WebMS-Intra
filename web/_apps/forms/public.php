@@ -53,7 +53,9 @@ use Portal\Core\Asset;
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\FormEngine;
+use Portal\Core\PortalAddress;
 use Portal\Core\Router;
+use Portal\Core\Site;
 
 // 🔍 Defensive re-validation — the Router already checked this shape.
 $token = (string) ($_GET['token'] ?? '');
@@ -109,7 +111,11 @@ if ($flashToken !== $token) {
     $flashErrors = [];
 }
 
-$siteBaseUrl = rtrim((string) (App::settingForSite('site.url', $formSiteId) ?? ('https://' . ($_SERVER['HTTP_HOST'] ?? ''))), '/');
+// 🔗 Where "Back to Home" goes: the front page of the organisation the FORM
+//    belongs to, from PortalAddress (#500). A public route must never go by
+//    the organisation of the request, which is why the form's own number is
+//    passed. This used to read a `site.url` setting that nothing seeded.
+$homeUrl = PortalAddress::forPage('', $formSiteId);
 $siteNameRaw = (string) (App::settingForSite('site.name', $formSiteId) ?? 'this organisation');
 
 $titleSafe = htmlspecialchars((string) $form['title'], ENT_QUOTES, 'UTF-8');
@@ -128,6 +134,14 @@ $csrf = Auth::csrfToken();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo $titleSafe; ?> &middot; <?php echo $siteNameSafe; ?></title>
+    <?php
+    // 🔗 #569 — the description, canonical address and preview card.
+    //    This page prints its own <head>, so it includes the shared
+    //    file itself rather than inheriting it from header.php.
+    $pageTitle       = (string) $form['title'];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
+    ?>
+
 
     <!-- 🤖 Public form — never index in search engines -->
     <meta name="robots" content="noindex, nofollow">
@@ -161,7 +175,7 @@ $csrf = Auth::csrfToken();
             <i class="fa-solid fa-circle-check me-1"></i>
             <?php echo $confirmationSafe; ?>
         </div>
-        <a href="<?php echo htmlspecialchars($siteBaseUrl, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
+        <a href="<?php echo htmlspecialchars($homeUrl, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
             <i class="fa-solid fa-arrow-left me-1"></i> Back to Home
         </a>
     <?php else: ?>
@@ -177,7 +191,7 @@ $csrf = Auth::csrfToken();
             <p class="text-muted small"><?php echo nl2br(htmlspecialchars($descRaw, ENT_QUOTES, 'UTF-8')); ?></p>
         <?php endif; ?>
 
-        <form method="post" action="/forms/public-submit" novalidate>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('forms/public-submit'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="formToken" value="<?php echo htmlspecialchars($token, ENT_QUOTES, 'UTF-8'); ?>">
 

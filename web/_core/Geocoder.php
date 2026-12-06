@@ -19,26 +19,66 @@
  *
  * NOMINATIM POLICY COMPLIANCE (mandatory, built in from first commit):
  *   1. Descriptive User-Agent — productName/version (admin contact).
- *   2. Throttle <= 1 request/second — persisted last-call timestamp in the
- *      `geo.nominatim.lastCallAt` setting row, `usleep()`s the remainder,
- *      hard-capped at 1.2s (bounded — at most ONE geocode per request).
- *   3. Cache-once — `tblGeocodeCache` so a given address/coordinate hits
- *      Nominatim at most once, ever (only successes are cached).
+ *   2. Spacing — the portal waits about a second between its own calls, using a last-call
+ *      timestamp in the `geo.nominatim.lastCallAt` setting row and
+ *      `usleep()`ing the remainder, hard-capped at 1.2s. This is NOT a
+ *      guarantee of one request a second: there is no lock, so two requests
+ *      arriving together both read the old timestamp and both call within
+ *      milliseconds, and a failed read of the timestamp skips the wait.
+ *   3. Cache — `tblGeocodeCache`, so the same address limited to the same
+ *      country (#1035) is normally looked up once. A row keeps a one-way key,
+ *      the position and the provider, and no address text (#1037). Only usable answers are
+ *      kept (#1034), so an address with no usable answer is asked again,
+ *      and "Test connection" deliberately skips READING the cache (it still
+ *      writes the fresh answer it gets, which is a real answer).
  *   4. Attribution — respected at the display layer (map_attribution copy).
  *
  * No SSRF guard needed: both hosts are `const`, never caller-supplied.
  *
  * Public methods:
  *   Geocoder::forward($address, $countryCode = null)  -> ?array{lat,lng,formatted,source}
+ *     (`formatted` is always null for a forward answer since #1037: the
+ *      provider's wording of an address is neither passed on nor cached.)
  *   Geocoder::reverse($lat, $lng)                      -> ?array{formatted,source}
+ *     (reverse() has NEVER had a caller: `git log -S"Geocoder::reverse" e3f8cbc1 -- web/`
+ *      shows only 3694c693, which added it; 44970579 and later add the name
+ *      only in comments like this one. No page turns coordinates into an
+ *      address, and none may say it does.)
  *   Geocoder::autoEnabled()                            -> bool
  *   Geocoder::testConnection()                         -> array{success,message}
+ *
+ * ONE SHAPE FOR A FORWARD ANSWER, BUILT IN ONE PLACE (#1034, 12 November 2026).
+ * A forward answer is built ONLY by `answer()`, whichever way it arrives — the
+ * Google leg, the Nominatim leg, or the cache — so a fresh answer and a cached
+ * one cannot differ in shape. `answer()` returns null for anything that is not
+ * a real position, and every caller already treats null as "no answer".
+ *
+ * What #1033 claimed, and what was measured instead. #1033 said a FRESH
+ * answer carried only `formatted` and `source`, so the first live look-up
+ * stored an empty position. That is not so, and #1033 was closed: driven
+ * against a stand-in for each provider, a fresh answer from both legs carried
+ * `lat` and `lng`, and a venue saved with automatic look-up on stored it. The
+ * shape #1033 described is `reverse()`'s, a different method.
+ * What WAS wrong (#1034), measured over HTTP with `tools/geocoder-selftest.php`
+ * on the code before this change: the provider's coordinates were turned into
+ * numbers with `(float)` and never checked. A `lat` that was empty or not a
+ * number became 0,0 — a real place, in the Gulf of Guinea — and a saved venue
+ * stored 0,0; a latitude of 95 was stored as given; `1e999` became infinity,
+ * which `/geo/lookup` could not even encode as JSON. Each was also written to
+ * the cache, which is asked first for ever after, and a bad Google answer did
+ * not fall through to Nominatim because it was not null. A cache row with no
+ * coordinates (only possible by hand) came back as 0,0 too. All now come back
+ * as "no answer". (The event, organisation and small-group savers take the
+ * same answer as the venue; they were read, not driven.)
+ *
+ * The forward cache key also carries the country a look-up is limited to
+ * (#1035); see forwardKeyText(), which says what that did to old rows.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.4.0
+ * @version   1.5.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/456
  * -----------------------------------------------------------------------------
  */
@@ -61,6 +101,25 @@ class Geocoder
     /** @var int Hard cap on the throttle sleep, in microseconds (1.2s). */
     private const NOMINATIM_MAX_SLEEP_US = 1200000;
 
+    /**
+     * 🏠 The address is somebody's HOME — a person's own address (D-183).
+     *
+     * A remembered answer for a home is personal data: the position is kept to
+     * about a centimetre (`DECIMAL(10,7)`), so for a house it IS the house, and
+     * any online map turns it back into the address without the address being
+     * known first. So a home row's key is mixed with the installation's own
+     * secret (homeCacheKey()), and the row is described as personal data.
+     *
+     * THE DEFAULT, on purpose. A caller that does not say is treated as a
+     * home: wrongly treating a public place as a home costs one more look-up
+     * and a stricter label; wrongly treating a home as public leaves a
+     * person's house under a fingerprint anybody can test.
+     */
+    public const KIND_HOME = 'home';
+
+    /** 🏛️ The address is a PUBLIC place: a venue, a business, the organisation's own address. Not personal. */
+    public const KIND_PUBLIC = 'public';
+
     /* ====================================================================== */
     /* Public surface                                                         */
     /* ====================================================================== */
@@ -69,24 +128,61 @@ class Geocoder
      * Address -> coordinates. Cache-first, then Google (if configured),
      * falling back to Nominatim. Best-effort — null on any failure.
      *
+     * `$kind` says whether the address is somebody's home or a public place
+     * (D-183); see KIND_HOME. Anything but KIND_PUBLIC is a home.
+     *
      * @return array{lat: float, lng: float, formatted: ?string, source: string}|null
      */
-    public static function forward(string $address, ?string $countryCode = null): ?array
+    public static function forward(string $address, ?string $countryCode = null, string $kind = self::KIND_HOME): ?array
+    {
+        return self::lookUp($address, $countryCode, true, $kind === self::KIND_PUBLIC ? self::KIND_PUBLIC : self::KIND_HOME);
+    }
+
+    /**
+     * The forward look-up itself. `$readCache` is false ONLY for
+     * testConnection(): a connection test answered from the cache reports
+     * "Connected" without contacting any provider, which is what it did until
+     * #1034 round 3 (12 November 2026) — after the first success, every press
+     * of "Test connection" was answered from the cache, so a broken key or a
+     * blocked network still read as connected. A fresh answer is still WRITTEN
+     * to the cache: it is a real answer for that address.
+     *
+     * @return array{lat: float, lng: float, formatted: ?string, source: string}|null
+     */
+    private static function lookUp(string $address, ?string $countryCode, bool $readCache, string $kind): ?array
     {
         $address = trim($address);
         if ($address === '') {
             return null;
         }
 
-        $hash = self::cacheKey('forward', $address);
-        $cached = self::cacheGet($hash);
-        if ($cached !== null) {
-            return $cached;
+        // 🌍 The country the look-up is limited to is PART OF THE KEY (#1035).
+        //    It used to be left out, so "Springfield" limited to the US and
+        //    "Springfield" limited to Great Britain shared one cached answer,
+        //    and whichever was asked second was given the first one's place —
+        //    for ever, because the cache is asked first. See forwardKeyText().
+        //
+        // 🏠 And whether it is a home (D-183): a home's key is mixed with the
+        //    installation's secret, a public place's is not, so the same
+        //    address asked both ways is two rows that cannot be told to be the
+        //    same address from the database alone.
+        //
+        // 🔑 A home's key is null when the installation's secret key cannot be
+        //    read (#1037 round 4): the address is still looked up, and its
+        //    answer is neither read from nor written to the cache. See
+        //    homeCacheKey().
+        $keyText = self::forwardKeyText($address, $countryCode);
+        $hash    = $kind === self::KIND_PUBLIC ? self::cacheKey('forward', $keyText) : self::homeCacheKey($keyText);
+        if ($readCache === true && $hash !== null) {
+            $cached = self::cacheGet($hash);
+            if ($cached !== null) {
+                return $cached;
+            }
         }
 
         $result = null;
         if ((string) Settings::get('geo.google.apiKey', '') !== '') {
-            $result = self::google('forward', ['address' => $address]);
+            $result = self::google('forward', ['address' => $address] + self::googleCountry($countryCode));
         }
         if ($result === null) {
             $result = self::nominatim('forward', ['q' => $address, 'countrycodes' => $countryCode]);
@@ -95,15 +191,49 @@ class Geocoder
             return null;
         }
 
-        $result['lat'] = round($result['lat'], 7);
-        $result['lng'] = round($result['lng'], 7);
-        self::cachePut($hash, 'forward', $address, $result['lat'], $result['lng'], $result['formatted'], $result['source']);
+        // 📐 Both legs built `$result` through answer(), which has already
+        //    checked and rounded the position, so there is nothing to tidy here
+        //    and nothing unchecked reaches the cache.
+        if ($hash !== null) {
+            self::cachePut($hash, $result['lat'], $result['lng'], $result['source'], $kind);
+        }
         return $result;
     }
 
     /**
-     * Coordinates -> display address. Same cache + provider-chain shape as
-     * `forward()`.
+     * 🌍 The country limit, in the form Google's Geocoding API takes it (#1036):
+     * `components=country:XX`. The Google leg used to send the address alone,
+     * so a look-up limited to a country was limited only when it fell through
+     * to Nominatim (which has always been sent `countrycodes`); with a Google
+     * key set, "Springfield" limited to Great Britain could come back in
+     * Illinois.
+     *
+     * ONLY A TWO-LETTER CODE IS SENT. Google's `components` value is a list
+     * joined by `|` (`country:GB|postal_code:CB1`), so a country typed as
+     * `GB|locality:Paris` would add a filter nobody chose. Anything that is not
+     * exactly two letters sends no country filter at all — the look-up is then
+     * unlimited on the Google leg, as every look-up was before this change.
+     * Every country this portal stores is two letters (`Countries`), so that
+     * case is only reachable by a hand-made request to `/geo/lookup`.
+     *
+     * `components` and not `region`: `region` only PREFERS a country, and the
+     * point of a limit is that an answer outside it is not given.
+     *
+     * @return array<string, string>
+     */
+    private static function googleCountry(?string $countryCode): array
+    {
+        $code = trim((string) $countryCode);
+        if (preg_match('/\A[A-Za-z]{2}\z/', $code) !== 1) {
+            return [];
+        }
+
+        return ['components' => 'country:' . strtoupper($code)];
+    }
+
+    /**
+     * Coordinates -> display address. Same provider chain as `forward()`, and
+     * no cache (#1037).
      *
      * @return array{formatted: string, source: string}|null
      */
@@ -115,12 +245,10 @@ class Geocoder
         }
         $queryText = $coords['lat'] . ',' . $coords['lng'];
 
-        $hash = self::cacheKey('reverse', $queryText);
-        $cached = self::cacheGet($hash);
-        if ($cached !== null && $cached['formatted'] !== null) {
-            return ['formatted' => $cached['formatted'], 'source' => $cached['source']];
-        }
-
+        // 🔒 NOT CACHED (#1037). The answer to a reverse look-up IS an address
+        //    — a member's home, if the position was one — and the cache no
+        //    longer keeps any address text. This method has never had a caller
+        //    (see the class docblock), so nothing is slower for it.
         $result = null;
         if ((string) Settings::get('geo.google.apiKey', '') !== '') {
             $result = self::google('reverse', ['latlng' => $queryText]);
@@ -132,7 +260,6 @@ class Geocoder
             return null;
         }
 
-        self::cachePut($hash, 'reverse', $queryText, $coords['lat'], $coords['lng'], $result['formatted'], $result['source']);
         return ['formatted' => $result['formatted'], 'source' => $result['source']];
     }
 
@@ -143,15 +270,21 @@ class Geocoder
     }
 
     /**
-     * Admin "Test connection" — geocodes a fixed test address through the
-     * live provider chain and reports which provider answered. Never
-     * echoes provider error text.
+     * Admin "Test connection" — looks up a fixed test address with the
+     * providers themselves, never the cache, and reports which provider
+     * answered. Never echoes provider error text.
+     *
+     * It skips READING the cache on purpose (#1034 round 3), and still writes
+     * the fresh answer it gets: through forward() it was
+     * answered from the cache after the first success, so it reported
+     * "Connected" without contacting anybody.
      *
      * @return array{success: bool, message: string}
      */
     public static function testConnection(): array
     {
-        $result = self::forward('Westminster, London, United Kingdom');
+        // A landmark, so a public place (D-183).
+        $result = self::lookUp('Westminster, London, United Kingdom', null, false, self::KIND_PUBLIC);
         if ($result !== null) {
             return [
                 'success' => true,
@@ -197,7 +330,9 @@ class Geocoder
         $raw      = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErrNo = curl_errno($ch);
-        curl_close($ch);
+        // No curl_close() here: the handle has been an object since PHP 8.0 and is
+        // freed when it goes out of scope. The call has done nothing since then,
+        // and PHP 8.5 raises a "deprecated" notice every time it runs (#673).
 
         if ($raw === false) {
             Logger::errorPlatform(
@@ -241,12 +376,12 @@ class Geocoder
             return null;
         }
 
-        return [
-            'lat'       => (float) $location['lat'],
-            'lng'       => (float) $location['lng'],
-            'formatted' => $formatted !== '' ? $formatted : null,
-            'source'    => 'google',
-        ];
+        // 📐 answer() judges the position; it used to be `(float)` here, which
+        //    turned anything that was not a number into 0,0 (#1034).
+        // 🔒 The provider's own wording of the address is NOT passed on (#1037):
+        //    no caller used it, and an answer that carried it would have to be
+        //    cached with it, or a cached answer would differ from a fresh one.
+        return self::answer($location['lat'], $location['lng'], null, 'google');
     }
 
     /* ====================================================================== */
@@ -296,7 +431,6 @@ class Geocoder
         $raw      = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErrNo = curl_errno($ch);
-        curl_close($ch);
 
         if ($raw === false) {
             Logger::errorPlatform(
@@ -325,18 +459,72 @@ class Geocoder
             return null;
         }
 
+        // 📐 Nominatim sends its numbers as TEXT ("52.2053"), so `(float)` here
+        //    turned an empty or garbled field into 0,0 (#1034). answer() asks
+        //    whether it is a number at all before it asks whether it is in range.
+        //    The provider's wording of the address is not passed on (#1037),
+        //    exactly as on the Google leg.
+        return self::answer($first['lat'], $first['lon'], null, 'nominatim');
+    }
+
+    /**
+     * 📐 The ONE place a forward answer is built (#1034) — from either
+     * provider or from the cache — so the three cannot differ in shape.
+     *
+     * Returns null, meaning "no answer", unless both coordinates are numbers
+     * (an int, a float, or numeric text) and on the Earth: latitude
+     * -90 to 90, longitude -180 to 180. Exactly 0,0 IS accepted: it is a real
+     * place, and refusing it would be a rule about one point rather than about
+     * what a position is. What is refused is anything that only BECOMES 0,0 by
+     * being forced into a number — which is how the old `(float)` produced it.
+     *
+     * Why not `GeoLocation::validateCoords()`: that casts with `(float)` before
+     * it checks the range, so `'abc'` passes it as 0. It is right for what a
+     * person typed into a form, where an empty box is caught first; it is not
+     * enough for text a third party's server sent.
+     *
+     * @return array{lat: float, lng: float, formatted: ?string, source: string}|null
+     */
+    private static function answer(mixed $lat, mixed $lng, ?string $formatted, string $source): ?array
+    {
+        foreach ([$lat, $lng] as $part) {
+            // `is_numeric()` is true for an int, a float, or text that reads
+            // as a number apart from spaces around it (PHP 8 allows leading
+            // AND trailing whitespace, so ' 52.2 ' passes and `(float)` reads
+            // it as 52.2, which is what was meant); false for '', null, 'abc',
+            // '52abc', an array or a bool. Both coordinates are asked, each in
+            // its own right: a good latitude never vouches for the longitude.
+            if (is_numeric($part) === false) {
+                return null;
+            }
+        }
+        $latF = (float) $lat;
+        $lngF = (float) $lng;
+        // '1e999' is numeric text and becomes INF, which this range test
+        // refuses (INF > 90). A separate is_finite() test was written first
+        // and deleted: planted out, the self-test stayed green, because NaN —
+        // the one value a range test lets through — cannot come from numeric
+        // text or from JSON, and a guard nothing can tell from its absence is
+        // not a guard.
+        if ($latF < -90.0 || $latF > 90.0 || $lngF < -180.0 || $lngF > 180.0) {
+            return null;
+        }
+
         return [
-            'lat'       => (float) $first['lat'],
-            'lng'       => (float) $first['lon'],
-            'formatted' => isset($first['display_name']) === true ? (string) $first['display_name'] : null,
-            'source'    => 'nominatim',
+            'lat'       => round($latF, 7),
+            'lng'       => round($lngF, 7),
+            'formatted' => $formatted,
+            'source'    => $source,
         ];
     }
 
     /**
-     * Enforce Nominatim's <=1 req/sec policy using a persisted last-call
-     * timestamp (`geo.nominatim.lastCallAt`, global setting). Best-effort
-     * on read/write failure — proceed without sleeping rather than fatal.
+     * Space Nominatim calls about a second apart (its policy asks for at
+     * most one a second) using a persisted last-call timestamp
+     * (`geo.nominatim.lastCallAt`, global setting). It cannot GUARANTEE that:
+     * nothing locks the row between the read and the write, so two requests
+     * at once both see the old timestamp and both call. Best-effort on
+     * read/write failure — proceed without sleeping rather than fatal.
      * Sleep is hard-capped at 1.2s (bounded — at most ONE geocode call
      * happens per request, so this never compounds).
      */
@@ -375,12 +563,203 @@ class Geocoder
     }
 
     /* ====================================================================== */
-    /* Cache (tblGeocodeCache — read/write ONLY here)                         */
+    /* Cache (tblGeocodeCache — read/written here; also cleared by the        */
+    /* retention sweep, GeocodeCacheRetention, and by forgetRemembered())     */
     /* ====================================================================== */
 
     private static function cacheKey(string $direction, string $queryText): string
     {
         return hash('sha256', $direction . '|' . mb_strtolower(trim($queryText)));
+    }
+
+    /**
+     * 🏠 A HOME's cache key (D-183), or NULL when it cannot be made safely.
+     *
+     * The text is what cacheKey() would hash for the same look-up, behind
+     * leading words that keep it apart from every other value
+     * `AddressFingerprint` makes (network addresses). It is fingerprinted by
+     * `AddressFingerprint::withInstallationKey()`: SHA-256 of the
+     * installation's own secret (the encryption key in `_auth_keys/enc.key`,
+     * outside the web root and outside the database, so not in a database
+     * backup) joined to that text. A plain SHA-256 of an address can be
+     * checked against any list of addresses; this one needs the key as well.
+     *
+     * WHEN THE KEY CANNOT BE READ — the file missing, unreadable, empty, or a
+     * folder in its place — withInstallationKey() answers null, this answers
+     * null, and a home is neither read from nor written to the cache: it is
+     * looked up afresh every time. There is deliberately no stand-in salt.
+     * `AddressFingerprint::of()` has one, the portal's version, and the first
+     * version of this method used of() (#1037 round 4): that version is
+     * printed in every release, so a home keyed with it could be tested
+     * against any list of addresses — the unsalted fingerprint D-183 rules out
+     * by name — while the privacy notice said the key was mixed with "a secret
+     * key belonging to this installation". Forgetting a home's answer costs
+     * only a fresh look-up; the key coming back costs nothing either.
+     */
+    private static function homeCacheKey(string $queryText): ?string
+    {
+        return AddressFingerprint::withInstallationKey('geocode-home|forward|' . mb_strtolower(trim($queryText)));
+    }
+
+    /**
+     * 🌍 What a FORWARD look-up's cache key is made from (#1035): the country
+     * it was limited to and the address, as a two-item JSON list —
+     * `["gb","1 high street"]`, or `["","1 high street"]` when it was not
+     * limited to any country.
+     *
+     * The COUNTRY half is left exactly as given. `cacheKey()` lower-cases the
+     * whole text, so `GB` and `gb` already share one row (Nominatim reads its
+     * `countrycodes` the same whatever the case). `JSON_UNESCAPED_UNICODE`
+     * keeps `É` as a letter rather than an escape, so that lower-casing folds
+     * it to `é` as it always did. A version that ALSO trimmed and lower-cased
+     * the country here was written first and taken out: planted back to the
+     * untidied form, the self-test stayed green, because `/geo/lookup` trims
+     * what it is sent and `cacheKey()` does the rest — a step nothing can tell
+     * from its absence. The country is not otherwise judged: the look-up is
+     * sent exactly as before, and what was asked is what the row is filed
+     * under.
+     *
+     * THE ADDRESS HALF IS FOLDED FOR SPACING ONLY (#1067, D-209): every run of
+     * white space (a line break of either kind, a tab, doubled spaces) becomes
+     * one space, a comma is written as `, ` whatever surrounded it, and a
+     * leading or trailing space or comma goes. Capitals are not touched here
+     * (the key's own lower-casing does that). WHY: an erasure has to find the
+     * remembered answer for an address the portal holds, by rebuilding the
+     * text the look-up was made from, and the SAME address reaches this method
+     * spelt differently. The directory's address box is a textarea: the
+     * browser's script sends its line breaks as LF, while the stored copy (a
+     * posted form turns each LF into CR LF) has CR LF, so for every address on
+     * more than one line the two never matched and an erasure would have found
+     * nothing. The small group "Look up" button joins its boxes with ", "
+     * without trimming them, so `12 Oak Road , Cambridge` is possible too.
+     * This changes ONLY the key. What is sent to the map service is the
+     * address exactly as it was typed.
+     *
+     * Where the folding cannot be applied (text that is not valid UTF-8 makes
+     * the pattern functions answer null) the text is used as it is; the
+     * eraser then simply cannot rebuild that one spelling, which is the stated
+     * limit for an address held in a form nobody can type.
+     *
+     * WHY A JSON LIST AND NOT `country|address`. With a plain separator a
+     * country of `x|y` and an address `a` would give the same text as a
+     * country of `x` and an address `y|a` — two different questions sent to
+     * the provider, one cached answer. A JSON list cannot be read two ways.
+     *
+     * WHAT THIS DID TO ROWS ALREADY CACHED. Every forward row written before
+     * #1035 was filed under `"<address>"` alone, and a key built here equals
+     * one of those only if somebody once typed an address that was itself
+     * such a JSON list, so every old forward row becomes a MISS: the address
+     * is asked of the provider once more and filed under its new key. That
+     * was chosen over keeping the old rows for look-ups with no country,
+     * because an old row cannot say whether it was written by a limited
+     * look-up — keeping them would keep exactly the wrong answers #1035 is
+     * about. The old rows were not deleted here; they stay unused until the
+     * nightly clear-out removes them as unused (#1037, D-182,
+     * `GeocodeCacheRetention`). Migration 290 removed the reverse rows. No
+     * installation existed when this changed (D-135), so in practice there
+     * were no such rows. The same is true of the spacing fold above (#1067):
+     * a row filed under an unfolded spelling is simply not found again, and
+     * the period removes it.
+     *
+     * The column comment on `tblGeocodeCache.queryHash` says how a key is made
+     * for a public place and for a home, where "query text" is this text
+     * (D-183). The address itself is not stored at all since #1037.
+     */
+    private static function forwardKeyText(string $address, ?string $countryCode): string
+    {
+        $country = $countryCode ?? '';
+        $folded  = preg_replace('/\s+/u', ' ', $address);
+        if (is_string($folded) === true) {
+            $folded = preg_replace('/\s*,[\s,]*/u', ', ', $folded);
+        }
+        $address = is_string($folded) === true ? trim($folded, ' ,') : $address;
+        $text = json_encode(
+            [$country, $address],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+
+        // json_encode() answers false only for text it cannot encode, which the
+        // SUBSTITUTE flag rules out; this keeps the key well defined if not.
+        return $text !== false ? $text : '["' . bin2hex($country) . '","' . bin2hex($address) . '"]';
+    }
+
+    /**
+     * 🗑️ EVERY key an answer for this address may be remembered under (#1067,
+     * D-209): the address looked up limited to each country the portal knows
+     * (`Countries::choices()`) and to none, as a public place and as a home.
+     * This is the ONE place an erasure's keys are made — they are built by the
+     * same private methods a look-up uses, never by a copy in the eraser or a
+     * test (#647).
+     *
+     * Nothing says whose home a row is, so the only way to find the rows for
+     * an address is to rebuild every key it could have been filed under.
+     * Reads no database. A home's key is not made when the installation's
+     * secret key cannot be read (homeCacheKey() answers null): then no home
+     * row could have been written under it either, and `homeKeysMade` says so
+     * for the caller to put in its audit line.
+     *
+     * The country box on the location forms accepts any two letters, so a
+     * look-up limited to a code that is not in the portal's list is not
+     * reached. That is the one stated limit; the keeping period removes such a
+     * row.
+     *
+     * @return array{keys: list<string>, homeKeysMade: bool}
+     */
+    public static function rememberedKeysFor(string $address): array
+    {
+        $address      = trim($address);
+        $homeKeysMade = AddressFingerprint::hasInstallationKey();
+        if ($address === '') {
+            return ['keys' => [], 'homeKeysMade' => $homeKeysMade];
+        }
+
+        $keys = [];
+        foreach (array_merge([''], array_map('strval', array_keys(Countries::choices()))) as $country) {
+            $text = self::forwardKeyText($address, $country === '' ? null : $country);
+            $keys[self::cacheKey('forward', $text)] = true;
+            $home = self::homeCacheKey($text);
+            if ($home !== null) {
+                $keys[$home] = true;
+            }
+        }
+
+        return ['keys' => array_map('strval', array_keys($keys)), 'homeKeysMade' => $homeKeysMade];
+    }
+
+    /**
+     * 🗑️ Delete the forward answers remembered under any of these keys, and
+     * answer how many rows went (#1067, D-209). The only writer here that
+     * deletes for a person.
+     *
+     * UNLIKE cachePut(), THIS THROWS. A look-up that cannot be remembered
+     * costs one more request; an erasure that believes a delete which did not
+     * happen reports a remembered home as gone. It uses the connection it is
+     * given, so the eraser's own step transaction can undo it. Its
+     * messages carry no key (a home's key is a fingerprint of the home).
+     *
+     * @param list<string> $keys
+     */
+    public static function forgetRemembered(\mysqli $db, array $keys): int
+    {
+        $gone = 0;
+        foreach (array_chunk(array_values(array_unique($keys)), 500) as $chunk) {
+            $stmt = $db->prepare(
+                "DELETE FROM `tblGeocodeCache` WHERE `direction` = 'forward' AND `queryHash` IN ("
+                . implode(', ', array_fill(0, count($chunk), '?')) . ')'
+            );
+            if ($stmt === false) {
+                throw new \RuntimeException('the remembered answers could not be deleted');
+            }
+            $stmt->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+            if ($stmt->execute() === false) {
+                $stmt->close();
+                throw new \RuntimeException('the remembered answers could not be deleted');
+            }
+            $gone += (int) $stmt->affected_rows;
+            $stmt->close();
+        }
+
+        return $gone;
     }
 
     /**
@@ -390,7 +769,7 @@ class Geocoder
     {
         try {
             $db = App::db();
-            $stmt = $db->prepare('SELECT latitude, longitude, formatted, provider FROM tblGeocodeCache WHERE queryHash = ? LIMIT 1');
+            $stmt = $db->prepare('SELECT `latitude`, `longitude`, `provider` FROM `tblGeocodeCache` WHERE `queryHash` = ? LIMIT 1');
             if ($stmt === false) {
                 return null;
             }
@@ -402,47 +781,75 @@ class Geocoder
                 return null;
             }
 
-            $upd = $db->prepare('UPDATE tblGeocodeCache SET hitCount = hitCount + 1, lastUsedAt = NOW() WHERE queryHash = ?');
+            // 📐 Built by answer(), the same as a fresh answer (#1034). A row
+            //    with no coordinates used to come back as 0,0; it now reads as
+            //    a miss, so the provider is asked again and the row is
+            //    overwritten by cachePut()'s ON DUPLICATE KEY UPDATE. The same
+            //    is true of a row written before #1034 holding a position off
+            //    the Earth. Only forward() reads here since #1037.
+            $answer = self::answer($row['latitude'], $row['longitude'], null, (string) $row['provider']);
+            if ($answer === null) {
+                // Not counted as a hit: the row was found but not USED. The
+                // count was taken before this test in the first version of
+                // #1034, which counted a row nobody could use as a hit.
+                return null;
+            }
+
+            $upd = $db->prepare('UPDATE `tblGeocodeCache` SET `hitCount` = `hitCount` + 1, `lastUsedAt` = NOW() WHERE `queryHash` = ?');
             if ($upd !== false) {
                 $upd->bind_param('s', $hash);
                 $upd->execute();
                 $upd->close();
             }
 
-            return [
-                'lat'       => $row['latitude'] !== null ? round((float) $row['latitude'], 7) : 0.0,
-                'lng'       => $row['longitude'] !== null ? round((float) $row['longitude'], 7) : 0.0,
-                'formatted' => $row['formatted'] !== null ? (string) $row['formatted'] : null,
-                'source'    => (string) $row['provider'],
-            ];
+            return $answer;
         } catch (\Throwable $e) {
             return null;
         }
     }
 
-    private static function cachePut(
-        string $hash,
-        string $direction,
-        string $queryText,
-        ?float $lat,
-        ?float $lng,
-        ?string $formatted,
-        string $provider
-    ): void {
+    /**
+     * 🔒 Keep a forward answer: its key, the position, which provider gave it
+     * and whether the address is a home or a public place. NOTHING ELSE
+     * (#1037, D-183).
+     *
+     * The row used to keep the address as typed (`queryText`) and the
+     * provider's own wording of it (`formatted`). An address typed here can be
+     * a member's home — a small group's host (#809), or any address a member
+     * typed for their own record — and nothing ever removed a cache row, so a
+     * home address outlived the record it came from and no erasure could reach
+     * it (the cache names nobody, so there is nothing to match an erasure on).
+     * Neither column was needed: the row is FOUND by `queryHash`, and no caller
+     * used the wording. Migration 290 removes both columns and every row's text.
+     * Rows are now also deleted once unused for the period in force
+     * (`GeocodeCacheRetention`, D-182), by the nightly clear-out.
+     *
+     * WHAT STAYS IS STILL PERSONAL FOR A HOME, said plainly because the first
+     * version of this comment said the opposite. The position is kept to
+     * about a centimetre, so for a house it IS the house: anybody who can
+     * read the database can turn it back into the address with any online
+     * map, without knowing the address first. That is why a home row is
+     * marked (`addressKind`), keyed with the installation's secret
+     * (homeCacheKey()), described as personal data in the catalogue and the
+     * privacy notice, and deleted once unused for the period in force
+     * (D-182, D-183). A public place's row keeps a plain SHA-256 key, which
+     * anybody with an address list can test — harmless for a venue.
+     */
+    private static function cachePut(string $hash, float $lat, float $lng, string $provider, string $kind): void
+    {
         try {
             $db = App::db();
-            $queryText = mb_substr($queryText, 0, 500);
-            $formatted = $formatted !== null ? mb_substr($formatted, 0, 500) : null;
             $stmt = $db->prepare(
-                'INSERT INTO tblGeocodeCache (queryHash, direction, queryText, latitude, longitude, formatted, provider) '
-                . 'VALUES (?, ?, ?, ?, ?, ?, ?) '
-                . 'ON DUPLICATE KEY UPDATE latitude = VALUES(latitude), longitude = VALUES(longitude), '
-                . 'formatted = VALUES(formatted), provider = VALUES(provider), hitCount = hitCount + 1, lastUsedAt = NOW()'
+                'INSERT INTO `tblGeocodeCache` (`queryHash`, `direction`, `latitude`, `longitude`, `provider`, `addressKind`) '
+                . "VALUES (?, 'forward', ?, ?, ?, ?) "
+                . 'ON DUPLICATE KEY UPDATE `latitude` = VALUES(`latitude`), `longitude` = VALUES(`longitude`), '
+                . '`provider` = VALUES(`provider`), `hitCount` = `hitCount` + 1, `lastUsedAt` = NOW()'
             );
             if ($stmt === false) {
                 return;
             }
-            $stmt->bind_param('sssddss', $hash, $direction, $queryText, $lat, $lng, $formatted, $provider);
+            $kindToStore = $kind === self::KIND_PUBLIC ? self::KIND_PUBLIC : self::KIND_HOME;
+            $stmt->bind_param('sddss', $hash, $lat, $lng, $provider, $kindToStore);
             $stmt->execute();
             $stmt->close();
         } catch (\Throwable $e) {

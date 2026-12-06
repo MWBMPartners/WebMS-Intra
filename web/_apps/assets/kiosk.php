@@ -77,6 +77,33 @@ $renderUnavailable = static function (): never {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kiosk</title>
+    <!-- 📝 What this screen is, in one line (#569). Written here by hand
+         rather than through head-meta.php, on purpose: this file is on the
+         EXEMPT list in tools/audit-checks/check_page_head_tags.py because a
+         kiosk tablet's address is never shared, so a canonical address and a
+         preview card would describe nothing. A description is different — it
+         is part of the checklist the owner set for every page on 4 October
+         2026, and it costs nothing. It names no organisation and nothing
+         about why the terminal is unavailable, because this page is
+         deliberately identical whichever check failed (see the header). -->
+    <meta name="description" content="A self-service check-in and check-out terminal for borrowed equipment.">
+    <!-- 🔖 "THIS PAGE HAS NO ICON", SAID OUT LOUD (#569). With no icon link
+         at all a browser falls back to /favicon.ico by convention; nothing
+         answers that address, so the browser's request for it got a 404, reported
+         as a console error (in the audit's headless Edge, once per run: the
+         browser remembers the failure, so how often a visitor's own browser
+         asks again was not measured, #821). Measured with the browser audit on
+         7 November 2026, once /api-docs stopped hiding it by asking first.
+
+         Why an EMPTY icon and not the portal's own: the portal's icon comes
+         from head-meta.php, which this file deliberately does not use (see
+         the description above), and the organisation's own icon would make
+         this "unavailable" screen differ between an unknown token and a
+         known one — the header's rule is that it must look the same whichever
+         check failed. `data:,` is a picture with nothing in it: the browser
+         asks nobody, and shows its own plain tab icon. The standard policy
+         allows `data:` pictures; this page sends none of its own. -->
+    <link rel="icon" href="data:,">
     <!-- 🤖 Never index a kiosk terminal page. -->
     <meta name="robots" content="noindex, nofollow, noai, noimageai">
     <?php echo Asset::bootstrapCss(); ?>
@@ -170,6 +197,11 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kiosk check-in/out</title>
+    <!-- 📝 The same one line as the "unavailable" screen above, and for the
+         same reason it is written by hand (#569). -->
+    <meta name="description" content="A self-service check-in and check-out terminal for borrowed equipment.">
+    <!-- 🔖 An empty icon, for the reason given on the "unavailable" screen above. -->
+    <link rel="icon" href="data:,">
     <!-- 🤖 Never index a kiosk terminal page. -->
     <meta name="robots" content="noindex, nofollow, noai, noimageai">
     <?php echo Asset::bootstrapCss(); ?>
@@ -201,7 +233,7 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
         <div class="card">
             <div class="card-body">
                 <h2 class="h5 mb-3">Who are you?</h2>
-                <form method="post" action="/assets/kiosk-action" novalidate>
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('assets/kiosk-action'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="token" value="<?php echo $tokenSafe; ?>">
                     <input type="hidden" name="action" value="identify">
@@ -234,7 +266,7 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
                             </p>
                         <?php endif; ?>
                     </div>
-                    <form method="post" action="/assets/kiosk-action" novalidate>
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('assets/kiosk-action'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="token" value="<?php echo $tokenSafe; ?>">
                         <input type="hidden" name="action" value="logout">
@@ -247,7 +279,7 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
         <div class="card mb-3">
             <div class="card-body">
                 <h3 class="h6 mb-2"><i class="fa-solid fa-arrow-right-to-bracket me-1"></i>Check out an item</h3>
-                <form method="post" action="/assets/kiosk-action" class="d-flex gap-2" novalidate>
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('assets/kiosk-action'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex gap-2" novalidate>
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="token" value="<?php echo $tokenSafe; ?>">
                     <input type="hidden" name="action" value="checkout">
@@ -274,7 +306,7 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
                                     </small>
                                 <?php endif; ?>
                             </div>
-                            <form method="post" action="/assets/kiosk-action" class="d-flex align-items-center gap-2" novalidate>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('assets/kiosk-action'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex align-items-center gap-2" novalidate>
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="token" value="<?php echo $tokenSafe; ?>">
                                 <input type="hidden" name="action" value="checkin">
@@ -304,7 +336,7 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
                 // check on that next load clears the identity if the
                 // session has genuinely expired by then.
                 var remaining = <?php echo json_encode($remainingSeconds); ?>;
-                var kioskUrl  = <?php echo json_encode('/assets/kiosk?token=' . $token); ?>;
+                var kioskUrl  = <?php echo json_encode(Site::url('assets/kiosk') . '?token=' . $token); ?>;
                 var el = document.getElementById('kiosk-countdown');
                 function tick() {
                     if (remaining <= 0) {

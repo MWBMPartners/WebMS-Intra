@@ -58,11 +58,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
             $cap = $capacity > 0 ? $capacity : null;
             $loc = $location !== '' ? $location : null;
             $desc = $description !== '' ? $description : null;
-            $ratePence = ($rate !== '' && is_numeric($rate)) ? (int) round(((float) $rate) * 100) : null;
+            // 💷 A blank box means no rate. Any other text is read by the ONE
+            //    converter, Currency::parseAmount() (#1004): a figure that could
+            //    not be read used to clear the rate without a word, and an absurd
+            //    one wrapped through a float. A refusal is thrown to the catch
+            //    below, before anything is written. Figures only (D-152).
+            $ratePence = null;
+            if (trim($rate) !== '') {
+                $ratePence = \Portal\Core\Currency::parseAmount($rate, '');
+                if (is_string($ratePence) === true) {
+                    throw new \RuntimeException('Hourly rate: ' . $ratePence . ' Nothing was saved.');
+                }
+            }
 
             // 📍 #456 Chunk A — validated the same as every other new
             // location field; invalid non-empty W3W throws (caught below,
             // flashed as an error, nothing saved).
+            // A map position typed but unusable is refused the same way, with
+            // the reason (#1030); it used to be saved as no position, under
+            // "Resource saved.".
+            $positionRefusal = GeoLocation::positionRefusal($_POST['latitude'] ?? null, $_POST['longitude'] ?? null);
+            if ($positionRefusal !== null) {
+                throw new \RuntimeException($positionRefusal);
+            }
             $geoCoords = GeoLocation::validateCoords($_POST['latitude'] ?? null, $_POST['longitude'] ?? null);
             $w3wRaw = trim((string) ($_POST['what3words'] ?? ''));
             $w3w = null;
@@ -92,17 +110,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
             if ($name === '') {
                 throw new \RuntimeException('Name required');
             }
+            $rateCurrency = \Portal\Core\Currency::ofSite();
             $stmt = $db->prepare(
                 'INSERT INTO tblResource (siteID, name, description, category, capacity, location, requiresApproval, '
-                . 'hourlyRatePence, bufferMinutes, latitude, longitude, what3words, geocodedAt, geocodeSource) '
-                . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                . 'hourlyRatePence, bufferMinutes, latitude, longitude, what3words, geocodedAt, geocodeSource, `currency`) '
+                . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             if ($stmt !== false) {
                 // 📍 #456 Chunk A: 9 -> 14 placeholders/vars (+lat[d], +lng[d], +w3w[s], +geocodedAt[s], +geocodeSource[s]).
                 $stmt->bind_param(
-                    'isssisiiiddsss',
+                    'isssisiiiddssss',
                     $siteId, $name, $desc, $category, $cap, $loc, $requiresApproval, $ratePence, $buffer,
-                    $resLat, $resLng, $w3w, $geocodedAt, $geocodeSource
+                    $resLat, $resLng, $w3w, $geocodedAt, $geocodeSource,
+                    // 💷 The hire rate is in the organisation's currency today, kept on the row (D-139).
+                    $rateCurrency
                 );
                 $stmt->execute();
                 $stmt->close();
@@ -132,14 +153,14 @@ $defaultBuffer = (int) (App::settings()['resources']['default_buffer'] ?? 15);
 
 $pageTitle   = 'Manage Resources';
 $pageSection = 'resources';
-$breadcrumbs = ['Dashboard' => '/', 'Resources' => '/resources', 'Manage' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Resources' => Site::url('resources'), 'Manage' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1 class="mb-0"><i class="fa-solid fa-screwdriver-wrench me-2"></i>Manage Resources</h1>
-    <a href="/resources" class="btn btn-outline-secondary btn-sm">&larr; Resources</a>
+    <a href="<?php echo htmlspecialchars(Site::url('resources'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Resources</a>
 </div>
 
 <?php if ($flash !== ''): ?>
@@ -162,7 +183,7 @@ $csrf = Auth::csrfToken();
             </div>
             <div class="col-md-3"><label class="form-label small">Capacity (optional)</label><input type="number" name="capacity" min="0" class="form-control form-control-sm"></div>
             <div class="col-md-6"><label class="form-label small">Location</label><input type="text" name="location" class="form-control form-control-sm" maxlength="255"></div>
-            <div class="col-md-3"><label class="form-label small">Hourly rate £ (optional)</label><input type="number" step="0.01" name="hourlyRate" min="0" class="form-control form-control-sm"></div>
+            <div class="col-md-3"><label class="form-label small">Hourly rate <?php echo htmlspecialchars(\Portal\Core\Currency::label(\Portal\Core\Currency::ofSite()), ENT_QUOTES, 'UTF-8'); ?> (optional)</label><input type="number" step="0.01" name="hourlyRate" min="0" class="form-control form-control-sm"></div>
             <div class="col-md-3"><label class="form-label small">Buffer minutes</label><input type="number" name="bufferMinutes" min="0" max="240" class="form-control form-control-sm" value="<?php echo $defaultBuffer; ?>"></div>
             <?php portal_location_input([
                 'showAddress' => false,
@@ -197,7 +218,7 @@ $csrf = Auth::csrfToken();
                         </div>
                         <div class="col-md-2 small">
                             <?php if ((int) $r['requiresApproval'] === 1): ?><span class="badge bg-warning text-dark">Approval</span><?php endif; ?>
-                            <?php if ($r['hourlyRatePence'] !== null): ?>£<?php echo number_format((int) $r['hourlyRatePence'] / 100, 2); ?>/hr<?php endif; ?>
+                            <?php if ($r['hourlyRatePence'] !== null): ?><?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $r['hourlyRatePence'], (string) ($r['currency'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>/hr<?php endif; ?>
                         </div>
                         <div class="col-md-2 text-end">
                             <form method="post" class="d-inline">

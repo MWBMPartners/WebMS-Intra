@@ -7,7 +7,7 @@
  * Register-wide value dashboard: headline purchase/current/insured totals,
  * by-category and by-status breakdowns, an insurance section (policies
  * renewing soon + an under-insured flag), and a full per-asset depreciation
- * table with a CSV export. Manager-gated (admin/asset_manager) — same gate
+ * table with a CSV export. Manager-gated (an administrator, or "Manage the asset register" — #727) — same gate
  * as `edit.php`/`save.php`/`found-reports.php` — this is financial reporting
  * across the WHOLE register, including confidential assets, so it is never
  * extended to a plain `isResponsibleFor()` viewer the way some per-asset
@@ -44,10 +44,10 @@
  *
  * CURRENCY: every pence total on this page is summed as-is across every
  * asset — no currency conversion. Matches the register's existing
- * single-reporting-currency assumption (`index.php`'s own CSV export
- * hard-codes "(GBP)" regardless of any individual asset's `currency`
- * column) — a genuinely multi-currency register would need real FX
- * handling this pass does not attempt.
+ * CURRENCY: every asset keeps the currency it was bought in (#966, D-139),
+ * so this page shows ONE currency at a time — the organisation's by default,
+ * any other the register holds by `?currency=` — and never adds two
+ * together. There is no exchange-rate conversion.
  *
  * @package   Portal\Assets
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -65,6 +65,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\CsvExporter;
 use Portal\Core\Logger;
 use Portal\Core\Router;
@@ -73,8 +74,12 @@ use Portal\Core\Site;
 Auth::ensureSession();
 Auth::requireLogin();
 
-// 🛡️ Manager gate — admins or the asset_manager role only. See file header.
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before. See file header.
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     Router::renderError(403);
     return;
 }
@@ -91,20 +96,41 @@ if ($isCsvExport === true) {
     if (Auth::verifyCsrf($_GET['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /assets/value-report');
+        header('Location: ' . Site::url('assets/value-report'));
         exit();
     }
 }
 
-$depreciationRows = AssetRegister::depreciationReportRows($siteId);
+// 💷 ONE CURRENCY AT A TIME (D-139). Every asset keeps the currency it was
+//    bought in, and the totals, percentages, chart and insurance gap below
+//    would mean nothing added across currencies. So the report shows one:
+//    the one asked for (?currency=) when the register holds it, else the
+//    organisation's when held, else the first held. Links to the others are
+//    drawn above the figures.
+$currenciesHeld = AssetRegister::currenciesHeld($siteId);
+$askedCurrency  = strtoupper(trim(is_string($_GET['currency'] ?? null) === true ? (string) $_GET['currency'] : ''));
+$orgCurrency    = \Portal\Core\Currency::ofSite();
+if (array_key_exists($askedCurrency, $currenciesHeld) === true && ($askedCurrency !== '' || isset($_GET['currency']) === true)) {
+    $reportCurrency = $askedCurrency;
+} elseif (array_key_exists($orgCurrency, $currenciesHeld) === true || $currenciesHeld === []) {
+    $reportCurrency = $orgCurrency;
+} else {
+    $reportCurrency = (string) array_key_first($currenciesHeld);
+}
+$depreciationRows = AssetRegister::depreciationReportRows($siteId, $reportCurrency);
 
 if ($isCsvExport === true) {
     // 📊 Column allow-list — deliberately explicit, never a dump of the
     // raw row. NEVER includes licenseKey, publicToken, or
     // insurancePolicyNumber — see file header note.
+    // 💷 Titled with the ONE currency this report shows (D-139), never "(GBP)".
+    $curTitle   = $reportCurrency !== '' ? ' (' . $reportCurrency . ')' : '';
+    $costTitle  = 'Purchase Cost' . $curTitle;
+    $valueTitle = 'Current Value' . $curTitle;
+    $insTitle   = 'Insured Value' . $curTitle;
     $csvHeaders = [
-        'Name', 'Asset Tag', 'Category', 'Purchase Cost (GBP)', 'Depreciation Method',
-        'Current Value (GBP)', 'Valuation Basis', 'Percent Depreciated', 'Insured Value (GBP)',
+        'Name', 'Asset Tag', 'Category', $costTitle, 'Depreciation Method',
+        $valueTitle, 'Valuation Basis', 'Percent Depreciated', $insTitle,
     ];
     $csvRows = [];
     foreach ($depreciationRows as $r) {
@@ -116,12 +142,12 @@ if ($isCsvExport === true) {
             'Name'                 => (string) $r['name'],
             'Asset Tag'            => $r['assetTagCode'] !== null ? (string) $r['assetTagCode'] : '',
             'Category'             => $r['categoryName'] !== null ? (string) $r['categoryName'] : '',
-            'Purchase Cost (GBP)'  => $r['purchaseCostPence'] !== null ? number_format(((int) $r['purchaseCostPence']) / 100, 2, '.', '') : '',
+            $costTitle             => $r['purchaseCostPence'] !== null ? number_format(((int) $r['purchaseCostPence']) / 100, 2, '.', '') : '',
             'Depreciation Method'  => ucwords(str_replace('-', ' ', (string) $r['depreciationMethod'])),
-            'Current Value (GBP)'  => $r['currentValuePence'] !== null ? number_format(((int) $r['currentValuePence']) / 100, 2, '.', '') : '',
+            $valueTitle            => $r['currentValuePence'] !== null ? number_format(((int) $r['currentValuePence']) / 100, 2, '.', '') : '',
             'Valuation Basis'      => $valuationBasis,
             'Percent Depreciated'  => $r['pctDepreciated'] !== null ? (string) $r['pctDepreciated'] : '',
-            'Insured Value (GBP)'  => $r['insuredValuePence'] !== null ? number_format(((int) $r['insuredValuePence']) / 100, 2, '.', '') : '',
+            $insTitle              => $r['insuredValuePence'] !== null ? number_format(((int) $r['insuredValuePence']) / 100, 2, '.', '') : '',
         ];
     }
 
@@ -139,7 +165,7 @@ if ($isCsvExport === true) {
 // -----------------------------------------------------------------------------
 // 📊 Report data.
 // -----------------------------------------------------------------------------
-$summary = AssetRegister::valueSummaryForSite($siteId);
+$summary = AssetRegister::valueSummaryForSite($siteId, $reportCurrency);
 $totals  = $summary['totals'];
 
 // 🧾 Policies renewing within 30 days — a fixed 30-day highlight window for
@@ -158,18 +184,19 @@ $underInsured = array_values(array_filter(
         && (int) $r['insuredValuePence'] < (int) $r['currentValuePence']
 ));
 
-// 💷 Money formatter — "GBP 123.45", matching item.php's own convention for
-// this app (currency CODE prefix, not a symbol).
-$money = static function (?int $pence): string {
-    return $pence !== null ? 'GBP ' . number_format($pence / 100, 2) : '—';
+// 💷 Money formatter — "EUR 123.45", matching item.php's own convention for
+// this app (currency CODE prefix, not a symbol), in the ONE currency this
+// report shows (#966, D-139; it was "GBP " for everybody).
+$money = static function (?int $pence) use ($reportCurrency): string {
+    return $pence !== null ? ($reportCurrency !== '' ? $reportCurrency . ' ' : '') . number_format($pence / 100, 2) : '—';
 };
 
 $csrf = Auth::csrfToken();
-$exportCsvUrl = '/assets/value-report?export=csv&csrf_token=' . urlencode($csrf);
+$exportCsvUrl = Site::url('assets/value-report') . '?export=csv&csrf_token=' . urlencode($csrf);
 
 $pageTitle   = 'Asset Value Report';
 $pageSection = 'assets';
-$breadcrumbs = ['Dashboard' => '/', 'Assets' => '/assets', 'Value Report' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Assets' => Site::url('assets'), 'Value Report' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -183,7 +210,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <a href="<?php echo htmlspecialchars($exportCsvUrl, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-success btn-sm" title="Export the depreciation table as CSV">
             <i class="fa-solid fa-file-csv me-1"></i>Export CSV
         </a>
-        <a href="/assets" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Asset Tracker</a>
+        <a href="<?php echo htmlspecialchars(Site::url('assets'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Asset Tracker</a>
     </div>
 </div>
 
@@ -193,6 +220,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php else: ?>
 
+    <?php // 💷 One currency at a time (D-139): say which, and link the others. ?>
+    <?php if (count($currenciesHeld) > 1): ?>
+        <div class="alert alert-light border small" role="note" data-report-currency="<?php echo htmlspecialchars($reportCurrency, ENT_QUOTES, 'UTF-8'); ?>">
+            These figures are for assets in <strong><?php echo htmlspecialchars($reportCurrency !== '' ? $reportCurrency : 'no recorded currency', ENT_QUOTES, 'UTF-8'); ?></strong> only: amounts in different currencies are never added together.
+            The register also holds
+            <?php $others = []; foreach ($currenciesHeld as $heldCode => $heldCount) { if ((string) $heldCode === $reportCurrency) { continue; } $others[] = '<a href="' . htmlspecialchars(Site::url('assets/value-report') . '?currency=' . rawurlencode((string) $heldCode), ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars((int) $heldCount . ' in ' . ((string) $heldCode !== '' ? (string) $heldCode : 'no recorded currency'), ENT_QUOTES, 'UTF-8') . '</a>'; } echo implode(', ', $others); ?>.
+        </div>
+    <?php endif; ?>
     <!-- 📊 Headline totals -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
@@ -334,7 +369,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php foreach ($renewingInsurance as $ins): ?>
                         <div class="portal-data-row align-items-center">
                             <div class="col-7 col-md-6">
-                                <a href="/assets/item?id=<?php echo (int) $ins['assetID']; ?>" class="text-decoration-none">
+                                <a href="<?php echo htmlspecialchars(Site::url('assets/item'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $ins['assetID']; ?>" class="text-decoration-none">
                                     <?php echo htmlspecialchars((string) $ins['name'], ENT_QUOTES, 'UTF-8'); ?>
                                 </a>
                                 <?php if ($ins['insurerName'] !== null): ?>
@@ -357,7 +392,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php foreach ($underInsured as $r): ?>
                         <div class="portal-data-row align-items-center">
                             <div class="col-6 col-md-5">
-                                <a href="/assets/item?id=<?php echo (int) $r['assetID']; ?>" class="text-decoration-none">
+                                <a href="<?php echo htmlspecialchars(Site::url('assets/item'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $r['assetID']; ?>" class="text-decoration-none">
                                     <?php echo htmlspecialchars((string) $r['name'], ENT_QUOTES, 'UTF-8'); ?>
                                 </a>
                             </div>
@@ -383,7 +418,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php foreach ($depreciationRows as $r): ?>
                         <div class="portal-data-row align-items-center">
                             <div class="col-12 col-md-4">
-                                <a href="/assets/item?id=<?php echo (int) $r['assetID']; ?>" class="text-decoration-none">
+                                <a href="<?php echo htmlspecialchars(Site::url('assets/item'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $r['assetID']; ?>" class="text-decoration-none">
                                     <?php echo htmlspecialchars((string) $r['name'], ENT_QUOTES, 'UTF-8'); ?>
                                 </a>
                                 <?php if ($r['categoryName'] !== null): ?>

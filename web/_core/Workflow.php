@@ -530,8 +530,19 @@ class Workflow
         $stmt->execute();
         $result = $stmt->get_result();
 
-        $roleKeys = $isAdmin === true ? [] : self::userRoleKeys($db, $userId);
-        $groupIds = $isAdmin === true ? [] : self::userGroupIds($db, $userId);
+        // 🏷️ #516: roles now belong to one organisation each, so "which
+        //    roles does this user hold" must be asked FOR THIS SITE — the
+        //    private userRoleKeys() helper this used to call read
+        //    portal-wide, which would have shown this user every step
+        //    assigned to a role they hold in a DIFFERENT organisation.
+        $roleKeys = $isAdmin === true ? [] : Roles::keysHeldBy($db, $userId, $siteId);
+        // 👥 #517: the same for user groups. The private userGroupIds()
+        //    helper this used to call read tblUserGroups with no
+        //    organisation and no "switched on" test, so a member of a group
+        //    was shown steps naming that group NUMBER in every organisation.
+        //    UserGroups::idsForUser() answers only for groups of THIS site
+        //    that are not retired, through an active membership here.
+        $groupIds = $isAdmin === true ? [] : UserGroups::idsForUser($db, $userId, $siteId);
 
         $seen = [];
         $rows = [];
@@ -552,7 +563,7 @@ class Workflow
             $isActionable = false;
             if ($atype === 'user' && $aval !== '' && (int) $aval === $userId) {
                 $isActionable = true;
-            } elseif ($atype === 'role' && in_array($aval, $roleKeys, true) === true) {
+            } elseif ($atype === 'role' && in_array(Roles::normaliseKey($aval), $roleKeys, true) === true) {
                 $isActionable = true;
             } elseif ($atype === 'group' && $aval !== '' && in_array((int) $aval, $groupIds, true) === true) {
                 $isActionable = true;
@@ -1003,25 +1014,26 @@ class Workflow
         if ($assigneeType === 'user' && $assigneeValue !== '') {
             $isAssignee = ((int) $assigneeValue === $actorId);
         } elseif ($assigneeType === 'role' && $assigneeValue !== '') {
-            $stmt = $db->prepare(
-                'SELECT 1 FROM tblUserRoles ur JOIN tblRoles r ON r.roleID = ur.roleID '
-                . 'WHERE ur.userID = ? AND r.roleKey = ? LIMIT 1'
-            );
-            if ($stmt !== false) {
-                $stmt->bind_param('is', $actorId, $assigneeValue);
-                $stmt->execute();
-                $isAssignee = $stmt->get_result()->fetch_assoc() !== null;
-                $stmt->close();
-            }
+            // 🏷️ #516: was a bare, portal-wide tblUserRoles/tblRoles join —
+            //    replaced with Roles::has(), which scopes the check to
+            //    THIS instance's own organisation, so a role held in a
+            //    different organisation can no longer act here.
+            $isAssignee = Roles::has($db, $actorId, $siteId, $assigneeValue);
         } elseif ($assigneeType === 'group' && $assigneeValue !== '') {
-            $groupId = (int) $assigneeValue;
-            $stmt = $db->prepare('SELECT 1 FROM tblUserGroups WHERE userID = ? AND groupID = ? LIMIT 1');
-            if ($stmt !== false) {
-                $stmt->bind_param('ii', $actorId, $groupId);
-                $stmt->execute();
-                $isAssignee = $stmt->get_result()->fetch_assoc() !== null;
-                $stmt->close();
-            }
+            // 👥 #517: was a bare `SELECT 1 FROM tblUserGroups WHERE userID
+            //    = ? AND groupID = ?` — no organisation and no "switched on"
+            //    test, so a step in THIS organisation naming a group number
+            //    let any member of this organisation who was in a group with
+            //    that number act here, whichever organisation the group was
+            //    meant for (measured before #517: a member of organisation B
+            //    approved a B step through a group that belonged to no
+            //    organisation at all). Replaced with UserGroups::isMember(),
+            //    which asks for THIS instance's own organisation: the group
+            //    must belong to it, must not be retired, and the person's
+            //    membership of the organisation must be active. A step naming
+            //    another organisation's group number therefore matches
+            //    nobody here (fails closed).
+            $isAssignee = UserGroups::isMember($db, $actorId, $siteId, (int) $assigneeValue);
         }
 
         if ($isAssignee === true) {
@@ -1149,11 +1161,16 @@ class Workflow
                 $stmt->close();
             }
         } elseif ($assigneeType === 'role' && $assigneeValue !== '') {
+            // 🏷️ #516: tblUserSites is joined first here, so tblUserRoles
+            //    is tied to it (AND ur.siteID = us.siteID) and tblRoles to
+            //    tblUserRoles (AND r.siteID = ur.siteID) — otherwise a
+            //    holder of this role in ANY organisation would be notified
+            //    for an instance in this one.
             $stmt = $db->prepare(
                 'SELECT DISTINCT u.userID, u.emailAddress, u.notifyPrefs FROM tblUsers u '
                 . 'JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-                . 'JOIN tblUserRoles ur ON ur.userID = u.userID '
-                . 'JOIN tblRoles r ON r.roleID = ur.roleID '
+                . 'JOIN tblUserRoles ur ON ur.userID = u.userID AND ur.siteID = us.siteID '
+                . 'JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID '
                 . 'WHERE u.isActive = 1 AND r.roleKey = ?'
             );
             if ($stmt !== false) {
@@ -1169,11 +1186,21 @@ class Workflow
                 $stmt->close();
             }
         } elseif ($assigneeType === 'group' && $assigneeValue !== '') {
+            // 👥 #517: tblUserGroups is tied to the membership row's own
+            //    organisation (AND ug.siteID = us.siteID) and tblGroups to
+            //    the membership (AND g.siteID = ug.siteID), exactly as the
+            //    role branch above ties tblUserRoles. Before #517 the group
+            //    join had no organisation at all, so a step here naming a
+            //    group number e-mailed every member of THIS organisation who
+            //    was in a group with that number, whichever organisation the
+            //    group was meant for. A retired group (g.isActive = 0) now
+            //    e-mails nobody.
             $groupId = (int) $assigneeValue;
             $stmt = $db->prepare(
                 'SELECT DISTINCT u.userID, u.emailAddress, u.notifyPrefs FROM tblUsers u '
                 . 'JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-                . 'JOIN tblUserGroups ug ON ug.userID = u.userID '
+                . 'JOIN tblUserGroups ug ON ug.userID = u.userID AND ug.siteID = us.siteID '
+                . 'JOIN tblGroups g ON g.groupID = ug.groupID AND g.siteID = ug.siteID AND g.isActive = 1 '
                 . 'WHERE u.isActive = 1 AND ug.groupID = ?'
             );
             if ($stmt !== false) {
@@ -1212,6 +1239,14 @@ class Workflow
 
     /**
      * "You have an approval waiting" email to a step's eligible assignees.
+     *
+     * Its "Review in Approvals" line, and the overdue e-mail's below, come
+     * from PortalAddress::linkHtml(), for the instance's own organisation
+     * (#500). They used to be built by a private helper from the request's
+     * host name ($_SERVER['HTTP_HOST'], or "localhost" when there was none);
+     * the overdue sweep runs on a timer for every organisation, so that gave
+     * every organisation the address of whatever request started the job.
+     * With no address to give, the line is left out.
      */
     private static function notifyStepAssignees(array $instance, array $step): void
     {
@@ -1227,12 +1262,10 @@ class Workflow
         $label = htmlspecialchars((string) ($instance['subjectLabel'] ?? ''), ENT_QUOTES, 'UTF-8');
         $workflowName = htmlspecialchars((string) ($instance['workflowName'] ?? ''), ENT_QUOTES, 'UTF-8');
         $stepName = htmlspecialchars((string) $step['stepName'], ENT_QUOTES, 'UTF-8');
-        $url = htmlspecialchars(self::absoluteUrl('/approvals'), ENT_QUOTES, 'UTF-8');
-
         $subject = 'Approval needed: ' . (string) ($instance['subjectLabel'] ?? $workflowName);
         $body = '<p><strong>' . $workflowName . '</strong> — ' . $stepName . '</p>'
               . '<p>' . $label . '</p>'
-              . '<p><a href="' . $url . '">Review in Approvals</a></p>';
+              . PortalAddress::linkHtml('approvals', 'Review in Approvals', $siteId);
 
         foreach ($assignees as $info) {
             if (filter_var($info['email'], FILTER_VALIDATE_EMAIL) === false) {
@@ -1297,6 +1330,16 @@ class Workflow
             return;
         }
         $db = App::db();
+        // 🔀 #1064 round 6: who started a workflow is history and stays under
+        //    the number it was started with (D-199). If that account has since
+        //    been merged away it is closed, so the outcome goes to the account
+        //    it was merged into: the same person, who is still waiting to hear.
+        //    A failure to read the merge record sends nothing extra; the
+        //    switched-off account is then simply not found below, as before.
+        try {
+            $startedById = AccountMerge::survivorOf($db, $startedById) ?? $startedById;
+        } catch (Throwable $ignored) {
+        }
         $stmt = $db->prepare('SELECT emailAddress, notifyPrefs FROM tblUsers WHERE userID = ? AND isActive = 1 LIMIT 1');
         if ($stmt === false) {
             return;
@@ -1368,11 +1411,10 @@ class Workflow
         $label = htmlspecialchars((string) ($instance['subjectLabel'] ?? ''), ENT_QUOTES, 'UTF-8');
         $workflowName = htmlspecialchars((string) ($instance['workflowName'] ?? ''), ENT_QUOTES, 'UTF-8');
         $stepName = htmlspecialchars((string) $step['stepName'], ENT_QUOTES, 'UTF-8');
-        $url = htmlspecialchars(self::absoluteUrl('/approvals'), ENT_QUOTES, 'UTF-8');
         $subject = 'Approval overdue: ' . $workflowName;
         $body = '<p><strong>' . $workflowName . '</strong> — ' . $stepName . ' has been waiting longer than the configured timeout.</p>'
               . '<p>' . $label . '</p>'
-              . '<p><a href="' . $url . '">Review in Approvals</a></p>';
+              . PortalAddress::linkHtml('approvals', 'Review in Approvals', $siteId);
 
         foreach ($recipients as $email) {
             try {
@@ -1398,18 +1440,6 @@ class Workflow
             ]);
         } catch (Throwable $ignored) {
         }
-    }
-
-    /**
-     * Absolute link builder for reminder/approval emails — mirrors
-     * userReminderUrl() in cron/user-reminders.php.
-     */
-    private static function absoluteUrl(string $path): string
-    {
-        $https = (string) ($_SERVER['HTTPS'] ?? '');
-        $scheme = ($https !== '' && $https !== 'off') ? 'https' : 'http';
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        return $scheme . '://' . $host . $path;
     }
 
     /* ========================================================================= */
@@ -1541,39 +1571,18 @@ class Workflow
         return $exists;
     }
 
-    /** @return list<string> roleKeys the user holds. */
-    private static function userRoleKeys(mysqli $db, int $userId): array
-    {
-        $keys = [];
-        $stmt = $db->prepare('SELECT r.roleKey FROM tblUserRoles ur JOIN tblRoles r ON r.roleID = ur.roleID WHERE ur.userID = ?');
-        if ($stmt !== false) {
-            $stmt->bind_param('i', $userId);
-            $stmt->execute();
-            $result = $stmt->get_result();
-            while ($row = $result->fetch_assoc()) {
-                $keys[] = (string) $row['roleKey'];
-            }
-            $stmt->close();
-        }
-        return $keys;
-    }
+    // 🏷️ #516: userRoleKeys() used to live here (a bare, portal-wide
+    //    tblUserRoles/tblRoles join). Removed — every caller now uses
+    //    Roles::keysHeldBy($db, $userId, $siteId), which is scoped to one
+    //    organisation, the way every role lookup must be since roles
+    //    stopped being portal-wide.
 
-    /** @return list<int> groupIDs the user belongs to. */
-    private static function userGroupIds(mysqli $db, int $userId): array
-    {
-        $ids = [];
-        $stmt = $db->prepare('SELECT groupID FROM tblUserGroups WHERE userID = ?');
-        if ($stmt !== false) {
-            $stmt->bind_param('i', $userId);
-            $stmt->execute();
-            $result = $stmt->get_result();
-            while ($row = $result->fetch_assoc()) {
-                $ids[] = (int) $row['groupID'];
-            }
-            $stmt->close();
-        }
-        return $ids;
-    }
+    // 👥 #517: userGroupIds() used to live here (a bare, portal-wide
+    //    `SELECT groupID FROM tblUserGroups WHERE userID = ?`, with no
+    //    organisation and no "switched on" test). Removed — every caller
+    //    now uses UserGroups::idsForUser($db, $userId, $siteId), scoped to
+    //    one organisation, the way every group lookup must be since groups
+    //    stopped being portal-wide.
 
     /** Uniform failure-shape helper — see act()'s return contract. */
     private static function result(bool $ok, ?string $error): array

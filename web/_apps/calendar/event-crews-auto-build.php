@@ -28,7 +28,7 @@ use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /calendar', true, 302); exit(); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: ' . Site::url('calendar'), true, 302); exit(); }
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -40,14 +40,15 @@ if ($eventId <= 0 || (App::isAdmin() === false && Auth::isCoordinatorOf($eventId
 }
 $siteId  = Site::id();
 
-$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $ok = (bool) $stmt->get_result()->fetch_assoc();
 $stmt->close();
 if ($ok === false) { http_response_code(404); exit('Event not found'); }
 
-$redirect = '/calendar/event/crews?eventID=' . $eventId;
+$redirect = Site::url('calendar/event/crews') . '?eventID=' . $eventId;
 
 // 🪣 Load crews — keyed by crewID, value = current participant count.
 $crews = [];

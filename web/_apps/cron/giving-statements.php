@@ -47,8 +47,11 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Giving;
 use Portal\Core\Logger;
+use Portal\Core\Mailer;
+use Portal\Core\ScheduledJobs;
 use Portal\Core\Settings;
 use Portal\Core\Site;
+use Portal\Core\TimeLimit;
 
 // -----------------------------------------------------------------------------
 // 🔑 Token gate (constant-time compare). An empty stored token ALWAYS 403s
@@ -61,6 +64,12 @@ if ($expected === '' || hash_equals($expected, $incoming) === false) {
     exit('Forbidden');
 }
 
+// ⏰ The token was accepted, so this really is the scheduler
+//    calling. Record that the job began (#775). AFTER the gate
+//    on purpose: a request with the wrong token must never be
+//    able to make a job that has stopped look alive.
+ScheduledJobs::began(App::db(), 'cron/giving-statements');
+
 header('Content-Type: text/plain; charset=utf-8');
 
 $db  = App::db();
@@ -69,13 +78,19 @@ if ($cap < 1) {
     $cap = 100;
 }
 
-@set_time_limit(300);
+TimeLimit::atLeast(300);
 
+// 🧾 WHICH ROWS: Giving::STATEMENTS_THE_JOB_SENDS, the one copy of this
+//    selection, which Check this portal also counts by (#820). It includes
+//    "the organisation is active": rows of a switched-off organisation used
+//    to be taken here and then skipped below on every run, each using up one
+//    of this run's LIMIT places ahead of real work. A row whose send FAILED is
+//    not taken (failures are retried by hand, from the statements page).
 $pending = [];
 $stmt = $db->prepare(
-    'SELECT logID, siteID, donorID, pdfPath, periodKey, fromDate, toDate FROM tblGivingStatementLog '
-    . 'WHERE queuedAt IS NOT NULL AND emailedAt IS NULL AND errorMsg IS NULL '
-    . 'ORDER BY queuedAt LIMIT ?'
+    'SELECT `logID`, `siteID`, `donorID`, `pdfPath`, `periodKey`, `fromDate`, `toDate` FROM `tblGivingStatementLog` '
+    . 'WHERE ' . Giving::STATEMENTS_THE_JOB_SENDS . ' '
+    . 'ORDER BY `queuedAt` LIMIT ?'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $cap);
@@ -108,7 +123,7 @@ foreach ($pending as $row) {
     }
 
     if (isset($perSite[$siteId]) === false) {
-        $perSite[$siteId] = ['sent' => 0, 'failed' => 0];
+        $perSite[$siteId] = ['sent' => 0, 'failed' => 0, 'waiting' => 0];
     }
 
     $logRow = [
@@ -121,8 +136,14 @@ foreach ($pending as $row) {
     ];
 
     if (Giving::sendStatementEmail($logRow) === true) {
-        $perSite[$siteId]['sent']++;
-        $totalSent++;
+        // "true" is sent OR kept in the mail queue to be sent (#592). Only
+        // the first is counted as sent; Mailer says which it was.
+        if (Mailer::lastIsWaiting() === true) {
+            $perSite[$siteId]['waiting']++;
+        } else {
+            $perSite[$siteId]['sent']++;
+            $totalSent++;
+        }
     } else {
         $perSite[$siteId]['failed']++;
         $totalFailed++;
@@ -133,6 +154,12 @@ foreach ($pending as $row) {
 
 echo "Giving statements sweep — " . count($pending) . " queued row(s) processed across " . count($perSite) . " site(s)\n";
 foreach ($perSite as $siteId => $t) {
-    echo sprintf("site %d: sent=%d failed=%d\n", $siteId, $t['sent'], $t['failed']);
+    echo sprintf("site %d: sent=%d waiting=%d failed=%d\n", $siteId, $t['sent'], $t['waiting'], $t['failed']);
 }
-echo sprintf("TOTAL: sent=%d failed=%d\n", $totalSent, $totalFailed);
+// ⏰ THE WORK IS DONE, so record the finish (#775). A run that
+//    began and never reached here leaves `finishedAtUtc` empty,
+//    which is how a job dying part-way is told apart from one
+//    that is not being called at all.
+ScheduledJobs::finished(App::db(), 'cron/giving-statements');
+
+echo sprintf("TOTAL: sent=%d waiting=%d failed=%d\n", $totalSent, Mailer::keptThisRequest(), $totalFailed);

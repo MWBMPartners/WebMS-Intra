@@ -18,6 +18,53 @@ migration in order. This script verifies, statically, that:
 Reverse drift (rows only in full_schema.sql — e.g. installer-managed auth.*
 provider settings) is reported as an informational count, never a failure.
 
+A ROW WRITTEN WITH A TEST IS READ TOO (#622). Some rows must not be written
+into every database: a mark that says "this migration's one-off work is done"
+is written by the install script only where there is nothing for that work to
+do, because the installer's "carry on" choice also runs the install script
+over OLDER databases (the trap met on 13 October 2026, #604). Such a row is
+written as
+
+    INSERT INTO `tblX` (cols) SELECT 'a', 'b' FROM DUAL WHERE NOT EXISTS (...)
+
+This script used to read only "INSERT ... VALUES". It therefore reported
+migration 217's mark as missing from the install script, and migration 220 as
+"not marked executed: add to the tblMigrations seed block". Following that
+advice would have written the record with no test, which is the very fault
+the test is there to prevent. Both forms are read now.
+
+A `--` INSIDE A QUOTED STRING IS NOT A COMMENT (#937). Until 11 November
+2026 this script removed every `--` to the end of its line, inside strings
+too. A column comment containing `--` then lost its closing quote, the
+statement splitter lost track of which quotes open and which close, and every
+later statement was cut in the wrong place — so ten migrations (262-264 and
+268-274), each correctly marked by its own `INSERT INTO tblMigrations ...
+VALUES (...)` beside its block in full_schema.sql, were listed as "not marked"
+on every run while it exited 0, and one seeded setting
+(`public.door.testCopies.permitted`) was listed as missing. #937 first
+described those marks as written "in their own per-block way"; they are the
+ordinary form, which this script already reads — the fault was the comment
+stripping. It now tracks quotes the same way the splitter does, so the list
+holds only a migration with no mark in full_schema.sql IN A FORM THIS SCRIPT
+READS — an `INSERT ... VALUES` or an `INSERT ... SELECT ... FROM DUAL` into
+`tblMigrations` naming its file. A mark written any other way (a `REPLACE`, a
+stored procedure, a mark built in pieces) would still be listed, and that is
+the safe direction. Proved by deleting one mark from a scratch copy, for 263
+and for 100: each is then listed. The same fault could hide a real gap in the
+silent direction, since a statement cut in the wrong place is not read at all:
+a check that names correct migrations every run trains people to ignore it
+(#483), and one that cannot read a statement cannot report it either.
+`check_api_spec_matches_code.py` had a near relative in #675 — there a `;`
+inside a `--` comment ended a statement early; here a `--` inside a quoted
+string started a comment that was not one. Different characters, one lesson:
+a reader that blanks or splits SQL must track quoted strings and comments
+together, never one with no regard for the other.
+
+WHAT IT CANNOT SEE: the test itself. A row written with a test counts as
+seeded whatever the test says, so this script cannot tell a right test from a
+wrong one. tools/e2e-migrations/run.sh (phase 7) and
+tools/activity-log-selftest.php (part I) run both sides of the tests.
+
 Exit code:
   0 — no findings
   1 — at least one parity gap AND --strict was passed
@@ -44,7 +91,46 @@ KEY_COLUMNS = {"tblsettings": "settingkey", "tblroutes": "routekey",
 
 
 def strip_sql_comments(text: str) -> str:
-    return re.sub(r"--[^\n]*", "", text)
+    """Remove `-- ...` comments, but NEVER a `--` inside a quoted string (#937).
+
+    This used to be one regular expression, `--[^\\n]*`, which also removed
+    `--` and the rest of its line from INSIDE a quoted string. A column comment
+    such as 'Pledge campaign this gift counts toward -- ...' then lost its
+    closing quote, `split_statements()` lost track of which quotes open and
+    which close, and every statement after that point was cut in the wrong
+    place. A migration mark that landed inside a mis-cut statement was not
+    read, so ten correctly marked migrations (262-264, 268-274) were listed as
+    "not marked" on every run. Nine lines of full_schema.sql hold `--` inside a
+    string today.
+
+    Quotes are tracked exactly as `split_statements()` tracks them ('' and a
+    backslash both escape), so the two can never disagree about where a string
+    ends. The newline that ends a comment is kept, so nothing else moves.
+    """
+    out: list[str] = []
+    in_q = False
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if in_q:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1]); i += 2; continue
+            if c == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    out.append("'"); i += 2; continue
+                in_q = False
+        elif c == "'":
+            in_q = True; out.append(c)
+        elif text.startswith("--", i):
+            end = text.find("\n", i)
+            i = n if end == -1 else end
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def split_statements(text: str) -> list[str]:
@@ -132,6 +218,13 @@ INSERT_RE = re.compile(
     r"\s*\(([^)]*)\)\s*VALUES\s*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
+# The tested form: INSERT INTO t (cols) SELECT v1, v2 FROM DUAL WHERE ...
+# The values between SELECT and FROM DUAL are read as one row.
+INSERT_SELECT_RE = re.compile(
+    r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?(tblSettings|tblRoutes|tblMigrations)`?"
+    r"\s*\(([^)]*)\)\s*SELECT\s+(.*?)\s+FROM\s+DUAL\b",
+    re.IGNORECASE | re.DOTALL,
+)
 DELETE_RE = re.compile(
     r"DELETE\s+FROM\s+`?(tblSettings|tblRoutes)`?\s+WHERE\s+"
     r"`?(settingKey|routeKey)`?\s*(?:=\s*'([^']+)'|IN\s*\(([^)]*)\))",
@@ -150,6 +243,18 @@ def seeded_keys(text: str) -> dict[str, set[str]]:
     for st in split_statements(strip_sql_comments(text)):
         m = INSERT_RE.match(st)
         if m is None:
+            # A row written with a test (see the header). Its one row of
+            # values is handed on in the same shape as a VALUES list.
+            tested = INSERT_SELECT_RE.match(st)
+            if tested is None:
+                continue
+            table = tested.group(1).lower()
+            cols = [c.strip().strip("`").lower() for c in tested.group(2).split(",")]
+            if KEY_COLUMNS[table] in cols:
+                row = split_tuples("(" + tested.group(3) + ")")
+                idx = cols.index(KEY_COLUMNS[table])
+                if row and idx < len(row[0]):
+                    out[table].add(unquote(row[0][idx]))
             continue
         table = m.group(1).lower()
         cols = [c.strip().strip("`").lower() for c in m.group(2).split(",")]
@@ -218,6 +323,9 @@ def check() -> int:
         print("### Migrations not marked executed in full_schema.sql\n")
         for name in missing_marks:
             print(f"  • {name} — add to the tblMigrations seed block")
+        print()
+        print("  (If the migration does work that must happen only once, write its record WITH A TEST,")
+        print("   as migration 220's is: see \"A ROW WRITTEN WITH A TEST\" at the top of this script.)")
         print()
     if miss_settings:
         print("### tblSettings rows seeded by migrations but absent from full_schema.sql\n")

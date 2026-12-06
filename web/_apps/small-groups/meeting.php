@@ -10,6 +10,15 @@
  * `tblSmallGroupMeetingAttendance` rows in edit mode. "Copy last meeting's
  * topic" mirrors the Attendance app's copy-from-last convenience.
  *
+ * 🔁 #809, D-123: a meeting says WHERE it was held — the group's usual place,
+ * or one of the hosts' homes the group takes turns in. In edit mode the page
+ * shows that place, and its map only where `OutsideServices` says yes for
+ * THAT place's own named host (D-124); otherwise the written address.
+ *
+ * 🗓️ #809, D-127: a meeting given a date still to come is a PLANNED meeting.
+ * The group's members see the next one on the group's page. It has no roll
+ * yet, so its roll and the Attendance push are left alone until the day.
+ *
  * @package   Portal\SmallGroups
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
@@ -23,10 +32,14 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\OutsideServices;
 use Portal\Core\Router;
 use Portal\Core\Settings;
 use Portal\Core\Site;
 use Portal\Core\SmallGroups;
+
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-display.php';
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-map-assets.php';
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -90,6 +103,35 @@ if ($editMeeting === null) {
 
 $activeMembers = SmallGroups::membersOf($siteId, $groupId, 'active');
 
+// 🔁 Where the meeting was held (#809, D-123). The choices are the usual place
+//    and the hosts' homes still listed; a meeting already pointing at a home
+//    that has since been removed keeps that choice, named as no longer recorded.
+$placeChoices = SmallGroups::placesOf($siteId, $groupId);
+$meetingPlaceId = $editMeeting !== null && $editMeeting['placeID'] !== null ? (int) $editMeeting['placeID'] : 0;
+$meetingPlace = $meetingPlaceId > 0 ? SmallGroups::getPlace($siteId, $groupId, $meetingPlaceId) : null;
+if ($meetingPlace !== null && (int) $meetingPlace['isActive'] !== 1) {
+    $placeChoices[] = $meetingPlace;
+}
+// The place this meeting shows, and whether its map may be drawn: decided by
+// THAT place's own host, never by the group's usual place or another home.
+$shownPlace = null;
+$showPlaceMap = false;
+if ($editMeeting !== null) {
+    $shownPlace = $meetingPlace ?? ($meetingPlaceId === 0 ? $group : null);
+    if ($shownPlace !== null && $shownPlace['latitude'] !== null && $shownPlace['longitude'] !== null) {
+        $showPlaceMap = OutsideServices::allowsMeetingPlaceMap(
+            $siteId,
+            $groupId,
+            (int) ($shownPlace['hostUserID'] ?? 0),
+            (int) ($shownPlace['placeMapAgreed'] ?? 0) === 1,
+            (int) ($shownPlace['notAHome'] ?? 0) === 1
+        ) === true;
+    }
+}
+if ($showPlaceMap === true) {
+    $cspImgExtra = OutsideServices::mapTileSource();
+}
+
 $pushSetting = (string) Settings::get('small-groups.push_attendance', '1');
 $pushSiteOn  = $pushSetting === '1' || $pushSetting === 'true';
 $canOfferPush = $pushSiteOn === true && $group['serviceTypeID'] !== null;
@@ -101,7 +143,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = ($editMeeting !== null ? 'Edit Meeting' : 'Record Meeting') . ' — ' . $group['groupName'];
 $pageSection = 'small-groups';
-$breadcrumbs = ['Dashboard' => '/', 'Small Groups' => '/small-groups', (string) $group['groupName'] => '/small-groups/group?id=' . $groupId, ($editMeeting !== null ? 'Edit Meeting' : 'Record Meeting') => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Small Groups' => Site::url('small-groups'), (string) $group['groupName'] => Site::url('small-groups/group') . '?id=' . $groupId, ($editMeeting !== null ? 'Edit Meeting' : 'Record Meeting') => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
@@ -117,10 +159,13 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-clipboard-check me-2"></i><?php echo $editMeeting !== null ? 'Edit Meeting' : 'Record Meeting'; ?> — <?php echo $esc($group['groupName']); ?></h1>
-    <a href="/small-groups/group?id=<?php echo $groupId; ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
+    <a href="<?php echo htmlspecialchars(Site::url('small-groups/group'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $groupId; ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
 </div>
 
-<form method="post" action="/small-groups/meeting-save">
+<p class="text-secondary small">Give a date still to come to plan a meeting: the group's members then see where and
+    when it meets next. Its roll is recorded once it has happened.</p>
+
+<form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/meeting-save'), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
     <input type="hidden" name="groupID" value="<?php echo $groupId; ?>">
     <?php if ($editMeeting !== null): ?>
@@ -154,6 +199,38 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
                     <input type="number" name="visitorCount" id="visitorCount" class="form-control" min="0"
                            value="<?php echo (int) ($editMeeting['visitorCount'] ?? 0); ?>">
                 </div>
+                <div class="col-12 col-md-6">
+                    <label for="placeID" class="form-label">Where it was held</label>
+                    <select name="placeID" id="placeID" class="form-select">
+                        <option value="">The usual place</option>
+                        <?php foreach ($placeChoices as $choice): ?>
+                            <?php $choiceId = (int) $choice['placeID']; ?>
+                            <option value="<?php echo $choiceId; ?>" <?php echo $choiceId === $meetingPlaceId ? 'selected' : ''; ?>><?php echo $esc(SmallGroups::placeName($choice)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if ($editMeeting !== null && $shownPlace !== null): ?>
+                        <div class="mt-2 portal-meeting-shown-place">
+                            <?php portal_location_display([
+                                'address' => [
+                                    'line1' => $shownPlace['addressLine1'], 'line2' => $shownPlace['addressLine2'],
+                                    'city' => $shownPlace['city'], 'region' => $shownPlace['region'],
+                                    'postcode' => $shownPlace['postcode'],
+                                ],
+                                'lat'     => $shownPlace['latitude'] !== null ? (float) $shownPlace['latitude'] : null,
+                                'lng'     => $shownPlace['longitude'] !== null ? (float) $shownPlace['longitude'] : null,
+                                'w3w'     => $shownPlace['what3words'],
+                                'visible' => true,
+                                'coarsen' => false,
+                                'showMap' => $showPlaceMap,
+                                'mapId'   => 'sgMeetingMap',
+                            ]); ?>
+                            <?php if ($shownPlace['latitude'] !== null && $shownPlace['longitude'] !== null && $showPlaceMap === false): ?>
+                                <p class="small text-secondary mb-0 portal-place-no-map">No map is shown: it appears only when the member whose home this is (its named host) has agreed to it, or
+                                    when it is marked as not anybody's home, and only if you allow maps.</p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
                 <div class="col-12">
                     <label for="notes" class="form-label">Notes <small class="text-muted">(optional)</small></label>
                     <textarea name="notes" id="notes" class="form-control" rows="2"><?php echo $esc($editMeeting['notes'] ?? ''); ?></textarea>
@@ -180,7 +257,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
         </div>
         <div class="card-body">
             <?php if (count($activeMembers) === 0): ?>
-                <p class="text-muted mb-0">No active members yet — <a href="/small-groups/members?id=<?php echo $groupId; ?>">add some first</a>.</p>
+                <p class="text-muted mb-0">No active members yet — <a href="<?php echo htmlspecialchars(Site::url('small-groups/members'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $groupId; ?>">add some first</a>.</p>
             <?php else: ?>
                 <div class="row g-2">
                     <?php foreach ($activeMembers as $m): ?>
@@ -200,7 +277,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 
     <div class="d-flex gap-2">
         <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i>Save</button>
-        <a href="/small-groups/group?id=<?php echo $groupId; ?>" class="btn btn-secondary">Cancel</a>
+        <a href="<?php echo htmlspecialchars(Site::url('small-groups/group'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $groupId; ?>" class="btn btn-secondary">Cancel</a>
     </div>
 </form>
 
@@ -220,5 +297,8 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 </script>
 
 <?php
+if ($showPlaceMap === true) {
+    portal_location_map_assets(App::cspNonce());
+}
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
 ?>

@@ -53,8 +53,14 @@ class PrayerChain
             . '       AND pr.status IN ("pending", "active")) AS openCount '
             . 'FROM tblUsers u '
             . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID '
-            . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.roleKey = "prayer_team" '
-            . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
+            // 🏷️ #516: tblRoles is tied to tblUserRoles (r.siteID =
+            // ur.siteID) and tblUserSites (joined after, below) is tied
+            // back to BOTH (us.siteID = ? for the site parameter AND
+            // us.siteID = ur.siteID) — otherwise somebody holding
+            // prayer_team in a DIFFERENT organisation would be offered as
+            // an eligible partner here.
+            . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID AND r.roleKey = "prayer_team" '
+            . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 AND us.siteID = ur.siteID '
             . 'WHERE u.isActive = 1 '
             . 'ORDER BY openCount ASC, u.userID ASC'
         );
@@ -94,8 +100,11 @@ class PrayerChain
      * brand-new requestID so this is normally moot). Every failure is
      * caught + logged; this method never throws, so it never aborts the
      * caller's submission flow.
+     *
+     * @param bool $sentAnonymously True for a request sent through the
+     *   anonymous form: the record of the assignment then names nobody (#988).
      */
-    public static function maybeAutoAssign(int $siteId, int $requestId): void
+    public static function maybeAutoAssign(int $siteId, int $requestId, bool $sentAnonymously = false): void
     {
         if ((App::settings('prayer-requests.autoAssign') ?? 'false') !== 'true') {
             return;
@@ -119,10 +128,19 @@ class PrayerChain
             $stmt->close();
 
             if ($assigned === true) {
-                Logger::activity(
-                    'PrayerRequestAutoAssigned',
-                    'Request #' . $requestId . ' auto-assigned to user #' . $partnerId
-                );
+                // 🕶️ #988: for a request sent through the ANONYMOUS form this
+                //    record runs inside the sender's own request, so
+                //    Logger::activity() would name the sender's account (and
+                //    their session) as the one who caused it - tying
+                //    "Request #N" to them. It names nobody instead; the
+                //    partner's number in the words is the organisation's own
+                //    fact about who is praying, not the sender's.
+                $words = 'Request #' . $requestId . ' auto-assigned to user #' . $partnerId;
+                if ($sentAnonymously === true) {
+                    Logger::activityNamingNobody('PrayerRequestAutoAssigned', $words);
+                } else {
+                    Logger::activity('PrayerRequestAutoAssigned', $words);
+                }
                 self::notifyAssignment($siteId, $requestId, $partnerId);
             }
         } catch (\Throwable $e) {
@@ -186,10 +204,17 @@ class PrayerChain
                 return;
             }
 
-            // 🔗 Absolute link (relative paths don't render usefully in email/SMS clients)
-            $protocol = (isset($_SERVER['HTTPS']) === true && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $host     = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $link     = $protocol . '://' . $host . Site::url('account/my-prayer-list');
+            // 🔗 A whole link, for the e-mail and the text message: a bare
+            //    "/page" opens nothing in a mail program. PortalAddress is the
+            //    one place that decides the address (#500). It is asked for
+            //    the organisation the prayer request belongs to, by number,
+            //    so the link does not depend on which web request happens to
+            //    be running. This used to take the host name from the request
+            //    ($_SERVER['HTTP_HOST'], or "localhost" when there was none).
+            //    '' means there is no address to give: the message still
+            //    goes, without a link. ($link is for the text message; the
+            //    e-mail's line below is the same address, as HTML.)
+            $link = PortalAddress::absolute('account/my-prayer-list', $siteId);
 
             // 📧 Email — best-effort, never throws past this method
             $email = (string) $partner['emailAddress'];
@@ -197,7 +222,7 @@ class PrayerChain
                 $siteName = (string) (App::settings('site.name') ?? Site::productName());
                 $html = '<p>You have been assigned a new prayer request:</p>'
                     . '<p><strong>' . htmlspecialchars($subject, ENT_QUOTES, 'UTF-8') . '</strong></p>'
-                    . '<p><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">View on My Prayer List</a></p>';
+                    . PortalAddress::linkHtml('account/my-prayer-list', 'View on My Prayer List', $siteId);
                 try {
                     Mailer::send($email, '[' . $siteName . '] New prayer assignment', $html);
                 } catch (\Throwable $e) {
@@ -219,7 +244,7 @@ class PrayerChain
                 $pref = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
                 if ($pref !== null) {
-                    $body = 'New prayer assignment: ' . $subject . '. ' . $link;
+                    $body = rtrim('New prayer assignment: ' . $subject . '. ' . $link);
                     Sms::send($siteId, (string) $pref['phoneNumber'], $body, 'prayer_assignment', $partnerUserId);
                 }
             }

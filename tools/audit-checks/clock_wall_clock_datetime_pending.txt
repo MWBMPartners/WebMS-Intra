@@ -1,0 +1,114 @@
+# Wall-clock DATETIME columns still handed to a moment function (#777 part two)
+#
+# Four DATETIME columns in `full_schema.sql` already declared themselves
+# WALL-CLOCK readings before #777 began, and nothing read that declaration:
+#
+#     tblEvents.startDateTime      "Event start - wall-clock local (venue/site local); NOT UTC"
+#     tblEvents.endDateTime        "Event end - wall-clock local (venue/site local); NOT UTC"
+#     tblEventSnapshots.snapStart  "Wall-clock time copied from startDateTime, in snapTimezone. NOT a UTC moment."
+#     tblEventSnapshots.snapEnd    "Wall-clock time copied from endDateTime, in snapTimezone. NOT a UTC moment."
+#
+# Each file below hands one of them to `strtotime()` or a DateTime constructor
+# with no zone. An event's zone is `tblEvents.timezone`, which need not be the
+# organisation's at all, so these are suspect twice over: the wrong zone for an
+# event in another country, and the wrong hour on the morning the clocks go
+# forward even where the zone is right.
+#
+# ✅ THE LIST IS EMPTY SINCE #777 PART TWO (a), and that is what lets
+#    `--strict` go green. Every one of the 24 files was read and fixed by what
+#    its site NEEDED, not by one mechanical swap: words for display went to
+#    `I18n::formatClockDateTime()` (the ONE place, #784); calendar grids that
+#    walk a reading across days went to `I18n::wallClockReading()`; "has it
+#    started?" went to `I18n::wallClockNow()` on the EVENT's clock; and the
+#    two places that publish an INSTANT (the countdown feed and the public
+#    landing page's countdown) went to `I18n::wallClockInstant()` on the
+#    event's own zone. The file stays, empty, because the check reads it and a
+#    future backlog -- the 361 uncommented time-shaped columns are still #777's
+#    -- would go here.
+#
+# (What follows is the history of the list, kept because each paragraph
+#  records a way the list was once wrong.)
+#
+# WHAT THIS LIST IS FOR, AND WHAT IT IS NOT: nothing NEW may join it. A file
+# not on it that does this fails the check. `--strict` fails while the list
+# holds anything, and a listed file that has stopped doing it also fails -- so
+# it cannot go stale in either direction.
+#
+# ⚠️ IT FORGIVES THESE FOUR COLUMNS IN THESE FILES, AND NOTHING ELSE. Being on
+#    this list does NOT exempt a file from part one's rule: a `TIME`-column
+#    fault in a listed file still fails the check. It used to exempt the whole
+#    FILE, which switched part one's guard off in 28 of 912 files -- planted, a
+#    brand-new `date('g:i A', strtotime($event['meetingTime']))` in
+#    `calendar/event.php` left the check green. Round 4 of #777 found that, and
+#    this very paragraph used to promise the opposite.
+#
+# ⚠️ EVERY ENTRY HERE IS A READER. ONE USED TO BE A WRITE PATH AND THAT WAS
+#    CARRIED AS A DISPLAY ITEM. `calendar/manage/import.php` stored an
+#    imported row's 01:30 as 02:30 permanently, and sat on this list, whose
+#    prose describes its entries as files needing a DISPLAY fix -- so a fault
+#    that corrupts stored data was queued behind cosmetic work. Found in round
+#    6 of #777 and fixed there, so it has left the list. **If a write path is
+#    ever added here, say so on its line.** A reader shows a wrong hour until
+#    somebody fixes it; a writer is wrong for ever.
+#
+# ── THE COUNT, AND WHY IT IS NOT 28 ───────────────────────────────────────
+# The first version of this list said 28, in six documents. Round 4 re-derived
+# it by printing the matched line for each entry, and 28 was not the count of
+# anything:
+#
+#   * `calendar/event-attendance.php` and `events/api/create.php` pass a zone
+#     IN THE SAME CALL, via `new DateTimeImmutable($value, $zone)` -- the
+#     correct construction. The check recognised only the `createFromFormat`
+#     spelling of it, so it reported them as faults AND listed them as work.
+#     That is fixed; both are gone from this list.
+#   * `calendar/manage/save.php` reads `$_POST['startDateTime']`, not a column,
+#     and takes only date parts from it. It is in the check's ALLOWED list now,
+#     with that reason, because a line here asserts there is work to do.
+#   * `calendar/manage/import.php` was a WRITE path, not a display item (see
+#     the warning above). Fixed in round 6; gone from this list. So the count
+#     went 28 -> 25 -> 24, and each step was a correction rather than work
+#     completed, except this last one.
+#
+# ── AND TWO THAT ARE MISSING, because the check cannot see them ───────────
+# The check's own header says it cannot see a reading pulled into a variable
+# several lines earlier and converted there. Round 4 went looking there and
+# found two. **Round 5 swept it MECHANICALLY and found four sites, of which
+# these two are the faults** -- the other two are correct, each passing a real
+# zone on purpose (`_core/Venues.php:3590` the venue's own,
+# `_core/Events.php:590` comparing one reading in two zones to detect an
+# old-form migration). Sweep it rather than reading it; the command is in
+# DEV_NOTES.
+#
+# ⚠️ THERE ARE THREE BLIND SPOTS, NOT ONE, AND THE LIST'S PROMISE IS WEAKER
+#    THAN IT READS. This header used to say "a file not on it that does this
+#    fails the check" without qualification. It does not, and cannot:
+#
+#      1. a reading pulled into a VARIABLE and converted later (named above);
+#      2. a WRITE path, which reads no column at all, so nothing here can see
+#         one -- round 5;
+#      3. a reading reaching a conversion through a FUNCTION PARAMETER, which
+#         neither the check nor the one-hop sweep can follow -- round 7 found
+#         `calendar/manage/series-repattern.php:1140` that way, showing a
+#         stored 01:30 as 02:30 on the one screen whose purpose is comparing a
+#         date's current time with its new one. Fixed there; the point is that
+#         nothing would ever have reported it.
+#
+#    So the promise is: **nothing new may join this list in the shapes the
+#    check CAN see.** That is worth having and it is not the same sentence. `calendar/submit-save.php`
+#    -- the PUBLIC event submission form -- stored 01:30 as 02:30 for ever, and
+#    FOUR review rounds missed it. Fixed in round 5; a guard for the class is
+#    #785.
+#
+#     web/_apps/calendar/zoom-create.php  -- read `startDateTime` into `$start`,
+#                                            then strtotime($start): the value sent to
+#                                            Zoom as `start_time`.
+#     web/_core/Newsletter.php            -- read `startDateTime` into `$when`, then
+#                                            date('D j M, H:i', strtotime($when)), in a
+#                                            newsletter's "Upcoming events" block.
+#
+# They were NAMED HERE RATHER THAN LISTED, because a listed file with no match
+# fails the stale-entry rule. BOTH WERE FIXED IN #777 PART TWO (a), with the
+# 24 listed files.
+#
+# One path per line. Count them with `grep -vc '^#' <this file>` -- never from
+# a number written in prose, which has been wrong once already.

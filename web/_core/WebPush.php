@@ -294,7 +294,10 @@ class WebPush
             ]);
             curl_exec($ch);
             $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            curl_close($ch);
+            // No curl_close() here. The handle is an object since PHP 8.0 and
+            // is freed when `$ch` goes out of scope; curl_close() has done
+            // nothing since then, and PHP 8.5 raises a "deprecated" notice
+            // each time it is called, which was once for every push sent.
         }
 
         self::recordOutcome((int) ($sub['subID'] ?? 0), $status);
@@ -306,8 +309,12 @@ class WebPush
      * Fan-out helper — both channel wirings (go-live, service reminders)
      * call this. Selects active subscriptions on the channel for the site,
      * optionally narrowed to specific users and/or gated by a notifyPrefs
-     * key (anonymous rows always pass — their `channels` opt-in is their
-     * only, sufficient, consent).
+     * key. ONLY A DEVICE WITH AN ACCOUNT IS ADDRESSED (owner, 13 October 2026):
+     * a device with no account is left out, and so is a device whose account
+     * or membership of the organisation is switched off (see the query below).
+     * It used to say "anonymous rows always pass", which stopped being true
+     * when signing in became a condition of subscribing. The notifyPrefs key is
+     * therefore applied to every device that reaches the loop.
      *
      * @param array<string, mixed> $payload ['title'=>…, 'body'=>…, 'url'=>…, 'tag'=>…]
      * @param int[]|null $onlyUserIds Restrict to these userIDs (per-RSVP reminders); null = whole channel.
@@ -346,10 +353,26 @@ class WebPush
             //    from a fixed 3-item whitelist, so a substring match here can't
             //    be tricked by attacker-controlled channel text).
             $channelLike = '%"' . $channel . '"%';
+            // ⚠️ WHAT WAS WRONG HERE (#612): the query asked only for the organisation, an active device and the
+            //    channel. A person whose ACCOUNT had been switched off, or whose MEMBERSHIP of this organisation had
+            //    been switched off, still had their device addressed, and could no longer sign in to switch the
+            //    notice off. The two AND-lines below leave such a device out. A device whose account has NO
+            //    membership row at all is unchanged (only a membership marked OFF counts as switched off).
+            //    This is the sender every push uses (go-live, service reminders, the approvals push), so it is
+            //    the right place and it applies to all of them.
+            //
+            //    A DEVICE WITH NO ACCOUNT IS LEFT OUT TOO (owner, 13 October 2026: "require a sign-in"). It used to
+            //    be addressed (`ps.userID IS NULL OR ...`). Only a signed-in person's device can ask for notices
+            //    now (push/api/subscribe.php), so a device with no account has nobody who can switch the notice
+            //    off. Existing rows are NOT deleted; they just stop being addressed, and a person signs in and
+            //    switches notices on again from that device. A person whose account is later erased also leaves
+            //    their device with no account (the link is set to NULL): it stops being addressed the same way.
             $sql = 'SELECT ps.subID, ps.endpoint, ps.p256dhKey, ps.authKey, ps.userID, u.notifyPrefs '
                  . 'FROM tblPushSubscriptions ps '
                  . 'LEFT JOIN tblUsers u ON u.userID = ps.userID '
-                 . 'WHERE ps.siteID = ? AND ps.isActive = 1 AND ps.channels LIKE ?';
+                 . 'WHERE ps.siteID = ? AND ps.isActive = 1 AND ps.channels LIKE ? '
+                 . 'AND ps.userID IS NOT NULL AND u.isActive = 1 '
+                 . 'AND NOT EXISTS (SELECT 1 FROM tblUserSites us WHERE us.userID = ps.userID AND us.siteID = ps.siteID AND us.isActive = 0)';
             $types  = 'is';
             $params = [$siteId, $channelLike];
             if ($onlyUserIds !== null) {
@@ -398,9 +421,15 @@ class WebPush
             }
         } catch (\Throwable $e) {
             // 🛡️ Push is never allowed to break the page/cron that triggered
-            //    it (Livestream.php:62-64 try/catch precedent). Counts only —
+            //    it (Livestream.php's try/catch precedent). Counts only —
             //    never log endpoint/key material.
-            Logger::activity('WebPushSendToChannelFailed', 'channel=' . $channel . ' site=' . $siteId . ' err=' . mb_substr($e->getMessage(), 0, 120));
+            //
+            //    #990: the KIND of fault, never its own words. Those used to
+            //    go into the activity log (cut to 120 characters), and a push
+            //    service's or database's message can quote a device's
+            //    endpoint address or a stored value - which the line above
+            //    already said must never be logged.
+            Logger::activity('WebPushSendToChannelFailed', 'channel=' . $channel . ' site=' . $siteId . ' err=' . get_class($e));
         }
 
         return $result;
@@ -733,8 +762,13 @@ class WebPush
      * Same missing-key-is-true semantics as cron/user-reminders.php's
      * notifyPrefAllows() (#439) — a user who has never touched the toggle,
      * or whose notifyPrefs JSON predates this feature, still gets notified.
+     *
+     * PUBLIC since #514 part 9, so that ImportNotifier asks HERE whether a
+     * person has switched a notice off and a fourth private copy of this
+     * test is not written (three exist: this one, Workflow's and the
+     * reminder job's).
      */
-    private static function notifyPrefAllows(?string $notifyPrefsJson, string $key): bool
+    public static function notifyPrefAllows(?string $notifyPrefsJson, string $key): bool
     {
         if ($notifyPrefsJson === null || trim($notifyPrefsJson) === '') {
             return true;

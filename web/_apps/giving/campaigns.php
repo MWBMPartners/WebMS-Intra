@@ -34,7 +34,7 @@ $db        = App::db();
 $siteId    = Site::id();
 $userId    = (int) ($_SESSION['user_id'] ?? 0);
 $settings  = App::settings()['giving'] ?? [];
-$currency  = (string) ($settings['currency'] ?? 'GBP');
+$currency  = \Portal\Core\Currency::ofSite();
 $canManage = Giving::canManage();
 
 // -----------------------------------------------------------------------------
@@ -64,15 +64,19 @@ if ($stmt !== false) {
 // spec) rather than one query per card.
 $raisedByCampaign = [];
 $stmt = $db->prepare(
-    'SELECT campaignID, COALESCE(SUM(amountPence), 0) AS raised '
-    . 'FROM tblGivingEntry WHERE siteID = ? AND campaignID IS NOT NULL GROUP BY campaignID'
+    // 💷 Per campaign AND currency (D-139): a goal is in the campaign's own
+    //    currency, so only gifts in that currency count towards it; others
+    //    are shown beside it and never added in.
+    'SELECT campaignID, `currency`, COALESCE(SUM(amountPence), 0) AS raised '
+    . 'FROM tblGivingEntry WHERE siteID = ? AND campaignID IS NOT NULL GROUP BY campaignID, `currency`'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $siteId);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
-        $raisedByCampaign[(int) $r['campaignID']] = (int) $r['raised'];
+        $raisedByCampaign[(int) $r['campaignID']] ??= [];
+        \Portal\Core\Currency::addTo($raisedByCampaign[(int) $r['campaignID']], (string) $r['currency'], (int) $r['raised']);
     }
     $stmt->close();
 }
@@ -103,7 +107,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Pledge Campaigns';
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Campaigns' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Campaigns' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -122,7 +126,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <i class="fa-solid fa-plus me-1"></i>New campaign
             </button>
         <?php endif; ?>
-        <a href="/giving/manage" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Giving</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Giving</a>
     </div>
 </div>
 
@@ -131,7 +135,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card">
             <div class="card-header"><strong>New campaign</strong></div>
             <div class="card-body">
-                <form method="post" action="/giving/campaign-save" class="row g-2 align-items-end">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/campaign-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="campaignID" value="0">
                     <div class="col-md-4">
@@ -173,11 +177,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php foreach ($campaigns as $c):
             $campaignId = (int) $c['campaignID'];
             $goal       = (int) $c['goalAmountPence'];
-            $raised     = $raisedByCampaign[$campaignId] ?? 0;
+            $cur         = (string) ($c['currency'] ?? $currency);
+            $raisedAll   = $raisedByCampaign[$campaignId] ?? [];
+            $raised      = (int) ($raisedAll[$cur] ?? 0);
+            $raisedOther = array_diff_key($raisedAll, [$cur => true]);
             $pct        = $goal > 0 ? intdiv($raised * 100, $goal) : 0;
             $barWidth   = min(100, $pct);
             $barClass   = $pct >= 100 ? 'bg-primary' : 'bg-success';
-            $cur        = (string) ($c['currency'] ?? $currency);
             $mine       = $myPledges[$campaignId] ?? null;
         ?>
             <div class="col-md-6">
@@ -207,6 +213,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <p class="small text-muted mb-3">
                             <strong><?php echo htmlspecialchars(Giving::formatAmount($raised, $cur), ENT_QUOTES, 'UTF-8'); ?></strong>
                             of <?php echo htmlspecialchars(Giving::formatAmount($goal, $cur), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php if ($raisedOther !== []): ?><br><span class="text-muted" data-raised-other>plus <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($raisedOther), ENT_QUOTES, 'UTF-8'); ?> given in another currency, not counted towards the goal</span><?php endif; ?>
                         </p>
 
                         <?php if ($mine !== null): ?>
@@ -214,9 +221,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 You pledged <?php echo htmlspecialchars(Giving::formatAmount((int) $mine['amountPence'], $cur), ENT_QUOTES, 'UTF-8'); ?>
                                 <?php echo htmlspecialchars((string) $mine['paymentSchedule'], ENT_QUOTES, 'UTF-8'); ?>
                             </span>
-                            <a href="/giving/campaign?id=<?php echo $campaignId; ?>" class="btn btn-outline-secondary btn-sm ms-2">Manage pledge</a>
+                            <a href="<?php echo htmlspecialchars(Site::url('giving/campaign'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $campaignId; ?>" class="btn btn-outline-secondary btn-sm ms-2">Manage pledge</a>
                         <?php else: ?>
-                            <a href="/giving/campaign?id=<?php echo $campaignId; ?>" class="btn btn-primary btn-sm">Make a pledge</a>
+                            <a href="<?php echo htmlspecialchars(Site::url('giving/campaign'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $campaignId; ?>" class="btn btn-primary btn-sm">Make a pledge</a>
                         <?php endif; ?>
                     </div>
                 </div>

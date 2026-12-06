@@ -29,11 +29,14 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Countries;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\SmallGroups;
 
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-input.php';
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'place-map-agreement.php';
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -44,7 +47,12 @@ if (SmallGroups::isEnabled() === false) {
 }
 
 $siteId = Site::id();
-$isManageAll = App::isAdmin() === true || App::hasRole('groups_coordinator') === true;
+// 🚪 #739: was `App::hasRole('groups_coordinator')`. It is now the
+//    `groups.manage` capability, which this organisation may point at roles of
+//    its own on the Roles page. It ships pointing at `groups_coordinator` and
+//    falls open for a global administrator, so this answers exactly what it
+//    answered before on an installation that has never opened that page.
+$isManageAll = App::isAdmin() === true || App::can(Capabilities::GROUPS_MANAGE) === true;
 
 $groupId    = (int) ($_GET['id'] ?? 0);
 $editGroup  = $groupId > 0 ? SmallGroups::getGroup($siteId, $groupId) : null;
@@ -83,13 +91,27 @@ if ($stmtTypes !== false) {
     $stmtTypes->close();
 }
 
+// 🏠 #809, D-120, D-124 — WHOSE HOME the usual meeting place is, and whether
+//    THAT member agreed to a map of it. The form names the host (an active
+//    member of the group, or nobody yet); only the host is offered the
+//    agreement box, so a leader filling in a member's address cannot agree
+//    for them. The rule for what a save does is
+//    `SmallGroups::placeAgreementAfterSave()`; the shared partials only draw
+//    and describe it, in the same words the listed homes use (D-123).
+$viewerId    = (int) (App::user()['userID'] ?? 0);
+$placeHost   = $editGroup !== null ? (int) ($editGroup['hostUserID'] ?? 0) : 0;
+$placeAgreed = $editGroup !== null && (int) ($editGroup['placeMapAgreed'] ?? 0) === 1;
+$placeHostName = $placeHost > 0 ? SmallGroups::personName($placeHost) : '';
+$placeNotAHome = $editGroup !== null && (int) ($editGroup['notAHome'] ?? 0) === 1;
+$groupMembersForHost = $editGroup !== null ? SmallGroups::membersOf($siteId, $groupId, 'active') : [];
+
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
 $flashType = $_SESSION['flash_type'] ?? 'info';
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = $isCreate === true ? 'New Group' : 'Edit Group';
 $pageSection = 'small-groups';
-$breadcrumbs = ['Dashboard' => '/', 'Small Groups' => '/small-groups', $pageTitle => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Small Groups' => Site::url('small-groups'), $pageTitle => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
@@ -108,10 +130,10 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-<?php echo $isCreate === true ? 'plus' : 'pen'; ?> me-2"></i><?php echo $esc($pageTitle); ?></h1>
-    <a href="/small-groups" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
+    <a href="<?php echo htmlspecialchars(Site::url('small-groups'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
 </div>
 
-<form method="post" action="/small-groups/save">
+<form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/save'), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
     <input type="hidden" name="action" value="<?php echo $isCreate === true ? 'create' : 'update'; ?>">
     <?php if ($isCreate === false): ?>
@@ -258,14 +280,48 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
                     'city'        => $locValues['city'] ?? '',
                     'region'      => $locValues['region'] ?? '',
                     'postcode'    => $locValues['postcode'] ?? '',
-                    'countryCode' => $locValues['countryCode'] ?? 'GB',
+                    'countryCode' => $locValues['countryCode'] ?? '',
                     'lat'         => $locValues['latitude'] ?? '',
                     'lng'         => $locValues['longitude'] ?? '',
                     'w3w'         => $locValues['what3words'] ?? '',
                 ],
                 'lookup'     => true,
+                // 🏠 D-183: the host's home, unless "not anybody's home" (D-123) is ticked.
+                'addressKind'                 => 'home',
+                'addressKindPublicWhenTicked' => 'notAHome',
                 'w3wSuggest' => true,
+                // 🌍 #942: a NEW group starts on the organisation's own
+                //    country, else the installation's, else nothing. An
+                //    existing group shows what it holds, even when that is
+                //    nothing, so correcting its name does not give it a
+                //    country. It used to start every group on 'GB'.
+                'countryStart' => $editGroup === null ? Countries::ofOrganisation($siteId) : '',
             ]); ?>
+
+            <?php
+            // 🗺️ #809, D-124 — whose home the USUAL place is, and that host's
+            //    own "a map may be shown". The homes a group takes turns in
+            //    (D-123) are listed on the group's page and entered one at a time.
+            //    A group being CREATED has no members yet, so no host can be
+            //    named until its members are added.
+            portal_place_host_select([
+                'canChoose' => true,
+                'members'   => $groupMembersForHost,
+                'hostId'    => $placeHost,
+                'hostName'  => $placeHostName,
+                'listedHome' => false,
+                'notAHome'  => $placeNotAHome,
+            ]);
+            portal_place_map_agreement([
+                'hostId'   => $placeHost,
+                'hostName' => $placeHostName,
+                'agreed'   => $placeAgreed,
+                'viewerId' => $viewerId,
+                'what'     => 'this meeting place',
+                'listedHome' => false,
+                'notAHome' => $placeNotAHome,
+            ]);
+            ?>
         </div>
     </div>
 
@@ -293,7 +349,7 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
 
     <div class="d-flex gap-2">
         <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i>Save</button>
-        <a href="/small-groups" class="btn btn-secondary">Cancel</a>
+        <a href="<?php echo htmlspecialchars(Site::url('small-groups'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-secondary">Cancel</a>
     </div>
 </form>
 

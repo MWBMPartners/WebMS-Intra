@@ -7,6 +7,13 @@
  * User-facing summary of the day-2 support contract (docs/day2-support.md).
  * Tells users where to report problems and what to expect.
  *
+ * THE SUPPORT ADDRESS IS A SETTING, AND MAY BE EMPTY (#500). This page used
+ * to fall back to the support address of the product's first customer when
+ * the setting was missing, and the database seeded that same address. So
+ * every other customer's members were told to write to somebody else's
+ * mailbox. Now the setting is seeded empty (migration 215) and there is no
+ * fallback: with no address set, the page says so and says who can set one.
+ *
  * @package    Portal\Help
  * @author     MWBM Partners Ltd (t/a MWservices)
  * @copyright  2025-present MWBM Partners Ltd (t/a MWservices)
@@ -20,12 +27,12 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help — Getting Support';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Support' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Support' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
 $supportEmail = htmlspecialchars(
-    (string) ($SETTINGS['portal']['support']['email'] ?? 'portal-support@millrdsdacambridge.uk'),
+    trim((string) ($SETTINGS['portal']['support']['email'] ?? '')),
     ENT_QUOTES,
     'UTF-8'
 );
@@ -36,7 +43,7 @@ $supportEmail = htmlspecialchars(
         <h1 class="mb-1"><i class="fa-solid fa-life-ring me-2"></i>Getting Support</h1>
         <p class="text-secondary mb-0">Found a problem? Here's how to report it and what to expect next.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -45,8 +52,20 @@ $supportEmail = htmlspecialchars(
     <div class="card-body">
         <h2 class="h5"><i class="fa-solid fa-bullhorn me-1"></i>How to report a problem</h2>
         <ol class="mb-0">
-            <li><strong>Use the "Report a problem" link in the footer of any page</strong> — preferred. It captures what you were looking at, which browser you're using, and a screenshot automatically.</li>
+            <?php /* There is no "Report a problem" link and no feedback feature. This line
+                     used to tell everybody to use one, and promised it captured the page, the
+                     browser and a screenshot. Nothing of the sort exists: the footer holds the
+                     copyright, the version and "Powered by". Do not put this back without
+                     building it first. */ ?>
+            <li><strong>Tell your portal administrator</strong> — and say what you were doing,
+                what you expected, and what happened instead. The page address and the time help
+                most, because they let an administrator find the matching entry in the activity
+                log.</li>
+            <?php if ($supportEmail !== ''): ?>
             <li><strong>Email <a href="mailto:<?php echo $supportEmail; ?>"><?php echo $supportEmail; ?></a></strong> for account issues, password reset failures, or anything blocking you from signing in.</li>
+            <?php else: ?>
+            <li id="no-support-address"><strong>Ask a portal administrator</strong> about account issues, password reset failures, or anything blocking you from signing in. No support e-mail address has been set up for this portal yet; a global administrator can set one at Admin, Settings, Organisation.</li>
+            <?php endif; ?>
             <li><strong>Direct message a portal administrator</strong> for true emergencies only — data loss, suspected security issue, or login broken for everyone.</li>
         </ol>
     </div>

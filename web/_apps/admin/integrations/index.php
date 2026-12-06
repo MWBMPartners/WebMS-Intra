@@ -27,6 +27,7 @@
  * @license   All Rights Reserved
  * @version   1.0.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/234
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/943
  * -----------------------------------------------------------------------------
  */
 
@@ -34,17 +35,19 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
 use Portal\Core\MailerGoogle;
 use Portal\Core\Router;
 use Portal\Core\Site;
+use Portal\Core\SsoNewAccounts;
 use Portal\Core\WebPush;
 
 // 📌 Page metadata
 $pageTitle   = 'Integration Diagnostics';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'Integrations' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => ''];
 
 // 🛡️ Admin access check
 if (App::isAdmin() === false) {
@@ -58,6 +61,50 @@ $flashType = $_SESSION['flash_type'] ?? '';
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // ============================================================================
+// 🚧 This page's three tests are for a global administrator only (#592)
+// ============================================================================
+// Each of them acts for the WHOLE installation, not for one organisation: two
+// send a real message through the installation's mail route, and the third
+// signs in to Microsoft with the installation's own secret. Until the portal
+// could send through an SMTP mailbox that mattered less; since then "Send
+// Test Email" reaches that mailbox, so an administrator of ONE organisation
+// could send mail from it to any address, held back only by the hourly limit
+// that every organisation shares. The e-mail page (email.php) already kept
+// its own test for a global administrator; this page had been left open.
+//
+// Anybody else is refused, told why, and the refusal is written to the
+// activity log, the way the e-mail page does it. The forms are also not shown
+// to them further down, but it is this refusal that enforces the rule: a
+// request can be posted without the form.
+$isGlobalAdmin = App::isRootAdmin();
+/**
+ * Stop here unless the person is a global administrator. Called by each of the
+ * three tests AFTER its form-token check, so that a forged request from
+ * another website cannot fill the activity log with refusals.
+ *
+ * @param string $what What was asked for, in words, for the activity log.
+ *                     Always one of this page's own three phrases, never
+ *                     anything a visitor sent.
+ */
+$globalAdminOnly = static function (string $what) use ($isGlobalAdmin): void {
+    if ($isGlobalAdmin === true) {
+        return;
+    }
+    // Who is asking. Logger::activity() does not work this out for itself.
+    $actorId = isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null;
+    Logger::activity(
+        'SettingsGroupSaveRefused',
+        'Refused: ' . $what . ' on the Integrations page is for a global administrator only',
+        $actorId
+    );
+    $_SESSION['flash_msg'] = 'These tests use the mail and sign-in settings of the whole installation, which every organisation shares, '
+        . 'not only yours. Only a global administrator can run them. Nothing was sent or tested.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('admin/integrations'));
+    exit();
+};
+
+// ============================================================================
 // 📧 Handle test-email POST
 // ============================================================================
 $emailResult = null;
@@ -67,9 +114,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) === true &&
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /admin/integrations');
+        header('Location: ' . Site::url('admin/integrations'));
         exit();
     }
+    $globalAdminOnly('sending a test message');
 
     $testRecipient = trim($_POST['test_recipient'] ?? '');
 
@@ -90,9 +138,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) === true &&
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /admin/integrations');
+        header('Location: ' . Site::url('admin/integrations'));
         exit();
     }
+    $globalAdminOnly('testing the sign-in to Microsoft 365 for sending mail');
 
     $tokenResult = testGraphToken();
 }
@@ -107,9 +156,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) === true &&
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /admin/integrations');
+        header('Location: ' . Site::url('admin/integrations'));
         exit();
     }
+    $globalAdminOnly('sending a test message through Google');
 
     $testRecipient = trim($_POST['test_recipient'] ?? '');
 
@@ -176,16 +226,35 @@ foreach ($ms365GraphSettings as $key => $label) {
 }
 
 // -- MS365 Graph shared-mailbox sending (#234) --
-$sharedMailboxAddr = trim((string) (App::settings('mail.ms365.sharedMailbox') ?? ''));
-$sharedMailboxName = trim((string) (App::settings('mail.ms365.sharedMailboxName') ?? ''));
-$saveToSentItems    = ((string) (App::settings('mail.ms365.saveToSentItems') ?? 'true')) === 'true';
-$fallbackProvider   = (string) (App::settings('mail.fallbackProvider') ?? '');
-$ms365Mode          = $sharedMailboxAddr !== '' ? 'ms365-shared' : 'ms365';
+//
+// 🏢 THE FOUR BOXES SHOW THE INSTALLATION'S OWN ROWS, never the merged settings
+//    (#943, #674). ms365-mail-save.php writes all four installation-wide
+//    (`siteID IS NULL`). WHAT WAS WRONG: they were read from the merged settings,
+//    where the open organisation's own row has already won, so a global
+//    administrator who opened this page inside such an organisation saw ITS mailbox,
+//    pressed Save untouched, and made it the mailbox every organisation's mail is
+//    sent from.
+$sharedMailboxAddr = trim((string) (InstallationSettings::value('mail.ms365.sharedMailbox') ?? ''));
+$sharedMailboxName = trim((string) (InstallationSettings::value('mail.ms365.sharedMailboxName') ?? ''));
+$saveToSentItems    = ((string) (InstallationSettings::value('mail.ms365.saveToSentItems') ?? 'true')) === 'true';
+$fallbackProvider   = (string) (InstallationSettings::value('mail.fallbackProvider') ?? '');
+$installWideDiffering = InstallationSettings::differsHere(
+    'mail.ms365.sharedMailbox',
+    'mail.ms365.sharedMailboxName',
+    'mail.ms365.saveToSentItems',
+    'mail.fallbackProvider'
+);
+// 📤 "Active mode" and the sender shown below say what THIS organisation's mail is
+//    really sent with, which is what Mailer reads: the merged settings. Kept apart
+//    from the boxes on purpose.
+$mailboxInForce     = trim((string) (App::settings('mail.ms365.sharedMailbox') ?? ''));
+$mailboxNameInForce = trim((string) (App::settings('mail.ms365.sharedMailboxName') ?? ''));
+$ms365Mode          = $mailboxInForce !== '' ? 'ms365-shared' : 'ms365';
 // 🔍 Display-only mirror of Mailer::effectiveSender() — read-only, never
 //    used to send; the real resolution lives in _core/Mailer.php.
-$effectiveFromAddr = $sharedMailboxAddr !== '' ? $sharedMailboxAddr : (string) (App::settings('mail.defaultFromAddress') ?? '');
-$effectiveFromName = $sharedMailboxAddr !== ''
-    ? ($sharedMailboxName !== '' ? $sharedMailboxName : (string) (App::settings('mail.defaultFromName') ?? ''))
+$effectiveFromAddr = $mailboxInForce !== '' ? $mailboxInForce : (string) (App::settings('mail.defaultFromAddress') ?? '');
+$effectiveFromName = $mailboxInForce !== ''
+    ? ($mailboxNameInForce !== '' ? $mailboxNameInForce : (string) (App::settings('mail.defaultFromName') ?? ''))
     : (string) (App::settings('mail.defaultFromName') ?? '');
 
 // -- Most recent tblEmailLog row — "last send" indicator (#234) --
@@ -251,13 +320,16 @@ foreach ($googleMailSettings as $key => $label) {
     }
 }
 
-// 🔍 Check if the key file actually exists on disk
-$keyFileExists = false;
-$keyFileName   = App::settings('mail.google.serviceAccountKeyFile') ?? '';
-if ($keyFileName !== '') {
-    $keyFilePath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . $keyFileName;
-    $keyFileExists = is_readable($keyFilePath);
-}
+// 🔍 Is the key file one the portal can use? MailerGoogle::keyFileProblem() is
+//    the ONE judge (#598 item 9), asked by Mailer::canSend() and by the Google
+//    sender too, so this page cannot say "Found" and "Configured" while sending
+//    refuses. It used to ask is_readable() here itself, which said "Found" for
+//    a name climbing out of the key folder ("../…") and for a file that is not
+//    a key at all. The sentence says what is wrong; it is shown to the
+//    administrator under the file name.
+$keyFileName    = (string) (App::settings('mail.google.serviceAccountKeyFile') ?? '');
+$keyFileProblem = $keyFileName !== '' ? MailerGoogle::keyFileProblem($keyFileName) : null;
+$keyFileExists  = $keyFileName !== '' && $keyFileProblem === null;
 
 // -- Webhooks (#324) — count configured for the Webhooks card badge --
 $webhookCount = 0;
@@ -271,6 +343,35 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// ============================================================================
+// 🆕 May a Microsoft or Google sign-in make a NEW account? (#1042, D-185)
+// ============================================================================
+// Two boxes, each filled from ITS OWN level's row (#674): the installation's
+// from InstallationSettings::value(), the open organisation's from its own row
+// read directly — never from the merged settings, where the organisation's row
+// has already won, so a Save that touched nothing would write the wrong level.
+// A missing installation row reads as '1', which is what SsoNewAccounts does.
+$ssoInstallValue = InstallationSettings::value(SsoNewAccounts::SETTING_KEY);
+$ssoInstallAllows = SsoNewAccounts::levelAllows($ssoInstallValue);
+$ssoOwnValue = null;
+$ssoOwnUnread = false;
+try {
+    $ssoSite = Site::id();
+    $ssoKey  = SsoNewAccounts::SETTING_KEY;
+    $ssoRead = $mysqli->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ? LIMIT 1');
+    $ssoRead->bind_param('si', $ssoKey, $ssoSite);
+    $ssoRead->execute();
+    $ssoRow = $ssoRead->get_result()->fetch_assoc();
+    $ssoRead->close();
+    $ssoOwnValue = $ssoRow === null ? null : (string) $ssoRow['settingValue'];
+} catch (\Throwable $ssoReadFailed) {
+    $ssoOwnUnread = true;
+}
+// An organisation row that does not refuse (a stored '1') changes nothing,
+// because the stricter level wins, so it is shown as following.
+$ssoOwnRefuses = $ssoOwnValue !== null && SsoNewAccounts::levelAllows($ssoOwnValue) === false;
+$ssoInForce = SsoNewAccounts::allowed();
+
 // 📄 Include header
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -281,7 +382,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-plug-circle-check me-2" aria-hidden="true"></i>Integration Diagnostics</h1>
         <p class="text-secondary mb-0">Test Microsoft 365 OAuth, Graph API email, and Google OAuth integrations.</p>
     </div>
-    <a href="/admin" class="btn btn-outline-secondary mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Admin Dashboard
     </a>
 </div>
@@ -307,7 +408,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body">
         <p class="text-secondary small mb-3">
             These settings control end-user login via Microsoft 365. Configure them in
-            <a href="/admin/settings">Admin Settings</a> or <code>tblSettings</code>.
+            <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a> or <code>tblSettings</code>.
         </p>
         <div class="portal-data-list">
             <?php foreach ($ms365OAuthStatus as $item): ?>
@@ -331,6 +432,64 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php endforeach; ?>
         </div>
+    </div>
+</div>
+
+<!-- ====================================================================== -->
+<!-- 🆕 New accounts by Microsoft or Google sign-in (#1042, D-185)           -->
+<!-- ====================================================================== -->
+<div class="card mb-4" id="sso-new-accounts">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fa-solid fa-user-plus me-2" aria-hidden="true"></i>New accounts by Microsoft or Google sign-in</h5>
+        <?php if ($ssoInForce === true): ?>
+            <span class="badge bg-secondary" data-sso-in-force="allow">Allowed here</span>
+        <?php else: ?>
+            <span class="badge bg-secondary" data-sso-in-force="refuse">Refused here</span>
+        <?php endif; ?>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            When somebody signs in with Microsoft or Google and no account here is linked to them or has their
+            e-mail address, the portal can make them a new account, or refuse. When it refuses, somebody signing in
+            is told to ask an administrator for an invitation. This setting is only for somebody signing in: a
+            member who is already signed in and links Microsoft or Google from their Account page is never given
+            a new account, whatever is chosen here. They are told that sign-in could not be used with their
+            account, and nothing on it changes. A member whose e-mail address changed after a backup was restored looks exactly like
+            a newcomer, so making an account can give them a second, empty one. Refusing turns real newcomers away
+            too. If either the installation or this organisation refuses, it is refused.
+        </p>
+        <?php if (App::isRootAdmin() === true): ?>
+            <form method="POST" action="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-accounts-save'), ENT_QUOTES, 'UTF-8'); ?>" class="mb-3">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="level" value="installation">
+                <label class="form-label fw-semibold" for="sso-install-choice">For the whole installation (every organisation)</label>
+                <div class="d-flex flex-column flex-sm-row gap-2">
+                    <select class="form-select" id="sso-install-choice" name="choice">
+                        <option value="1"<?php echo $ssoInstallAllows === true ? ' selected' : ''; ?>>Make a new account</option>
+                        <option value="0"<?php echo $ssoInstallAllows === false ? ' selected' : ''; ?>>Refuse</option>
+                    </select>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+        <?php else: ?>
+            <p class="small mb-3">For the whole installation: <strong><?php echo $ssoInstallAllows === true ? 'a new account is made' : 'refused'; ?></strong>. Only a global administrator can change this.</p>
+        <?php endif; ?>
+        <?php if ($ssoOwnUnread === true): ?>
+            <p class="small text-danger mb-0">This organisation's own choice could not be read, so it is not offered for changing now. Try again shortly.</p>
+        <?php else: ?>
+            <form method="POST" action="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-accounts-save'), ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="level" value="organisation">
+                <label class="form-label fw-semibold" for="sso-own-choice">For this organisation</label>
+                <div class="d-flex flex-column flex-sm-row gap-2">
+                    <select class="form-select" id="sso-own-choice" name="choice">
+                        <option value="follow"<?php echo $ssoOwnRefuses === false ? ' selected' : ''; ?>>Follow the installation's choice</option>
+                        <option value="0"<?php echo $ssoOwnRefuses === true ? ' selected' : ''; ?>>Refuse here</option>
+                    </select>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -392,13 +551,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php endif; ?>
 
-            <form method="POST" action="/admin/integrations" class="d-inline">
+            <?php // 🚧 Shown to a global administrator only: anybody else who posted it would be refused (see the top of this file). ?>
+            <?php if ($isGlobalAdmin === true): ?>
+            <form method="POST" action="<?php echo htmlspecialchars(Site::url('admin/integrations'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="test_token">
                 <button type="submit" class="btn btn-outline-primary btn-sm">
                     <i class="fa-solid fa-key me-1" aria-hidden="true"></i>Test Token Acquisition
                 </button>
             </form>
+            <?php else: ?>
+                <p class="small text-muted mb-0" data-global-admin-only="test_token">This test uses the whole installation&rsquo;s Microsoft 365 settings, so only a global administrator can run it.</p>
+            <?php endif; ?>
         <?php endif; ?>
 
         <!-- 🏢 Shared-mailbox sending (#234) -->
@@ -449,7 +613,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php endif; ?>
         </div>
 
-        <form method="POST" action="/admin/integrations/ms365-mail-save" class="row g-2">
+        <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
+
+        <form method="POST" action="<?php echo htmlspecialchars(Site::url('admin/integrations/ms365-mail-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
             <div class="col-12 col-md-6">
                 <label for="ms365_shared_mailbox" class="form-label small fw-semibold">Shared mailbox address</label>
@@ -524,7 +690,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php endif; ?>
 
-            <form method="POST" action="/admin/integrations" class="row g-2 align-items-end">
+            <?php // 🚧 Shown to a global administrator only: this sends a real message through the installation's mail route. ?>
+            <?php if ($isGlobalAdmin === true): ?>
+            <form method="POST" action="<?php echo htmlspecialchars(Site::url('admin/integrations'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="send_test_email">
                 <div class="col-12 col-md-6 col-lg-4">
@@ -539,6 +707,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </button>
                 </div>
             </form>
+            <?php else: ?>
+                <p class="small text-muted mb-0" data-global-admin-only="send_test_email">A test sends a real message through the mail route every organisation on this installation shares, so only a global administrator can send one.</p>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
 </div>
@@ -558,7 +729,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body">
         <p class="text-secondary small mb-3">
             Google Workspace OAuth settings for user login. Configure in
-            <a href="/admin/settings">Admin Settings</a>.
+            <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a>.
         </p>
         <div class="portal-data-list">
             <?php foreach ($googleStatus as $item): ?>
@@ -628,9 +799,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-12 col-md-4 text-muted small font-monospace">_auth_keys/<?php echo htmlspecialchars($keyFileName, ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-12 col-md-5">
                         <?php if ($keyFileExists === true): ?>
-                            <span class="badge bg-success"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>Found</span>
+                            <span class="badge bg-success" data-key-file="usable"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>Found</span>
                         <?php else: ?>
-                            <span class="badge bg-danger"><i class="fa-solid fa-xmark me-1" aria-hidden="true"></i>Not Found</span>
+                            <span class="badge bg-danger" data-key-file="unusable"><i class="fa-solid fa-xmark me-1" aria-hidden="true"></i>Cannot be used</span>
+                            <div class="small text-danger mt-1">Still needed: <?php echo htmlspecialchars((string) $keyFileProblem, ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -669,7 +841,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php endif; ?>
 
-            <form method="POST" action="/admin/integrations" class="row g-2 align-items-end">
+            <?php // 🚧 Shown to a global administrator only: this sends a real message as the installation's Google sender. ?>
+            <?php if ($isGlobalAdmin === true): ?>
+            <form method="POST" action="<?php echo htmlspecialchars(Site::url('admin/integrations'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="send_google_test_email">
                 <div class="col-12 col-md-6 col-lg-4">
@@ -684,6 +858,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </button>
                 </div>
             </form>
+            <?php else: ?>
+                <p class="small text-muted mb-0" data-global-admin-only="send_google_test_email">A test sends a real message as the Google sender every organisation on this installation shares, so only a global administrator can send one.</p>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
 </div>
@@ -705,10 +882,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
     <div class="card-body">
         <p class="text-secondary small mb-3">
-            Signing key + video-playback settings for the Calendar <a href="/calendar">Team Hub</a>'s
+            Signing key + video-playback settings for the Calendar <a href="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>">Team Hub</a>'s
             YouTube / Vimeo / Cloudflare Stream video grid (#386).
         </p>
-        <a href="/admin/integrations/cloudflare-stream" class="btn btn-outline-primary btn-sm">
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/cloudflare-stream'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Cloudflare Stream
         </a>
     </div>
@@ -735,7 +912,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             always available for manual entry across Events, Venues, Resources and Asset Locations —
             this integration adds validation, coordinate conversion, and typing autosuggest.
         </p>
-        <a href="/admin/integrations/what3words" class="btn btn-outline-primary btn-sm">
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/what3words'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage what3words
         </a>
     </div>
@@ -758,10 +935,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
     <div class="card-body">
         <p class="text-secondary small mb-3">
-            Address <i class="fa-solid fa-arrows-left-right"></i> coordinates. Google when a key is set,
-            otherwise OpenStreetMap Nominatim — throttled and cached, one request per second.
+            Address <i class="fa-solid fa-arrow-right" aria-hidden="true"></i> coordinates (one way only).
+            Google first when a key is set, then OpenStreetMap Nominatim when Google has no usable answer
+            or there is no key. The portal waits about a second between its own calls to Nominatim, but
+            two look-ups made at the same moment are not held apart. Usable answers are kept.
         </p>
-        <a href="/admin/integrations/geocoding" class="btn btn-outline-primary btn-sm">
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Geocoding
         </a>
     </div>
@@ -785,7 +964,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             (e.g. <code>prayer-requests.created</code>, <code>expenses.approved</code>, or <code>all</code>).
             Create, pause, and delete webhooks — the signing secret is shown once at creation.
         </p>
-        <a href="/admin/integrations/webhooks" class="btn btn-outline-primary btn-sm">
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/webhooks'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Webhooks
         </a>
     </div>
@@ -811,7 +990,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             Browser push notifications for "we're live now" and upcoming-service reminders — VAPID
             (RFC 8292) signed, RFC 8291 end-to-end encrypted. No third-party account needed.
         </p>
-        <a href="/admin/integrations/push" class="btn btn-outline-primary btn-sm">
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/push'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Web Push
         </a>
     </div>
@@ -838,7 +1017,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     mailbox is strongly recommended once one is configured below</li>
                 <li>Set the <strong>Shared-Mailbox Sending</strong> fields above (in the MS365 Graph API card) to
                     route through a dedicated shared mailbox instead of <code>mail.defaultFromAddress</code> — see
-                    <a href="/help/admin#ms365-shared-mailbox">the admin guide</a> for the full owner runbook</li>
+                    <a href="<?php echo htmlspecialchars(Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>#ms365-shared-mailbox">the admin guide</a> for the full owner runbook</li>
             </ul>
             <p class="mb-2">For <strong>Google Workspace email sending</strong> (Gmail API via service account):</p>
             <ul class="mb-0">
@@ -907,10 +1086,15 @@ function testGraphToken(): array
     $resp     = curl_exec($ch);
     $httpCode = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $curlErr  = curl_error($ch);
-    curl_close($ch);
+    // No curl_close() here: the handle has been an object since PHP 8.0 and is
+    // freed when it goes out of scope. The call has done nothing since then,
+    // and PHP 8.5 raises a "deprecated" notice every time it runs (#673).
 
     if ($resp === false) {
-        Logger::activity('IntegrationTest', 'Graph token test failed — cURL error: ' . $curlErr);
+        // #990: a fixed sentence in the activity log; cURL's own words go to
+        //    the Errors page (any e-mail address removed, D-174).
+        Logger::activity('IntegrationTest', 'Graph token test failed: the request did not complete; the reason is on the Errors page');
+        Logger::errorPlatform('Microsoft', 'Warning', 'GRAPH_TOKEN_TEST_FAIL', 'Graph token test failed', $curlErr);
         return ['success' => false, 'message' => 'cURL request failed.', 'details' => $curlErr];
     }
 
@@ -930,7 +1114,12 @@ function testGraphToken(): array
     // 🔍 Extract error details from the response
     $errCode = $data['error'] ?? 'unknown';
     $errDesc = $data['error_description'] ?? 'No description provided.';
-    Logger::activity('IntegrationTest', 'Graph token test failed — HTTP ' . $httpCode . ': ' . $errCode);
+    // #990: the activity log keeps the HTTP status and the OAuth error CODE,
+    //    which is a word from the standard's fixed list (invalid_client and
+    //    so on) - never the description beside it, and never anything that
+    //    is not shaped like such a code.
+    $codeWord = is_string($errCode) === true && preg_match('/^[a-z_]{1,64}$/', $errCode) === 1 ? $errCode : 'another error';
+    Logger::activity('IntegrationTest', 'Graph token test failed — HTTP ' . $httpCode . ': ' . $codeWord);
 
     return [
         'success' => false,
@@ -1006,8 +1195,26 @@ function sendTestEmail(string $recipient): array
         $detail = trim('Exception: ' . $exceptionMsg . ($detail !== '' ? ' | ' . $detail : ''));
     }
 
+    // ⏳ THE MAIL QUEUE (#592). send() also answers true for a message it has
+    //    only KEPT to send later (the hourly limit has no room, or a fault
+    //    with the mail route is on record). That is not a test that passed,
+    //    and this used to report it as "Email sent".
+    if ($ok === true && \Portal\Core\Mailer::lastIsWaiting() === true) {
+        // #933: the address a test went to is NOT written into the log's words.
+        //    It is somebody's e-mail address — often a member's own — and words
+        //    are the one part of a record an erasure cannot empty. The page that
+        //    pressed the button shows it to the administrator at the time.
+        Logger::activity('IntegrationTest', 'Test email was not sent: it is waiting in the mail queue');
+        return [
+            'success' => false,
+            'message' => 'The test e-mail was NOT sent: the portal kept it in the mail queue to send later. The detail below says why, and the health page says whether waiting mail is being sent.',
+            'details' => $detail,
+        ];
+    }
+
     if ($ok === true) {
-        Logger::activity('IntegrationTest', 'Test email sent successfully to ' . $recipient);
+        // #933: no address in the words (see above).
+        Logger::activity('IntegrationTest', 'Test email sent successfully');
         return [
             'success' => true,
             'message' => 'Email sent to ' . $recipient . '.',
@@ -1015,7 +1222,8 @@ function sendTestEmail(string $recipient): array
         ];
     }
 
-    Logger::activity('IntegrationTest', 'Test email failed for ' . $recipient);
+    // #933: no address in the words (see above).
+    Logger::activity('IntegrationTest', 'Test email failed');
     return [
         'success' => false,
         'message' => $exceptionMsg !== '' ? 'Mailer threw an exception — see detail below.' : 'Mailer returned false — see detail below.',
@@ -1074,7 +1282,10 @@ function sendGoogleTestEmail(string $recipient): array
         $result = MailerGoogle::send([$recipient], $subject, $htmlBody);
 
         if ($result === true) {
-            Logger::activity('IntegrationTest', 'Google test email sent successfully to ' . $recipient . ' from ' . $delegateUser);
+            // #933: neither address in the words — the recipient and the
+            //    mailbox the portal sends as are both somebody's e-mail
+            //    address. The answer below shows them at the time.
+            Logger::activity('IntegrationTest', 'Google test email sent successfully');
             return [
                 'success' => true,
                 'message' => 'Email sent to ' . $recipient . ' from delegate user ' . $delegateUser . '.',
@@ -1088,7 +1299,14 @@ function sendGoogleTestEmail(string $recipient): array
             'details' => 'Check the error log for details.',
         ];
     } catch (\RuntimeException $ex) {
-        Logger::activity('IntegrationTest', 'Google test email failed: ' . $ex->getMessage());
+        // #990: a fixed sentence in the activity log, never the error's own
+        //    words - Google's refusal can quote the recipient's or the
+        //    mailbox's address, and the activity log keeps it beyond every
+        //    erasure. The error goes to the Errors page, where any address in
+        //    it is taken out as it is written (D-174), and the administrator
+        //    pressing the button is shown it below, at the time.
+        Logger::activity('IntegrationTest', 'Google test email failed; the reason is on the Errors page');
+        Logger::errorPlatform('Google', 'Warning', 'TEST_EMAIL_FAIL', 'Google test email failed', $ex->getMessage());
         return [
             'success' => false,
             'message' => 'Exception: ' . $ex->getMessage(),

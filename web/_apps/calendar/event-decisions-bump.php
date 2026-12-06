@@ -7,7 +7,7 @@ use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /calendar', true, 302); exit(); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: ' . Site::url('calendar'), true, 302); exit(); }
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -27,7 +27,8 @@ if (in_array($momentType, $allowed, true) === false || ($delta !== 1 && $delta !
     http_response_code(400); exit('Invalid input');
 }
 
-$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $ok = (bool) $stmt->get_result()->fetch_assoc();
@@ -45,5 +46,5 @@ $stmt->close();
 
 Logger::activity('DecisionMoment', 'Event #' . $eventId . ' ' . $momentType . ' ' . ($delta > 0 ? '+1' : '-1'));
 
-header('Location: /calendar/event/decisions?eventID=' . $eventId, true, 302);
+header('Location: ' . Site::url('calendar/event/decisions') . '?eventID=' . $eventId, true, 302);
 exit();

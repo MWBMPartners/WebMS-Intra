@@ -22,7 +22,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Noticeboard';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Noticeboard' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Noticeboard' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -32,7 +32,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-thumbtack me-2"></i>Noticeboard Guide</h1>
         <p class="text-secondary mb-0">A visual poster wall for what's on — browse, tap for details, and (if you're an admin) pin up new notices.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -56,13 +56,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <section id="overview" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-thumbtack me-2"></i>What is the Noticeboard?</h2>
     <p>
-        <a href="/noticeboard">Noticeboard</a> is a visual "pinboard" of what's coming up at your
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard'), ENT_QUOTES, 'UTF-8'); ?>">Noticeboard</a> is a visual "pinboard" of what's coming up at your
         site — think of a physical corkboard of posters, but shareable and always up to date.
         Each notice is a poster tile with a title, category, date/time, location, and (optionally)
         an image, video, Canva design, or plain text card.
     </p>
     <p>
-        Unlike <a href="/announcements">Announcements</a> (which are short text notices in a list),
+        Unlike <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('announcements'), ENT_QUOTES, 'UTF-8'); ?>">Announcements</a> (which are short text notices in a list),
         the Noticeboard is designed to look and feel like a wall of real posters — full of colour,
         imagery, and variety.
     </p>
@@ -138,6 +138,48 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="text-muted small mb-0">
         Picking a Canva design's share link automatically carries over its own aspect ratio, so
         you usually won't need to set that manually for Canva posters.
+    </p>
+</section>
+
+<!-- 🌐 Posters on the public website (#493 P2a) -->
+<section id="public-website" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-globe me-2"></i>Posters on the public website</h2>
+    <p>
+        A poster can also appear on your organisation's public website, which anybody can read without signing in.
+        Nothing goes there until somebody ticks it: every poster starts off the website, including new ones. Choose
+        which posters show on <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard/website'), ENT_QUOTES, 'UTF-8'); ?>">Noticeboard, Public website</a>:
+        tick <strong>Show on the public website</strong>, and if you like give a first and a last day (both days count,
+        an empty date means no limit, and the dates follow your organisation's calendar).
+    </p>
+    <p class="text-muted small">
+        Your organisation's administrators can change this; the permission &ldquo;Choose what appears on the public
+        website&rdquo; on the Roles page can be given to other roles too (the Website Editor role exists for it).
+        Editing a poster on the board never puts it on the public website. Deleting one takes it off, and if a
+        deleted poster is brought back it stays off until somebody ticks it again. A poster's picture or video can
+        be opened by anybody who has its link (that is how the QR code works), whether or not it is ticked.
+    </p>
+</section>
+
+<!-- 📺 The foyer screen (#493 P2b, D-086) -->
+<section id="foyer-screen" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-tv me-2"></i>The foyer screen</h2>
+    <p>
+        A screen in your building can play the posters full-screen, one after another, with nobody signed in.
+        An administrator opens <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard/foyer/setup'), ENT_QUOTES, 'UTF-8'); ?>">Noticeboard, Foyer screen</a>,
+        makes a link, and opens it on the screen (or scans its QR code with it). Each poster shows for twelve
+        seconds. Every thirty minutes the screen checks for changes and shows them; if the portal is closed for an
+        upgrade or cannot be reached at that moment, it keeps showing what it has and tries again a minute later.
+    </p>
+    <p class="text-muted small">
+        Anybody who has the link can see the screen, so keep it to the screens it is for. If it reaches somebody it
+        should not, press <strong>Make a new link</strong>: the old one stops working, and a screen still showing it
+        stops within half an hour. (Restoring a backup taken before that brings the old link back, so make a new link
+        again after such a restore.) Switching the Noticeboard off for your organisation stops the screen too. A
+        stopped screen shows &ldquo;Not found&rdquo; and does not start again by itself: open the link on it again
+        when it should. Unless you choose otherwise, the screen shows only
+        posters on the public website. Your installation may let your organisation's global administrator choose to
+        show every poster on the board instead; that choice is on the same page, and it is worth remembering that
+        anybody walking into the building can read the screen.
     </p>
 </section>
 

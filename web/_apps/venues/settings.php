@@ -8,7 +8,7 @@
  *
  * WRITE IDIOM (03-build-plan.md §2.4 / 02b open Q5 resolution):
  *   - Per-site keys (calendar_default_venue, reminder_roles, the three
- *     lead-day ints, currency, reminders_enabled) upsert with
+ *     lead-day ints, reminders_enabled) upsert with
  *     `siteID = Site::id()` via `INSERT … ON DUPLICATE KEY UPDATE` — the
  *     unique key `(settingKey, siteID)` fires normally because BOTH columns
  *     are non-NULL.
@@ -36,11 +36,27 @@
  * deviation from the (non-ON-DUPLICATE) write-idiom requirement, which is
  * unaffected by whether the stored bytes are encrypted.
  *
+ * WHO MAY CHANGE WHAT
+ * -----------------------------------------------------------------------------
+ * The seven "save" keys belong to the current organisation, so any
+ * administrator of it may change them, exactly as before. The reminders cron
+ * token is the one portal-wide value here: a single token runs the reminders
+ * job for EVERY organisation on the installation.
+ *
+ * Until 11 September 2026 any administrator, including an administrator of a
+ * single organisation, could regenerate it. Doing so instantly broke the
+ * scheduled reminders job for every organisation, and showed that person the
+ * new token, which is the key to the job. The owner decided that settings
+ * affecting every organisation are for a global administrator only, so
+ * regenerating is now refused to anybody else. They see the reason on the
+ * page in place of the button, and are told again if they send the form
+ * anyway.
+ *
  * @package   Portal\Venues
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.0.0
+ * @version   1.1.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/429
  * -----------------------------------------------------------------------------
  */
@@ -127,12 +143,21 @@ function venues_settings_regenerate_cron_token(\mysqli $db): string
 Auth::ensureSession();
 Auth::requireLogin();
 
-// 🛡️ Admin-only — settings affects every site, not just the ones a
-// venue_manager happens to manage.
+// 🛡️ Administrators only, not Venue Managers. This comment used to say the
+//    settings here affect every site. That is only true of the cron token:
+//    the seven "save" keys are written against the current organisation
+//    (siteID = Site::id()), so an administrator of that organisation is the
+//    right person to change them. The cron token is the portal-wide
+//    exception, handled below.
 if (App::isAdmin() !== true) {
     Router::renderError(403);
     return;
 }
+
+// 🛡️ Only a global administrator may regenerate the portal-wide cron token
+//    (see "WHO MAY CHANGE WHAT" in the file header). Worked out once and used
+//    by both the handler and the page below, so the two can never disagree.
+$mayChangePortalWideSettings = App::isRootAdmin();
 
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
@@ -145,13 +170,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /venues/settings');
+        header('Location: ' . Site::url('venues/settings'));
         exit();
     }
 
     $action = (string) ($_POST['action'] ?? 'save');
 
     if ($action === 'regenerate_token') {
+        // 🚧 Refused, with the reason, for anybody but a global administrator.
+        //    The refusal is worded rather than a bare "forbidden": an
+        //    administrator who is told nothing assumes the portal is broken
+        //    and tries again. It sits after the form-token check above, so a
+        //    forged request from another website cannot fill the activity log.
+        if ($mayChangePortalWideSettings === false) {
+            Logger::activity(
+                'SettingsGroupSaveRefused',
+                'Refused: portal-wide setting "venues.cron_token" may only be changed by a global administrator',
+                $userId > 0 ? $userId : null
+            );
+            $_SESSION['flash_msg']  = 'That setting is portal-wide: the reminders cron token '
+                . 'is shared by every organisation on this installation, not only yours. '
+                . 'Only a global administrator can change it. Your own organisation\'s '
+                . 'venue settings on this page are unaffected.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('venues/settings'));
+            exit();
+        }
+
         $newToken = venues_settings_regenerate_cron_token($db);
         Logger::activity('VenueSettingsSaved', 'Regenerated the venue reminders cron token', $userId > 0 ? $userId : null);
 
@@ -161,7 +206,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $_SESSION['flash_msg']  = 'Cron token regenerated. Copy this URL now — it will not be shown again: ' . $cronUrl;
         $_SESSION['flash_type'] = 'warning';
-        header('Location: /venues/settings');
+        header('Location: ' . Site::url('venues/settings'));
         exit();
     }
 
@@ -172,30 +217,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $calendarDefaultVenue = 0;
     }
 
-    $currency = strtoupper(trim((string) ($_POST['currency'] ?? 'GBP')));
-    if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-        $currency = 'GBP';
-    }
+    // 💷 No currency here any more (#966): venues use the organisation's
+    //    currency (Portal\Core\Currency), chosen on Organisation settings. A
+    //    venues-only currency let a hall's charges be in a different money from
+    //    the rest of the organisation's accounts.
 
     $unagreedLeadDays    = max(0, min(3650, (int) ($_POST['unagreed_lead_days'] ?? 21)));
     $renewalLeadDays     = max(0, min(3650, (int) ($_POST['renewal_lead_days'] ?? 60)));
     $invoiceDueLeadDays  = max(0, min(3650, (int) ($_POST['invoice_due_lead_days'] ?? 7)));
     $remindersEnabled    = isset($_POST['reminders_enabled']) === true ? '1' : '0';
 
-    // 🎭 reminder_roles — CSV of valid tblRoles.roleKey values only.
+    // 🎭 reminder_roles — CSV of valid tblRoles.roleKey values only, scoped
+    //    to THIS organisation's own role list (#516 — roles are no longer
+    //    portal-wide, so a role key from a DIFFERENT organisation must not
+    //    be accepted here).
     $validRoleKeys = [];
-    $roleResult = $db->query('SELECT roleKey FROM tblRoles ORDER BY roleName');
-    if ($roleResult !== false) {
+    $roleStmt = $db->prepare('SELECT roleKey FROM tblRoles WHERE siteID = ? ORDER BY roleName');
+    if ($roleStmt !== false) {
+        $roleStmt->bind_param('i', $siteId);
+        $roleStmt->execute();
+        $roleResult = $roleStmt->get_result();
         while ($r = $roleResult->fetch_assoc()) {
             $validRoleKeys[] = (string) $r['roleKey'];
         }
+        $roleStmt->close();
     }
     $postedRoles = array_filter((array) ($_POST['reminder_roles'] ?? []), static fn ($v): bool => is_string($v) === true);
     $chosenRoles = array_values(array_intersect($validRoleKeys, $postedRoles));
     $reminderRolesCsv = implode(',', $chosenRoles);
 
     venues_settings_upsert_per_site($db, $siteId, 'venues.calendar_default_venue', (string) $calendarDefaultVenue);
-    venues_settings_upsert_per_site($db, $siteId, 'venues.currency', $currency);
     venues_settings_upsert_per_site($db, $siteId, 'venues.unagreed_lead_days', (string) $unagreedLeadDays);
     venues_settings_upsert_per_site($db, $siteId, 'venues.renewal_lead_days', (string) $renewalLeadDays);
     venues_settings_upsert_per_site($db, $siteId, 'venues.invoice_due_lead_days', (string) $invoiceDueLeadDays);
@@ -206,22 +257,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $_SESSION['flash_msg']  = 'Settings saved.';
     $_SESSION['flash_type'] = 'success';
-    header('Location: /venues/settings');
+    header('Location: ' . Site::url('venues/settings'));
     exit();
 }
 
 // 🖼️ GET — render current effective values for this site.
 $activeVenues = Venues::listVenues($siteId, true);
 $roles = [];
-$roleResult = $db->query('SELECT roleKey, roleName FROM tblRoles ORDER BY roleName');
-if ($roleResult !== false) {
+// 🏷️ #516: scoped to THIS organisation's own roles — the picker used to
+//    offer every organisation's role keys, including ones this
+//    organisation cannot possibly hold a member of.
+$roleGetStmt = $db->prepare('SELECT roleKey, roleName FROM tblRoles WHERE siteID = ? ORDER BY roleName');
+if ($roleGetStmt !== false) {
+    $roleGetStmt->bind_param('i', $siteId);
+    $roleGetStmt->execute();
+    $roleResult = $roleGetStmt->get_result();
     while ($r = $roleResult->fetch_assoc()) {
         $roles[] = $r;
     }
+    $roleGetStmt->close();
 }
 
 $calendarDefaultVenue = (int) Settings::get('venues.calendar_default_venue', '0');
-$currency             = (string) Settings::get('venues.currency', 'GBP');
+$currency             = \Portal\Core\Currency::ofSite();
 $unagreedLeadDays     = (int) Settings::get('venues.unagreed_lead_days', '21');
 $renewalLeadDays      = (int) Settings::get('venues.renewal_lead_days', '60');
 $invoiceDueLeadDays   = (int) Settings::get('venues.invoice_due_lead_days', '7');
@@ -237,7 +295,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Venue Bookings Settings';
 $pageSection = 'venues';
-$breadcrumbs = ['Dashboard' => '/', 'Venues' => '/venues', 'Settings' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Venues' => Site::url('venues'), 'Settings' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -249,12 +307,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Venue Bookings Settings</h1>
-    <a href="/venues/manage" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to venues</a>
+    <a href="<?php echo htmlspecialchars(Site::url('venues/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to venues</a>
 </div>
 
 <div class="card mb-4">
     <div class="card-body">
-        <form method="post" action="/venues/settings" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('venues/settings'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="save">
 
@@ -271,9 +329,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="form-text">Which venue the calendar's event-save "is it booked?" check and the live event-form widget run against.</div>
             </div>
             <div class="col-md-2">
-                <label class="form-label small" for="currency">Currency</label>
-                <input type="text" class="form-control form-control-sm text-uppercase" id="currency" name="currency" maxlength="3"
-                       value="<?php echo htmlspecialchars($currency, ENT_QUOTES, 'UTF-8'); ?>">
+                <span class="form-label small d-block">Currency</span>
+                <div class="small fw-semibold"><?php echo htmlspecialchars($currency !== '' ? $currency : 'None chosen', ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="form-text">The organisation&rsquo;s, set in <a href="<?php echo htmlspecialchars(Site::url('admin/settings/organisation'), ENT_QUOTES, 'UTF-8'); ?>">Organisation settings</a>.</div>
             </div>
 
             <div class="col-md-2">
@@ -323,19 +381,43 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card">
     <div class="card-body">
         <h2 class="h5">Reminders cron token</h2>
+        <?php
+        // ⚠️ "EVERY 30 TO 60 MINUTES", NOT "DAILY". This said "on a daily
+        //    schedule" since 37bf418, the same commit whose cron page header
+        //    says "every 30-60 minutes" — two instructions for one job. Since
+        //    D-076 (#793) the "Check this portal" page counts this job as
+        //    stopped after THREE HOURS without a run, so a customer following
+        //    "daily" would be told every day that their reminders had stopped.
+        //    The cadence and the allowance are in docs/INSTALL.md step 6 and
+        //    beside the constants in web/_core/ScheduledJobs.php.
+        ?>
         <p class="small text-muted">
             The <code>/cron/venue-reminders</code> endpoint is inert until this token is set — a scheduled job (DreamHost cron tab or similar)
-            must call it with <code>?key=&lt;token&gt;</code> on a daily schedule.
+            must call it with <code>?key=&lt;token&gt;</code> every 30 to 60 minutes.
         </p>
         <p>
             Status:
             <span class="badge <?php echo $tokenSet === true ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $tokenSet === true ? 'Set' : 'Not set'; ?></span>
         </p>
-        <form method="post" action="/venues/settings" data-confirm="Regenerate the reminders cron token? Any existing scheduled job using the OLD token will stop working until it is updated.">
-            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
-            <input type="hidden" name="action" value="regenerate_token">
-            <button type="submit" class="btn btn-outline-warning btn-sm"><i class="fa-solid fa-key me-1"></i>Regenerate token</button>
-        </form>
+        <?php if ($mayChangePortalWideSettings === true): ?>
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('venues/settings'), ENT_QUOTES, 'UTF-8'); ?>" data-confirm="Regenerate the reminders cron token? Any existing scheduled job using the OLD token will stop working until it is updated.">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="action" value="regenerate_token">
+                <button type="submit" class="btn btn-outline-warning btn-sm"><i class="fa-solid fa-key me-1"></i>Regenerate token</button>
+            </form>
+        <?php else: ?>
+            <!-- 👀 Shown in place of the button, so nobody fills in a form only
+                 to be refused afterwards. Hiding the button is a courtesy, not
+                 the control: the refusal in the handler above is what actually
+                 enforces the rule. -->
+            <div class="alert alert-info small mb-0">
+                <i class="fa-solid fa-circle-info me-2"></i>
+                This token is shared by <strong>every organisation</strong> on this
+                installation, not only yours, so only a global administrator can
+                regenerate it. Your own organisation's venue settings above are
+                unaffected.
+            </div>
+        <?php endif; ?>
     </div>
 </div>
 

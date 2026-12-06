@@ -1,5 +1,5 @@
 <?php
-// Path: public_html/auth/2fa/verify.php
+// Path: web/_apps/auth/2fa/verify.php
 /**
  * -----------------------------------------------------------------------------
  * Auth — TOTP 2FA Verification (Post-Login Challenge)
@@ -7,27 +7,45 @@
  * Shown after successful password/OAuth login when 2FA is enabled.
  * User must enter TOTP code or backup code to complete authentication.
  *
+ * CHANGED FOR #613 (13 October 2026)
+ * - A backup code works ONCE, and that is now enforced by the database, not
+ *   assumed (see "Mark it used" below).
+ * - A backup code typed in small letters is accepted. The codes are shown in
+ *   capitals, and a phone's keyboard types small letters.
+ * - The page loads its styles the way the sign-in page does. It used to
+ *   name three files itself. The icons' file never exists under the name it
+ *   used, so the icons never showed. The two Bootstrap files are added only
+ *   when an installation package is built (tools/package/build.sh), so a
+ *   portal put on its server any other way drew this page with no styling.
+ *
  * @package   Portal\Auth
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.9.1
+ * @version   0.10.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/92
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/613
  * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
 
+use Portal\Core\AddressFingerprint;
+use Portal\Core\Asset;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\RateLimiter;
+use Portal\Core\Site;
 use Portal\Core\Totp;
 
 Auth::ensureSession();
 
 // 🔍 Must have pending 2FA session
 if (isset($_SESSION['2fa_user_id']) === false) {
-    header('Location: /auth/login');
+    // 'login' is the sign-in page's ADDRESS. This used to say 'auth/login', which is the FOLDER the
+    // page lives in and is not an address: a person sent here got "page not found" (found by the link
+    // sweep's check of every address against the registered ones, 13 October 2026, #536).
+    header('Location: ' . Site::url('login'));
     exit();
 }
 
@@ -38,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /auth/2fa/verify');
+        header('Location: ' . Site::url('auth/2fa/verify'));
         exit();
     }
 
@@ -52,7 +70,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // users' failures. Reuses the generic sliding-window bucket API
     // (tblApiRateLimits) — same mechanism as the API rate limiter and the
     // Assets kiosk PIN throttle.
-    $rateBucket = 'totp_verify:' . $pendingUserId . ':' . RateLimiter::clientIp();
+    // 🔒 THE ADDRESS IS FINGERPRINTED, NOT STORED (#712). The bucket name is
+    //    the only thing kept, and it only has to be STABLE for the limit to
+    //    work - it never has to be readable. Written raw, this row paired an
+    //    ACCOUNT NUMBER with a network address and nothing ever removed it, so
+    //    the portal held a record of which person signed in from where,
+    //    indefinitely, outside every retention rule it has.
+    //
+    //    Counted, because a draft of this comment said "three other buckets
+    //    already hashed" and that was wrong twice over: FOUR others hashed
+    //    (`forms:public-submit`, both password-reset buckets and
+    //    `attend:save:`), and hashing was not the same as being safe — they
+    //    used a plain unsalted SHA-256, which for a 32-bit address is
+    //    reversible in about fifteen minutes. All six now go through
+    //    `AddressFingerprint::of()`, which salts with the installation's own
+    //    key.
+    $rateBucket = 'totp_verify:' . $pendingUserId . ':' . AddressFingerprint::of(RateLimiter::clientIp());
     $rateMax    = 5;
     $rateWindow = 900; // 15 minutes — mirrors the login form's default window
     // 🔒 IP-INDEPENDENT per-user tier (security-review follow-up). The client
@@ -78,17 +111,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
         $_SESSION['flash_msg']  = 'Too many attempts. Please try again in ' . (int) ceil($retryAfter / 60) . ' minute(s).';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /auth/2fa/verify');
+        header('Location: ' . Site::url('auth/2fa/verify'));
         exit();
     }
 
-    $code     = trim($_POST['code'] ?? '');
+    // A list sent where text is expected (code[]=…) used to stop the page
+    // with an error: trim() refuses a list. It is read as "no code" now.
+    $code      = (is_string($_POST['code'] ?? null) === true) ? trim($_POST['code']) : '';
     $useBackup = isset($_POST['use_backup']) === true;
+
+    // 🔡 Backup codes are made and shown in capitals (eight of 0-9 and A-F),
+    //    and their fingerprints are of the capitals. A phone's keyboard types
+    //    small letters, so "3fa9c2b1" used to be refused as a wrong code and
+    //    counted against the limit. Text of exactly that shape is read in
+    //    capitals. Anything else is left as typed.
+    if ($useBackup === true && preg_match('/^[0-9A-Fa-f]{8}$/', $code) === 1) {
+        $code = strtoupper($code);
+    }
 
     if ($code === '') {
         $_SESSION['flash_msg']  = 'Please enter a code.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /auth/2fa/verify');
+        header('Location: ' . Site::url('auth/2fa/verify'));
         exit();
     }
 
@@ -97,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($uStmt === false) {
         $_SESSION['flash_msg']  = t('error.database');
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /auth/2fa/verify');
+        header('Location: ' . Site::url('auth/2fa/verify'));
         exit();
     }
     $uStmt->bind_param('i', $pendingUserId);
@@ -110,7 +154,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['2fa_user_id']);
         $_SESSION['flash_msg']  = 'Two-factor authentication is not configured. Please login again.';
         $_SESSION['flash_type'] = 'warning';
-        header('Location: /auth/login');
+        // 'login' is the address; 'auth/login' was the folder and led to "page not found" (see above).
+        header('Location: ' . Site::url('login'));
         exit();
     }
 
@@ -127,16 +172,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $bcResult = $bcStmt->get_result();
             while ($bcRow = $bcResult->fetch_assoc()) {
                 if (password_verify($code, $bcRow['codeHash']) === true) {
-                    // 📋 Mark code as used
+                    // 📋 Mark it used, and let the person in ONLY if this
+                    //    request is the one that marked it (#613).
+                    //
+                    //    This used to mark the row and then say "verified"
+                    //    whatever had happened. Two requests carrying the
+                    //    same code at the same moment both read the row as
+                    //    unused, and both were let in: one code, two
+                    //    sign-ins. "AND isUsed = 0" makes the database hand
+                    //    the code to one of them; the other changes no row
+                    //    and is refused like any wrong code.
+                    $codeId   = (int) $bcRow['codeID'];
                     $markStmt = $mysqli->prepare(
-                        'UPDATE tblTotpBackupCodes SET isUsed = 1, usedAt = NOW() WHERE codeID = ?'
+                        'UPDATE tblTotpBackupCodes SET isUsed = 1, usedAt = NOW() WHERE codeID = ? AND isUsed = 0'
                     );
                     if ($markStmt !== false) {
-                        $markStmt->bind_param('i', $bcRow['codeID']);
+                        $markStmt->bind_param('i', $codeId);
                         $markStmt->execute();
+                        $verified = ($markStmt->affected_rows === 1);
                         $markStmt->close();
                     }
-                    $verified = true;
                     break;
                 }
             }
@@ -155,16 +210,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($verified === false) {
         // 🚦 Count this guess against the rate-limit bucket opened above
         // (#B3) — covers both TOTP and backup-code attempts.
-        RateLimiter::recordHit($rateBucket, $rateWindow);
-        RateLimiter::recordHit($userBucket, $userRateWindow); // 🔒 per-user tier too
+        // 🧹 The family prefix matters as much as the hashing (#712). Without
+        //    it the opportunistic tidy-up matches only THIS exact bucket, and a
+        //    bucket never used a second time - which is the normal case for a
+        //    one-off code check - was never tidied at all. Its row stayed for
+        //    ever. With the family, any later check tidies every stale
+        //    `totp_verify:` bucket, whoever it belonged to.
+        RateLimiter::recordHit($rateBucket, $rateWindow, 'totp_verify:');
+        // 🔒 The per-user tier too — and WITH ITS OWN FAMILY (#712). This was
+        //    missed when the per-IP bucket beside it was fixed, which made the
+        //    personal-data catalogue's new sentence untrue: `totp_verify:%`
+        //    cannot match `totp_verify_user:…`, so every failed code check
+        //    left a row holding an account number that nothing deleted. An
+        //    independent check found it. A fix applied to one tier of a
+        //    two-tier limit is half a fix.
+        RateLimiter::recordHit($userBucket, $userRateWindow, 'totp_verify_user:');
         Logger::activity('TotpVerifyFailed', 'Failed 2FA verification attempt', $pendingUserId);
         $_SESSION['flash_msg']  = 'Invalid code. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /auth/2fa/verify');
+        header('Location: ' . Site::url('auth/2fa/verify'));
         exit();
     }
 
-    // ✅ 2FA passed — complete login
+    // ✅ 2FA passed — complete login.
+    //
+    // 🔑 Through `Auth::beginSessionFor()`, the ONE place a sign-in decides what
+    //    it keeps of the session before it (#900). Here the session already
+    //    belongs to this person — the password, Microsoft, Google or passkey
+    //    step put them in `2fa_user_id`, and that step is where somebody
+    //    ELSE's entries were removed — so nothing is removed now. Everything
+    //    written while the session was waiting for this person's code is kept,
+    //    including their come-back address (`login_redirect`, read below) and
+    //    their proof of a fresh sign-in (#731). What it adds is a new identifier at
+    //    the moment the session becomes fully signed in: before #900 this step
+    //    inherited the first step's rotation and made none of its own, so the
+    //    identifier used while the code was being typed became the signed-in
+    //    one.
+    //
+    // 🔢 AND IT KEEPS THE SIGN-IN VERSION THE FIRST STEP STORED (#598, D-104):
+    //    that step read the password, so a password reset or change made while
+    //    this code was being typed must still end this session. This is the
+    //    only grant that keeps it; every other sign-in takes the number as it
+    //    is now. See Auth::codeStepCompletesSignInOf().
+    Auth::codeStepCompletesSignInOf($pendingUserId);
+    Auth::beginSessionFor($pendingUserId);
     $_SESSION['user_id']    = $pendingUserId;
     $_SESSION['2fa_passed'] = true;
     unset($_SESSION['2fa_user_id']);
@@ -172,14 +261,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 🔐 "Trust this device" — if the user opted in, issue a cookie that
     // bypasses 2FA on this browser for the configured window. Done AFTER
     // session promotion so it's only set on a successful verification.
+    //
+    // 🚫 NOT for a sign-in whose password step came before a reset or change
+    //    (#598 check round 2). Such a session is ended on its next request
+    //    anyway, but the reset has just CANCELLED every remembered device, and
+    //    issuing one here would hand a fresh one back to whoever typed the old
+    //    password. Auth::signInStillCurrentFor() compares this session's
+    //    sign-in number with the account's.
     if (isset($_POST['trust_device']) === true && $_POST['trust_device'] === '1') {
-        Auth::issueTrustedDevice($pendingUserId);
-        Logger::activity('TotpDeviceTrusted', 'Device marked trusted (2FA bypass for the trust window)', $pendingUserId);
+        if (Auth::signInStillCurrentFor($pendingUserId) === true) {
+            Auth::issueTrustedDevice($pendingUserId);
+            Logger::activity('TotpDeviceTrusted', 'Device marked trusted (2FA bypass for the trust window)', $pendingUserId);
+        } else {
+            Logger::activity('TotpDeviceTrustRefused', 'Not marked trusted: this sign-in is no longer current (the password was reset, changed or set by an administrator, or the database was restored, after it began)', $pendingUserId);
+        }
     }
 
     Logger::activity('TotpVerified', '2FA verification successful' . ($useBackup === true ? ' (backup code)' : ''), $pendingUserId);
 
-    $redirect = $_SESSION['login_redirect'] ?? '/dashboard';
+    $redirect = $_SESSION['login_redirect'] ?? Site::url('dashboard');
     unset($_SESSION['login_redirect']);
     header('Location: ' . $redirect);
     exit();
@@ -196,8 +296,19 @@ $pageTitle = 'Two-Factor Verification';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); ?></title>
-    <link rel="stylesheet" href="/assets/css/bootstrap.min.css">
-    <link rel="stylesheet" href="/assets/css/fontawesome/all.min.css">
+    <?php
+    // 🔗 #569 — the description, canonical address and preview card.
+    //    This page prints its own <head>, so it includes the shared
+    //    file itself rather than inheriting it from header.php.
+    $pageDescription = 'Enter your two-step code to finish signing in.';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
+    ?>
+
+
+    <!-- 🎨 Stylesheets (CDN with local fallback), as on the sign-in page -->
+    <?php echo Asset::bootstrapCss(\Portal\Core\I18n::isRtl()); ?>
+    <?php echo Asset::fontAwesomeCss(); ?>
+    <?php echo Asset::portalCss(); ?>
 
     <!-- 🌙 Prevent FOUC: apply saved theme before first paint -->
     <script>
@@ -213,7 +324,12 @@ $pageTitle = 'Two-Factor Verification';
     })();
     </script>
 </head>
-<body class="bg-light">
+<?php
+// "bg-body-tertiary" is the same pale grey as the "bg-light" that was here.
+// Unlike it, it turns dark with the dark theme, so the page is not pale behind
+// a dark card. (Read from Bootstrap's own rules; not looked at in a browser.)
+?>
+<body class="bg-body-tertiary">
 <div class="container">
     <div class="row justify-content-center mt-5">
         <div class="col-12 col-md-5">
@@ -233,7 +349,7 @@ $pageTitle = 'Two-Factor Verification';
 
                     <p class="text-muted text-center">Enter the 6-digit code from your authenticator app.</p>
 
-                    <form method="post" action="/auth/2fa/verify">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('auth/2fa/verify'), ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                         <div class="mb-3">
                             <label for="code" class="form-label">Verification code</label>
@@ -263,7 +379,7 @@ $pageTitle = 'Two-Factor Verification';
                     <hr>
 
                     <p class="text-center small text-muted mb-2">Lost your authenticator?</p>
-                    <form method="post" action="/auth/2fa/verify">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('auth/2fa/verify'), ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="use_backup" value="1">
                         <div class="mb-2">
@@ -281,6 +397,7 @@ $pageTitle = 'Two-Factor Verification';
         </div>
     </div>
 </div>
-<script src="/assets/js/bootstrap.bundle.min.js"></script>
+<!-- 📦 JavaScript (CDN with local fallback); it closes the message box above -->
+<?php echo Asset::bootstrapJs(); ?>
 </body>
 </html>

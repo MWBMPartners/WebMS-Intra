@@ -16,7 +16,7 @@
  *   App::user()                   → current authenticated user array or null
  *   App::isDebug()                → true if debug mode active AND user is admin
  *   App::version()                → portal version string (e.g. "0.1.0")
- *   App::env()                    → environment string (dev|beta|prod)
+ *   App::env()                    → release channel (prod|beta|alpha|dev)
  *   App::siteId()                 → active site ID (delegates to Site::id())
  *   App::isAdmin()                → 4-tier admin check (umbrella/site root/site/legacy)
  *   App::isSiteAdmin()            → site-level admin check for current site
@@ -262,8 +262,14 @@ class App
             return false;
         }
 
-        // 🛡️ Unconditionally disabled in production, regardless of role
-        if (defined('PORTAL_ENV') === true && PORTAL_ENV === 'prod') {
+        // 🛡️ Unconditionally disabled in production, regardless of role.
+        //    A MISSING constant counts as production. WHAT WAS WRONG: this
+        //    refused only when the constant existed and said 'prod', so
+        //    code that ran before start-up had decided the channel was
+        //    treated as a pre-release copy. Since 12 October 2026 the portal
+        //    assumes it is live when nothing says otherwise
+        //    (_core/Channel.php), and this leans the same way.
+        if (defined('PORTAL_ENV') === false || PORTAL_ENV === 'prod') {
             return false;
         }
 
@@ -273,7 +279,71 @@ class App
             return false;
         }
 
-        return ($user['isAdmin'] === '1' || $user['isRootAdmin'] === '1');
+        // 🔢 Was `$user['isAdmin'] === '1' || $user['isRootAdmin'] === '1'`.
+        //    Both flags arrive as the whole number 1, never the text '1', so
+        //    this was false for every administrator and debug mode could never
+        //    switch on. See flagIsOn() below for the full explanation.
+        return (self::flagIsOn($user, 'isAdmin') === true
+            || self::flagIsOn($user, 'isRootAdmin') === true);
+    }
+
+    /**
+     * 🔢 Is a yes/no flag on the current user's record switched on?
+     *
+     * -------------------------------------------------------------------------
+     * WHAT WAS WRONG BEFORE
+     * -------------------------------------------------------------------------
+     * The flags on the user record — isAdmin, isRootAdmin, and the two site
+     * flags isSiteAdmin and isSiteRootAdmin — are TINYINT columns holding 0 or
+     * 1. The checks in this class compared them with the TEXT '1', written
+     * `$user['isRootAdmin'] === '1'`.
+     *
+     * That only works if the database hands the value back as text. It does
+     * not. App::user() reads the row through a prepared statement, and with
+     * mysqlnd (the database driver PHP ships with) a prepared statement hands
+     * whole-number columns back as PHP whole numbers: 1, not '1'. In PHP,
+     * `1 === '1'` is false, because `===` compares the type as well as the
+     * value. Checked on 13 September 2026 against MySQL 8.0.36 with PHP 8.5.10
+     * and mysqlnd: the flags arrived as int(1).
+     *
+     * The effect was that App::isRootAdmin() said "no" for every real global
+     * administrator, App::hasRole() never gave a global administrator every
+     * role, App::isDebug() was never true, and App::isAdmin() said "no" to a
+     * global or legacy administrator who had no site-administrator flag — so
+     * they were refused at /settings. The settings pages reserve portal-wide
+     * changes for App::isRootAdmin(), so nobody could change one.
+     *
+     * The two SITE flags were not affected, because those checks happened to
+     * convert the value to text first: `(string) (...) === '1'`.
+     *
+     * -------------------------------------------------------------------------
+     * WHAT IT DOES NOW, AND WHY THIS EXACT FORM
+     * -------------------------------------------------------------------------
+     * It accepts exactly two things as "on": the whole number 1 and the text
+     * '1'. So it gives the right answer from a prepared statement (whole
+     * numbers) and from query() (text), and keeps working if the connection's
+     * MYSQLI_OPT_INT_AND_FLOAT_NATIVE option is ever changed, which is the
+     * setting that decides this for query().
+     *
+     * A cast such as `(int) $value === 1` was considered and not used. It
+     * would also count true, '01', ' 1' and 1.5 as "on". None of those can come
+     * out of a TINYINT column, but the brief for this change was to alter HOW
+     * the flag is recognised and not WHO counts as what, and the two-value test
+     * cannot widen by accident. A missing key or NULL is "off", as it was.
+     *
+     * WHAT THIS CANNOT DO: it only reads the row App::user() loaded, which is
+     * cached for the request. A flag changed in the database part way through
+     * a request is not seen until App::resetUser() is called.
+     *
+     * @param array<string, mixed> $user The row from App::user().
+     * @param string               $flag Column name, e.g. 'isRootAdmin'.
+     *
+     * @return bool True only when the flag holds 1 (as a number or as text).
+     */
+    private static function flagIsOn(array $user, string $flag): bool
+    {
+        $value = $user[$flag] ?? null;
+        return ($value === 1 || $value === '1');
     }
 
     /**
@@ -292,16 +362,21 @@ class App
     }
 
     /**
-     * Get the current environment (dev, beta, prod).
+     * Get the release channel: 'prod' (live), 'beta', 'alpha' or 'dev'.
      *
-     * @return string Environment identifier
+     * When start-up has not decided it yet the answer is 'prod'. It used to
+     * be 'dev', which labelled reports sent to the outside error-monitoring
+     * service as coming from a test copy, and leaned the opposite way from
+     * the portal's own last resort (assume live: see _core/Channel.php).
+     *
+     * @return string The channel, as PORTAL_ENV holds it
      */
     public static function env(): string
     {
         if (defined('PORTAL_ENV') === true) {
             return PORTAL_ENV;
         }
-        return 'dev';
+        return 'prod';
     }
 
     /**
@@ -331,11 +406,45 @@ class App
     }
 
     /**
-     * Check if the current user has a specific role.
+     * Check if the current user has a specific role, IN THE ORGANISATION
+     * THAT IS OPEN RIGHT NOW (#516).
      *
-     * @param string $roleKey The role key to check (e.g. "admin", "treasurer")
+     * WHAT WAS WRONG BEFORE #516: `tblRoles` used to be one portal-wide
+     * list, so this method asked "does this person hold this role
+     * anywhere" — a treasurer of Organisation A was answered yes for
+     * Organisation B too, because the query never looked at an
+     * organisation at all (proven during the #516 build: 200 in BOTH
+     * organisations with a single hand-inserted row). Roles now belong to
+     * one organisation each, and `Roles::has()` answers strictly for
+     * `Site::id()` — the organisation open right now — which is the
+     * correct scope for every call site of this method.
      *
-     * @return bool True if the user has the specified role
+     * ⚠️ HOW MANY CALL SITES: RUN `php tools/role-gate-count.php`, and do
+     *    not put the answer back here. This sentence read "every one of the
+     *    66 call sites, across 61 files" until 3 November 2026, when #727
+     *    converted 49 of them to capability gates and left the figure four
+     *    times too large — in the docblock of the very method whose call
+     *    sites it had removed. The two figures were never right anyway:
+     *    65 across 62 was the honest tokeniser count on commit `b12ff44`,
+     *    and the `grep` somebody had used instead counted comments too.
+     *    A count that changes every time a gate is converted does not
+     *    belong in a comment; the command does.
+     *
+     * 🚪 A LITERAL KEY HERE IS A CANDIDATE FOR A CAPABILITY (#727).
+     *    `Portal\Core\Capabilities` is where a door a customer can re-point
+     *    is declared, and `App::can()` is how one is asked. Converting the
+     *    rest is #739. This method stays for the gates that cannot be
+     *    converted — above all the two that work their key out from a row a
+     *    customer filled in (`ReportRegistry::userPassesGates()` and the
+     *    guided-tour list in `web/_apps/tours/api/active.php`).
+     *
+     * The role KEY is compared case-insensitively at the database
+     * (`Roles::has()` normalises it before the query), so a hand-typed key
+     * such as 'Approver' still matches the stored 'approver' row.
+     *
+     * @param string $roleKey The role key to check (e.g. "treasurer") — always the fixed KEY, never the label a person sees.
+     *
+     * @return bool True if the user holds the specified role in the open organisation.
      */
     public static function hasRole(string $roleKey): bool
     {
@@ -344,30 +453,68 @@ class App
             return false;
         }
 
-        // 🔑 Root admin has all roles implicitly
-        if ($user['isRootAdmin'] === '1') {
+        // 🔑 Root admin has all roles implicitly, everywhere — unchanged by
+        //    #516 (a global administrator is still given every role in
+        //    every organisation without a row for any of them).
+        //    🔢 Was `$user['isRootAdmin'] === '1'`. The flag arrives as the
+        //    whole number 1, so this shortcut never fired and a global
+        //    administrator only had the roles written against their own name.
+        //    See flagIsOn() for the full explanation.
+        if (self::flagIsOn($user, 'isRootAdmin') === true) {
             return true;
         }
 
-        // 🔍 Check tblUserRoles for the specific role
-        $db   = self::db();
-        $stmt = $db->prepare(
-            'SELECT 1 FROM tblUserRoles UR '
-            . 'JOIN tblRoles R ON R.roleID = UR.roleID '
-            . 'WHERE UR.userID = ? AND R.roleKey = ? LIMIT 1'
-        );
-        if ($stmt === false) {
+        return Roles::has(self::db(), (int) $user['userID'], Site::id(), $roleKey);
+    }
+
+    /**
+     * 🚪 May the signed-in person do this, in the organisation that is open
+     * right now? (#727)
+     *
+     * The page-side door to `Portal\Core\Capabilities`, which is the ONE
+     * place a capability's roles are decided. A capability is a thing a
+     * person recognises ("decide the free text an erasure cannot") rather
+     * than a role key, and an organisation may point it at roles of its own
+     * on the roles page without anybody editing PHP.
+     *
+     * ⚠️ THIS IS NOT `hasRole()` WITH A DIFFERENT NAME, and the difference is
+     *    the reason the class exists. `hasRole()` above answers TRUE for any
+     *    global administrator who holds no role row at all — deliberate since
+     *    #516. That is wrong for a capability which is a boundary between two
+     *    PARTIES rather than between two jobs: an installation's
+     *    administrator and an organisation's may be different people (the
+     *    standing rule of 29 October 2026), and #724's erasure review must
+     *    not fall open for a hosting provider's administrator.
+     *
+     *    So the shortcut is NOT applied here. It is passed to
+     *    `Capabilities::allows()` as a fact about the account, and that
+     *    method honours it only when the capability's own declaration says
+     *    `globalAdminFallsOpen`. Never add a `return true` for a global
+     *    administrator to this method: it would undo every such declaration
+     *    in one line.
+     *
+     * @param string $capability A key from `Capabilities::CAPABILITIES`.
+     *
+     * @return bool
+     *
+     * @throws \InvalidArgumentException When the capability is not one this portal offers — a
+     *                                  mistyped key is a fault where it is written, never a door
+     *                                  quietly shut for everybody.
+     */
+    public static function can(string $capability): bool
+    {
+        $user = self::user();
+        if ($user === null) {
             return false;
         }
 
-        $userId = (int) $user['userID'];
-        $stmt->bind_param('is', $userId, $roleKey);
-        $stmt->execute();
-        $stmt->store_result();
-        $has = $stmt->num_rows > 0;
-        $stmt->close();
-
-        return $has;
+        return Capabilities::allows(
+            self::db(),
+            (int) $user['userID'],
+            Site::id(),
+            $capability,
+            self::flagIsOn($user, 'isRootAdmin')
+        );
     }
 
     /**
@@ -396,10 +543,16 @@ class App
         if ($user === null) {
             return false;
         }
-        return ($user['isAdmin'] === '1'
-            || $user['isRootAdmin'] === '1'
-            || (string) ($user['isSiteAdmin'] ?? '0') === '1'
-            || (string) ($user['isSiteRootAdmin'] ?? '0') === '1');
+        // 🔢 isAdmin and isRootAdmin were compared with `=== '1'`. They arrive
+        //    as the whole number 1, so a global or legacy administrator with no
+        //    site-administrator flag was refused (403 at /settings). The two
+        //    site flags used `(string) (...) === '1'`, which did work; they now
+        //    go through the same test so all four read the same way.
+        //    See flagIsOn() for the full explanation.
+        return (self::flagIsOn($user, 'isAdmin') === true
+            || self::flagIsOn($user, 'isRootAdmin') === true
+            || self::flagIsOn($user, 'isSiteAdmin') === true
+            || self::flagIsOn($user, 'isSiteRootAdmin') === true);
     }
 
     /**
@@ -413,7 +566,10 @@ class App
         if ($user === null) {
             return false;
         }
-        return ($user['isRootAdmin'] === '1');
+        // 🔢 Was `$user['isRootAdmin'] === '1'`, which was false for every
+        //    real global administrator because the flag arrives as the whole
+        //    number 1. See flagIsOn() for the full explanation.
+        return self::flagIsOn($user, 'isRootAdmin');
     }
 
     /**
@@ -440,12 +596,18 @@ class App
         }
 
         // 🛡️ Umbrella admins are implicitly site admins everywhere
-        if ($user['isRootAdmin'] === '1') {
+        //    🔢 Was `$user['isRootAdmin'] === '1'`, which never matched because
+        //    the flag arrives as the whole number 1: a global administrator
+        //    only counted here if they also held a site flag.
+        if (self::flagIsOn($user, 'isRootAdmin') === true) {
             return true;
         }
 
-        return ((string) ($user['isSiteAdmin'] ?? '0') === '1'
-            || (string) ($user['isSiteRootAdmin'] ?? '0') === '1');
+        // 🔢 Was `(string) (...) === '1'`. That one did work; it goes through
+        //    the same test now so every flag in this class reads the same way.
+        //    See flagIsOn() for the full explanation.
+        return (self::flagIsOn($user, 'isSiteAdmin') === true
+            || self::flagIsOn($user, 'isSiteRootAdmin') === true);
     }
 
     /**
@@ -461,11 +623,17 @@ class App
         }
 
         // 🛡️ Umbrella admins are implicitly site root admins everywhere
-        if ($user['isRootAdmin'] === '1') {
+        //    🔢 Was `$user['isRootAdmin'] === '1'`, which never matched because
+        //    the flag arrives as the whole number 1: a global administrator
+        //    only counted here if they also held the site root flag.
+        if (self::flagIsOn($user, 'isRootAdmin') === true) {
             return true;
         }
 
-        return ((string) ($user['isSiteRootAdmin'] ?? '0') === '1');
+        // 🔢 Was `(string) (...) === '1'`. That one did work; it goes through
+        //    the same test now so every flag in this class reads the same way.
+        //    See flagIsOn() for the full explanation.
+        return self::flagIsOn($user, 'isSiteRootAdmin');
     }
 
     // =========================================================================

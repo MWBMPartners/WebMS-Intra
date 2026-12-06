@@ -11,10 +11,22 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
+
+// 🛡️ Role gate (#1151, D-017). A first-time visitor's name, e-mail address and
+//    telephone number are personal details, so being signed in is not enough:
+//    an administrator, or whoever this organisation has pointed "Follow up
+//    first-time visitors" at. It ships pointing at `visitor_coordinator`, the
+//    role the app already names for this work. Every page and handler here
+//    asks the same question.
+if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
+    http_response_code(403);
+    exit('This area is restricted to the visitor follow-up team.');
+}
 
 $db     = App::db();
 $siteId = Site::id();
@@ -44,7 +56,7 @@ $today = time();
 
 $pageTitle   = 'My visitor follow-ups';
 $pageSection = 'visitors';
-$breadcrumbs = ['Dashboard' => '/', 'Visitors' => '/visitors', 'My follow-ups' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Visitors' => Site::url('visitors'), 'My follow-ups' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -61,12 +73,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     $firstVisit  = strtotime((string) $r['firstVisitedAt']);
                     $overdue = false;
                     if ($lastContact === null) {
-                        $daysSinceVisit = (int) (($today - $firstVisit) / 86400);
+                        // 🚨 #549's mistake 3: a day is 23 or 25 hours twice a
+                        //    year, so dividing a span by 86,400 loses or gains
+                        //    one and a follow-up is called overdue a day early
+                        //    or late. Count calendar days instead.
+                        $daysSinceVisit = (int) (new DateTimeImmutable('@' . $firstVisit))
+                            ->diff(new DateTimeImmutable('@' . $today))->days;
                         $overdue = $daysSinceVisit > $initialDays;
                     }
                 ?>
                     <div class="row py-2 border-bottom align-items-center">
-                        <div class="col-md-3"><a href="/visitors/profile?id=<?php echo (int) $r['visitorID']; ?>"><strong><?php echo htmlspecialchars((string) $r['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
+                        <div class="col-md-3"><a href="<?php echo htmlspecialchars(Site::url('visitors/profile'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $r['visitorID']; ?>"><strong><?php echo htmlspecialchars((string) $r['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
                         <div class="col-md-2"><span class="badge bg-info text-dark"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 small text-muted">
                             <?php

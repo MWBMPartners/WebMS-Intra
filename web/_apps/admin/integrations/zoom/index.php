@@ -5,12 +5,14 @@
  *
  * @package   Portal\Admin
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/274
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/943
  */
 
 declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -23,7 +25,22 @@ if (App::isAdmin() === false) {
 
 $db       = App::db();
 $siteId   = Site::id();
-$settings = App::settings()['zoom'] ?? [];
+// 🏢 THE INSTALLATION'S OWN ROWS, never the merged settings (#943, #674). save.php
+//    writes every field on the credentials form installation-wide (`siteID IS NULL`),
+//    so every box and every "configured" badge shows THAT row. WHAT WAS WRONG: they
+//    were read from the merged settings, where the open organisation's own row has
+//    already won, so a global administrator who opened this page inside such an
+//    organisation saw ITS values, pressed Save untouched, and made them every
+//    organisation's.
+$settings = InstallationSettings::value('zoom') ?? [];
+$settings = is_array($settings) === true ? $settings : [];
+$installWideDiffering = InstallationSettings::differsHere('zoom');
+// 🔗 Connecting, and the per-user list, follow what THIS organisation really uses:
+//    connect.php reads the merged settings. Kept apart from the boxes on purpose.
+$merged       = App::settings()['zoom'] ?? [];
+$merged       = is_array($merged) === true ? $merged : [];
+$connectCanRun = ((string) ($merged['clientID'] ?? '')) !== '' && ((string) ($merged['clientSecret'] ?? '')) !== '';
+$modeInForce   = (string) ($merged['mode'] ?? 'org');
 $enabled  = (string) ($settings['enabled'] ?? '0') === '1';
 $mode     = (string) ($settings['mode'] ?? 'org');
 $clientId = (string) ($settings['clientID'] ?? '');
@@ -63,7 +80,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Zoom Integration';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'Integrations' => '/admin/integrations', 'Zoom' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Zoom' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -72,12 +89,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-video me-2"></i>Zoom Integration</h1>
+<?php
+// ⚠️ A standing notice, deliberately NOT dismissible and NOT inside the flash
+//    block (#569, #659). Connecting an account here works and then does
+//    nothing visible, which is worse than an obvious gap. Delete this notice
+//    only when an event can really create a meeting.
+?>
+<div class="alert alert-warning d-flex align-items-start" role="alert">
+    <i class="fa-solid fa-triangle-exclamation me-2 mt-1"></i>
+    <div>
+        <strong>Meetings cannot yet be created from an event.</strong>
+        Connecting an account here works, and so does the webhook, but no page has a
+        control to create a meeting for an event, and nobody attending an event is
+        shown a join link. So connecting Zoom is safe and changes nothing a member
+        sees, until the rest of the feature is finished.
+    </div>
+</div>
 <p class="text-secondary">Create Zoom meetings from calendar events; auto-link recordings via webhook.</p>
+
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
 
 <div class="card mb-4">
     <div class="card-header"><strong>OAuth credentials</strong></div>
     <div class="card-body">
-        <form method="post" action="/admin/integrations/zoom/save" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/zoom/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="col-md-6">
                 <label class="form-label">Client ID</label>
@@ -121,20 +156,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 Connected: <strong><?php echo htmlspecialchars((string) ($orgAccount['zoomAccountEmail'] ?? $orgAccount['zoomUserId']), ENT_QUOTES, 'UTF-8'); ?></strong>
                 <span class="small text-muted ms-2">last refresh: <?php echo htmlspecialchars((string) $orgAccount['updatedAt'], ENT_QUOTES, 'UTF-8'); ?></span>
             </p>
-            <form method="post" action="/admin/integrations/zoom/disconnect" class="d-inline">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/zoom/disconnect'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="accountID" value="<?php echo (int) $orgAccount['accountID']; ?>">
                 <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Disconnect the org Zoom account?">Disconnect</button>
             </form>
-        <?php elseif ($clientId === '' || $hasSecret === false): ?>
+        <?php elseif ($connectCanRun === false): ?>
             <p class="text-muted mb-0">Configure Client ID + Secret above before connecting.</p>
         <?php else: ?>
-            <a href="/admin/integrations/zoom/connect" class="btn btn-primary"><i class="fa-solid fa-link me-1"></i>Connect Zoom account</a>
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/zoom/connect'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary"><i class="fa-solid fa-link me-1"></i>Connect Zoom account</a>
         <?php endif; ?>
     </div>
 </div>
 
-<?php if ($mode === 'user' && count($userAccounts) > 0): ?>
+<?php if ($modeInForce === 'user' && count($userAccounts) > 0): ?>
     <div class="card mb-4">
         <div class="card-header"><strong>Connected user accounts</strong></div>
         <div class="card-body">

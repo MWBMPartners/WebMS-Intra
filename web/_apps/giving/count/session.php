@@ -85,6 +85,7 @@ if ($session === null) {
 // -----------------------------------------------------------------------------
 $envelopes = [];
 $envelopeSum = 0.0;
+$envelopeSumPence = 0;
 $stmt = $db->prepare(
     'SELECT ce.envelopeID, ce.giverID, ce.giverName, ce.amount, ce.method, ce.createdAt, '
     . '       u.fullName AS giverFullName '
@@ -98,7 +99,9 @@ if ($stmt !== false) {
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
         $envelopes[] = $r;
-        $envelopeSum += (float) $r['amount'];
+        $envelopeSum += (float) $r['amount']; // for display only
+        // 💷 The sum that is COMPARED is kept in hundredths, read without a float (#1004).
+        $envelopeSumPence += \Portal\Core\Currency::storedDecimalToHundredths((string) $r['amount']);
     }
     $stmt->close();
 }
@@ -130,14 +133,14 @@ $bothSubmitted = $session['cashTotal1'] !== null && $session['chequeTotal1'] !==
 
 // 💷 Pence-integer comparisons throughout — never compare DECIMAL/float
 // values with == directly (rounding drift).
-$toPence = static fn (?string $v): ?int => $v === null ? null : (int) round(((float) $v) * 100);
+//    Stored DECIMAL text is read by Currency::storedDecimalToHundredths() (#1004).
+$toPence = static fn (?string $v): ?int => $v === null ? null : \Portal\Core\Currency::storedDecimalToHundredths($v);
 
 $diffCash     = $bothSubmitted === true ? $toPence($session['cashTotal1']) - $toPence($session['cashTotal2']) : null;
 $diffCheque   = $bothSubmitted === true ? $toPence($session['chequeTotal1']) - $toPence($session['chequeTotal2']) : null;
 $diffEnvelope = $bothSubmitted === true ? $toPence($session['envelopeTotal1']) - $toPence($session['envelopeTotal2']) : null;
 
 $agreedSet = $session['cashTotal'] !== null && $session['chequeTotal'] !== null && $session['envelopeTotal'] !== null;
-$envelopeSumPence   = (int) round($envelopeSum * 100);
 $agreedEnvelopePence = $session['envelopeTotal'] !== null ? $toPence($session['envelopeTotal']) : null;
 // 🛡️ Named envelopes may UNDER-shoot the agreed envelope-total bucket (the
 // remainder posts as one aggregate "loose envelope" entry on close — see
@@ -161,7 +164,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Count Session — ' . date('d/m/Y', (int) strtotime((string) $session['serviceDate']));
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Count Sessions' => '/giving/count', $pageTitle => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Count Sessions' => Site::url('giving/count'), $pageTitle => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -219,27 +222,31 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="card-body">
                 <?php if ($session['status'] === 'closed'): ?>
                     <div class="row small">
-                        <div class="col-4">Loose cash<br><strong>&pound;<?php echo $cash !== null ? number_format((float) $cash, 2) : '—'; ?></strong></div>
-                        <div class="col-4">Loose cheque<br><strong>&pound;<?php echo $cheque !== null ? number_format((float) $cheque, 2) : '—'; ?></strong></div>
-                        <div class="col-4">Envelope total<br><strong>&pound;<?php echo $envelope !== null ? number_format((float) $envelope, 2) : '—'; ?></strong></div>
+                        <div class="col-4">Loose cash<br><strong><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), $cash !== null ? number_format((float) $cash, 2) : '—'; ?></strong></div>
+                        <div class="col-4">Loose cheque<br><strong><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), $cheque !== null ? number_format((float) $cheque, 2) : '—'; ?></strong></div>
+                        <div class="col-4">Envelope total<br><strong><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), $envelope !== null ? number_format((float) $envelope, 2) : '—'; ?></strong></div>
                     </div>
                 <?php else: ?>
-                    <form method="post" action="/giving/count/save" class="row g-2">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/count/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="action" value="count">
                         <input type="hidden" name="countSessionID" value="<?php echo $countSessionId; ?>">
                         <input type="hidden" name="slot" value="<?php echo $slot; ?>">
+                        <?php /* 💷 The boxes are prefilled with PLAIN figures ("1234.50"),
+                                  never number_format()'s "1,234.50": a typed box takes figures
+                                  only (D-152), so a counter re-entering after a discrepancy
+                                  would be refused over a figure they never typed (#1004). */ ?>
                         <div class="col-4">
                             <label class="form-label small">Loose cash</label>
-                            <input type="text" class="form-control form-control-sm" name="cashAmount" value="<?php echo $cash !== null ? htmlspecialchars(number_format((float) $cash, 2), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
+                            <input type="text" class="form-control form-control-sm" name="cashAmount" value="<?php echo $cash !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $cash)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
                         </div>
                         <div class="col-4">
                             <label class="form-label small">Loose cheque</label>
-                            <input type="text" class="form-control form-control-sm" name="chequeAmount" value="<?php echo $cheque !== null ? htmlspecialchars(number_format((float) $cheque, 2), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
+                            <input type="text" class="form-control form-control-sm" name="chequeAmount" value="<?php echo $cheque !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $cheque)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
                         </div>
                         <div class="col-4">
                             <label class="form-label small">Envelope total</label>
-                            <input type="text" class="form-control form-control-sm" name="envelopeAmount" value="<?php echo $envelope !== null ? htmlspecialchars(number_format((float) $envelope, 2), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
+                            <input type="text" class="form-control form-control-sm" name="envelopeAmount" value="<?php echo $envelope !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $envelope)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
                         </div>
                         <div class="col-12 mt-2">
                             <button type="submit" class="btn btn-primary btn-sm w-100">
@@ -279,8 +286,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ?>
                 <div class="portal-data-row">
                     <div class="col-12 col-md-3 fw-semibold"><?php echo htmlspecialchars($bucketLabels[$key], ENT_QUOTES, 'UTF-8'); ?></div>
-                    <div class="col-4 col-md-3 text-md-end">&pound;<?php echo number_format($v1, 2); ?></div>
-                    <div class="col-4 col-md-3 text-md-end">&pound;<?php echo number_format($v2, 2); ?></div>
+                    <div class="col-4 col-md-3 text-md-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format($v1, 2); ?></div>
+                    <div class="col-4 col-md-3 text-md-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format($v2, 2); ?></div>
                     <div class="col-4 col-md-3 text-md-end">
                         <span class="badge bg-<?php echo $mismatch === true ? 'danger' : 'success'; ?>">
                             <?php echo ($diffPence > 0 ? '+' : '') . number_format($diffPence / 100, 2); ?>
@@ -299,7 +306,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-header bg-warning-subtle"><strong><i class="fa-solid fa-user-shield me-1"></i>Admin: Resolve Discrepancy</strong></div>
     <div class="card-body">
         <p class="small text-muted">Enter the agreed totals (e.g. from a recount, or matching the bank deposit slip). This overrides both counters' independent entries for the gift log.</p>
-        <form method="post" action="/giving/count/save" class="row g-2 align-items-end">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/count/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="resolve">
             <input type="hidden" name="countSessionID" value="<?php echo $countSessionId; ?>">
@@ -332,9 +339,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-header d-flex justify-content-between align-items-center">
         <strong>Named Giving Envelopes</strong>
         <span class="small <?php echo $session['envelopeTotal'] !== null && $envelopesReconcile === false ? 'text-danger fw-semibold' : 'text-muted'; ?>">
-            Logged: &pound;<?php echo number_format($envelopeSum, 2); ?>
+            Logged: <?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format($envelopeSum, 2); ?>
             <?php if ($session['envelopeTotal'] !== null): ?>
-                / Agreed envelope total: &pound;<?php echo number_format((float) $session['envelopeTotal'], 2); ?>
+                / Agreed envelope total: <?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format((float) $session['envelopeTotal'], 2); ?>
             <?php endif; ?>
         </span>
     </div>
@@ -357,10 +364,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="portal-data-row">
                         <div class="col-12 col-md-5"><?php echo htmlspecialchars($giverLabel, ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-2 text-muted small"><?php echo htmlspecialchars((string) $e['method'], ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-12 col-md-2 text-md-end">&pound;<?php echo number_format((float) $e['amount'], 2); ?></div>
+                        <div class="col-12 col-md-2 text-md-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format((float) $e['amount'], 2); ?></div>
                         <div class="col-12 col-md-3 text-md-end">
                             <?php if ($session['status'] !== 'closed'): ?>
-                                <form method="post" action="/giving/count/save" class="d-inline">
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/count/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="action" value="envelope-delete">
                                     <input type="hidden" name="countSessionID" value="<?php echo $countSessionId; ?>">
@@ -377,7 +384,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endif; ?>
 
         <?php if ($session['status'] !== 'closed'): ?>
-            <form method="post" action="/giving/count/save" class="row g-2 align-items-end">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/count/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="envelope-add">
                 <input type="hidden" name="countSessionID" value="<?php echo $countSessionId; ?>">
@@ -426,11 +433,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <li>Waiting on both counters' totals to agree (or an admin resolve).</li>
                 <?php endif; ?>
                 <?php if ($agreedSet === true && $envelopesReconcile === false): ?>
-                    <li>Named envelopes (&pound;<?php echo number_format($envelopeSum, 2); ?>) exceed the agreed envelope total (&pound;<?php echo number_format((float) ($session['envelopeTotal'] ?? 0), 2); ?>) — adjust the named envelopes or the agreed envelope total above.</li>
+                    <li>Named envelopes (<?php echo htmlspecialchars(\Portal\Core\Currency::formatMajor($envelopeSum, (string) $session['currency']), ENT_QUOTES, 'UTF-8'); ?>) exceed the agreed envelope total (<?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format((float) ($session['envelopeTotal'] ?? 0), 2); ?>) — adjust the named envelopes or the agreed envelope total above.</li>
                 <?php endif; ?>
             </ul>
         <?php endif; ?>
-        <form method="post" action="/giving/count/close">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/count/close'), ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="countSessionID" value="<?php echo $countSessionId; ?>">
             <button type="submit" class="btn btn-success" <?php echo $canClose === false ? 'disabled' : ''; ?>

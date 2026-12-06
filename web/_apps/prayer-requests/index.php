@@ -26,7 +26,7 @@ use Portal\Core\Site;
 // 📌 Page metadata
 $pageTitle   = 'Prayer Requests';
 $pageSection = 'prayer-requests';
-$breadcrumbs = ['Dashboard' => '/', 'Prayer Requests' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Prayer Requests' => ''];
 
 // 🛡️ Require an authenticated session
 Auth::ensureSession();
@@ -120,6 +120,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 /**
  * 🎨 Helper — render a Bootstrap-coloured status badge for a request row
  */
+// 🙏 The subject of a request, ready to print.
+//
+// WHY THIS EXISTS. `subject` and `body` became NULLABLE in migration 240 (#715),
+// because an erasure request now empties what somebody said about themselves and
+// a NOT NULL column cannot be emptied. A congregation-visible request stays in
+// the feed below after its submitter has been erased, so this page really does
+// meet a NULL — and `htmlspecialchars(null)` is a TypeError under
+// `declare(strict_types=1)`, which `php -l` cannot see. The page would then
+// throw mid-render and the error handler would print the footer, so the answer
+// is an HTTP 200 ending in an ordinary `</html>` with the feed missing. That is
+// the hardest kind of fault to notice, and this repository has had it before
+// (the `(string)` cast on a numeric array key, #669).
+//
+// It says "Prayer request" rather than anything about removal ON PURPOSE:
+// telling every member that this particular row was erased would hand them a
+// fact about somebody that the erasure exists to take away.
+$requestSubject = static function (?string $subject): string {
+    $text = (string) $subject;
+    if ($text === '') {
+        return 'Prayer request';
+    }
+    return $text;
+};
+
 $renderStatusBadge = static function (string $status): string {
     $map = [
         'pending'  => ['warning', 'fa-hourglass-half', 'Pending'],
@@ -138,12 +162,12 @@ $renderStatusBadge = static function (string $status): string {
     <h1 class="mb-0"><i class="fa-solid fa-hands-praying me-2"></i>Prayer Requests</h1>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($featureEnabled === true): ?>
-            <a href="/prayer-requests/submit" class="btn btn-success">
+            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/submit'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-success">
                 <i class="fa-solid fa-plus me-1"></i> Submit a Request
             </a>
         <?php endif; ?>
         <?php if ($isMod === true): ?>
-            <a href="/prayer-requests/manage" class="btn btn-outline-primary">
+            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
                 <i class="fa-solid fa-gauge-high me-1"></i> Moderate
                 <?php if ($pendingCount > 0): ?>
                     <span class="badge bg-warning text-dark ms-1"><?php echo $pendingCount; ?></span>
@@ -158,7 +182,7 @@ $renderStatusBadge = static function (string $status): string {
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
         Prayer Requests are disabled for this site.
         <?php if ($isMod === true): ?>
-            Visit <a href="/settings" class="alert-link">Site Settings</a> to re-enable.
+            Visit <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Site Settings</a> to re-enable.
         <?php endif; ?>
     </div>
 <?php else: ?>
@@ -167,7 +191,7 @@ $renderStatusBadge = static function (string $status): string {
         <div class="alert alert-info small">
             <i class="fa-solid fa-circle-info me-1"></i>
             Visitors without an account can submit anonymously at
-            <a href="/prayer-requests/anonymous" class="alert-link">/prayer-requests/anonymous</a>.
+            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">/prayer-requests/anonymous</a>.
         </div>
     <?php endif; ?>
 
@@ -178,7 +202,7 @@ $renderStatusBadge = static function (string $status): string {
         <?php if (count($myRequests) === 0): ?>
             <div class="alert alert-light border">
                 You haven't submitted any prayer requests yet.
-                <a href="/prayer-requests/submit" class="alert-link">Submit your first request</a>.
+                <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/submit'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Submit your first request</a>.
             </div>
         <?php else: ?>
             <div class="portal-data-list">
@@ -192,7 +216,7 @@ $renderStatusBadge = static function (string $status): string {
                 <?php foreach ($myRequests as $req): ?>
                     <div class="portal-data-row">
                         <div class="portal-data-cell col-12 col-md-5" data-label="Subject">
-                            <strong><?php echo htmlspecialchars($req['subject'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                            <strong><?php echo htmlspecialchars($requestSubject($req['subject']), ENT_QUOTES, 'UTF-8'); ?></strong>
                             <?php if ((int) $req['isAnonymous'] === 1): ?>
                                 <span class="badge bg-secondary ms-1">Anon</span>
                             <?php endif; ?>
@@ -215,7 +239,7 @@ $renderStatusBadge = static function (string $status): string {
                             <?php echo htmlspecialchars(date('Y-m-d', strtotime((string) $req['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
                         </div>
                         <div class="portal-data-cell col-12 col-md-1 text-md-end" data-label="">
-                            <a href="/prayer-requests/view?id=<?php echo (int) $req['requestID']; ?>"
+                            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $req['requestID']; ?>"
                                class="btn btn-sm btn-outline-secondary" aria-label="View request">
                                 <i class="fa-solid fa-eye"></i>
                             </a>
@@ -251,7 +275,7 @@ $renderStatusBadge = static function (string $status): string {
                                 <div class="card-body">
                                     <div class="d-flex justify-content-between align-items-start mb-2">
                                         <h3 class="h6 mb-0">
-                                            <?php echo htmlspecialchars($req['subject'], ENT_QUOTES, 'UTF-8'); ?>
+                                            <?php echo htmlspecialchars($requestSubject($req['subject']), ENT_QUOTES, 'UTF-8'); ?>
                                         </h3>
                                         <?php echo $renderStatusBadge((string) $req['status']); ?>
                                     </div>
@@ -281,7 +305,7 @@ $renderStatusBadge = static function (string $status): string {
                                     <?php endif; ?>
                                 </div>
                                 <div class="card-footer bg-transparent border-0 pt-0">
-                                    <a href="/prayer-requests/view?id=<?php echo (int) $req['requestID']; ?>"
+                                    <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $req['requestID']; ?>"
                                        class="btn btn-sm btn-outline-secondary w-100">
                                         <i class="fa-solid fa-eye me-1"></i> View
                                     </a>

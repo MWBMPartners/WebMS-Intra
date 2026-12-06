@@ -30,7 +30,8 @@ if ($eventId <= 0 || (App::isAdmin() === false && Auth::isCoordinatorOf($eventId
 $siteId = Site::id();
 
 $event = null;
-$stmt = $mysqli->prepare('SELECT eventID, eventName FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID, eventName FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $event = $stmt->get_result()->fetch_assoc() ?: null;
@@ -82,6 +83,17 @@ $result = $stmt->get_result();
 while ($r = $result->fetch_assoc()) { $jobs[] = $r; }
 $stmt->close();
 
+// 📣 What the send handler has to say (#592, part 3): how many messages have
+//    gone, how many are waiting in the mail queue, or that a second press
+//    was not sent again. The handler has always left this message for the
+//    next page and sent the person back here, and THIS PAGE NEVER SHOWED IT:
+//    it stayed unread until some other page happened to show it. With a mail
+//    queue that matters, because "sent to 25, 275 are waiting" is the only
+//    thing that tells the sender not to press Send again. Shown once.
+$flashMsg  = is_string($_SESSION['flash_msg'] ?? null) === true ? $_SESSION['flash_msg'] : '';
+$flashType = in_array($_SESSION['flash_type'] ?? '', ['success', 'warning', 'danger', 'info'], true) === true ? (string) $_SESSION['flash_type'] : 'info';
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+
 $pageTitle = 'Email — ' . (string) $event['eventName'];
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -91,7 +103,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="h4 mb-2"><i class="fa-solid fa-envelopes-bulk me-2 text-primary"></i>Email — <?php echo htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF-8'); ?></h1>
     <p class="text-muted small">Send a bulk update to a segment of your event's people.</p>
 
-    <form method="post" action="/calendar/event/broadcast/send">
+    <?php if ($flashMsg !== ''): ?>
+        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" role="status" data-broadcast-result>
+            <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
+        </div>
+    <?php endif; ?>
+
+    <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/broadcast/send'), ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
         <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
 
@@ -122,7 +140,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
 
         <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane me-1"></i>Send</button>
-        <a href="/calendar/event?slug=<?php echo (int) $eventId; ?>" class="btn btn-outline-secondary">Cancel</a>
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo (int) $eventId; ?>" class="btn btn-outline-secondary">Cancel</a>
     </form>
 </div>
 

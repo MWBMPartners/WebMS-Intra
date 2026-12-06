@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Prayer Requests';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Prayer Requests' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Prayer Requests' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -26,7 +26,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-hands-praying me-2"></i>Prayer Requests Guide</h1>
         <p class="text-secondary mb-0">Submit prayer requests, choose how widely they're shared, and follow the moderation lifecycle.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -50,7 +50,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <section id="submitting" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-pen-to-square me-2"></i>Submitting a Request</h2>
     <p>
-        From <a href="/prayer-requests">Prayer Requests</a> click
+        From <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('prayer-requests'), ENT_QUOTES, 'UTF-8'); ?>">Prayer Requests</a> click
         <em>Submit a Request</em>. You'll be asked for a short subject and the body of
         your request. Up to 4000 characters of text are accepted.
     </p>
@@ -104,7 +104,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <ul>
                 <li>Sent to <em>leadership only</em> (never broadcast)</li>
                 <li>Marked as <em>pending</em> for moderator review</li>
-                <li>Treated as anonymous by default — name &amp; email are optional</li>
+                <li>Never linked to an account, even when the person sending it is signed in — name &amp; email are optional</li>
+                <li>Kept with the network address it was sent from, which is not shown on any page</li>
+                <li>Erased only when the person asks the organisation, by the e-mail address they gave with it;
+                    a request sent without an e-mail address cannot be found that way. Deleting a member's
+                    account does not reach it, because it is not linked to the account.</li>
             </ul>
         </li>
     </ol>
@@ -159,9 +163,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         visibility or add a testimony note when marking answered.
     </p>
     <p class="text-muted small">
-        Anonymous submissions made by logged-in members still record the real submitter
-        so moderators can offer pastoral follow-up. Submissions via the public anonymous
-        route only contain the optional name &amp; email the submitter provided.
+        A request a signed-in member sends with "<em>Display my name as Anonymous</em>"
+        ticked still records the real submitter, so moderators can offer pastoral follow-up.
+        A request sent through the public anonymous form records no account, even when the
+        person sending it was signed in: it holds only the optional name &amp; email they typed,
+        and the network address it was sent from.
     </p>
 </section>
 

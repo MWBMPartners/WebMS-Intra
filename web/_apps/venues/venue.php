@@ -10,6 +10,10 @@
  * Viewers see everything except the agreements summary and cost figures;
  * managers additionally see action links into the config/agreement screens.
  *
+ * WHO MAY OPEN IT: this organisation's own people only (Venues::canView()):
+ * an active member, a venue manager or an administrator. Anybody else is
+ * shown "page not found", exactly as for a venue number that does not exist.
+ *
  * @package   Portal\Venues
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
@@ -31,6 +35,21 @@ require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATO
 
 Auth::ensureSession();
 Auth::requireLogin();
+
+// 🛡️ Only this organisation's own people may see its venues and bookings:
+//    Venues::canView() says why. A refusal is the same "page not found" an
+//    unknown venue number gets below, so nothing here tells an outsider
+//    which venue numbers exist.
+//
+//    WHAT WAS WRONG (found by the independent check, 12 October 2026): this
+//    page asked only for a sign-in. The six other venue addresses were
+//    closed that day and this one was missed, so any signed-in account, a
+//    member of another organisation included, could still read a venue's
+//    name, address, landlord, caretaker, rooms and next ten bookings here.
+if (Venues::canView() === false) {
+    Router::renderError(404);
+    return;
+}
 
 $siteId = Site::id();
 $isMgr  = Venues::canManage();
@@ -63,7 +82,7 @@ $upcoming = array_slice(
 
 $pageTitle   = $venue['venueName'];
 $pageSection = 'venues';
-$breadcrumbs = ['Dashboard' => '/', 'Venue Bookings' => '/venues', (string) $venue['venueName'] => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Venue Bookings' => Site::url('venues'), (string) $venue['venueName'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
 $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
@@ -75,10 +94,10 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
         <?php if ((int) $venue['isActive'] === 0): ?><span class="badge bg-secondary">inactive</span><?php endif; ?>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <a href="/venues?venue=<?php echo (int) $venueId; ?>" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-calendar-days me-1"></i>Schedule</a>
+        <a href="<?php echo htmlspecialchars(Site::url('venues'), ENT_QUOTES, 'UTF-8'); ?>?venue=<?php echo (int) $venueId; ?>" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-calendar-days me-1"></i>Schedule</a>
         <?php if ($isMgr === true): ?>
-            <a href="/venues/booking?venue=<?php echo (int) $venueId; ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>Booking</a>
-            <a href="/venues/manage?edit=<?php echo (int) $venueId; ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-pen me-1"></i>Edit</a>
+            <a href="<?php echo htmlspecialchars(Site::url('venues/booking'), ENT_QUOTES, 'UTF-8'); ?>?venue=<?php echo (int) $venueId; ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>Booking</a>
+            <a href="<?php echo htmlspecialchars(Site::url('venues/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $venueId; ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-pen me-1"></i>Edit</a>
         <?php endif; ?>
     </div>
 </div>
@@ -179,7 +198,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     Agreements
-                    <a href="/venues/agreements?venue=<?php echo (int) $venueId; ?>" class="small">View all →</a>
+                    <a href="<?php echo htmlspecialchars(Site::url('venues/agreements'), ENT_QUOTES, 'UTF-8'); ?>?venue=<?php echo (int) $venueId; ?>" class="small">View all →</a>
                 </div>
                 <div class="card-body small">
                     <?php if (count($agreements) === 0): ?>
@@ -194,7 +213,12 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
                                     </span>
                                     <?php
                                     if ($ag['renewalDate'] !== null) {
-                                        $days = (int) ((strtotime((string) $ag['renewalDate']) - strtotime('today')) / 86400);
+                                        // #549 mistake 3: a day is 23 or 25 hours twice a year, so dividing a span
+                                        // by 86,400 counts EXACT days where this wants CALENDAR days. `diff()->days`
+                                        // is zone-aware and counts whole days between two moments.
+                                        $days = (int) (new DateTimeImmutable('@' . strtotime('today')))
+                                            ->diff(new DateTimeImmutable('@' . strtotime((string) $ag['renewalDate'])))->days
+                                            * (strtotime((string) $ag['renewalDate']) < strtotime('today') ? -1 : 1);
                                         $badgeClass = $days <= 30 ? 'bg-danger' : 'bg-light text-dark';
                                         echo ' <span class="badge ' . $badgeClass . '">renews in ' . $days . 'd</span>';
                                     }
@@ -218,7 +242,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
                     <ul class="list-unstyled mb-0">
                         <?php foreach ($upcoming as $b): ?>
                             <li class="mb-1">
-                                <a href="/venues/booking?id=<?php echo (int) $b['bookingID']; ?>">
+                                <a href="<?php echo htmlspecialchars(Site::url('venues/booking'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $b['bookingID']; ?>">
                                     <?php echo $esc(date('j M Y', strtotime((string) $b['bookingDate']))); ?>
                                 </a>
                                 — <?php echo $esc($b['usageTypeName']); ?>

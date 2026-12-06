@@ -14,7 +14,7 @@ use Portal\Core\GeoLocation;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /calendar', true, 302); exit(); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: ' . Site::url('calendar'), true, 302); exit(); }
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -29,14 +29,15 @@ if ($eventId <= 0 || (App::isAdmin() === false && Auth::isCoordinatorOf($eventId
     http_response_code(403); exit('Forbidden');
 }
 
-$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $ok = (bool) $stmt->get_result()->fetch_assoc();
 $stmt->close();
 if ($ok === false) { http_response_code(404); exit('Event not found'); }
 
-$redirect = '/calendar/event/overrides?eventID=' . $eventId;
+$redirect = Site::url('calendar/event/overrides') . '?eventID=' . $eventId;
 
 if ($action === 'add') {
     $date    = trim((string) ($_POST['occurrenceDate'] ?? ''));
@@ -58,6 +59,16 @@ if ($action === 'add') {
     // 📍 #456 Chunk A — hand-entered only, NULL = inherit the parent
     // event's own coords/W3W. Invalid non-empty W3W is rejected here
     // (nothing else in this handler has side effects yet).
+    // A map position TYPED but unusable is refused the same way, with the
+    // reason (#1030). It used to be stored as none, so this date quietly took
+    // the event's own position instead, and a second save of the same date
+    // wiped the one it had.
+    $positionRefusal = GeoLocation::positionRefusal($_POST['overrideGeoLat'] ?? null, $_POST['overrideGeoLng'] ?? null);
+    if ($positionRefusal !== null) {
+        $_SESSION['flash_msg']  = $positionRefusal;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . $redirect, true, 302); exit();
+    }
     $overrideCoords = GeoLocation::validateCoords($_POST['overrideGeoLat'] ?? null, $_POST['overrideGeoLng'] ?? null);
     $overrideW3WRaw = trim((string) ($_POST['overrideW3W'] ?? ''));
     $overrideW3W = null;

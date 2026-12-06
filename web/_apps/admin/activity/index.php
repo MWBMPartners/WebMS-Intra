@@ -18,13 +18,21 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+// 🛑 Auth was missing from this list while the page calls Auth::csrfToken()
+//    lower down, on the "Export as CSV" link. Without the line below, PHP looks
+//    for a class called Auth at the top level, finds nothing, and stops with a
+//    fatal error - so the whole Activity Log page failed to draw.
+//
+//    Nothing caught it because every class it names really does exist; the only
+//    thing missing was the line saying WHICH Auth was meant.
+use Portal\Core\Auth;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata
 $pageTitle   = 'Activity Log';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'Activity Log' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Activity Log' => ''];
 
 // 🛡️ Admin access check
 if (App::isAdmin() === false) {
@@ -181,7 +189,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="mb-0"><i class="fa-solid fa-clock-rotate-left me-2"></i>Activity Log</h1>
     <div class="d-flex align-items-center gap-2">
         <span class="badge bg-secondary"><?php echo number_format($totalRows); ?> record<?php echo $totalRows !== 1 ? 's' : ''; ?></span>
-        <a href="/admin/activity/export?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
+        <a href="<?php echo htmlspecialchars(Site::url('admin/activity/export'), ENT_QUOTES, 'UTF-8'); ?>?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
            class="btn btn-sm btn-outline-success" title="Export CSV">
             <i class="fa-solid fa-file-csv"></i>
         </a>
@@ -189,7 +197,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <!-- 🔍 Filters -->
-<form method="get" action="/admin/activity" class="row g-2 mb-4">
+<form method="get" action="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-4">
     <div class="col-12 col-md-4">
         <select name="type" class="form-select form-select-sm">
             <option value="">All Activity Types</option>
@@ -283,7 +291,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <nav aria-label="Activity log pagination" class="mt-4">
             <ul class="pagination justify-content-center">
                 <?php
-                $baseUrl = '/admin/activity?' . http_build_query(array_filter([
+                $baseUrl = Site::url('admin/activity') . '?' . http_build_query(array_filter([
                     'type' => $filterType,
                     'user' => $filterUser,
                 ]));
@@ -294,14 +302,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         &laquo; Previous
                     </a>
                 </li>
+                <?php
+                // ONE "…" per run of hidden pages (#852): this printed one at a fixed
+                // position (4 and N-3), and the two sat side by side when every page
+                // between them was hidden too (near either end of a long list),
+                // giving « 1 2 3 … … 6 7 8 ». tools/audit-checks/check_pagination_one_ellipsis.py
+                // fails if that shape comes back.
+                $inGap = false;
+                ?>
                 <?php for ($i = 1; $i <= $totalPages; $i++): ?>
-                    <?php if ($i <= 3 || $i >= $totalPages - 2 || abs($i - $page) <= 1): ?>
+                    <?php if ($i <= 3 || $i >= $totalPages - 2 || abs($i - $page) <= 1): $inGap = false; ?>
                         <li class="page-item <?php echo ($i === $page) ? 'active' : ''; ?>">
                             <a class="page-link" href="<?php echo htmlspecialchars($baseUrl . $separator . 'page=' . $i, ENT_QUOTES, 'UTF-8'); ?>">
                                 <?php echo $i; ?>
                             </a>
                         </li>
-                    <?php elseif ($i === 4 || $i === $totalPages - 3): ?>
+                    <?php elseif ($inGap === false): $inGap = true; ?>
                         <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
                     <?php endif; ?>
                 <?php endfor; ?>

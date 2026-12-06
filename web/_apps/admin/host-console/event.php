@@ -24,6 +24,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\HostConsole;
 use Portal\Core\Livestream;
+use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\WebPush;
 
@@ -48,8 +49,12 @@ $trend     = HostConsole::sessionTrend7d($eventId, $siteId);
 $decisions = HostConsole::decisionTallies($eventId);
 $cards     = HostConsole::recentCards($eventId, $siteId, 15);
 
-// 📋 Event header (cheap query — the gate above already touched the row).
-$stmt = $mysqli->prepare('SELECT eventName, startDateTime, locationName FROM tblEvents WHERE eventID = ?');
+// 📋 Event header (cheap query — the gate above already touched the row, and
+// HostConsole::eventBelongsToSite() now also refuses an imported event; the
+// condition is repeated here too so this line still carries its own marker
+// for tools/audit-checks/check_event_visibility.py, imported events are
+// read-only (#514 D5)).
+$stmt = $mysqli->prepare('SELECT eventName, startDateTime, locationName FROM tblEvents WHERE eventID = ? AND externalFeedID IS NULL');
 $stmt->bind_param('i', $eventId);
 $stmt->execute();
 $event = $stmt->get_result()->fetch_assoc();
@@ -68,10 +73,21 @@ $momentMeta = [
 // 📊 Sparkline scale.
 $maxTrend = max(1, max(array_column($trend, 'count')));
 
-// 🔔 "We're live now" push (#322) — same handler as /admin/livestream,
-// posted here with eventID + a returnTo so the host stays on this console.
+// 🔔 "We're live now" push (#322) — the code that acts on it is
+// web/_apps/admin/livestream/index.php, which answers at `admin/livestream/channels`.
+// It is posted there with eventID + a returnTo so the host stays on this console.
+//
+// ⚠️ WHAT WAS WRONG HERE (#612): the form below posted to `admin/livestream`. That is a
+// different page (the livestream dashboard, admin/livestream/dashboard.php), and it reads
+// nothing that is posted to it, so pressing the button did nothing at all, with or without
+// a form token. The comment above used to say "same handler as /admin/livestream", which
+// was the mistake in words. Pressing the button now REALLY sends the push notification to
+// members (it never has, on any installation); see the handler for who receives it.
+// Checked by tools/go-live-button-selftest.php, which never sends a real push.
 $pushConfigured = WebPush::isConfigured();
 $currentlyLive  = Livestream::currentlyLive($siteId);
+// Who may press the button: the same two calls the handler makes (see the comment at the button).
+$mayPress = HostConsole::eventBelongsToSite($eventId, $siteId) === true && Auth::isCoordinatorOf($eventId) === true;
 
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
 $flashType = $_SESSION['flash_type'] ?? '';
@@ -91,7 +107,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div>
             <h1 class="h4 mb-1"><i class="fa-solid fa-headset me-2 text-primary"></i><?php echo htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF-8'); ?></h1>
             <p class="text-muted small mb-0">
-                <?php echo htmlspecialchars(date('l j M Y, H:i', strtotime((string) $event['startDateTime'])), ENT_QUOTES, 'UTF-8'); ?>
+                <?php /* #777: a wall-clock reading, put into words without making it a moment */ echo htmlspecialchars(\Portal\Core\I18n::formatClockDateTime((string) $event['startDateTime'], 'l j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                 <?php if (!empty($event['locationName'])): ?>
                     &middot; <?php echo htmlspecialchars((string) $event['locationName'], ENT_QUOTES, 'UTF-8'); ?>
                 <?php endif; ?>
@@ -99,18 +115,46 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
         </div>
         <div class="d-flex gap-2">
-            <form method="post" action="/admin/livestream" class="d-inline">
+            <?php // WHO IS SHOWN THE BUTTON (#612). First round: it was drawn for everybody the gate at the top lets in,
+                  // but the page it posts to answered only administrators, so a coordinator got a bare "Access
+                  // Denied"; it was then drawn for administrators only. The owner has since decided (13 October 2026)
+                  // that an event's coordinator may send "We're live" for THEIR event, and that page now lets them,
+                  // for the posted event only. So the button is drawn for whoever that page will let press it, and it
+                  // asks with the SAME two calls that page makes ($mayPress, set above): the event belongs to this
+                  // organisation, and Auth::isCoordinatorOf() for it (true for an administrator too). They are not
+                  // rewritten here in another shape. WHAT THIS CANNOT DO: it cannot make the two agree if one of
+                  // them is changed later. tools/go-live-button-selftest.php checks that the button is drawn exactly
+                  // when a press is accepted for seven kinds of person: a coordinator of the event, a coordinator of
+                  // another event, a coordinator of an event of another organisation, an ordinary member, a
+                  // coordinator whose place was withdrawn, and the coordinator of a deleted event and of an
+                  // imported one. Not for any other kind (an administrator is checked by pressing). ?>
+            <?php if ($mayPress === true): ?>
+            <form method="post" id="golive-form" action="<?php echo htmlspecialchars(Site::url('admin/livestream/channels'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="notify_live">
                 <input type="hidden" name="eventID" value="<?php echo (int) $eventId; ?>">
-                <input type="hidden" name="returnTo" value="/admin/host-console/event?id=<?php echo (int) $eventId; ?>">
+                <input type="hidden" name="returnTo" value="<?php echo htmlspecialchars(Site::url('admin/host-console/event'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $eventId; ?>">
                 <button type="submit" class="btn btn-sm btn-primary"
                         <?php echo ($pushConfigured === false || $currentlyLive === null) ? 'disabled' : ''; ?>
                         title="<?php echo $pushConfigured === false ? 'Configure Web Push at /admin/integrations/push first' : ($currentlyLive === null ? 'No channel is currently in its scheduled live window' : 'Send a push to everyone subscribed to the livestream channel'); ?>">
                     <i class="fa-solid fa-bullhorn me-1"></i>Send "We're live"
                 </button>
             </form>
-            <a href="/admin/host-console" class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
+            <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+            // 🛑 Switch the button off the moment the form is sent, so a double-click cannot send it twice with
+            // the same form token (the second would be refused and the person left on an error page). #612
+            (function () {
+                'use strict';
+                var form = document.getElementById('golive-form');
+                if (form === null) { return; }
+                form.addEventListener('submit', function () {
+                    var button = form.querySelector('button[type="submit"]');
+                    if (button !== null) { button.disabled = true; }
+                });
+            }());
+            </script>
+            <?php endif; ?>
+            <a href="<?php echo htmlspecialchars(Site::url('admin/host-console'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
         </div>
     </div>
 
@@ -163,12 +207,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endforeach; ?>
     </div>
     <p class="small text-muted mb-3">
-        Increment counters at <a href="/calendar/event/decisions?eventID=<?php echo $eventId; ?>">Decision moments</a>.
+        Increment counters at <a href="<?php echo htmlspecialchars(Site::url('calendar/event/decisions'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>">Decision moments</a>.
     </p>
 
     <h2 class="h6">Latest salvation cards (<?php echo count($cards); ?>)</h2>
     <?php if (count($cards) === 0): ?>
-        <p class="text-muted small">No cards received for this event yet. Public form: <a href="/decision-card?eventID=<?php echo $eventId; ?>">/decision-card?eventID=<?php echo $eventId; ?></a></p>
+        <p class="text-muted small">No cards received for this event yet. Public form: <a href="<?php echo htmlspecialchars(Site::url('decision-card'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>">/decision-card?eventID=<?php echo $eventId; ?></a></p>
     <?php else: ?>
         <div class="portal-data-list">
         <?php foreach ($cards as $c):
@@ -193,7 +237,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endforeach; ?>
         </div>
         <p class="small text-muted mt-2">
-            Manage all cards at <a href="/admin/decision-cards">/admin/decision-cards</a>.
+            Manage all cards at <a href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>">/admin/decision-cards</a>.
         </p>
     <?php endif; ?>
 
@@ -237,13 +281,39 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </form>
 </div>
 
-<script>
+<script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 (function () {
     'use strict';
     const form   = document.getElementById('hostPromptForm');
     const status = document.getElementById('hostPromptStatus');
     if (!form) { return; }
-    const csrf = <?php echo json_encode(\Portal\Core\Auth::csrfToken()); ?>;
+    // 🔄 `let`, not `const`, and deliberately so. The portal REPLACES the
+    //    anti-forgery token every time it accepts one, so the value this page
+    //    was drawn with is spent as soon as the first prompt is published. This
+    //    form clears its fields and stays on the page, which made the second
+    //    prompt fail — a 403 that showed only as "HTTP 403" (#634). It is
+    //    reassigned from every answer below. A `const` here cannot be updated
+    //    at all, which is what made the fault permanent rather than passing.
+    let csrf = <?php echo json_encode(\Portal\Core\Auth::csrfToken()); ?>;
+
+    // Store a replacement token from an answer, through the ONE shared helper
+    // in portal.js, and keep this page's copy in step with it.
+    const rememberCsrf = (answer) => {
+        if (window.Portal && typeof window.Portal.rememberCsrf === 'function') {
+            if (window.Portal.rememberCsrf(answer) === true) {
+                csrf = window.Portal.csrf() || csrf;
+                return;
+            }
+        }
+        // portal.js not loaded on this page for some reason: fall back to
+        // reading the answer directly rather than silently keeping a spent
+        // token. Both answer shapes are accepted, as the helper accepts them.
+        if (answer && answer.meta && typeof answer.meta.csrfToken === 'string' && answer.meta.csrfToken !== '') {
+            csrf = answer.meta.csrfToken;
+        } else if (answer && typeof answer.csrfToken === 'string' && answer.csrfToken !== '') {
+            csrf = answer.csrfToken;
+        }
+    };
 
     form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -258,15 +328,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ctaUrl: form.elements['ctaUrl'].value,
         };
         try {
-            const r = await fetch('/api/livechat/prompt-publish', {
+            const r = await fetch('<?php echo Router::urlForScript('api/livechat/prompt-publish'); ?>', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
                 body: JSON.stringify(payload),
                 credentials: 'same-origin',
             });
             const j = await r.json().catch(() => null);
+            // Before anything else: a refusal reached AFTER the token check has
+            // still spent the token, so the replacement is taken from a failure
+            // just as it is from a success.
+            rememberCsrf(j);
             if (!r.ok) {
-                const msg = (j && j.error && (j.error.message || j.error)) || ('HTTP ' + r.status);
+                // ApiResponse sends a refusal as {status:'error', message:'…'}.
+                // This used to read `j.error`, which that envelope never carries,
+                // so every refusal showed as a bare "HTTP 403" and the handler's
+                // own words — the reason — were thrown away (#634).
+                const msg = (j && (j.message || (j.error && (j.error.message || j.error)))) || ('HTTP ' + r.status);
                 status.innerHTML = '<span class="text-danger">' + String(msg).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'})[c]) + '</span>';
                 return;
             }

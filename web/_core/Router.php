@@ -39,6 +39,34 @@ use mysqli;
 class Router
 {
     /**
+     * The first part of every address handleSpecialRoutes() answers itself,
+     * WITHOUT ever consulting tblRoutes — 'login', 'logout', 'offline',
+     * 'health', the OAuth callback prefix 'login/...', the API prefix 'api',
+     * and every short public-link prefix ('e', 'a', 'os', 'f') and GS1
+     * Digital Link prefix ('01', '8003', '8004') handleSpecialRoutes() below
+     * recognises.
+     *
+     * This is the ONLY hand-typed part of the reserved-organisation-key list
+     * (#515, see ReservedKeys::all()) — everything else that list reserves is
+     * read LIVE from tblRoutes or the real web root, so it cannot go stale.
+     * This constant CAN go stale, because handleSpecialRoutes() is a method
+     * body full of `$path === '...'` and `str_starts_with($path, '...')`
+     * literals, not rows in a table nothing here can query.
+     *
+     * `tools/audit-checks/check_reserved_site_keys.py` closes that gap by
+     * PARSING handleSpecialRoutes() itself and failing the build the moment
+     * this constant and that method disagree in EITHER direction — an
+     * address added to the method without being added here, or a name kept
+     * here after the matching code was removed. Add a special route → add
+     * its first part here, in the SAME change, or the build fails.
+     *
+     * @var list<string>
+     */
+    public const SPECIAL_ROUTE_FIRST_SEGMENTS = [
+        '01', '8003', '8004', 'a', 'api', 'e', 'f', 'health', 'login', 'logout', 'offline', 'os', 'w',
+    ];
+
+    /**
      * Main dispatch method - called by front controllers.
      *
      * @param mysqli $db Active MySQLi database connection
@@ -79,21 +107,44 @@ class Router
             return;
         }
 
-        // 🛡️ If the route is protected, enforce authentication
-        if ($route['isProtected'] === '1') {
+        // 🛡️ If the route is protected, send a signed-out visitor to sign in.
+        //
+        //    This used to test only `=== '1'`, the TEXT "1". But the route is
+        //    read through a prepared statement, and a prepared statement hands
+        //    back a yes/no column as the whole NUMBER 1, not as text. A number
+        //    is never identical to text, so the test was false for every route
+        //    and this line never sent anybody to sign in. Any page without a
+        //    sign-in check of its own was open to the whole internet — proved on
+        //    13 September 2026 for the expenses treasury queue (claimants'
+        //    names and amounts), expense submission and approval, the
+        //    dashboard, attendance and the support page (issue #497).
+        //
+        //    Both forms are accepted, so this keeps working if the route is ever
+        //    read by a plain query instead, which returns text.
+        //
+        //    Scheduled jobs must NOT be seeded as protected: they arrive with a
+        //    token and no session, so this line would quietly redirect them to
+        //    the sign-in page and the job would never run. Every scheduled job
+        //    therefore lives at a `cron/...` address seeded with isProtected = 0
+        //    and checks its own token (see web/_apps/cron/).
+        if ($route['isProtected'] === 1 || $route['isProtected'] === '1') {
             Auth::requireLogin();
         }
 
         // 📂 Build the full path to the target app file. Try PORTAL_APPS
         //    first (where all app controllers live after #159), then fall
-        //    back to public_html/ for the small set of entry-point pages
-        //    that intentionally live in the webroot (Swagger UI, openapi.json,
-        //    Apache ErrorDocument target, PWA offline fallback).
+        //    back to the web folder for the small set of entry-point pages
+        //    that intentionally live there (the manifest, openapi.json,
+        //    robots.txt, the sitemap).
+        //
+        //    The web folder is PORTAL_WEBROOT, which the front controller set
+        //    to its own folder. It used to be spelt 'public_html' here, so on
+        //    hosting that calls the web folder anything else those four
+        //    addresses answered "page not found".
         $relTarget = str_replace('/', DIRECTORY_SEPARATOR, $route['targetFile']);
         $targetFile = PORTAL_APPS . DIRECTORY_SEPARATOR . $relTarget;
         if (is_readable($targetFile) === false) {
-            $fallbackFile = PORTAL_ROOT . DIRECTORY_SEPARATOR . 'public_html'
-                          . DIRECTORY_SEPARATOR . $relTarget;
+            $fallbackFile = PORTAL_WEBROOT . DIRECTORY_SEPARATOR . $relTarget;
             if (is_readable($fallbackFile) === true) {
                 $targetFile = $fallbackFile;
             } else {
@@ -120,8 +171,13 @@ class Router
         //    registered AND disabled, render a friendly 403 explaining why
         //    instead of letting the user hit a half-broken handler.
         //    Routes not owned by any registered app pass through unchanged.
+        //    A page that decides its own organisation asks that organisation's
+        //    switch itself (AppRegistry::ROUTES_JUDGING_THEIR_OWN_ORGANISATION,
+        //    #493 P2b): this test reads the ADDRESS's organisation, which for
+        //    such a page is the wrong one.
         $owningApp = AppRegistry::appForRoute($path);
-        if ($owningApp !== null && AppRegistry::isEnabled((string) $owningApp['slug']) === false) {
+        if ($owningApp !== null && isset(AppRegistry::ROUTES_JUDGING_THEIR_OWN_ORGANISATION[$path]) === false
+            && AppRegistry::isEnabled((string) $owningApp['slug']) === false) {
             self::renderAppDisabled($owningApp);
             return;
         }
@@ -154,10 +210,12 @@ class Router
     {
         // 📝 Get the raw URI and strip the query string
         $uri = $_SERVER['REQUEST_URI'] ?? '/';
-        $path = parse_url($uri, PHP_URL_PATH);
-        if ($path === null || $path === false) {
-            $path = '/';
-        }
+        // An address PHP cannot read counts as "/". Site::pathOfRequest() is
+        // the rule for that shared by the three readers that decide where a
+        // request lands — this one, Site::detectFromPath() and the redirect
+        // judge (#910) — so they cannot disagree. See its docblock for the
+        // other path readers, which are deliberately separate.
+        $path = Site::pathOfRequest(is_string($uri) === true ? $uri : '/') ?? '/';
 
         // 🔤 Normalise: lowercase, trim slashes, collapse double slashes
         $path = strtolower(trim($path, '/'));
@@ -165,7 +223,18 @@ class Router
 
         // 🌐 In path-prefix multisite mode, strip the site key from the URL
         // E.g. /cambridge/expenses → expenses (Site::preDetect already stored the prefix)
-        $sitePrefix = Site::pathPrefix();
+        //
+        // The prefix is lower-cased here because the path was, two lines up.
+        // Site::pathPrefix() gives the part AS IT WAS TYPED, and the database
+        // finds the organisation whatever capitals were used. So
+        // "/CAMBRIDGE/expenses" was taken for Cambridge, and then compared
+        // "cambridge/expenses" with "CAMBRIDGE/": no match, the part stayed
+        // on the path, and every page answered "not found" (#536). With no
+        // first part in use the prefix is '' and this changes nothing.
+        // WHAT IT DOES NOT DO: it does not change the part the links on the
+        // page are built with. Site::url() still uses it as typed, so the
+        // person stays at the spelling they came in on.
+        $sitePrefix = strtolower(Site::pathPrefix());
         if ($sitePrefix !== '' && str_starts_with($path, $sitePrefix . '/') === true) {
             $path = substr($path, strlen($sitePrefix) + 1);
         } elseif ($sitePrefix !== '' && $path === $sitePrefix) {
@@ -188,6 +257,22 @@ class Router
      */
     private static function handleSpecialRoutes(string &$path): bool
     {
+        // 🔌 Hand these pages the same two things dispatch() hands an ordinary
+        //    page. Without this line they get NOTHING, because a file loaded
+        //    from inside a method sees only that method's own local variables —
+        //    and this method had none to give.
+        //
+        //    Two pages were broken by that and nobody had noticed:
+        //    `auth/login/webauthn.php` (signing in with a passkey) and
+        //    `calendar/public-landing.php` (the public page for a single event,
+        //    at /e/{name}). Both ask the database for things using `$mysqli`,
+        //    and `$mysqli` was simply not there, so both stopped dead.
+        //
+        //    Both of the other two routers already do exactly this — see
+        //    `dispatch()` below and `ApiRouter::dispatch()`. This one was the
+        //    odd one out, which is why the pages it loads were the broken ones.
+        global $mysqli, $SETTINGS;
+
         // 🏠 Empty path → dashboard (default home page). Rewriting $path
         //    here (by reference) then returning false lets dispatch()
         //    fall through to the normal tblRoutes lookup using routeKey
@@ -234,12 +319,14 @@ class Router
         }
 
         // 📵 Offline fallback page (served by service worker when no network)
-        //    Lives in public_html/offline/ rather than _apps/ — the service
-        //    worker fetches it via a direct URL, and Apache must be able to
-        //    serve it as a static asset under the webroot.
+        //    Lives in offline/ in the web folder rather than in _apps/ — the
+        //    service worker fetches it via a direct URL, and Apache must be
+        //    able to serve it as a static asset under the webroot.
+        //    PORTAL_WEBROOT, not the name 'public_html': see the note where
+        //    bootstrap.php defines it. Auth::offlinePageAnswered() looks for
+        //    this same file by the same constant, and the two must agree.
         if ($path === 'offline') {
-            require PORTAL_ROOT . DIRECTORY_SEPARATOR . 'public_html'
-                  . DIRECTORY_SEPARATOR . 'offline' . DIRECTORY_SEPARATOR . 'index.php';
+            require PORTAL_WEBROOT . DIRECTORY_SEPARATOR . 'offline' . DIRECTORY_SEPARATOR . 'index.php';
             return true;
         }
 
@@ -253,6 +340,26 @@ class Router
         if (str_starts_with($path, 'api/') === true) {
             ApiRouter::dispatch($path);
             return true;
+        }
+
+        // 🚪 'w' is the public door's (#493 P4a). A door address — and, since
+        //    round 1 of P4a's check, one behind a path-mode organisation
+        //    prefix (/cambridge/w/…) — is answered by web/public_html/index.php
+        //    long before the router, so this is only a BACKSTOP for a /w/
+        //    address nothing earlier recognised. It must never fall through
+        //    to tblRoutes, and reserving 'w' here also reserves it as an
+        //    organisation key (ReservedKeys).
+        //    Repeated slashes (//w/…, /{key}//w/…) and an inactive
+        //    organisation's prefix are caught there too since round 2.
+        //    ⚠️ It is NOT the door's identical 404, said rather than hidden:
+        //    by the time the router runs, Auth::ensureSession() has started a
+        //    session, so a session file exists, a new visitor may be sent a
+        //    session cookie, and the header callback that session start
+        //    registers adds X-Offline-Copy AFTER notFound() has cleared the
+        //    headers (round 2 of P4a's check: an earlier version of this note
+        //    said notFound() removed it here, which was untrue).
+        if ($path === 'w' || str_starts_with($path, 'w/') === true) {
+            PublicDoor::notFound();
         }
 
         // 📣 Per-event public landing page (#346) — short URL /e/<slug>.
@@ -398,7 +505,9 @@ class Router
      * @param mysqli $db   Database connection
      * @param string $path The normalised request path (used as routeKey)
      *
-     * @return array{routeKey: string, targetFile: string, isProtected: string}|null
+     * @return array{routeKey: string, targetFile: string, isProtected: int|string}|null
+     *         isProtected arrives as the number 1 or 0 through this prepared
+     *         statement — see the comment in dispatch() for why that matters.
      */
     private static function findRoute(mysqli $db, string $path): ?array
     {
@@ -434,31 +543,78 @@ class Router
      * than a generic 403 so users understand the feature isn't broken,
      * just turned off.
      *
+     * THE PAGE USED TO NAME THE WRONG APP (#570). The header template is
+     * loaded INSIDE this function, so it shares this function's variables,
+     * and the menu it draws (templates/nav.php) writes `$appName` once for
+     * every app in the menu. This function had put the switched-off app's
+     * name in `$appName` before loading the header, so by the time the
+     * heading was printed it held the LAST app in the menu: with Approvals
+     * switched off the page said "Forms Builder is disabled" (seen by the
+     * part 8 self-test, 5 October 2026). The description was not
+     * overwritten, so name and description could disagree.
+     *
+     * The two values now have names the templates do not use.
+     * `tools/app-switch-selftest.php` reads the templates and fails if a
+     * variable this function sets before the header and reads after it is
+     * ever one the templates assign. Do not rename them back.
+     *
+     * The two links are built by Router::url(), as the menu's are, so they
+     * stay inside the organisation's own address when organisations are
+     * told apart by the first part of the address; they used to be the
+     * bare `/admin/apps` and `/`, which left it.
+     *
      * @param array<string, mixed> $app Metadata from AppRegistry.
      */
     public static function renderAppDisabled(array $app): void
     {
         http_response_code(403);
-        $pageTitle   = 'App disabled';
-        $pageSection = '';
-        $breadcrumbs = [];
-        $appName     = (string) ($app['name'] ?? 'This app');
-        $appDesc     = (string) ($app['description'] ?? '');
+        $pageTitle       = 'App disabled';
+        $pageSection     = '';
+        $breadcrumbs     = [];
+        $disabledAppName = (string) ($app['name'] ?? 'This app');
+        $disabledAppDesc = (string) ($app['description'] ?? '');
         require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
         echo '<div class="portal-error-page text-center py-5">';
         echo '<div class="portal-error-code"><i class="fa-solid fa-power-off text-muted"></i></div>';
-        echo '<h1 class="portal-error-title">' . htmlspecialchars($appName, ENT_QUOTES, 'UTF-8') . ' is disabled</h1>';
-        if ($appDesc !== '') {
-            echo '<p class="text-muted">' . htmlspecialchars($appDesc, ENT_QUOTES, 'UTF-8') . '</p>';
+        echo '<h1 class="portal-error-title">' . htmlspecialchars($disabledAppName, ENT_QUOTES, 'UTF-8') . ' is disabled</h1>';
+        if ($disabledAppDesc !== '') {
+            echo '<p class="text-muted">' . htmlspecialchars($disabledAppDesc, ENT_QUOTES, 'UTF-8') . '</p>';
         }
         if (App::isAdmin() === true) {
-            echo '<p>An administrator can enable this app at <a href="/admin/apps">/admin/apps</a>.</p>';
+            echo '<p>An administrator can enable this app at <a href="'
+                . htmlspecialchars(self::url('admin/apps'), ENT_QUOTES, 'UTF-8') . '">Admin &rarr; Apps</a>.</p>';
         } else {
             echo '<p>Please ask an administrator if you need this feature.</p>';
         }
-        echo '<a href="/" class="btn btn-primary"><i class="fa-solid fa-house-chimney me-1"></i> Return to portal</a>';
+        echo '<a href="' . htmlspecialchars(self::url(''), ENT_QUOTES, 'UTF-8')
+            . '" class="btn btn-primary"><i class="fa-solid fa-house-chimney me-1"></i> Return to portal</a>';
         echo '</div>';
         require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    }
+
+    /**
+     * The one answer for an event the viewer may not see, whatever the
+     * reason: missing, deleted, a draft, or internal and the viewer may not
+     * see it. All the same page, on purpose, so the answer cannot be used to
+     * learn which events exist (#532). 404 underneath, so a search engine
+     * drops a dead address — this replaces an earlier answer (a 302 sign-in
+     * redirect) that told a search engine nothing and asked somebody
+     * following a DEAD link to sign in for something that no longer exists,
+     * an answer the owner changed on 20 September 2026. Also carries a
+     * sign-in link for anybody who has an account, since a genuinely
+     * refused event usually means "you are not signed in" or "you are
+     * signed in as the wrong account".
+     *
+     * A GET page calls this then `return`s; a POST handler calls it then
+     * `exit()`s (mirrors Auth::requireLogin()'s own calling convention).
+     *
+     * WHAT THIS CANNOT DO: tell the visitor which of the reasons applies —
+     * that is the entire point of giving every reason the same page.
+     */
+    public static function renderEventUnavailable(): void
+    {
+        http_response_code(404);
+        require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'event-unavailable.php';
     }
 
     /**
@@ -497,7 +653,12 @@ class Router
                . '<head><meta charset="utf-8"><title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</title></head>';
             echo '<body style="font-family:system-ui;text-align:center;padding:4rem;">';
             echo '<h1>' . $code . '</h1><p>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</p>';
-            echo '<a href="/">Return to Portal</a></body></html>';
+            // 🏢 The organisation's own front page, built like every other
+            //    link (#536). This was the bare "/", which under "the first
+            //    part of the address" is the DEFAULT organisation's front
+            //    page, so the one link on this page led out of the
+            //    organisation the person was in.
+            echo '<a href="' . htmlspecialchars(self::url(''), ENT_QUOTES, 'UTF-8') . '">Return to Portal</a></body></html>';
         }
     }
 
@@ -551,9 +712,21 @@ class Router
         $overall = $dbStatus === 'ok' ? 'ok' : 'degraded';
         http_response_code($dbStatus === 'ok' ? 200 : 503);
 
+        // 🧭 `channelSource` says HOW the channel in `env` was decided:
+        //    'environment' (the PORTAL_ENV setting), 'file' (the `.channel`
+        //    file), 'folder' (the web folder is named public_html,
+        //    public_html_beta or public_html_dev) or 'assumed' (nothing
+        //    says, so the portal takes itself to be live: see Channel.php).
+        //    It is here so that whoever uploads the code, or a monitor, can
+        //    see at once that an installation's channel was never written
+        //    down, from an address that answers without a sign-in on every
+        //    channel. For an assumed channel it is the ONLY sign visible
+        //    from outside. It gives away no more than `env` beside it
+        //    already does.
         echo json_encode([
             'status'     => $overall,
             'env'        => PORTAL_ENV,
+            'channelSource' => PORTAL_ENV_SOURCE,
             'version'    => App::version(),
             'phpVersion' => PHP_VERSION,
             'siteID'     => Site::id(),
@@ -564,8 +737,25 @@ class Router
     }
 
     /**
-     * Generate a clean URL for a given route key.
-     * Useful for building links in templates without hardcoding paths.
+     * 🔗 The address of a page, inside the organisation being looked at.
+     *
+     * THIS IS NOW ONE LINE THAT ASKS Site::url() (#536). The two used to be
+     * two copies of one rule. They agreed on every page, but nothing made
+     * them agree, and the next change to how an organisation's part of the
+     * address is added would have had to be made twice. Site::url() is the
+     * rule; this is the older name for it, kept because more than a
+     * hundred calls already use it (120 on 13 October 2026; Site::url()
+     * itself is called more than twice as often).
+     *
+     * WHAT IT CANNOT DO
+     *   - It does not check that the address is a registered one;
+     *     routeExists() below does that.
+     *   - It builds an address for the organisation THIS request is in. It
+     *     cannot build one for another organisation, or a whole address with
+     *     a host name for an e-mail.
+     *   - During start-up, before Site::init() has run, it adds no
+     *     organisation's part (the old copy did). Nothing builds an address
+     *     that early.
      *
      * @param string $routeKey The route key (e.g. "expenses/submit")
      *
@@ -573,12 +763,47 @@ class Router
      */
     public static function url(string $routeKey): string
     {
-        // 🌐 In path-prefix multisite mode, prepend the site key to the URL
-        $prefix = Site::pathPrefix();
-        if ($prefix !== '') {
-            return '/' . $prefix . '/' . ltrim($routeKey, '/');
-        }
-        return '/' . ltrim($routeKey, '/');
+        return Site::url($routeKey);
+    }
+
+    /**
+     * 📜 The same address, made safe to sit INSIDE a quoted string in a
+     * script that a page prints:
+     *
+     *     fetch('<?php echo Router::urlForScript('geo/lookup'); ?>', { … })
+     *
+     * WHY NOT htmlspecialchars(). Inside a <script> element the browser does
+     * not turn "&amp;" back into "&", so an address escaped for HTML would
+     * be sent with the escapes still in it. A script needs its own escaping:
+     * a quote, "<", ">" and "&" are written as \uXXXX, and a backslash as
+     * two backslashes. A script reads each back as the character, and none
+     * of them can end the string or end the <script> element.
+     *
+     * WHY NOT json_encode() ON ITS OWN, WHICH PRINTS ITS OWN QUOTES. The
+     * pages this is used in already have quotes round the address, some
+     * single and some double. Keeping the page's own quotes means that with
+     * no organisation's part in use the page comes out byte for byte as it
+     * did before, which is how the link sweep is proved to have changed
+     * nothing for an ordinary installation (#536).
+     *
+     * WHAT IT CANNOT DO: it is not safe inside a string written between
+     * backticks (a "${" is not escaped), nor outside quotes altogether. Put
+     * it between single or double quotes only.
+     *
+     * @param string $routeKey The route key (e.g. "geo/lookup")
+     *
+     * @return string The address, with no quotes of its own
+     */
+    public static function urlForScript(string $routeKey): string
+    {
+        $quoted = json_encode(
+            Site::url($routeKey),
+            JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+
+        // json_encode() gives the text with a double quote at each end; the
+        // page supplies its own, so both are taken off.
+        return $quoted === false ? '' : substr($quoted, 1, -1);
     }
 
     /**

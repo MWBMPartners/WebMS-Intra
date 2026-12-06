@@ -87,6 +87,48 @@ final class ApiAuth
     /* ====================================================================== */
 
     /**
+     * The request's `Authorization` header, or '' when there is none. THE ONE
+     * PLACE it is read (#1153): an API key, the API description and the mail
+     * queue job all ask here, never `$_SERVER` themselves.
+     *
+     * WHY SO MANY SOURCES. Under Apache with PHP as a MODULE the header never
+     * reaches `$_SERVER` unless the web root's `.htaccess` copies it (the
+     * `E=HTTP_AUTHORIZATION` rule there), and a rewrite makes the copy appear
+     * as `REDIRECT_HTTP_AUTHORIZATION`. Where the rule cannot run, PHP's own
+     * header functions sometimes still hold it. What this CANNOT cover: a
+     * PHP-FPM or CGI host whose web server strips the header before PHP
+     * starts (that needs that server's own setting), which is untested here.
+     * Never log or print the value: it is a secret.
+     *
+     * @return string
+     */
+    public static function authorizationHeader(): string
+    {
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $name) {
+            $value = $_SERVER[$name] ?? null;
+            if (is_string($value) === true && $value !== '') {
+                return $value;
+            }
+        }
+        foreach (['getallheaders', 'apache_request_headers'] as $fn) {
+            if (function_exists($fn) === false) {
+                continue;
+            }
+            $headers = $fn();
+            if (is_array($headers) === false) {
+                continue;
+            }
+            foreach ($headers as $key => $value) {
+                if (is_string($key) === true && strcasecmp($key, 'Authorization') === 0
+                    && is_string($value) === true && $value !== '') {
+                    return $value;
+                }
+            }
+        }
+        return '';
+    }
+
+    /**
      * True when the request carries an `Authorization: Bearer wbms_…` header.
      * Only OUR token prefix counts — any other bearer scheme is ignored here so
      * the session path handles it (future-proofs OAuth without hijacking it).
@@ -95,11 +137,7 @@ final class ApiAuth
      */
     public static function isBearer(): bool
     {
-        $auth = (string) (
-            $_SERVER['HTTP_AUTHORIZATION']
-            ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-            ?? ''
-        );
+        $auth = self::authorizationHeader();
         if (str_starts_with($auth, 'Bearer ') === false) {
             return false;
         }
@@ -128,11 +166,7 @@ final class ApiAuth
         if (self::isBearer() === false) {
             return null;
         }
-        $auth  = (string) (
-            $_SERVER['HTTP_AUTHORIZATION']
-            ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-            ?? ''
-        );
+        $auth  = self::authorizationHeader();
         $token = trim(substr($auth, 7));
         // findByPlaintext returns null for unknown/expired/revoked tokens.
         self::$keyRow = ApiKey::findByPlaintext($token);
@@ -178,7 +212,7 @@ final class ApiAuth
      * Terminates 401/403/429 on failure.
      *
      * @param string $scope             The resource:read scope the key must hold.
-     * @param bool   $sessionNeedsAdmin Session-mode reads that are admin-only.
+     * @param bool   $sessionNeedsAdmin Session-mode reads that are admin-only. This means any administrator of the organisation that is open (`App::isAdmin()`), and a site administrator counts. It is NOT a check for a global administrator; use `App::isRootAdmin()` or `AccountGuard::actorIsGlobal()` for that (#518).
      *
      * @return void
      */
@@ -206,7 +240,7 @@ final class ApiAuth
      * Terminates 401/403/429 on failure.
      *
      * @param string $scope             The resource:write scope the key must hold.
-     * @param bool   $sessionNeedsAdmin Session-mode writes that require admin (default true).
+     * @param bool   $sessionNeedsAdmin Session-mode writes that require admin (default true). This means any administrator of the organisation that is open (`App::isAdmin()`), and a site administrator counts. It is NOT a check for a global administrator; use `App::isRootAdmin()` or `AccountGuard::actorIsGlobal()` for that (#518).
      *
      * @return array<string,mixed> The decoded JSON request body ([] when absent/invalid).
      */
@@ -300,7 +334,9 @@ final class ApiAuth
                 header('Retry-After: ' . RateLimiter::retryAfter($bucket, $max, $windowSecs));
                 ApiResponse::error('Rate limit exceeded', 429);
             }
-            RateLimiter::recordHit($bucket, $windowSecs);
+            // 🧹 The family prefix (#712). Without it the tidy-up matches only
+            //    THIS key's bucket, so a key used once leaves a row for ever.
+            RateLimiter::recordHit($bucket, $windowSecs, 'apikey:');
         }
     }
 
@@ -332,6 +368,41 @@ final class ApiAuth
     public static function rotatedCsrf(): ?string
     {
         return self::$rotatedCsrf;
+    }
+
+    /**
+     * Record that THIS request's anti-forgery check passed and consumed the
+     * token, so the replacement travels back in the answer.
+     *
+     * WHY THIS EXISTS, AND WHY IT IS NOT A SECOND WAY OF DOING THINGS.
+     * `requireWrite()` above is the house way, and it records the rotation
+     * itself — a handler that uses it needs nothing from here. But four
+     * handlers deliberately do NOT use it: their sign-in rules are their own
+     * (a stream moderator, an event's coordinator, the person's own prayer
+     * request, the person's own tour), and `requireWrite()` would also let an
+     * API key through, which none of them is meant to accept. Before this
+     * method existed, those handlers checked the token with
+     * `Auth::verifyCsrf()`, which REPLACES it on every acceptance, and then
+     * answered without the replacement. A page that posts in the background
+     * keeps the token it was drawn with, so the SECOND press was refused —
+     * silently, because the refusal is a 403 the script ignored. That was
+     * live on the live-chat moderation page and the Host Console (#634).
+     *
+     * This is still ONE place deciding what the replacement is: the value
+     * comes from `Auth::csrfToken()`, exactly as `requireWrite()` takes it,
+     * and `ApiResponse` publishes it in `meta.csrfToken` on the success AND
+     * on every refusal reached after this point.
+     *
+     * CALL IT IMMEDIATELY AFTER a `verifyCsrf()` that passed, and nowhere
+     * else. Calling it without a passed check would hand out a token the
+     * request never earned; calling it late leaves the refusals in between
+     * carrying nothing, which is the half-fix #634 warns about.
+     *
+     * @return void
+     */
+    public static function noteCsrfRotation(): void
+    {
+        self::$rotatedCsrf = Auth::csrfToken();
     }
 
     /**

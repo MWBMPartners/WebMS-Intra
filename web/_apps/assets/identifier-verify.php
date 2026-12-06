@@ -18,7 +18,7 @@
  * the same shape as `identifiers-save.php`'s own single-route-multi-
  * outcome controller.
  *
- * Gate: admin OR asset_manager role ONLY — same manager-only gate as
+ * Gate: an administrator, or a role this organisation has pointed "Manage the asset register" at (#727; `asset_manager` as shipped) — same manager-only gate as
  * `identifiers-save.php`/`owners-save.php` (deliberately NOT widened to
  * `isResponsibleFor()`; curating/verifying identifiers is a manager
  * action, same rationale as `identifiers-save.php`'s own header).
@@ -39,6 +39,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -48,13 +50,17 @@ Auth::requireLogin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
-// 🛡️ Manager gate — admins or the asset_manager role only. See file
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before. See file
 // header for why this is deliberately NOT widened to isResponsibleFor().
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     http_response_code(403);
     exit('Forbidden');
 }
@@ -73,7 +79,7 @@ $asset = $assetId > 0 ? AssetRegister::get($assetId) : null;
 if ($asset === null || $identifierId <= 0) {
     $_SESSION['flash_msg']  = 'Asset not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -84,5 +90,5 @@ $_SESSION['flash_type'] = $result['ok'] === true
     ? ($result['verified'] === true ? 'success' : 'warning')
     : 'danger';
 
-header('Location: /assets/item?id=' . $assetId);
+header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
 exit();

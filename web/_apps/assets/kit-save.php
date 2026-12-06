@@ -22,7 +22,7 @@
  * does not duplicate any of that validation. Replaces the Phase 3 Pass 1
  * stub that shipped only the route + a "coming later" placeholder page.
  *
- * Gate: admin OR asset_manager role ONLY — same manager-only gate as
+ * Gate: an administrator, or a role this organisation has pointed "Manage the asset register" at (#727; `asset_manager` as shipped) — same manager-only gate as
  * owners-save.php (managing kit membership is a register-management action,
  * not something a merely-responsible owner-party or lending/maintenance
  * authority needs — mirrors that file's own header rationale).
@@ -42,6 +42,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -51,16 +53,20 @@ Auth::requireLogin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
-// 🛡️ Manager gate — admins or the asset_manager role only. See file header
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before. See file header
 // for why this is deliberately NOT widened to isResponsibleFor().
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     $_SESSION['flash_msg']  = "You don't have permission to manage asset kits.";
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -106,6 +112,6 @@ switch ($action) {
 // 🔙 Back to the parent kit's own item.php page — falls back to the
 // register index if no valid parentAssetID was posted (e.g. a malformed
 // request that never reached a real kit).
-$redirect = $parentAssetId > 0 ? ('/assets/item?id=' . $parentAssetId) : '/assets';
+$redirect = $parentAssetId > 0 ? (Site::url('assets/item') . '?id=' . $parentAssetId) : Site::url('assets');
 header('Location: ' . $redirect);
 exit();

@@ -24,27 +24,39 @@ $esc = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8'
 
 // 🗂️ Index events by their start date so we can place them in cells
 $byDate = [];
+// 🕰️ #777 part two. `startDateTime`/`endDateTime` are readings on the EVENT's
+//    own clock. `new DateTimeImmutable()` of them used PHP's default zone, and
+//    on the morning the clocks go forward a reading inside the missing hour
+//    was moved an hour on -- in a zone that skips 23:00 (America/Nuuk) onto
+//    the NEXT DAY, so the event sat in the wrong cell. `wallClockReading()`
+//    gives an object that cannot move, and `modify('+1 day')` on it is the
+//    same clock time on the next calendar day. Only `format()` and comparisons
+//    with OTHER readings are done with it below -- never a real "now".
+//
+// #806: the walk below USED to step from the start READING while it was
+// still `<=` the end READING -- comparing a time of day as well as a date, so
+// an event from 06-01 10:00 to 06-03 09:00 reached 06-03 10:00, which is after
+// 09:00, and its LAST DAY was left out of the grid. I18n::wallClockDays()
+// compares DATES, and is the one place the days an event covers are decided
+// (the year view and the attendance register ask it too). The window keeps
+// the walk to what the grid can show: up to six padding days fall either side
+// of the month, so a week either side is enough, and an event that ends years
+// away costs a handful of steps rather than one per day.
+$monthWindowFrom = $cursor->modify('first day of this month')->modify('-7 days')->format('Y-m-d');
+$monthWindowTo   = $cursor->modify('last day of this month')->modify('+7 days')->format('Y-m-d');
 foreach ($events as $ev) {
-    $start = new DateTimeImmutable((string) $ev['startDateTime']);
-    $end   = $ev['endDateTime'] !== null
-        ? new DateTimeImmutable((string) $ev['endDateTime'])
-        : $start;
-
+    $evDays = \Portal\Core\I18n::wallClockDays(
+        (string) $ev['startDateTime'],
+        $ev['endDateTime'] !== null ? (string) $ev['endDateTime'] : null,
+        $monthWindowFrom,
+        $monthWindowTo
+    );
     // Multi-day events appear on every day they overlap with the visible month
-    $current = $start;
-    while ($current <= $end) {
-        $k = $current->format('Y-m-d');
+    foreach ($evDays as $k) {
         if (isset($byDate[$k]) === false) {
             $byDate[$k] = [];
         }
         $byDate[$k][] = $ev;
-        $current = $current->modify('+1 day');
-        // Safety: don't loop past the month's visible range
-        if ($current->format('Y-m') > $cursor->format('Y-m')
-            && $current->format('Y-m') !== $cursor->modify('+1 month')->format('Y-m')
-        ) {
-            break;
-        }
     }
 }
 
@@ -58,7 +70,19 @@ $gridStart = $firstOfMonth->modify('-' . $leadDays . ' days');
 $trailDays = 7 - ((int) $lastOfMonth->format('N'));
 $gridEnd   = $lastOfMonth->modify('+' . $trailDays . ' days');
 
-$totalCells = (int) (($gridEnd->getTimestamp() - $gridStart->getTimestamp()) / 86400) + 1;
+// 🚨 A DAY IS NOT ALWAYS 86,400 SECONDS, AND THIS DROPPED ONE FROM THE GRID.
+//    Dividing the span by 86400 counts EXACT days; a calendar grid wants
+//    CALENDAR days, and on the night the clocks go forward a day is 23 hours.
+//    Measured: March 2026 rendered 41 cells where it needs 42, in Europe/London
+//    and America/New_York alike — the last day of the grid simply was not
+//    drawn. October was unaffected, because a 25-hour day rounds the other way
+//    and the integer division swallows it.
+//
+//    `diff()->days` counts whole calendar days between two zone-aware moments,
+//    which is the question actually being asked. This is #549's mistake 3:
+//    "anything adding 86,400 seconds to get tomorrow, or dividing a span by
+//    86,400 to count days, is wrong twice a year."
+$totalCells = (int) $gridStart->diff($gridEnd)->days + 1;
 
 $weekdayHeader = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -104,7 +128,7 @@ if ($hasVenueOverlay === true) {
             <div class="<?php echo implode(' ', $classes); ?>">
                 <div class="portal-cal-month-cell-head">
                     <a class="portal-cal-month-cell-date"
-                       href="/calendar?view=day&amp;date=<?php echo $esc($k); ?>"
+                       href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>?view=day&amp;date=<?php echo $esc($k); ?>"
                        title="View this day">
                         <?php echo $esc($d->format('j')); ?>
                     </a>
@@ -122,15 +146,16 @@ if ($hasVenueOverlay === true) {
                 $count = count($dayEvents);
                 $shown = array_slice($dayEvents, 0, $maxEvents);
                 foreach ($shown as $ev):
-                    $evStart = new DateTimeImmutable((string) $ev['startDateTime']);
+                    // #777: a reading, printed as it is -- see the bucketing above.
+                    $evStart = \Portal\Core\I18n::wallClockReading((string) $ev['startDateTime']);
                     $isAllDay = (int) ($ev['isAllDay'] ?? 0) === 1;
                     ?>
                     <a class="portal-cal-month-pill"
-                       href="/calendar/event?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
+                       href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                        style="--ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                        title="<?php echo $esc((string) $ev['eventName']); ?>">
                         <?php if ($isAllDay === false): ?>
-                            <span class="portal-cal-month-pill-time"><?php echo $esc($evStart->format('H:i')); ?></span>
+                            <span class="portal-cal-month-pill-time"><?php echo $esc((string) $evStart?->format('H:i')); ?></span>
                         <?php endif; ?>
                         <span class="portal-cal-month-pill-name">
                             <?php echo $esc((string) $ev['eventName']); ?>
@@ -140,7 +165,7 @@ if ($hasVenueOverlay === true) {
 
                 <?php if ($count > $maxEvents): ?>
                     <a class="portal-cal-month-more small"
-                       href="/calendar?view=day&amp;date=<?php echo $esc($k); ?>">
+                       href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>?view=day&amp;date=<?php echo $esc($k); ?>">
                         + <?php echo (int) ($count - $maxEvents); ?> more
                     </a>
                 <?php endif; ?>

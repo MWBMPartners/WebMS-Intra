@@ -19,7 +19,7 @@
  *   - `set-terms`        — update tblAssets.ownershipTerms via
  *                          AssetRegister::updateOwnershipTerms().
  *
- * Gate: admin OR asset_manager role ONLY — managing ownership (who owns/
+ * Gate: an administrator, or a role this organisation has pointed "Manage the asset register" at (#727; `asset_manager` as shipped) — managing ownership (who owns/
  * lends/is-accountable-for an asset) is a manager action, deliberately NOT
  * extended to a merely "responsible" owner-party the way resource-save.php's
  * gate is. This mirrors save.php/delete.php's own manager-only gate — see
@@ -47,6 +47,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -56,13 +58,17 @@ Auth::requireLogin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
-// 🛡️ Manager gate — admins or the asset_manager role only. See file header
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before. See file header
 // for why this is deliberately NOT widened to isResponsibleFor().
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     http_response_code(403);
     exit('Forbidden');
 }
@@ -77,7 +83,7 @@ $asset = $assetId > 0 ? AssetRegister::get($assetId) : null;
 if ($asset === null) {
     $_SESSION['flash_msg']  = 'Asset not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -124,7 +130,7 @@ switch ($action) {
             // guards on other free-text fields.
             $_SESSION['flash_msg']  = 'Ownership terms are too long.';
             $_SESSION['flash_type'] = 'danger';
-            header('Location: /assets/item?id=' . $assetId);
+            header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
             exit();
         }
         $ok = AssetRegister::updateOwnershipTerms($assetId, $terms, $userId);
@@ -177,5 +183,5 @@ switch ($action) {
         break;
 }
 
-header('Location: /assets/item?id=' . $assetId);
+header('Location: ' . Site::url('assets/item') . '?id=' . $assetId);
 exit();

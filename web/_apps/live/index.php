@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\LiveChat;
 use Portal\Core\Livestream;
 use Portal\Core\Site;
 use Portal\Core\WebPush;
@@ -28,7 +29,16 @@ $displayName = (string) (App::settings()['livestream']['displayName'] ?? 'Livest
 
 $pageTitle   = $displayName;
 $pageSection = 'livestream';
-$breadcrumbs = ['Dashboard' => '/', $displayName => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), $displayName => ''];
+// 🎬 (#1092) Let the page rule admit the player's own host, or the browser
+// refuses the frame. Set BEFORE header.php, which reads it. The `custom`
+// platform (administrator-written HTML) is NOT covered: its hosts are unknown.
+$cspFrameExtra = '';
+if ($live !== null && (string) $live['platform'] !== 'custom') {
+    $cspFrameExtra = Livestream::frameOriginFor(
+        Livestream::embedUrl((string) $live['platform'], (string) ($live['channelOrVideoId'] ?? ''))
+    );
+}
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -105,7 +115,7 @@ if ($livePushPublicKey !== ''):
             <?php endif; ?>
         </div>
     </div>
-    <script>
+    <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
     (function () {
         var el = document.getElementById('ls-countdown');
         if (el === null) { return; }
@@ -129,7 +139,7 @@ if ($livePushPublicKey !== ''):
     <div class="alert alert-info">
         No livestream channels are configured.
         <?php if (App::isAdmin() === true): ?>
-            <a href="/admin/livestream">Configure now →</a>
+            <a href="<?php echo htmlspecialchars(Site::url('admin/livestream'), ENT_QUOTES, 'UTF-8'); ?>">Configure now →</a>
         <?php endif; ?>
     </div>
 <?php endif; ?>
@@ -138,17 +148,35 @@ if ($livePushPublicKey !== ''):
 // 💬 Viewer chat widget injection (#313 Phase 2 / #317 Phase 2).
 //    The widget binds to a specific eventID supplied via ?eventID=N. The host
 //    shares the URL with the bound eventID when going live for that event.
-//    Chat is gated server-side by chat.enabled + api.livechat.*.enabled and
-//    the sessionToken-exists guard against tblLivestreamSessions; this PHP
-//    block just emits a div + the loader script, defensively side-effect-free
-//    if the eventID is missing or invalid.
+//    Chat is gated server-side by chat.enabled + api.livechat.*.enabled,
+//    LiveChat::eventOpenToViewer() and the sessionToken-exists guard against
+//    tblLivestreamSessions; this PHP block just emits a div + the loader
+//    script, defensively side-effect-free if the eventID is missing or
+//    invalid.
 $widgetEventId = (int) ($_GET['eventID'] ?? 0);
 if ($widgetEventId > 0) {
-    $stmt = $mysqli->prepare('SELECT 1 FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 LIMIT 1');
-    $stmt->bind_param('ii', $widgetEventId, $siteId);
-    $stmt->execute();
-    $eventOk = (bool) $stmt->get_result()->fetch_assoc();
-    $stmt->close();
+    // 👁️ The chat box appears only for an event this viewer may see:
+    //    LiveChat::eventOpenToViewer(), the same test the chat's own
+    //    endpoints make, so the page and the endpoints cannot disagree.
+    //
+    //    WHAT WAS WRONG (12 October 2026): the look-up that used to be here
+    //    tested the organisation, "not deleted" and the draft rule (#503), and
+    //    nothing about the VIEWER. This page asks only for a sign-in. So
+    //    whether the box appeared told any signed-in account, a member of a
+    //    different organisation included, which INTERNAL event numbers exist.
+    //
+    //    The draft rule of #503 is kept: it is inside the helper, which
+    //    decides the viewer's rights before its look-up, so a refused event,
+    //    a deleted one and a number that matches nothing are all the same
+    //    empty result and take the same path here (no box).
+    //
+    //    The last argument is FALSE here and true in the four endpoints.
+    //    This is a page a person opens (from a bookmark, or a link in an
+    //    email), not a request another page makes, so "was it made by one of
+    //    the portal's own pages?" is the wrong question for it. It only
+    //    decides whether to draw the box and writes nothing; every request
+    //    the box then makes is judged by the endpoints with true.
+    $eventOk = LiveChat::eventOpenToViewer($mysqli, $siteId, $widgetEventId, false);
     if ($eventOk === true): ?>
     <div class="mt-3" data-livechat-widget data-event-id="<?php echo (int) $widgetEventId; ?>"></div>
     <script src="/assets/js/livechat-widget.js" defer></script>

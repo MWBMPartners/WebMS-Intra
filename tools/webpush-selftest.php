@@ -51,7 +51,6 @@ $ref = new ReflectionClass(WebPush::class);
 function callPrivate(ReflectionClass $ref, string $method, array $args = []): mixed
 {
     $m = $ref->getMethod($method);
-    $m->setAccessible(true);
     return $m->invoke(null, ...$args);
 }
 
@@ -136,7 +135,6 @@ $plaintext = (string) json_encode(['title' => 'Test stream is live', 'body' => '
 
 // THE call under test: WebPush's own private encryptPayload().
 $encMethod = $ref->getMethod('encryptPayload');
-$encMethod->setAccessible(true);
 $body = $encMethod->invoke(null, $browserKeys['publicKey'], $authSecretB64, $plaintext);
 assertTrue('encryptPayload() returned a non-null wire body', $body !== null);
 assertTrue('Wire body is longer than the 86-byte header + 16-byte tag alone', is_string($body) && strlen($body) > 86 + 16);

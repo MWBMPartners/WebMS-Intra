@@ -153,11 +153,17 @@ class Debug
 
     /**
      * Returns true if the active environment is production.
+     *
+     * A MISSING constant counts as production. It used to count as "not
+     * production", which would have offered the debug panel to code running
+     * before start-up had decided the channel. The portal's own last resort
+     * is to assume it is live (_core/Channel.php), and this leans the same
+     * way: when in doubt, no debug output.
      */
     private static function isProd(): bool
     {
         if (defined('PORTAL_ENV') === false) {
-            return false;
+            return true;
         }
         return PORTAL_ENV === 'prod';
     }
@@ -177,19 +183,37 @@ class Debug
         }
         self::$loggedProdAttempt = true;
 
-        $ip = $_SERVER['HTTP_CF_CONNECTING_IP']
-            ?? $_SERVER['HTTP_X_FORWARDED_FOR']
-            ?? $_SERVER['REMOTE_ADDR']
-            ?? '';
-        if (str_contains((string) $ip, ',') === true) {
-            $ip = trim(explode(',', (string) $ip)[0]);
-        }
-        $path = $_SERVER['REQUEST_URI'] ?? '';
+        // 🛑 This used to read the Cloudflare and X-Forwarded-For headers
+        //    directly and believe them. Anybody can send those headers, so
+        //    anybody could claim any address they liked. RateLimiter::clientIp()
+        //    is now the ONE place in the portal that decides which address to
+        //    believe: it trusts those headers only when the request really
+        //    arrived through a proxy listed in the portal.trustedProxies
+        //    setting, and otherwise uses the address the connection actually
+        //    came from. Delegating means a fix to that rule reaches this code
+        //    too, instead of this copy quietly drifting out of step - which is
+        //    exactly how it went wrong. Here the address is written into the log
+        //    of attempts to switch on debugging in production, a record that is
+        //    only worth keeping if it is true.
+        $ip = RateLimiter::clientIp();
+        $path = (string) ($_SERVER['REQUEST_URI'] ?? '');
 
         // 🪵 Use Logger if available; never throw — this is best-effort audit only.
         if (class_exists('\\Portal\\Core\\Logger', false) === true) {
             try {
-                Logger::activity('DebugBlocked', 'Debug mode attempt in prod from ' . $ip . ' at ' . $path);
+                // The address goes into the activity log, so a scheduled
+                // job's token and any typed e-mail address are cut out of it first
+                // (Logger::recordableAddress()).
+                // #933: the visitor's NETWORK address is not written into the
+                // words, because Logger already keeps it in the record's own
+                // column (visitorIP) and a second copy in the words would only
+                // be harder to remove. Be exact about what removes it: an
+                // erasure empties that column only on a record that names the
+                // person in `userID`, and this record usually names nobody (the
+                // attempt is rarely made signed in), so in practice the
+                // activity log's own clear-out is what removes it — or nothing,
+                // where the log is kept for ever (D-117).
+                Logger::activity('DebugBlocked', 'Debug mode attempt in prod at ' . Logger::recordableAddress($path));
             } catch (\Throwable) {
                 // 🤷 Logging failure must never break the request.
             }

@@ -18,7 +18,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Reports';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Reports' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Reports' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -29,7 +29,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-chart-bar me-2"></i>Reports Guide</h1>
         <p class="text-secondary mb-0">Analytics dashboards, plus a whitelist-driven custom report builder.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -126,9 +126,31 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="small text-muted mb-0">Every report is re-checked against these rules every single time it runs — a saved report can never "leak" access it shouldn't have, even if roles change after it was created.</p>
 </div>
 
+<!-- 🚪 Cross-reference to the anonymous check-in figures (#525). They are NOT
+     part of the report builder and never will be: they are anonymous counts
+     with no link to a person, they are counted on a different basis from named
+     attendance, and mixing the two in one report would invite exactly the
+     subtraction the figures cannot survive. -->
+<div class="portal-card p-4 mb-4" id="anon-checkins">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-door-open me-2 text-primary"></i>Anonymous Check-ins Are Somewhere Else</h2>
+    <p>
+        People who check in at the door without signing in &mdash; by scanning a QR code or pressing a
+        button on a kiosk &mdash; are counted separately and are <strong>not</strong> part of the report
+        builder or of the named attendance figures. Those counts appear on an event's attendance page,
+        on the attendance reports page, and in a spreadsheet administrators can download from
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>">/attendance</a>.
+    </p>
+    <p class="small text-muted mb-0">
+        They are counted by the day the check-in arrived, while attendance figures are counted by the
+        date of an attendance session, so the two are not two views of one thing and one should never be
+        subtracted from the other. <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/calendar'), ENT_QUOTES, 'UTF-8'); ?>#anon-checkins">The calendar guide explains
+        what those figures can and cannot tell you</a>, including who in your organisation may see them.
+    </p>
+</div>
+
 <!-- Navigation -->
 <div class="d-flex justify-content-end">
-    <a href="/help/admin" class="btn btn-primary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
         Admin Guide<i class="fa-solid fa-arrow-right ms-1"></i>
     </a>
 </div>

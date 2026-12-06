@@ -19,7 +19,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.0.1
+ * @version   1.0.2
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/342
  * -----------------------------------------------------------------------------
  */
@@ -27,6 +27,7 @@
 declare(strict_types=1);
 
 use Portal\Core\Auth;
+use Portal\Core\Events;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -34,7 +35,7 @@ Auth::requireLogin();
 
 $pageTitle   = 'My Volunteering';
 $pageSection = 'account';
-$breadcrumbs = ['Account' => '/account', 'My Volunteering' => ''];
+$breadcrumbs = ['Account' => Site::url('account'), 'My Volunteering' => ''];
 
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $siteId = Site::id();
@@ -43,33 +44,9 @@ $siteId = Site::id();
 //    (a) tblEventPeople — they're listed as a host/speaker/musician/etc.
 //    (b) tblEventCoordinators — they own the event end-to-end.
 // Union, dedupe by eventID, return future events only.
-$events = [];
-
-$stmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.endDateTime, '
-    . '       e.locationName, e.status, e.description, '
-    . '       GROUP_CONCAT(DISTINCT ep.role ORDER BY ep.role SEPARATOR ", ") AS myRoles, '
-    . '       CASE WHEN ec.coordinatorID IS NOT NULL THEN 1 ELSE 0 END AS amCoordinator '
-    . 'FROM tblEvents e '
-    . 'LEFT JOIN tblEventPeople ep '
-    . '       ON ep.eventID = e.eventID AND ep.userID = ? '
-    . 'LEFT JOIN tblEventCoordinators ec '
-    . '       ON ec.eventID = e.eventID AND ec.userID = ? AND ec.revokedAt IS NULL '
-    . 'WHERE e.siteID = ? AND e.isDeleted = 0 '
-    . '  AND e.startDateTime >= DATE_SUB(NOW(), INTERVAL 1 DAY) '
-    . '  AND (ep.eventPersonID IS NOT NULL OR ec.coordinatorID IS NOT NULL) '
-    . 'GROUP BY e.eventID '
-    . 'ORDER BY e.startDateTime ASC LIMIT 30'
-);
-if ($stmt !== false) {
-    $stmt->bind_param('iii', $userId, $userId, $siteId);
-    $stmt->execute();
-    $result = $stmt->get_result();
-    while ($r = $result->fetch_assoc()) {
-        $events[] = $r;
-    }
-    $stmt->close();
-}
+// 🛠️ The query lives in Events::volunteeringFor() (#547): it used to sit here, where no test
+//    could run it, and it broke MySQL 8's strict grouping rule on every visit.
+$events = Events::volunteeringFor($mysqli, $userId, $siteId);
 
 // 📚 Per-event: documents + team. Done as separate queries (one per event)
 //     because the list is small (≤30 events) and MySQL doesn't have a
@@ -136,14 +113,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php else: ?>
         <?php foreach ($events as $e):
             $eid = (int) $e['eventID'];
-            $when = date('l j M Y, H:i', strtotime((string) $e['startDateTime']));
+            // #777: a wall-clock reading on the event's own clock — never strtotime(),
+            // which moves a reading inside the hour the clocks skip.
+            $when = \Portal\Core\I18n::formatClockDateTime((string) $e['startDateTime'], 'l j M Y, H:i');
             $myRoles = (string) ($e['myRoles'] ?? '');
             $iCoord = ((int) $e['amCoordinator']) === 1;
         ?>
             <div class="card shadow-sm mb-4">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h2 class="h5 mb-0">
-                        <a href="/calendar/event?slug=<?php echo htmlspecialchars((string) $e['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
+                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars((string) $e['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
                             <?php echo htmlspecialchars((string) $e['eventName'], ENT_QUOTES, 'UTF-8'); ?>
                         </a>
                     </h2>
@@ -193,7 +172,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <ul class="list-unstyled small mb-0">
                                 <?php foreach ($perEventDocs[$eid] as $d): ?>
                                     <li class="mb-1">
-                                        <a href="/documents/download?id=<?php echo (int) $d['documentID']; ?>" class="text-decoration-none">
+                                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $d['documentID']; ?>" class="text-decoration-none">
                                             <i class="fa-solid fa-file-lines me-1"></i>
                                             <?php echo htmlspecialchars((string) $d['title'], ENT_QUOTES, 'UTF-8'); ?>
                                         </a>
@@ -205,11 +184,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                 </div>
                 <div class="card-footer bg-light d-flex gap-2">
-                    <a href="/calendar/event?slug=<?php echo htmlspecialchars((string) $e['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary">
+                    <a href="<?php echo htmlspecialchars(Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars((string) $e['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary">
                         <i class="fa-solid fa-circle-info me-1"></i>Event details
                     </a>
                     <?php if ($iCoord === true): ?>
-                        <a href="/calendar/manage?edit=<?php echo $eid; ?>" class="btn btn-sm btn-outline-secondary">
+                        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo $eid; ?>" class="btn btn-sm btn-outline-secondary">
                             <i class="fa-solid fa-pen me-1"></i>Manage event
                         </a>
                     <?php endif; ?>

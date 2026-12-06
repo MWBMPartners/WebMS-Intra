@@ -31,7 +31,7 @@ Auth::requireLogin();
 if (Auth::verifyCsrf($_GET['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /leadership');
+    header('Location: ' . Site::url('leadership'));
     exit();
 }
 
@@ -53,7 +53,25 @@ $sql = "SELECT
           AND (a.endDate IS NULL OR a.endDate >= CURDATE())
         ORDER BY r.sortOrder, r.roleName, a.startDate";
 
-$stmt = $db->prepare($sql);
+// 🔌 Use $mysqli rather than $db, because $mysqli works under BOTH routers.
+//
+//    This line used to say $db. That was NOT broken — a review corrected an
+//    earlier claim here that it was, and the correction was right. Router's
+//    method signature is `dispatch(mysqli $db)`, and the page is loaded from
+//    inside that method, so a page loaded that way inherits $db along with
+//    everything else local to it. Checked by experiment, not by reading.
+//
+//    The reason to prefer $mysqli is narrower and real. There are two routers.
+//    Router::dispatch takes $db as a parameter AND imports $mysqli. But
+//    ApiRouter::dispatch takes only a path, and imports $mysqli alone — so a
+//    page loaded by that one has no $db at all.
+//
+//    So $db works today for pages reached through an ordinary address, and
+//    stops working the moment a page is reached through the data interface
+//    instead. $mysqli works in both places. Using it costs nothing and removes
+//    a way for this page to break later for a reason nobody would connect to
+//    this line.
+$stmt = $mysqli->prepare($sql);
 $stmt->bind_param('i', $siteId);
 $stmt->execute();
 $result = $stmt->get_result();

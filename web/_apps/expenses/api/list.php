@@ -12,7 +12,7 @@
  * Query parameters:
  *   page     (int)    Page number, default 1
  *   limit    (int)    Items per page, default 20, max 100
- *   status   (string) Filter by status: Pending|Approved|Rejected|Reimbursed
+ *   status   (string) Filter by status: Pending|Approved|Rejected|Reimbursed|Withdrawn
  *   all      (bool)   If "true" and user is admin, return all users' claims
  *
  * Response (200):
@@ -33,6 +33,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\Logger;
 use Portal\Core\Site;
 
 // 🔐 Require authentication for this API endpoint
@@ -44,8 +45,13 @@ $limit  = min(100, max(1, (int) ($_GET['limit'] ?? 20)));
 $status = $_GET['status'] ?? '';
 $showAll = ($_GET['all'] ?? '') === 'true';
 
-// 🛡️ Validate status filter if provided
-$validStatuses = ['Pending', 'Approved', 'Rejected', 'Reimbursed'];
+// 🛡️ Validate status filter if provided.
+//    These are the choices of the column `tblExpenseClaims.status`, in the
+//    column's own order, and must stay the same list. 'Withdrawn' was added
+//    with migration 211 (#587): without it, the unfiltered list returned a
+//    withdrawn claim while `?status=Withdrawn` was refused with 400.
+//    tools/expense-withdraw-selftest.php compares this list with the column.
+$validStatuses = ['Pending', 'Approved', 'Rejected', 'Reimbursed', 'Withdrawn'];
 if ($status !== '' && in_array($status, $validStatuses, true) === false) {
     ApiResponse::error('Invalid status filter. Valid values: ' . implode(', ', $validStatuses), 400);
 }
@@ -68,8 +74,11 @@ $userId   = $isBearer === false ? (ApiAuth::actorUserId() ?? 0) : 0;
 $whereClause = 'WHERE EC.userID = ? AND EC.siteID = ?';
 $params      = [$userId, $siteId];
 $types       = 'ii';
+// Which of the two scopes was used, for the activity record below (D-130).
+$everyClaim  = false;
 
 if ($isBearer === true || ($showAll === true && App::isAdmin() === true)) {
+    $everyClaim  = true;
     $whereClause = 'WHERE EC.siteID = ?';
     $params      = [$siteId];
     $types       = 'i';
@@ -98,7 +107,7 @@ $totalCount  = (int) ($countResult->fetch_assoc()['total'] ?? 0);
 $countStmt->close();
 
 // 📝 Fetch the claims with pagination
-$dataSql = 'SELECT EC.claimID, EC.claimTitle, EC.claimDate, EC.totalAmount, EC.status, '
+$dataSql = 'SELECT EC.claimID, EC.claimTitle, EC.claimDate, EC.totalAmount, EC.`currency`, EC.status, '
          . 'EC.createdAt, EC.updatedAt, '
          . 'U.fullName AS claimantName, U.emailAddress AS claimantEmail, '
          . 'D.deptName '
@@ -131,6 +140,9 @@ while ($row = $result->fetch_assoc()) {
         'title'         => $row['claimTitle'],
         'claimDate'     => $row['claimDate'],
         'totalAmount'   => (float) $row['totalAmount'],
+        // 💷 The claim's OWN currency (#966, D-139): two claims may be in two
+        //    currencies, so an amount is never sent without it. '' = not recorded.
+        'currency'      => (string) $row['currency'],
         'status'        => $row['status'],
         'claimantName'  => $row['claimantName'],
         'claimantEmail' => $row['claimantEmail'],
@@ -143,6 +155,32 @@ $dataStmt->close();
 
 // 📦 Build pagination metadata
 $totalPages = (int) ceil($totalCount / $limit);
+
+// 📝 D-130 (the owner, 11 November 2026): every look at expense records is
+//    recorded, and this list hands claim rows — claimants' names and e-mail
+//    addresses among them — out of the portal, so it is an export of claims
+//    like the spreadsheet. One `ExpenseClaimsListApi` record saying WHAT was
+//    asked for (whose claims, the status filter, the page) and how many rows
+//    came back; never the rows. It names a person when a signed-in session
+//    asked. A request made with an API key has no person (#626 —
+//    `Logger::activity()` never invents one), so the record names the KEY by
+//    its number, as `AccountGuard` does ("API key #N", from
+//    `ApiAuth::apiKeyId()`) — never the key's secret. Without it the most
+//    sensitive look in Expenses (every claimant's name and e-mail address,
+//    through a key) said nothing about who looked (round 3 of the check).
+//    The same rule as every other expense look: a list that returned NO
+//    claim showed nothing and records nothing; a refused request is answered
+//    above and records nothing either.
+if (count($claims) > 0) {
+    Logger::activity(
+        'ExpenseClaimsListApi',
+        'Listed expense claims through the API'
+            . ($isBearer === true ? ' with API key #' . (ApiAuth::apiKeyId() ?? 0) : '')
+            . ': ' . ($everyClaim === true ? 'every claim of the organisation' : 'own claims')
+            . ($status !== '' ? ', status ' . $status : '')
+            . ', page ' . $page . ' of ' . max(1, $totalPages) . ', ' . count($claims) . ' claim(s)'
+    );
+}
 
 // ✅ Send successful response
 ApiResponse::success([

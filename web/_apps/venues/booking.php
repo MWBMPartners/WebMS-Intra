@@ -32,6 +32,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\EventVisibility;
 use Portal\Core\Router;
 use Portal\Core\Settings;
 use Portal\Core\Site;
@@ -39,6 +40,15 @@ use Portal\Core\Venues;
 
 Auth::ensureSession();
 Auth::requireLogin();
+
+// 🛡️ Only this organisation's own people may see its bookings: Venues::canView()
+//    says why. A refusal looks exactly like a page that does not exist, the
+//    same answer this app gives for another organisation's venue or booking,
+//    so nothing here tells an outsider what this organisation has.
+if (Venues::canView() === false) {
+    Router::renderError(404);
+    return;
+}
 
 $siteId = Site::id();
 $isMgr  = Venues::canManage();
@@ -61,10 +71,33 @@ if ($bookingId > 0) {
     $venueId = (int) $booking['venueID'];
 } else {
     $venueId = (int) ($_GET['venue'] ?? 0);
-    $prefillDate = (string) ($_GET['date'] ?? '');
+    // 📅 A day from the address is kept only when it is a REAL day (#891,
+    //    #892). It is bound below into DATE_SUB(?, ...) / DATE_ADD(?, ...) to
+    //    choose which events the picker offers, and until this change the
+    //    DATABASE was left to make sense of whatever was typed, and the
+    //    engines do not agree. For 31 February, MySQL 8.0, 8.4 and MariaDB
+    //    answer NULL, so the picker came up empty; MySQL 9.7 does NOT
+    //    (measured on 9.7.4: '2027-02-31 10:00:00' bound into
+    //    DATE_SUB/DATE_ADD gives 2 and 4 March), so the same address offered
+    //    events from another week. And NULL was never the rule for every
+    //    impossible day: MySQL 8.0 and 8.4 read a month or day of 00 as a
+    //    real date too (also measured), as Sms::hold()'s note records.
+    //    Nothing was ever STORED wrongly -- the save handler's own column
+    //    refuses an impossible date on every engine measured, 9.7 included
+    //    -- but which events are offered must not depend on the engine.
+    //    Anything else is ignored, exactly as an absent ?date= is, and the
+    //    picker centres on today. (A list sent as ?date[]=… is not a string
+    //    and is ignored too, rather than becoming the word "Array".)
+    $askedDate = $_GET['date'] ?? '';
+    if (is_string($askedDate) === true
+        && preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $askedDate, $dayPart) === 1
+        && checkdate((int) $dayPart[2], (int) $dayPart[3], (int) $dayPart[1]) === true
+    ) {
+        $prefillDate = $askedDate;
+    }
     if ($isMgr === false) {
         // Viewers may only view existing bookings, never create.
-        header('Location: /venues?venue=' . $venueId);
+        header('Location: ' . Site::url('venues') . '?venue=' . $venueId);
         exit();
     }
 }
@@ -101,9 +134,10 @@ $agreements = array_values(array_filter(
 // 📅 Event picker: events within ±1 day of the relevant date, site-scoped.
 $anchorDate = $prefillDate !== '' ? $prefillDate : (string) ($booking['bookingDate'] ?? date('Y-m-d'));
 $events = [];
+// Imported events are read-only (#514 D5); a venue booking cannot be linked to an event nobody here can edit.
 $evStmt = $db->prepare(
     'SELECT eventID, eventName, startDateTime FROM tblEvents '
-    . 'WHERE siteID = ? AND isDeleted = 0 '
+    . 'WHERE siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL '
     . 'AND DATE(startDateTime) BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_ADD(?, INTERVAL 1 DAY) '
     . 'ORDER BY startDateTime'
 );
@@ -117,8 +151,47 @@ if ($evStmt !== false) {
     $evStmt->close();
 }
 $currentEventId = (int) ($booking['eventID'] ?? 0);
+
+// 👁️ #534 (11 October 2026): may THIS viewer be told which event a booking is
+//    linked to? Asked only for the read-only card, which is what everybody
+//    who is not a venue manager gets.
+//
+//    WHAT WAS WRONG: the card printed "Linked event: <name>" for whoever
+//    opened the booking. This page asks only for a sign-in, so that was any
+//    signed-in account, a member of a DIFFERENT organisation included, and
+//    the name was printed for an internal event and for a draft alike —
+//    events whose own page answers that same person "not found".
+//
+//    Now the name is printed only when the one shared rule
+//    (EventVisibility, "session" mode) would show that person the event: a
+//    public event, or an internal one of an organisation they are an active
+//    member of or administer; and never a draft or a deleted event. A
+//    venue manager is not asked: their form lists the organisation's events
+//    to choose from, which is part of managing bookings.
+//
+//    WHAT THIS CANNOT DO: it hides the event's NAME only, from a viewer who
+//    may see the booking but not that event. Who may see the booking at all
+//    is decided at the top of this page by Venues::canView() (12 October
+//    2026): this organisation's own members and venue managers. Before that
+//    date any signed-in account could open it.
+$linkedEventVisible = false;
+if ($isMgr === false && $currentEventId > 0) {
+    $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, EventVisibility::sessionViewerId(), date('Y-m-d'));
+    $seeStmt = $db->prepare(
+        'SELECT 1 FROM tblEvents e WHERE e.eventID = ? AND e.siteID = ? AND e.isDeleted = 0 AND e.externalFeedID IS NULL '
+        . "AND e.status IN ('published', 'cancelled', 'postponed')" . $visibility['sql'] . ' LIMIT 1'
+    );
+    if ($seeStmt !== false) {
+        $seeStmt->bind_param('ii' . $visibility['types'], $currentEventId, $siteId, ...$visibility['params']);
+        $seeStmt->execute();
+        $linkedEventVisible = $seeStmt->get_result()->fetch_row() !== null;
+        $seeStmt->close();
+    }
+}
+
 if ($currentEventId > 0 && isset($events[$currentEventId]) === false) {
-    $evStmt = $db->prepare('SELECT eventID, eventName, startDateTime FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 LIMIT 1');
+    // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+    $evStmt = $db->prepare('SELECT eventID, eventName, startDateTime FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1');
     if ($evStmt !== false) {
         $evStmt->bind_param('ii', $currentEventId, $siteId);
         $evStmt->execute();
@@ -174,12 +247,12 @@ if ($booking !== null && (int) ($booking['groupID'] ?? 0) > 0) {
     }
 }
 
-$currency = (string) ($booking['currency'] ?? Settings::get('venues.currency', 'GBP') ?? 'GBP');
+$currency = (string) ($booking['currency'] ?? \Portal\Core\Currency::ofSite());
 $costValue = $booking !== null && $booking['costPence'] !== null ? number_format((int) $booking['costPence'] / 100, 2, '.', '') : '';
 
 $pageTitle   = $booking !== null ? 'Booking — ' . $venue['venueName'] : 'New booking — ' . $venue['venueName'];
 $pageSection = 'venues';
-$breadcrumbs = ['Dashboard' => '/', 'Venue Bookings' => '/venues', (string) $venue['venueName'] => '/venues/venue?id=' . $venueId, 'Booking' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Venue Bookings' => Site::url('venues'), (string) $venue['venueName'] => Site::url('venues/venue') . '?id=' . $venueId, 'Booking' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -201,16 +274,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
             <p><strong>Status:</strong> <span class="badge" style="background-color: <?php echo $esc(Venues::statusColor(['color' => $booking['statusColorRaw'] ?? null, 'statusCategory' => $booking['statusCategory'] ?? null])); ?>; color:#fff;"><?php echo $esc($booking['statusName']); ?></span></p>
             <?php if (($booking['notes'] ?? '') !== ''): ?><p><strong>Notes:</strong> <?php echo nl2br($esc($booking['notes'])); ?></p><?php endif; ?>
-            <?php if (($booking['eventName'] ?? '') !== ''): ?><p><strong>Linked event:</strong> <?php echo $esc($booking['eventName']); ?></p><?php endif; ?>
+            <?php // #534: only when this viewer may see that event at all (worked out above). ?>
+            <?php if (($booking['eventName'] ?? '') !== '' && $linkedEventVisible === true): ?><p><strong>Linked event:</strong> <?php echo $esc($booking['eventName']); ?></p><?php endif; ?>
         </div>
     </div>
-    <a href="/venues?venue=<?php echo (int) $venueId; ?>" class="btn btn-outline-secondary mt-3"><i class="fa-solid fa-arrow-left me-1"></i>Back to schedule</a>
+    <a href="<?php echo htmlspecialchars(Site::url('venues'), ENT_QUOTES, 'UTF-8'); ?>?venue=<?php echo (int) $venueId; ?>" class="btn btn-outline-secondary mt-3"><i class="fa-solid fa-arrow-left me-1"></i>Back to schedule</a>
 
 <?php else: ?>
     <!-- ============================== ✏️ Manager save form ============================== -->
     <div class="card mb-3">
         <div class="card-body">
-            <form method="post" action="/venues/booking-save">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('venues/booking-save'), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo $esc($csrf); ?>">
                 <input type="hidden" name="action" value="save">
                 <input type="hidden" name="bookingID" value="<?php echo (int) $bookingId; ?>">
@@ -283,7 +357,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <span class="input-group-text"><?php echo $esc($currency); ?></span>
                             <input type="number" step="0.01" min="0" class="form-control" id="costPence" name="costPence" value="<?php echo $esc($costValue); ?>">
                         </div>
-                        <div class="form-text">Pounds — converted to pence when saved.</div>
+                        <div class="form-text">In whole units and hundredths of the booking's currency (12.50, not 1250).</div>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label" for="currency">Currency</label>
@@ -296,7 +370,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <option value="0">— none —</option>
                             <?php foreach ($events as $ev): $eId = (int) $ev['eventID']; ?>
                                 <option value="<?php echo $eId; ?>" <?php echo $eId === $currentEventId ? 'selected' : ''; ?>>
-                                    <?php echo $esc(date('j M', strtotime((string) $ev['startDateTime'])) . ' — ' . $ev['eventName']); ?>
+                                    <?php /* #777: a wall-clock reading, put into words without making it a moment */ echo $esc(\Portal\Core\I18n::formatClockDateTime((string) $ev['startDateTime'], 'j M') . ' — ' . $ev['eventName']); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -321,7 +395,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                 <div class="mt-3">
                     <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i>Save</button>
-                    <a href="/venues?venue=<?php echo (int) $venueId; ?>" class="btn btn-outline-secondary">Cancel</a>
+                    <a href="<?php echo htmlspecialchars(Site::url('venues'), ENT_QUOTES, 'UTF-8'); ?>?venue=<?php echo (int) $venueId; ?>" class="btn btn-outline-secondary">Cancel</a>
                 </div>
             </form>
         </div>
@@ -336,7 +410,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </p>
                 <p class="mb-2 text-muted"><?php echo $esc($group['dateFrom'] . ' → ' . $group['dateTo']); ?></p>
                 <div class="d-flex flex-wrap gap-2">
-                    <form method="post" action="/venues/booking-save" class="d-flex align-items-center gap-1" data-confirm="Apply this status to every booking in the run?">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('venues/booking-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex align-items-center gap-1" data-confirm="Apply this status to every booking in the run?">
                         <input type="hidden" name="csrf_token" value="<?php echo $esc($csrf); ?>">
                         <input type="hidden" name="action" value="group-status">
                         <input type="hidden" name="groupID" value="<?php echo (int) $group['groupID']; ?>">
@@ -348,14 +422,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </select>
                         <button type="submit" class="btn btn-outline-secondary btn-sm">Set status for whole run</button>
                     </form>
-                    <form method="post" action="/venues/booking-save" data-confirm="Delete EVERY booking in this run? This can't be undone from the UI." data-confirm-destructive="true">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('venues/booking-save'), ENT_QUOTES, 'UTF-8'); ?>" data-confirm="Delete EVERY booking in this run? This can't be undone from the UI." data-confirm-destructive="true">
                         <input type="hidden" name="csrf_token" value="<?php echo $esc($csrf); ?>">
                         <input type="hidden" name="action" value="group-delete">
                         <input type="hidden" name="groupID" value="<?php echo (int) $group['groupID']; ?>">
                         <input type="hidden" name="venueID" value="<?php echo (int) $venueId; ?>">
                         <button type="submit" class="btn btn-outline-danger btn-sm">Delete whole run</button>
                     </form>
-                    <a href="/venues/generate?group=<?php echo (int) $group['groupID']; ?>" class="btn btn-outline-primary btn-sm">Extend series</a>
+                    <a href="<?php echo htmlspecialchars(Site::url('venues/generate'), ENT_QUOTES, 'UTF-8'); ?>?group=<?php echo (int) $group['groupID']; ?>" class="btn btn-outline-primary btn-sm">Extend series</a>
                 </div>
             </div>
         </div>
@@ -366,7 +440,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="card-header text-danger">Danger zone</div>
             <div class="card-body small">
                 <p class="text-muted">Cancellations should normally be a status change; delete only true mistakes.</p>
-                <form method="post" action="/venues/booking-save" data-confirm="Delete this booking? This can't be undone from the UI." data-confirm-destructive="true">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('venues/booking-save'), ENT_QUOTES, 'UTF-8'); ?>" data-confirm="Delete this booking? This can't be undone from the UI." data-confirm-destructive="true">
                     <input type="hidden" name="csrf_token" value="<?php echo $esc($csrf); ?>">
                     <input type="hidden" name="action" value="delete">
                     <input type="hidden" name="bookingID" value="<?php echo (int) $bookingId; ?>">
@@ -377,7 +451,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     <?php endif; ?>
 
-    <script>
+    <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
     (function () {
         'use strict';
         var TYPE_DATA = <?php echo json_encode($jsTypeData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;

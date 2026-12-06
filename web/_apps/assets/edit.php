@@ -9,7 +9,7 @@
  * coercion/persistence (see that file's header for the split of
  * responsibilities).
  *
- * Gate: admin OR the asset_manager role — mirrors save.php/delete.php.
+ * Gate: an administrator, or a role this organisation has pointed "Manage the asset register" at (#727; `asset_manager` as shipped) — mirrors save.php/delete.php.
  *
  * The digital-only fields (licence key, seats, renewal date, access URL)
  * are shown/hidden client-side based on the "Kind" select, but this is a
@@ -49,14 +49,19 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 
-// 🛡️ Manager gate — admins or the asset_manager role only.
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before.
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     Router::renderError(403);
     return;
 }
@@ -67,9 +72,13 @@ $siteId = Site::id();
 $assetId = (int) ($_GET['id'] ?? 0);
 $asset   = $assetId > 0 ? AssetRegister::get($assetId) : null;
 if ($assetId > 0 && $asset === null) {
-    $_SESSION['flash_msg']  = 'Asset not found.';
+    // 🗑️ Also where the edit page's Save ends when somebody deleted the asset
+    //    while it was being saved (#1031): the save refuses it (nothing is
+    //    written) and sends the person back here, and this is the message they
+    //    read, on the asset list. So it says plainly that nothing changed.
+    $_SESSION['flash_msg']  = 'That asset could not be found — it may have been deleted. Nothing was changed.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 $isEdit = $asset !== null;
@@ -124,15 +133,15 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $pageTitle   = $isEdit === true ? 'Edit Asset' : 'Add Asset';
 $pageSection = 'assets';
 $breadcrumbs = [
-    'Dashboard' => '/',
-    'Assets'    => '/assets',
+    'Dashboard' => Site::url(''),
+    'Assets'    => Site::url('assets'),
     $pageTitle  => '',
 ];
 if ($isEdit === true) {
     $breadcrumbs = [
-        'Dashboard' => '/',
-        'Assets'    => '/assets',
-        (string) $asset['name'] => '/assets/item?id=' . $assetId,
+        'Dashboard' => Site::url(''),
+        'Assets'    => Site::url('assets'),
+        (string) $asset['name'] => Site::url('assets/item') . '?id=' . $assetId,
         'Edit'      => '',
     ];
 }
@@ -151,7 +160,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
     <i class="fa-solid fa-boxes-stacked me-2"></i><?php echo $isEdit === true ? 'Edit Asset' : 'Add Asset'; ?>
 </h1>
 
-<form method="post" action="/assets/save">
+<form method="post" action="<?php echo htmlspecialchars(Site::url('assets/save'), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="assetID" value="<?php echo $assetId; ?>">
 
@@ -185,7 +194,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                         </option>
                     <?php endforeach; ?>
                 </select>
-                <small class="text-muted"><a href="/assets/categories">Manage categories</a></small>
+                <small class="text-muted"><a href="<?php echo htmlspecialchars(Site::url('assets/categories'), ENT_QUOTES, 'UTF-8'); ?>">Manage categories</a></small>
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="locationID">Location</label>
@@ -198,7 +207,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                         </option>
                     <?php endforeach; ?>
                 </select>
-                <small class="text-muted"><a href="/assets/locations">Manage locations</a></small>
+                <small class="text-muted"><a href="<?php echo htmlspecialchars(Site::url('assets/locations'), ENT_QUOTES, 'UTF-8'); ?>">Manage locations</a></small>
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="parentAssetID">Parent asset (bundle/kit)</label>
@@ -245,7 +254,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                     <?php endforeach; ?>
                 </select>
                 <small class="text-muted">
-                    Which code prints on <a href="/assets/labels">Label Designer</a> labels (#404). EAN-13/EAN-8/UPC-A/UPC-E/ITF-14
+                    Which code prints on <a href="<?php echo htmlspecialchars(Site::url('assets/labels'), ENT_QUOTES, 'UTF-8'); ?>">Label Designer</a> labels (#404). EAN-13/EAN-8/UPC-A/UPC-E/ITF-14
                     need a matching primary identifier recorded below, or the label falls back to the QR code.
                 </small>
             </div>
@@ -294,7 +303,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
             </div>
             <div class="col-md-3">
                 <label class="form-label" for="currency">Currency</label>
-                <input type="text" class="form-control text-uppercase" id="currency" name="currency" maxlength="3" placeholder="GBP" value="<?php echo $val('currency', 'GBP'); ?>">
+                <input type="text" class="form-control text-uppercase" id="currency" name="currency" maxlength="3" placeholder="<?php echo htmlspecialchars(\Portal\Core\Currency::ofSite(), ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo $val('currency', \Portal\Core\Currency::ofSite()); ?>">
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="warrantyExpiry">Warranty expiry</label>
@@ -425,7 +434,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
         <button type="submit" class="btn btn-primary">
             <i class="fa-solid fa-floppy-disk me-1"></i><?php echo $isEdit === true ? 'Save changes' : 'Create asset'; ?>
         </button>
-        <a href="<?php echo $isEdit === true ? '/assets/item?id=' . $assetId : '/assets'; ?>" class="btn btn-outline-secondary">Cancel</a>
+        <a href="<?php echo htmlspecialchars($isEdit === true ? Site::url('assets/item') . '?id=' . $assetId : Site::url('assets'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
     </div>
 </form>
 

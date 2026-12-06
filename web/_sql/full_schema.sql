@@ -6,18 +6,48 @@
 -- Safety guarantees:
 --   • CREATE TABLE IF NOT EXISTS  — skips tables that already exist
 --   • INSERT ... ON DUPLICATE KEY — preserves existing settings & route values
---   • No DROP, TRUNCATE, or DELETE — existing data is never removed
+--   • No table is ever dropped or emptied. A FEW STORED ROWS ARE CHANGED OR
+--     REMOVED, each explained where it stands. This line used to read "No
+--     DROP, TRUNCATE, or DELETE — existing data is never removed", which was
+--     untrue. Run over an existing database, this file:
+--       - removes seeded rows that should not be there: surplus copies of
+--         portal-wide settings, four settings for API actions that have no
+--         handler, the old `portal.version` setting, the old `email.provider`
+--         and `email.from` settings, the `widget` address, and — since #493
+--         P4b, migration 264 — the old countdown widget's two addresses and the
+--         `widget` address again. Deliberately NO count here: it said "four"
+--         and then "seven" and was wrong both times (it missed the e-mail
+--         settings). Count them from the file instead:
+--         grep -c '^DELETE' web/_sql/full_schema.sql
+--       - marks the built-in roles as built-in and fills in a description
+--         where one is empty (one UPDATE);
+--       - empties an attendance session's pointer to an event that no longer
+--         exists (one UPDATE, in the "from 210_upgrade_gaps.sql" block at the
+--         very end).
 --   • FK ordering respected       — parent tables created before children
 --
 -- After running, all individual migrations through the highest-numbered file
 -- present in web/_sql/ are marked as executed in tblMigrations so the
 -- web-based Migrator won't re-run them.
 --
--- Covers migrations: 000-187 (DDL + settings/routes seeds + tblMigrations
--- marks). When you add a new migration, port its DDL/seeds into the
--- appropriate section here AND add its filename to the seed block at the
--- end of this file. CI enforces this via
--- tools/audit-checks/check_schema_seed_parity.py (#364 / #194).
+-- Covers EVERY migration file in web/_sql/ (DDL + settings/routes seeds +
+-- tblMigrations marks) — deliberately not stated as a number. It said
+-- "000-187" while it covered through 210 (#594 item 5), and by 4 November 2026
+-- it said "000-223" while covering through 247: a number here goes stale
+-- silently, because nothing reads a comment. Measured that day, on a real
+-- MySQL 8.0.36: a fresh load writes 244 marks for the 244 files on disk, with
+-- none missing.
+--
+-- To count it yourself rather than trust this line:
+--   ls web/_sql/ | grep -cE '^[0-9]{3}_'
+--   SELECT COUNT(*) FROM tblMigrations;        -- after a fresh load
+--
+-- When you add a new migration, port its DDL/seeds into the appropriate
+-- section here AND add its filename to the seed block at the end of this file.
+-- CI enforces this via tools/audit-checks/check_schema_seed_parity.py
+-- (#364 / #194) — and READ its output as well as its exit code: it names a
+-- missing migration mark while exiting 0, which is how migration 223 nearly
+-- shipped unrecorded (#647).
 -- =============================================================================
 -- @package   Portal\Database
 -- @author    MWBM Partners Ltd (t/a MWservices)
@@ -66,13 +96,21 @@ CREATE TABLE IF NOT EXISTS `tblSites` (
                     COMMENT 'Hex colour for site branding (default: Linear-style indigo)',
     `copyrightOrg`  VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL
                     COMMENT 'Copyright holder name for footer',
+    -- 🕰️ The ONE place an organisation's zone is kept (#604, migration 217).
+    -- It used to be kept here AND in a `site.timezone` setting, and the two
+    -- could differ. Only Portal\Core\Site::timezone() reads it.
     `timezone`      VARCHAR(50)  COLLATE utf8mb4_general_ci DEFAULT 'UTC'
-                    COMMENT 'Site-specific timezone identifier',
+                    COMMENT 'The time zone of this organisation: an IANA name. The ONE place it is kept (#604), set at Admin, Organisations. Read only through Site::timezone(), which answers UTC for text that is not a zone name.',
     `isActive`      TINYINT(1)   NOT NULL DEFAULT 1,
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`siteID`),
-    UNIQUE KEY `uq_site_key` (`siteKey`)
+    UNIQUE KEY `uq_site_key` (`siteKey`),
+    -- No two organisations may share an address (#502, migration 212). Any
+    -- number of organisations may have NO address: a unique key allows many
+    -- NULLs. Migration 212 adds this key to an existing database only when no
+    -- address is held twice there.
+    UNIQUE KEY `uq_site_host` (`hostPattern`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Multi-site definitions. Each row represents a portal site/division.';
 
@@ -125,29 +163,99 @@ CREATE TABLE IF NOT EXISTS `tblRoutes` (
 
 
 -- -----------------------------------------------------------------------------
--- 🏷️ tblRoles — role definitions (Admin, Treasurer, Developer, etc.)
+-- 🏷️ tblRoles — role definitions, ONE LIST PER ORGANISATION (#516)
 -- -----------------------------------------------------------------------------
+-- `siteID` defaults to 1 ONLY so the six older seed blocks further down this
+-- file (each written before this column existed, and each inserting only
+-- `roleKey`/`roleName`) land on organisation 1 — the portal's own first
+-- organisation, never a customer's address. Every write in the #516 build
+-- itself (`Roles::seedStandardSet()`, `admin/roles/save.php`) sets `siteID`
+-- explicitly, so nothing relies on that default beyond this file's own
+-- fold-in block further down (see "from 202_roles_per_organisation.sql").
+-- See migration 202's header for the full story of why roles moved from a
+-- portal-wide list to one list per organisation.
 CREATE TABLE IF NOT EXISTS `tblRoles` (
-    `roleID`   INT          NOT NULL AUTO_INCREMENT,
-    `roleKey`  VARCHAR(50)  COLLATE utf8mb4_general_ci NOT NULL
-               COMMENT 'Unique machine-readable role identifier',
-    `roleName` VARCHAR(100) COLLATE utf8mb4_general_ci NOT NULL
-               COMMENT 'Human-readable role name',
+    `roleID`      INT          NOT NULL AUTO_INCREMENT,
+    `siteID`      INT          NOT NULL DEFAULT 1
+                  COMMENT 'Which organisation this role belongs to (#516)',
+    `roleKey`     VARCHAR(50)  COLLATE utf8mb4_general_ci NOT NULL
+                  COMMENT 'Fixed machine-readable role identifier — what App::hasRole() and every workflow/report gate compares against. Never changes after creation.',
+    `roleName`    VARCHAR(100) COLLATE utf8mb4_general_ci NOT NULL
+                  COMMENT 'Human-readable role label — what a person sees. An organisation may rename this freely.',
+    `description` VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL
+                  COMMENT 'One sentence shown under the label on the members page and Admin -> Roles',
+    `isStandard`  TINYINT(1)   NOT NULL DEFAULT 0
+                  COMMENT '1 = one of the fourteen roles every organisation starts with; can be renamed but never deleted',
     PRIMARY KEY (`roleID`),
-    UNIQUE KEY `roleKey` (`roleKey`)
+    UNIQUE KEY `uq_roles_site_key` (`siteID`,`roleKey`),
+    -- 🔒 idx_roles_id_site is a UNIQUE key, not an ordinary one, since
+    -- 24 September 2026 (#552). MySQL 8.4 turns on a rule of its own
+    -- (called restrict_fk_on_non_standard_key) that refuses to create a
+    -- foreign key unless it points at the referenced table's PRIMARY KEY
+    -- or a UNIQUE KEY covering exactly the columns it points at, in the
+    -- same order. tblUserRoles.fk_user_role_role_site points at
+    -- (roleID, siteID), so on MySQL 8.4 this index has to be unique or
+    -- that link cannot be created at all (it fails with ERROR 6125).
+    -- Making it unique cannot break any real data: roleID is already this
+    -- table's own PRIMARY KEY, so no two rows can ever share one anyway —
+    -- adding siteID after it changes nothing about which (roleID, siteID)
+    -- pairs already exist, it only adds a rule the data already obeys.
+    -- Before 24 September 2026 this was an ordinary (non-unique) KEY,
+    -- which MySQL 8.0 accepts but 8.4 refuses. The same reasoning, word
+    -- for word, is why tblGroups.idx_groups_id_site and
+    -- tblDepts.idx_depts_id_site below are UNIQUE keys too — see their
+    -- shorter comments, which point back here rather than repeat this.
+    UNIQUE KEY `idx_roles_id_site` (`roleID`,`siteID`),
+    CONSTRAINT `fk_roles_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 
 -- -----------------------------------------------------------------------------
--- 👥 tblGroups — committees / working groups
+-- 👥 tblGroups — user groups: committees and working groups OF ONE
+--    ORGANISATION (#517)
 -- -----------------------------------------------------------------------------
+-- Before #517 this table had no organisation column, so a group made in one
+-- organisation was visible, and usable as a workflow approver or an asset
+-- owner, in every organisation on the portal. It is no longer portal-wide
+-- "reference data": every group belongs to exactly one organisation
+-- (`siteID`, required, never NULL for "all"), and is managed by that
+-- organisation's administrators at /admin/groups.
+--
+-- `isActive` is the "retire" switch: a retired group keeps its history and
+-- its members' rows, but matches NOBODY anywhere — workflow steps, asset
+-- ownership and the #514 shared-calendar audience all require
+-- `isActive = 1`. Home groups and classes with meeting rolls are a
+-- different thing: the Small Groups app (tblSmallGroup*).
+--
+-- `siteID` has no default on purpose: nothing in any migration or seed
+-- inserts a group, and every write in the code (Portal\Core\UserGroups and
+-- the "awaiting placement" page) sets it explicitly. `idx_groups_id_site`
+-- is required, not optional, and — since 24 September 2026 (#552) — must be
+-- UNIQUE, not merely present: the composite foreign key
+-- `fk_user_group_group_site` on tblUserGroups points at (groupID, siteID);
+-- InnoDB needs those columns to lead an index at all, and MySQL 8.4 refuses
+-- to create the foreign key unless that index is also a PRIMARY or UNIQUE
+-- key on exactly those columns (see the comment on the index itself,
+-- below, and on tblRoles.idx_roles_id_site above, for the full story).
 CREATE TABLE IF NOT EXISTS `tblGroups` (
     `groupID`         INT          NOT NULL AUTO_INCREMENT,
+    `siteID`          INT          NOT NULL COMMENT 'The organisation this group belongs to (#517)',
     `groupName`       VARCHAR(100) COLLATE utf8mb4_general_ci DEFAULT NULL,
     `description`     TEXT         COLLATE utf8mb4_general_ci,
+    `isActive`        TINYINT(1)   NOT NULL DEFAULT 1
+                      COMMENT '1 = in use; 0 = retired (kept for history, matches nobody) (#517)',
     `dateAdded`       TIMESTAMP    NULL DEFAULT CURRENT_TIMESTAMP,
     `dateLastUpdated` TIMESTAMP    NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (`groupID`)
+    PRIMARY KEY (`groupID`),
+    KEY `idx_groups_site` (`siteID`),
+    -- 🔒 UNIQUE since 24 September 2026 (#552), because MySQL 8.4 refuses a
+    -- foreign key that does not point at a PRIMARY or UNIQUE key on exactly
+    -- its own columns (fk_user_group_group_site on tblUserGroups points
+    -- here). Cannot fail on real data: groupID is already this table's
+    -- PRIMARY KEY. Full reasoning is on tblRoles.idx_roles_id_site above.
+    UNIQUE KEY `idx_groups_id_site` (`groupID`,`siteID`),
+    CONSTRAINT `fk_groups_site` FOREIGN KEY (`siteID`)
+        REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 
@@ -162,6 +270,15 @@ CREATE TABLE IF NOT EXISTS `tblDepts` (
     `isActive` TINYINT(1)   DEFAULT 1,
     PRIMARY KEY (`deptID`),
     KEY `idx_depts_site` (`siteID`),
+    -- #517: the composite foreign key `fk_user_dept_dept_site` on
+    -- tblUserDepts points at (deptID, siteID), and InnoDB needs those
+    -- columns to lead an index (without it: ERROR 1822 Missing index).
+    -- 🔒 UNIQUE since 24 September 2026 (#552), because MySQL 8.4 refuses a
+    -- foreign key that does not point at a PRIMARY or UNIQUE key on exactly
+    -- its own columns. Cannot fail on real data: deptID is already this
+    -- table's PRIMARY KEY. Full reasoning is on tblRoles.idx_roles_id_site
+    -- above, near the top of this file.
+    UNIQUE KEY `idx_depts_id_site` (`deptID`,`siteID`),
     CONSTRAINT `fk_depts_site` FOREIGN KEY (`siteID`)
         REFERENCES `tblSites` (`siteID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -180,7 +297,11 @@ CREATE TABLE IF NOT EXISTS `tblUsers` (
     `emailAddress` VARCHAR(255) COLLATE utf8mb4_general_ci NOT NULL,
     `phoneNumber`  VARCHAR(50)  COLLATE utf8mb4_general_ci DEFAULT NULL,
     `avatarPath`   VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL,
-    `locale`       VARCHAR(10)  COLLATE utf8mb4_general_ci DEFAULT 'en',
+    -- Empty means the member has never chosen a language, so the browser's own
+    -- Accept-Language request decides (#763, D-060). It used to default to 'en',
+    -- which is indistinguishable from choosing English and would have pinned every
+    -- existing member to English the day the column started being obeyed.
+    `locale`       VARCHAR(10)  COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT 'The language this member chose. NULL means they have not chosen, so Accept-Language decides (#763).',
     `isActive`     TINYINT(1)   DEFAULT 1,
     `isAdmin`      TINYINT(1)   DEFAULT 0,
     `isRootAdmin`  TINYINT(1)   DEFAULT 0,
@@ -215,6 +336,14 @@ CREATE TABLE IF NOT EXISTS `tblUsers` (
     `visibilityBio`     ENUM('private','team','members','public') NOT NULL DEFAULT 'members',
     `visibilityPhoto`   ENUM('private','team','members','public') NOT NULL DEFAULT 'private',
     `createdAt`    DATETIME     DEFAULT CURRENT_TIMESTAMP,
+    -- 🔐 Since migration 270 (#598, D-104, D-108): a password reset, change or
+    -- administrator's new password signs the person out of every OTHER
+    -- browser. Each session carries the number it signed in under, read in
+    -- the same statement as the password; Auth::endSessionOfInactiveAccount()
+    -- ends one carrying any other number. A number, not a time: see the migration.
+    `signInVersion` BIGINT NOT NULL DEFAULT 0 COMMENT 'Goes up by a RANDOM amount every time the password is reset, changed or set by an administrator (#598, D-104, D-108), so a number never comes back after a restore. A browser session carrying any other number is ended on its next request. Written only by Auth::endOtherSessionsOf() and, for every account at once at the end of a whole-database restore (#1137), Auth::endEverySessionAfterRestore().',
+    `signInChangedByOtherAtUtc` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC: when somebody OTHER than this account last chose its way in - set its password (Auth::storeHash) or changed its e-mail address (admin users page). Never cleared by the account itself. A merge refuses an agreement from an account whose way in was changed by somebody else recently (#1064, D-190)',
+    `earlierEmails` MEDIUMTEXT DEFAULT NULL COMMENT 'Every e-mail address this account has held before its current one, as a JSON list, oldest first, appended on every change by anybody (AccountMerge::rememberReplacedAddressSql). A merge request start notice is sent to each, so a person whose address somebody else replaced is still told (#1064, D-200). MEDIUMTEXT so no number of changes can fill it. Emptied by an erasure when the request closes (GdprEraser::closeRequest)',
     PRIMARY KEY (`userID`),
     UNIQUE KEY `emailAddress` (`emailAddress`),
     KEY `idx_user_calendar_token` (`calendarToken`)
@@ -235,6 +364,7 @@ CREATE TABLE IF NOT EXISTS `tblUserSites` (
                       COMMENT 'Full control within this site, can assign site admins',
     `isActive`        TINYINT(1) NOT NULL DEFAULT 1,
     `joinedAt`        DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `leftAtUtc`       DATETIME   NULL DEFAULT NULL COMMENT 'A MOMENT IN UTC: when this membership was last switched off (isActive set to 0). Written only through the Memberships class: offboarding stamps it, a rehire empties it. Empty on a switched-on membership, and on one switched off before migration 305 or put back from a backup taken before it: nobody knows when, and no date is guessed (D-211). The consent records of a member who has left are deleted the privacy data-retention period after it (D-166, #934)',
     PRIMARY KEY (`userSiteID`),
     UNIQUE KEY `uq_user_site` (`userID`, `siteID`),
     KEY `idx_us_site` (`siteID`),
@@ -336,58 +466,230 @@ COMMENT='WebAuthn/PassKey credentials for passwordless authentication.';
 
 
 -- -----------------------------------------------------------------------------
--- 🏷️ tblUserRoles — many-to-many: users ↔ roles
+-- 🏷️ tblUserRoles — who holds which role, IN WHICH ORGANISATION (#516)
 -- -----------------------------------------------------------------------------
+-- `siteID` is required (never NULL) — holding a role always means holding it
+-- in ONE specific organisation. The two composite foreign keys below are
+-- what makes an invalid holding impossible at the database level, not just
+-- in application code: `fk_user_role_membership` refuses a holding for
+-- somebody who is not a member of that organisation, and
+-- `fk_user_role_role_site` refuses a holding that names another
+-- organisation's role. The two original single-column constraints
+-- (`tblUserRoles_ibfk_1`/`_2`, from before #516) are kept — redundant now
+-- that the composite ones exist, but harmless, and removing them here would
+-- only mean re-adding them in the migration for no benefit.
 CREATE TABLE IF NOT EXISTS `tblUserRoles` (
-    `userRoleID` INT NOT NULL AUTO_INCREMENT,
-    `userID`     INT NOT NULL,
-    `roleID`     INT NOT NULL,
+    `userRoleID`   INT NOT NULL AUTO_INCREMENT,
+    `userID`       INT NOT NULL,
+    `roleID`       INT NOT NULL,
+    `siteID`       INT NOT NULL
+                   COMMENT 'The organisation this holding applies to (#516) — must match the role''s own siteID',
+    `grantedAt`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `grantedByID`  INT DEFAULT NULL
+                   COMMENT 'Who granted this holding, for the audit trail. NULL after the granter''s account is erased (GdprEraser).',
     PRIMARY KEY (`userRoleID`),
     KEY `userID` (`userID`),
     KEY `roleID` (`roleID`),
+    UNIQUE KEY `uq_user_role` (`userID`,`roleID`),
+    KEY `idx_user_role_site` (`userID`,`siteID`),
+    KEY `idx_user_role_role_site` (`roleID`,`siteID`),
+    KEY `idx_user_role_org` (`siteID`),
+    KEY `idx_user_role_granter` (`grantedByID`),
     CONSTRAINT `tblUserRoles_ibfk_1` FOREIGN KEY (`userID`)
         REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE,
     CONSTRAINT `tblUserRoles_ibfk_2` FOREIGN KEY (`roleID`)
-        REFERENCES `tblRoles` (`roleID`) ON DELETE CASCADE
+        REFERENCES `tblRoles` (`roleID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_role_membership` FOREIGN KEY (`userID`,`siteID`)
+        REFERENCES `tblUserSites` (`userID`,`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_role_role_site` FOREIGN KEY (`roleID`,`siteID`)
+        REFERENCES `tblRoles` (`roleID`,`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_role_site` FOREIGN KEY (`siteID`)
+        REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_role_granter` FOREIGN KEY (`grantedByID`)
+        REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 
 -- -----------------------------------------------------------------------------
--- 👥 tblUserGroups — many-to-many: users ↔ groups
+-- 🖊️ tblUserRolesUnplaced — a role holding migration 202 could not place
+--     automatically on a hand-edited database (#516) — the same "pen"
+--     shape as tblUsersUnplaced-style handling introduced for #533. A
+--     global administrator places each row by hand at
+--     /admin/users/roles-unplaced. Empty on every fresh install: there is
+--     nobody yet for this migration to have found anything to carry over.
 -- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tblUserRolesUnplaced` (
+    `unplacedID`         INT NOT NULL AUTO_INCREMENT,
+    `originalUserRoleID` INT NOT NULL
+                         COMMENT 'The tblUserRoles.userRoleID this was copied from, before that row was removed',
+    `userID`             INT NOT NULL,
+    `roleKey`            VARCHAR(50)  COLLATE utf8mb4_general_ci NOT NULL,
+    `roleName`           VARCHAR(100) COLLATE utf8mb4_general_ci NOT NULL,
+    `createdAt`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`unplacedID`),
+    UNIQUE KEY `uq_unplaced_original` (`originalUserRoleID`),
+    KEY `idx_unplaced_user` (`userID`),
+    CONSTRAINT `fk_unplaced_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
+-- -----------------------------------------------------------------------------
+-- 👥 tblUserGroups — who is in which user group, IN WHICH ORGANISATION (#517)
+-- -----------------------------------------------------------------------------
+-- `siteID` is required (never NULL) — being in a group always means being in
+-- it in ONE specific organisation. The two composite foreign keys below make
+-- a wrong membership impossible at the database level, not just in page
+-- code: `fk_user_group_membership` refuses a membership for somebody who is
+-- not a member of that organisation (and, when that membership row is
+-- deleted — "remove from this organisation" — removes only that
+-- organisation's group memberships), and `fk_user_group_group_site` refuses
+-- a membership naming another organisation's group. `uq_user_group` stops
+-- the same person being added twice. The two original single-column
+-- constraints (`tblUserGroups_ibfk_1`/`_2`, from before #517) are kept —
+-- redundant now, but harmless. Written only through Portal\Core\UserGroups.
 CREATE TABLE IF NOT EXISTS `tblUserGroups` (
     `userGroupID` INT NOT NULL AUTO_INCREMENT,
     `userID`      INT NOT NULL,
     `groupID`     INT NOT NULL,
+    `siteID`      INT NOT NULL
+                  COMMENT 'The organisation this membership applies to (#517) — must match the group''s own siteID',
+    `addedAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `addedByID`   INT DEFAULT NULL
+                  COMMENT 'Who added this person, for the audit trail. NULL after that account is erased (GdprEraser).',
     PRIMARY KEY (`userGroupID`),
     KEY `userID`  (`userID`),
     KEY `groupID` (`groupID`),
+    UNIQUE KEY `uq_user_group` (`userID`,`groupID`),
+    KEY `idx_user_group_site` (`userID`,`siteID`),
+    KEY `idx_user_group_group_site` (`groupID`,`siteID`),
+    KEY `idx_user_group_org` (`siteID`),
+    KEY `idx_user_group_adder` (`addedByID`),
     CONSTRAINT `tblUserGroups_ibfk_1` FOREIGN KEY (`userID`)
         REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE,
     CONSTRAINT `tblUserGroups_ibfk_2` FOREIGN KEY (`groupID`)
-        REFERENCES `tblGroups` (`groupID`) ON DELETE CASCADE
+        REFERENCES `tblGroups` (`groupID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_group_membership` FOREIGN KEY (`userID`,`siteID`)
+        REFERENCES `tblUserSites` (`userID`,`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_group_group_site` FOREIGN KEY (`groupID`,`siteID`)
+        REFERENCES `tblGroups` (`groupID`,`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_group_site` FOREIGN KEY (`siteID`)
+        REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_group_adder` FOREIGN KEY (`addedByID`)
+        REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 
 -- -----------------------------------------------------------------------------
--- 🏢 tblUserDepts — many-to-many: users ↔ departments (with role flags)
+-- 🏢 tblUserDepts — who is in which department, IN WHICH ORGANISATION, and
+--    with which flags (#517)
 -- -----------------------------------------------------------------------------
+-- The same shape and the same four rules as tblUserGroups above (required
+-- `siteID`, `uq_user_dept`, and composite foreign keys to the person's own
+-- membership row and to the SAME organisation's department). The five flags
+-- are unchanged. Expense approval reads three of them: a lead or a required
+-- approver must approve before a claim is fully approved, and an approver
+-- may approve or reject. Nothing in the portal reads `isDeptAssistant` or
+-- `isDeptSecretary` yet; they are recorded for the department's own use
+-- (see Portal\Core\Departments::FLAGS). Written only through
+-- Portal\Core\Departments.
 CREATE TABLE IF NOT EXISTS `tblUserDepts` (
     `userDeptID`          INT        NOT NULL AUTO_INCREMENT,
     `userID`              INT        NOT NULL,
     `deptID`              INT        NOT NULL,
+    `siteID`              INT        NOT NULL
+                          COMMENT 'The organisation this membership applies to (#517) — must match the department''s own siteID',
     `isDeptLead`          TINYINT(1) DEFAULT 0,
     `isDeptAssistant`     TINYINT(1) DEFAULT 0,
     `isDeptSecretary`     TINYINT(1) DEFAULT 0,
     `isApprover`          TINYINT(1) DEFAULT 0,
     `isMandatoryApprover` TINYINT(1) DEFAULT 0,
+    `addedAt`             DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `addedByID`           INT        DEFAULT NULL
+                          COMMENT 'Who added this person, for the audit trail. NULL after that account is erased (GdprEraser).',
     PRIMARY KEY (`userDeptID`),
     KEY `userID` (`userID`),
     KEY `deptID` (`deptID`),
+    UNIQUE KEY `uq_user_dept` (`userID`,`deptID`),
+    KEY `idx_user_dept_site` (`userID`,`siteID`),
+    KEY `idx_user_dept_dept_site` (`deptID`,`siteID`),
+    KEY `idx_user_dept_org` (`siteID`),
+    KEY `idx_user_dept_adder` (`addedByID`),
     CONSTRAINT `tblUserDepts_ibfk_1` FOREIGN KEY (`userID`)
         REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE,
     CONSTRAINT `tblUserDepts_ibfk_2` FOREIGN KEY (`deptID`)
-        REFERENCES `tblDepts` (`deptID`) ON DELETE CASCADE
+        REFERENCES `tblDepts` (`deptID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_dept_membership` FOREIGN KEY (`userID`,`siteID`)
+        REFERENCES `tblUserSites` (`userID`,`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_dept_dept_site` FOREIGN KEY (`deptID`,`siteID`)
+        REFERENCES `tblDepts` (`deptID`,`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_dept_site` FOREIGN KEY (`siteID`)
+        REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_dept_adder` FOREIGN KEY (`addedByID`)
+        REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
+-- -----------------------------------------------------------------------------
+-- 🖊️ The three "awaiting placement" pens (#517) — rows migration 203 could
+--    not place automatically on a hand-edited database, the same shape as
+--    tblUserRolesUnplaced above (#516). A global administrator places or
+--    discards each row by hand at /admin/users/memberships-unplaced. EMPTY
+--    on every fresh install: nothing could ever create a group, a department
+--    or a membership before #517, so a new database has nothing to carry
+--    over. The column, key and constraint text is identical to migration
+--    203's own CREATE TABLE IF NOT EXISTS statements.
+-- -----------------------------------------------------------------------------
+-- tblUserGroupsUnplaced: a group membership whose group is parked, or whose
+-- person had no membership row in the group's organisation. `groupName` is
+-- a copy, because a parked group's own row is no longer in tblGroups.
+CREATE TABLE IF NOT EXISTS `tblUserGroupsUnplaced` (
+    `unplacedID`          INT NOT NULL AUTO_INCREMENT,
+    `originalUserGroupID` INT NOT NULL,
+    `userID`              INT NOT NULL,
+    `groupID`             INT NOT NULL,
+    `groupName`           VARCHAR(100) COLLATE utf8mb4_general_ci DEFAULT NULL,
+    `createdAt`           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`unplacedID`),
+    UNIQUE KEY `uq_ug_unplaced_original` (`originalUserGroupID`),
+    KEY `idx_ug_unplaced_user` (`userID`),
+    KEY `idx_ug_unplaced_group` (`groupID`),
+    CONSTRAINT `fk_ug_unplaced_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- tblGroupsUnplaced: a hand-made group on a portal with several
+-- organisations. `originalGroupID` is kept so placing it re-creates the
+-- group with its ORIGINAL number — a workflow step names a group by typing
+-- its number, so a new number would silently break the step.
+CREATE TABLE IF NOT EXISTS `tblGroupsUnplaced` (
+    `unplacedID`      INT NOT NULL AUTO_INCREMENT,
+    `originalGroupID` INT NOT NULL,
+    `groupName`       VARCHAR(100) COLLATE utf8mb4_general_ci DEFAULT NULL,
+    `description`     TEXT COLLATE utf8mb4_general_ci,
+    `createdAt`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`unplacedID`),
+    UNIQUE KEY `uq_g_unplaced_original` (`originalGroupID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- tblUserDeptsUnplaced: a department membership whose person had no
+-- membership row in the department's organisation. The five flags are kept
+-- (a NULL counted as 0) so placing the row restores exactly what it said.
+CREATE TABLE IF NOT EXISTS `tblUserDeptsUnplaced` (
+    `unplacedID`          INT NOT NULL AUTO_INCREMENT,
+    `originalUserDeptID`  INT NOT NULL,
+    `userID`              INT NOT NULL,
+    `deptID`              INT NOT NULL,
+    `isDeptLead`          TINYINT(1) NOT NULL DEFAULT 0,
+    `isDeptAssistant`     TINYINT(1) NOT NULL DEFAULT 0,
+    `isDeptSecretary`     TINYINT(1) NOT NULL DEFAULT 0,
+    `isApprover`          TINYINT(1) NOT NULL DEFAULT 0,
+    `isMandatoryApprover` TINYINT(1) NOT NULL DEFAULT 0,
+    `createdAt`           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`unplacedID`),
+    UNIQUE KEY `uq_ud_unplaced_original` (`originalUserDeptID`),
+    KEY `idx_ud_unplaced_user` (`userID`),
+    KEY `idx_ud_unplaced_dept` (`deptID`),
+    CONSTRAINT `fk_ud_unplaced_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ud_unplaced_dept` FOREIGN KEY (`deptID`) REFERENCES `tblDepts`(`deptID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 
@@ -406,7 +708,14 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaims` (
     `claimTitle`  VARCHAR(255)   COLLATE utf8mb4_general_ci DEFAULT NULL,
     `claimDate`   DATE           DEFAULT NULL,
     `totalAmount` DECIMAL(10,2)  DEFAULT NULL,
-    `status`      ENUM('Pending','Approved','Rejected','Reimbursed')
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
+    -- 'Withdrawn' was added by migration 211 (#587): the Withdraw button had
+    -- always set it, and the list did not allow it. It is LAST on purpose and
+    -- must stay there. The server stores each choice as its position in this
+    -- list, so a new choice goes on the END, in a numbered migration as well
+    -- as here. One put anywhere else changes what stored claims mean.
+    -- A withdrawn claim is final (owner's decision, 12 October 2026).
+    `status`      ENUM('Pending','Approved','Rejected','Reimbursed','Withdrawn')
                   COLLATE utf8mb4_general_ci DEFAULT 'Pending',
     `fileName`    VARCHAR(255)   COLLATE utf8mb4_general_ci DEFAULT NULL,
     `createdAt`   DATETIME       DEFAULT CURRENT_TIMESTAMP,
@@ -438,6 +747,9 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaimItems` (
     `unitCost`     DECIMAL(10,2)  DEFAULT NULL,
     `quantity`     INT            DEFAULT NULL,
     `lineTotal`    DECIMAL(10,2)  DEFAULT NULL,
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
+    `quotedCurrency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'The currency the line was QUOTED in (D-139): unitCost and quotedLineTotal are in it. lineTotal is the converted amount, in `currency`',
+    `quotedLineTotal` DECIMAL(10,2) DEFAULT NULL COMMENT 'quantity x unitCost, in quotedCurrency (D-139). Kept for audit beside the converted lineTotal, which is what is approved and reimbursed',
     `purchaseDate` DATE           DEFAULT NULL,
     `supplier`     VARCHAR(255)   COLLATE utf8mb4_general_ci DEFAULT NULL,
     PRIMARY KEY (`itemID`),
@@ -453,7 +765,7 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaimItems` (
 CREATE TABLE IF NOT EXISTS `tblExpenseClaimFiles` (
     `fileID`           INT          NOT NULL AUTO_INCREMENT,
     `claimID`          INT          NOT NULL,
-    `originalFilename` VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL,
+    `fileLabel`        VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT 'A name the PORTAL makes up, never the uploaders own (#714): Claim_<id>_Receipt_<n>_<date>.<ext> for an upload, Claim_<id>_<Stage>.pdf for a generated form. The claim is kept six years for HMRC, so a name taken from the claimant could not be erased.',
     `storedFilename`   VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL,
     `fileSize`         INT          DEFAULT NULL,
     `fileType`         VARCHAR(100) COLLATE utf8mb4_general_ci DEFAULT NULL,
@@ -472,7 +784,7 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaimFiles` (
 CREATE TABLE IF NOT EXISTS `tblExpenseClaimApprovals` (
     `approvalID` INT          NOT NULL AUTO_INCREMENT COMMENT 'Unique approval record identifier',
     `claimID`    INT          NOT NULL                COMMENT 'FK to tblExpenseClaims.claimID',
-    `userID`     INT          NOT NULL                COMMENT 'FK to tblUsers.userID — the approver',
+    `userID`     INT          DEFAULT NULL            COMMENT 'FK to tblUsers.userID — the approver. Empty once they have asked to be forgotten; the approval is kept.',
     `decision`     ENUM('Approved','Rejected') NOT NULL COMMENT 'Approver decision for this claim',
     `comments`     TEXT         DEFAULT NULL             COMMENT 'Optional comments from the approver',
     `approverRole` VARCHAR(50)  DEFAULT 'approver'       COMMENT 'Role context (admin, dept_lead, mandatory_approver, dept_approver)',
@@ -499,9 +811,11 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaimPayments` (
     `payReference` VARCHAR(255)   NOT NULL                COMMENT 'Internal payment reference (bank ref, cheque number etc)',
     `payMethod`    VARCHAR(100)   DEFAULT NULL             COMMENT 'Payment method (Bank Transfer, Cheque, PayPal etc)',
     `payAmount`    DECIMAL(10,2)  DEFAULT NULL            COMMENT 'Amount paid (may differ from claim total in partial payments)',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `paidByID`     INT            DEFAULT NULL             COMMENT 'FK to tblUsers.userID — treasury user who processed payment',
     `addedAt`      DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the payment record was created',
     PRIMARY KEY (`payID`),
+    KEY `idx_payments_paid_by` (`paidByID`),
     KEY `idx_payments_claim` (`claimID`),
     CONSTRAINT `fk_payments_claim` FOREIGN KEY (`claimID`)
         REFERENCES `tblExpenseClaims` (`claimID`) ON DELETE CASCADE
@@ -566,6 +880,13 @@ CREATE TABLE IF NOT EXISTS `tblAttendanceSessions` (
     KEY `idx_attsess_site_date_type` (`siteID`, `sessionDate`, `serviceTypeID`),
     CONSTRAINT `fk_att_sess_type` FOREIGN KEY (`serviceTypeID`)
         REFERENCES `tblAttendanceServiceTypes` (`serviceTypeID`) ON DELETE RESTRICT,
+    -- The link from `eventID` to tblEvents (`fk_att_sess_event`, emptied when the
+    -- event is deleted) is NOT declared inside this CREATE TABLE, and that is
+    -- deliberate: tblEvents is created further down this file, and a link
+    -- written here cannot name a table that does not exist yet. It is added at
+    -- the very end of this file instead, in the "from 210_upgrade_gaps.sql"
+    -- block, once both tables exist (#554). Do not "restore" it here: the file
+    -- stops loading.
     CONSTRAINT `fk_att_sess_creator` FOREIGN KEY (`createdByID`)
         REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL,
     CONSTRAINT `fk_att_sess_updater` FOREIGN KEY (`updatedByID`)
@@ -750,6 +1071,87 @@ COMMENT='Recurrence rules for event series — generates individual event dates.
 
 
 -- -----------------------------------------------------------------------------
+-- 🛑 Stop here if tblEvents is MISSING while attendance sessions point at events
+-- -----------------------------------------------------------------------------
+-- This file is about to make tblEvents if it is not there. On a brand-new
+-- database that is all there is to it. But take an existing database that has
+-- lost the table (a restore that got part-way, or a table dropped by hand)
+-- while tblAttendanceSessions still holds rows pointing at events. Making the
+-- table again, EMPTY, turns every one of those pointers into "a pointer to an
+-- event that no longer exists", and the block at the very end of this file
+-- (and migration 210, which the installer replays next) then empties them all.
+-- An independent check showed exactly that on 12 October 2026, the day the
+-- block at the end was added: six sessions, five pointers, all emptied, exit
+-- code 0, no message. Once the events were put back, no session would have
+-- been attached to its event any more. It was caught before any release.
+--
+-- So: if the table is missing AND any session holds a pointer, the load stops
+-- HERE, before the table is made, with the database's own error
+-- ("Table '…tblEvents' doesn't exist", error 1146). No session is touched.
+-- That is the same stop, with the same message, that migration 210 gives on
+-- the same database, which is how the two files stay in step: 210 never makes
+-- tblEvents, so it needs no such statement; this file does, so it needs this
+-- one. The fix is to put tblEvents back from a backup and run again.
+--
+-- Why the stop is here and not at the end of the file. The first idea was to
+-- remember here whether the table was there, skip the UPDATE at the end when
+-- it was not, and let the ALTER there stop the load (error 1452). That only
+-- protects the FIRST run: it leaves the new, empty tblEvents behind, so a
+-- second run of the installer (the natural thing to try after an error), or
+-- migration 210 run from the upgrade page, finds the table "already there" and
+-- empties every pointer after all. Stopping before the table is made leaves
+-- the database exactly as broken as it was, so every later run stops the same
+-- way until somebody repairs it.
+--
+-- What this CANNOT tell: a tblEvents that is there but does not have its rows
+-- back yet (a restore still half done). A pointer at an event missing from a
+-- table that exists is emptied at the end of this file, exactly as migration
+-- 210 does. Restore the whole database before running the installer over it.
+--
+-- AND THE SECOND THING IT CANNOT TELL, WHICH IS INHERENT AND NOT AN OVERSIGHT
+-- (#594 item 4 — item 3 in that issue's own numbering): a tblEvents that has
+-- been LOST while NO session points at an event. This guard asks for a pointer
+-- because a pointer is the ONLY evidence in the database that it ever held
+-- events — and a brand-new database is in exactly the same state, tblEvents
+-- absent and no pointers. The two are indistinguishable from here, so the
+-- choice is between stopping every fresh install and letting this one case
+-- through. It lets it through, and the table is made again EMPTY with the load
+-- reporting success over a database that has lost its calendar.
+--
+-- This is recorded rather than fixed because no extra condition can separate
+-- the two states: whatever is asked, a fresh install answers it the same way.
+-- What WOULD separate them is somebody saying which it is, and the installer
+-- already has that — the "carry on with the existing database" choice, which
+-- is only offered when the database holds tables. A customer who reaches that
+-- page has an existing database by definition; a fresh install never sees it.
+-- Using it here would mean this file knowing which installer step ran it, and
+-- it is also loaded by the migration harness and by hand. So the honest
+-- statement is the one above: restore the WHOLE database before running the
+-- installer over it, and this file cannot save you from a half-restored one.
+--
+-- A brand-new database passes straight through: tblAttendanceSessions was
+-- made, empty, a little above, so no session holds a pointer. The first
+-- question is asked of information_schema, so it works whether or not the
+-- table exists; the second names only tblAttendanceSessions, which always
+-- exists by this line. A SELECT that is made to fail is the way this file
+-- already stops a load further down (search for SCHEMA_LOAD_STOPPED).
+
+SET @events_table_missing := (
+    SELECT COUNT(*) = 0 FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME   = 'tblEvents'
+);
+SET @sessions_pointing := (
+    SELECT COUNT(*) FROM `tblAttendanceSessions` WHERE `eventID` IS NOT NULL
+);
+SET @sql := IF(@events_table_missing = 1 AND @sessions_pointing > 0,
+    'SELECT 1 FROM `tblEvents`',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+
+-- -----------------------------------------------------------------------------
 -- 📅 tblEvents — individual event instances
 -- Each row is a single scheduled occurrence (standalone or part of a series).
 -- -----------------------------------------------------------------------------
@@ -757,6 +1159,12 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     `eventID`       INT          NOT NULL AUTO_INCREMENT,
     `siteID`        INT          NOT NULL DEFAULT 1 COMMENT 'FK → tblSites.siteID',
     `seriesID`      INT          DEFAULT NULL COMMENT 'FK → tblEventSeries (NULL if standalone)',
+    -- 🔁 from 232_series_repattern.sql (#669) — placed HERE, immediately after
+    --    seriesID, so a fresh install ends with the columns in the same order
+    --    as a database brought up to date by the migration, which adds it
+    --    `AFTER seriesID`.
+    `patternStart`  DATETIME     DEFAULT NULL COMMENT 'The moment a repeat pattern produced this date, as a reading of the event''s own clock in its own timezone - NEVER a UTC moment. Equal to startDateTime means nobody has moved it; different means somebody has. NULL means the origin is not recorded (created before migration 232, or not made by a pattern at all), and SeriesRepattern then falls back to the series rule. Written only by the calendar save handler and the series repattern page.',
+    `patternEnd`    DATETIME     DEFAULT NULL COMMENT 'The finish time a repeat pattern produced for this date, beside patternStart and read only with it. A move writes both, so both must still match for the date to count as untouched - comparing the start alone let a hand-lengthened service be silently shortened again (found 31 October 2026). NULL means no finish time, or an origin that is not recorded.',
     `categoryID`    INT          DEFAULT NULL COMMENT 'FK → tblEventCategories',
     `typeID`        INT          DEFAULT NULL COMMENT 'FK → tblEventTypes',
     `eventName`     VARCHAR(255) NOT NULL,
@@ -764,9 +1172,14 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     `description`   TEXT         DEFAULT NULL,
     `startDateTime` DATETIME     NOT NULL COMMENT 'Event start — wall-clock local (venue/site local); NOT UTC',
     `endDateTime`   DATETIME     DEFAULT NULL COMMENT 'Event end — wall-clock local (venue/site local); NOT UTC',
-    `timezone`      VARCHAR(50)  NOT NULL DEFAULT 'Europe/London',
-    -- Per-event IANA timezone for display, added separately by migration 070 (#238)
-    `eventTimezone` VARCHAR(64)  NOT NULL DEFAULT 'Europe/London' COMMENT 'IANA timezone for event display (#238)',
+    -- 🕰️ The ONE column an event's zone is kept in (#604, migration 217).
+    -- There used to be a second, `eventTimezone` (migration 070), which only
+    -- the calendar importer wrote; for every event made in the portal it held
+    -- "Europe/London" whatever zone the event was in. It is gone. This column
+    -- has NO DEFAULT on purpose: its default was "Europe/London" too, so a
+    -- writer that named no zone quietly stored London for every customer. Now
+    -- the database refuses such a writer.
+    `timezone`      VARCHAR(50)  NOT NULL COMMENT 'The zone startDateTime and endDateTime are a clock reading in: an IANA name such as Pacific/Auckland. The ONE column an event keeps its zone in (#604). No default, on purpose: every writer names the zone, and takes the zone of the organisation when none is given.',
     `isAllDay`      TINYINT(1)   NOT NULL DEFAULT 0,
 
     -- 📍 Location fields (can override series location)
@@ -778,6 +1191,7 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     `locationW3W`     VARCHAR(100)  DEFAULT NULL COMMENT 'what3words address',
     `locationPhone`   VARCHAR(50)   DEFAULT NULL,
     `locationEmail`   VARCHAR(255)  DEFAULT NULL,
+    `locationNotAHome` TINYINT(1)  NOT NULL DEFAULT 0 COMMENT '1 = whoever set the place said it is a public place, not anybody''s home (D-128, D-183), so a map of it may be shown if the map settings allow; 0 = a home, or not said: the safe reading, no outside map (D-120). Set by calendar/manage/save.php; never by the events API or imports (migration 303)',
 
     -- 🏢 Organisation fields
     `hostOrgName`    VARCHAR(255)  DEFAULT NULL COMMENT 'Organisation hosting the event',
@@ -790,7 +1204,15 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
 
     -- 📊 Status and visibility
     `status`       ENUM('draft','published','cancelled','postponed') NOT NULL DEFAULT 'draft',
-    `isPublic`     TINYINT(1)   NOT NULL DEFAULT 1 COMMENT 'Visible on public calendar',
+    `isPublic`     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'Visible on public calendar. A new event starts members-only (D-079, migration 259); existing events kept what they had.',
+    -- 🌐 added by migration 258 (#493, P1) — placed HERE, straight
+    --    after isPublic, so a fresh install has the columns in the same order as
+    --    a database brought up to date by the migration (`AFTER isPublic`). The
+    --    comments are the migration's, word for word: the migration harness
+    --    compares the two.
+    `showOnWebsite` TINYINT(1)  NOT NULL DEFAULT 0 COMMENT 'The portal''s own events only: 1 = a person allowed to publish (capability website.publish, D-077) ticked "Show on the public website" (D-057). The website also needs isPublic = 1 and today inside websiteFrom..websiteUntil (D-078). Starts at 0 on every row (#493, migration 258). Decides the website only through EventVisibility (web/_core/EventVisibility.php); written only after PublicWebsite::judgeEventFields() allows the change. Ignored on an event copied in from an outside calendar.',
+    `websiteFrom`   DATE        DEFAULT NULL COMMENT 'The first DAY the event may be on the public website (D-078), inclusive. A calendar date on the ORGANISATION''s calendar - not a moment and not the event''s own clock. NULL = no limit on that side. Narrows showOnWebsite, never widens it.',
+    `websiteUntil`  DATE        DEFAULT NULL COMMENT 'The last DAY the event may be on the public website (D-078), inclusive. A calendar date on the ORGANISATION''s calendar - not a moment and not the event''s own clock. NULL = no limit on that side. Narrows showOnWebsite, never widens it.',
     `isFeatured`   TINYINT(1)   NOT NULL DEFAULT 0,
     `isDeleted`    TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'Soft delete flag',
     `deletedAt`    DATETIME     DEFAULT NULL COMMENT 'Timestamp of soft-delete (set when isDeleted flips to 1)',
@@ -812,6 +1234,8 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     `moderatedByID`      INT           DEFAULT NULL,
     `moderatedAt`        DATETIME      DEFAULT NULL,
     `moderationNote`     TEXT          DEFAULT NULL,
+    `cancelledWhileWaiting` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = this suggestion was cancelled while it was still waiting to be approved (before #965 refused that), so approving it needs a confirmation (D-197). Kept because the status and reason that showed it can later be lost (D-196 empties the reason). Set by migration 300 and HiddenSeriesDates::restore(); never cleared',
+    `postponedWhileWaiting` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = this suggestion was postponed while it was still waiting to be approved (before #965 refused that), so approving it needs a confirmation (D-198). Kept because the status and reason that showed it can later be lost (D-196 empties the reason). Set by migration 300 and HiddenSeriesDates::restore(); never cleared',
 
     -- 🚫 Cancellation audit (#337 — added by migration 112)
     `cancelReason`       TEXT          DEFAULT NULL,
@@ -824,9 +1248,61 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     `registrationOpensAt`   DATETIME     DEFAULT NULL,
     `registrationClosesAt`  DATETIME     DEFAULT NULL,
 
+    -- 🗓️ How long this event keeps its registrations (#479 — added by
+    -- migration 191). Empty means "use the portal-wide setting"
+    -- (events.registrationRetentionDays, 90 days). A number here wins over it,
+    -- because events genuinely differ: a residential trip may need longer for
+    -- insurance, a single afternoon far less. 0 means keep indefinitely, and
+    -- has to be set deliberately on the event — it is never the default,
+    -- because "we kept a child's medical notes for ever" should never be
+    -- something that happens by accident.
+    `registrationRetentionDays` INT DEFAULT NULL COMMENT 'Days after this event ends before its registrations are deleted. Empty uses the portal-wide setting. 0 means keep indefinitely and must be set deliberately.',
+
     -- 🔄 External calendar feed import (#327 — added by migration 129)
     `externalFeedID`     INT           DEFAULT NULL,
     `externalUid`        VARCHAR(255)  DEFAULT NULL,
+
+    -- 👁️ Who may see a copied-in event, and how much of it (#514 — added by
+    -- migration 204). Used ONLY on rows where externalFeedID is set; the
+    -- portal's own events keep using isPublic exactly as before. The
+    -- defaults are the narrow ones on purpose (hidden, basic), so anything
+    -- that writes an imported row and forgets these columns fails closed.
+    -- The rule that reads them is Portal\Core\EventVisibility. A fresh
+    -- install has no imported rows, so migration 204's backfill (public,
+    -- full, owned by its own calendar) has nothing to do here and is not
+    -- repeated.
+    `importLevel`        ENUM('public','members','groups','hidden') NOT NULL DEFAULT 'hidden' COMMENT 'Imported events only: who may see it, as worked out by FeedResolver. Ignored when externalFeedID IS NULL.',
+    `importDetail`       ENUM('full','basic') NOT NULL DEFAULT 'basic' COMMENT 'Imported events only: detail for viewers outside the calendar''s own audience.',
+    `importWebsite`      TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Imported events only: 1 = may go to the organisation''s public website feeds (D4).',
+    -- 🔑 Added by migration 206 (#514, part P7): may an API key receive this
+    -- copied-in event? It defaults to 1 (no) on purpose, like the other
+    -- stored answers above: a writer that forgets it hides the event from API
+    -- keys rather than sending it. FeedResolver writes the real answer. A
+    -- fresh install has no imported rows, so migration 206's one-time
+    -- backfill (0 on every existing imported row) has nothing to do here.
+    `importApiOptOut`    TINYINT(1) NOT NULL DEFAULT 1 COMMENT 'Imported events only: 1 = API keys never receive it. Written only by FeedResolver: 1 when the calendar or ANY choice or rule that applies to the event opts out. Default 1 so a writer that forgets it fails closed; ignored when externalFeedID IS NULL.',
+    `importAudienceType` ENUM('feed','choice','rule') DEFAULT NULL COMMENT 'Owner of the audience list used at the groups level.',
+    `importAudienceID`   INT DEFAULT NULL COMMENT 'feedID, choiceID or ruleID matching importAudienceType. No foreign key: it points at one of three tables.',
+    `importSource`       ENUM('calendar','date','series','rule','waiting','private','conflict','duplicate') DEFAULT NULL COMMENT 'Why importLevel is what it is; shown to administrators.',
+    `importSourceID`     INT DEFAULT NULL,
+    `importRecheckAt`    DATETIME DEFAULT NULL COMMENT 'UTC moment after which the stored answer is not trusted; only administrators see the event until it is worked out again.',
+    `externalPrivate`    TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the outside calendar marked it private or confidential (any CLASS other than PUBLIC).',
+
+    -- 🆔 How the importer recognises a copied-in event (#514 — added by
+    -- migration 205). `externalUidHash` is the SHA-256 of the EXACT bytes of
+    -- the UID the outside calendar gave the event, stored as raw bytes
+    -- rather than text on purpose: this table compares text ignoring capital
+    -- letters, so `ABC@example.com` and `abc@example.com` — two different
+    -- events under RFC 5545 — would otherwise be treated as one and
+    -- overwrite each other on every refresh. Migration 205's header explains
+    -- in full. `externalRecurrenceKey` says WHICH date of a repeating event
+    -- this row is; it is an identifier and never an event time.
+    -- `externalLastSeenAt` is a UTC moment, not an event time.
+    `externalUidHash`       BINARY(32)   DEFAULT NULL COMMENT 'SHA-256 of the exact UID bytes; binary so capital letters never collide',
+    `externalRecurrenceKey` VARCHAR(20)  NOT NULL DEFAULT '' COMMENT 'Empty for a one-off; the occurrence''s original start as a UTC instant (YmdTHisZ) or all-day date (Ymd)',
+    `externalLastSeenAt`    DATETIME     DEFAULT NULL COMMENT 'UTC moment of the last complete download that contained it',
+    `externalUrl`           VARCHAR(500) DEFAULT NULL COMMENT 'The link the outside calendar gave for this event',
+    `externalDuplicate`     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = the last download held this identity twice; a narrowing choice or rule still applies to it, a widening one is ignored and never gets an approval row (round-1 check FIX B, 24 September 2026; the column was first added by migration 205; this description was corrected by migration 206; see FeedResolver.php plan() step 6)',
 
     -- 🏛️ Per-event venue/room links (#436 — added by migration 179).
     -- Optional, NULL = no link (every pre-#436 event). The FKs
@@ -842,6 +1318,12 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     `roomID`             INT           DEFAULT NULL COMMENT 'Optional room within venueID — tblVenueRooms.roomID; NULL = whole venue (#436)',
 
     PRIMARY KEY (`eventID`),
+
+    KEY `idx_event_submitted_by` (`submittedByID`),
+
+    KEY `idx_event_status_changed_by` (`statusChangedByID`),
+
+    KEY `idx_event_moderated_by` (`moderatedByID`),
     UNIQUE KEY `uq_event_site_slug` (`siteID`, `eventSlug`),
     KEY `idx_event_series`   (`seriesID`),
     KEY `idx_event_category` (`categoryID`),
@@ -849,7 +1331,23 @@ CREATE TABLE IF NOT EXISTS `tblEvents` (
     KEY `idx_event_start`    (`startDateTime`),
     KEY `idx_event_status`   (`status`),
     KEY `idx_event_submission` (`submissionStatus`, `submittedAt`),
-    KEY `idx_event_external` (`externalFeedID`, `externalUid`),
+    -- 🔐 The identity of a copied-in event, and it is UNIQUE (#514 — added
+    -- by migration 205): two rows can never claim to be the same date of the
+    -- same event of the same calendar, so a fault in the importer becomes a
+    -- caught error instead of a quietly duplicated event. Rows with an empty
+    -- identity are exempt, because MySQL treats NULLs in a unique key as all
+    -- different — which is what lets the old #327 rows sit here until the
+    -- importer's first complete refresh removes them.
+    --
+    -- The #327 key `idx_event_external (externalFeedID, externalUid)` is
+    -- DELIBERATELY not here: migration 205 drops it, so leaving it in this
+    -- file would make a fresh install and the end of the migration chain
+    -- disagree. Migration 129 still adds it, and migration 205 still drops
+    -- it, on a full installer replay; see migration 205, step C1.
+    UNIQUE KEY `uq_event_external_identity` (`externalFeedID`, `externalUidHash`, `externalRecurrenceKey`),
+    KEY `idx_event_external_seen` (`externalFeedID`, `externalLastSeenAt`),
+    KEY `idx_event_import` (`externalFeedID`, `importLevel`),
+    KEY `idx_event_import_recheck` (`importRecheckAt`),
     KEY `idx_event_deleted`  (`isDeleted`),
     KEY `idx_event_public`   (`isPublic`, `status`, `isDeleted`),
     KEY `idx_events_site`    (`siteID`),
@@ -957,6 +1455,7 @@ CREATE TABLE IF NOT EXISTS `tblEventRSVPs` (
     `createdAt`    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`    DATETIME    DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`rsvpID`),
+    KEY `idx_rsvp_user` (`userID`),
     UNIQUE KEY `uq_event_user`     (`eventID`, `userID`),
     KEY        `idx_event_response` (`eventID`, `response`),
     KEY        `idx_event_rsvp_status` (`eventID`, `status`, `createdAt`)
@@ -1043,10 +1542,12 @@ CREATE TABLE IF NOT EXISTS `tblActivityLogs` (
     `claimID`             INT          DEFAULT NULL,
     `requestHeaders`      LONGTEXT     COLLATE utf8mb4_general_ci
                           COMMENT 'Request headers from the request which triggered the action',
-    `sessionID`           VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL,
+    `sessionID`           VARCHAR(255) COLLATE utf8mb4_general_ci DEFAULT NULL
+                          COMMENT 'A FINGERPRINT of the browser session, never its identifier (which is the sign-in cookie): the text sha256: followed by the SHA-256 of the identifier in hexadecimal. The same for every record of one session. It cannot be turned back and is no use for signing in. Written only by Logger::sessionFingerprint() (#622). Empty when there was no session',
     `visitorIP`           VARCHAR(100) COLLATE utf8mb4_general_ci DEFAULT NULL,
     `userAgent`           TEXT         COLLATE utf8mb4_general_ci,
-    `sessionDataSnapshot` TEXT         COLLATE utf8mb4_general_ci,
+    `sessionDataSnapshot` TEXT         COLLATE utf8mb4_general_ci
+                          COMMENT 'A short list of facts about the session, as JSON that starts with format facts-1: signed in or not, the account, the organisation chosen, an account waiting for its second step, an account at a kiosk. Whole numbers and true or false only. NEVER a copy of the session. Written only by Logger::sessionFacts() (#622). Empty when there was no session',
     `timestamp`           DATETIME     DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`logID`),
     KEY `userID`  (`userID`),
@@ -1056,6 +1557,10 @@ CREATE TABLE IF NOT EXISTS `tblActivityLogs` (
     CONSTRAINT `tblActivityLogs_ibfk_2` FOREIGN KEY (`claimID`)
         REFERENCES `tblExpenseClaims` (`claimID`),
     KEY `idx_logs_site` (`siteID`),
+    -- 📇 Since migration 270 (#598 item 11): the sign-in failure counts in
+    -- RateLimiter read this log on every sign-in try, and had no index.
+    KEY `idx_logs_type_ip_time` (`activityType`, `visitorIP`, `timestamp`),
+    KEY `idx_logs_type_time` (`activityType`, `timestamp`),
     CONSTRAINT `fk_logs_site` FOREIGN KEY (`siteID`)
         REFERENCES `tblSites` (`siteID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
@@ -1100,19 +1605,22 @@ COMMENT='Centralised error log for all platforms/libraries. See core/Logger.php.
 -- migration's header for the full model-decision rationale.
 CREATE TABLE IF NOT EXISTS `tblEmailLog` (
     `emailLogID`      INT           NOT NULL AUTO_INCREMENT COMMENT 'Unique send-log record identifier',
-    `siteID`          INT           DEFAULT NULL COMMENT 'Site::id() at send time; NULL when sent outside site context (e.g. cron)',
-    `provider`        VARCHAR(20)   NOT NULL COMMENT 'ms365, ms365-shared, or google',
+    `siteID`          INT           DEFAULT NULL COMMENT 'The organisation the message was for. Sent at once: the organisation the sending request is working for (Site::id(), which a scheduled job moves with Site::forceContext() while it works for one). Sent later by the mail job from the queue: the queue row''s own organisation, whichever route writes the line (Mailer::queueRowSite(), #683, #1006). NULL when a queued message was kept for no organisation, or when the organisation has since been deleted (ON DELETE SET NULL)',
+    `provider`        VARCHAR(20)   NOT NULL COMMENT 'The route the attempt was made through: ms365, ms365-shared, google or smtp',
     `fromAddress`     VARCHAR(255)  NOT NULL DEFAULT '' COMMENT 'Effective sender address at send time',
     `toRecipients`    TEXT          NOT NULL COMMENT 'Comma-joined recipient address list',
     `subject`         VARCHAR(500)  NOT NULL DEFAULT '' COMMENT 'Truncated subject line',
     `attachmentCount` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Number of files actually attached',
-    `status`          ENUM('sent','failed') NOT NULL,
-    `httpCode`        SMALLINT      DEFAULT NULL COMMENT 'Provider HTTP response code, when one was received',
+    `status`          ENUM('sent','failed','queued','held','expired') NOT NULL COMMENT 'sent: a mail service accepted it. failed: it did not go and is not being tried again. queued: kept, and will be tried again. held: kept, waiting for a person or for the mail route to be put right. expired: its use-by moment passed before it could go',
+    `httpCode`        SMALLINT      DEFAULT NULL COMMENT 'The number the mail service answered with, when it gave one: an HTTP status from Microsoft 365 or Google, an SMTP reply code from a mail server',
     `errorCode`       VARCHAR(100)  NOT NULL DEFAULT '' COMMENT 'Provider error code, e.g. Graph ErrorAccessDenied',
     `errorDetail`     VARCHAR(500)  NOT NULL DEFAULT '' COMMENT 'Truncated error message. Never token or secret material',
     `sentAt`          DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `sentAtUtc`       DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when this attempt was recorded. The hourly limit counts on it. Empty for rows from before migration 213, which are not counted. (sentAt beside it is the database server''s own clock, not UTC.)',
+    `recipientCount`  SMALLINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'How many addresses the message was for. The hourly limit adds these up',
     PRIMARY KEY (`emailLogID`),
     KEY `idx_emaillog_site_sent` (`siteID`, `sentAt`),
+    KEY `idx_emaillog_sent_utc` (`sentAtUtc`),
     CONSTRAINT `fk_emaillog_site` FOREIGN KEY (`siteID`)
         REFERENCES `tblSites` (`siteID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
@@ -1258,6 +1766,54 @@ COMMENT='TOTP backup/recovery codes';
 
 
 -- -----------------------------------------------------------------------------
+-- 🛟 tblRestoreHeldRows — rows a restore was about to lose (migration 233, #694)
+-- -----------------------------------------------------------------------------
+-- A whole-database restore from an OLD-FORM snapshot (one .json per table, no
+-- `format` in the manifest) holds back the tables on
+-- `DbBackup::WHOLE_DATABASE_ONLY` that it contains, because each records what
+-- has already happened. In practice that is three of the four on the list: such
+-- a snapshot predates `tblRestoreHeldRows` (migration 233) and cannot hold it. But it still replaces `tblSites` and `tblUsers` — and two of those
+-- held-back tables are their children with ON DELETE CASCADE:
+--
+--     tblSettings.siteID        -> tblSites.siteID        ON DELETE CASCADE
+--     tblTotpBackupCodes.userID -> tblUsers.userID        ON DELETE CASCADE
+--
+-- so the cascade deleted them and nothing put them back. Since migration 231
+-- (#677) that silently cost every organisation its postal address, map
+-- position, what3words address and support e-mail on any restore of a backup
+-- taken before 27 October 2026. The rows now land here instead.
+--
+-- NO FOREIGN KEY on `siteID` or `userID`, deliberately: a row is here precisely
+-- BECAUSE the parent it pointed at has just been deleted. A key would refuse
+-- the insert, or a later cascade would delete the very rows this table exists
+-- to keep.
+--
+-- Rows wait until an administrator puts them back or discards them, from the
+-- Backup page. Nothing expires on a clock (the owner, 31 October 2026): these
+-- rows exist while somebody is mid-recovery, so a timer that deleted them
+-- part-way through would be the same silent loss, one step on.
+--
+-- `GdprEraser` clears this table by `userID` — not optional, because the backup
+-- codes make it a second copy of authentication material outside the table
+-- erasure protects.
+CREATE TABLE IF NOT EXISTS `tblRestoreHeldRows` (
+    `heldID`       INT          NOT NULL AUTO_INCREMENT,
+    `tableName`    VARCHAR(64)  NOT NULL COMMENT 'The table the row came out of. Only the names on DbBackup''s own allow-list are ever written here',
+    `siteID`       INT          DEFAULT NULL COMMENT 'The organisation the row belonged to, copied out of the row so the Backup page can say whose it was. NO foreign key on purpose: the row is here because that organisation''s row has just been deleted',
+    `userID`       INT          DEFAULT NULL COMMENT 'The person the row belonged to, copied out of the row so GdprEraser can reach it (#694). NO foreign key, for the same reason as siteID',
+    `rowJson`      JSON         DEFAULT NULL COMMENT 'The whole row as it was read, so putting it back writes exactly what was there. EMPTIED the moment the row is put back (#694): a marked row is never offered again and nothing deletes one, so keeping the copy would leave a hash of somebody''s sign-in code, or a stored setting value, here for ever and in every later snapshot. What is kept is the RECORD that it was held and returned - every other column',
+    `snapshotName` VARCHAR(255) NOT NULL COMMENT 'Which snapshot was being restored when this row was taken',
+    `heldAtUtc`    DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the restore took this row',
+    `putBackAtUtc` DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC: when an administrator put this row back. NULL means it is still waiting. A row is never deleted by a clock - the owner decided on 31 October 2026 that it waits until somebody clears it',
+    PRIMARY KEY (`heldID`),
+    KEY `idx_heldrows_user` (`userID`),
+    KEY `idx_heldrows_site` (`siteID`),
+    KEY `idx_heldrows_waiting` (`tableName`, `putBackAtUtc`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Rows a whole-database restore was about to lose to a cascade, kept so somebody can put them back or discard them (#694)';
+
+
+-- -----------------------------------------------------------------------------
 -- 🔄 tblWorkflows — configurable workflow definitions (migration 034)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tblWorkflows` (
@@ -1292,6 +1848,7 @@ CREATE TABLE IF NOT EXISTS `tblWorkflowSteps` (
     `timeoutHours`  INT          DEFAULT NULL COMMENT 'Auto-escalate after N hours',
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`stepID`),
+    KEY `idx_wfstep_assignee` (`assigneeType`, `assigneeValue`),
     KEY `idx_wfstep_workflow` (`workflowID`),
     CONSTRAINT `fk_wfstep_workflow` FOREIGN KEY (`workflowID`) REFERENCES `tblWorkflows` (`workflowID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
@@ -1373,7 +1930,7 @@ CREATE TABLE IF NOT EXISTS `tblTasks` (
     `parentTaskID`       INT          DEFAULT NULL COMMENT 'FK → tblTasks (parent recurring task)',
 
     -- 🔔 Reminder fields
-    `reminderDate`       DATETIME     DEFAULT NULL COMMENT 'When to send reminder',
+    `reminderDate`       DATETIME     DEFAULT NULL COMMENT 'When to send the reminder: a WALL-CLOCK reading on the organisation''s own clock (Site::timezone()), as typed on the form -- NOT a UTC moment. Compared as text with I18n::wallClockNow() (#1041)',
     `reminderSent`       TINYINT(1)   NOT NULL DEFAULT 0,
 
     `isDeleted`          TINYINT(1)   NOT NULL DEFAULT 0,
@@ -1421,8 +1978,39 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('site.tagline', 'Staff and Volunteer Admin Portal', 0, NULL)
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
+-- 🕰️ There is no `site.timezone` setting any more (#604, migration 217). An
+--    organisation's zone is kept in its own row, `tblSites`.`timezone`, and
+--    nowhere else. The row below is the mark that says so: while it is
+--    absent, Portal\Core\Site::timezone() takes the database for one that
+--    has not been through migration 217 and reads the old setting instead.
+--
+--    IT IS WRITTEN ONLY INTO A DATABASE THAT NEVER HELD THE OLD ARRANGEMENT:
+--    one with no `site.timezone` row and no `tblEvents`.`eventTimezone`
+--    column. This script is not only run on an empty database. The
+--    installer's "carry on with what is there" choice runs it over an OLDER
+--    database, then every numbered migration. Written without the test, the
+--    mark went in first; migration 217 then found it, took the organisations
+--    for already brought into line, skipped its copy and deleted the old
+--    setting. Every organisation's zone was lost: pages that had been on
+--    Auckland were on UTC, and nothing was listed, because "UTC" is a real
+--    zone (found by the independent check, 13 October 2026, on both MySQL
+--    versions). With the test, such a database gets no mark here, migration
+--    217 does its work, and writes the mark itself.
+--    WHAT THE TEST CANNOT SEE: an older database from which somebody had
+--    deleted every `site.timezone` row AND which is older than the column
+--    (before migration 070). Nothing in such a database says which it is.
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('site.timezone', 'UTC', 0, 'UTC')
+SELECT 'site.timezoneKeptAt', 'organisation', 0, 'organisation'
+  FROM DUAL
+ WHERE NOT EXISTS (
+           SELECT 1 FROM (
+               SELECT `settingID` FROM `tblSettings` WHERE `settingKey` = 'site.timezone'
+           ) AS oldSetting
+       )
+   AND NOT EXISTS (
+           SELECT 1 FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblEvents' AND COLUMN_NAME = 'eventTimezone'
+       )
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -1534,13 +2122,47 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('auth.passwordReset.tokenExpiry', '60', 0, '60')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
+-- 🔑 May a member give their OWN account a password (#731, migration 247)?
+--    For an account that signs in only through Microsoft, Google or a passkey
+--    this is the only route to one: an administrator may not type a password
+--    for somebody else (decision D-018, #586), and "forgot password" finds
+--    nothing because it joins the sign-in table.
+--
+--    SEEDED INSTALLATION-WIDE (no `siteID`) AND SWITCHED ON, because it is a
+--    recovery route and #499's "fail closed" was built first and locked members
+--    out. **The STRICTER level wins** (D-026, quoting D-013): it is offered only
+--    where the installation AND the organisation both allow it, so an
+--    organisation may add its own row of '0' and may never turn it back on when
+--    this row says '0'. That is why `Portal\Core\SelfServicePassword` reads the
+--    merged settings and the installation's own layer separately — the merged
+--    array lets an organisation's row win, which is right for an ordinary
+--    setting and wrong for this one.
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+VALUES ('auth.password.selfAdd', '1', 0, '1')
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
+-- ─── Auth — may a Microsoft or Google sign-in make a NEW account? (#1042) ────
+--    '1' allow (the default, D-185: "nothing changes until somebody chooses"),
+--    '0' refuse. The STRICTER level wins, as for `auth.password.selfAdd`: an
+--    organisation may add its own row of '0' on Admin, Integrations and may
+--    never allow what this row refuses. A MISSING row counts as allow (the
+--    opposite of selfAdd, on purpose — see `Portal\Core\SsoNewAccounts`).
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+VALUES ('auth.sso.createAccounts', '1', 0, '1')
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
 -- ─── Auth — MS365 OAuth credentials (dormant until configured) ───────────────
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
 VALUES ('auth.ms365.tenantID', '', 1, '')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
+-- 🔓 NOT marked as a secret (isSensitive = 0), since migration 214. It is a
+--    yes/no and nothing reads it. It used to be seeded with the mark on while
+--    holding the plain text `true`, which is not something the portal can
+--    decrypt: one mistaken row that would have stopped every page the day the
+--    settings load began decrypting (#497).
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('auth.ms365.tenantOnly', 'true', 1, 'true')
+VALUES ('auth.ms365.tenantOnly', 'true', 0, 'true')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -1810,9 +2432,16 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('api.expenses.delete.enabled', 'true', 0, 'true')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
--- ─── Future app toggles (disabled by default) ────────────────────────────────
+-- ─── The app switches ────────────────────────────────────────────────────────
+-- This heading read "Future app toggles (disabled by default)" until
+-- 3 November 2026 (#481), and by then it was untrue of the rows under it: the
+-- apps were built, and migration 225 brought the seeded values into line with
+-- what the portal can actually do. The stale heading mattered because it is
+-- the sentence somebody reads before deciding whether a value here is
+-- deliberate. The apps still shipped off are the ones needing a paid account
+-- or an outside service, and each says so where it is seeded.
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('attendance.enabled', 'false', 0, 'false')
+VALUES ('attendance.enabled', 'true', 0, 'true')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -1828,7 +2457,7 @@ VALUES ('attendance.brandColor', '#6f42c1', 0, '#6f42c1')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('calendar.enabled', 'false', 0, 'false')
+VALUES ('calendar.enabled', 'true', 0, 'true')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -1849,8 +2478,33 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('calendar.defaultView', 'month', 0, 'month')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
+-- 🔁 How big a repeating series may be (migration 227).
+--
+-- A repeat rule with no end date and no "repeat N times" is endless, and every
+-- date it produces is a real row in `tblEvents` created inside ONE web request
+-- on shared hosting. So there has to be a stop. These two rows are where it is
+-- set, rather than in the code: a church with one Sunday service and a school
+-- with a daily registration period want different numbers, and this portal is
+-- a product rather than one customer's installation.
+--
+-- These are the installation-wide defaults (no siteID). An organisation that
+-- wants its own writes a row with its own siteID, from
+-- /admin/settings/repeats; the settings loader lets a site row overwrite the
+-- installation-wide one.
+--
+-- `Portal\Core\EventRecurrence::limitsFrom()` is the ONE place these are read.
+-- It falls back to its own defaults for anything unusable, 0 included — a
+-- ceiling of none would make the repeat controls appear to work and silently
+-- produce nothing. It also refuses to honour more than 1,000 dates or 10 years
+-- however these rows are edited; that stop is in the class, because it is not
+-- a customer's choice.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'calendar.repeat.maxOccurrences', '200', '200', 0),
+    (NULL, 'calendar.repeat.maxYears',       '3',   '3',   0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('leadership.enabled', 'false', 0, 'false')
+VALUES ('leadership.enabled', 'true', 0, 'true')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -1953,6 +2607,18 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('account/change-password', 'auth/account/change-password.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
+-- 🔑 "Add a password to my own account" (#731, migration 247): the form and
+--    its handler. Both protected, so only a signed-in person reaches them; each
+--    then asks `Portal\Core\SelfServicePassword` whether THIS person may go on,
+--    which also requires a sign-in no more than five minutes old.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('account/add-password', 'auth/account/add-password.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('account/add-password-save', 'auth/account/add-password-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
 -- 🪦 account/linked-accounts route removed — target file was never
 --    created; clicking the link 404s. Removed from this schema and
 --    DELETEd on existing installs by migration 058. See issue #205.
@@ -2005,6 +2671,31 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('expenses/view', 'expenses/view/index.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
+-- 📥 Opening one receipt of a claim (#867, migration 278). Who may open it is
+--    who may open the claim (Portal\Core\ExpenseRules); this row must stay in
+--    step with web/_sql/278_expense_receipt_route.sql.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('expenses/receipt', 'expenses/view/receipt.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+-- 📄 Opening a claim's own generated PDF (#954, migration 292). The same rule
+--    as a receipt (Portal\Core\ExpenseRules); this row must stay in step with
+--    web/_sql/292_expense_claim_pdf_route.sql.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('expenses/claim-pdf', 'expenses/view/claim-pdf.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+-- ✏️ Changing a claim nobody has decided on yet (#651, migration 223). The
+--    rule about when that is allowed is in Portal\Core\ExpenseRules; these
+--    two rows must stay in step with web/_sql/223_expenses_edit_routes.sql.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('expenses/edit', 'expenses/edit/index.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('expenses/edit/save', 'expenses/edit/save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
 -- ─── Settings ────────────────────────────────────────────────────────────────
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('settings', 'settings/index.php', 1)
@@ -2042,6 +2733,16 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('site/switch', 'site/switch.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- ─── Which organisation (from migration 212, #502) ──────────────────────────
+-- The chooser a person with several organisations sees after signing in, and
+-- the set-up page where a global administrator chooses how organisations are
+-- told apart, with its save handler. The statement is migration 212's own.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('site/choose',            'site/choose.php',            1),
+    ('admin/sites/setup',      'admin/sites/setup.php',      1),
+    ('admin/sites/setup/save', 'admin/sites/setup-save.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 -- ─── Help Centre ─────────────────────────────────────────────────────────────
@@ -2113,6 +2814,15 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('calendar/manage/series-edit', 'calendar/manage/series-edit.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- 🔁 from 232_series_repattern.sql (#669) — changing a whole series' pattern.
+--    The page handles its own form posts, like series-edit above, so there is
+--    no separate save address: the preview and the change must be worked out by
+--    the same code from the same facts, or somebody could confirm one thing and
+--    have another happen.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('calendar/manage/series-repattern', 'calendar/manage/series-repattern.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('calendar/manage/types', 'calendar/manage/types.php', 1)
@@ -2559,6 +3269,14 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/maintenance/health', 'admin/maintenance/health.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
+-- 🔎 "Check this portal" (#477, migration 249). Read-only: it reports what is
+--    inconsistent in this installation's own set-up and never changes a thing.
+--    Who may open it is the `portal.check` capability (D-017), not a role
+--    written into the page.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/check', 'admin/check/index.php', 1)
+ON DUPLICATE KEY UPDATE `isProtected` = VALUES(`isProtected`);
+
 INSERT INTO `tblMigrations` (`filename`) VALUES ('067_alerts_and_email_admin.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
@@ -2596,7 +3314,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'praise.enabled',     '0',              '0',              0),
+    (NULL, 'praise.enabled',     '1',              '1',              0),
     (NULL, 'praise.displayName', 'Praise Reports', 'Praise Reports', 0),
     (NULL, 'praise.displayIcon', 'fa-solid fa-hands-clapping', 'fa-solid fa-hands-clapping', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
@@ -2626,7 +3344,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'milestones.enabled',           '0', '0', 0),
+    (NULL, 'milestones.enabled',           '1', '1', 0),
     (NULL, 'milestones.digest_recipients', '',  '',  0),
     (NULL, 'milestones.displayName',       'Milestones', 'Milestones', 0),
     (NULL, 'milestones.displayIcon',       'fa-solid fa-cake-candles', 'fa-solid fa-cake-candles', 0)
@@ -2641,9 +3359,10 @@ CREATE TABLE IF NOT EXISTS `tblCareCase` (
     `personUserID`  INT          DEFAULT NULL,
     `personName`    VARCHAR(255) DEFAULT NULL,
     `category`      ENUM('illness','hospital','bereavement','family','transition','other') NOT NULL DEFAULT 'other',
-    `summary`       VARCHAR(500) NOT NULL,
+    `summary`       VARCHAR(500) DEFAULT NULL COMMENT 'What the case is about. EMPTIABLE on purpose (#715, migration 240): an erasure empties it, as it already empties the visit notes, and a NOT NULL column cannot be emptied',
     `status`        ENUM('active','resolved','long-term') NOT NULL DEFAULT 'active',
     `openedByID`    INT          DEFAULT NULL,
+    `openedByName`  VARCHAR(255) DEFAULT NULL COMMENT 'The name of whoever opened the case, written when it is opened. KEPT when that person is erased, by decision D-110 of the owner (#703, migration 272)',
     `openedAt`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `closedAt`      DATETIME     DEFAULT NULL,
     PRIMARY KEY (`caseID`),
@@ -2657,7 +3376,8 @@ CREATE TABLE IF NOT EXISTS `tblCareCase` (
 CREATE TABLE IF NOT EXISTS `tblCareVisit` (
     `visitID`       INT      NOT NULL AUTO_INCREMENT,
     `caseID`        INT      NOT NULL,
-    `visitedByID`   INT      NOT NULL,
+    `visitedByID`   INT      DEFAULT NULL COMMENT 'Who made the visit. KEPT when that person is erased (D-016, #703, migration 272); their name is on visitedByName, because their own account is emptied. Empty only on a visit whose visitor was erased before that change.',
+    `visitedByName` VARCHAR(255) DEFAULT NULL COMMENT 'The name of whoever made the visit, written when the visit is recorded. KEPT when that person is erased, by decision D-016 of the owner (#703, migration 272): a pastoral record must still say who made the visit',
     `visitedAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `kind`          ENUM('visit','call','message','prayer','other') NOT NULL DEFAULT 'visit',
     `notes`         TEXT     DEFAULT NULL,
@@ -2728,7 +3448,7 @@ CREATE TABLE IF NOT EXISTS `tblVisitor` (
 CREATE TABLE IF NOT EXISTS `tblVisitorContact` (
     `contactID`     INT      NOT NULL AUTO_INCREMENT,
     `visitorID`     INT      NOT NULL,
-    `contactedByID` INT      NOT NULL,
+    `contactedByID` INT      DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `contactedAt`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `method`        ENUM('visit','call','email','text','other') NOT NULL DEFAULT 'call',
     `summary`       TEXT     DEFAULT NULL,
@@ -2751,7 +3471,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'visitors.enabled',                   '0', '0', 0),
+    (NULL, 'visitors.enabled',                   '1', '1', 0),
     (NULL, 'visitors.coordinator_role',          'visitor_coordinator', 'visitor_coordinator', 0),
     (NULL, 'visitors.followup_initial_days',     '7',  '7',  0),
     (NULL, 'visitors.followup_followup_days',    '30', '30', 0),
@@ -2772,7 +3492,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'directory.enabled',     '0', '0', 0),
+    (NULL, 'directory.enabled',     '1', '1', 0),
     (NULL, 'directory.displayName', 'Member Directory', 'Member Directory', 0),
     (NULL, 'directory.displayIcon', 'fa-solid fa-address-book', 'fa-solid fa-address-book', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
@@ -2836,13 +3556,14 @@ CREATE TABLE IF NOT EXISTS `tblRotaSlot` (
 CREATE TABLE IF NOT EXISTS `tblRotaSwapRequest` (
     `swapID`           INT      NOT NULL AUTO_INCREMENT,
     `slotID`           INT      NOT NULL,
-    `requestedByID`    INT      NOT NULL,
+    `requestedByID`    INT      DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `targetUserID`     INT      DEFAULT NULL,
     `status`           ENUM('pending','accepted','declined','cancelled') NOT NULL DEFAULT 'pending',
     `requestMessage`   VARCHAR(500) DEFAULT NULL,
     `responseMessage`  VARCHAR(500) DEFAULT NULL,
     `respondedAt`      DATETIME DEFAULT NULL,
     `createdAt`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `createdAtUtc`     DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (#989, migration 298): when the request was made, written with UTC_TIMESTAMP() by RotaSwaps::request(). The per-day limit (D-171) counts a member''s requests since the start of the organisation''s own day by this column. Empty for a request made before migration 298, which the count leaves out',
     PRIMARY KEY (`swapID`),
     KEY `idx_rota_swap_slot` (`slotID`),
     KEY `idx_rota_swap_requester` (`requestedByID`),
@@ -2862,7 +3583,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'rota.enabled',              '0', '0', 0),
+    (NULL, 'rota.enabled',              '1', '1', 0),
     (NULL, 'rota.reminder_days_before', '3', '3', 0),
     (NULL, 'rota.allow_open_swap',      '1', '1', 0),
     (NULL, 'rota.displayName',          'Duty Roster', 'Duty Roster', 0),
@@ -2889,16 +3610,37 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'product.publisher', 'MWBM Partners Ltd (t/a MWservices)',   'MWBM Partners Ltd (t/a MWservices)',   0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
+-- 🌐 product.publisherUrl ships EMPTY (#863, D-160, migration 296): the
+--    publisher's website, shown as the "Website" link beside the publisher's
+--    name on the API page (/api-docs, from /openapi.json). The installer asks
+--    for it on its Web addresses page; empty means no link is shown. It
+--    replaces a fixed link to the product's own source repository that used
+--    to be written into web/_core/api-spec.json. Judged on every read by
+--    Portal\Core\PublisherWebsite.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'product.publisherUrl', '', '', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'portal.i18n.minimum_coverage_for_switcher', '0', '0', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
+-- 🕰️ portal.sabbath.timezone ships EMPTY (#782): empty means each
+--    organisation's own time zone (Sabbath::zone(), through Site::zoneFor()).
+--    It used to ship as "Europe/London" for every installation. Migration 273
+--    changes only the default value of an existing row, never the value in
+--    force, because a London already stored may be somebody's choice.
+-- 📍 portal.sabbath.location_lat / location_lng ship EMPTY too (#935): empty
+--    means each organisation's own map position (Sabbath::place()), and with
+--    neither known the fixed times are used. They used to ship as Cambridge's
+--    coordinates for every installation. Migration 274 changes only the
+--    default value of an existing row, for the same reason as 273.
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'portal.sabbath.enabled',              '0',              '0',              0),
     (NULL, 'portal.sabbath.method',               'fixed',          'fixed',          0),
-    (NULL, 'portal.sabbath.timezone',             'Europe/London',  'Europe/London',  0),
-    (NULL, 'portal.sabbath.location_lat',         '52.205',         '52.205',         0),
-    (NULL, 'portal.sabbath.location_lng',         '0.119',          '0.119',          0),
+    (NULL, 'portal.sabbath.timezone',             '',               '',               0),
+    (NULL, 'portal.sabbath.location_lat',         '',               '',               0),
+    (NULL, 'portal.sabbath.location_lng',         '',               '',               0),
     (NULL, 'portal.sabbath.start_offset_minutes', '0',              '0',              0),
     (NULL, 'portal.sabbath.end_offset_minutes',   '0',              '0',              0),
     (NULL, 'portal.sabbath.bypass_critical',      '1',              '1',              0)
@@ -2975,9 +3717,7 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'portal.alerts.recipients',       '',                '',                0),
     (NULL, 'portal.alerts.severities',       'Critical,Fatal',  'Critical,Fatal',  0),
-    (NULL, 'portal.alerts.cooldown_minutes', '30',              '30',              0),
-    (NULL, 'email.provider',                 'smtp',            'smtp',            0),
-    (NULL, 'email.from',                     '',                '',                0)
+    (NULL, 'portal.alerts.cooldown_minutes', '30',              '30',              0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
@@ -2997,9 +3737,15 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('help/support', 'help/support.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
+-- The support address is seeded EMPTY (#500, migration 215). It used to be seeded
+-- with the address of the product's first customer, so every other customer's
+-- Help page told their members to write to somebody else's mailbox. It is typed
+-- at Admin, Settings, Organisation. The clause after ON DUPLICATE KEY writes
+-- nothing, on purpose: when the installer runs this file over a database that
+-- already exists, an address an administrator has saved must not be touched.
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'portal.support.email', 'portal-support@millrdsdacambridge.uk', 'portal-support@millrdsdacambridge.uk', 0)
-ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+    (NULL, 'portal.support.email', '', '', 0)
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 -- 🛡️ Baseline security response headers (matches migration 061 / issue #160).
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
@@ -3041,8 +3787,23 @@ CREATE TABLE IF NOT EXISTS `tblEmailTemplates` (
     `isActive`        TINYINT(1)   NOT NULL DEFAULT 1,
     `createdAt`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    -- Worked out by the database: the organisation number, or -1 when the
+    -- template applies to every organisation. It exists so the unique key
+    -- below can cover portal-wide templates, which siteID alone cannot:
+    -- MySQL never treats one empty value as equal to another, so two rows
+    -- that both say (empty, 'auth.passwordReset') are not duplicates as far
+    -- as a key on siteID is concerned, and every replay of migration 051 added
+    -- another copy. VIRTUAL, not STORED, because fk_template_site below is a
+    -- foreign key with ON DELETE CASCADE and MySQL refuses one of those on a
+    -- table holding a STORED generated column (ERROR 1215). Added by
+    -- migration 222; the same arrangement as tblSettings (migration 187).
+    `siteScope`       INT AS (COALESCE(`siteID`, -1)) VIRTUAL
+                      COMMENT 'Worked out by the database: the organisation number, or -1 when the template applies to every organisation. Exists so the unique key below can cover portal-wide templates, which siteID alone cannot because MySQL never treats one empty value as equal to another.',
     PRIMARY KEY (`templateID`),
+    -- Kept as well as the key below: still correct for an organisation's own
+    -- template, and fk_template_site needs an index on siteID to stand on.
     UNIQUE KEY `uq_template_site_key` (`siteID`, `templateKey`),
+    UNIQUE KEY `uq_template_key_scope` (`templateKey`, `siteScope`),
     KEY `idx_template_key` (`templateKey`),
     CONSTRAINT `fk_template_site` FOREIGN KEY (`siteID`)
         REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
@@ -3056,10 +3817,14 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/email-templates/preview', 'admin/email-templates/preview.php',1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
--- 📬 Notification prefs UI gating (matches migration 050)
-INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'notifications.deliveryReady', 'false', 'false', 0)
-ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+-- 📬 Notification prefs UI gating: REMOVED (#569, migration 225).
+-- This block seeded `notifications.deliveryReady` = 'false'. Nothing that sends
+-- anything ever read it: it was read in one place, the Notification preferences
+-- page, purely to show every member a banner saying notifications were "not yet
+-- being sent on this site" — which was untrue, because the mail queue sent them
+-- regardless. The banner and the setting are both gone. The whole statement is
+-- removed rather than emptied: an INSERT ... VALUES with no rows is a syntax
+-- error, which is what a first attempt at this left behind.
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('account/notifications',      'auth/account/notifications.php',      1),
@@ -3092,7 +3857,8 @@ CREATE TABLE IF NOT EXISTS `tblConsentLog` (
     `consentID`   INT          NOT NULL AUTO_INCREMENT,
     `siteID`      INT          NOT NULL,
     `userID`      INT          DEFAULT NULL,
-    `sessionID`   VARCHAR(255) DEFAULT NULL,
+    `sessionID`   VARCHAR(255) DEFAULT NULL
+                  COMMENT 'A FINGERPRINT of the browser session that made this decision, never its identifier: the text sha256: followed by the SHA-256 of the identifier in hexadecimal. Written only by Logger::sessionFingerprint() (#622). Empty when there was no session',
     `consentType` ENUM('cookies','privacy_policy','marketing','analytics') NOT NULL,
     `decision`    ENUM('accept','reject','withdraw') NOT NULL,
     `policyHash`  CHAR(64)     DEFAULT NULL,
@@ -3157,9 +3923,46 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'maintenance.cronToken', '',    '',    1)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
+-- How long a network address is kept where nothing else limits it (#1019,
+-- D-178; matches migration 295). 0 means "keep for ever", allowed for an
+-- organisation only where the installation holds 0 too. Set at Admin,
+-- Maintenance, Retention through Portal\Core\NetworkAddressRetention.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'privacy.networkAddressDays', '365', '365', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/maintenance/retention', 'admin/maintenance/retention.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- ── from 196_scheduled_job_addresses.sql (#497) ───────────────────────────────
+-- Placed here, beside the staff pages these jobs came from, rather than at the
+-- end of the file with the other late migrations: the end of this file was
+-- being edited by separate, not-yet-committed work when this was added, and
+-- keeping apart makes the two changes easy to tell apart.
+--
+-- The retention sweep, the full health checks and the backup freshness alert
+-- used to be "?cron=1&token=…" modes of the protected staff pages
+-- admin/maintenance/retention, …/health and …/backup-check. Once the Router
+-- really enforced sign-in, a scheduler with a token and no session would have
+-- been redirected to the sign-in page and the jobs would have stopped
+-- silently. So they have their own cron/... addresses, NOT protected, each
+-- checking maintenance.cronToken itself — the convention every other scheduled
+-- job already follows. isProtected is reset on replay because a job address
+-- that ended up protected would fail in exactly that silent way.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('cron/retention-sweep', 'cron/retention-sweep.php', 0),
+    ('cron/health',          'cron/health.php',          0),
+    ('cron/backup-check',    'cron/backup-check.php',    0),
+    -- ⏰ Takes a backup on a schedule (migration 228). UNPROTECTED for the
+    --    same reason as cron/backup-check: a scheduler has a token and no
+    --    session, so a protected address would send it to the sign-in page and
+    --    no backup would ever be taken. The token is checked in the file.
+    ('cron/backup-run',      'cron/backup-run.php',      0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('196_scheduled_job_addresses.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- Rate-limit by username threshold (matches migration 045 — issue #52)
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
@@ -3207,10 +4010,10 @@ CREATE TABLE IF NOT EXISTS `tblPrayerRequests` (
                      COMMENT 'Optional contact email supplied by an anonymous submitter (for follow-up)',
     `submitterIP`    VARCHAR(45)  DEFAULT NULL
                      COMMENT 'IPv4 or IPv6 of the submitter — for spam analysis only',
-    `subject`        VARCHAR(255) NOT NULL
-                     COMMENT 'Short title for the request',
-    `body`           TEXT         NOT NULL
-                     COMMENT 'Full text of the prayer request',
+    `subject`        VARCHAR(255) DEFAULT NULL
+                     COMMENT 'Short title for the request. EMPTIABLE on purpose (#715, migration 240): an erasure empties what the submitter said about themselves, and a NOT NULL column cannot be emptied - the attempt fails quietly and the request can still close with their words in place',
+    `body`           TEXT         DEFAULT NULL
+                     COMMENT 'Full text of the prayer request. EMPTIABLE for the same reason as subject above (#715, migration 240)',
     `kind`           ENUM('request','praise','testimony') NOT NULL DEFAULT 'request'
                      COMMENT 'request=prayer ask, praise=answered/gratitude, testimony=longer-form (#260)',
     `visibility`     ENUM('leadership','congregation') NOT NULL DEFAULT 'leadership'
@@ -3378,7 +4181,7 @@ CREATE TABLE IF NOT EXISTS `tblInvitation` (
     `acceptedByID`  INT          DEFAULT NULL,
     `revokedAt`     DATETIME     DEFAULT NULL,
     `revokedByID`   INT          DEFAULT NULL,
-    `createdByID`   INT          NOT NULL,
+    `createdByID`   INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`invitationID`),
     UNIQUE KEY `uq_invite_token` (`tokenHash`),
@@ -3399,7 +4202,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'invites.enabled',           '0',  '0',  0),
+    (NULL, 'invites.enabled',           '1',  '1',  0),
     (NULL, 'invites.default_expiry_days','7',  '7',  0),
     (NULL, 'invites.default_role',      'user','user',0),
     (NULL, 'invites.displayName',       'Invitations', 'Invitations', 0),
@@ -3414,8 +4217,12 @@ CREATE TABLE IF NOT EXISTS `tblOffboarding` (
     `userID`         INT          NOT NULL,
     `effectiveDate`  DATE         NOT NULL,
     `reason`         VARCHAR(500) DEFAULT NULL,
-    `dataDisposition` ENUM('retain','anonymise','delete') NOT NULL DEFAULT 'retain',
-    `offboardedByID` INT          NOT NULL,
+    `dataDisposition` ENUM('retain','anonymise','delete','erase') NOT NULL DEFAULT 'retain',
+                     -- 'erase' is what the form sends now (#569, migration 226). 'anonymise'
+                     -- and 'delete' are KEPT so existing audit rows still read as they were
+                     -- written; both are treated as 'erase' when read, because under the old
+                     -- code neither did anything at all, so there is no behaviour to preserve.
+    `offboardedByID` INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `offboardedAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `rehiredAt`      DATETIME     DEFAULT NULL,
     `rehiredByID`    INT          DEFAULT NULL,
@@ -3437,6 +4244,15 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'offboarding.enabled',          '0',  '0',  0),
     (NULL, 'offboarding.undo_window_days', '7',  '7',  0),
+    -- 🗑️ When an erasure that offboarding asked for is actually carried out (#569).
+    --    'on_request'        — it waits on Admin → Erasure for somebody to run. The
+    --                          default, because nothing has to be scheduled for it to
+    --                          be safe, and nothing irreversible happens on its own.
+    --    'after_undo_window' — the daily housekeeping job runs it once
+    --                          offboarding.undo_window_days has passed.
+    --    Running it the instant somebody is offboarded is #663, deliberately not
+    --    offered yet: it would make the undo window meaningless for that person.
+    (NULL, 'offboarding.erasureMode',      'on_request', 'on_request', 0),
     (NULL, 'offboarding.displayName',      'Offboarding', 'Offboarding', 0),
     (NULL, 'offboarding.displayIcon',      'fa-solid fa-door-open', 'fa-solid fa-door-open', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
@@ -3460,6 +4276,7 @@ CREATE TABLE IF NOT EXISTS `tblResource` (
     `geocodeSource`     VARCHAR(20)   DEFAULT NULL COMMENT 'google, nominatim, manual or w3w',
     `requiresApproval`  TINYINT(1)   NOT NULL DEFAULT 0,
     `hourlyRatePence`   INT          DEFAULT NULL,
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `bufferMinutes`     INT          NOT NULL DEFAULT 0,
     `isActive`          TINYINT(1)   NOT NULL DEFAULT 1,
     `createdAt`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -3471,9 +4288,15 @@ CREATE TABLE IF NOT EXISTS `tblResource` (
 CREATE TABLE IF NOT EXISTS `tblResourceBooking` (
     `bookingID`     INT          NOT NULL AUTO_INCREMENT,
     `resourceID`    INT          NOT NULL,
-    `bookedByID`    INT          NOT NULL,
-    `startAt`       DATETIME     NOT NULL,
-    `endAt`         DATETIME     NOT NULL,
+    `bookedByID`    INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
+    -- WALL-CLOCK local to the organisation, not a moment in history. The
+    -- booking form stores what the member typed, the conflict query compares
+    -- these as text, and the pages show them with I18n::formatClockDateTime().
+    -- Never put one through strtotime() or a DateTime constructor: on the
+    -- morning the clocks go forward the hour it names does not exist, so PHP
+    -- moves it an hour. See #777.
+    `startAt`       DATETIME     NOT NULL COMMENT 'WALL-CLOCK local to the organisation, not a moment. Never pass through strtotime() or a DateTime constructor (#777).',
+    `endAt`         DATETIME     NOT NULL COMMENT 'WALL-CLOCK local to the organisation, not a moment. Never pass through strtotime() or a DateTime constructor (#777).',
     `purpose`       VARCHAR(255) DEFAULT NULL,
     `status`        ENUM('pending','approved','declined','cancelled') NOT NULL DEFAULT 'pending',
     `approvedByID`  INT          DEFAULT NULL,
@@ -3501,7 +4324,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'resources.enabled',         '0', '0', 0),
+    (NULL, 'resources.enabled',         '1', '1', 0),
     (NULL, 'resources.default_buffer',  '15','15', 0),
     (NULL, 'resources.lookahead_days',  '90','90', 0),
     (NULL, 'resources.displayName',     'Resource Booking', 'Resource Booking', 0),
@@ -3705,7 +4528,13 @@ CREATE TABLE IF NOT EXISTS `tblLivestreamSchedule` (
     `dayOfWeek`  TINYINT      NOT NULL COMMENT '0=Sun, 6=Sat',
     `startTime`  TIME         NOT NULL,
     `endTime`    TIME         NOT NULL,
-    `timezone`   VARCHAR(50)  NOT NULL DEFAULT 'Europe/London',
+    -- 🕰️ NO DEFAULT, on purpose (#782, migration 273). It used to default to
+    -- "Europe/London", the schedule form arrived with London typed in, and an
+    -- empty box became London too — so a slot for a church anywhere else was
+    -- read on London's clock unless somebody noticed, and a London stored that
+    -- way cannot be told from a London somebody chose. Now the database refuses
+    -- a writer that names no zone, as it does for tblEvents.timezone (#604).
+    `timezone`   VARCHAR(50)  NOT NULL COMMENT 'The clock dayOfWeek, startTime and endTime are read on: an IANA zone name such as Pacific/Auckland. No default, on purpose (#782): every writer names the zone, and the schedule form takes the zone of the organisation when none is given. Turned into a clock only by Livestream::zoneOf(); the admin page also shows the stored text as it is.',
     `isActive`   TINYINT(1)   NOT NULL DEFAULT 1,
     PRIMARY KEY (`scheduleID`),
     KEY `idx_lss_channel_dow` (`channelID`, `dayOfWeek`),
@@ -3770,7 +4599,7 @@ CREATE TABLE IF NOT EXISTS `tblRecordingPlay` (
     `recordingID` INT      NOT NULL,
     `userID`      INT      DEFAULT NULL,
     `playedAt`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `ipHash`      CHAR(64) DEFAULT NULL,
+    `ipHash`      CHAR(64) DEFAULT NULL COMMENT 'Salted fingerprint of the network address a play came from, made by AddressFingerprint::of() since #1019 (before that an UNSALTED SHA-256 of the raw address). Emptied after privacy.networkAddressDays (D-178; migration 295)',
     PRIMARY KEY (`playID`),
     KEY `idx_rp_recording` (`recordingID`, `playedAt`),
     CONSTRAINT `fk_rp_recording` FOREIGN KEY (`recordingID`) REFERENCES `tblRecording`(`recordingID`) ON DELETE CASCADE,
@@ -3804,7 +4633,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'recordings.enabled',        '0', '0', 0),
+    (NULL, 'recordings.enabled',        '1', '1', 0),
     (NULL, 'recordings.displayName',    'Recordings', 'Recordings', 0),
     (NULL, 'recordings.displayIcon',    'fa-solid fa-microphone-lines', 'fa-solid fa-microphone-lines', 0),
     (NULL, 'recordings.max_upload_mb',  '200', '200', 0),
@@ -4020,7 +4849,7 @@ CREATE TABLE IF NOT EXISTS `tblPledgeCampaigns` (
     `name`            VARCHAR(255) NOT NULL,
     `description`     TEXT         DEFAULT NULL,
     `goalAmountPence` INT          NOT NULL COMMENT 'Integer minor units — house pence convention (#266)',
-    `currency`        CHAR(3)      NOT NULL DEFAULT 'GBP',
+    `currency`        CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `startDate`       DATE         NOT NULL,
     `endDate`         DATE         DEFAULT NULL COMMENT 'NULL = open-ended',
     `isActive`        TINYINT(1)   NOT NULL DEFAULT 1,
@@ -4040,6 +4869,7 @@ CREATE TABLE IF NOT EXISTS `tblPledges` (
     `campaignID`      INT        NOT NULL,
     `userID`          INT        NOT NULL COMMENT 'The pledger — always a logged-in member',
     `amountPence`     INT        NOT NULL COMMENT 'Per-instalment amount (weekly/monthly); total amount for one-off',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `paymentSchedule` ENUM('one-off','weekly','monthly') NOT NULL DEFAULT 'monthly',
     `status`          ENUM('open','completed','cancelled') NOT NULL DEFAULT 'open',
     `createdAt`       DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -4061,7 +4891,7 @@ CREATE TABLE IF NOT EXISTS `tblGivingEntry` (
     `donorName`    VARCHAR(255) DEFAULT NULL,
     `categoryID`   INT          NOT NULL,
     `amountPence`  INT          NOT NULL,
-    `currency`     CHAR(3)      NOT NULL DEFAULT 'GBP',
+    `currency`     CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `donatedAt`    DATE         NOT NULL,
     `method`       ENUM('cash','cheque','bank-transfer','card','standing-order','other') NOT NULL DEFAULT 'cash',
     `reference`    VARCHAR(100) DEFAULT NULL,
@@ -4117,6 +4947,7 @@ CREATE TABLE IF NOT EXISTS `tblGivingStatementLog` (
     `toDate`       DATE         NOT NULL,
     `totalPence`   INT          NOT NULL DEFAULT 0,
     `giftAidPence` INT          NOT NULL DEFAULT 0,
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings. * = the statement covers several currencies (totals 0; the document lists each)',
     `pdfPath`      VARCHAR(500) DEFAULT NULL COMMENT 'NULL until generated',
     `queuedAt`     DATETIME     DEFAULT NULL COMMENT 'Set when treasurer starts an email run; cron sweeps queued rows',
     `emailedAt`    DATETIME     DEFAULT NULL COMMENT 'Dedupe fence: re-runs skip rows with this set',
@@ -4159,7 +4990,8 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'giving.enabled',     '0', '0', 0),
     (NULL, 'giving.displayName', 'Giving', 'Giving', 0),
     (NULL, 'giving.displayIcon', 'fa-solid fa-hand-holding-dollar', 'fa-solid fa-hand-holding-dollar', 0),
-    (NULL, 'giving.currency',    'GBP', 'GBP', 0),
+    -- giving.currency is no longer seeded (#966, D-133): one currency per organisation,
+    -- `org.currency`, replaces it. See web/_core/Currency.php.
     (NULL, 'giving.charityName', '', '', 0),
     (NULL, 'giving.charityNumber','', '', 0),
     (NULL, 'giving.hmrcRef',     '', '', 0),
@@ -4171,6 +5003,12 @@ ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 -- =============================================================================
 -- SMS notifications (migration 095, #272)
 -- =============================================================================
+-- Migration 219 (#610) added `heldUseBy`, `claimedAt` and `idx_sms_held`, for
+-- a text held because the person is in their quiet hours. The two new
+-- columns are moments in UTC; `createdAt` and `sentAt` are the database
+-- server's own clock, as they always were. A text is held as status
+-- 'queued' with 'quiet-hours' in `errorMsg` and a use-by moment; see
+-- web/_core/Sms.php for what moves it on.
 
 CREATE TABLE IF NOT EXISTS `tblSmsMessage` (
     `messageID`        INT          NOT NULL AUTO_INCREMENT,
@@ -4182,13 +5020,17 @@ CREATE TABLE IF NOT EXISTS `tblSmsMessage` (
     `status`           ENUM('queued','sent','delivered','failed') NOT NULL DEFAULT 'queued',
     `provider`         VARCHAR(30)  NOT NULL DEFAULT 'twilio',
     `providerRef`      VARCHAR(100) DEFAULT NULL,
-    `costPence`        INT          DEFAULT NULL,
+    `costCurrency`   CHAR(3)      DEFAULT NULL COMMENT 'The currency this charge was made in: the outside company''s own currency as three capital letters, for example USD (D-173). Empty together with the amount when no cost was recorded',
+    `costMillionths` BIGINT       DEFAULT NULL COMMENT 'What the outside company charged, in millionths of one unit of the currency in costCurrency (1,000,000 = one whole dollar, pound or euro), worked out by Portal\\Core\\ProviderSpend and never a floating-point number. Empty means no cost was recorded (a free local route, or a row from before migration 302)',
     `errorMsg`         VARCHAR(255) DEFAULT NULL,
     `sentAt`           DATETIME     DEFAULT NULL,
     `createdAt`        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `heldUseBy`        DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): a text HELD for quiet hours is never sent at or after it. Empty for a text that was never held, and for one held before migration 219, which is never sent. (createdAt and sentAt beside it are the database server''s own clock, not UTC.)',
+    `claimedAt`        DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when a run of the scheduled job took this HELD text to hand it to the provider. Filled in once, in one statement, so two runs cannot both send it. Empty for a text that was never held or never taken.',
     PRIMARY KEY (`messageID`),
     KEY `idx_sms_site_date` (`siteID`, `createdAt`),
     KEY `idx_sms_user`      (`recipientUserID`),
+    KEY `idx_sms_held`      (`status`, `heldUseBy`),
     CONSTRAINT `fk_sms_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`),
     CONSTRAINT `fk_sms_user` FOREIGN KEY (`recipientUserID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -4243,7 +5085,7 @@ CREATE TABLE IF NOT EXISTS `tblProject` (
     `title`             VARCHAR(255) NOT NULL,
     `description`       TEXT         DEFAULT NULL,
     `targetAmountPence` INT          NOT NULL,
-    `currency`          CHAR(3)      NOT NULL DEFAULT 'GBP',
+    `currency`          CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `startedAt`         DATE         DEFAULT NULL,
     `endsAt`            DATE         DEFAULT NULL,
     `status`            ENUM('planning','active','funded','completed','cancelled') NOT NULL DEFAULT 'planning',
@@ -4266,6 +5108,7 @@ CREATE TABLE IF NOT EXISTS `tblProjectPledge` (
     `donorName`    VARCHAR(255) DEFAULT NULL,
     `donorEmail`   VARCHAR(255) DEFAULT NULL,
     `amountPence`  INT          NOT NULL,
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `pledgedAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `fulfilledAt`  DATETIME     DEFAULT NULL,
     `givingEntryID` INT         DEFAULT NULL,
@@ -4303,10 +5146,10 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'projects.enabled',     '0', '0', 0),
+    (NULL, 'projects.enabled',     '1', '1', 0),
     (NULL, 'projects.displayName', 'Projects', 'Projects', 0),
-    (NULL, 'projects.displayIcon', 'fa-solid fa-bullseye', 'fa-solid fa-bullseye', 0),
-    (NULL, 'projects.currency',    'GBP', 'GBP', 0)
+    (NULL, 'projects.displayIcon', 'fa-solid fa-bullseye', 'fa-solid fa-bullseye', 0)
+    -- projects.currency is no longer seeded (#966): see `org.currency`.
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 -- =============================================================================
@@ -4339,7 +5182,7 @@ CREATE TABLE IF NOT EXISTS `tblPayment` (
     `idempotencyKey`   VARCHAR(80)  DEFAULT NULL,
     `amountPence`      INT          NOT NULL,
     `feePence`         INT          DEFAULT NULL,
-    `currency`         CHAR(3)      NOT NULL DEFAULT 'GBP',
+    `currency`         CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `status`           ENUM('pending','succeeded','failed','refunded') NOT NULL DEFAULT 'pending',
     `purpose`          ENUM('giving','pledge','membership','other') NOT NULL DEFAULT 'other',
     `purposeRef`       VARCHAR(100) DEFAULT NULL,
@@ -4389,7 +5232,8 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'payments.displayIcon',       'fa-solid fa-credit-card', 'fa-solid fa-credit-card', 0),
     (NULL, 'payments.provider',          'stripe', 'stripe', 0),
     (NULL, 'payments.test_mode',         '1', '1', 0),
-    (NULL, 'payments.currency',          'GBP', 'GBP', 0),
+    -- payments.currency is no longer seeded (#966): a payment is taken in the
+    -- organisation's currency, `org.currency`.
     (NULL, 'payments.stripe.publishable','', '', 0),
     (NULL, 'payments.stripe.secret',     '', '', 1),
     (NULL, 'payments.stripe.webhookSecret','', '', 1),
@@ -4419,9 +5263,24 @@ CREATE TABLE IF NOT EXISTS `tblTranscript` (
     `fullText`     MEDIUMTEXT   DEFAULT NULL,
     `jsonSegments` MEDIUMTEXT   DEFAULT NULL,
     `durationSec`  INT          DEFAULT NULL,
-    `costPence`    INT          DEFAULT NULL,
+    `costCurrency`   CHAR(3)      DEFAULT NULL COMMENT 'The currency this charge was made in: the outside company''s own currency as three capital letters, for example USD (D-173). Empty together with the amount when no cost was recorded',
+    `costMillionths` BIGINT       DEFAULT NULL COMMENT 'What the outside company charged, in millionths of one unit of the currency in costCurrency (1,000,000 = one whole dollar, pound or euro), worked out by Portal\\Core\\ProviderSpend and never a floating-point number. Empty means no cost was recorded (a free local route, or a row from before migration 302)',
     `errorMsg`     VARCHAR(255) DEFAULT NULL,
     `queuedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- ⏱️ When this recording was handed to the transcription company, on
+    --    the SERVER'S OWN CLOCK to match the two columns either side of
+    --    it. NULL means it never was. It exists so a job that is genuinely
+    --    running can be told from one the host killed mid-call: refusing to
+    --    re-queue anything `processing` stops a double bill, and without a
+    --    start time that refusal would wedge a killed row for ever.
+    --    See migration 229.
+    -- The COLUMN COMMENT below is not decoration: migration 229 adds this
+    -- column WITH it, so leaving it off here gave an upgraded database a
+    -- comment and a fresh install none, and the two must agree. Measured on a
+    -- real upgrade path rather than reasoned about, and the end-to-end harness
+    -- cannot see it: `dump_inventory()` reads table, column, type, nullability,
+    -- default and extra, and not COLUMN_COMMENT.
+    `startedAt`    DATETIME     DEFAULT NULL COMMENT 'When this recording was handed to the transcription company, on the SERVER\'S OWN CLOCK to match queuedAt and generatedAt. NULL means it never was. Compared only against NOW() on the same clock, to tell a job that is genuinely running from one the host killed mid-call.',
     `generatedAt`  DATETIME     DEFAULT NULL,
     PRIMARY KEY (`transcriptID`),
     UNIQUE KEY `uq_t_recording` (`recordingID`),
@@ -4458,10 +5317,31 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'transcription.provider',        'openai', 'openai', 0),
     (NULL, 'transcription.language',        'en', 'en', 0),
     (NULL, 'transcription.batchSize',       '5', '5', 0),
+    -- 💳 A LIMIT, so the installation's value CAPS an organisation's and is
+    --    never simply overridden by it (#668, owner 29 October 2026). ONE
+    --    API key below pays for every organisation on the installation, so
+    --    the two administrators may be different people. Read only through
+    --    ProviderSpend::whyRefused() since #993 (it replaced the old
+    --    Transcription::capFrom()), in hundredths of the currency of the level
+    --    that stores it. Migration 229.
+    (NULL, 'transcription.monthCapPence',   '5000', '5000', 0),
+    -- 🎙️ How long a transcript is kept, in days (#714). A transcript is the
+    --    VERBATIM words of a recording, and nothing removed one before: the
+    --    only route was the cascade from the recording, and an erasure never
+    --    deletes a recording. 0 would mean "for ever" and is deliberately not
+    --    the default. A LIMIT, so the installation's value caps an
+    --    organisation's (#668); worked out only by
+    --    Portal\Core\TranscriptRetention. Migration 239.
+    (NULL, 'transcription.retentionDays',   '365', '365', 0),
     (NULL, 'transcription.openai.apiKey',   '', '', 1),
     (NULL, 'transcription.openai.model',    'whisper-1', 'whisper-1', 0),
     (NULL, 'transcription.assemblyai.apiKey','', '', 1),
-    (NULL, 'transcription.local.binPath',   '/usr/local/bin/whisper', '/usr/local/bin/whisper', 0)
+    -- 🖥️ The local route's program and model file (#1172, migration 307). Both ship
+    --    EMPTY, so the route is off until a global administrator names them: the old
+    --    '/usr/local/bin/whisper' never worked (the program is whisper-cli, and it
+    --    needs a model file). Only Admin, Transcription changes them.
+    (NULL, 'transcription.local.binPath',   '', '', 0),
+    (NULL, 'transcription.local.modelPath', '', '', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 -- =============================================================================
@@ -4476,13 +5356,19 @@ CREATE TABLE IF NOT EXISTS `tblContentTranslation` (
     `sourceLanguage`    VARCHAR(10)  NOT NULL,
     `targetLanguage`    VARCHAR(10)  NOT NULL,
     `translatedContent` MEDIUMTEXT   NOT NULL,
+    `sourceHash`        CHAR(64)     DEFAULT NULL
+                        COMMENT 'SHA-256 of the exact original words this translation was made from (#799, migration 256). A cached row is served only while this matches the words in the source row now, so an edited original is translated afresh. NULL means the words are unknown (a row cached before migration 256), and such a row is never served.',
     `provider`          VARCHAR(30)  NOT NULL DEFAULT 'anthropic',
     `qualityScore`      TINYINT      DEFAULT NULL,
-    `costPence`         INT          DEFAULT NULL,
+    `costCurrency`   CHAR(3)      DEFAULT NULL COMMENT 'The currency this charge was made in: the outside company''s own currency as three capital letters, for example USD (D-173). Empty together with the amount when no cost was recorded',
+    `costMillionths` BIGINT       DEFAULT NULL COMMENT 'What the outside company charged, in millionths of one unit of the currency in costCurrency (1,000,000 = one whole dollar, pound or euro), worked out by Portal\\Core\\ProviderSpend and never a floating-point number. Empty means no cost was recorded (a free local route, or a row from before migration 302)',
+    `siteID`            INT          DEFAULT NULL
+                        COMMENT 'The organisation whose content this was, so a monthly budget can be told apart from another organisation''s (#765, migration 250). NULL means the source row has gone and it cannot be attributed without guessing, which would move money between two parties'' budgets. No foreign key on purpose: a cascade would delete the spending record when an organisation is removed, and what an installation was charged should outlive the organisation that caused it.',
     `translatedAt`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`translationID`),
     UNIQUE KEY `uq_ct_lookup` (`sourceTable`, `sourceID`, `sourceField`, `targetLanguage`),
-    KEY `idx_ct_dated` (`translatedAt`)
+    KEY `idx_ct_dated` (`translatedAt`),
+    KEY `idx_ct_site_dated` (`siteID`, `translatedAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE IF NOT EXISTS `tblUserTranslationPref` (
@@ -4492,6 +5378,128 @@ CREATE TABLE IF NOT EXISTS `tblUserTranslationPref` (
     PRIMARY KEY (`userID`),
     CONSTRAINT `fk_utp_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 🛂 Outside services (#778, migration 255; the owner's decisions D-058, D-072,
+-- D-073). What a member's browser may tell an OUTSIDE COMPANY about them: a
+-- Gravatar picture (a scramble of the e-mail address Gravatar matches to the
+-- person), the photo a sign-in provider left on its own servers, and a map of a
+-- member's home drawn from OpenStreetMap. The answer is the STRICTEST of the
+-- installation's value below, the value of EVERY organisation the member belongs
+-- to (its own row, when it has one), and the member's own choice in the table
+-- below. `Portal\Core\OutsideServices` is the one place it is worked out.
+--
+-- Values: 'no' (not allowed), 'off' (allowed, off until a member switches it
+-- on), 'on' (allowed, on until a member switches it off); anything else counts
+-- as 'no'. All three ship 'off': nothing is sent about anybody until they
+-- choose it themselves, and the recoverable direction is a silhouette.
+-- For `memberMap` a level is 'no' or 'off' ONLY (D-072: a member's map appears
+-- only once that member has switched it on); a stored 'on' reads as 'off'.
+-- Changed only on /admin/settings/outside-services; the general settings editor
+-- refuses these keys (OutsideServices::lockedInGeneralEditor()).
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'privacy.outside.gravatar',      'off', 'off', 0),
+    (NULL, 'privacy.outside.providerPhoto', 'off', 'off', 0),
+    (NULL, 'privacy.outside.memberMap',     'off', 'off', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+-- A member's own choice per outside service. One row per service, written and
+-- deleted one at a time — never a rebuilt list (#667). No row means "follow my
+-- organisations". Erased with the person (personal-data-catalogue.php) and in
+-- their own data download.
+CREATE TABLE IF NOT EXISTS `tblUserOutsideServicePref` (
+    `userID`     INT                NOT NULL COMMENT 'The member whose choice this is',
+    `serviceKey` VARCHAR(40)        NOT NULL COMMENT 'Which outside service: a key of OutsideServices::SERVICES (gravatar, providerPhoto, memberMap)',
+    `choice`     ENUM('on', 'off')  NOT NULL COMMENT 'The member''s own choice. It can only tighten what their organisations allow: on is refused where they do not allow the service at all, and ignored by the reader if they stop allowing it later',
+    `updatedAt`  DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'A moment, on the database server''s clock: when the choice was last changed',
+    PRIMARY KEY (`userID`, `serviceKey`),
+    CONSTRAINT `fk_uosp_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='A member''s own choice about each outside service (#778). Written only by Portal\\Core\\OutsideServices; also read by the member''s own data download (auth/account/data-export.php) and deleted by an erasure (GdprEraser).';
+
+-- The two pages: an administrator's (the installation's and the organisation's
+-- values) and a member's own. All four protected; each page checks again who
+-- may use it.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/outside-services',      'admin/settings/outside-services/index.php', 1),
+    ('admin/settings/outside-services/save', 'admin/settings/outside-services/save.php',  1),
+    ('account/outside-services',             'auth/account/outside-services.php',         1),
+    ('account/outside-services-save',        'auth/account/outside-services-save.php',    1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- Translation requests and reported spend, per organisation per month (#762,
+-- migration 254). Both monthly limits are counted HERE, at the moment a request
+-- is made, and not from `tblContentTranslation` above: that table is a cache
+-- with one row per piece and language, so it can count pieces but never
+-- requests. See the migration's header and `Translation::monthUsage()`.
+-- No foreign key on purpose, for migration 250's reason: what an installation
+-- was charged should outlive the organisation that caused it.
+CREATE TABLE IF NOT EXISTS `tblTranslationUsage` (
+    `siteID`        INT  NOT NULL COMMENT 'The organisation whose members asked for these translations. Never empty: a key with an empty part does not hold (#487), and a row nobody owns would count against nobody',
+    `monthStartUtc` DATE NOT NULL COMMENT 'The first day of the calendar month, IN UTC, that these requests were made in',
+    `calls`         INT  NOT NULL DEFAULT 0 COMMENT 'How many requests were sent to the translation company this month, counted just BEFORE each is sent, whether or not an answer then came back (#762). A request never sent, because no key is set or the provider is unknown, is not counted',
+    PRIMARY KEY (`siteID`, `monthStartUtc`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Translation requests per organisation per month (#762). The money side moved to tblProviderSpend (#993, migration 302). Read and written only by Portal\\Core\\Translation.';
+
+-- ── Spending with outside companies, in each company's own currency (#993, D-173; migration 302) ──
+CREATE TABLE IF NOT EXISTS `tblProviderSpend` (
+    `siteID`         INT         NOT NULL COMMENT 'The organisation whose members caused the charge. No foreign key on purpose: what an installation was charged outlives the organisation that caused it (as tblTranslationUsage)',
+    `monthStartUtc`  DATE        NOT NULL COMMENT 'The first day of the calendar month, IN UTC, the charge falls in: a calendar date, not a moment',
+    `service`        VARCHAR(20) NOT NULL COMMENT 'Which kind of outside company: ai, translation, transcription or sms',
+    `costCurrency`   CHAR(3)     NOT NULL COMMENT 'The currency the outside company charges in, as three capital letters, for example USD. Never the organisation''s own currency: two currencies are never added together (D-173)',
+    `costMillionths` BIGINT      NOT NULL DEFAULT 0 COMMENT 'What was charged this month, in millionths of one unit of costCurrency (1,000,000 = one whole dollar, pound or euro). Whole numbers only, never a floating-point number',
+    PRIMARY KEY (`siteID`, `monthStartUtc`, `service`, `costCurrency`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Spending with outside companies, per organisation, month, service and currency (#993, D-173). Holds no personal data and is not emptied by an erasure. Read and written only by Portal\\Core\\ProviderSpend.';
+
+-- ── Exchange rates (#993, D-173, D-192; migration 301) ──────────────────────
+-- Three tables, read and written only by Portal\\Core\\ExchangeRates. None
+-- holds anything about a person: who typed a rate goes to the activity log, not
+-- here. No column is called exactly `currency`, on purpose: tools/currency-
+-- selftest.php (B4) treats every table with that column as an organisation's
+-- money and relabels its old rows with the organisation's currency.
+CREATE TABLE IF NOT EXISTS `tblExchangeRate` (
+    `rateCurrency` CHAR(3)        NOT NULL COMMENT 'The currency, as its three capital letters, for example USD',
+    `perEuro`      DECIMAL(20,10) NOT NULL COMMENT 'How much of this currency one euro buys, exactly as the European Central Bank wrote it (kept as text on the way in, never as a floating-point number)',
+    `rateDate`     DATE           NOT NULL COMMENT 'The day the European Central Bank published this rate: a calendar date, not a moment',
+    `fetchedAtUtc` DATETIME       NOT NULL COMMENT 'The moment the portal stored it, in UTC (UTC_TIMESTAMP())',
+    PRIMARY KEY (`rateCurrency`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The latest daily exchange rates from the European Central Bank, one row per currency (#993, D-192). Written only by Portal\\Core\\ExchangeRates.';
+
+CREATE TABLE IF NOT EXISTS `tblExchangeRateFetch` (
+    `fetchID`        TINYINT     NOT NULL COMMENT 'Always 1: there is one row, holding the state of the daily fetch',
+    `lastAttemptUtc` DATETIME             DEFAULT NULL COMMENT 'The moment the portal last tried to fetch the rates, in UTC, whether or not it worked',
+    `lastSuccessUtc` DATETIME             DEFAULT NULL COMMENT 'The moment the portal last fetched the rates successfully, in UTC',
+    `lastProblem`    VARCHAR(40) NOT NULL DEFAULT '' COMMENT 'One fixed word saying why the last attempt failed (http, capped, unreadable, no-xml, refused, unreachable, future-date, not-saved, test-blocked; each is explained by ExchangeRates::problemWords()), or empty when it worked. Never the reply itself',
+    PRIMARY KEY (`fetchID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The state of the daily exchange-rate fetch: one row (#993).';
+INSERT INTO `tblExchangeRateFetch` (`fetchID`, `lastAttemptUtc`, `lastSuccessUtc`, `lastProblem`) VALUES (1, NULL, NULL, '')
+ON DUPLICATE KEY UPDATE `fetchID` = `fetchID`;
+
+CREATE TABLE IF NOT EXISTS `tblExchangeRateEntered` (
+    `enteredID`    INT            NOT NULL AUTO_INCREMENT,
+    `siteID`       INT                     DEFAULT NULL COMMENT 'The organisation that typed this rate, or empty for the installation. No foreign key on purpose: a removed organisation\'s rows are cleared by nothing today, which is harmless',
+    `siteScope`    INT AS (COALESCE(`siteID`, -1)) VIRTUAL COMMENT 'Worked out by the database: the organisation number, or -1 for the installation, so the unique key below binds installation rows too (#487). VIRTUAL, not STORED, as tblSettings.siteScope',
+    `fromCurrency` CHAR(3)        NOT NULL COMMENT 'The currency being converted from',
+    `toCurrency`   CHAR(3)        NOT NULL COMMENT 'The currency being converted to: 1 of the from-currency is this many of the to-currency',
+    `rate`         DECIMAL(20,10) NOT NULL COMMENT 'The rate an administrator typed, as exact digits',
+    `asOf`         DATE           NOT NULL COMMENT 'The day the administrator says the rate is from: a calendar date',
+    `enteredAtUtc` DATETIME       NOT NULL COMMENT 'The moment it was saved, in UTC',
+    PRIMARY KEY (`enteredID`),
+    UNIQUE KEY `uq_er_pair` (`siteScope`, `fromCurrency`, `toCurrency`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Exchange rates typed by an administrator, used when the fetched ones are missing or stale (#993, D-192). Holds no personal data: who typed one is in the activity log.';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'exchangeRates.fetch', '1', '1', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/exchange-rates',      'admin/exchange-rates/index.php', 1),
+    ('admin/exchange-rates/save', 'admin/exchange-rates/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/translation',      'admin/translation/index.php',  1),
@@ -4507,6 +5515,9 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'translation.displayIcon',      'fa-solid fa-language', 'fa-solid fa-language', 0),
     (NULL, 'translation.provider',         'anthropic', 'anthropic', 0),
     (NULL, 'translation.monthCapPence',    '5000', '5000', 0),
+    -- #762, migration 254: the limit on the NUMBER of requests, which still
+    -- works when a provider reports no cost. 0 means no limit.
+    (NULL, 'translation.monthCallCap',     '1000', '1000', 0),
     (NULL, 'translation.anthropic.apiKey', '', '', 1),
     (NULL, 'translation.anthropic.model',  'claude-haiku-4-5-20251001', 'claude-haiku-4-5-20251001', 0),
     (NULL, 'translation.openai.apiKey',    '', '', 1),
@@ -4541,7 +5552,8 @@ CREATE TABLE IF NOT EXISTS `tblAiUsage` (
     `provider`     VARCHAR(30)  NOT NULL,
     `inputTokens`  INT          NOT NULL DEFAULT 0,
     `outputTokens` INT          NOT NULL DEFAULT 0,
-    `costPence`    INT          NOT NULL DEFAULT 0,
+    `costCurrency`   CHAR(3)      DEFAULT NULL COMMENT 'The currency this charge was made in: the outside company''s own currency as three capital letters, for example USD (D-173). Empty together with the amount when no cost was recorded',
+    `costMillionths` BIGINT       DEFAULT NULL COMMENT 'What the outside company charged, in millionths of one unit of the currency in costCurrency (1,000,000 = one whole dollar, pound or euro), worked out by Portal\\Core\\ProviderSpend and never a floating-point number. Empty means no cost was recorded (a free local route, or a row from before migration 302)',
     `inputSample`  MEDIUMTEXT   DEFAULT NULL,
     `outputSample` MEDIUMTEXT   DEFAULT NULL,
     `occurredAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -4593,9 +5605,13 @@ CREATE TABLE IF NOT EXISTS `tblErasureRequest` (
     `dueBy`            DATETIME     NOT NULL,
     `processedAt`      DATETIME     DEFAULT NULL,
     `processedByID`    INT          DEFAULT NULL,
+    `claimedAt`        DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC, not a time on the server clock: when a run of this request was started, refreshed while the run is still going. Written and compared with UTC_TIMESTAMP() only. Empty means no run is going.',
     `reasonRetained`   TEXT         DEFAULT NULL,
     `notes`            TEXT         DEFAULT NULL,
+    `replacedEmail`    VARCHAR(255) DEFAULT NULL COMMENT 'The address the account held when the erasure replaced it with a made-up one, kept so a later run of the same request can still search the send log and the mail queue by it (the account row no longer holds it, and the address may have changed after the request was filed). Written by the erasure''s account step; emptied with the rest of the person''s details when the request closes (#1064 round 11)',
+    `subjectKind`      ENUM('account','visitor_address') NOT NULL DEFAULT 'account' COMMENT 'Whose erasure this is. account: a person with an account, found through userID (every request filed before #964, and every request a member files). visitor_address: an e-mail address, filed by an administrator to reach the event suggestions and anonymous-form prayer requests sent with it, whether or not the address also belongs to an account (#964, D-140; #1009, D-176); it reaches only this organisation''s event suggestions, anonymous-form prayer requests and approval e-mails for that address, and nothing found through an account',
     PRIMARY KEY (`requestID`),
+    KEY `idx_er_user` (`userID`),
     KEY `idx_er_status` (`status`),
     KEY `idx_er_due`    (`dueBy`),
     CONSTRAINT `fk_er_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`)
@@ -4614,6 +5630,36 @@ CREATE TABLE IF NOT EXISTS `tblErasureAudit` (
     KEY `idx_ea_request` (`requestID`),
     CONSTRAINT `fk_ea_request` FOREIGN KEY (`requestID`) REFERENCES `tblErasureRequest`(`requestID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- ── from 209_giving_kept_donors.sql (roll-out package A2b) ───────────────────
+-- The name and home address of a donor who has asked to be erased, kept for
+-- tax reasons until a keep-until date, then cleared by the retention job.
+-- It sits HERE, after the erasure tables and not with the giving tables,
+-- because it links to tblErasureRequest and this file runs top to bottom.
+-- See that migration's header for why the table exists and what was rejected.
+CREATE TABLE IF NOT EXISTS `tblGivingKeptDonors` (
+    `keptDonorID`      INT          NOT NULL AUTO_INCREMENT,
+    `siteID`           INT          NOT NULL COMMENT 'Which organisation these giving records belong to. Each organisation has its own rule for how long the name is kept',
+    `donorID`          INT          NOT NULL COMMENT 'The emptied account that the kept gifts, declarations and statements still point at. The account has no name on it; the name is kept on this row, and beside the same number on any pastoral, safeguarding or check-in record the person made (D-113, #703)',
+    `erasureRequestID` INT          DEFAULT NULL COMMENT 'The erasure request that made this row. The line written when the name is finally cleared goes on that request''s audit trail, so one report tells the whole story',
+    `fullName`         VARCHAR(255) DEFAULT NULL COMMENT 'The donor''s name as it was when they were erased. Emptied by the retention job when the keep-until date has passed. Empty (NULL, never a blank) from the start when no name could be kept: the account had already been emptied, or it held no name (#941)',
+    `address`          VARCHAR(500) DEFAULT NULL COMMENT 'Home address when erased: from the newest tax declaration at this organisation, otherwise from the account. Emptied by the retention job with the name',
+    `postcode`         VARCHAR(20)  DEFAULT NULL COMMENT 'Postcode when erased, from the same declaration. Emptied by the retention job with the name',
+    `scope`            ENUM('receipted','all') NOT NULL COMMENT 'Which gifts kept the name on the day: only those with a tax declaration, receipt or statement (receipted), or every gift (all). Kept for the record; changing the setting later does not change this',
+    `lastGiftDate`     DATE         NOT NULL COMMENT 'A DATE ON A CALENDAR, not a moment in time: the day of the donor''s last kept gift. The keep-until date is worked out from this each time it is needed, from the organisation''s settings as they are then; it is never stored',
+    `keptGiftCount`    INT          NOT NULL DEFAULT 0 COMMENT 'How many gifts kept the donor''s name when this row was made. For the settings page and the audit lines',
+    `createdAt`        DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the erasure made this row. Shown only; nothing is worked out from it',
+    `clearedAt`        DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(). Empty means the name is still kept. Set when the retention job removes the name; the row itself stays as the record that it happened',
+    PRIMARY KEY (`keptDonorID`),
+    UNIQUE KEY `uq_gkd_site_donor` (`siteID`, `donorID`),
+    KEY `idx_gkd_site_cleared` (`siteID`, `clearedAt`),
+    KEY `idx_gkd_donor` (`donorID`),
+    KEY `idx_gkd_request` (`erasureRequestID`),
+    CONSTRAINT `fk_gkd_site`    FOREIGN KEY (`siteID`)           REFERENCES `tblSites`(`siteID`),
+    CONSTRAINT `fk_gkd_donor`   FOREIGN KEY (`donorID`)          REFERENCES `tblUsers`(`userID`) ON DELETE RESTRICT,
+    CONSTRAINT `fk_gkd_request` FOREIGN KEY (`erasureRequestID`) REFERENCES `tblErasureRequest`(`requestID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The name and home address of a donor who asked to be erased, kept for tax reasons until a keep-until date (roll-out package A2b)';
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('account/my-data',           'account/my-data.php',           1),
@@ -4693,7 +5739,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'photos.enabled',         '0', '0', 0),
+    (NULL, 'photos.enabled',         '1', '1', 0),
     (NULL, 'photos.displayName',     'Photos', 'Photos', 0),
     (NULL, 'photos.displayIcon',     'fa-solid fa-images', 'fa-solid fa-images', 0),
     (NULL, 'photos.maxUploadMb',     '15', '15', 0),
@@ -4721,7 +5767,12 @@ CREATE TABLE IF NOT EXISTS `tblOffsiteSyncLog` (
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/maintenance/offsite-backup',     'admin/maintenance/offsite-backup.php',     1),
-    ('admin/maintenance/offsite-backup/run', 'admin/maintenance/offsite-backup-run.php', 1)
+    ('admin/maintenance/offsite-backup/run', 'admin/maintenance/offsite-backup-run.php', 1),
+    -- 📥 A backup as one encrypted file, and back again (migration 228).
+    --    Both refuse anybody who is not a GLOBAL administrator in their own
+    --    handler: a backup holds every organisation's data, not only one's own.
+    ('admin/maintenance/backup/download',    'admin/maintenance/backup-download.php',    1),
+    ('admin/maintenance/backup/import',      'admin/maintenance/backup-import.php',      1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
@@ -4730,7 +5781,21 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'backup.offsite.rcloneRemote', '', '', 0),
     (NULL, 'backup.offsite.keepWeekly',  '8', '8', 0),
     (NULL, 'backup.offsite.keepMonthly', '12', '12', 0),
-    (NULL, 'backup.offsite.alertEmail',  '', '', 0)
+    (NULL, 'backup.offsite.alertEmail',  '', '', 0),
+    -- ⏰ How often a backup is taken by itself, and how many are kept
+    --    (migration 228). Installation-wide and must stay so: one database
+    --    serves every organisation, so a backup is installation-wide by nature.
+    --    There is nothing here for an organisation to lower, which is why these
+    --    are NOT limit-type settings in the sense of #668.
+    --
+    --    DAILY BY DEFAULT because a scheduled backup only happens once the
+    --    customer points their hosting company's scheduler at /cron/backup-run.
+    --    Until they do, this changes nothing; "off" would mean somebody who DID
+    --    wire it up got nothing, and was then e-mailed by the freshness alert
+    --    about backups that were never going to be taken. Read in ONE place,
+    --    cron/backup-run.php.
+    (NULL, 'backup.schedule.frequency', 'daily', 'daily', 0),
+    (NULL, 'backup.schedule.keep',      '7',     '7',     0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 -- =============================================================================
@@ -4782,7 +5847,11 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'api.prayer-requests.create.enabled',   'true', 'true', 0),
     (NULL, 'api.prayer-requests.moderate.enabled', 'true', 'true', 0),
     (NULL, 'api.leadership.assign.enabled',        'true', 'true', 0),
-    (NULL, 'api.leadership.unassign.enabled',      'true', 'true', 0)
+    (NULL, 'api.leadership.unassign.enabled',      'true', 'true', 0),
+    -- 🌐 Content translation's one endpoint (#485, #761, migration 248). This
+    --    row only says the address exists. Whether anything is translated is
+    --    `translation.enabled`, which ships '0' and is asked on every request.
+    (NULL, 'api.translation.content.enabled',      'true', 'true', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 -- =============================================================================
@@ -4840,8 +5909,10 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 -- =============================================================================
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
-    ('widget/countdown.json',              'widget/countdown-json.php',            0),
-    ('widget/countdown',                   'widget/countdown-preview.php',         0),
+    -- The countdown widget's two addresses (widget/countdown.json and
+    -- widget/countdown) are deliberately ABSENT: #493 P4b removed them with
+    -- the widget itself (migration 264, D-084). The door's own script,
+    -- /w/{name}/door.js, is the countdown now.
     -- api/push/subscribe + api/push/unsubscribe removed by migration 158
     -- (#373 fold-in): dead tblRoutes config, ApiRouter never consults
     -- tblRoutes for api/* paths; the handlers remain parked pending #322.
@@ -4857,7 +5928,14 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'push.enabled',         'false', 'false', 0),
     (NULL, 'webhooks.enabled',     'true',  'true',  0),
     (NULL, 'webhooks.timeout',     '10',    '10',    0),
-    (NULL, 'webhooks.maxRetries',  '5',     '5',     0)
+    (NULL, 'webhooks.maxRetries',  '5',     '5',     0),
+    -- 🧾 How long a webhook's payload is kept, in days (#713). 0 would mean
+    --    "for ever" and is deliberately NOT the default: these payloads carry a
+    --    donor's name and postal address on the way in, and a child's name or a
+    --    prayer-request subject on the way out, and nothing else ever removed
+    --    them. Capped by the installation and readable only through
+    --    `Portal\Core\WebhookRetention`.
+    (NULL, 'webhooks.payload.retentionDays', '90', '90', 0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 -- ── from 166_webhook_retry.sql (#324 v1.1) ──────────────────────────────
@@ -4880,9 +5958,15 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('calendar/submit',           'calendar/submit.php',           0),
     ('calendar/submit-save',      'calendar/submit-save.php',      0),
     ('admin/calendar/moderation', 'admin/calendar/moderation.php', 1),
-    ('admin/calendar/moderate',   'admin/calendar/moderate.php',   1),
-    ('calendar/views/photo',      'calendar/views/photo.php',      1)
+    ('admin/calendar/moderate',   'admin/calendar/moderate.php',   1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+-- 'calendar/views/photo' used to be seeded in the statement above as an
+-- address of its own. The file was written as a piece of the calendar page,
+-- expecting the events to be fetched already, so opened directly it crashed
+-- with a server error. Migration 196 deletes the address from existing
+-- installations (#501). Nothing includes the file today: 'photo' is not in
+-- calendar/index.php's $validViews list. That is left to the calendar app's
+-- owner, who should either add 'photo' to the list or delete the file.
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'calendar.publicSubmit.enabled',         'true', 'true', 0),
@@ -4932,7 +6016,7 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     -- 122_event_reminders.sql (#329)
     (NULL, 'reminders.enabled',                          '1',  '1',  0),
-    (NULL, 'reminders.cron_token',                       '',   '',   0),
+    (NULL, 'reminders.cron_token',                       '',   '',   1),
     -- 123_event_public_landing.sql (#346)
     (NULL, 'public_landing.show_qr',                     '1',  '1',  0),
     (NULL, 'public_landing.show_countdown',              '1',  '1',  0),
@@ -4940,7 +6024,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'safeguarding.dbs_required_for_coordinators', '0',  '0',  0),
     (NULL, 'safeguarding.dbs_renewal_warning_days',      '90', '90', 0),
     -- 129_external_calendar_feeds.sql (#327)
-    (NULL, 'feeds.cron_token',                           '',   '',   0)
+    (NULL, 'feeds.cron_token',                           '',   '',   1)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
@@ -4960,7 +6044,6 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('calendar/event/crews/auto-build',  'calendar/event-crews-auto-build.php',  1),
     ('calendar/event/jobs/auto-assign',  'calendar/event-jobs-auto-assign.php',  1),
     -- 127_embeddable_widgets.sql
-    ('widget',                           'calendar/widget.php',                  0),
     -- 128_event_occurrence_overrides.sql
     ('calendar/event/overrides',         'calendar/event-overrides.php',         1),
     ('calendar/event/overrides/save',    'calendar/event-overrides-save.php',    1),
@@ -5056,7 +6139,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     -- stores the 10 characters  /\n\s*\n/  (backslash-escapes, copy EXACTLY)
     (NULL, 'worship.song_verse_separator',      '/\\n\\s*\\n/', '/\\n\\s*\\n/', 0),
     -- 142_discipleship_pathways.sql
-    (NULL, 'discipleship.enabled',              'false', 'false', 0),
+    (NULL, 'discipleship.enabled',              'true', 'true', 0),
     -- 143_cop_live_chat.sql
     (NULL, 'chat.enabled',                      'false', 'false', 0),
     (NULL, 'chat.autoApprove',                  'false', 'false', 0),
@@ -5452,7 +6535,7 @@ CREATE TABLE IF NOT EXISTS `tblWebhookDeliveries` (
     `lastAttemptAt` DATETIME     DEFAULT NULL,
     `nextRetryAt`   DATETIME     DEFAULT NULL COMMENT 'Earliest time the async retry worker may re-attempt this delivery (exponential backoff, migration 166, #324 v1.1)',
     `responseCode`  INT          DEFAULT NULL,
-    `responseSnippet` VARCHAR(500) DEFAULT NULL COMMENT 'first 500 chars of response body for debug',
+    `responseSnippet` VARCHAR(500) DEFAULT NULL COMMENT 'Why a delivery did not succeed: ONE word from SafeFetch::POST_REASONS (refused, not-allowed, too-slow, unreachable, http-status, no-curl); NULL when delivered, and also once the payload clear-out (#713) has emptied a failed row past the payload period, so NULL alone does not mean delivered. Never the receiver reply and never the address (#615). Rows written before #615 may hold up to 500 characters of a reply until the payload clear-out (#713) empties them',
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`deliveryID`),
     KEY `idx_wd_webhook`  (`webhookID`, `status`),
@@ -5491,8 +6574,60 @@ CREATE TABLE IF NOT EXISTS `tblEventAttendance` (
     `markedByID`   INT      DEFAULT NULL COMMENT 'Coordinator / admin who clicked the cell',
     `markedAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `notes`        VARCHAR(255) DEFAULT NULL,
+    -- 🧮 Worked out by the database so the rule below can name ONE ROW PER
+    --    PERSON, which neither column can do on its own (224). `u:` and `w:`
+    --    keep the two kinds apart, so member 12 never collides with a walk-in
+    --    called "12".
+    --
+    --    IT IS NULL ON PURPOSE when the person is not known at all. An erased
+    --    member's row keeps its attendance and loses its name
+    --    (`fk_attend_user` is ON DELETE SET NULL and `GdprEraser` anonymises
+    --    rather than deletes, so the aggregate survives), which leaves several
+    --    rows identical in every column. Because this part of the key is NULL
+    --    for exactly those rows, and a NULL is never equal to another,
+    --    identified people are held to one row each while anonymised rows are
+    --    left alone. A rule that collapsed them would delete the counts
+    --    erasure exists to preserve. "NULL" is meant exactly: an EMPTY NAME
+    --    (`walkinName = ''`) works out to `w:`, which is not NULL, so those
+    --    rows DO count as duplicates of each other.
+    --
+    --    THE WIDTH IS TIED TO `walkinName`: 'w:' plus 120 characters is 122.
+    --    Widening `walkinName` means widening this column in the same change,
+    --    or a long name is truncated and two people could be made to collide.
+    --
+    --    VIRTUAL, not STORED: `fk_attend_event` is ON DELETE CASCADE and MySQL
+    --    refuses a STORED generated column on such a table (ERROR 1215) —
+    --    the same reason migration 222 gave for `siteScope`.
+    `attendeeRef`  VARCHAR(140) AS (COALESCE(CONCAT('u:', `userID`), CONCAT('w:', `walkinName`))) VIRTUAL
+                   COMMENT 'Worked out by the database: u: and the member number, or w: and the walk-in name. Left empty when the person is not known at all, so anonymised rows are never treated as duplicates of one another.',
     PRIMARY KEY (`attendanceID`),
-    UNIQUE KEY `uq_attendance_unique` (`eventID`, `userID`, `walkinName`, `dayDate`),
+    -- ⚠ There used to be a `uq_attendance_unique` on
+    --   (eventID, userID, walkinName, dayDate). It REFUSED NOTHING and never
+    --   could: no row ever fills in both `userID` and `walkinName`, so every
+    --   row had an empty part and an empty part makes a unique key stand aside.
+    --   Meanwhile the "mark present" page wrote with INSERT IGNORE and a
+    --   comment claiming it was "idempotent via unique key", so a second press
+    --   of the button added a SECOND ROW instead of being ignored.
+    --
+    --   NOTHING SHOWN TO A USER WAS WRONG, and an earlier version of this
+    --   comment said it was. The grid keys its display by person and day and
+    --   lists walk-ins with SELECT DISTINCT, and the two Discipleship joins
+    --   feed an INSERT IGNORE whose key has no empty part, so nothing
+    --   double-counted. The cost was a table that disagreed with itself, a
+    --   duplicated "who marked this" trail, and a figure that WOULD be wrong
+    --   as soon as anything counted rows instead of distinct people.
+    --   Migration 224 removed that key rather than leaving it, because a key
+    --   called "unique" that enforces nothing is what convinced everybody the
+    --   duplicates were impossible. Do not reinstate it.
+    --
+    --   ⚠ A NOTE ON WALK-INS, so nobody "fixes" it later: a walk-in is now
+    --   unique BY NAME for an event and day, and `utf8mb4_general_ci` ignores
+    --   capitals and trailing spaces, so "Dave" and "dave" are one person
+    --   here. Two different people of the same name at one event cannot both
+    --   be recorded. That is what the old key was reaching for by naming
+    --   `walkinName` at all, and the grid already listed walk-ins with
+    --   `SELECT DISTINCT walkinName`, so the second was invisible anyway.
+    UNIQUE KEY `uq_attendance_person` (`eventID`, `dayDate`, `attendeeRef`),
     KEY `idx_attendance_event_day` (`eventID`, `dayDate`),
     KEY `idx_attendance_user`      (`userID`),
     CONSTRAINT `fk_attend_event`  FOREIGN KEY (`eventID`)    REFERENCES `tblEvents`(`eventID`) ON DELETE CASCADE,
@@ -5571,6 +6706,7 @@ CREATE TABLE IF NOT EXISTS `tblEventBroadcasts` (
     `body`          MEDIUMTEXT   NOT NULL,
     `recipientCount` INT         NOT NULL DEFAULT 0,
     `sentAt`        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `sentAtUtc`     DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the broadcast was recorded, which is BEFORE its first message goes. A second press of Send within ten minutes is recognised by it. Empty for rows from before migration 216. (sentAt beside it is the database server''s own clock, not UTC.)',
     PRIMARY KEY (`broadcastID`),
     KEY `idx_broadcast_event` (`eventID`, `sentAt`),
     CONSTRAINT `fk_broadcast_event` FOREIGN KEY (`eventID`) REFERENCES `tblEvents`(`eventID`) ON DELETE CASCADE,
@@ -5650,12 +6786,70 @@ CREATE TABLE IF NOT EXISTS `tblEventRegistrations` (
     `status`                 ENUM('pending','approved','rejected','waitlisted') NOT NULL DEFAULT 'pending',
     `notes`                  VARCHAR(500) DEFAULT NULL COMMENT 'Internal moderation notes',
     `source`                 VARCHAR(40)  NOT NULL DEFAULT 'public-form',
+
+    -- 🔗 The account of whoever submitted this, when they were signed in
+    -- (#479 — added by migration 191).
+    --
+    -- Before this existed, the table held no link to anybody's account at all.
+    -- That mattered because of how a "delete everything you hold about me"
+    -- request works: the portal looks for rows belonging to that person's
+    -- account. A table with no such link cannot be searched that way. So this —
+    -- by some distance the most sensitive table in the portal, holding a
+    -- child's name, date of birth, allergies and medical notes beside a
+    -- parent's telephone number and email — was the one table an erasure
+    -- request could never reach.
+    --
+    -- Deliberately allowed to be empty, and that is not an oversight. Anybody
+    -- may register a child without an account; a parent must not have to create
+    -- one to bring their child to a holiday club. Those registrations are
+    -- covered by the time limit instead — see registrationRetentionDays on
+    -- tblEvents, and the clear-out on the Retention page.
+    `submittedByUserID`      INT          DEFAULT NULL COMMENT 'The account of whoever submitted this, when they were signed in. Empty is normal and allowed: anybody may register a child without an account.',
+
+    -- 👤 WHO THE REGISTRATION IS FOR, which is not the same question as who
+    -- typed it in (#492 part 3 — added by migration 246).
+    --
+    -- `submittedByUserID` above records whoever was signed in when the form was
+    -- sent. Nothing tested their relationship to the person being registered,
+    -- and a volunteer may well enter one at a desk, over the telephone or from
+    -- a paper form. Because an erasure DELETES a registration found through the
+    -- submitter — rightly, because it holds a child's name, date of birth,
+    -- allergies and medical notes — erasing that volunteer took the child's
+    -- registration with them, and that child's family had asked for nothing.
+    --
+    -- So the two facts are now recorded separately: this column says whose
+    -- record it is. An erasure deletes a registration found through THIS
+    -- column and merely detaches the submitter from one found through the
+    -- other. The shape is `tblCareCase.personUserID`'s (#709): the subject of
+    -- a record and the people who worked on it are different columns.
+    --
+    -- Empty is normal and allowed, for two different reasons. Anybody may
+    -- register somebody without an account at all; and where a signed-in
+    -- person says the registration is for somebody else, there is no account
+    -- to put here, because the person being registered is named by `fullName`
+    -- and may well have no account either. An empty value is the safe
+    -- direction: the row stays, and the time limit
+    -- (`registrationRetentionDays` on `tblEvents`) reaches it in the ordinary
+    -- way.
+    --
+    -- No foreign key, deliberately, matching `submittedByUserID` above. Adding
+    -- one would make migration 246 refuse on any database where
+    -- `submittedByUserID` already holds the number of an account that has
+    -- since been deleted — which it can, because that column has no foreign
+    -- key either, and the migration copies it into this one.
+    `registeredForUserID`    INT          DEFAULT NULL COMMENT 'The account of the person this registration is FOR, where they have one and it is known. Not the same as submittedByUserID: a volunteer may enter a registration for somebody else. Empty is normal and allowed (#492 part 3).',
     `createdAt`              DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `reviewedByID`           INT          DEFAULT NULL,
     `reviewedAt`             DATETIME     DEFAULT NULL,
     PRIMARY KEY (`registrationID`),
     KEY `idx_reg_event_status` (`eventID`, `status`, `createdAt`),
     KEY `idx_reg_parent_email` (`parentEmail`),
+  -- So an erasure request can find one person's registrations quickly rather
+  -- than reading every row in the table (#479 — added by migration 191).
+  KEY `idx_registration_submitted_by` (`submittedByUserID`),
+  -- And the same for the person the registration is FOR, which is the column
+  -- an erasure deletes on (#492 part 3 — added by migration 246).
+  KEY `idx_registration_registered_for` (`registeredForUserID`),
     CONSTRAINT `fk_reg_event`    FOREIGN KEY (`eventID`)     REFERENCES `tblEvents`(`eventID`) ON DELETE CASCADE,
     CONSTRAINT `fk_reg_reviewer` FOREIGN KEY (`reviewedByID`) REFERENCES `tblUsers`(`userID`)  ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -5670,6 +6864,7 @@ CREATE TABLE IF NOT EXISTS `tblDbsChecks` (
     `expiresAt`      DATE         NOT NULL COMMENT 'Most orgs renew every 3 years',
     `status`         ENUM('valid','expired','revoked') NOT NULL DEFAULT 'valid',
     `recordedByID`   INT          DEFAULT NULL,
+    `recordedByName` VARCHAR(255) DEFAULT NULL COMMENT 'The name of whoever recorded the check, written when it is recorded. KEPT when that person is erased, by decision D-016 of the owner (#703, migration 272)',
     `recordedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `notes`          VARCHAR(500) DEFAULT NULL,
     PRIMARY KEY (`dbsCheckID`),
@@ -5709,26 +6904,336 @@ CREATE TABLE IF NOT EXISTS `tblExternalFeeds` (
     `name`            VARCHAR(120) NOT NULL,
     `url`             VARCHAR(2000) NOT NULL,
     `fetchEveryMins`  INT          NOT NULL DEFAULT 360 COMMENT 'How often to refetch (default 6h)',
+    -- Placed here, and not further down with the rest of the #514 block, so
+    -- that a fresh install ends with the columns in the SAME ORDER a database
+    -- upgraded through migration 205 does (that migration adds it `AFTER
+    -- fetchEveryMins`). Order does not change behaviour, but two paths that
+    -- produce two different orders make every later comparison of the two
+    -- harder than it needs to be.
+    `timezone`            VARCHAR(64)  DEFAULT NULL COMMENT 'Zone for times with no zone; empty = the organisation''s',
     `categoryID`      INT          DEFAULT NULL COMMENT 'Auto-assign imported events to this category',
+    -- 👁️ The calendar's own setting (#514 — added by migration 204). The
+    -- default is the narrow one on purpose; the "add a calendar" form
+    -- writes 'public' until the calendar pages let an administrator choose.
+    `audienceLevel`   ENUM('public','members','groups') NOT NULL DEFAULT 'members' COMMENT 'The calendar''s own setting (D7).',
+    `websiteOptIn`    TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'D4: also show on the public website; only meaningful at public.',
+    -- 🔑 "Don't show via API" (#514 part P7, migration 206; owner decision of
+    -- 24 September 2026). Unticked by default: API keys then receive exactly
+    -- what a signed-out visitor sees. Ticked, API keys receive none of this
+    -- calendar's events. It can only narrow, so any one source ticking it wins.
+    `apiOptOut`       TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = API keys never receive this calendar''s events ("don''t show via API"). 0 (the default, owner 24 September 2026) = keys receive exactly what a signed-out visitor sees. Any source opting out wins.',
+    -- ⏰ When to refresh, who is refreshing, and what happened last time
+    -- (#514 — added by migration 205). Every DATETIME in this block is a UTC
+    -- MOMENT compared with UTC_TIMESTAMP(), never an event time, so the
+    -- portal's wall-clock rule for event times does not apply to any of them.
+    -- `refreshLeaseUntil` has an END rather than being a plain "busy" flag
+    -- because a flag set by a request that is then killed stays set for ever
+    -- and the calendar never refreshes again; an end means the worst case is
+    -- a ten-minute wait. `lastFetchMessage` NEVER contains the address: some
+    -- of these addresses are secret links that let anybody holding one read
+    -- the whole diary, and a message is shown on a page and copied into
+    -- support e-mails. (`timezone` belongs to this block too; it is written
+    -- higher up, beside `fetchEveryMins`, to keep the column order the same
+    -- as an upgraded database's.)
     `isActive`        TINYINT(1)   NOT NULL DEFAULT 1,
     `lastFetchedAt`   DATETIME     DEFAULT NULL,
+    `nextFetchAt`         DATETIME     DEFAULT NULL COMMENT 'UTC moment the next scheduled refresh is due',
+    `refreshLeaseUntil`   DATETIME     DEFAULT NULL COMMENT 'UTC; a refresh in progress owns the calendar until then',
+    `consecutiveFailures` INT          NOT NULL DEFAULT 0 COMMENT 'Refreshes that have failed in a row; each one doubles the wait before the next try',
+    `lastFetchOk`         TINYINT(1)   DEFAULT NULL COMMENT '1 = the last refresh worked, 0 = it did not, empty = never tried',
     `lastFetchStatus` VARCHAR(255) DEFAULT NULL,
+    `lastFetchMessage`    VARCHAR(500) DEFAULT NULL COMMENT 'Plain English, never the address',
+    `lastContentHash`     CHAR(64)     DEFAULT NULL COMMENT 'SHA-256 of the file downloaded last time',
+    `lastCompleteAt`      DATETIME     DEFAULT NULL COMMENT 'UTC moment of the last download that was read and written away without failing; a capped download counts, because this only bounds how long the "nothing has changed" shortcut is trusted',
+    `lastRunCapped`       TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = the last download held more dates than the portal takes from one calendar',
     `lastImportCount` INT          NOT NULL DEFAULT 0,
     `createdByID`     INT          DEFAULT NULL,
+    `updatedByID`         INT          DEFAULT NULL COMMENT 'Who last changed this calendar''s settings; emptied, never cascaded, if that account is removed',
     `createdAt`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`           DATETIME     DEFAULT NULL COMMENT 'When the settings were last changed',
     PRIMARY KEY (`feedID`),
     KEY `idx_feed_site_active` (`siteID`, `isActive`),
+    KEY `idx_feed_due` (`isActive`, `nextFetchAt`),
     CONSTRAINT `fk_feed_site`    FOREIGN KEY (`siteID`)     REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
-    CONSTRAINT `fk_feed_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+    CONSTRAINT `fk_feed_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_feed_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- ── from 130_anonymous_attendance.sql ──────────────────────────────────────────
+-- ── from 204_external_calendar_visibility.sql (#514) ─────────────────────────
+-- Who may see a "groups"-level outside calendar (and, in a later part of
+-- #514, a single-date choice or a rule). feedID is ALWAYS the calendar the
+-- list belongs to, so deleting the calendar removes every list it owns.
+-- userID is set on "person" rows only, for the account foreign key and for
+-- erasure. COLLATE utf8mb4_general_ci is written out on purpose and must
+-- stay: on a database created through a hosting panel (default
+-- utf8mb4_0900_ai_ci) a table without it would make the visibility rule
+-- fail with "ERROR 1267 Illegal mix of collations" where ownerType meets
+-- tblEvents.importAudienceType. Migration 204's header explains in full.
+CREATE TABLE IF NOT EXISTS `tblExternalAudienceMembers` (
+    `audienceMemberID` INT NOT NULL AUTO_INCREMENT,
+    `siteID`      INT NOT NULL COMMENT 'The organisation the list belongs to.',
+    `feedID`      INT NOT NULL COMMENT 'Always the calendar the list belongs to, so deleting the calendar removes every list.',
+    `ownerType`   ENUM('feed','choice','rule') NOT NULL COMMENT 'What owns this list: the calendar itself, a single-date or series choice, or a rule.',
+    `ownerID`     INT NOT NULL COMMENT 'feedID, choiceID or ruleID matching ownerType. No foreign key: it points at one of three tables.',
+    `kind`        ENUM('person','small_group','leadership_role','role','user_group','department') NOT NULL COMMENT 'What refID names.',
+    `refID`       INT NOT NULL COMMENT 'Group, role or department number; for person the user number again.',
+    `userID`      INT DEFAULT NULL COMMENT 'person rows only; foreign key for erasure',
+    `createdByID` INT DEFAULT NULL COMMENT 'Who added this entry; emptied, never cascaded, if that account is removed.',
+    `createdAt`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`audienceMemberID`),
+    KEY `idx_extaud_kind_ref` (`kind`, `refID`),
+    UNIQUE KEY `uq_extaud_owner_member` (`ownerType`,`ownerID`,`kind`,`refID`),
+    KEY `idx_extaud_feed` (`feedID`),
+    KEY `idx_extaud_user` (`userID`),
+    CONSTRAINT `fk_extaud_feed`    FOREIGN KEY (`feedID`)      REFERENCES `tblExternalFeeds`(`feedID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_extaud_user`    FOREIGN KEY (`userID`)      REFERENCES `tblUsers`(`userID`)         ON DELETE CASCADE,
+    CONSTRAINT `fk_extaud_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Who may see a groups-level outside calendar, single-date choice or rule (#514). Membership is tested live in the visibility rule.';
+
+-- ── from 205_external_calendar_importer.sql (#514, part P6) ──────────────────
+-- The importer's own three tables. COLLATE utf8mb4_general_ci is written out
+-- on each of them on purpose and must stay: on a database created through a
+-- hosting panel (default utf8mb4_0900_ai_ci) a table without it would make a
+-- query that compares one of its text columns with a tblEvents column fail
+-- outright with "ERROR 1267 Illegal mix of collations". Migration 204's
+-- header explains that in full; migration 205 repeats the warning.
+
+-- 🏷️ The category words an outside calendar puts on an event. Stored in
+-- lower case because the portal matches them without regard to capital
+-- letters, and storing one spelling means the match cannot depend on how the
+-- calendar happened to write it. Replaced wholesale on every refresh.
+CREATE TABLE IF NOT EXISTS `tblExternalEventTags` (
+    `tagID`   INT NOT NULL AUTO_INCREMENT,
+    `eventID` INT NOT NULL COMMENT 'The copied-in event this word was on.',
+    `tag`     VARCHAR(100) NOT NULL COMMENT 'One category word from the outside calendar, in lower case.',
+    PRIMARY KEY (`tagID`),
+    UNIQUE KEY `uq_exttag_event_tag` (`eventID`,`tag`),
+    CONSTRAINT `fk_exttag_event` FOREIGN KEY (`eventID`) REFERENCES `tblEvents`(`eventID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Category words an outside calendar puts on an event (#514). Replaced wholesale on every refresh.';
+
+-- 🗺️ The map from one of those words to one of the portal's own event
+-- categories. An empty categoryID means "known about, and deliberately
+-- mapped to nothing", which an administrator page needs to be able to tell
+-- apart from "never seen".
+CREATE TABLE IF NOT EXISTS `tblExternalCategoryMap` (
+    `mapID`             INT NOT NULL AUTO_INCREMENT,
+    `siteID`            INT NOT NULL COMMENT 'The organisation the map belongs to.',
+    `feedID`            INT NOT NULL COMMENT 'The calendar the map belongs to.',
+    `externalCategory`  VARCHAR(100) NOT NULL COMMENT 'The word as it comes from the outside calendar.',
+    `categoryID`        INT DEFAULT NULL COMMENT 'The portal category it maps to; empty = deliberately unmapped.',
+    PRIMARY KEY (`mapID`),
+    UNIQUE KEY `uq_extcatmap_feed_word` (`feedID`,`externalCategory`),
+    KEY `idx_extcatmap_site` (`siteID`),
+    KEY `idx_extcatmap_category` (`categoryID`),
+    CONSTRAINT `fk_extcatmap_feed`     FOREIGN KEY (`feedID`)     REFERENCES `tblExternalFeeds`(`feedID`)     ON DELETE CASCADE,
+    CONSTRAINT `fk_extcatmap_category` FOREIGN KEY (`categoryID`) REFERENCES `tblEventCategories`(`categoryID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Maps an outside calendar''s own category words to the portal''s event categories (#514).';
+
+-- 📜 One row per refresh attempt, kept for the newest fifty of each
+-- calendar. This is how an administrator finds out that a calendar has
+-- quietly been failing for a fortnight; before it, the only record was a
+-- single "last status" line that the next attempt overwrote. startedAt and
+-- finishedAt are UTC moments, not event times. message is plain English and
+-- never contains the address.
+CREATE TABLE IF NOT EXISTS `tblExternalFeedRuns` (
+    `runID`            INT NOT NULL AUTO_INCREMENT,
+    `feedID`           INT NOT NULL,
+    `siteID`           INT NOT NULL COMMENT 'Copied from the calendar so a run can be found without a join.',
+    `startedAt`        DATETIME NOT NULL COMMENT 'UTC moment the attempt began.',
+    `finishedAt`       DATETIME NULL COMMENT 'UTC moment the attempt ended; empty if it never did.',
+    `outcome`          ENUM('ok','unchanged','failed','partial') NOT NULL,
+    `httpStatus`       INT NULL COMMENT 'What the other server answered, when it answered at all.',
+    `message`          VARCHAR(500) NULL COMMENT 'Plain English, never the address.',
+    `bytes`            INT NOT NULL DEFAULT 0,
+    `eventsSeen`       INT NOT NULL DEFAULT 0,
+    `rowsAdded`        INT NOT NULL DEFAULT 0,
+    `rowsUpdated`      INT NOT NULL DEFAULT 0,
+    `rowsRemoved`      INT NOT NULL DEFAULT 0,
+    `rowsSkipped`      INT NOT NULL DEFAULT 0,
+    `awaitingApproval` INT NOT NULL DEFAULT 0 COMMENT 'Events left waiting for an administrator to agree to them (part P7).',
+    `triggeredBy`      ENUM('schedule','manual') NOT NULL,
+    `triggeredByID`    INT NULL COMMENT 'Who pressed Refresh; empty for the scheduled job.',
+    PRIMARY KEY (`runID`),
+    KEY `idx_extrun_feed_started` (`feedID`,`startedAt`),
+    CONSTRAINT `fk_extrun_feed` FOREIGN KEY (`feedID`)        REFERENCES `tblExternalFeeds`(`feedID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_extrun_user` FOREIGN KEY (`triggeredByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='One row per refresh attempt of an outside calendar (#514). Only the newest fifty of each calendar are kept.';
+
+-- ── from 206_external_calendar_choices_rules_approvals.sql (#514, part P7) ──
+-- The choices, rules and approval rows for events copied in from an outside
+-- calendar. Written out here word for word as in migration 206, so a fresh
+-- install and an upgraded database end with the same four tables. Read that
+-- migration's header before changing anything here, in particular:
+--   * COLLATE utf8mb4_general_ci is written out on every table on purpose
+--     (load-bearing: a hosting panel's database defaults to a different
+--     collation, and the visibility rule then fails with ERROR 1267);
+--   * every moment column is UTC and has NO CURRENT_TIMESTAMP default,
+--     because nothing sets the session's time zone, so CURRENT_TIMESTAMP
+--     would be the server's local time, and "the newest decision wins"
+--     compares these columns;
+--   * `snapStart` and `snapEnd` are times on a clock in `snapTimezone`, not
+--     UTC moments;
+--   * `requestedAudienceSummary` holds counts, never names, so "delete my
+--     data" is never defeated by a name hidden inside a label.
+-- tblEvents is created far above this point, so the approval table's foreign
+-- key to it can sit inline (unlike the venue keys tblEvents itself could not
+-- carry).
+
+CREATE TABLE IF NOT EXISTS `tblExternalEventChoices` (
+    `choiceID`              INT NOT NULL AUTO_INCREMENT COMMENT 'The choice''s own number.',
+    `siteID`                INT NOT NULL COMMENT 'The organisation; always the calendar''s own (checked when saved and when read).',
+    `feedID`                INT NOT NULL COMMENT 'The calendar the event comes from.',
+    `scope`                 ENUM('date','series') NOT NULL COMMENT 'date = this one date; series = every date of the repeating event.',
+    `externalUidHash`       BINARY(32) NOT NULL COMMENT 'The event''s identity (SHA-256 of its UID), never an eventID: a choice must survive the row being removed and brought back.',
+    `externalRecurrenceKey` VARCHAR(20) NOT NULL DEFAULT '' COMMENT 'Which date, for scope=date. Always empty for scope=series; a series row with a key is ignored.',
+    `audienceLevel`         ENUM('public','members','groups','hidden') NOT NULL COMMENT 'Who may see it while the choice applies.',
+    `detailLevel`           ENUM('basic','full') NOT NULL DEFAULT 'basic' COMMENT 'basic = title, date and time only, for people outside the calendar''s own audience.',
+    `websiteOptIn`          TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = also on the public website feeds; only meaningful at public.',
+    `apiOptOut`             TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = API keys never receive the dates this choice covers, whatever the calendar says. It can only narrow: a 0 here never overrides a 1 on the calendar or a rule.',
+    `fromDate`              DATE NULL COMMENT 'First day it applies, on the organisation''s clock. A calendar date, not a moment; empty = no start.',
+    `toDate`                DATE NULL COMMENT 'Last day it applies, inclusive, on the organisation''s clock; empty = no end.',
+    `overridesPrivateMark`  TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = an administrator ticked the warning and chose to show an event the outside calendar marked private.',
+    `note`                  VARCHAR(255) NULL COMMENT 'The administrator''s own note. Free text: may name somebody; see the personal-data catalogue.',
+    `createdByID`           INT NULL COMMENT 'Who made the choice; emptied, never cascaded, if that account is removed.',
+    `createdAt`             DATETIME NOT NULL COMMENT 'UTC moment; always written by the writer (UTC_TIMESTAMP()). No default on purpose: see the header.',
+    `updatedByID`           INT NULL COMMENT 'Who last changed it; emptied, never cascaded, if that account is removed.',
+    `updatedAt`             DATETIME NULL COMMENT 'UTC moment of the last change.',
+    PRIMARY KEY (`choiceID`),
+    UNIQUE KEY `uq_extchoice_identity` (`feedID`,`scope`,`externalUidHash`,`externalRecurrenceKey`),
+    KEY `idx_extchoice_site` (`siteID`),
+    CONSTRAINT `fk_extchoice_feed`    FOREIGN KEY (`feedID`)      REFERENCES `tblExternalFeeds`(`feedID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_extchoice_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL,
+    CONSTRAINT `fk_extchoice_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='An administrator''s choice of who sees one date, or every date, of an event copied in from an outside calendar (#514).';
+
+CREATE TABLE IF NOT EXISTS `tblExternalFeedRules` (
+    `ruleID`        INT NOT NULL AUTO_INCREMENT COMMENT 'The rule''s own number.',
+    `siteID`        INT NOT NULL COMMENT 'The organisation; always the calendar''s own (checked when saved and when read).',
+    `feedID`        INT NOT NULL COMMENT 'The calendar whose events the rule looks at.',
+    `name`          VARCHAR(120) NOT NULL COMMENT 'The administrator''s own label.',
+    `isActive`      TINYINT(1) NOT NULL DEFAULT 1 COMMENT '0 = switched off: the rule does nothing at all, the API box included.',
+    `audienceLevel` ENUM('public','members','groups','hidden') NOT NULL COMMENT 'Who may see a matching event. Several matching rules combine to the narrowest.',
+    `detailLevel`   ENUM('basic','full') NOT NULL DEFAULT 'basic' COMMENT 'basic = title, date and time only; basic wins if any matching rule says so.',
+    `websiteOptIn`  TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = also on the public website feeds. Counts only if EVERY matching rule ticks it.',
+    `apiOptOut`     TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = API keys never receive the events this rule matches, whatever the calendar says. It can only narrow: a 0 here never overrides a 1 on the calendar, a choice or another rule.',
+    `fromDate`      DATE NULL COMMENT 'First day it applies, on the organisation''s clock. A calendar date, not a moment; empty = no start.',
+    `toDate`        DATE NULL COMMENT 'Last day it applies, inclusive, on the organisation''s clock; empty = no end.',
+    `createdByID`   INT NULL COMMENT 'Who made the rule; emptied, never cascaded, if that account is removed.',
+    `createdAt`     DATETIME NOT NULL COMMENT 'UTC moment; always written by the writer (UTC_TIMESTAMP()). No default on purpose: see the header.',
+    `updatedByID`   INT NULL COMMENT 'Who last changed it; emptied, never cascaded, if that account is removed.',
+    `updatedAt`     DATETIME NULL COMMENT 'UTC moment of the last change.',
+    PRIMARY KEY (`ruleID`),
+    KEY `idx_extrule_feed_active` (`feedID`,`isActive`),
+    KEY `idx_extrule_site` (`siteID`),
+    CONSTRAINT `fk_extrule_feed`    FOREIGN KEY (`feedID`)      REFERENCES `tblExternalFeeds`(`feedID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_extrule_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL,
+    CONSTRAINT `fk_extrule_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='An administrator''s rule: who sees every event of one outside calendar that matches a description (#514).';
+
+CREATE TABLE IF NOT EXISTS `tblExternalRuleConditions` (
+    `conditionID` INT NOT NULL AUTO_INCREMENT COMMENT 'The condition''s own number.',
+    `ruleID`      INT NOT NULL COMMENT 'The rule this condition belongs to.',
+    `isException` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = an event matching this is left OUT of the rule.',
+    `matchField`  ENUM('category','title','location') NOT NULL COMMENT 'category = one of the event''s own category words; location = locationName.',
+    `matchType`   ENUM('equals','contains','word') NOT NULL COMMENT 'Category conditions always compare whole words (equals), whatever this says.',
+    `matchValue`  VARCHAR(255) NOT NULL COMMENT 'Compared after lower-casing, removing invisible formatting characters and squeezing spaces.',
+    PRIMARY KEY (`conditionID`),
+    KEY `idx_extcond_rule` (`ruleID`),
+    CONSTRAINT `fk_extcond_rule` FOREIGN KEY (`ruleID`) REFERENCES `tblExternalFeedRules`(`ruleID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The conditions an outside-calendar rule tests (#514). Owned by the rule, deleted with it.';
+
+CREATE TABLE IF NOT EXISTS `tblExternalEventApprovals` (
+    `approvalID`   INT NOT NULL AUTO_INCREMENT COMMENT 'The approval row''s own number.',
+    `siteID`       INT NOT NULL COMMENT 'The organisation; always the calendar''s own.',
+    `feedID`       INT NOT NULL COMMENT 'The calendar the event comes from.',
+    `eventID`      INT NOT NULL COMMENT 'The date waiting for, or having had, a decision.',
+    `origin`       ENUM('rule','choice') NOT NULL COMMENT 'What asked for the widening.',
+    `originID`     INT NOT NULL COMMENT 'ruleID or choiceID. No foreign key: it points at one of two tables, and the row is kept as history after the rule or choice is deleted.',
+    `requestHash`  CHAR(64) NOT NULL COMMENT 'Fingerprint of WHAT was asked for (origin, level, detail, website box, list). A change makes a new request.',
+    `contentHash`  CHAR(64) NOT NULL COMMENT 'Fingerprint of what viewers would SEE, dates and times left out on purpose (D14).',
+    `status`       ENUM('pending','approved','declined','superseded','withdrawn') NOT NULL COMMENT 'pending = waiting; superseded = replaced by a newer request or content; withdrawn = nothing asks for it any more.',
+    `reason`       ENUM('new_match','content_changed','address_changed','choice','series_match') NOT NULL COMMENT 'Why the row exists. series_match = it followed a decision on another date of the same repeating event with the same request and content.',
+    `requestedLevel`   ENUM('public','members','groups','hidden') NOT NULL COMMENT 'The level asked for.',
+    `requestedDetail`  ENUM('basic','full') NOT NULL COMMENT 'The detail asked for.',
+    `requestedWebsite` TINYINT(1) NOT NULL COMMENT '1 = the website box was asked for too.',
+    `requestedAudienceSummary` VARCHAR(255) NOT NULL COMMENT 'Counts only, never names (see the table note).',
+    `snapTitle`    VARCHAR(255) NOT NULL COMMENT 'The event''s title when the request was last looked at.',
+    `snapStart`    DATETIME NOT NULL COMMENT 'Wall-clock time copied from startDateTime, in snapTimezone. NOT a UTC moment.',
+    `snapEnd`      DATETIME NULL COMMENT 'Wall-clock time copied from endDateTime, in snapTimezone. NOT a UTC moment.',
+    `snapTimezone` VARCHAR(64) NOT NULL COMMENT 'The zone snapStart and snapEnd are written in (the event''s timezone).',
+    `snapIsAllDay` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = a whole-day event.',
+    `snapCategoryID`  INT NULL COMMENT 'The portal category the event had.',
+    `snapDescription` TEXT NULL COMMENT 'Filled only when requestedDetail = full.',
+    `snapLocation` VARCHAR(255) NULL COMMENT 'Filled only when requestedDetail = full.',
+    `snapUrl`      VARCHAR(500) NULL COMMENT 'Filled only when requestedDetail = full.',
+    `decidedByID`  INT NULL COMMENT 'Who approved or declined; emptied, never cascaded, if that account is removed.',
+    `decidedAt`    DATETIME NULL COMMENT 'UTC moment; the newest decision on a repeating event is the one later dates follow.',
+    `decisionNote` VARCHAR(500) NULL COMMENT 'The decider''s own note, or the portal''s explanation (for example which date this followed).',
+    `createdAt`    DATETIME NOT NULL COMMENT 'UTC moment; always written by the writer. No default on purpose: see the header.',
+    `updatedAt`    DATETIME NULL COMMENT 'UTC moment of the last change.',
+    PRIMARY KEY (`approvalID`),
+    KEY `idx_extappr_site_status` (`siteID`,`status`),
+    KEY `idx_extappr_event_status` (`eventID`,`status`),
+    KEY `idx_extappr_feed_status` (`feedID`,`status`),
+    KEY `idx_extappr_request` (`feedID`,`requestHash`,`contentHash`,`status`),
+    CONSTRAINT `fk_extappr_feed`    FOREIGN KEY (`feedID`)      REFERENCES `tblExternalFeeds`(`feedID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_extappr_event`   FOREIGN KEY (`eventID`)     REFERENCES `tblEvents`(`eventID`)       ON DELETE CASCADE,
+    CONSTRAINT `fk_extappr_decider` FOREIGN KEY (`decidedByID`) REFERENCES `tblUsers`(`userID`)         ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='One date of an outside-calendar event waiting for, or having had, an administrator''s agreement to be shown more widely (#514).';
+
+-- ── from 218_external_approval_notices.sql (#514 part 9) ─────────────────────
+-- 🔔 Who has been told that imported events are waiting, and when. The
+-- scheduled job (web/_core/ImportNotifier.php) sends each administrator one
+-- e-mail a day, and one push from each run that finds something newer
+-- waiting; this table is its only memory. A person's turn is taken by CHANGING their row in one
+-- statement, so two runs at the same moment can never both send.
+--
+-- TWO KINDS OF TIME, KEPT APART. `emailLocalDate` is a date on the
+-- ORGANISATION'S OWN calendar, compared only with today's date on that same
+-- calendar. `emailAt` and `pushAt` are moments in UTC, written by the code
+-- with UTC_TIMESTAMP(), and compared with nothing.
+--
+-- `userID` is a real link to the account, on purpose: a request to be
+-- forgotten and the copy of "my data" find a person by such a link. (The
+-- first plan kept this in tblUserReminderLog, where the number would have
+-- sat in a column called `refID` that nothing could find.)
+CREATE TABLE IF NOT EXISTS `tblExternalApprovalNotices` (
+    `noticeID`  INT NOT NULL AUTO_INCREMENT COMMENT 'The row''s own number.',
+    `siteID`    INT NOT NULL COMMENT 'The organisation whose waiting events the person was told about.',
+    `userID`    INT NOT NULL COMMENT 'The administrator who was told. The row is about this person and goes with them.',
+    `emailLocalDate` DATE NULL COMMENT 'The day of the last daily e-mail claimed for this person: a date on the ORGANISATION''S OWN calendar (its time zone when claimed). NOT a UTC date. Compared only with today''s date on that same calendar.',
+    `emailOutcome`   ENUM('claimed','sent','kept','failed') NULL COMMENT 'claimed = a run took the day and had not finished; sent = a mail service accepted it; kept = it is in the mail queue, which sends it later or lets it lapse at its use-by moment (what became of it is in the mail queue and the send log, not here); failed = it did not go and is not kept. One try a day, on purpose.',
+    `emailAt`   DATETIME NULL COMMENT 'UTC moment of that claim; always written with UTC_TIMESTAMP(), never a default.',
+    `pushUpToApprovalID` INT NOT NULL DEFAULT 0 COMMENT 'The highest waiting approval number this person has been sent a push about. A push goes only for a higher one.',
+    `pushAt`    DATETIME NULL COMMENT 'UTC moment of the last push claim; always written with UTC_TIMESTAMP().',
+    PRIMARY KEY (`noticeID`),
+    UNIQUE KEY `uq_extnotice_site_user` (`siteID`,`userID`),
+    KEY `idx_extnotice_user` (`userID`),
+    CONSTRAINT `fk_extnotice_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_extnotice_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Who has been told that imported events are waiting for approval, and when: one row for each administrator in each organisation (#514 part 9).';
+
+-- ── from 130_anonymous_attendance.sql, `userAgent` removed by
+--    201_drop_checkin_browser_description.sql (#530) — it was written on
+--    every check-in and read by nothing, ever; see that migration's own
+--    header for the full reasoning. A fresh install never creates the
+--    column at all, so there is nothing for migration 201 to drop on a
+--    brand-new database — its guard finds the column already absent and
+--    runs a harmless no-op, exactly as intended. ──────────────────────────
 CREATE TABLE IF NOT EXISTS `tblAnonymousCheckins` (
     `checkinID`     INT NOT NULL AUTO_INCREMENT,
     `eventID`       INT NOT NULL,
     `headcount`     INT NOT NULL DEFAULT 1 COMMENT 'How many people checking in together',
     `source`        ENUM('self','kiosk','qr') NOT NULL DEFAULT 'self',
-    `userAgent`     VARCHAR(255) DEFAULT NULL,
     `ipHash`        CHAR(64) DEFAULT NULL COMMENT 'SHA-256 of IP for soft-dedup, NOT raw IP',
     `checkedInAt`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`checkinID`),
@@ -5831,10 +7336,14 @@ CREATE TABLE IF NOT EXISTS `tblKidCheckins` (
     `badgeCode`         CHAR(6) NOT NULL COMMENT 'Numeric code shown on parent + child badge',
     `checkedInAt`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `checkedInByID`     INT DEFAULT NULL,
+    `checkedInByName`   VARCHAR(255) DEFAULT NULL COMMENT 'The name of the helper who checked the child in, written at check-in. KEPT when that helper is erased, by decision D-111 of the owner (#703, migration 272)',
     `checkedOutAt`      DATETIME DEFAULT NULL,
     `checkedOutByID`    INT DEFAULT NULL,
+    `checkedOutByName`  VARCHAR(255) DEFAULT NULL COMMENT 'The name of the helper who checked the child out, written at check-out. KEPT when that helper is erased, by decision D-111 of the owner (#703, migration 272)',
     `pickupName`        VARCHAR(120) DEFAULT NULL,
     PRIMARY KEY (`checkinID`),
+    KEY `idx_kc_checked_out_by` (`checkedOutByID`),
+    KEY `idx_kc_checked_in_by` (`checkedInByID`),
     KEY `idx_kc_child`     (`childID`, `checkedInAt`),
     KEY `idx_kc_open`      (`checkedOutAt`),
     CONSTRAINT `fk_kc_child` FOREIGN KEY (`childID`) REFERENCES `tblKidProfiles`(`childID`) ON DELETE CASCADE,
@@ -6019,12 +7528,12 @@ CREATE TABLE IF NOT EXISTS `tblLiveRateLimits` (
     `limitID`       INT          NOT NULL AUTO_INCREMENT,
     `siteID`        INT          NOT NULL COMMENT 'For per-tenant audit + cleanup scoping',
     `sessionToken`  VARCHAR(64)  DEFAULT NULL,
-    `senderIP`      VARCHAR(45)  DEFAULT NULL,
+    `senderFingerprint` CHAR(64) DEFAULT NULL COMMENT 'SHA-256 of the sender address, never the address itself (#712) - LiveChat::senderFingerprint() is the one place it is made. NOT the same as tblLiveChatMessages.senderIP, which stays raw for moderation',
     `eventType`     VARCHAR(40)  NOT NULL COMMENT 'e.g. chat.send',
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`limitID`),
     KEY `idx_ratelimit_token` (`sessionToken`, `eventType`, `createdAt`),
-    KEY `idx_ratelimit_ip`    (`senderIP`, `eventType`, `createdAt`),
+    KEY `idx_ratelimit_fingerprint` (`senderFingerprint`, `eventType`, `createdAt`),
     KEY `idx_ratelimit_site`  (`siteID`, `eventType`, `createdAt`),
     KEY `idx_ratelimit_prune` (`createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -6073,6 +7582,9 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardPosters` (
     `aspect`      VARCHAR(12)  NOT NULL DEFAULT '4/5',
     `useSerif`    TINYINT(1)   NOT NULL DEFAULT 0,
     `sortOrder`   INT          NOT NULL DEFAULT 0 COMMENT 'Manual override; board otherwise sorts chronologically',
+    `showOnWebsite` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'The poster is on the organisation''s PUBLIC WEBSITE only while this is 1 AND today is inside websiteFrom..websiteUntil (D-057, D-078). Starts at 0 on every poster (#493 P2, migration 260); set to 1 only on Noticeboard, Public website, by a person holding website.publish (D-077), judged by PublicWebsite. The board''s own editor never sets it to 1; it clears it when it deletes a poster, so one brought back is off. Decided only by PublicWebsite::posterWhere().',
+    `websiteFrom` DATE         DEFAULT NULL COMMENT 'The first DAY the poster may be on the public website (D-078), inclusive. A calendar date on the ORGANISATION''s calendar. NULL = no limit on that side. Narrows showOnWebsite, never widens it.',
+    `websiteUntil` DATE        DEFAULT NULL COMMENT 'The last DAY the poster may be on the public website (D-078), inclusive. A calendar date on the ORGANISATION''s calendar. NULL = no limit on that side. Narrows showOnWebsite, never widens it.',
     `isDeleted`   TINYINT(1)   NOT NULL DEFAULT 0,
     `createdByID` INT          DEFAULT NULL,
     `updatedByID` INT          DEFAULT NULL,
@@ -6092,7 +7604,7 @@ COMMENT='Noticeboard (pinboard) posters';
 CREATE TABLE IF NOT EXISTS `tblApiRateLimits` (
     `hitID`   BIGINT       NOT NULL AUTO_INCREMENT,
     `bucket`  VARCHAR(120) NOT NULL COMMENT 'Limiter bucket key, e.g. apikey:42',
-    `hitAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `hitAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'A moment in UTC. Written by RateLimiter::recordHit() as UTC_TIMESTAMP() and compared only with UTC_TIMESTAMP() (#598, migration 270), so a server clock change cannot stretch or shorten a window. The default is never used by the portal.',
     PRIMARY KEY (`hitID`),
     KEY `idx_ratelimit_bucket` (`bucket`, `hitAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
@@ -6137,6 +7649,7 @@ CREATE TABLE IF NOT EXISTS `tblCountSessions` (
     `cashTotal`      DECIMAL(10,2)  DEFAULT NULL COMMENT 'Agreed cash total — set when counts match or an admin resolves; written to the gift log on close',
     `chequeTotal`    DECIMAL(10,2)  DEFAULT NULL COMMENT 'Agreed cheque total',
     `envelopeTotal`  DECIMAL(10,2)  DEFAULT NULL COMMENT 'Agreed envelope total — must equal SUM(tblCountEnvelopes.amount) before close',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `status`         ENUM('open','counting','discrepancy','closed') NOT NULL DEFAULT 'open',
     `notes`          TEXT           DEFAULT NULL,
     `createdByID`    INT            DEFAULT NULL,
@@ -6162,6 +7675,7 @@ CREATE TABLE IF NOT EXISTS `tblCountEnvelopes` (
     `giverID`        INT            DEFAULT NULL COMMENT 'tblUsers — matched member, nullable (unmatched envelopes use giverName)',
     `giverName`      VARCHAR(255)   DEFAULT NULL COMMENT 'Free-text name when the envelope name doesn''t match a member',
     `amount`         DECIMAL(10,2)  NOT NULL,
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `method`         ENUM('cash','cheque') NOT NULL DEFAULT 'cash' COMMENT 'What the named envelope contained',
     `createdAt`      DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`envelopeID`),
@@ -6182,7 +7696,7 @@ CREATE TABLE IF NOT EXISTS `tblBankImports` (
     `siteID`       INT          NOT NULL DEFAULT 1,
     `filename`     VARCHAR(255) NOT NULL COMMENT 'Original client filename (basename only, display)',
     `bankKey`      VARCHAR(20)  NOT NULL DEFAULT 'generic' COMMENT 'Detected/chosen preset: lloyds|hsbc|barclays|monzo|starling|generic',
-    `currency`     CHAR(3)      NOT NULL DEFAULT 'GBP' COMMENT 'From giving.currency at import time; matching is currency-scoped',
+    `currency`     CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `fileHash`     CHAR(64)     NOT NULL COMMENT 'SHA-256 of raw upload bytes — duplicate-import guard',
     `rowCount`     INT          NOT NULL DEFAULT 0 COMMENT 'Credit lines imported (immutable parse snapshot)',
     `skippedCount` INT          NOT NULL DEFAULT 0 COMMENT 'Debit/zero/blank lines skipped (immutable parse snapshot)',
@@ -6202,6 +7716,7 @@ CREATE TABLE IF NOT EXISTS `tblBankTxns` (
     `siteID`                INT          NOT NULL DEFAULT 1,
     `txnDate`               DATE         NOT NULL,
     `amountPence`           INT          NOT NULL COMMENT 'Integer minor units, always > 0 (credits only) — house pence convention (#266)',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `description`           VARCHAR(255) NOT NULL DEFAULT '',
     `reference`             VARCHAR(100) DEFAULT NULL,
     `matchStatus`           ENUM('unmatched','matched','ignored') NOT NULL DEFAULT 'unmatched',
@@ -6444,7 +7959,7 @@ CREATE TABLE IF NOT EXISTS `tblAssets` (
     `purchaseDate`        DATE          DEFAULT NULL,
     `purchaseStore`       VARCHAR(255)  DEFAULT NULL,
     `purchaseCostPence`   INT           DEFAULT NULL COMMENT 'Integer minor units — house pence convention (#266)',
-    `currency`            CHAR(3)       NOT NULL DEFAULT 'GBP' COMMENT 'ISO 4217 currency code',
+    `currency`            CHAR(3)       NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `warrantyExpiry`      DATE          DEFAULT NULL,
     `warrantyDetails`     VARCHAR(500)  DEFAULT NULL,
     `licenseKey`          VARCHAR(500)  DEFAULT NULL
@@ -6468,7 +7983,7 @@ CREATE TABLE IF NOT EXISTS `tblAssets` (
     `labelSymbology`      ENUM('qr','code128','ean13','ean8','upca','upce','itf14','qr+code128') NOT NULL DEFAULT 'qr'
                           COMMENT 'Preferred symbology for this asset''s printed label (labels sub-issue) — widened for ean8/upce, migration 175 (#423)',
     `parentAssetID`       INT           DEFAULT NULL COMMENT 'Self-FK — bundles/kits/component relationships',
-    `createdByID`         INT           NOT NULL,
+    `createdByID`         INT           DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     `isDeleted`           TINYINT(1)    NOT NULL DEFAULT 0,
@@ -6538,7 +8053,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetLoans` (
     `dueDate`              DATE     DEFAULT NULL,
     `dateIn`               DATETIME DEFAULT NULL,
     `parentLoanID`         INT      DEFAULT NULL COMMENT 'Self-FK — chained swap/renewal loans',
-    `requestedByID`        INT      NOT NULL,
+    `requestedByID`        INT      DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `notes`                TEXT     DEFAULT NULL,
     PRIMARY KEY (`loanID`),
     KEY `idx_astln_asset_status` (`assetID`, `status`),
@@ -6565,10 +8080,11 @@ CREATE TABLE IF NOT EXISTS `tblAssetMaintenance` (
     `performedByUserID`  INT          DEFAULT NULL COMMENT 'Portal user who did the work, if any',
     `performedByName`    VARCHAR(255) DEFAULT NULL COMMENT 'Free-text — external contractor/engineer',
     `costPence`          INT          DEFAULT NULL,
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `performedAt`        DATE         DEFAULT NULL,
     `nextDueDate`        DATE         DEFAULT NULL,
     `status`             ENUM('scheduled','completed','cancelled') NOT NULL DEFAULT 'completed',
-    `createdByID`        INT          NOT NULL,
+    `createdByID`        INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`maintID`),
     KEY `idx_astmnt_asset_performed` (`assetID`, `performedAt`),
@@ -6592,7 +8108,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetResources` (
     `fileSize`       INT          DEFAULT NULL COMMENT 'Bytes',
     `mimeType`       VARCHAR(100) DEFAULT NULL,
     `isPublic`       TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'Visible on the public /a/{token} page when the asset itself is public',
-    `uploadedByID`   INT          NOT NULL,
+    `uploadedByID`   INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`resourceID`),
     KEY `idx_astres_site` (`siteID`),
@@ -6649,7 +8165,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetIdentifiers` (
     `verifiedAt`    DATETIME     DEFAULT NULL COMMENT 'Timestamp of the last #415 GEPIR verify-cache lookup for this identifier -- 161 (#415)',
     `verifyNote`    VARCHAR(255) DEFAULT NULL COMMENT 'Human-readable result of the last #415 GEPIR verify-cache lookup -- 161 (#415)',
     `notes`         VARCHAR(500) DEFAULT NULL,
-    `createdByID`   INT          NOT NULL,
+    `createdByID`   INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`identifierID`),
     KEY `idx_astid_site` (`siteID`),
@@ -6672,7 +8188,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetLicenseAssignments` (
     `deviceName`     VARCHAR(255) DEFAULT NULL COMMENT 'Free-text device name when no tblAssets row exists for it',
     `status`         ENUM('active','released') NOT NULL DEFAULT 'active',
     `linkedAt`       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `linkedByID`     INT      NOT NULL,
+    `linkedByID`     INT      DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `releasedAt`     DATETIME DEFAULT NULL,
     `releasedByID`   INT      DEFAULT NULL,
     `notes`          VARCHAR(500) DEFAULT NULL,
@@ -6702,7 +8218,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetAudit` (
     `actorType`    ENUM('user','system','public','kiosk') NOT NULL DEFAULT 'user',
     `actorUserID`  INT      DEFAULT NULL COMMENT 'No FK by design — see table comment',
     `apiKeyID`     INT      DEFAULT NULL COMMENT 'tblApiKeys.keyID when the change arrived via bearer API key — no FK by design',
-    `ipHash`       CHAR(64) DEFAULT NULL COMMENT 'Salted SHA-256 of the actor''s IP (public/anonymous actions only)',
+    `ipHash`       CHAR(64) DEFAULT NULL COMMENT 'Salted SHA-256 of the network address each change came from, written on EVERY row by AssetRegister::audit(), signed-in changes included. Kept for ever with the entry (D-187); emptied by an erasure of the actor (#1019, D-164; migration 295)',
     `createdAt`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`auditID`),
     KEY `idx_astaud_asset_created` (`assetID`, `createdAt`),
@@ -6722,7 +8238,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetEventAssignments` (
     `siteID`         INT          NOT NULL DEFAULT 1,
     `assetID`        INT          NOT NULL,
     `eventID`        INT          NOT NULL,
-    `assignedByID`   INT          NOT NULL,
+    `assignedByID`   INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `assignedFrom`   DATETIME     DEFAULT NULL COMMENT 'NULL = defaults to the event''s own startDateTime',
     `assignedUntil`  DATETIME     DEFAULT NULL COMMENT 'NULL = defaults to the event''s own endDateTime',
     `notes`          VARCHAR(500) DEFAULT NULL,
@@ -6780,6 +8296,16 @@ COMMENT='Asset Tracker Phase 2 — reminder single-shot dedupe log, no FKs by de
 -- here (after every Phase 1/2 Asset Tracker table above, all of which
 -- these depend on) to keep dependency order intact for a fresh install —
 -- see migration 161's own header for the full design notes.
+-- ── `notes` removed from BOTH stocktake tables below by
+--    235_drop_dead_stocktake_notes.sql (#708). Migration 161 still declares
+--    them, which is correct and must stay: it is the record of what that
+--    release created. No version of the portal ever wrote to either column —
+--    TWO commands establish that, both quoted in migration 235's own header,
+--    and the second is not optional. The searches that LOOK like proof and
+--    are not are written up in DEV_NOTES.md, "When the honest write-up is
+--    'nothing writes this'". A fresh install
+--    never creates them, so migration 235's guard finds nothing to drop on a
+--    brand-new database and runs a harmless `SELECT 1`.
 CREATE TABLE IF NOT EXISTS `tblAssetStocktakes` (
     `stocktakeID`   INT          NOT NULL AUTO_INCREMENT,
     `siteID`        INT          NOT NULL DEFAULT 1,
@@ -6787,11 +8313,10 @@ CREATE TABLE IF NOT EXISTS `tblAssetStocktakes` (
     `status`        ENUM('open','closed') NOT NULL DEFAULT 'open',
     `locationID`    INT          DEFAULT NULL COMMENT 'NULL = not scoped to a single location',
     `categoryID`    INT          DEFAULT NULL COMMENT 'NULL = not scoped to a single category',
-    `startedByID`   INT          NOT NULL,
+    `startedByID`   INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `startedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `closedByID`    INT          DEFAULT NULL,
     `closedAt`      DATETIME     DEFAULT NULL,
-    `notes`         TEXT         DEFAULT NULL,
     PRIMARY KEY (`stocktakeID`),
     KEY `idx_astst_site_status` (`siteID`, `status`),
     CONSTRAINT `fk_astst_site`     FOREIGN KEY (`siteID`)       REFERENCES `tblSites`(`siteID`),
@@ -6811,7 +8336,6 @@ CREATE TABLE IF NOT EXISTS `tblAssetStocktakeItems` (
     `scannedByID`     INT          DEFAULT NULL,
     `scannedAt`       DATETIME     DEFAULT NULL,
     `foundLocationID` INT          DEFAULT NULL COMMENT 'Where the asset was actually scanned, when different from its recorded locationID (verifyStatus=moved)',
-    `notes`           VARCHAR(500) DEFAULT NULL,
     PRIMARY KEY (`itemID`),
     UNIQUE KEY `uq_aststi_stocktake_asset` (`stocktakeID`, `assetID`),
     KEY `idx_aststi_status` (`stocktakeID`, `verifyStatus`),
@@ -6830,6 +8354,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetValueHistory` (
     `assetID`            INT      NOT NULL,
     `valueDate`          DATE     NOT NULL,
     `currentValuePence`  INT      NOT NULL COMMENT 'Integer minor units — house pence convention (#266)',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `method`             ENUM('straight-line','reducing-balance','manual') NOT NULL,
     `source`             ENUM('cron','manual') NOT NULL DEFAULT 'cron',
     `recordedByID`       INT      DEFAULT NULL COMMENT 'NULL for a cron-computed row; set for a manual valuation entry',
@@ -6849,7 +8374,7 @@ CREATE TABLE IF NOT EXISTS `tblAssetKioskTokens` (
     `label`        VARCHAR(150) NOT NULL COMMENT 'Human-readable name for the physical terminal, e.g. "AV cupboard tablet"',
     `token`        CHAR(32)     NOT NULL COMMENT '32-char hex per-device credential — never displayed again after creation (#414)',
     `isActive`     TINYINT(1)   NOT NULL DEFAULT 1,
-    `createdByID`  INT          NOT NULL,
+    `createdByID`  INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `lastSeenAt`   DATETIME     DEFAULT NULL,
     PRIMARY KEY (`tokenID`),
@@ -7017,19 +8542,31 @@ CREATE TABLE IF NOT EXISTS `tblVenues` (
     `city`           VARCHAR(100) DEFAULT NULL,
     `region`         VARCHAR(100) DEFAULT NULL COMMENT 'County / state / province',
     `postcode`       VARCHAR(20)  DEFAULT NULL,
-    `countryCode`    CHAR(2)      NOT NULL DEFAULT 'GB' COMMENT 'ISO 3166-1 alpha-2',
+    -- 🌍 NO DEFAULT, on purpose (#935, migration 274): it used to default to
+    -- 'GB' for every customer. Venues::countryToStore() names the country on
+    -- every save (the organisation's own when the box is left empty) and
+    -- refuses a save that has none.
+    `countryCode`    CHAR(2)      NOT NULL COMMENT 'ISO 3166-1 alpha-2',
     -- 📍 from 180_location_geocoding.sql (#456) — standard location block
     `latitude`       DECIMAL(10,7) DEFAULT NULL,
     `longitude`      DECIMAL(10,7) DEFAULT NULL,
     `what3words`     VARCHAR(100)  DEFAULT NULL COMMENT 'what3words address',
     `geocodedAt`     DATETIME      DEFAULT NULL COMMENT 'When lat/lng last set by the Geocoder (migration 180)',
     `geocodeSource`  VARCHAR(20)   DEFAULT NULL COMMENT 'google, nominatim, manual or w3w',
-    `timezone`       VARCHAR(64)  NOT NULL DEFAULT 'Europe/London' COMMENT 'IANA timezone — booking dates/times are wall-clock LOCAL to the venue (§8.4); mirrors tblEvents.eventTimezone style',
+    -- 🕰️ NO DEFAULT, on purpose (#782, migration 273): it used to default to
+    -- "Europe/London" for every customer. Venues::zoneToStore() names the zone
+    -- on every save — the organisation's own when the box is left empty — and
+    -- Venues::venueTimezone() reads it. The COMMENT below is word for word the
+    -- one migration 217 writes, DELIBERATELY: 217 re-writes this column (with
+    -- its old London default) whenever the comment differs from its own, and
+    -- the installer replays every migration, so a new comment here would make
+    -- 217 put the default back on every replay until 273 took it off again.
+    `timezone`       VARCHAR(64)  NOT NULL COMMENT 'IANA timezone — booking dates/times are wall-clock LOCAL to the venue (§8.4); the same idea as tblEvents.timezone',
     `caretakerName`  VARCHAR(150) DEFAULT NULL COMMENT 'On-site contact for access/keys, when different from the landlord org contact',
     `caretakerPhone` VARCHAR(50)  DEFAULT NULL,
     `notes`          TEXT         DEFAULT NULL COMMENT 'Access arrangements, parking, alarm codes go in a vault doc NOT here — free operational notes only',
     `isActive`       TINYINT(1)   NOT NULL DEFAULT 1,
-    `createdByID`    INT          NOT NULL,
+    `createdByID`    INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`venueID`),
@@ -7173,11 +8710,11 @@ CREATE TABLE IF NOT EXISTS `tblVenueAgreements` (
     `noticePeriodDays` INT          DEFAULT NULL COMMENT 'Contractual notice period; reminder sweep warns noticePeriodDays before termEnd too',
     `rateAmountPence`  INT          DEFAULT NULL COMMENT 'Integer minor units — house pence convention (#266)',
     `rateUnit`         ENUM('per-booking','per-hour','per-day','per-week','per-month','per-quarter','per-year','fixed-total') DEFAULT NULL,
-    `currency`         CHAR(3)      NOT NULL DEFAULT 'GBP',
+    `currency`         CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `status`           ENUM('draft','active','expired','terminated','superseded') NOT NULL DEFAULT 'draft',
     `supersededByID`   INT          DEFAULT NULL COMMENT 'Self-FK — renewal chain (mirrors tblAssetLoans.parentLoanID pattern)',
     `notes`            TEXT         DEFAULT NULL,
-    `createdByID`      INT          NOT NULL,
+    `createdByID`      INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`agreementID`),
@@ -7208,7 +8745,7 @@ CREATE TABLE IF NOT EXISTS `tblVenueAgreementFiles` (
     `filePath`     VARCHAR(255) NOT NULL COMMENT 'Path relative to _uploads/venues/agreements/',
     `fileSize`     INT          DEFAULT NULL COMMENT 'Bytes',
     `mimeType`     VARCHAR(100) DEFAULT NULL,
-    `uploadedByID` INT          NOT NULL,
+    `uploadedByID` INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`fileID`),
     KEY `idx_venagf_site` (`siteID`),
@@ -7240,7 +8777,7 @@ CREATE TABLE IF NOT EXISTS `tblVenueBookingGroups` (
     `daysOfWeek`  VARCHAR(20)  DEFAULT NULL COMMENT 'CSV of days 0=Sun..6=Sat — same encoding as tblRecurrenceRules.dayOfWeek',
     `dateFrom`    DATE         DEFAULT NULL COMMENT 'Generation range start (recurring) / run start (multi-day)',
     `dateTo`      DATE         DEFAULT NULL COMMENT 'Generation range end / run end — "extend series" re-runs the generator from dateTo+1',
-    `createdByID` INT          NOT NULL,
+    `createdByID` INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`groupID`),
     KEY `idx_vengrp_site` (`siteID`),
@@ -7277,9 +8814,9 @@ CREATE TABLE IF NOT EXISTS `tblVenueBookings` (
     `eventID`         INT        DEFAULT NULL COMMENT 'Optional link to the calendar event this hire hosts (mirrors tblServicePlan.eventID)',
     `agreementID`     INT        DEFAULT NULL COMMENT 'Which hire agreement covers this booking; NULL = none recorded (cost may still be set directly)',
     `costPence`       INT        DEFAULT NULL COMMENT 'Integer minor units — house pence convention (#266). NULL = not costed / derive from agreement rate',
-    `currency`        CHAR(3)    NOT NULL DEFAULT 'GBP' COMMENT 'ISO 4217',
+    `currency`        CHAR(3)    NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `isDeleted`       TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Soft delete — cancellations are normally a STATUS change; this is for true mistakes',
-    `createdByID`     INT        NOT NULL,
+    `createdByID`     INT        DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `updatedByID`     INT        DEFAULT NULL,
     `createdAt`       DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`       DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -7325,7 +8862,7 @@ CREATE TABLE IF NOT EXISTS `tblVenueInvoices` (
     `issueDate`   DATE         NOT NULL,
     `dueDate`     DATE         DEFAULT NULL COMMENT 'Feeds the payment-due reminder sweep (§9)',
     `amountPence` INT          NOT NULL COMMENT 'Integer minor units — house pence convention (#266)',
-    `currency`    CHAR(3)      NOT NULL DEFAULT 'GBP',
+    `currency`    CHAR(3)      NOT NULL COMMENT 'ISO 4217 code: the organisation''s currency when the row was made (#966). No default: every writer names it. Empty = none chosen',
     `status`      ENUM('pending','part-paid','paid','disputed','cancelled') NOT NULL DEFAULT 'pending'
                   COMMENT 'Maintained by the PHP choke-point from SUM(tblVenueInvoicePayments.amountPence) vs amountPence',
     `paidAt`      DATETIME     DEFAULT NULL COMMENT 'Stamped when status flips to paid',
@@ -7334,7 +8871,7 @@ CREATE TABLE IF NOT EXISTS `tblVenueInvoices` (
     `fileSize`    INT          DEFAULT NULL,
     `mimeType`    VARCHAR(100) DEFAULT NULL,
     `notes`       TEXT         DEFAULT NULL,
-    `createdByID` INT          NOT NULL,
+    `createdByID` INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`invoiceID`),
@@ -7361,6 +8898,7 @@ CREATE TABLE IF NOT EXISTS `tblVenueInvoiceLines` (
     `invoiceID`   INT      NOT NULL,
     `bookingID`   INT      NOT NULL,
     `amountPence` INT      DEFAULT NULL COMMENT 'Portion of the invoice attributable to this booking; NULL = unallocated (invoice total stands alone)',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `createdAt`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`lineID`),
     UNIQUE KEY `uq_venil_invoice_booking` (`invoiceID`, `bookingID`),
@@ -7387,10 +8925,11 @@ CREATE TABLE IF NOT EXISTS `tblVenueInvoicePayments` (
     `invoiceID`    INT          NOT NULL,
     `paidDate`     DATE         NOT NULL,
     `amountPence`  INT          NOT NULL COMMENT 'Integer minor units — house pence convention (#266); partial payments allowed',
+    `currency` CHAR(3) NOT NULL DEFAULT '' COMMENT 'ISO 4217 code of this row''s money (D-139, #966). Empty = not recorded (an older row): an administrator labels such rows on Organisation settings',
     `method`       ENUM('bank-transfer','standing-order','cash','cheque','card','online','other') NOT NULL DEFAULT 'bank-transfer',
     `reference`    VARCHAR(100) DEFAULT NULL COMMENT 'Bank ref / cheque number',
     `notes`        VARCHAR(500) DEFAULT NULL,
-    `recordedByID` INT          NOT NULL,
+    `recordedByID` INT          DEFAULT NULL COMMENT 'Empty once this person has asked to be forgotten. The record is kept; only the name is removed.',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`payID`),
     KEY `idx_venip_invoice` (`invoiceID`),
@@ -7515,8 +9054,8 @@ COMMENT='Venue Bookings — reminder single-shot dedupe log, no FKs by design (#
 -- registered in tblRoutes (ApiRouter ignores tblRoutes for api/* paths).
 -- -----------------------------------------------------------------------------
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'venues.enabled',                  '0',        '0',        0),
-    (NULL, 'venues.currency',                 'GBP',      'GBP',      0),
+    (NULL, 'venues.enabled',                  '1',        '1',        0),
+    -- venues.currency is no longer seeded (#966): see `org.currency`.
     (NULL, 'venues.maxFileSize',              '10485760', '10485760', 0),
     (NULL, 'venues.unagreed_lead_days',       '21',       '21',       0),
     (NULL, 'venues.renewal_lead_days',        '60',       '60',       0),
@@ -7979,6 +9518,12 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/integrations/ms365-mail-save', 'admin/integrations/ms365-mail-save.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
+-- #1042 (migration 294): where the "may a Microsoft or Google sign-in make a
+-- new account" choice is saved, from the Integrations page.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/sso-accounts-save', 'admin/integrations/sso-accounts-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
 INSERT INTO `tblMigrations` (`filename`) VALUES ('176_ms365_shared_mailbox.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
@@ -8057,17 +9602,24 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 -- the three overrideGeoLat/overrideGeoLng/overrideW3W columns on
 -- tblEventOccurrenceOverrides are already folded inline into their CREATE
 -- TABLE blocks above. This block carries tblGeocodeCache (a global geocode
--- result cache — never PII, never tenant-scoped), the 14 settings seeds,
--- the 10 route seeds, and the self-record.
+-- result cache, never tenant-scoped), the 14 settings seeds, the 10 route
+-- seeds, and the self-record.
+-- 🔒 #1037, migration 290: the cache keeps NO address text. It used to keep
+--    `queryText` (the address as typed) and `formatted` (the provider's
+--    wording of it), and either can be a member's home address — a small
+--    group's host (#809), or any address a member typed. A row is found by
+--    `queryHash` alone. The old "never PII" here was untrue — and for a HOME
+--    the position itself is the house (kept to about a centimetre), so a home
+--    row is personal data: marked by `addressKind`, keyed with the
+--    installation's secret, and kept only for D-182's period (D-183).
 CREATE TABLE IF NOT EXISTS `tblGeocodeCache` (
     `cacheID`     INT           NOT NULL AUTO_INCREMENT,
-    `queryHash`   CHAR(64)      NOT NULL COMMENT 'sha256(direction | lowercased query text)',
+    `queryHash`   CHAR(64)      NOT NULL COMMENT 'Public place: sha256(direction | lowercased query text). Home: the same text fingerprinted with the installation''s secret key (AddressFingerprint). The address itself is not stored (#1037, D-183)',
     `direction`   ENUM('forward','reverse') NOT NULL DEFAULT 'forward',
-    `queryText`   VARCHAR(500)  NOT NULL,
     `latitude`    DECIMAL(10,7) DEFAULT NULL,
     `longitude`   DECIMAL(10,7) DEFAULT NULL,
-    `formatted`   VARCHAR(500)  DEFAULT NULL COMMENT 'Provider display/formatted address',
     `provider`    VARCHAR(20)   NOT NULL COMMENT 'google or nominatim',
+    `addressKind` ENUM('home','public') NOT NULL DEFAULT 'home' COMMENT 'home: somebody''s own address, personal data, key mixed with the installation''s secret; public: a venue, business or the organisation (D-183, migration 290)',
     `hitCount`    INT           NOT NULL DEFAULT 1,
     `createdAt`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `lastUsedAt`  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -8075,8 +9627,20 @@ CREATE TABLE IF NOT EXISTS `tblGeocodeCache` (
     UNIQUE KEY `uq_geoc_hash` (`queryHash`),
     KEY `idx_geoc_lastused` (`lastUsedAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
-COMMENT='Geocoder result cache — an address geocodes once (Nominatim policy) (migration 180)';
+COMMENT='Geocoder result cache — an address geocodes once (Nominatim policy); keeps no address text (migrations 180, 290)';
 
+-- 🌍 org.address.countryCode ships EMPTY (#942, D-133): no country is built
+--    in. The installer ASKS for the installation's country and writes it
+--    into this row (web/_install/index.php, the finish); each organisation
+--    may choose its own on Admin, Settings, Organisation. It used to be 'GB'
+--    for every customer anywhere, so every new venue, small group and meeting
+--    place started British.
+-- 💷 org.currency ships EMPTY too (#966, D-133): the installer suggests one
+--    from the country chosen and writes it into this row; each organisation
+--    may choose its own on Admin, Settings, Organisation. Empty means no
+--    currency is known, and amounts are shown as plain numbers, never in
+--    pounds. It replaces giving/projects/payments/venues.currency, which were
+--    seeded GBP for every customer. Read only through Portal\Core\Currency.
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'w3w.enabled',              'false', 'false', 0),
     (NULL, 'w3w.apiKey',               '',      '',      1),
@@ -8088,7 +9652,8 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'org.address.city',         '',      '',      0),
     (NULL, 'org.address.region',       '',      '',      0),
     (NULL, 'org.address.postcode',     '',      '',      0),
-    (NULL, 'org.address.countryCode',  'GB',    'GB',    0),
+    (NULL, 'org.address.countryCode',  '',      '',      0),
+    (NULL, 'org.currency',             '',      '',      0),
     (NULL, 'org.latitude',             '',      '',      0),
     (NULL, 'org.longitude',            '',      '',      0),
     (NULL, 'org.what3words',           '',      '',      0)
@@ -8286,13 +9851,20 @@ CREATE TABLE IF NOT EXISTS `tblSmallGroups` (
     `city`               VARCHAR(100)  DEFAULT NULL,
     `region`             VARCHAR(100)  DEFAULT NULL COMMENT 'County / state / province',
     `postcode`           VARCHAR(20)   DEFAULT NULL,
-    `countryCode`        CHAR(2)       NOT NULL DEFAULT 'GB' COMMENT 'ISO 3166-1 alpha-2',
+    -- 🌍 Empty means "no country known", on purpose (#942, migration 279):
+    -- it used to default to 'GB' for every customer. The form starts a new
+    -- group on the organisation's own country; an empty box stays empty.
+    `countryCode`        CHAR(2)       NOT NULL DEFAULT '' COMMENT 'ISO 3166-1 alpha-2; empty = no country known',
     `latitude`           DECIMAL(10,7) DEFAULT NULL,
     `longitude`          DECIMAL(10,7) DEFAULT NULL,
     `what3words`         VARCHAR(100)  DEFAULT NULL COMMENT 'what3words address',
     `geocodedAt`         DATETIME      DEFAULT NULL COMMENT 'When lat/lng last set by the Geocoder (migration 180 pattern)',
     `geocodeSource`      VARCHAR(20)   DEFAULT NULL COMMENT 'google, nominatim, manual or w3w',
     `locationVisibility` ENUM('leaders','members','site') NOT NULL DEFAULT 'members' COMMENT 'Who may see the meeting address/pin — groups often meet in a member''s home; no public tier exists',
+    `placeEnteredByID`   INT           DEFAULT NULL COMMENT 'FK to tblUsers: who last typed in or changed where the group usually meets (#809, migration 275). A record of who did it; it decides nothing (D-124)',
+    `hostUserID`         INT           DEFAULT NULL COMMENT 'FK to tblUsers: the member whose home the usual meeting place is (D-124). Only that member can agree to a map of it. Empty = no host named, so no map',
+    `placeMapAgreed`     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 = the host in hostUserID agreed that a map of this meeting place may be shown (D-120, D-124). 0 = not agreed, the safe reading for every older group',
+    `notAHome`           TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 = marked as not a home (for example a church hall) by whoever set the place, so a map of it may be shown with no host, subject to the installation, organisation and viewer map settings (D-128). Never set together with a host; a changed address clears it. 0 = a home, or not said',
     `resourcesURL`       VARCHAR(500)  DEFAULT NULL COMMENT 'Lesson/study resources link (Documents category or external quarterly) — lightweight v1 of #150 lesson resources',
     `isOpenEnrolment`    TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 = members may request to join from the groups directory',
     `capacity`           INT           DEFAULT NULL COMMENT 'Optional member cap; NULL = unlimited',
@@ -8307,9 +9879,44 @@ CREATE TABLE IF NOT EXISTS `tblSmallGroups` (
     KEY `idx_sg_servicetype` (`serviceTypeID`),
     CONSTRAINT `fk_sg_site`        FOREIGN KEY (`siteID`)        REFERENCES `tblSites`(`siteID`),
     CONSTRAINT `fk_sg_servicetype` FOREIGN KEY (`serviceTypeID`) REFERENCES `tblAttendanceServiceTypes`(`serviceTypeID`) ON DELETE SET NULL,
-    CONSTRAINT `fk_sg_creator`     FOREIGN KEY (`createdByID`)   REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+    CONSTRAINT `fk_sg_creator`     FOREIGN KEY (`createdByID`)   REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_sg_place_enterer` FOREIGN KEY (`placeEnteredByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_sg_host`        FOREIGN KEY (`hostUserID`)    REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Small Groups — groups/classes register; groupID is the stable scope anchor for #304 messaging and #321 watch rooms (#150)';
+
+-- #809, D-123 (migration 275): the homes a group takes turns meeting in.
+CREATE TABLE IF NOT EXISTS `tblSmallGroupPlaces` (
+    `placeID`          INT           NOT NULL AUTO_INCREMENT,
+    `siteID`           INT           NOT NULL COMMENT 'Copied from tblSmallGroups.siteID by the save handler, never taken from a form',
+    `groupID`          INT           NOT NULL COMMENT 'FK to tblSmallGroups: the group that meets here',
+    `placeLabel`       VARCHAR(100)  DEFAULT NULL COMMENT 'A short name to choose the place by, typed by whoever entered it (for example a family name). Optional',
+    `addressLine1`     VARCHAR(255)  DEFAULT NULL,
+    `addressLine2`     VARCHAR(255)  DEFAULT NULL,
+    `city`             VARCHAR(100)  DEFAULT NULL,
+    `region`           VARCHAR(100)  DEFAULT NULL COMMENT 'County / state / province',
+    `postcode`         VARCHAR(20)   DEFAULT NULL,
+    `countryCode`      CHAR(2)       DEFAULT NULL COMMENT 'ISO 3166-1 alpha-2. No default: a place is never assumed to be in any one country (#935)',
+    `latitude`         DECIMAL(10,7) DEFAULT NULL,
+    `longitude`        DECIMAL(10,7) DEFAULT NULL,
+    `what3words`       VARCHAR(100)  DEFAULT NULL COMMENT 'what3words address',
+    `hostUserID`       INT           DEFAULT NULL COMMENT 'FK to tblUsers: the member whose home this is (D-124). Only that member can agree to a map of it, and erasing them removes it (D-122). Empty = no host, so no map',
+    `placeEnteredByID` INT           DEFAULT NULL COMMENT 'FK to tblUsers: who last typed in or changed this home (#809, migration 275). A record of who did it; it decides nothing (D-124)',
+    `placeMapAgreed`   TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 = the host in hostUserID agreed that a map of this home may be shown (D-120, D-124). 0 = not agreed',
+    `notAHome`         TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 = marked as not a home (for example a church hall) by whoever set the place, so a map of it may be shown with no host, subject to the installation, organisation and viewer map settings (D-128). Never set together with a host; a changed address clears it. 0 = a home, or not said',
+    `isActive`         TINYINT(1)    NOT NULL DEFAULT 1 COMMENT '0 = removed from the group''s list. A removed place keeps its row so a past meeting can say it met somewhere no longer recorded, but its address, who entered it and the agreement are emptied',
+    `createdAt`        DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`        DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`placeID`),
+    KEY `idx_sgp_group_active` (`groupID`, `isActive`),
+    KEY `idx_sgp_site` (`siteID`),
+    KEY `idx_sgp_host` (`hostUserID`),
+    CONSTRAINT `fk_sgp_site`    FOREIGN KEY (`siteID`)           REFERENCES `tblSites`(`siteID`),
+    CONSTRAINT `fk_sgp_group`   FOREIGN KEY (`groupID`)          REFERENCES `tblSmallGroups`(`groupID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_sgp_enterer` FOREIGN KEY (`placeEnteredByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_sgp_host`    FOREIGN KEY (`hostUserID`)       REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Small Groups — the homes a group takes turns meeting in, each its own host''s (#809, D-123)';
 
 CREATE TABLE IF NOT EXISTS `tblSmallGroupMembers` (
     `membershipID` INT          NOT NULL AUTO_INCREMENT,
@@ -8341,6 +9948,7 @@ CREATE TABLE IF NOT EXISTS `tblSmallGroupMeetings` (
     `groupID`             INT          NOT NULL COMMENT 'FK to tblSmallGroups',
     `meetingDate`         DATE         NOT NULL,
     `meetingTime`         TIME         DEFAULT NULL,
+    `placeID`             INT          DEFAULT NULL COMMENT 'FK to tblSmallGroupPlaces: where this meeting was held, when it was one of the hosts'' homes the group takes turns in (D-123). Empty = the group''s usual place (#809, migration 275)',
     `topic`               VARCHAR(255) DEFAULT NULL COMMENT 'Lesson/study title for this meeting',
     `notes`               TEXT         DEFAULT NULL,
     `visitorCount`        INT          NOT NULL DEFAULT 0 COMMENT 'Non-member guests, counted not named',
@@ -8352,10 +9960,12 @@ CREATE TABLE IF NOT EXISTS `tblSmallGroupMeetings` (
     UNIQUE KEY `uq_sgmt_group_date` (`groupID`, `meetingDate`),
     KEY `idx_sgmt_site_date` (`siteID`, `meetingDate`),
     KEY `idx_sgmt_attsess` (`attendanceSessionID`),
+    KEY `idx_sgmt_place` (`placeID`),
     CONSTRAINT `fk_sgmt_site`     FOREIGN KEY (`siteID`)              REFERENCES `tblSites`(`siteID`),
     CONSTRAINT `fk_sgmt_group`    FOREIGN KEY (`groupID`)             REFERENCES `tblSmallGroups`(`groupID`) ON DELETE CASCADE,
     CONSTRAINT `fk_sgmt_attsess`  FOREIGN KEY (`attendanceSessionID`) REFERENCES `tblAttendanceSessions`(`sessionID`) ON DELETE SET NULL,
-    CONSTRAINT `fk_sgmt_recorder` FOREIGN KEY (`recordedByID`)        REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+    CONSTRAINT `fk_sgmt_recorder` FOREIGN KEY (`recordedByID`)        REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_sgmt_place`    FOREIGN KEY (`placeID`)             REFERENCES `tblSmallGroupPlaces`(`placeID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Small Groups — meetings/rolls; additive link into the untouched Attendance app (#150)';
 
@@ -8534,3 +10144,2044 @@ PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('187_settings_global_uniqueness.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 188_server_information_page.sql ─────────────────────────────────────
+-- Registers the Server Information page, which gathers the PHP version, the
+-- database product and version, the connection settings and the hosting limits
+-- into one place — and says whether the database version is still supported.
+-- The second address is PHP's own full report about itself; both pages make
+-- their own access checks (administrator, and umbrella administrator
+-- respectively), so isProtected = 1 here is only the "must be signed in" half.
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/system-info',         'admin/system-info/index.php',   1),
+    ('admin/system-info/phpinfo', 'admin/system-info/phpinfo.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('188_server_information_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 189_unreachable_admin_and_widget.sql ────────────────────────────────
+-- The `widget` address is deliberately absent from the seed block above. It was
+-- a PUBLIC address pointing at a page with no sign-in check, and it never
+-- worked anyway: a real folder called `widget` sits in the web root holding the
+-- countdown script other websites embed, and the web server answers for a real
+-- folder rather than handing the request to this portal. Removing the address
+-- means a future tidy-up of that folder cannot silently publish an
+-- unauthenticated page. See the migration for the full reasoning.
+--
+-- This DELETE is here for the case where an older database already has the row.
+
+DELETE FROM `tblRoutes`
+WHERE `routeKey` = 'widget'
+  AND `targetFile` = 'calendar/widget.php';
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('189_unreachable_admin_and_widget.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 190_sitemap_and_dynamic_robots.sql ───────────────────────────────
+-- A list of pages for search engines (/sitemap.xml), and a robots.txt that is
+-- generated from the site's own settings instead of being a fixed file.
+--
+-- The fixed file said "no crawler may look at anything here", which a setting
+-- could not change - so a site that opted in to being listed said one thing on
+-- every page and the opposite in robots.txt, and the opt-in silently did
+-- nothing. Both addresses are public, because a crawler cannot sign in.
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('sitemap.xml', 'sitemap.php', 0),
+    ('robots.txt',  'robots.php',  0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('190_sitemap_and_dynamic_robots.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 191_event_registration_privacy.sql (#479) ───────────────────────────
+-- How long a child's registration details are kept after the event.
+--
+-- 90 days: long enough for a late question, an insurance query or a follow-up,
+-- short enough that a child's medical details are not sitting around for years.
+-- One event can override it (tblEvents.registrationRetentionDays above).
+--
+-- The clear-out is seeded ON. A time limit nobody runs is a document, not a
+-- protection — and this is the change that covers registrations made by people
+-- with no account, which is most of them. Those cannot be reached by a "delete
+-- everything you hold about me" request at all, because there is nothing to
+-- match a person against, so nobody should have to ask.
+--
+-- The two columns this works with are folded inline into tblEvents and
+-- tblEventRegistrations above, rather than being repeated here.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'events.registrationRetentionDays', '90',   '90',   0),
+    (NULL, 'events.registrationRetentionRun',  'true', 'true', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+-- 🛑 #816 (migration 257): the OPTIONAL installation ceiling on both periods
+-- above. '0' is "no ceiling", which is how it ships (the owner, D-074): a
+-- registration period can be a legal requirement, so nothing changes until a
+-- global administrator sets one, on Admin, Registration retention.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'events.registrationRetentionMaxDays', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('191_event_registration_privacy.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 192_removable_creator_links.sql (#479) ───────────────────────
+-- Thirteen "who created this" columns changed from "must always be filled in"
+-- to "may be empty", so that a person who asks to be forgotten can actually
+-- have their name removed from records the organisation keeps.
+--
+-- A rule that every record must always name somebody, and a right to stop
+-- being named, cannot both be satisfied. Emptying one of these used to be
+-- refused by the database PART WAY THROUGH a request, leaving some of the
+-- person's information removed and some of it still there.
+--
+-- The thirteen columns themselves are changed inline in their own tables
+-- above rather than repeated here.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('192_removable_creator_links.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 193_trusted_proxies_and_channel_gate.sql ─────────────────────────
+-- Three settings, all portal-wide, no change to the shape of anything. The
+-- migration file itself carries the full explanation, including exactly what
+-- an operator behind Cloudflare should enter. All three are read from the
+-- portal-wide row only, so a row saved for one organisation cannot override
+-- them.
+--
+-- portal.trustedProxies — which machines, or ranges of machines, are allowed
+-- to tell us a visitor's real address. Single addresses or slash ranges
+-- (173.245.48.0/20, 2400:cb00::/32), IPv4 or IPv6, separated by commas. A
+-- malformed entry, a too-large size after the slash, or a /0 range is ignored
+-- and never trusted. Seeded EMPTY, which is correct for ordinary hosting,
+-- where a visitor connects straight to the server: believe nobody, and use the
+-- address the web server itself saw. It matters because every "too many
+-- attempts" limit in the portal counts against that address, and a request
+-- header is only text the caller types.
+--
+-- portal.trustedProxyHeader — the ONE header those machines are relied on to
+-- fill in. 'x-forwarded-for' (the default, read from the right-hand end,
+-- stepping left past trusted machines) or 'cf-connecting-ip' (Cloudflare,
+-- which overwrites it on every request). Anything else behaves as the default.
+--
+-- portal.gatekeeper.enabled — whether the pre-release copies of the portal
+-- (beta, alpha, dev) ask for a staff sign-in before showing anything. Seeded
+-- ON. It applies whenever the channel is one of those three, however that
+-- was decided: the PORTAL_ENV setting, the .channel file, or a web folder
+-- named public_html_beta or public_html_dev. It never applies to the live
+-- channel, and an installation that says nothing is treated as live. A
+-- missing row counts as ON. The setting is a way back if the gate ever
+-- shuts out the wrong people.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'portal.trustedProxies',     '',                '',                0),
+    (NULL, 'portal.trustedProxyHeader', 'x-forwarded-for', 'x-forwarded-for', 0),
+    (NULL, 'portal.gatekeeper.enabled', 'true',            'true',            0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('193_trusted_proxies_and_channel_gate.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 194_demo_data_register.sql (#498) ───────────────────────────────────
+-- The list of every row the Demo Data page (Admin → Maintenance → Demo Data)
+-- created. Wipe only considers the rows named here, and deletes one only while
+-- it still belongs to the recorded organisation (siteID) and still has the
+-- recorded fingerprint (a SHA-256 hash of every column of the row, except one
+-- the database changes by itself, taken when it was created; the columns are
+-- named in fingerprintColumns). A row that has changed is left in place. It
+-- used to delete every account numbered 9000 or above, which reaches real
+-- people once an installation grows. No foreign keys on purpose: rowID points
+-- into several tables, and a cascade would silently drop list entries. The
+-- migration file carries the full explanation, including the designs that
+-- were rejected. It also carries guarded steps that upgrade a table left by
+-- an earlier development draft of that file. They are not repeated here: this
+-- script only ever creates the table new, in the current shape, and the
+-- installer runs every numbered migration afterwards, where those steps find
+-- nothing to do.
+CREATE TABLE IF NOT EXISTS `tblDemoDataRegister` (
+    `registerID`  INT         NOT NULL AUTO_INCREMENT,
+    `tableName`   VARCHAR(64) NOT NULL COMMENT 'Which table the demo row was created in (only tables the Demo Data page writes to)',
+    `rowID`       INT         NOT NULL COMMENT 'The identity number the database gave the demo row',
+    `siteID`      INT         DEFAULT NULL COMMENT 'Organisation the demo row belonged to when created; NULL where the table has no organisation column',
+    `fingerprintColumns` TEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The columns the fingerprint covers, in order, separated by commas: every column the row had when created except ones the database changes by itself',
+    `fingerprint` CHAR(64)    CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'SHA-256 (hex) of the table name, row number and every column named in fingerprintColumns when created; Wipe leaves the row in place if it no longer matches',
+    `createdAt`   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the demo data was loaded',
+    PRIMARY KEY (`registerID`),
+    UNIQUE KEY `uq_demo_register_row` (`tableName`, `rowID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Every row the Demo Data page created, so Wipe removes exactly those (#498)';
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('194_demo_data_register.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 197_attend_rate_limit.sql (#519) ────────────────────────────────────
+-- A rate limit on the public "no login" check-in page (/attend/save). Two
+-- settings only, no tables, no columns. Default 300 check-ins per 300
+-- seconds PER INTERNET CONNECTION PER EVENT — generous on purpose, because a
+-- whole congregation on a venue's own wifi is ONE connection and therefore
+-- one bucket; a tighter number would refuse a genuine latecomer at a busy
+-- door. Setting attend.rateLimit.max to '0' switches the limit off. It
+-- cannot stop somebody spread across many events or many addresses, and
+-- cannot tell one person at a venue from another when they share the
+-- venue's connection — it only makes a bulk flood slow, not impossible. The
+-- migration file carries the fuller explanation, including why the default
+-- was raised from an earlier, tighter draft.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'attend.rateLimit.max',           '500', '500', 0),
+    (NULL, 'attend.rateLimit.windowSeconds', '300', '300', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('197_attend_rate_limit.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 198_anonymous_checkin_visibility.sql (#525) ─────────────────────────
+-- The anonymous check-in counts were recorded and nothing read them. This adds
+-- the stored per-day figures table, the two settings that decide who may see
+-- the counts and how long the personal detail is kept, and the four addresses
+-- the new screens answer on.
+--
+-- `tblAnonymousCheckinDays` holds counts and dates only — nothing about any
+-- person. It exists because the "probably unique senders" figure is worked out
+-- from the scrambled sender address, which is emptied after 90 days by default;
+-- writing the figure down BEFORE the detail goes is the only way the number
+-- stays the same afterwards. `rowsCounted` is how a later reader tells a row
+-- whose scramble was removed from one that never had a scramble at all, and
+-- `hasLateArrivals` marks a day that gained check-ins after its figure was
+-- stored, so every screen can say plainly that the figure is less exact.
+--
+-- No siteID column, deliberately: the event is the only link to an
+-- organisation, exactly as on tblAnonymousCheckins, and a second copy of that
+-- link is a second thing that could disagree with the first.
+--
+-- The migration file carries the fuller explanation, including why there are
+-- three visibility choices rather than four and why 0 days means keep for ever.
+CREATE TABLE IF NOT EXISTS `tblAnonymousCheckinDays` (
+    `dayID`           INT         NOT NULL AUTO_INCREMENT,
+    `eventID`         INT         NOT NULL COMMENT 'FK → tblEvents.eventID — the only link to an organisation',
+    `checkinDay`      DATE        NOT NULL COMMENT 'The calendar day these check-ins happened on',
+    `uniqueSenders`   INT         NOT NULL DEFAULT 0
+                      COMMENT 'The senders figure for that day, worked out while the scrambled addresses still existed: how many different internet connections, plus one for each check-in that had no scrambled address at all. Cannot be worked out again afterwards, which is the whole reason this row exists.',
+    `rowsCounted`     INT         NOT NULL DEFAULT 0
+                      COMMENT 'How many check-in rows had their detail cleared at that moment. Lets a later reader tell a row whose detail was cleared from one that arrived afterwards: rows of that day beyond this number must be later arrivals.',
+    `hasLateArrivals` TINYINT(1)  NOT NULL DEFAULT 0
+                      COMMENT '1 when check-ins arrived for this day AFTER its figure was stored, so the figure may count one visitor twice and every screen must say so.',
+    `storedAt`        DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`dayID`),
+    UNIQUE KEY `uq_anon_day` (`eventID`, `checkinDay`),
+    CONSTRAINT `fk_anon_day_event` FOREIGN KEY (`eventID`)
+        REFERENCES `tblEvents`(`eventID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='One stored figure per event per day, written just before the detail behind it is cleared (#525)';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'attend.anonCounts.visibleTo', 'admins', 'admins', 0),
+    (NULL, 'attend.detailRetentionDays',  '90',     '90',     0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('attendance/export/anonymous',             'attendance/export-anonymous.php',         1),
+    ('calendar/event/attendance/anonymous/add', 'calendar/event-attendance-anon-add.php',  1),
+    ('admin/settings/attendance',               'admin/settings/attendance/index.php',     1),
+    ('admin/settings/attendance/save',          'admin/settings/attendance/save.php',      1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- 🔁 The page that sets how big a repeating series may be (migration 227).
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/repeats',      'admin/settings/repeats/index.php', 1),
+    ('admin/settings/repeats/save', 'admin/settings/repeats/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('198_anonymous_checkin_visibility.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 199_membership_backfill.sql (#533) ───────────────────────────────────
+-- Before #518, creating an account never wrote a `tblUserSites` membership row,
+-- so a real account can belong to no organisation at all — its calendar
+-- subscription then answers "Invalid token", and (before this same pull
+-- request) the check-in page and the waitlist promotion disagreed with the
+-- feed about whether such an account could still act. The migration file
+-- backfills a membership row for every such account where doing so is not a
+-- guess (a single-organisation portal, or a multi-organisation one holding
+-- exactly one organisation row) and otherwise leaves the account for a global
+-- administrator to place at the new `/admin/users/unplaced` page these two
+-- route rows register.
+--
+-- The DATA statements themselves are deliberately NOT repeated here. A
+-- database built fresh from this file has no `tblUsers` rows yet — there is
+-- nobody to place — and the installer replays every numbered migration after
+-- this file in order, so migration 015 (which creates the very first account)
+-- runs before 199 does, placing that account the ordinary way as it is
+-- created. Replaying 199 against a fresh install therefore finds nothing left
+-- to do and inserts nothing; only the two route rows and the migration's own
+-- mark are needed here.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/users/unplaced',      'admin/users/unplaced.php',      1),
+    ('admin/users/unplaced/save', 'admin/users/unplaced-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('199_membership_backfill.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 200_attendance_report_visibility.sql (#529) ──────────────────────────
+-- The attendance reports page used to ask only "is somebody signed in" — any
+-- signed-in account on the WHOLE installation could read ANY organisation's
+-- attendance totals. This seeds the setting that decides who among an
+-- organisation's OWN members may see its reports page: administrators only
+-- (the default), administrators plus event coordinators, or any member. A
+-- non-member is always refused regardless of this value — see
+-- Portal\Core\AttendanceAccess for the rule itself.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'attend.reports.visibleTo', 'admins', 'admins', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('200_attendance_report_visibility.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 201_drop_checkin_browser_description.sql (#530) ──────────────────────
+-- Every anonymous check-in used to record the visitor's browser description
+-- (userAgent) alongside the scrambled sender address, and nothing anywhere
+-- ever read it — not the attendance report, not the #525 check-ins panel.
+-- The CREATE TABLE above (from 130_anonymous_attendance.sql) already drops
+-- the column outright rather than merely leaving it unwritten, since a fresh
+-- install has no reason to create a column that has never had a purpose.
+-- This row only records that the migration has run, for an installation
+-- upgrading from an earlier version where the column still exists — see
+-- 201_drop_checkin_browser_description.sql for the guarded ALTER itself and
+-- the fuller reasoning.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('201_drop_checkin_browser_description.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 202_roles_per_organisation.sql (#516) ────────────────────────────────
+-- The CREATE TABLE statements above (tblRoles, tblUserRoles,
+-- tblUserRolesUnplaced) already carry every column, key and constraint this
+-- migration adds — a fresh install never needs the guarded ALTER TABLE
+-- statements, only the DATA this migration seeds. Only the A9 seed (the
+-- standard fourteen-role set) and its marking UPDATE are repeated here,
+-- because `tblSites` already has its own row (organisation 1) by the time
+-- this file finishes running, so there is a real organisation to seed roles
+-- for. The dedupe, carry-over and pen-fill statements (steps B2-B5 in the
+-- migration) are DELIBERATELY NOT repeated: a database built fresh from this
+-- file has no `tblUserRoles` rows yet — there is nothing to carry over —
+-- exactly the same reasoning migration 199's own fold-in block above gives
+-- for skipping ITS data statements here.
+--
+-- Proven on a fresh install during this feature's own build: 14 roles for
+-- organisation 1, all 14 marked isStandard, 0 NULL descriptions, and the
+-- six older `INSERT INTO tblRoles (roleKey, roleName)` seed blocks earlier
+-- in this file (which land on organisation 1 through the column default)
+-- left with their existing labels completely untouched.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, k.`roleKey`, k.`roleName`, k.`description`, 1
+FROM `tblSites` s
+CROSS JOIN (
+          SELECT 'treasurer' AS roleKey, 'Treasurer' AS roleName, 'Records giving, sees every expense claim and pays approved ones' AS description
+UNION ALL SELECT 'approver', 'Expense Approver', 'Approves or rejects expense claims'
+UNION ALL SELECT 'care_team', 'Care Team', 'Opens the confidential pastoral care register'
+UNION ALL SELECT 'kids_team', 'Kids Team', 'Runs children''s check-in and check-out'
+UNION ALL SELECT 'prayer_team', 'Prayer Team', 'Moderates prayer requests and can be assigned them'
+UNION ALL SELECT 'asset_manager', 'Asset Manager', 'Manages the asset register'
+UNION ALL SELECT 'venue_manager', 'Venue Manager', 'Manages venue bookings'
+UNION ALL SELECT 'announcement_approver', 'Announcement Approver', 'Approves announcements before they publish'
+UNION ALL SELECT 'groups_coordinator', 'Small Groups Coordinator', 'Manages every small group'
+UNION ALL SELECT 'stream_moderator', 'Stream Moderator', 'Moderates livestream chat'
+UNION ALL SELECT 'staff', 'Staff', 'Sees photos shared with staff'
+UNION ALL SELECT 'volunteer', 'Volunteer', 'Sees photos shared with volunteers'
+UNION ALL SELECT 'visitor_coordinator', 'Visitor Coordinator', 'Can be assigned first-time visitors to follow up'
+UNION ALL SELECT 'event_coordinator', 'Event Coordinator', 'An audience for newsletters, workflows, reminders and shared calendars. Coordinating a particular event is set on that event, not here.'
+) k
+WHERE NOT EXISTS (SELECT 1 FROM `tblRoles` r WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = k.`roleKey`);
+
+UPDATE `tblRoles` r
+JOIN (
+          SELECT 'treasurer' AS roleKey, 'Records giving, sees every expense claim and pays approved ones' AS description
+UNION ALL SELECT 'approver', 'Approves or rejects expense claims'
+UNION ALL SELECT 'care_team', 'Opens the confidential pastoral care register'
+UNION ALL SELECT 'kids_team', 'Runs children''s check-in and check-out'
+UNION ALL SELECT 'prayer_team', 'Moderates prayer requests and can be assigned them'
+UNION ALL SELECT 'asset_manager', 'Manages the asset register'
+UNION ALL SELECT 'venue_manager', 'Manages venue bookings'
+UNION ALL SELECT 'announcement_approver', 'Approves announcements before they publish'
+UNION ALL SELECT 'groups_coordinator', 'Manages every small group'
+UNION ALL SELECT 'stream_moderator', 'Moderates livestream chat'
+UNION ALL SELECT 'staff', 'Sees photos shared with staff'
+UNION ALL SELECT 'volunteer', 'Sees photos shared with volunteers'
+UNION ALL SELECT 'visitor_coordinator', 'Can be assigned first-time visitors to follow up'
+UNION ALL SELECT 'event_coordinator', 'An audience for newsletters, workflows, reminders and shared calendars. Coordinating a particular event is set on that event, not here.'
+) k ON k.roleKey = r.`roleKey`
+SET r.`isStandard` = 1, r.`description` = COALESCE(r.`description`, k.description)
+WHERE r.`isStandard` = 0 OR r.`description` IS NULL;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/roles',                     'admin/roles/index.php',                1),
+    ('admin/roles/save',                'admin/roles/save.php',                 1),
+    ('admin/users/roles/save',          'admin/users/roles-save.php',           1),
+    ('admin/users/roles-unplaced',      'admin/users/roles-unplaced.php',       1),
+    ('admin/users/roles-unplaced/save', 'admin/users/roles-unplaced-save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('202_roles_per_organisation.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 203_groups_departments_per_organisation.sql (#517) ─────────────────────
+-- The CREATE TABLE statements above (tblGroups, tblDepts, tblUserGroups,
+-- tblUserDepts and the three "awaiting placement" pens) already carry every
+-- column, key and constraint this migration adds, so a fresh install never
+-- needs its guarded ALTER TABLE statements. Only the ten addresses and the
+-- self-record are repeated here. The dedupe, carry-over and pen-fill
+-- statements (A3-A5, B2-B4, D2-D4 in the migration) are DELIBERATELY NOT
+-- repeated: a database built fresh from this file has no groups,
+-- departments or memberships yet, so there is nothing to carry over —
+-- the same reasoning the 199 and 202 blocks above give.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/groups',                         'admin/groups/index.php',                    1),
+    ('admin/groups/save',                    'admin/groups/save.php',                     1),
+    ('admin/groups/members',                 'admin/groups/members.php',                  1),
+    ('admin/groups/members/save',            'admin/groups/members-save.php',             1),
+    ('admin/departments',                    'admin/departments/index.php',               1),
+    ('admin/departments/save',               'admin/departments/save.php',                1),
+    ('admin/departments/members',            'admin/departments/members.php',             1),
+    ('admin/departments/members/save',       'admin/departments/members-save.php',        1),
+    ('admin/users/memberships-unplaced',     'admin/users/memberships-unplaced.php',      1),
+    ('admin/users/memberships-unplaced/save','admin/users/memberships-unplaced-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('203_groups_departments_per_organisation.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 204_external_calendar_visibility.sql (#514, part P1) ────────────────
+-- The CREATE TABLE statements above (tblEvents, tblExternalFeeds and
+-- tblExternalAudienceMembers) already carry every column, key and
+-- constraint this migration adds, so a fresh install never needs its
+-- guarded ALTER TABLE statements. Its two backfills (existing copied-in
+-- events and existing calendars marked public) are DELIBERATELY NOT
+-- repeated: a database built fresh from this file has no calendars and no
+-- copied-in events yet, so there is nothing to carry over — the same
+-- reasoning the 199, 202 and 203 blocks above give. Only the self-record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('204_external_calendar_visibility.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 205_external_calendar_importer.sql (#514, part P6) ──────────────────
+-- The CREATE TABLE statements above (tblEvents, tblExternalFeeds, and the
+-- three new tblExternal* tables) already carry every column, key and
+-- constraint this migration adds, so a fresh install never needs its guarded
+-- ALTER TABLE statements. Its one backfill — bringing the rows the old #327
+-- job left behind forward to the new identity — is DELIBERATELY NOT repeated:
+-- a database built fresh from this file has no calendars and no copied-in
+-- events yet, so there is nothing to carry over. The same reasoning the 199,
+-- 202, 203 and 204 blocks above give.
+--
+-- One setting, repeated here word for word because every database change has
+-- to reach BOTH the installer and the upgrade path. It is EMPTY on purpose,
+-- and empty means "the portal's own number" — which lives in exactly one
+-- place, `IcsReader::MAX_EVENTS_PER_FEED` (2,000 as this is written). Writing
+-- 2,000 here as well would put the same number in two files that nothing
+-- keeps in step. Migration 205, section F, explains in full, including what
+-- raising it costs in memory and time.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'feeds.maxEventsPerFeed', '', '', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('205_external_calendar_importer.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 206_external_calendar_choices_rules_approvals.sql (#514, part P7) ───
+-- The CREATE TABLE statements above (tblEvents, tblExternalFeeds, and the four
+-- new tables written out after tblExternalFeedRuns) already carry every column,
+-- key and constraint this migration adds, so a fresh install never needs its
+-- guarded ALTER TABLE statements. Its one backfill — setting
+-- `importApiOptOut = 0` on every copied-in event that existed before the
+-- column did — is DELIBERATELY NOT repeated: a database built fresh from this
+-- file has no calendars and no copied-in events yet, so there is nothing to
+-- carry over. The same reasoning the 199, 202, 203, 204 and 205 blocks above
+-- give. No settings and no routes: part P8's pages bring those (migration 207).
+INSERT INTO `tblMigrations` (`filename`) VALUES ('206_external_calendar_choices_rules_approvals.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 207_calendar_feed_admin_pages.sql (#514, part P8) ───────────────────
+-- The addresses of the outside-calendar administrator pages. Route rows only,
+-- repeated word for word from the migration, because every database change has
+-- to reach BOTH the installer and the upgrade path. All but the guide are
+-- protected: a signed-out visitor is sent to the sign-in page, and each page
+-- then refuses anybody who is not an administrator of the organisation being
+-- looked at. The guide (help/calendar-imports) is not protected, like every
+-- help page: it holds nothing secret.
+-- Part P8 is built in chunks and this block grows with the migration: chunk
+-- P8-2 brought the calendar form (feeds/edit) and the calendar's own page
+-- (feeds/view); chunk P8-3 the choice page (feeds/choice) and the rule page
+-- (feeds/rule); chunk P8-4 the preview (feeds/preview), the decision handler
+-- (feeds/approvals/act) and the guide. The duplicate-key clause also rewrites
+-- isProtected, so a replay puts right an address that was left unprotected.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/calendar/feeds/edit',          'admin/calendar/feeds-edit.php',          1),
+    ('admin/calendar/feeds/view',          'admin/calendar/feeds-view.php',          1),
+    ('admin/calendar/feeds/choice',        'admin/calendar/feeds-choice.php',        1),
+    ('admin/calendar/feeds/rule',          'admin/calendar/feeds-rule.php',          1),
+    ('admin/calendar/feeds/preview',       'admin/calendar/feeds-preview.php',       1),
+    ('admin/calendar/feeds/approvals/act', 'admin/calendar/feeds-approvals-act.php', 1),
+    ('help/calendar-imports',              'help/calendar-imports.php',              0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('207_calendar_feed_admin_pages.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 208_erasure_keeps_others_records.sql (roll-out package A2a) ─────────
+-- Nine "who did it" columns changed from "must always be filled in" to "may be
+-- empty", so that an erasure can keep the record and take the person's number
+-- off it: tblVisitorContact.contactedByID, tblAssetResources.uploadedByID,
+-- tblVenueAgreementFiles.uploadedByID, tblCareVisit.visitedByID,
+-- tblAssetLicenseAssignments.linkedByID, tblAssetLoans.requestedByID,
+-- tblOffboarding.offboardedByID, tblResourceBooking.bookedByID and
+-- tblRotaSwapRequest.requestedByID. And one new column,
+-- tblErasureRequest.claimedAt: the moment (in UTC) a run of the request was
+-- started, which is what lets a request left at "processing" by a run the
+-- web host killed be put back safely.
+--
+-- All ten are changed inline in their own tables above rather than repeated
+-- here. No data is changed and no link between tables is touched.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('208_erasure_keeps_others_records.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 209_giving_kept_donors.sql (roll-out package A2b) ───────────────────
+-- The table itself is above, straight after tblErasureAudit. Here: the
+-- per-organisation settings, as installation-wide defaults, and the two
+-- addresses of the settings page. `giving.retention.countryCode` is EMPTY by
+-- default on purpose: see the migration's header.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'giving.retention.countryCode', '',          '',          0),
+    (NULL, 'giving.retention.scope',       'receipted', 'receipted', 0),
+    (NULL, 'giving.retention.years',       '',          '',          0),
+    (NULL, 'giving.retention.confirmed',   'false',     'false',     0),
+    (NULL, 'giving.retention.confirmedOn', '',          '',          0),
+    (NULL, 'giving.retention.yearEnd',     '',          '',          0),
+    (NULL, 'giving.retention.hold',        'false',     'false',     0),
+    -- 🛑 #687, migration 234. The OPTIONAL ceiling on the number of years, 0 =
+    --    no ceiling, which is how it ships. A ceiling, not a figure: it says
+    --    how many years an organisation may CHOOSE. Opt-in at either level
+    --    because this is a STATUTORY retention period and forcing it down could
+    --    make a customer destroy records their own law requires them to keep
+    --    (the owner, 31 October 2026). Read only through
+    --    GivingRetention::capInForce(), which asks SettingLimit.
+    (NULL, 'giving.retention.maxYears',    '0',         '0',         0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/giving-records',      'admin/settings/giving-records/index.php', 1),
+    ('admin/settings/giving-records/save', 'admin/settings/giving-records/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('209_giving_kept_donors.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 210_upgrade_gaps.sql (roll-out package E) ───────────────────────────
+-- Almost all of that migration brings an UPGRADED database into line with
+-- this file, so there is nothing to copy for those parts. The one thing a
+-- fresh install lacked is the link `fk_att_sess_event` (#554), from
+-- tblAttendanceSessions.eventID to tblEvents. It is added here, at the end,
+-- because both tables exist by now (see the note inside tblAttendanceSessions
+-- above for why it cannot sit in that CREATE TABLE).
+--
+-- This comment used to say the link "cannot be written here" and would arrive
+-- when the installer replayed the migration. That was untrue, and it mattered:
+-- the line below records migration 210 as already run, so a database built
+-- from this file ALONE (the manual route in README.md) never got the link, and
+-- the upgrade page never added it either.
+--
+-- The three statements below are the migration's own, word for word, and
+-- like the migration they do nothing once a link from that column to
+-- tblEvents is there. (tools/e2e-migrations/run.sh compares all three with
+-- the migration's as text, loads this file a second time over a finished
+-- database, and runs this copy against planted rows.)
+--
+-- This comment used to say that, the words being the same, the two files
+-- "cannot disagree". They could, and did: the same UPDATE emptied EVERY
+-- pointer when run from this file over a database whose tblEvents was
+-- missing, because this file had just made that table again, empty, while
+-- the migration on the same database stops at once. The stop just above
+-- CREATE TABLE `tblEvents` is what closes that; read its comment before
+-- changing anything here.
+--
+-- The UPDATE finds nothing on a brand-new database, where the table is empty.
+-- It is here for the installer's "carry on with the existing database"
+-- choice, which runs this file over a database that may hold a session
+-- pointing at a deleted event. The installer stops at the first error in this
+-- file, and without the UPDATE the ALTER would be that error (1452). What the
+-- UPDATE changes, and why nothing of value is lost, is explained beside the
+-- same statement in the migration.
+
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA          = DATABASE()
+      AND TABLE_NAME            = 'tblAttendanceSessions'
+      AND COLUMN_NAME           = 'eventID'
+      AND REFERENCED_TABLE_NAME = 'tblEvents'
+);
+
+SET @sql := IF(@fk_exists = 0,
+    'UPDATE `tblAttendanceSessions` SET `eventID` = NULL, `updatedAt` = `updatedAt` WHERE `eventID` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `tblEvents` WHERE `tblEvents`.`eventID` = `tblAttendanceSessions`.`eventID`)',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql := IF(@fk_exists = 0,
+    'ALTER TABLE `tblAttendanceSessions` ADD CONSTRAINT `fk_att_sess_event` FOREIGN KEY (`eventID`) REFERENCES `tblEvents`(`eventID`) ON DELETE SET NULL',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('210_upgrade_gaps.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 211_expense_claim_withdrawn.sql (roll-out package H1, #587) ─────────
+-- The new choice, 'Withdrawn', is written inline in tblExpenseClaims above
+-- (last in the list of the `status` column). Nothing is repeated here.
+--
+-- The migration's second part, which turns an EMPTY status into 'Withdrawn',
+-- is not copied either. A database this file builds from nothing has no
+-- claims. And when the installer runs this file over a database that already
+-- holds claims ("carry on with the existing database"), it replays every
+-- numbered migration afterwards, 211 included, and that is what repairs them.
+-- What this file alone CANNOT do: add the choice to a table that already
+-- exists. CREATE TABLE IF NOT EXISTS leaves an existing table as it is.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('211_expense_claim_withdrawn.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 212_which_organisation.sql (roll-out package F1, #502) ──────────────
+-- Everything that migration adds is already written above: the key
+-- `uq_site_host` inside CREATE TABLE `tblSites`, and the three addresses in the
+-- "Which organisation" block of the address seeds. Its first step, tidying
+-- addresses already stored, has nothing to do on a new database. (Migration 211
+-- belongs to another package and is recorded by that package.)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('212_which_organisation.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 213_smtp_mail_route.sql (mail package M2, #592 part 2) ──────────────
+-- What the SMTP mail route needs. The two new columns of tblEmailLog
+-- (`sentAtUtc`, `recipientCount`), its new key and its two corrected column
+-- descriptions are written inline in that table above. Nothing of those is
+-- repeated here: CREATE TABLE IF NOT EXISTS leaves an existing table as it
+-- is, and when the installer runs this file over a database that already
+-- exists it replays every numbered migration afterwards, 213 included, which
+-- is what adds them there.
+--
+-- The six settings below are the migration's own, word for word. The password
+-- row is seeded EMPTY and marked as a secret; the page at Admin,
+-- Integrations, Email writes it, encrypted, and the mail code uses a stored
+-- value only when it is marked as a secret and decrypts.
+--
+-- The DELETE removes two settings nothing reads (`email.provider`,
+-- `email.from`). This file used to seed them, in the block copied from
+-- migration 067 above; those two lines were taken out when this block was
+-- added. The DELETE is still here for the installer's "carry on with the
+-- existing database" choice, where the rows may already be stored.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'mail.smtp.host',     '',         '',         0),
+    (NULL, 'mail.smtp.port',     '587',      '587',      0),
+    (NULL, 'mail.smtp.security', 'starttls', 'starttls', 0),
+    (NULL, 'mail.smtp.username', '',         '',         0),
+    (NULL, 'mail.smtp.password', '',         '',         1),
+    (NULL, 'mail.limit.perHour', '',         '',         0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+DELETE FROM `tblSettings` WHERE `settingKey` IN ('email.provider', 'email.from');
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('213_smtp_mail_route.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 214_secret_setting_marks.sql (roll-out package S597, #597 and #497) ──
+-- That migration has nothing to do on a new database. Every secret setting
+-- above is seeded with its mark on, so there is none to put back, and
+-- `auth.ms365.tenantOnly` is seeded above without the mark. (Migration 213
+-- belongs to another package and is recorded by that package.)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('214_secret_setting_marks.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 215_portal_address.sql (roll-out package F4, #500) ──────────────────
+-- The portal's own web address: one installation-wide row, seeded EMPTY. Empty
+-- means "not set": links in e-mails then use the address of the request, and
+-- the admin dashboard asks for the address to be set (Admin, Settings,
+-- Organisation). web/_core/PortalAddress.php is the one place that reads it.
+-- The clause after ON DUPLICATE KEY writes nothing, on purpose: this row holds
+-- an address an administrator chose, and a seed must never change any part of
+-- it. Since migration 187 a unique key covers installation-wide rows, so
+-- loading this file again cannot add a second row.
+--
+-- The migration's other part, blanking the first customer's support address
+-- where a database still holds it, has nothing to do on a new database: the
+-- support address is seeded empty above (see the block copied from migration
+-- 062). On a database that already exists the installer replays migration 215
+-- after this file, and that is what blanks it there.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'site.url', '', '', 0)
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('215_portal_address.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 216_mail_queue.sql (mail package M3, #592 part 3) ───────────────────
+-- The mail queue: a message that cannot be sent at once is kept here and
+-- tried again by the scheduled job (web/_apps/cron/mail-queue.php). The code
+-- is in web/_core/MailQueue.php.
+--
+-- The three tables below are the migration's own, word for word. Every
+-- DATETIME in them is a MOMENT IN UTC, written with UTC_TIMESTAMP(), and each
+-- column's description says so. The two body columns of tblMailQueue are
+-- stored ENCRYPTED with the installation's key.
+--
+-- The three choices the migration adds to the END of tblEmailLog.status
+-- (queued, held, expired) are written inline in that table above. They are
+-- not repeated here: CREATE TABLE IF NOT EXISTS leaves an existing table as
+-- it is, and when the installer runs this file over a database that already
+-- exists it replays every numbered migration afterwards, 216 included, which
+-- is what adds them there.
+--
+-- The same goes for the migration's one new column on tblEventBroadcasts
+-- (`sentAtUtc`): it is written inline in that table above.
+--
+-- Of the six settings, NOTHING READS the last two yet (mail.smtp.certCheck,
+-- mail.smtp.certCheckOffAt): they are for the page package M4 adds, and the
+-- mail server's certificate is always checked whatever they hold.
+
+CREATE TABLE IF NOT EXISTS `tblMailQueue` (
+    `queueID`        INT           NOT NULL AUTO_INCREMENT COMMENT 'Unique number of the waiting message',
+    `siteID`         INT           DEFAULT NULL COMMENT 'The organisation the message is for; empty when it was written outside any organisation. The four keeping-and-retrying settings are read for this organisation',
+    `priority`       TINYINT UNSIGNED NOT NULL DEFAULT 5 COMMENT '1 urgent, 5 normal, 9 bulk. The lowest number goes first',
+    `status`         ENUM('queued','sending','held','failed','expired') NOT NULL DEFAULT 'queued' COMMENT 'queued: waiting to be tried. sending: a run of the job has taken it. held: waiting for a person, or for a fault with the mail route to be put right. failed: given up on, kept for a while so it can be looked at. expired: its use-by moment passed before it could go. A message that is sent is deleted',
+    `stage`          VARCHAR(20)   NOT NULL DEFAULT '' COMMENT 'While status is sending: claimed, then handing-over from just before the message is given to the mail server. Empty otherwise',
+    `holdReason`     VARCHAR(40)   NOT NULL DEFAULT '' COMMENT 'Why a held message is held, as one word: certificate, interrupted, unknown-if-sent or restored. Empty when it is not held',
+    `lastStage`      VARCHAR(20)   NOT NULL DEFAULT '' COMMENT 'The step the last attempt stopped at, in the mail library''s word (CONNECT, AUTH, BODY and so on)',
+    `lastError`      VARCHAR(500)  NOT NULL DEFAULT '' COMMENT 'What happened at the last attempt, in words. Can hold an e-mail address the mail server named. Never any part of the message body',
+    `attempts`       SMALLINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'How many times the message has been given to a mail route. Counted BEFORE each attempt, so a message that stops the job is still counted',
+    `nextAttemptAt`  DATETIME      NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): the message is not tried before this',
+    `expiresAt`      DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC: the message is never sent at or after this. Empty when it has no use-by moment. For a password reset it is the moment the link itself stops working',
+    `createdAt`      DATETIME      NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the message was given to the portal to send. Nothing older than the longest-wait setting is ever sent',
+    `statusAt`       DATETIME      NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the row took its present status. How long a failed or held message is kept is counted from this',
+    `claimedAt`      DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when a run of the job took the row. Empty when no run has it',
+    `claimToken`     CHAR(32)      NOT NULL DEFAULT '' COMMENT 'The random mark of the run that has taken the row. Empty when no run has it',
+    `toRecipients`   TEXT          NOT NULL COMMENT 'Comma-joined recipient address list, as tblEmailLog holds it',
+    `recipientCount` SMALLINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'How many addresses the message is for. The hourly limit counts these',
+    `attachmentCount` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'How many files are attached. A message whose stored files do not come to exactly this number is failed, never sent without one',
+    `subject`        VARCHAR(500)  NOT NULL DEFAULT '' COMMENT 'The subject line. Not encrypted: it is what the send log already keeps',
+    `messageID`      VARCHAR(330)  NOT NULL DEFAULT '' COMMENT 'The message''s own identifier, fixed when the message is kept and the same on every attempt, so that a mail system given a second copy can drop it. Empty only when no from address was set at that moment',
+    `bodyHtml`       MEDIUMTEXT    DEFAULT NULL COMMENT 'The HTML version, ENCRYPTED with the installation''s key. Emptied when the message expires',
+    `bodyText`       MEDIUMTEXT    DEFAULT NULL COMMENT 'The plain-text version, ENCRYPTED with the installation''s key. Emptied when the message expires',
+    `repeatSafe`     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 when a second copy does no harm (a reset link, an alert). Such a message is tried again after an interrupted attempt; any other is held for a person',
+    `origin`         VARCHAR(60)   NOT NULL DEFAULT '' COMMENT 'Which record of the portal is waiting to hear what became of this message, as a kind and a number (newsletter:12, statement:7, reset:5). When the message goes or fails, that record is corrected; a new password reset removes the older waiting ones by it. Empty for most mail. Never an address or a name; for a password reset the number is the account number of the person it is for, and the row is deleted with that person',
+    PRIMARY KEY (`queueID`),
+    KEY `idx_mailqueue_claim` (`status`, `priority`, `createdAt`),
+    KEY `idx_mailqueue_token` (`claimToken`),
+    KEY `idx_mailqueue_site` (`siteID`),
+    CONSTRAINT `fk_mailqueue_site` FOREIGN KEY (`siteID`)
+        REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Mail that could not be sent at once and is waiting (#592). See _core/MailQueue.php.';
+
+CREATE TABLE IF NOT EXISTS `tblMailQueueFiles` (
+    `queueFileID`  INT          NOT NULL AUTO_INCREMENT COMMENT 'Unique number of the attached file',
+    `queueID`      INT          NOT NULL COMMENT 'The waiting message the file belongs to',
+    `storedName`   CHAR(32)     NOT NULL COMMENT 'The random name of the folder under _uploads/mail-queue/ that holds the copy',
+    `realName`     VARCHAR(255) NOT NULL COMMENT 'The file''s own name, which the recipient sees. The copy is stored under this name inside that folder',
+    `contentType`  VARCHAR(120) NOT NULL DEFAULT '' COMMENT 'What kind of file it is, such as application/pdf. Empty when not known',
+    `sizeBytes`    INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The size of the copy in bytes. A copy of another size is not sent',
+    PRIMARY KEY (`queueFileID`),
+    UNIQUE KEY `uq_mailqueuefiles_stored` (`storedName`),
+    KEY `idx_mailqueuefiles_queue` (`queueID`),
+    CONSTRAINT `fk_mailqueuefiles_queue` FOREIGN KEY (`queueID`)
+        REFERENCES `tblMailQueue` (`queueID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Files attached to waiting mail (#592). The files are copies under _uploads/mail-queue/.';
+
+-- Which scheduled jobs have actually run (#775, migration 253).
+--
+-- WHY IT EXISTS. Fifteen addresses under `cron/` are called by whatever runs
+-- scheduled tasks on a customer's hosting, and until #775 only ONE of them left
+-- any trace: the mail queue, in `tblMailRouteState`.`jobLastRanAt` below. So a
+-- portal could silently stop sending reminders, stop clearing out personal data
+-- past its retention period, or stop taking backups, and nothing anywhere would
+-- show it. The retention sweep is how personal data stops being kept, so a
+-- portal whose sweep died six months ago is keeping records it told people it
+-- would delete, and the only way to find out was to query the tables by hand.
+--
+-- ONE ROW PER JOB, NEVER PER ORGANISATION. A scheduled job is called once for
+-- the whole installation and works across every organisation on it.
+--
+-- KEYED BY JOB, NOT BY TOKEN, and that is the point: `maintenance.cronToken`
+-- alone covers five jobs, so keyed by token "the backup has not run for a
+-- month" could not be told from "the mail queue ran a minute ago".
+--
+-- `Portal\Core\ScheduledJobs` is the ONE place this table is written or read.
+CREATE TABLE IF NOT EXISTS `tblScheduledJobRun` (
+    `jobKey`        VARCHAR(40) NOT NULL COMMENT 'Which scheduled job the row is about, as its own address under cron/. That name is already registered in tblRoutes and already given to whoever runs the scheduled tasks. Portal\\Core\\ScheduledJobs::JOBS is the one list',
+    `startedAtUtc`  DATETIME    NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when this job last BEGAN, recorded only after its token was accepted. A request with the wrong token writes nothing, or anybody on the internet could make a dead job look alive',
+    `finishedAtUtc` DATETIME        NULL DEFAULT NULL COMMENT 'A MOMENT IN UTC: when this job last finished its work. EMPTY means the newest run began and never reached the end, which is what distinguishes a job dying part-way from one that is not being called at all',
+    `lastOutcome`   VARCHAR(20) NOT NULL DEFAULT '' COMMENT 'How the last finished run ended, as one word: ok, refused (it was called and deliberately did nothing) or failed (it tried and could not). NEVER the words of a fault, which can quote the value that caused it. Empty while a run is in flight',
+    `unfinishedSinceUtc` DATETIME NULL DEFAULT NULL COMMENT 'A MOMENT IN UTC (#817): when the OLDEST run in the current unbroken streak of runs with no finish began. EMPTY whenever the newest run has finished. began() never clears it while runs keep failing to finish, so a job that dies on EVERY run is judged by how long it has gone without finishing anything, not by its newest start',
+    `unfinishedRuns`     SMALLINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'How many runs in a row, the newest included, have begun and not recorded a finish (#817). 0 once a run finishes. Shown on the Check this portal page as: none of its last N runs has finished',
+    PRIMARY KEY (`jobKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Whether each scheduled job has actually run (#775). Read by the Check this portal page.';
+
+CREATE TABLE IF NOT EXISTS `tblMailRouteState` (
+    `routeKey`           VARCHAR(40)   NOT NULL COMMENT 'Which mail route the row is about. Today always installation: the one route every organisation shares',
+    `problem`            VARCHAR(30)   NOT NULL DEFAULT '' COMMENT 'What is wrong with the route, as one word: certificate or sign-in-refused. Empty when nothing is known to be wrong',
+    `problemWords`       VARCHAR(1000) NOT NULL DEFAULT '' COMMENT 'The problem in plain words, for an administrator. Never a password',
+    `problemSince`       DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the problem was first seen',
+    `problemSeenAt`      DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the problem was last seen',
+    `settingsMark`       CHAR(64)      NOT NULL DEFAULT '' COMMENT 'A fingerprint of the mail settings as they were when the problem was recorded. When the settings change, the problem is no longer assumed',
+    `tries`              SMALLINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'How many times in a row the mail server has refused the sign-in. The wait before the next try grows with it',
+    `nextTryAt`          DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC: after a refused sign-in, the job does not sign in again before this',
+    `certReasons`        VARCHAR(255)  NOT NULL DEFAULT '' COMMENT 'Why the certificate failed, as the mail library''s words joined by commas (expired, wrong-name and so on)',
+    `certNames`          VARCHAR(1000) NOT NULL DEFAULT '' COMMENT 'The server names the certificate is for, joined by commas',
+    `certSubject`        VARCHAR(300)  NOT NULL DEFAULT '' COMMENT 'Who the certificate says it belongs to',
+    `certIssuer`         VARCHAR(300)  NOT NULL DEFAULT '' COMMENT 'Who issued the certificate',
+    `certValidFrom`      DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC: the certificate is not valid before this',
+    `certValidTo`        DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC: the certificate is not valid after this',
+    `certSha256`         CHAR(64)      NOT NULL DEFAULT '' COMMENT 'The certificate''s SHA-256 fingerprint, in hexadecimal. Empty when the certificate could not be read',
+    `encryptionFailures` SMALLINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'How many attempts in a row have failed while switching encryption on, without the certificate being blamed',
+    `jobLastRanAt`       DATETIME      DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when the hosting company''s scheduler last called the job''s own address (cron/mail-queue) with the right token. Written by that page only: a run of the queue made by any other page does not count. Empty when the scheduler never has',
+    PRIMARY KEY (`routeKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='What is known to be wrong with a mail route, and when the mail queue job last ran (#592). See _core/MailRoutes.php.';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'mail.queue.retryHours',     '24', '24', 0),
+    (NULL, 'mail.queue.maxAgeHours',    '48', '48', 0),
+    (NULL, 'mail.queue.keepFailedDays', '7',  '7',  0),
+    (NULL, 'mail.queue.holdDays',       '7',  '7',  0),
+    (NULL, 'mail.smtp.certCheck',       'on', 'on', 0),
+    (NULL, 'mail.smtp.certCheckOffAt',  '',   '',   0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+-- The scheduled job's address. Not protected by sign-in: the job checks the
+-- maintenance token itself, like every other scheduled job.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('cron/mail-queue', 'cron/mail-queue.php', 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('216_mail_queue.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- Migration 217 (#604): one answer to "which time zone?". Its changes are
+-- above: `tblEvents`.`eventTimezone` is gone and `timezone` has no default,
+-- the `site.timezone` setting is replaced by the mark `site.timezoneKeptAt`,
+-- and three column comments say what each zone column is.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('217_one_time_zone_answer.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- Migration 218 (#514 part 9): who has been told that imported events are
+-- waiting for approval. Its one table, tblExternalApprovalNotices, is above,
+-- straight after tblExternalEventApprovals.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('218_external_approval_notices.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- Migration 219 (#610): a text held for quiet hours can be sent afterwards.
+-- Its two columns and its key are written inline in tblSmsMessage above. Its
+-- other step, which records texts held before it as not sent, has nothing to
+-- do in a new database and is in the migration only.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('219_held_texts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- Migration 220 (#622): the activity log and the consent log keep a
+-- fingerprint of the browser session, never its identifier, and the activity
+-- log keeps a short list of facts, never a copy of the session. The three
+-- column comments that say so are written inline above (tblActivityLogs,
+-- tblConsentLog). The two statements below are the rest of it, and BOTH ARE
+-- WRITTEN WITH A TEST, for one reason: this script is not only run on an
+-- empty database. The installer's "carry on with what is there" choice runs
+-- it over an OLDER database and then runs every numbered migration. A mark
+-- written here without a test goes in first, and the migration then takes
+-- the older database for already done (met on 13 October 2026, #604).
+--
+-- 1. "Every activity record has been gone through" (the word all), ONLY
+--    where the activity log is empty. Portal\Core\ActivityLogCleaner cleans
+--    the records written before #622 and keeps "how far" in this setting. A
+--    new database has no such record, so it is told so here and its health
+--    page asks nobody to clean anything. An older database holds records:
+--    nothing is written, and the cleaner starts at the first one.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`)
+SELECT NULL, 'activityLog.cleanedThrough', 'all', '', 0
+  FROM DUAL
+ WHERE NOT EXISTS (SELECT 1 FROM `tblActivityLogs` LIMIT 1)
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
+-- 2. The record that migration 220 has run, ONLY where no two-step backup
+--    code exists. Migration 220 deletes every backup code made before it,
+--    once, and "once" is decided by this very record: while it is absent the
+--    codes are deleted, and once it is there they never are again. A new
+--    database holds no code, so there is nothing to delete and the record is
+--    written here. An older database with codes gets NO record here; the
+--    migration then deletes them and records itself.
+--    WHAT THE TEST CANNOT SEE: nothing. A database with no backup code has
+--    nothing for that step to do, whatever its age.
+INSERT INTO `tblMigrations` (`filename`)
+SELECT '220_activity_log_fingerprints.sql'
+  FROM DUAL
+ WHERE NOT EXISTS (SELECT 1 FROM `tblTotpBackupCodes` LIMIT 1)
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+
+-- 221 — every activity record of a signed-in person names them in its own
+--    column (#626). Recorded here only where NOTHING needs linking: a record
+--    needs it when it names nobody and still holds session details. A fresh
+--    install has no records at all, so there is nothing to do and the record
+--    is written. An older database that has some gets NO record here; the
+--    migration then puts the cleaner's "how far" mark back to the start and
+--    records itself, so the cleaning really happens.
+--    WHY THE TEST IS NOT "IS THE LOG EMPTY": a log can hold plenty of records
+--    and still have nothing to link (every one already names its person), and
+--    a log can hold exactly one record that needs it. Asking the real question
+--    is what makes the two files agree in every case.
+INSERT INTO `tblMigrations` (`filename`)
+SELECT '221_activity_log_account_column.sql'
+  FROM DUAL
+ WHERE NOT EXISTS (
+           SELECT 1 FROM `tblActivityLogs`
+            WHERE `userID` IS NULL
+              AND `sessionDataSnapshot` IS NOT NULL
+              AND `sessionDataSnapshot` <> ''
+            LIMIT 1
+       )
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+
+-- 222 — portal-wide e-mail templates can no longer be duplicated (#594).
+--    Recorded UNCONDITIONALLY, unlike 220 and 221 above, and that is the
+--    difference worth understanding: those two do work that must happen only
+--    once, so their record IS the test of whether it has happened. Migration
+--    222 does not. Everything in it is a plain statement of how the table
+--    should look — remove surplus copies, add a worked-out column, add a key —
+--    and running it against a database that already looks that way does
+--    nothing at all. A database built from this file has the column and the
+--    key already (see tblEmailTemplates above) and holds no duplicate to
+--    remove, so there is genuinely nothing left for the migration to do.
+--    WHY IT MATTERS THAT THIS IS HERE: without the record, a database built
+--    from this install script alone sees 222 as still waiting, and
+--    Maintenance::isActive() then closes the portal for an upgrade that has
+--    nothing to do. `tools/audit-checks/check_schema_seed_parity.py` is what
+--    notices a missing record — and note that it REPORTS rather than fails,
+--    so a clean run of the audit scripts does not prove this block is
+--    complete. Read what it prints.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('222_email_templates_global_uniqueness.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+
+-- 223 — a claimant can correct a claim nobody has decided on (#651).
+--    Recorded UNCONDITIONALLY, like 222 above: migration 223 does nothing but
+--    seed two addresses into tblRoutes, both of which this file already seeds
+--    (see the Expenses block), so there is genuinely nothing left for it to do
+--    against a database built from here. It does no once-only work, so its
+--    record does not need to be a test of anything.
+--    THIS WAS LEFT OUT WHEN THE MIGRATION WAS WRITTEN, on 28 October 2026, and
+--    an independent check found it before the work was committed. The harm is
+--    exactly the one described for 222: without this row a brand-new
+--    installation sees 223 as still waiting and the Upgrade page offers an
+--    upgrade that has nothing to do. `check_schema_seed_parity.py` named it in
+--    its printed output while still exiting 0 — which is precisely what the
+--    note above warns about, and the warning was not heeded. Run the audit
+--    scripts and READ THEM; an exit code of 0 is not the whole answer.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('223_expenses_edit_routes.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+INSERT INTO `tblMigrations` (`filename`) VALUES ('224_event_attendance_person_uniqueness.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 📋 Migration 225 (#569): the fifteen app switches above are already seeded
+--    ON in this script, and `notifications.deliveryReady` is no longer seeded
+--    at all, so a brand-new installation is already in the state migration 225
+--    brings an existing one to. This row says so, or the Upgrade page would
+--    offer a fresh install an upgrade with nothing to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('225_default_apps_on.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 📋 Migration 226 (#569): `tblOffboarding.dataDisposition` above already
+--    includes 'erase', and `offboarding.erasureMode` is already seeded, so
+--    again a fresh install needs nothing from that migration.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('226_offboarding_erasure.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 📋 Migration 227 (#569): the two `calendar.repeat.*` settings and the two
+--    /admin/settings/repeats routes are already seeded above, so a fresh
+--    install needs nothing from that migration either.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('227_repeating_events.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 📋 Migration 228 (#569): the two `backup.schedule.*` settings and the three
+--    addresses are already seeded above, so a fresh install needs nothing from
+--    that migration either.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('229_transcription_reachable.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+INSERT INTO `tblMigrations` (`filename`) VALUES ('228_backup_download_import_schedule.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+-- 📋 230 repairs events left with NO STATUS AT ALL (the empty string), which a
+--    pre-#593 install could store when something sent the word `archived` that
+--    the column has never had. A fresh database seeds no events and creates the
+--    column correctly, so there is nothing here to repair (#676).
+INSERT INTO `tblMigrations` (`filename`) VALUES ('230_event_status_repair.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 231_organisation_address_per_site.sql (#677) ────────────────────────
+-- The organisation's postal address, map position and what3words address are
+-- EACH ORGANISATION'S OWN from 30 October 2026. They used to be written with
+-- nothing in `siteID`, so one organisation's address was every organisation's,
+-- on a page called Organisation settings.
+--
+-- This is the SAME statement as the migration, word for word, so an upgraded
+-- database and a fresh one cannot drift. On a fresh install it moves NOTHING
+-- since #942: all nine keys are seeded empty, and empty values are
+-- deliberately not copied. (It used to give the seeded organisation its own
+-- `org.address.countryCode` of 'GB', the one key seeded with a value. The
+-- installer now writes the country it asks for into the INSTALLATION's row,
+-- at the finish, after this has run, so the organisation follows it.)
+--
+-- `portal.support.email` is NOT copied down, here or in the migration. It is
+-- per-organisation WITH A FALLBACK to the installation's value (owner,
+-- 30 October 2026), and a fallback only works while the installation's row is
+-- the one left standing.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`)
+SELECT `src`.`siteID`,
+       `src`.`settingKey`,
+       `src`.`settingValue`,
+       `src`.`defaultValue`,
+       `src`.`isSensitive`
+  FROM (
+           SELECT `s`.`siteID`      AS `siteID`,
+                  `inst`.`settingKey`   AS `settingKey`,
+                  `inst`.`settingValue` AS `settingValue`,
+                  `inst`.`defaultValue` AS `defaultValue`,
+                  `inst`.`isSensitive`  AS `isSensitive`
+             FROM (
+                      SELECT `settingKey`, `settingValue`, `defaultValue`, `isSensitive`
+                        FROM `tblSettings`
+                       WHERE `siteID` IS NULL
+                         AND `settingKey` IN (
+                             'org.address.line1',
+                             'org.address.line2',
+                             'org.address.city',
+                             'org.address.region',
+                             'org.address.postcode',
+                             'org.address.countryCode',
+                             'org.latitude',
+                             'org.longitude',
+                             'org.what3words'
+                         )
+                         AND `settingValue` <> ''
+                  ) AS `inst`
+            CROSS JOIN `tblSites` AS `s`
+       ) AS `src`
+-- `settingID`, not `settingKey`, and the REASON matters because the first
+-- version of this comment stated a false one. It claimed a table-qualified
+-- left side was also ERROR 1064. It is not: measured on MySQL 8.0.36,
+-- `ON DUPLICATE KEY UPDATE `tblSettings`.`settingKey` = …` is accepted. The
+-- 1064 in that earlier draft came from the CROSS JOIN described above, not
+-- from the qualification, and the two were run together and confused.
+--
+-- The real reason is simply ambiguity: unqualified `settingKey` matches a
+-- column of the derived table as well, which is ERROR 1052. `settingID`
+-- exists only on the target table, so it needs no qualifying and cannot be
+-- ambiguous, and setting it to itself is a true no-op. That is what makes the
+-- migration safe to run twice AND what protects an organisation that has
+-- already set its own value from being overwritten.
+ON DUPLICATE KEY UPDATE `settingID` = `settingID`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('231_organisation_address_per_site.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 232_series_repattern.sql (#669) ─────────────────────────────────────
+-- Nothing to do here: the `patternStart` column is in the `tblEvents` block
+-- above and the `calendar/manage/series-repattern` address is in the route
+-- seeds, so a fresh install already has both. The mark is written
+-- UNCONDITIONALLY — there is no "do this once" work to test for, unlike
+-- migration 220's — and it is only here so the installer's replay of every
+-- numbered migration finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('232_series_repattern.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 233_restore_held_rows.sql (#694) ────────────────────────────────────
+-- Nothing to do here: `tblRestoreHeldRows` is created in the table block above,
+-- so a fresh install already has it. The mark is written UNCONDITIONALLY — the
+-- migration only creates a table, so there is no "do this once" work to test
+-- for — and it is here so the installer's replay of every numbered migration
+-- finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('233_restore_held_rows.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 234_giving_retention_ceiling.sql (#687) ──────────────────────────
+-- Nothing to do here: `giving.retention.maxYears` is seeded with the other
+-- giving-retention settings in the block above, with '0' meaning NO ceiling.
+-- The mark is written UNCONDITIONALLY — the migration only seeds a setting and
+-- never overwrites a ceiling somebody has chosen — and it is here so the
+-- installer's replay of every numbered migration finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('234_giving_retention_ceiling.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 235_drop_dead_stocktake_notes.sql (#708) ────────────────────
+-- Nothing to do here: the two dead `notes` columns are simply absent from the
+-- `tblAssetStocktakes` and `tblAssetStocktakeItems` blocks above, so a fresh
+-- install never has them. The mark is written UNCONDITIONALLY -- there is no
+-- "do this once" work to test for, the migration only drops two columns -- and
+-- it is here so the installer's replay of every numbered migration finds
+-- nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('235_drop_dead_stocktake_notes.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 236_rate_limit_addresses.sql (#712) ────────────────────────
+-- Nothing to do here: `tblLiveRateLimits` above already declares
+-- `senderFingerprint` rather than `senderIP`, so a fresh install never holds an
+-- address in that table and has no rows for the migration to clear. The mark is
+-- written UNCONDITIONALLY -- the migration only renames a column and an index
+-- and empties a throttle log -- and it is here so the installer's replay of
+-- every numbered migration finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('236_rate_limit_addresses.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 237_webhook_payload_retention.sql (#713) ──────────────────
+-- Nothing to do here: `webhooks.payload.retentionDays` is seeded with the other
+-- webhook settings in the block above. The mark is written UNCONDITIONALLY --
+-- the migration only seeds a setting and never overwrites a period somebody has
+-- chosen -- and it is here so the installer's replay of every numbered
+-- migration finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('237_webhook_payload_retention.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 238_expense_receipt_label.sql (#714) ─────────────────────
+-- Nothing to do here: `tblExpenseClaimFiles` above already declares `fileLabel`
+-- rather than `originalFilename`, so a fresh install never holds an uploader's
+-- own filename. The mark is written UNCONDITIONALLY -- the migration renames one
+-- column and relabels any row that still carries an uploaded name -- and it is
+-- here so the installer's replay of every numbered migration finds nothing left
+-- to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('238_expense_receipt_label.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 239_transcript_retention.sql (#714) ──────────────────────
+-- Nothing to do here: `transcription.retentionDays` is seeded with the other
+-- transcription settings in the block above. The mark is written
+-- UNCONDITIONALLY -- the migration only seeds a setting and never overwrites a
+-- period somebody has chosen -- and it is here so the installer's replay of
+-- every numbered migration finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('239_transcript_retention.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 240_free_text_emptiable.sql (#715) ────────────────────────
+-- Nothing to do here: the three columns are already declared nullable in the
+-- blocks above, so a fresh install can empty them. The mark is written
+-- UNCONDITIONALLY -- the migration only relaxes three columns -- and it is here
+-- so the installer's replay of every numbered migration finds nothing left to do.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('240_free_text_emptiable.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 241_data_controller_role.sql (#724) ────────────────────
+-- The FIFTEENTH standard role. Seeded in its OWN block rather than added to
+-- the "from 202_roles_per_organisation.sql" seed above, because that block is
+-- labelled with the migration it came from and migration 202 never seeded this
+-- role: putting it there would make the label untrue, and the next reader would
+-- believe upgraded installations already had it.
+--
+-- `tools/audit-checks/check_role_keys.py` requires this block to exist and to
+-- name the key, so the three lists (Roles::STANDARD, the role's own migration,
+-- and this fold) cannot drift apart.
+--
+-- The GRANT in part C of the migration is deliberately NOT repeated here. A
+-- database built fresh from this file has no administrator yet — the installer
+-- makes the first account at its step 4 (`administrator`), AFTER step 3 has
+-- loaded this file and replayed every numbered migration — so there is nobody
+-- to grant it to. Same reasoning as migration 202's own fold-in block gives for
+-- leaving out its carry-over statements.
+--
+-- ✅ THE INSTALLER GRANTS IT, at step 4, right after it makes the first
+--    administrator — `web/_install/index.php`, beside the `tblUserSites`
+--    insert. Look there, not here, for the grant on a fresh install.
+--
+-- ⚠️ THE WAY THAT GAP WAS NEARLY SHIPPED IS WORTH KEEPING. An earlier version
+--    of this comment said "`installFinish()` grants it instead". THERE IS NO
+--    SUCH FUNCTION: `grep -rn installFinish web tools --include='*.php'`
+--    finds nothing. The command is SCOPED TO PHP FILES on purpose, and that
+--    is a lesson rather than fussiness: the earlier note quoted
+--    `grep -rn installFinish web tools`, which today finds these very comment
+--    lines, so a true claim had been turned into a false one BY BEING WRITTEN
+--    DOWN. A claim about code has to be checked against code, and this
+--    comment lives in a .sql file.
+--
+--    So the comment invented a mechanism, and the step order above is why
+--    migration 241's own grant reaches nobody on a fresh install either. For
+--    a while, therefore, NOBODY would have held this role on a brand-new
+--    installation.
+--
+--    That is not cosmetic. The role's gate asks `Roles::has()` DIRECTLY rather
+--    than `App::hasRole()`, so a global administrator with no role row is
+--    refused — deliberately — and an erasure request cannot be completed while
+--    a line of free text is unreviewed. Nobody holding the role would have
+--    meant NO ERASURE REQUEST COULD EVER BE FINISHED on a fresh install: the
+--    #499 shape, where "fail closed" was built first and locked members out.
+--
+--    Found by an independent build reading the step order, not by any check.
+--    Nothing here can see it: the fold and the migration are both correct in
+--    isolation, and only the ORDER of the installer's steps makes the grant a
+--    no-op. If this is ever broken again, the symptom is an erasure request
+--    that refuses to close on a new installation and no obvious reason why.
+--
+--    The backstop, if a grant ever fails anyway: the line the erasure writes
+--    when it refuses to close a request says a person holding the Data
+--    Controller role has to decide the remaining lines, and that a global
+--    administrator grants that role on the roles page. That line is on the
+--    request's own report, which is where somebody who has just been refused is
+--    already looking.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'data_controller', 'Data Controller',
+       'Answerable for personal data: reviews the free text an erasure cannot decide about on its own, and decides what goes',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'data_controller'
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('241_data_controller_role.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 242_erasure_review.sql (#724) ──────────────────────────────────────
+-- Where a human decision about free text is kept, and the two addresses of the
+-- review page. See that migration's header for why the table exists, why it
+-- holds NO TEXT at all, and why every part of its unique key is NOT NULL
+-- (#487: a unique key stands aside for a row with an empty part, and
+-- `ON DUPLICATE KEY UPDATE` then adds a second row instead of changing the
+-- first).
+CREATE TABLE IF NOT EXISTS `tblErasureReviewDecisions` (
+    `decisionID`   INT          NOT NULL AUTO_INCREMENT,
+    `requestID`    INT          NOT NULL COMMENT 'The erasure request this decision was taken for. A later request about the same person gets a fresh judgement: a decision is about one request, not about a row for ever',
+    `tableName`    VARCHAR(64)  NOT NULL COMMENT 'Which table the line is in. Written by the portal from its own catalogue, never from a request',
+    `columnName`   VARCHAR(64)  NOT NULL COMMENT 'Which column. Only a column marked `needsReview` in _core/personal-data-catalogue.php can appear here',
+    `rowKey`       INT          NOT NULL COMMENT 'The row''s own key value. The key COLUMN is read from information_schema, so no second list of key columns can drift from the schema',
+    `decision`     ENUM('empty','keep') NOT NULL COMMENT 'The two answers, and there is no third. An ENUM so the database refuses anything else, and so that no free text can ever reach this column',
+    `decidedByID`  INT          DEFAULT NULL COMMENT 'Who decided, or EMPTY when the decider is the person being erased - ErasureReview::record() leaves it out under the same test that masks the audit line. This table IS erased (its catalogue entry unlinks this column), so the reason is not that the record is permanent: it is that the number would sit on the row from the decision until the run nulled it, and a CANCELLED request would leave it there for good',
+    `decidedAtUtc` DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP() only - never a time on the server clock, so two installations in different countries agree about the order of things',
+    PRIMARY KEY (`decisionID`),
+    UNIQUE KEY `uq_errd_item` (`requestID`, `tableName`, `columnName`, `rowKey`),
+    KEY `idx_errd_request` (`requestID`),
+    CONSTRAINT `fk_errd_request` FOREIGN KEY (`requestID`) REFERENCES `tblErasureRequest`(`requestID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_errd_decider` FOREIGN KEY (`decidedByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='One line of free text a person looked at during an erasure, and which of the two answers they gave. Holds no text of its own (#724)';
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/erasure-requests/review',      'admin/erasure/review.php',      1),
+    ('admin/erasure-requests/review-save', 'admin/erasure/review-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('242_erasure_review.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 243_capability_roles.sql (#727) ────────────────────────────────────
+-- Which roles open which door, chosen per organisation. See that migration's
+-- header for why there are TWO tables (an EMPTY set has to be distinguishable
+-- from "never chosen"), why the role is stored by its KEY rather than its
+-- number, and why `fk_capmaprole_role` can point at `tblRoles(siteID, roleKey)`
+-- at all (MySQL 8.4 refuses a foreign key that does not point at a unique key
+-- covering exactly those columns in that order — ERROR 6125, #552).
+--
+-- NOTHING IS SEEDED FOR ANY ORGANISATION, and that is the design rather than an
+-- omission: with no row here `Portal\Core\Capabilities` uses the capability's
+-- own `standard` role list, which is the role its gate was hard-coded to before
+-- this existed. So a fresh install, and an organisation that never opens the
+-- roles page, behave exactly as they did (#499: "fail closed" was built first
+-- and locked members out).
+CREATE TABLE IF NOT EXISTS `tblCapabilityMap` (
+    `mapID`         INT          NOT NULL AUTO_INCREMENT,
+    `siteID`        INT          NOT NULL COMMENT 'The organisation whose choice this is. One installation may serve many, and each chooses for itself',
+    `capabilityKey` VARCHAR(64)  NOT NULL COMMENT 'A key from Capabilities::CAPABILITIES, e.g. erasure.review. Written by the portal from its own list, never from a request',
+    `decidedAtUtc`  DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP() only - never a time on the server clock, so two installations in different countries agree about the order of things',
+    `decidedByID`   INT          DEFAULT NULL COMMENT 'Who last chose, or empty where that account has since been removed. Outside the unique key on purpose, so an empty value can never make the key stand aside (#487)',
+    PRIMARY KEY (`mapID`),
+    UNIQUE KEY `uq_capmap_site_cap` (`siteID`, `capabilityKey`),
+    CONSTRAINT `fk_capmap_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_capmap_decider` FOREIGN KEY (`decidedByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='One row per organisation per capability, saying that organisation HAS chosen which roles open it. The roles themselves are in tblCapabilityMapRole; a row here with no rows there means "nobody, deliberately" (#727)';
+
+CREATE TABLE IF NOT EXISTS `tblCapabilityMapRole` (
+    `mapRoleID` INT         NOT NULL AUTO_INCREMENT,
+    `mapID`     INT         NOT NULL COMMENT 'The choice this role belongs to',
+    `siteID`    INT         NOT NULL COMMENT 'The organisation, repeated here so the link to tblRoles can be made on (siteID, roleKey) - a role key only means anything inside one organisation',
+    `roleKey`   VARCHAR(50) NOT NULL COMMENT 'The role that opens the capability. Holding ANY ONE of a capability''s roles is enough: any-of, never all-of',
+    PRIMARY KEY (`mapRoleID`),
+    UNIQUE KEY `uq_capmaprole_map_role` (`mapID`, `roleKey`),
+    KEY `idx_capmaprole_site_role` (`siteID`, `roleKey`),
+    CONSTRAINT `fk_capmaprole_map` FOREIGN KEY (`mapID`) REFERENCES `tblCapabilityMap`(`mapID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_capmaprole_role` FOREIGN KEY (`siteID`, `roleKey`) REFERENCES `tblRoles`(`siteID`, `roleKey`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Which roles open one capability for one organisation. A deleted role leaves every set it was in through fk_capmaprole_role, and the roles page refuses to delete a role that is the LAST one in a set (#727)';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'capabilities.locked', '', '', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('243_capability_roles.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 244_transcript_retention_per_site.sql (#722) ───────────────────────
+-- Two addresses, and nothing else. No table and no column changes, and no new
+-- setting: `transcription.retentionDays` is seeded installation-wide with the
+-- other transcription settings above (migration 239, #714), and an
+-- organisation's own, SHORTER figure is an ordinary row with a real `siteID`,
+-- written by the page below.
+--
+-- WHY THE PAGE HAD TO EXIST. `TranscriptRetention::daysForSite()` has always
+-- honoured a per-organisation row and held it to the installation's ceiling,
+-- because such a row can exist without a page to write it — put in by hand, or
+-- restored from a backup; a save-time cap alone is not a cap (#668). But
+-- nothing could WRITE one: the ordinary settings editor refuses to ADD a
+-- per-organisation row for a key the installation already holds, and the
+-- transcription admin page writes installation-wide rows only, because one API
+-- key pays for every organisation. So the third tier was reachable and
+-- unsettable. See that migration's header for the rest.
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/transcription',      'admin/settings/transcription/index.php', 1),
+    ('admin/settings/transcription/save', 'admin/settings/transcription/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('244_transcript_retention_per_site.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 246_registration_subject.sql (#492 part 3) ─────────────────────────
+-- One column and one index, both declared on `tblEventRegistrations` above:
+-- `registeredForUserID`, which says who an event registration is FOR rather
+-- than who typed it in. Nothing else — no table, no setting, no address.
+--
+-- WHY IT MATTERS. An erasure DELETES a registration it finds for somebody,
+-- rather than merely removing a name, because the row holds the registered
+-- person's name, date of birth, allergies and medical notes. Until this column
+-- existed the portal recorded only `submittedByUserID` — whoever was signed in
+-- when the form was sent — so erasing a volunteer who had registered somebody
+-- else's child DELETED that child's registration, and that child's family had
+-- asked for nothing. The delete now goes on this column, and the submitter is
+-- merely detached.
+--
+-- THE MIGRATION ALSO COPIES `submittedByUserID` INTO THE NEW COLUMN ONCE, for
+-- registrations that already existed: the owner decided on 3 November 2026 that
+-- whoever typed one in is treated as the person it is for, because that is true
+-- of anyone who registered themselves. THAT COPY IS NOT NEEDED HERE and the
+-- mark is written unconditionally all the same, which is safe for one reason
+-- worth stating: a database built from this script has the column from the
+-- start and no registrations at all, so there is nothing to copy. The
+-- migration itself does the copy only on the run that CREATES the column, so
+-- the installer's replay of it over this script is a no-op too (measured on
+-- MySQL 8.0.36, run twice).
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('246_registration_subject.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 247_self_service_password.sql (#731) ───────────────────────────────
+-- One setting and two addresses, all three declared above: `auth.password.selfAdd`
+-- in the auth block and the two `account/add-password…` rows in the address
+-- block. No table, no column, nothing dropped.
+--
+-- WHY IT MATTERS. A member whose account signs in only through Microsoft,
+-- Google or a passkey had no route to a password at all, so losing that one way
+-- in locked them out for good — and an administrator may not set a password for
+-- somebody else (decision D-018, #586). The two addresses are the owner's route
+-- out of that: the account's owner adds the password themselves, after proving
+-- who they are by a method they really hold.
+--
+-- The migration's own inserts are no-ops on a database built from this script,
+-- which is what makes the installer's replay of it safe: the setting's value is
+-- restated as itself rather than overwritten (a customer who has switched it
+-- off must stay switched off), and the two addresses are restated to their
+-- targets.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('247_self_service_password.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 248_translation_reachable.sql (#485, #761) ─────────────────────────
+-- One settings row, declared above in the `api.*.enabled` block:
+-- `api.translation.content.enabled`. No table, no column, nothing dropped.
+--
+-- WHY IT MATTERS. Content translation was built and connected to nothing: the
+-- engine, the admin page and the member's opt-in all existed, and no address a
+-- user could reach called any of them (#485). `ApiRouter` refuses an `api/…`
+-- address whose switch row is missing, so that row is what gives the feature a
+-- way in at all. The owner decided to finish it on 4 November 2026 (D-049).
+--
+-- The migration's own insert is a no-op on a database built from this script,
+-- which is what makes the installer's replay of it safe: the value is restated
+-- as itself rather than forced to 'true', so an administrator who switched the
+-- endpoint off stays switched off.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('248_translation_reachable.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 249_portal_check_page.sql (#477) ───────────────────────────────────
+-- The address for "Check this portal", seeded above beside the health page's.
+-- The route row is the work; this is only the record that the migration has
+-- been accounted for, so a fresh install does not replay it needlessly.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('249_portal_check_page.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 250_translation_spend_per_organisation.sql (#765) ──────────────────
+-- The `siteID` column and its index are declared above, on the table itself.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('250_translation_spend_per_organisation.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 251_member_language_is_a_choice.sql (#763) ─────────────────────────
+-- `tblUsers.locale` is declared above with no default, which is the whole of
+-- what that migration changes for a FRESH install. Its other statement empties
+-- rows still holding the old `'en'` default, and a fresh install has none.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('251_member_language_is_a_choice.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 252_wall_clock_columns_say_so.sql (#777) ───────────────────────────
+-- The two comments are declared above, on the columns themselves.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('252_wall_clock_columns_say_so.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 253_scheduled_jobs_record_their_runs.sql (#775) ────────────────────
+-- `tblScheduledJobRun` is declared above, beside the mail route state it
+-- generalises. A fresh install starts with the table EMPTY on purpose: a job
+-- with no row reads as "nothing is known yet" rather than as a warning
+-- (D-071), and writing a row at install time would say a job had run when
+-- nobody knows whether it has.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('253_scheduled_jobs_record_their_runs.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 254_translation_counts_requests.sql (#762) ─────────────────────────
+-- `tblTranslationUsage` and the `translation.monthCallCap` setting are declared
+-- above, beside the rest of translation. The migration's backfill reads the
+-- cache, which is empty on a fresh install, so there is nothing to carry here.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('254_translation_counts_requests.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 255_outside_services.sql (#778) ────────────────────────────────────
+-- The three `privacy.outside.*` settings, `tblUserOutsideServicePref` and the
+-- four addresses are declared above, beside the member's translation choice.
+-- A fresh install has no member and no organisation row to carry.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('255_outside_services.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 256_translation_cache_knows_its_source.sql (#799) ──────────────────
+-- The `sourceHash` column is declared above, on `tblContentTranslation`
+-- itself. A fresh install has no cached translation, so nothing is carried.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('256_translation_cache_knows_its_source.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 257_registration_retention_ceiling.sql (#816) ──────────────────────
+-- The `events.registrationRetentionMaxDays` setting is seeded above, beside the
+-- registration period it bounds (the "from 191" block). The page that sets
+-- both is reached at these two addresses.
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/registrations',      'admin/settings/registrations/index.php', 1),
+    ('admin/settings/registrations/save', 'admin/settings/registrations/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('257_registration_retention_ceiling.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 258_events_show_on_website.sql (#493, P1) ──────────────────────────
+-- The three `tblEvents` columns are declared above, on the table itself. A
+-- fresh install has no event, so nothing is carried. Here: the installation's
+-- rule for copied-in events (D-080/D-081, the stricter 'event' as the default),
+-- the Website Editor role for every organisation that exists (one more is
+-- seeded later by `Roles::seedStandardSet()` whenever an organisation is
+-- added), and the address of the form that sets the rule.
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'public.events.copiedRule', 'event', 'event', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'website_editor', 'Website Editor',
+       'Holds "Choose what appears on the public website": can choose which noticeboard posters are on the public website, and when',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'website_editor'
+);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/calendar/feeds/website-rule', 'admin/calendar/feeds-website-rule.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('258_events_show_on_website.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 259_new_events_start_members_only.sql (D-079) ───────────────────────
+-- `tblEvents.isPublic` is declared above with DEFAULT 0. Nothing to carry: a
+-- fresh install has no event.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('259_new_events_start_members_only.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 260_noticeboard_posters_on_public_website.sql (#493, P2a) ───────────
+-- The three `tblNoticeboardPosters` columns are declared above, on the table
+-- itself. A fresh install has no poster. Here: the address of the page that
+-- sets them.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/website', 'noticeboard/website.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('260_noticeboard_posters_on_public_website.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 261_noticeboard_foyer_slideshow.sql (#493, P2b; D-086) ──────────────
+CREATE TABLE IF NOT EXISTS `tblNoticeboardFoyer` (
+    `siteID`    INT       NOT NULL COMMENT 'The ONE organisation this foyer link shows (#493 P2b). One link per organisation.',
+    `token`     CHAR(48)  NOT NULL COMMENT 'The secret in the foyer slideshow''s address: 48 lower-case hex characters from random_bytes(24). Replacing it stops the old address at once. Checked only by Portal\\Core\\NoticeboardFoyer.',
+    `createdAt` DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'A moment on the database server''s clock: when this link was made or last replaced. Nothing compares it; who did it is in the activity log.',
+    PRIMARY KEY (`siteID`),
+    UNIQUE KEY `uq_foyer_token` (`token`),
+    CONSTRAINT `fk_foyer_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The noticeboard foyer slideshow''s secret link, one per organisation (#493 P2b)';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'noticeboard.foyer.permitted', 'public', 'public', 0),
+    (NULL, 'noticeboard.foyer.shows',     'public', 'public', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/foyer',       'noticeboard/foyer.php',       0),
+    ('noticeboard/foyer/setup', 'noticeboard/foyer-setup.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('261_noticeboard_foyer_slideshow.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 262_public_website_setup.sql (#493, P3; D-085, D-093, D-094, D-095) ─
+-- The optional public address per organisation (no two may share one; since
+-- migration 276, no two may share an APPROVED one — D-121), the
+-- installation's framing switch ('yes' by default), the Website Set-up role for
+-- every organisation that exists (one more is seeded by
+-- `Roles::seedStandardSet()` whenever an organisation is added; granted to
+-- nobody), and the three addresses of Admin → Public website.
+CREATE TABLE IF NOT EXISTS `tblPublicHosts` (
+    `siteID`       INT          NOT NULL COMMENT 'The ONE organisation this public address belongs to (#493 P3, D-095). One address per organisation.',
+    `hostName`     VARCHAR(253) NOT NULL COMMENT 'The public address for the organisation''s public pages: a host name only, lower case, letters a to z, digits, hyphens and dots (a name with other letters in its xn-- form). Checked by Portal\\Core\\PublicWebsiteSetup::checkPublicHost(), and again whenever it is read.',
+    `changedAtUtc` DATETIME     NOT NULL COMMENT 'A moment in UTC, written with UTC_TIMESTAMP(): when this address was last set. Nothing compares it; who set it is in the activity log.',
+    -- The two approval columns come from migration 263 (D-101); a fresh
+    -- install gets them here, in the table's final shape, and 263's guarded
+    -- ALTERs replay as no-ops.
+    `approvedAtUtc` DATETIME    NULL DEFAULT NULL COMMENT 'A moment in UTC, written with UTC_TIMESTAMP(): when the installation''s global administrator approved this public address (D-101). NULL = not approved, and then the address does NOTHING: it is not the public door. Saving or changing the address empties it.',
+    `approvedByID` INT          NULL DEFAULT NULL COMMENT 'FK to tblUsers: the installation''s global administrator who approved this public address (D-101); NULL when not approved, or when that account is gone. Who approved or withdrew is also in the activity log.',
+    -- #895, D-121 (migration 276): a name is unique only once APPROVED. Any
+    -- number of organisations may REQUEST one name; the installation's global
+    -- administrator approves one, and the database refuses a second approval.
+    -- `approvedHost` is empty for a row only requested, and a unique key
+    -- stands aside for an empty value (#487) — which is exactly the rule
+    -- wanted here. VIRTUAL because nothing needs it stored (migration 276
+    -- says why the usual STORED objection, ERROR 1215, does not apply).
+    `approvedHost` VARCHAR(253) AS (IF(`approvedAtUtc` IS NULL, NULL, `hostName`)) VIRTUAL COMMENT 'Worked out by the database (#895, D-121): the host name while the address is APPROVED, and empty while it is only requested. Exists so uq_public_host_approved can make an approved name unique while letting any number of organisations request one. VIRTUAL: it is worked out from two columns of the same row and never needs storing; the unique key keeps its own copy.',
+    PRIMARY KEY (`siteID`),
+    UNIQUE KEY `uq_public_host_approved` (`approvedHost`),
+    KEY `idx_public_host_name` (`hostName`),
+    CONSTRAINT `fk_public_host_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_public_host_approver` FOREIGN KEY (`approvedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Each organisation''s optional public address for its public pages; several may request one name, only one may be approved for it (#493 P3, D-095, D-121)';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'public.frame.permitted', 'yes', 'yes', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'website_setup', 'Website Set-up',
+       'Holds "Set up the public website": records the main website and public address, and chooses which outside websites may show the public pages in a frame',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'website_setup'
+);
+
+-- A hand-made role of this key that NOBODY holds is marked standard; one that
+-- somebody holds is left as it is (migration 262's header says why).
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'website_setup' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/public-website',       'admin/public-website/index.php', 1),
+    ('admin/public-website/save',  'admin/public-website/save.php',  1),
+    ('admin/public-website/check', 'admin/public-website/check.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('262_public_website_setup.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 263_public_door.sql (#493, P4a; D-056, D-087, D-097) ───────────────
+-- Each organisation's public door name. A row means the door is ON; no row
+-- means it is off, which is how every organisation starts (D-097). The
+-- installation's D-087 limit for test copies is seeded 'testers', the stricter;
+-- the organisation's own choice is not seeded (no row means 'testers').
+CREATE TABLE IF NOT EXISTS `tblPublicDoorNames` (
+    `siteID`       INT      NOT NULL COMMENT 'The ONE organisation whose public door this is (#493 P4a, D-097). A row here means the door is switched ON; no row means it is off.',
+    `publicName`   CHAR(24) NOT NULL COMMENT 'The organisation''s public name in its door addresses (/w/{name}/...): 24 lower-case hex characters made by the portal from random_bytes(12), never typed by anybody. Not a secret: it is pasted into public websites. Replacing it stops every old copy at once. Checked again by Portal\\Core\\PublicWebsiteSetup whenever it is read.',
+    `changedAtUtc` DATETIME NOT NULL COMMENT 'A moment in UTC, written with UTC_TIMESTAMP(): when the door was turned on or its name last replaced. Nothing compares it; who did it is in the activity log.',
+    PRIMARY KEY (`siteID`),
+    UNIQUE KEY `uq_public_door_name` (`publicName`),
+    CONSTRAINT `fk_public_door_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Each organisation''s public door name; a row means the door is on (#493 P4a, D-097)';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'public.door.testCopies.permitted', 'testers', 'testers', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+-- D-101: the two approval columns of tblPublicHosts are declared in that
+-- table's CREATE above, so a fresh install has the final shape; migration 263
+-- adds them to an existing database with information_schema guards.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('263_public_door.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 264_old_widget_removed.sql (#493, P4b; D-084) ───────────────────────
+-- The old countdown widget's two public addresses are gone (the door's script,
+-- /w/{name}/door.js, is the countdown now), and the `widget` address 189
+-- removed is removed again for a database restored from before 189. Each is
+-- matched on BOTH the address and its target. The seed block for migration
+-- 111 above no longer adds the two countdown rows; this DELETE is for an older
+-- database that already holds them. See the migration for the full reasoning.
+DELETE FROM `tblRoutes`
+WHERE `routeKey` = 'widget/countdown.json'
+  AND `targetFile` = 'widget/countdown-json.php';
+
+DELETE FROM `tblRoutes`
+WHERE `routeKey` = 'widget/countdown'
+  AND `targetFile` = 'widget/countdown-preview.php';
+
+DELETE FROM `tblRoutes`
+WHERE `routeKey` = 'widget'
+  AND `targetFile` = 'calendar/widget.php';
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('264_old_widget_removed.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 268_newsletter_links.sql (#620) ────────────────────────────────────
+-- The links each newsletter contains. The click counter's link carries a
+-- random token for one of these rows and forwards ONLY to the address stored
+-- there, never to an address the request names. See the migration for why a
+-- stored list and not a signature, and what happens to links already sent.
+CREATE TABLE IF NOT EXISTS `tblNewsletterLink` (
+    `linkID`       INT           NOT NULL AUTO_INCREMENT,
+    `newsletterID` INT           NOT NULL COMMENT 'The newsletter this link is in. A token is honoured only together with this number.',
+    `linkToken`    CHAR(32)      NOT NULL COMMENT 'Random, 32 lower-case hex characters from random_bytes(16), made by Newsletter::linkToken(). The counted link in the e-mail carries this, never the address.',
+    `targetUrl`    VARCHAR(2048) NOT NULL COMMENT 'The http or https address the newsletter links to, exactly as it was in the newsletter (HTML entities decoded). Checked again by Newsletter::isForwardable() whenever it is read.',
+    `targetHash`   CHAR(64)      NOT NULL COMMENT 'SHA-256 of targetUrl, in hex: what the unique key compares, because a 2048-character column is too long to index.',
+    `createdAt`    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the link was first recorded, by the server clock. Nothing compares it.',
+    PRIMARY KEY (`linkID`),
+    UNIQUE KEY `uq_nll_token` (`linkToken`),
+    UNIQUE KEY `uq_nll_newsletter_target` (`newsletterID`, `targetHash`),
+    CONSTRAINT `fk_nll_newsletter` FOREIGN KEY (`newsletterID`) REFERENCES `tblNewsletter` (`newsletterID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The links each newsletter contains; the click counter forwards only to these (#620)';
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('268_newsletter_links.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 269_expense_approver_role_description.sql (#648) ───────────────────
+-- The "from 202" block above seeds the Expense Approver role with migration
+-- 202's sentence, "Approves or rejects expense claims", which was never true on
+-- its own and stopped describing the role at all with #648 (D-103). Rewritten
+-- here only where it is still that sentence, exactly as the migration does.
+UPDATE `tblRoles`
+   SET `description` = 'Downloads the expense claims spreadsheet for the departments they approve for. Deciding and opening claims comes from being a department''s lead or approver.'
+ WHERE `roleKey` = 'approver'
+   AND `description` = 'Approves or rejects expense claims';
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('269_expense_approver_role_description.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 270_sign_in_version.sql (#598) ──────────────────────────────────────
+-- The column (tblUsers.signInVersion) and the two tblActivityLogs indexes
+-- are written into their CREATE TABLE statements above; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('270_sign_in_version.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 271_attendance_reports_permission.sql (#529; D-106) ─────────────────
+-- Who sees an organisation's attendance totals is a PERMISSION now
+-- (`attendance.reports`), shipped pointing at this new standard role, which
+-- nobody holds until an organisation grants it. The three-choice setting it
+-- replaces is deleted here, after the "from 200" block above seeded it, so a
+-- fresh install ends exactly where an upgraded one does. See the migration.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'attendance_coordinator', 'Attendance Coordinator',
+       'Holds "See the attendance totals": opens the attendance reports page and the attendance spreadsheet download',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'attendance_coordinator'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'attendance_coordinator' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+DELETE FROM `tblSettings` WHERE `settingKey` = 'attend.reports.visibleTo';
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('271_attendance_reports_permission.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 272_worker_name_kept_on_care_records.sql (#703; D-016, D-110, D-111) ─
+-- Five columns, each declared in its own table above: `tblCareVisit`'s
+-- `visitedByName`, `tblDbsChecks`' `recordedByName`, `tblCareCase`'s
+-- `openedByName`, and `tblKidCheckins`' `checkedInByName` and
+-- `checkedOutByName`; and a true comment on `tblCareVisit.visitedByID`. They
+-- hold the NAME of the worker who made a pastoral visit, recorded a DBS check,
+-- opened a care case or checked a child in or out, written when the record is
+-- made, and an erasure KEEPS them (the owner's decisions D-016, D-110, D-111;
+-- D-113 keeps the account number beside them). The migration also copies
+-- names into records that already existed; a database built from this script
+-- has no such records, so there is nothing to copy here, and the migration's
+-- copy touches only empty names when the installer replays it.
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('272_worker_name_kept_on_care_records.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 273_no_built_in_time_zone.sql (#782) ───────────────────────────────
+-- tblLivestreamSchedule.timezone and tblVenues.timezone are written above with
+-- no default, and portal.sabbath.timezone is seeded empty; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('273_no_built_in_time_zone.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 274_no_built_in_place.sql (#935) ───────────────────────────────────
+-- tblVenues.countryCode is written above with no default, and
+-- portal.sabbath.location_lat / location_lng are seeded empty; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('274_no_built_in_place.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 275_group_meeting_place_map_agreement.sql (#809; D-120, D-123) ─────
+-- Written above in the tables themselves: tblSmallGroups.hostUserID (the
+-- member whose home the usual meeting place is, D-124), placeEnteredByID (who
+-- typed it in, a record only), placeMapAgreed (that HOST's agreement to a map)
+-- and notAHome (marked "not anybody's home", D-128), with the links
+-- fk_sg_host and fk_sg_place_enterer; the table tblSmallGroupPlaces (the homes
+-- a group takes turns meeting in, each with the same four columns of its own);
+-- and tblSmallGroupMeetings.placeID with fk_sgmt_place (which of those a
+-- meeting was held in). Every existing group
+-- starts with nobody recorded and no agreement, so no map, which is the safe
+-- reading; a database built from this script has no existing groups. Below:
+-- the two addresses that add, change and remove a place.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('small-groups/place',        'small-groups/place.php',        1),
+    ('small-groups/place-save',   'small-groups/place-save.php',   1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('275_group_meeting_place_map_agreement.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 276_public_address_unique_on_approval.sql (#895, D-121) ────────────
+-- tblPublicHosts is written above in its final shape: the worked-out column
+-- `approvedHost`, the unique key on it, and an ordinary key on `hostName` in
+-- place of the old unique one. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('276_public_address_unique_on_approval.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 277_public_events_without_end_time.sql (#882, D-129) ───────────────
+-- How long an event with no end time stays on the public website's list:
+-- 'day' (until the end of its day on its own clock) or a number of minutes.
+-- The installation's row is the default; an organisation's own row is its
+-- choice, made on Admin, Public website. See the migration.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'public.events.noEndListedFor', 'day', 'day', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('277_public_events_without_end_time.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 278_expense_receipt_route.sql (#867) ───────────────────────────────
+-- The `expenses/receipt` address is written above, in the Expenses block of
+-- the routes; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('278_expense_receipt_route.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 279_no_built_in_country.sql (#942, D-133) ──────────────────────────
+-- tblSmallGroups.countryCode is written above with an EMPTY default, and
+-- org.address.countryCode is seeded empty; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('279_no_built_in_country.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 282_no_built_in_currency.sql (#966, D-133) ─────────────────────────
+-- The nine `currency` columns are written above with NO default, org.currency
+-- is seeded empty, and the four per-app currency settings are not seeded at
+-- all. The migration's other two steps (carrying an old installation's one
+-- currency into org.currency, and deleting the four old keys) have nothing to
+-- act on in a fresh install; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('282_no_built_in_currency.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 283_every_amount_keeps_its_currency.sql (#966, D-139) ─────────────
+-- Every money table above carries a `currency` beside its amount, and an
+-- expense line its quotedCurrency and quotedLineTotal. A fresh install holds no
+-- rows for the migration's fills to act on; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('283_every_amount_keeps_its_currency.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 286_erasure_by_visitor_address.sql (#964, D-140) ──────────────────
+-- tblErasureRequest.subjectKind is written above, in the GDPR erasure block.
+-- Every request that already exists is an account's, which is the column's
+-- default; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('286_erasure_by_visitor_address.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 287_scheduled_jobs_count_unfinished_runs.sql (#817) ───────────────
+-- tblScheduledJobRun.unfinishedSinceUtc and .unfinishedRuns are written above,
+-- in the table itself. A fresh install starts with the table EMPTY (D-071), so
+-- the migration's carry-over of an existing unfinished run has nothing to act
+-- on; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('287_scheduled_jobs_count_unfinished_runs.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 288_email_log_site_comment.sql (#1040) ─────────────────────────────
+-- tblEmailLog.siteID's comment is written above, in the table itself; the
+-- migration rewrites only that comment on a database that already exists.
+-- This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('288_email_log_site_comment.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 289_task_reminder_wall_clock_comment.sql (#1041) ───────────────────
+-- tblTasks.reminderDate's comment is written above, in the table itself; the
+-- migration rewrites only that comment on a database that already exists.
+-- This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('289_task_reminder_wall_clock_comment.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 290_geocode_cache_keeps_no_address.sql (#1037) ─────────────────────
+-- tblGeocodeCache is written above without queryText and formatted. A fresh
+-- install holds no cache rows for the migration's delete to act on. The
+-- migration also seeds how long a remembered map answer is kept (D-182),
+-- installation-wide, a year by default; each organisation may choose a
+-- shorter figure on Admin, Maintenance, Retention (GeocodeCacheRetention).
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'geo.cache.retentionDays', '365', '365', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+INSERT INTO `tblMigrations` (`filename`) VALUES ('290_geocode_cache_keeps_no_address.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 292_expense_claim_pdf_route.sql (#954) ─────────────────────────────
+-- The `expenses/claim-pdf` address is written above, in the Expenses block of
+-- the routes; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('292_expense_claim_pdf_route.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 294_sso_new_accounts_setting.sql (#1042) ───────────────────────────
+-- One setting (`auth.sso.createAccounts`, in the auth block) and one address
+-- (`admin/integrations/sso-accounts-save`, beside the other Integrations
+-- addresses), both declared above. Nothing else.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('294_sso_new_accounts_setting.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 295_network_address_period.sql (#1019) ─────────────────────────────
+-- The setting is seeded above beside the activity log's, and the two column
+-- comments are written in their tables; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('295_network_address_period.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 296_publisher_website_setting.sql (#863) ───────────────────────────
+-- The `product.publisherUrl` row is seeded above, beside the other product
+-- brand settings; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('296_publisher_website_setting.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 297_account_merge_preview.sql (#1064, D-185) ───────────────────────
+-- The address of Admin, Users, Merge two accounts: a preview that counts what
+-- merging a duplicate account would move and changes nothing. The permission it
+-- needs, `accounts.merge`, is declared in code (Portal\Core\Capabilities) and
+-- needs no row until an organisation re-points it.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/users/merge', 'admin/users/merge.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+INSERT INTO `tblMigrations` (`filename`) VALUES ('297_account_merge_preview.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 299_account_merge_requests.sql (#1064, D-190) ──────────────────────
+-- A merge completes only when the person agrees from BOTH accounts. The request
+-- and its two sides; the same text as the migration, which must agree.
+CREATE TABLE IF NOT EXISTS `tblAccountMergeRequest` (
+    `requestID`        INT          NOT NULL AUTO_INCREMENT,
+    `siteID`           INT          NOT NULL COMMENT 'The organisation the administrator started the request in',
+    `requestedByID`    INT          DEFAULT NULL COMMENT 'The administrator who started it. Never one of the two accounts (refused)',
+    `requestedAtUtc`   DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP(): when it was started',
+    `expiresAtUtc`     DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC: after this nobody can agree to it (AccountMerge::REQUEST_DAYS)',
+    `notBeforeUtc`     DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC: nobody can agree to it before this, 7 days after the start notice was sent (D-200, AccountMerge::WAIT_DAYS)',
+    `status`           ENUM('waiting','completed','cancelled') NOT NULL DEFAULT 'waiting' COMMENT 'waiting: open. completed: merged. cancelled: by either account or an administrator',
+    `browserTokenHash` CHAR(64)     DEFAULT NULL COMMENT 'SHA-256 of the random token the FIRST agreement put in a cookie; the token itself is never stored. Emptied on completion',
+    `movedSignIns`     TINYINT(1)   DEFAULT NULL COMMENT 'Whether the person ticked to bring the duplicate''s Microsoft or Google sign-ins and passkeys. NULL until completed',
+    `cancelledBy`      ENUM('person','administrator') DEFAULT NULL COMMENT 'Who cancelled it, when it was cancelled',
+    `finishedAtUtc`    DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC: when it was completed or cancelled',
+    PRIMARY KEY (`requestID`),
+    KEY `idx_amr_site_status` (`siteID`, `status`),
+    CONSTRAINT `fk_amr_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_amr_requester` FOREIGN KEY (`requestedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='A request to merge two accounts that belong to one person; completes only when the person agrees from both (#1064, D-190)';
+
+CREATE TABLE IF NOT EXISTS `tblAccountMergeSide` (
+    `sideID`          INT        NOT NULL AUTO_INCREMENT,
+    `requestID`       INT        NOT NULL COMMENT 'The request this side belongs to',
+    `userID`          INT        NOT NULL COMMENT 'One of the two accounts',
+    `side`            ENUM('kept','duplicate') NOT NULL COMMENT 'kept: the account that stays. duplicate: the one merged into it and closed',
+    `confirmedAtUtc`  DATETIME   DEFAULT NULL COMMENT 'A MOMENT IN UTC: when the person, signed in as this account with a fresh proof, agreed. Cleared when the other side restarts',
+    `formerEmail`     VARCHAR(255) DEFAULT NULL COMMENT 'The DUPLICATE side only, written when the merge completes: the e-mail address it held before it was closed, so an erasure of the kept account can still find mail sent to that address (send log, waiting mail). Emptied when that erasure request closes (GdprEraser::closeRequest), never earlier, so a retried run can still search by it',
+    `formerEarlierEmails` MEDIUMTEXT DEFAULT NULL COMMENT 'The DUPLICATE side only, written when the merge completes: the JSON list of addresses it had held before its last one (tblUsers.earlierEmails), to which start notices went. Kept for the same reason as formerEmail and emptied at the same point, when the erasure request closes; the account row''s own list is emptied at merge',
+    PRIMARY KEY (`sideID`),
+    UNIQUE KEY `uq_ams_request_side` (`requestID`, `side`),
+    UNIQUE KEY `uq_ams_request_user` (`requestID`, `userID`),
+    KEY `idx_ams_user` (`userID`),
+    CONSTRAINT `fk_ams_request` FOREIGN KEY (`requestID`) REFERENCES `tblAccountMergeRequest` (`requestID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ams_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='The two accounts of a merge request, and when each agreed (#1064)';
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/users/merge/start',  'admin/users/merge-start.php',  1),
+    ('admin/users/merge/cancel', 'admin/users/merge-cancel.php', 1),
+    ('account/merge',            'account/merge.php',            1),
+    ('account/merge/save',       'account/merge-save.php',       1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+INSERT INTO `tblMigrations` (`filename`) VALUES ('299_account_merge_requests.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 298_member_limits.sql (#989, #992; D-171, D-172) ───────────────────
+-- tblRotaSwapRequest.createdAtUtc is written above, in the table itself. A
+-- fresh install holds no requests for the migration to leave empty. Here: the
+-- three limits, installation-wide, each at its built-in default (one open swap
+-- request waiting per duty, ten swap requests per member per day, and 10,000.00
+-- as the largest online gift, which was the fixed figure before), and the two
+-- addresses of Admin, Settings, Member limits, where an organisation may set a
+-- lower figure and a global administrator the installation's.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'rota.swap.maxOpenPerDuty',   '1',       '1',       0),
+    (NULL, 'rota.swap.maxRequestsPerDay', '10',     '10',      0),
+    (NULL, 'giving.online.maxGift',      '1000000', '1000000', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/member-limits',      'admin/settings/member-limits/index.php', 1),
+    ('admin/settings/member-limits/save', 'admin/settings/member-limits/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+INSERT INTO `tblMigrations` (`filename`) VALUES ('298_member_limits.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 300_suggestion_cancelled_or_postponed_while_waiting.sql (#1081; D-197, D-198)
+-- tblEvents.cancelledWhileWaiting and postponedWhileWaiting are written above,
+-- in the table itself. A fresh install holds no suggestions for the migration
+-- to mark. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('300_suggestion_cancelled_or_postponed_while_waiting.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 301_exchange_rates.sql (#993; D-173, D-192) ────────────────────────
+-- The three tables, the `exchangeRates.fetch` setting and the two addresses are
+-- written above, beside the translation tables; this is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('301_exchange_rates.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 302_provider_spend_in_its_own_currency.sql (#993; D-173, D-192, D-194) ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('302_provider_spend_in_its_own_currency.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 303_event_place_not_a_home.sql (#1088; D-120, D-128, D-183) ────────
+-- tblEvents.locationNotAHome is written above, in the table itself. This is
+-- the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('303_event_place_not_a_home.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 305_membership_leaving_date.sql (#934; D-211) ──────────────────────
+-- tblUserSites.leftAtUtc is written above, in the table itself. This is the
+-- record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('305_membership_leaving_date.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 306_two_job_tokens_secret.sql (#1154) ──────────────────────────────
+-- The two seed rows above now carry the secret mark. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('306_two_job_tokens_secret.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 307_local_transcription_program.sql (#1172) ────────────────────────
+-- The two local-route seed rows above carry the new shipped values. This is
+-- the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('307_local_transcription_program.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────
+-- WHY THESE ARE HERE AND NOT BESIDE tblEvents. `tblEvents` is declared near the
+-- top of this file; `tblVenues` and `tblVenueRooms` are declared about seven
+-- thousand lines BELOW it. A foreign key cannot name a table that does not
+-- exist yet, so these two cannot be written inline without reordering the whole
+-- file — which is a far bigger change than the gap deserves.
+--
+-- THE GAP THEY CLOSE. Migration 179 adds `fk_event_venue` and `fk_event_room`.
+-- This file did not, so a database built from the install script ALONE lacked
+-- both, while one upgraded through the migrations had them. The end-to-end
+-- harness named exactly that difference in `KNOWN_REPLAY_ONLY_LINKS`, and its
+-- own comment says to delete a line from that list when the difference is
+-- fixed. This is the same gap `fk_att_sess_event` was for #554, closed the same
+-- way in the "from 210_upgrade_gaps.sql" block above.
+--
+-- WHY EACH ONE NEEDS AN UPDATE IN FRONT OF IT, which is the #554 lesson rather
+-- than caution: the installer's "carry on with the existing database" choice
+-- runs this file over a database that may already hold an event pointing at a
+-- venue or room somebody has since deleted. Without the UPDATE the ALTER is
+-- error 1452, and the installer stops at the first error in this file — so a
+-- customer choosing "carry on" would be stopped by a row nobody can see. Both
+-- columns are already `DEFAULT NULL` and the link is `ON DELETE SET NULL`, so
+-- emptying a pointer that names nothing is the same thing the database would
+-- have done itself had the link existed when the venue was deleted. On a
+-- brand-new database both UPDATEs find nothing.
+--
+-- `updatedAt` = `updatedAt` keeps the row's "last changed" date, which
+-- `ON UPDATE CURRENT_TIMESTAMP` would otherwise move for a change nobody made.
+
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA          = DATABASE()
+      AND TABLE_NAME            = 'tblEvents'
+      AND COLUMN_NAME           = 'venueID'
+      AND REFERENCED_TABLE_NAME = 'tblVenues'
+);
+
+SET @sql := IF(@fk_exists = 0,
+    'UPDATE `tblEvents` SET `venueID` = NULL, `updatedAt` = `updatedAt` WHERE `venueID` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `tblVenues` WHERE `tblVenues`.`venueID` = `tblEvents`.`venueID`)',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql := IF(@fk_exists = 0,
+    'ALTER TABLE `tblEvents` ADD CONSTRAINT `fk_event_venue` FOREIGN KEY (`venueID`) REFERENCES `tblVenues`(`venueID`) ON DELETE SET NULL',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA          = DATABASE()
+      AND TABLE_NAME            = 'tblEvents'
+      AND COLUMN_NAME           = 'roomID'
+      AND REFERENCED_TABLE_NAME = 'tblVenueRooms'
+);
+
+SET @sql := IF(@fk_exists = 0,
+    'UPDATE `tblEvents` SET `roomID` = NULL, `updatedAt` = `updatedAt` WHERE `roomID` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `tblVenueRooms` WHERE `tblVenueRooms`.`roomID` = `tblEvents`.`roomID`)',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql := IF(@fk_exists = 0,
+    'ALTER TABLE `tblEvents` ADD CONSTRAINT `fk_event_room` FOREIGN KEY (`roomID`) REFERENCES `tblVenueRooms`(`roomID`) ON DELETE SET NULL',
+    'SELECT 1'
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

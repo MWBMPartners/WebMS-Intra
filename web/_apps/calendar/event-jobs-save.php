@@ -19,7 +19,7 @@ use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /calendar', true, 302); exit(); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: ' . Site::url('calendar'), true, 302); exit(); }
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -33,14 +33,15 @@ if ($eventId <= 0 || (App::isAdmin() === false && Auth::isCoordinatorOf($eventId
     http_response_code(403); exit('Forbidden');
 }
 
-$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $ok = (bool) $stmt->get_result()->fetch_assoc();
 $stmt->close();
 if ($ok === false) { http_response_code(404); exit('Event not found'); }
 
-$redirect = '/calendar/event/jobs?eventID=' . $eventId;
+$redirect = Site::url('calendar/event/jobs') . '?eventID=' . $eventId;
 
 if ($action === 'addJob') {
     $name = mb_substr(trim((string) ($_POST['name'] ?? '')), 0, 120);
@@ -69,8 +70,11 @@ if ($action === 'addJob') {
     $stmt = $mysqli->prepare('INSERT INTO tblEventJobAssignments (jobID, externalName) VALUES (?, ?)');
     $stmt->bind_param('is', $jobId, $extNm);
     $stmt->execute();
+    $assignedRowId = (int) $stmt->insert_id;
     $stmt->close();
-    Logger::activity('EventJobAssigned', 'Job #' . $jobId . ' → ' . $extNm);
+    // #933: the assignment's NUMBER, never the name typed for the helper (as
+    //    for a crew member in event-crews-save.php).
+    Logger::activity('EventJobAssigned', 'Job #' . $jobId . ' → assignment #' . $assignedRowId);
 } elseif ($action === 'unassign') {
     $assignmentId = (int) ($_POST['assignmentID'] ?? 0);
     if ($assignmentId <= 0) { header('Location: ' . $redirect, true, 302); exit(); }

@@ -47,6 +47,14 @@ if (App::isAdmin() === false) {
 }
 
 // 📋 Events with livestream activity OR starting today.
+//
+// 🕰️ "Today" is the EVENT's own today (#804). This was
+//    `DATE(e.startDateTime) = CURDATE()` -- the DATABASE SERVER's date, in its
+//    own session zone -- so for an organisation far from the database host's
+//    zone, a service starting this morning was missing from the console for
+//    hours, or yesterday's still offered. Events::nowOnItsOwnClock() gives each
+//    row's own clock, and the date is taken off that.
+$nowOnClock = \Portal\Core\Events::nowOnItsOwnClock($mysqli, 'e', $siteId);
 $events = [];
 $stmt = $mysqli->prepare(
     'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, '
@@ -56,14 +64,15 @@ $stmt = $mysqli->prepare(
     . '       (SELECT MAX(s.lastPingAt) FROM tblLivestreamSessions s '
     . '         WHERE s.eventID = e.eventID) AS lastActivity '
     . 'FROM tblEvents e '
-    . 'WHERE e.siteID = ? AND e.isDeleted = 0 AND e.status = "published" '
+    // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+    . 'WHERE e.siteID = ? AND e.isDeleted = 0 AND e.externalFeedID IS NULL AND e.status = "published" '
     . '  AND ('
     . '    EXISTS (SELECT 1 FROM tblLivestreamSessions s WHERE s.eventID = e.eventID) '
-    . '    OR DATE(e.startDateTime) = CURDATE() '
+    . '    OR DATE(`e`.`startDateTime`) = DATE(' . $nowOnClock['sql'] . ') '
     . '  ) '
     . 'ORDER BY liveNow DESC, e.startDateTime DESC LIMIT 30'
 );
-$stmt->bind_param('i', $siteId);
+$stmt->bind_param('i' . $nowOnClock['types'], $siteId, ...$nowOnClock['params']);
 $stmt->execute();
 $result = $stmt->get_result();
 while ($r = $result->fetch_assoc()) {
@@ -81,28 +90,28 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php if (count($events) === 0): ?>
         <div class="alert alert-info small">
             No events with livestream activity or scheduled to start today.
-            <a href="/admin/livestream">Livestream analytics</a> shows all sessions.
+            <a href="<?php echo htmlspecialchars(Site::url('admin/livestream'), ENT_QUOTES, 'UTF-8'); ?>">Livestream analytics</a> shows all sessions.
         </div>
     <?php else: ?>
         <div class="portal-data-list">
         <?php foreach ($events as $e): ?>
             <div class="portal-data-row">
                 <div class="portal-data-row-main">
-                    <a href="/admin/host-console/event?id=<?php echo (int) $e['eventID']; ?>" class="text-decoration-none fw-semibold h6 mb-1">
+                    <a href="<?php echo htmlspecialchars(Site::url('admin/host-console/event'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $e['eventID']; ?>" class="text-decoration-none fw-semibold h6 mb-1">
                         <?php echo htmlspecialchars((string) $e['eventName'], ENT_QUOTES, 'UTF-8'); ?>
                     </a>
                     <?php if ((int) $e['liveNow'] > 0): ?>
                         <span class="badge bg-success ms-1"><i class="fa-solid fa-circle me-1" style="font-size:.5em; vertical-align:middle;"></i>LIVE — <?php echo (int) $e['liveNow']; ?></span>
                     <?php endif; ?>
                     <div class="small text-muted">
-                        <?php echo htmlspecialchars(date('l j M Y, H:i', strtotime((string) $e['startDateTime'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php /* #777: a wall-clock reading, put into words without making it a moment */ echo htmlspecialchars(\Portal\Core\I18n::formatClockDateTime((string) $e['startDateTime'], 'l j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($e['lastActivity'])): ?>
                             &middot; last ping: <?php echo htmlspecialchars(date('j M H:i', strtotime((string) $e['lastActivity'])), ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
                     </div>
                 </div>
                 <div class="portal-data-row-aside">
-                    <a href="/admin/host-console/event?id=<?php echo (int) $e['eventID']; ?>" class="btn btn-sm btn-outline-primary">
+                    <a href="<?php echo htmlspecialchars(Site::url('admin/host-console/event'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $e['eventID']; ?>" class="btn btn-sm btn-outline-primary">
                         Open <i class="fa-solid fa-arrow-right ms-1"></i>
                     </a>
                 </div>
@@ -112,8 +121,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 
     <p class="text-muted small mt-4">
-        Phase 1 is read-only. Phase 2 will add host-side push prompts to viewers
-        (decision-call overlays, prayer requests, give-now CTAs).
+        This list is read-only. Open an event to push a prompt to the people watching it —
+        a decision call, a prayer request or an invitation to give.
     </p>
 </div>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

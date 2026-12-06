@@ -19,12 +19,13 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
-    header('Location: /account?error=wa_csrf');
+    header('Location: ' . Site::url('account') . '?error=wa_csrf');
     exit();
 }
 
@@ -32,21 +33,21 @@ $userId = (int) ($_SESSION['user_id'] ?? 0);
 $credID = (int) ($_POST['credID'] ?? 0);
 
 if ($credID === 0) {
-    header('Location: /account?error=wa_delete');
+    header('Location: ' . Site::url('account') . '?error=wa_delete');
     exit();
 }
 
 // 🛡️ Safety: ensure user has at least 2 login methods before deleting
 $methodCount = Auth::countLoginMethods($userId, $mysqli);
 if ($methodCount <= 1) {
-    header('Location: /account?error=unlink_fail');
+    header('Location: ' . Site::url('account') . '?error=unlink_fail');
     exit();
 }
 
 // 🛡️ Verify the credential belongs to this user
 $stmt = $mysqli->prepare('SELECT friendlyName FROM tblWebAuthnCredentials WHERE credID = ? AND userID = ?');
 if ($stmt === false) {
-    header('Location: /account?error=wa_delete');
+    header('Location: ' . Site::url('account') . '?error=wa_delete');
     exit();
 }
 $stmt->bind_param('ii', $credID, $userId);
@@ -55,7 +56,7 @@ $cred = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if ($cred === null) {
-    header('Location: /account?error=wa_delete');
+    header('Location: ' . Site::url('account') . '?error=wa_delete');
     exit();
 }
 
@@ -66,8 +67,14 @@ if ($del !== false) {
     $del->execute();
     $del->close();
 
-    Logger::activity('WebAuthnDelete', 'Removed passkey: ' . ($cred['friendlyName'] ?? 'Passkey'));
+    // #933: the passkey's NUMBER, never its name. A person names a passkey in
+    //    their own words ("Lance's iPhone"), and the log's words are the one part
+    //    of a record an erasure cannot empty. The name was on the passkey's own
+    //    row, which the statement above has just deleted, so after this nothing
+    //    records it: the record says only which passkey number was removed, and
+    //    that it was this account's (Logger puts the account in `userID`).
+    Logger::activity('WebAuthnDelete', 'Removed passkey #' . $credID);
 }
 
-header('Location: /account?wa_deleted=1');
+header('Location: ' . Site::url('account') . '?wa_deleted=1');
 exit();

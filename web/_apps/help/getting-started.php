@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Getting Started';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Getting Started' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Getting Started' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -27,7 +27,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-rocket me-2"></i>Getting Started</h1>
         <p class="text-secondary mb-0">Everything you need to know to start using the portal.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -82,7 +82,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
             <div>
                 <strong>You are signed in</strong>
-                <p class="mb-0 small text-secondary">You will be redirected back to the portal dashboard automatically. Your name and avatar will appear in the navigation bar.</p>
+                <p class="mb-0 small text-secondary">You will be redirected back to the portal dashboard automatically. Your avatar will appear in the navigation bar, with your name beside it on a wide screen.</p>
             </div>
         </div>
     </div>
@@ -115,7 +115,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-warning d-flex gap-2" role="alert">
         <i class="fa-solid fa-triangle-exclamation mt-1"></i>
         <div>
-            <strong>Lockout protection:</strong> After several failed login attempts, your account will be temporarily locked for security. Wait a few minutes and try again, or contact your administrator.
+            <strong>Lockout protection:</strong> After five wrong sign-in tries from one connection, or ten for one account, sign-in is paused for up to 15 minutes. The sign-in page says how long is left. "Forgot password" still works while you wait.
         </div>
     </div>
 </div>
@@ -124,18 +124,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="portal-card p-4 mb-4" id="first-time">
     <h2 class="h4 mb-3"><i class="fa-solid fa-wand-magic-sparkles me-2 text-primary"></i>First-Time Setup</h2>
 
-    <p>There is no manual setup required. When you sign in for the first time using Microsoft 365, the portal automatically creates your account using information from your Microsoft profile:</p>
+    <p>There is usually no manual setup required. When you sign in for the first time using Microsoft 365, the portal creates your account using information from your Microsoft profile:</p>
+    <?php /* #1042, D-185: whether a first Microsoft or Google sign-in may make an account is a setting (Admin, Integrations). It starts as "allow", so the sentence above stays true unless somebody chooses otherwise, and this note says what a person sees when they have. */ ?>
+    <p>Whoever runs your portal or your organisation can switch this off. If they have, the sign-in page says that no account matches your sign-in: ask an administrator to invite you.</p>
 
     <ul class="list-group list-group-flush mb-3">
         <li class="list-group-item"><i class="fa-solid fa-user me-2 text-primary"></i><strong>Display name</strong> -- pulled from your Microsoft 365 profile</li>
         <li class="list-group-item"><i class="fa-solid fa-envelope me-2 text-primary"></i><strong>Email address</strong> -- your organisational email</li>
-        <li class="list-group-item"><i class="fa-solid fa-image me-2 text-primary"></i><strong>Avatar</strong> -- your Microsoft profile picture (if available)</li>
+        <li class="list-group-item"><i class="fa-solid fa-image me-2 text-primary"></i><strong>Avatar</strong> -- a picture kept by an outside company (your sign-in account's photo, or Gravatar) is shown only where it is allowed, otherwise a plain silhouette. Whoever runs this portal and your organisations decide whether it is allowed and whether it starts on or off; you can switch it off for yourself, or on where it is allowed, under <strong>My account, Outside services</strong></li>
     </ul>
 
     <div class="alert alert-info d-flex gap-2" role="alert">
         <i class="fa-solid fa-circle-info mt-1"></i>
         <div>
-            <strong>Tip:</strong> If your name or avatar is incorrect, update your Microsoft 365 profile. The changes will be reflected in the portal the next time you sign in.
+            <strong>Tip:</strong> If your name is incorrect, update your Microsoft 365 profile. The change will be reflected in the portal the next time you sign in.
         </div>
     </div>
 </div>
@@ -172,7 +174,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </h2>
             <div id="navNavbar" class="accordion-collapse collapse" data-bs-parent="#navAccordion">
                 <div class="accordion-body">
-                    <p class="mb-1">The top navigation bar contains links to all enabled applications, plus a <strong>Settings</strong> link for administrators. On mobile devices, tap the hamburger menu icon (<i class="fa-solid fa-bars"></i>) to expand the navigation.</p>
+                    <p class="mb-1">The top navigation bar has a <strong>Dashboard</strong> link and an <strong>Apps</strong> menu listing every app you can open. Administrators also have an <strong>Admin</strong> menu, which includes <strong>Settings</strong>. On mobile devices, tap the hamburger menu icon (<i class="fa-solid fa-bars"></i>) to expand the navigation.</p>
                     <p class="mb-0 small text-secondary">The active page is highlighted with bold text so you always know where you are.</p>
                 </div>
             </div>
@@ -187,7 +189,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </h2>
             <div id="navBreadcrumbs" class="accordion-collapse collapse" data-bs-parent="#navAccordion">
                 <div class="accordion-body">
-                    <p class="mb-1">Below the navigation bar, a <strong>breadcrumb trail</strong> shows your current location in the portal hierarchy (e.g., <code>Dashboard &gt; Expenses &gt; Submit Claim</code>).</p>
+                    <p class="mb-1">Below the navigation bar, a <strong>breadcrumb trail</strong> shows your current location in the portal hierarchy (e.g., <code>Dashboard &gt; Expense Claims &gt; Claim #12</code>).</p>
                     <p class="mb-0 small text-secondary">Click any earlier breadcrumb to navigate back to that level.</p>
                 </div>
             </div>
@@ -202,8 +204,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </h2>
             <div id="navUserMenu" class="accordion-collapse collapse" data-bs-parent="#navAccordion">
                 <div class="accordion-body">
-                    <p class="mb-1">In the top-right corner you will see your <strong>avatar and name</strong>. Click to open a dropdown showing your email and a <strong>Sign Out</strong> option.</p>
-                    <p class="mb-0 small text-secondary">On smaller screens, your name is hidden but your avatar remains visible.</p>
+                    <p class="mb-1">In the top-right corner you will see your <strong>avatar</strong>, with your <strong>name</strong> beside it on a wide screen. Click to open a dropdown showing your email, <strong>My Account</strong> and a <strong>Sign Out</strong> option.</p>
+                    <p class="mb-0 small text-secondary">On screens narrower than about 1,200 pixels your name is hidden, but your avatar remains visible.</p>
                 </div>
             </div>
         </div>
@@ -317,10 +319,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- Navigation -->
 <div class="d-flex justify-content-between">
-    <a href="/help" class="btn btn-outline-secondary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i>Help Centre
     </a>
-    <a href="/help/expenses" class="btn btn-primary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
         Expenses Guide<i class="fa-solid fa-arrow-right ms-1"></i>
     </a>
 </div>

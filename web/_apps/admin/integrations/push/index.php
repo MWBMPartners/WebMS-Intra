@@ -19,8 +19,9 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026 MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.0.0
+ * @version   1.1.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/322
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/943
  * -----------------------------------------------------------------------------
  */
 
@@ -28,6 +29,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\WebPush;
@@ -42,7 +44,17 @@ if (App::isAdmin() === false) {
 $db     = App::db();
 $siteId = Site::id();
 
-$settings = App::settings()['push'] ?? [];
+// 🏢 THE INSTALLATION'S OWN ROWS, never the merged settings (#943, #674). save.php
+//    writes every field on this page installation-wide (`siteID IS NULL`), the key
+//    pair included, so every box and every key line shows THAT row. WHAT WAS WRONG:
+//    they were read from the merged settings, where the open organisation's own row
+//    has already won, so a global administrator who opened this page inside such an
+//    organisation saw ITS values, pressed Save untouched, and made them every
+//    organisation's. The banner below ($isConfigured) still says whether push works
+//    for THIS organisation, which is the merged answer and a different question.
+$settings = InstallationSettings::value('push') ?? [];
+$settings = is_array($settings) === true ? $settings : [];
+$installWideDiffering = InstallationSettings::differsHere('push');
 
 $enabled        = (string) ($settings['enabled'] ?? 'false') === 'true';
 $publicKey      = (string) ($settings['vapidPublicKey'] ?? '');
@@ -59,13 +71,24 @@ $fingerprint  = $publicKey !== '' ? strtoupper(substr(hash('sha256', $publicKey)
 
 // 📊 Subscription counts for this site — never endpoint lists, counts only
 //    (§7 security checklist item 4: no enumeration surface on this page).
-$counts = ['livestream' => 0, 'reminders' => 0, 'announcements' => 0, 'active' => 0, 'pruned' => 0];
+//
+// ⚠️ WHAT WAS WRONG HERE (#612): these numbers counted every stored device that was switched on. Since 13 October 2026
+// only a device WITH AN ACCOUNT is ever sent anything (WebPush::sendToChannel() leaves out a device with no account,
+// and one whose account, or whose membership of this organisation, is switched off), so the numbers over-counted the
+// people a notice would reach. The per-channel numbers and the total below now count only a device that will be sent
+// notices, with the SAME rule as the sender's query ($reachable: keep the two together), and one more number says how
+// many switched-on devices will never be sent anything. WHAT THIS CANNOT DO: say who has switched a kind of notice off
+// for themselves ("We're live now" and so on); that is each person's own choice and is applied when a notice is sent.
+$counts = ['livestream' => 0, 'reminders' => 0, 'announcements' => 0, 'active' => 0, 'unsent' => 0, 'pruned' => 0];
+$reachable = 'ps.isActive = 1 AND ps.userID IS NOT NULL '
+    . 'AND EXISTS (SELECT 1 FROM tblUsers u WHERE u.userID = ps.userID AND u.isActive = 1) '
+    . 'AND NOT EXISTS (SELECT 1 FROM tblUserSites us WHERE us.userID = ps.userID AND us.siteID = ps.siteID AND us.isActive = 0)';
 $stmt = $db->prepare(
-    "SELECT SUM(isActive = 1 AND channels LIKE '%\"livestream\"%') AS liveN, "
-    . "SUM(isActive = 1 AND channels LIKE '%\"reminders\"%') AS remN, "
-    . "SUM(isActive = 1 AND channels LIKE '%\"announcements\"%') AS annN, "
-    . 'SUM(isActive = 1) AS activeN, SUM(isActive = 0) AS prunedN '
-    . 'FROM tblPushSubscriptions WHERE siteID = ?'
+    "SELECT SUM(" . $reachable . " AND ps.channels LIKE '%\"livestream\"%') AS liveN, "
+    . "SUM(" . $reachable . " AND ps.channels LIKE '%\"reminders\"%') AS remN, "
+    . "SUM(" . $reachable . " AND ps.channels LIKE '%\"announcements\"%') AS annN, "
+    . 'SUM(' . $reachable . ') AS activeN, SUM(ps.isActive = 1) AS switchedOnN, SUM(ps.isActive = 0) AS prunedN '
+    . 'FROM tblPushSubscriptions ps WHERE ps.siteID = ?'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $siteId);
@@ -77,6 +100,7 @@ if ($stmt !== false) {
         $counts['reminders']     = (int) ($row['remN'] ?? 0);
         $counts['announcements'] = (int) ($row['annN'] ?? 0);
         $counts['active']        = (int) ($row['activeN'] ?? 0);
+        $counts['unsent']        = (int) ($row['switchedOnN'] ?? 0) - $counts['active'];
         $counts['pruned']        = (int) ($row['prunedN'] ?? 0);
     }
 }
@@ -89,7 +113,7 @@ $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
 $pageTitle   = 'Web Push Integration';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'Integrations' => '/admin/integrations', 'Web Push' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Web Push' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -121,6 +145,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
+
 <div class="card mb-4">
     <div class="card-header"><strong>VAPID key pair</strong></div>
     <div class="card-body">
@@ -144,7 +170,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
         <div class="row g-3">
             <div class="col-md-6">
-                <form method="post" action="/admin/integrations/push/save">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/push/save'), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                     <input type="hidden" name="action" value="generate">
                     <button type="submit" class="btn btn-primary"
@@ -155,7 +181,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <small class="text-muted d-block mt-1">Simplest path — one click, no OpenSSL needed.</small>
             </div>
             <div class="col-md-6">
-                <form method="post" action="/admin/integrations/push/save">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/push/save'), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                     <input type="hidden" name="action" value="import">
                     <textarea name="privateKeyPaste" class="form-control font-monospace" rows="3" autocomplete="off"
@@ -176,7 +202,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card mb-4">
     <div class="card-header"><strong>Settings</strong></div>
     <div class="card-body">
-        <form method="post" action="/admin/integrations/push/save" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/push/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
             <input type="hidden" name="action" value="save">
 
@@ -215,7 +241,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-md-4 d-flex align-items-end">
                 <div class="form-check">
                     <input type="checkbox" class="form-check-input" id="pushBroadcast" name="reminders_broadcast" value="1" <?php echo $broadcast === true ? 'checked' : ''; ?>>
-                    <label class="form-check-label" for="pushBroadcast">Broadcast "starting soon" (anonymous)</label>
+                    <label class="form-check-label" for="pushBroadcast">Broadcast "starting soon" to everyone who has reminders switched on</label>
                 </div>
             </div>
 
@@ -230,13 +256,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </form>
 
-        <form method="post" action="/admin/integrations/push/test" class="mt-3 pt-3 border-top">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/push/test'), ENT_QUOTES, 'UTF-8'); ?>" class="mt-3 pt-3 border-top">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
             <button class="btn btn-outline-secondary" type="submit" <?php echo $isConfigured === false ? 'disabled' : ''; ?>>
                 <i class="fa-solid fa-paper-plane me-1"></i>Send test notification to my devices
             </button>
             <small class="text-muted d-block mt-1">
-                Sends to YOUR OWN active subscriptions only. Enable push at <a href="/account/notifications">/account/notifications</a> first, on the device you want to test.
+                Sends to YOUR OWN active subscriptions only. Enable push at <a href="<?php echo htmlspecialchars(Site::url('account/notifications'), ENT_QUOTES, 'UTF-8'); ?>">/account/notifications</a> first, on the device you want to test.
             </small>
         </form>
     </div>
@@ -247,20 +273,27 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body">
         <div class="portal-data-list">
             <div class="row py-2 border-bottom">
-                <div class="col-6">Active — livestream channel</div>
+                <div class="col-6">Will be sent notices — livestream channel</div>
                 <div class="col-6 text-end"><?php echo $counts['livestream']; ?></div>
             </div>
             <div class="row py-2 border-bottom">
-                <div class="col-6">Active — reminders channel</div>
+                <div class="col-6">Will be sent notices — reminders channel</div>
                 <div class="col-6 text-end"><?php echo $counts['reminders']; ?></div>
             </div>
             <div class="row py-2 border-bottom">
-                <div class="col-6">Active — announcements channel <span class="text-muted small">(reserved, no sender yet)</span></div>
+                <div class="col-6">Will be sent notices — announcements channel <span class="text-muted small">(reserved, no sender yet)</span></div>
                 <div class="col-6 text-end"><?php echo $counts['announcements']; ?></div>
             </div>
             <div class="row py-2 border-bottom">
-                <div class="col-6">Total active subscriptions</div>
+                <div class="col-6">Total devices that will be sent notices</div>
                 <div class="col-6 text-end"><?php echo $counts['active']; ?></div>
+            </div>
+            <div class="row py-2 border-bottom">
+                <div class="col-6">
+                    Switched on but never sent anything
+                    <span class="text-muted small">(no account, from before a sign-in was needed &mdash; the person signs in and switches notices on again from that device &mdash; or the person's account or membership is switched off)</span>
+                </div>
+                <div class="col-6 text-end"><?php echo $counts['unsent']; ?></div>
             </div>
             <div class="row py-2">
                 <div class="col-6">Pruned (dead endpoint — 404/410, or 8+ consecutive failures)</div>

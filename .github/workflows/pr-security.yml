@@ -7,9 +7,17 @@
 # PURPOSE
 # -------
 # Defence-in-depth security gate that runs on every PR targeting alpha,
-# beta, or main. Each step is non-blocking (continues on failure) EXCEPT
-# the PHP lint step which is a hard gate. A summary comment is posted on
-# the PR with any findings.
+# beta, or main. Each step is non-blocking EXCEPT the PHP lint step and the
+# account-change guard, which are hard gates. "Non-blocking" is done by the
+# step's own script, which reports what it found and ends with a success
+# status; NO STEP HERE USES continue-on-error (the three that did lost it on
+# 13 October 2026: see the note above "Install gitleaks CLI").
+# (Codex catch-up A3, 20 September 2026: the account-change guard used to
+# run only inside the non-blocking heuristic step below, with its own
+# exit code thrown away by "|| true" — so a real finding could never fail
+# a build, even though the check documents itself as always-blocking. It
+# now ALSO runs a second time, near the end of this file, with its exit
+# code honoured.) A summary comment is posted on the PR with any findings.
 #
 # Checks performed:
 #   1. PHP lint (hard gate)                       — syntax error blocks merge
@@ -32,6 +40,58 @@
 #  15. mysqli bind_param() arity                      — literal type-string length matches
 #                                                       bound-argument count (mismatch throws
 #                                                       an uncaught ValueError on PHP 8)
+#  21. AccountGuard on account writes — HARD GATE      — a change to an account or the access
+#                                                       it carries, written without asking
+#                                                       AccountGuard first (the #518 shape);
+#                                                       runs once inside the heuristic scan
+#                                                       below for the PR comment, and once
+#                                                       more near the end of this file as a
+#                                                       real hard gate (Codex catch-up A3)
+#  22. Event queries with no visibility rule            — a line that reads tblEvents with
+#                                                       neither Portal\Core\EventVisibility::
+#                                                       nearby nor an "externalFeedID IS
+#                                                       [NOT] NULL" refusal (#514 D5 — an
+#                                                       imported event must stay read-only
+#                                                       everywhere else in the portal).
+#                                                       Reported in the PR comment only; not
+#                                                       a hard gate (fix round 1, #514 P3,
+#                                                       checker finding 3 — corrected here so
+#                                                       this header never overstates what the
+#                                                       step below actually does).
+#  23. Links that point at an ordinary index         — a foreign key whose target is not a
+#                                                       primary or unique key; MySQL 8.4
+#                                                       refuses it (ERROR 6125, #552). Runs
+#                                                       as its OWN step (see below), so it is
+#                                                       never skipped by the early exit that
+#                                                       skips checks 9-22 above on a pull
+#                                                       request with no changed PHP file.
+#                                                       Reported in the PR comment only; a
+#                                                       crash or a missing file gets its own
+#                                                       section there, never silence.
+#  24. What the portal's own backup can carry        — every column type and link in the
+#                                                       install script, and the snapshot
+#                                                       format against its two schema files
+#                                                       (#577). Its OWN step, like 23, and
+#                                                       reported in the PR comment only; the
+#                                                       workflow that turns red on a backup
+#                                                       fault is backup-selftest.yml.
+#
+# Six more checks joined the heuristic scan on 13 October 2026 (owner's
+# approvals of 12 and 13 October). All six are reported in the PR comment
+# only, and each is numbered after the older check it sits beside:
+#  10e. Addresses written without the address builder — a bare "/page", which drops the
+#                                                       organisation's part of the address
+#                                                       (#536)
+#  10f. A web address of ours built in                 — every address must be a setting (#500)
+#  10g. Files a package may not hold                   — what git holds under web/, against
+#                                                       the installation package's own rules
+#                                                       (#499)
+#  10h. Addresses written out that nothing answers     — a link, a form or a redirect to an
+#                                                       address the portal does not register
+#  12b. A secret stored as readable text in a seed     — a seeded secret must be empty, and no
+#                                                       seed may overwrite a stored one (#497)
+#  14b. A document naming a table that does not exist — the guides under docs/ against
+#                                                       full_schema.sql
 #
 # These are HEURISTICS — false positives are expected. Review the findings,
 # don't blindly fail the merge.
@@ -58,6 +118,36 @@
 # ValueError PHP 8 throws uncaught (it isn't a mysqli_sql_exception, so
 # the repo-wide mysqli_report STRICT setting doesn't catch it), fatally
 # 500ing the calendar occurrence-override save and task creation.
+# Check 16 (#494) was added after four pages called methods that do not
+# exist - Site::name(), Captcha::renderWidget(), Captcha::verifyFromPost() -
+# or used a core class without an import (Auth:: on the Activity Log). Each
+# is a fatal error the moment that line runs. Several sat AFTER the page's
+# not-found handling, so a wrong address behaved correctly while a VALID one
+# returned an error page; every event address in the sitemap was one. No
+# earlier check reads a method name at all, and there is no autoloader to
+# catch it, so it had shipped unnoticed.
+# Check 22 (#514) was added because #514 gave the portal one shared rule for
+# who may see an event, and made every event copied in from an outside
+# calendar read-only everywhere else — but neither promise is enforced by
+# the database itself. An ordinary "SELECT ... FROM tblEvents" compiles and
+# runs whether or not it carries the rule or the refusal. This check flags
+# any line that reads tblEvents with neither nearby, so a future page that
+# forgets the rule is caught before it merges rather than found by a leak.
+# Check 23 (#552) runs as its OWN step, not inside the heuristic scan
+# above, so it is never skipped by that step's early exit — checks 9-22
+# above ARE skipped whenever a pull request changes neither a PHP file
+# under web/ nor anything under web/_sql/. (Until #556 they were skipped
+# on any pull request with no PHP change, so a pull request holding only
+# a migration had none of the SQL checks run on it. And since 13 October
+# 2026 a pull request that changes only documents runs the two checks
+# that read documents, 10f and 14b, and no other.) MySQL 8.4, as it is
+# set up out of the box, refuses a link between tables (a foreign key)
+# whose target is an ordinary index rather than a primary or unique key,
+# while MySQL 8.0 allows it. Three such links reached this project
+# unnoticed and would have stopped both a fresh install and an upgrade on
+# 8.4 (#552). The script reads the SQL as text, so it needs no database
+# and takes about a second — cheap enough to run on every pull request,
+# including one that changes only a migration file and no PHP.
 # The scripts live in tools/audit-checks/ and are runnable locally.
 # =============================================================================
 
@@ -65,8 +155,12 @@ name: PR Security Checks
 
 on:
   pull_request:
+    # "release-candidate" sits between beta and main (D-225; this said "rc"
+    # until 4 December 2026). It does not exist yet: naming it early changes
+    # nothing until somebody makes it.
     branches:
       - main
+      - release-candidate
       - beta
       - alpha
 
@@ -93,6 +187,7 @@ jobs:
       # 1) PHP lint — HARD GATE
       # =====================================================================
       - name: PHP lint (hard gate)
+        id: php_lint
         run: |
           echo "::group::PHP syntax check"
           find ./web -type f -name "*.php" \
@@ -110,23 +205,65 @@ jobs:
       # The gitleaks CLI itself is MIT-licensed and free to use directly.
       # Bonus: this also avoids the deprecated Node.js 20 warning that
       # the action emits.
+      #
+      # WHICH VERSION, AND WHAT VOUCHES FOR IT (13 October 2026). 8.30.1,
+      # the version the installation package's own search was proved with,
+      # checked against the publisher's own checksum for the one file this
+      # step downloads (the line for gitleaks_8.30.1_linux_x64.tar.gz in
+      # gitleaks_8.30.1_checksums.txt on that release's page). It used to be
+      # 8.21.2 with no checksum at all, so whatever that address served was
+      # run. package.yml and portal-selftests.yml install the same version
+      # by the same checksum: CHANGE ALL THREE TOGETHER.
+      #
+      # NO continue-on-error, HERE OR ANYWHERE IN THIS FILE. This step, the
+      # scan below it and the heuristic scan each carried that key until
+      # 13 October 2026. What it did for this step is now done in the open:
+      # a download that fails, a checksum that does not match, or a program
+      # that is not the version asked for no longer makes the step "fail
+      # but carry on". The step says so in an error line, records
+      # installed=no, and ends with a success status, and the job's summary
+      # then says in words that NOTHING SEARCHED THIS PULL REQUEST FOR
+      # SECRETS. The pull request is not blocked by it, exactly as before:
+      # nothing about gitleaks has ever blocked a merge here.
+      # WHAT WAS REJECTED: simply deleting the key. A failed download would
+      # then have turned the whole job red, and the heuristic scan below
+      # (which runs only while every earlier step has succeeded) would have
+      # been skipped with it, on the word of somebody else's server.
+      # The commands run inside ( … ) with "stop at the first failure"
+      # switched on in there only, so the first one that fails ends the
+      # group and nothing after it runs: a file whose checksum does not
+      # match is never unpacked.
       # =====================================================================
       - name: Install gitleaks CLI
         id: install_gitleaks
-        continue-on-error: true
         run: |
-          set -e
-          VERSION="8.21.2"
+          set +e
+          VERSION="8.30.1"
+          SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
           URL="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
-          curl -fsSL "$URL" -o /tmp/gitleaks.tgz
-          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
-          gitleaks version
+          (
+            set -e
+            curl -fsSL "$URL" -o /tmp/gitleaks.tgz
+            echo "${SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+            tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+            sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+            INSTALLED="$(gitleaks version)"
+            echo "gitleaks says it is version ${INSTALLED}"
+            [[ "$INSTALLED" == "$VERSION" || "$INSTALLED" == "v$VERSION" ]]
+          )
+          INSTALL_RC=$?
+          if [[ "$INSTALL_RC" -eq 0 ]]; then
+            echo "installed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "installed=no" >> "$GITHUB_OUTPUT"
+            echo "::error::gitleaks ${VERSION} was NOT installed: the download failed, or its checksum did not match, or the program is not the version asked for (the lines above say which). THE SEARCH FOR SECRETS DID NOT RUN on this pull request."
+          fi
 
+      # No continue-on-error: with `set +e` and no `exit`, this step ends
+      # with a success status whatever gitleaks found, as it always did.
       - name: Scan for committed secrets (gitleaks)
         id: gitleaks
-        continue-on-error: true
-        if: steps.install_gitleaks.outcome == 'success'
+        if: steps.install_gitleaks.outputs.installed == 'yes'
         run: |
           set +e
           # `detect` scans the working tree + commits since the PR base.
@@ -158,28 +295,92 @@ jobs:
 
       # =====================================================================
       # 3-8) Custom heuristic grep checks
+      #
+      # No continue-on-error (removed 13 October 2026; it changed nothing):
+      # the script starts with `set +e`, leaves early only with `exit 0`,
+      # and its last command cannot fail, so this step ends with a success
+      # status whatever any check in it does.
       # =====================================================================
+      # WHY THE TWO COMMIT NAMES COME IN THROUGH env: AND NOT AS
+      # ${{ ... }} INSIDE THE SCRIPT (#745, 3 November 2026).
+      #
+      # GitHub's Actions service puts a ceiling of 21,000 characters on any
+      # one value that carries a ${{ ... }} in it. This script is about
+      # 24,500 characters long, so the moment it held a single ${{ ... }}
+      # the WHOLE SCRIPT counted as one such value and went over the
+      # ceiling — and GitHub then refused the entire workflow file before
+      # starting any job at all. Every check in this file stopped running
+      # on 27 October 2026 (commit c61211e, which took the script from
+      # 14,910 characters to 24,525) and nothing noticed for a week,
+      # because:
+      #   * the file is valid YAML, so every parser here accepted it;
+      #   * actionlint accepted it too, and still does — the ceiling is
+      #     enforced by GitHub's own service, not by the workflow schema,
+      #     so no local tool can see it;
+      #   * the only sign on GitHub is a run with NO JOBS, the words "This
+      #     run likely failed because of a workflow file issue", and the
+      #     run named after the FILE PATH rather than "PR Security Checks"
+      #     (that last part is the giveaway: GitHub falls back to the path
+      #     when it cannot read the file).
+      #
+      # Passing the two values in as environment variables keeps the
+      # script itself free of ${{ ... }}, so it is an ordinary piece of
+      # text with no ceiling on it. That is also the safer way round:
+      # GitHub's own hardening advice is never to paste a ${{ ... }}
+      # straight into a shell script, because whatever the value holds
+      # becomes part of the script.
+      #
+      # SO: DO NOT PUT A ${{ ... }} BACK INTO THIS SCRIPT. One is enough
+      # to stop every check in this file, silently.
       - name: Heuristic anti-pattern scan
         id: heuristics
-        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.sha }}
         run: |
           set +e
           REPORT=/tmp/security-report.md
           : > "$REPORT"
 
-          # Files changed in this PR (vs. base)
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          HEAD_SHA="${{ github.sha }}"
+          # Files changed in this PR (vs. base). Both names arrive as
+          # environment variables — see the note above this step.
+          BASE_SHA="$PR_BASE_SHA"
+          HEAD_SHA="$PR_HEAD_SHA"
           CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- 'web/**/*.php' 2>/dev/null || true)
+          # SQL files too (#556). Checks 9 to 22 below read the whole
+          # repository, web/_sql/ included, and never look at $CHANGED. So
+          # leaving early on "no PHP file changed" skipped the migration
+          # checks on exactly the pull requests that change only a
+          # migration. $CHANGED itself stays PHP-only on purpose: checks 3
+          # to 8 grep the files it names for PHP mistakes, and do nothing
+          # when it is empty.
+          CHANGED_SQL=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- 'web/_sql/**' 2>/dev/null || true)
+          # Documents too (13 October 2026). Two blocks below read documents:
+          # 10f (a web address of ours, in any text file) and 14b (a document
+          # under docs/ that names a table that does not exist). A pull
+          # request that changed ONLY documents used to leave early here, so
+          # 14b never ran on the one kind of change it is for. Such a pull
+          # request now runs THOSE TWO BLOCKS AND NO OTHER: every other check
+          # below reads PHP or SQL, which it did not change. Nothing else
+          # about when this scan runs has changed. "A document" is a file
+          # whose name ends in .md, anywhere in the repository.
+          CHANGED_DOCS=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- '*.md' 2>/dev/null || true)
 
-          if [[ -z "$CHANGED" ]]; then
-            echo "No PHP files changed in web/ — skipping heuristic checks"
+          # WHAT THE SCAN DID is written down as "scope" (none, documents or
+          # all), so that the comment and the summary further down can say
+          # only what happened instead of guessing it from a count.
+          if [[ -z "$CHANGED" && -z "$CHANGED_SQL" && -z "$CHANGED_DOCS" ]]; then
+            echo "No PHP or SQL file under web/ and no document changed — skipping heuristic checks"
             echo "no_changes=true" >> "$GITHUB_OUTPUT"
+            echo "scope=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           echo "Scanning these PHP files changed in this PR:"
-          echo "$CHANGED"
+          echo "${CHANGED:-(none)}"
+          echo
+          echo "SQL files changed in this PR (they make the whole-repository checks run):"
+          echo "${CHANGED_SQL:-(none)}"
           echo
 
           HITS=0
@@ -198,6 +399,63 @@ jobs:
               HITS=$((HITS + 1))
             fi
           }
+
+          # The two blocks that read documents. They are written here, as
+          # functions, because they are run from two places: by themselves
+          # on a pull request that changed only documents (just below), and
+          # in their usual places among the other checks on every other one.
+          # Their wiring is explained beside 10e, further down.
+
+          # 10f) A web address of ours built into the product (#500). Every
+          #      address must come from a setting, the installer, or a GitHub
+          #      secret or variable. --strict also fails while the list of
+          #      lines waiting for an approved change holds anything, and the
+          #      check fails by itself on an entry of that list whose line is
+          #      gone. Exit 0 pass; 1 fail.
+          block_10f_an_address_of_ours() {
+            local out rc
+            out=$(python3 tools/audit-checks/check_no_hardcoded_domains.py --strict 2>&1)
+            rc=$?
+            if [[ "$rc" -eq 1 ]] && echo "$out" | grep -a -q '^Result: FAIL\. The check reached its end\.$'; then
+              add_section "A web address of ours is built in, or the list of lines waiting for a change is out of date (every address must be a setting)" "$out"
+            elif [[ "$rc" -ne 0 ]]; then
+              add_section "check_no_hardcoded_domains.py did not finish (exit code $rc): its findings, if any, are unknown" "${out:-(the script printed nothing at all)}"
+            fi
+          }
+
+          # 14b) A document under docs/ that names a table that does not
+          #      exist. Somebody following a guide to the letter then runs a
+          #      query against a table that is not there. Wired exactly like
+          #      check 9 below: without --strict (not passed here) the script
+          #      exits 0 with or without findings and prints a bullet for each
+          #      one, so any other exit code means it did not finish (2 is its
+          #      own refusal: no table, or no document, could be read).
+          block_14b_documents_naming_tables() {
+            local out rc
+            out=$(python3 tools/audit-checks/check_docs_table_refs.py 2>&1)
+            rc=$?
+            if [[ "$rc" -ne 0 ]]; then
+              add_section "check_docs_table_refs.py did not finish (exit code $rc): its findings, if any, are unknown" "${out:-(the script printed nothing at all)}"
+            elif echo "$out" | grep -a -q '•'; then
+              add_section "Documents naming a table that does not exist" "$out"
+            fi
+          }
+
+          # A pull request that changed only documents: those two, and stop.
+          if [[ -z "$CHANGED" && -z "$CHANGED_SQL" ]]; then
+            echo "Only documents changed in this PR, so only the two checks that read documents run (10f and 14b):"
+            echo "$CHANGED_DOCS"
+            echo
+            block_10f_an_address_of_ours
+            block_14b_documents_naming_tables
+            echo "hits=$HITS" >> "$GITHUB_OUTPUT"
+            echo "scope=documents" >> "$GITHUB_OUTPUT"
+            echo "Total finding sections: $HITS"
+            if [[ -s "$REPORT" ]]; then
+              cat "$REPORT"
+            fi
+            exit 0
+          fi
 
           # ---- 3) SQL injection heuristic --------------------------------
           # mysqli->query or mysqli_query with string interpolation of $_GET/POST/REQUEST/COOKIE
@@ -261,8 +519,29 @@ jobs:
           # surface in the report; PHP lint remains the only hard gate).
 
           # 9) SQL column-name mismatches (catches #198, #201, #213 classes)
-          SQL_COLS=$(python3 tools/audit-checks/check_sql_columns.py 2>&1 | tail -n +5 || true)
-          if echo "$SQL_COLS" | grep -q '•'; then
+          #    The whole output goes into the comment, on purpose. This step
+          #    used to keep it from line 5 onward (`tail -n +5`), to drop the
+          #    two summary lines. Line 4 was the first finding's heading
+          #    ("### SELECT-WHERE column-name mismatches (1)"), so every
+          #    comment with findings lost it. A fixed line count breaks
+          #    silently whenever the script's layout changes; passing
+          #    everything cannot drop anything. The summary lines and the
+          #    coverage figures after the findings are worth reading anyway.
+          #    The exit code is kept too. Without --strict (not passed here)
+          #    the script exits 0 with or without findings, so a non-zero exit
+          #    means it did not finish: a crash, or one of its own refusals
+          #    (coverage figures that do not add up, or a search pattern it
+          #    cannot use). Until 16 September 2026 the exit code was thrown
+          #    away (`|| true`) and only a `•` in the output earned a section,
+          #    so a crash printed a traceback with no `•` and looked exactly
+          #    like a clean run. Now a non-zero exit always earns a section,
+          #    output or not. `set +e` above means the failing command does
+          #    not stop this step, and nothing here blocks the merge.
+          SQL_COLS=$(python3 tools/audit-checks/check_sql_columns.py 2>&1)
+          SQL_RC=$?
+          if [[ "$SQL_RC" -ne 0 ]]; then
+            add_section "check_sql_columns.py did not finish (exit code $SQL_RC): its findings, if any, are unknown" "${SQL_COLS:-(the script printed nothing at all)}"
+          elif echo "$SQL_COLS" | grep -q '•'; then
             add_section "SQL column-name mismatches (runtime INSERT/SELECT references column not in schema)" "$SQL_COLS"
           fi
 
@@ -270,6 +549,114 @@ jobs:
           ROUTES=$(python3 tools/audit-checks/check_route_targets.py 2>&1 | tail -n +4 || true)
           if echo "$ROUTES" | grep -q '•'; then
             add_section "Route targetFile missing (tblRoutes points at a file that doesn't exist)" "$ROUTES"
+          fi
+
+          # 10b) Addresses hidden by a real file or folder in the web root.
+          #      A DIFFERENT fault from 10 above: there the file is missing;
+          #      here the address and the file are both perfectly correct, and
+          #      the web server answers for a same-named folder instead and
+          #      never asks the portal. Nothing reaches the error log, so it is
+          #      invisible until somebody clicks the link. Caught the whole
+          #      Admin area being unreachable (#483) and a public, sign-in-free
+          #      address being hidden (#478).
+          SHADOW=$(python3 tools/audit-checks/check_webroot_shadowing.py 2>&1 || true)
+          if echo "$SHADOW" | grep -q '•'; then
+            add_section "Addresses hidden by a real file or folder in the web root (the portal never runs)" "$SHADOW"
+          fi
+
+          # 10c) Web addresses ending in .php. Broken AND a giveaway: .htaccess
+          #      answers 404 for every one of them, so such a link simply does
+          #      not work, while the page it sits on looks perfectly normal.
+          #      Caught three live Expenses forms (submit, approve, treasury)
+          #      that would have shown "page not found" on Save, and the upgrade
+          #      page redirecting to a 404 on an expired form token.
+          PHPURL=$(python3 tools/audit-checks/check_no_php_in_urls.py 2>&1 || true)
+          if echo "$PHPURL" | grep -q '•'; then
+            add_section "Web addresses ending in .php (broken, and they reveal what the site is built with)" "$PHPURL"
+          fi
+
+          # 10d) Personal data with no decision recorded. Somebody has two
+          #      rights over their own information: a copy of it, and its
+          #      deletion. Both need an accurate list of where it lives. That
+          #      list used to be remembered rather than written down, and when
+          #      it was finally measured, 77 of the 126 tables holding personal
+          #      data were in neither the deletion list nor the download -
+          #      including a child's medical notes. This fails when a new table
+          #      appears that nobody has sorted.
+          PDATA=$(python3 tools/audit-checks/check_personal_data_coverage.py 2>&1 || true)
+          if echo "$PDATA" | grep -q '•'; then
+            add_section "Personal data with no decision recorded (erasure and download would both miss it)" "$PDATA"
+          fi
+
+          # 10e to 10h, 12b and 14b joined on 13 October 2026. All six are
+          #      REPORT-ONLY: each puts what it found in the comment and
+          #      blocks nothing. They are wired like check 9 above (the exit
+          #      code is kept, and a run that did not finish gets its own
+          #      heading), NOT like the "look for a bullet" blocks around
+          #      them, for two reasons seen by running them:
+          #        - 10e prints bullets on a CLEAN run as well (the four lines
+          #          allowed to stay bare, each with its reason), so "a bullet
+          #          means a finding" would have put a false finding in every
+          #          comment;
+          #        - a check that stops on an error prints a traceback and no
+          #          bullet, which that shape reads as a clean run.
+          #      So each one's verdict is its EXIT CODE, and a failing exit
+          #      code counts as "findings" only when the output also holds
+          #      the line that check prints at the end of a finished run.
+          #      Anything else that is not 0 is headed "did not finish".
+          #      `set +e` at the top of this step means a failing check does
+          #      not stop it, so none of these needs "|| true".
+          #      WHAT THESE CANNOT DO: run on a pull request that changes
+          #      neither a PHP file under web/ nor anything under web/_sql/.
+          #      This whole step leaves early on such a pull request (see the
+          #      top of it), so a change to a script file or a workflow alone
+          #      is not read by any of them here. A change to documents alone
+          #      is read by 10f and 14b, the two that read documents, and by
+          #      no other.
+
+          # 10e) Addresses written without the address builder (#536): a bare
+          #      "/page" drops the organisation's part of the address, so it
+          #      lands on the default organisation. Exit 0 clean; 1 a bare
+          #      address, or something the check could not read in full.
+          SITEADDR=$(python3 tools/audit-checks/check_site_aware_addresses.py 2>&1)
+          SITEADDR_RC=$?
+          if [[ "$SITEADDR_RC" -eq 1 ]] && echo "$SITEADDR" | grep -a -q '^FAILED .* see above\.$'; then
+            add_section "Addresses written without the address builder (they drop the organisation's part of the address), or a place the check could not read" "$SITEADDR"
+          elif [[ "$SITEADDR_RC" -ne 0 ]]; then
+            add_section "check_site_aware_addresses.py did not finish (exit code $SITEADDR_RC): its findings, if any, are unknown" "${SITEADDR:-(the script printed nothing at all)}"
+          fi
+
+          # 10f) A web address of ours built into the product (#500): the
+          #      function near the top of this step.
+          block_10f_an_address_of_ours
+
+          # 10g) Files an installation package may not hold (#499). Reads what
+          #      git holds under web/ at this commit and applies the package's
+          #      own rules about names, kinds, places and contents, with its
+          #      deny list. It builds nothing, so the guards that need a built
+          #      package (the search for secrets among them) do not run here.
+          #      Exit 0 pass; 1 fail. A finished run's LAST line says "the run
+          #      reached its end".
+          PKGTREE=$(python3 tools/package/check-package.py --tree web 2>&1)
+          PKGTREE_RC=$?
+          if [[ "$PKGTREE_RC" -eq 1 ]] && echo "$PKGTREE" | tail -n 1 | grep -a -q 'the run reached its end'; then
+            add_section "Files under web/ that an installation package may not hold" "$PKGTREE"
+          elif [[ "$PKGTREE_RC" -ne 0 ]]; then
+            add_section "check-package.py --tree web did not finish (exit code $PKGTREE_RC): its findings, if any, are unknown" "${PKGTREE:-(the script printed nothing at all)}"
+          fi
+
+          # 10h) Addresses written out whole that nothing answers: a link, a
+          #      form or a redirect to an address the portal does not
+          #      register. The mistake is in what a page points AT, so every
+          #      file can exist and every address be registered while the
+          #      link still leads nowhere. Exit 0 clean; 1 a finding or a
+          #      problem.
+          REGADDR=$(python3 tools/audit-checks/check_registered_addresses.py 2>&1)
+          REGADDR_RC=$?
+          if [[ "$REGADDR_RC" -eq 1 ]] && echo "$REGADDR" | grep -a -q '^FAILED .* see above\.$'; then
+            add_section "Addresses written out that nothing answers (the link, form or redirect leads nowhere)" "$REGADDR"
+          elif [[ "$REGADDR_RC" -ne 0 ]]; then
+            add_section "check_registered_addresses.py did not finish (exit code $REGADDR_RC): its findings, if any, are unknown" "${REGADDR:-(the script printed nothing at all)}"
           fi
 
           # 11) Settings key consistency (catches the class #203/#208 were
@@ -287,6 +674,20 @@ jobs:
             add_section "full_schema.sql parity gaps (migration seeds/marks missing from fresh-install schema)" "$PARITY"
           fi
 
+          # 12b) A secret stored as readable text in the install script or a
+          #      migration (#497). A seeded secret must be empty, and no seed
+          #      may overwrite a stored one when it is run again. Wired like
+          #      10e above. With --strict: exit 0 nothing found; 1 a finding
+          #      (and it then prints its count line), or a file it could not
+          #      read (no count line, so that is headed "did not finish").
+          SEEDS=$(python3 tools/audit-checks/check_sensitive_seeds.py --strict 2>&1)
+          SEEDS_RC=$?
+          if [[ "$SEEDS_RC" -eq 1 ]] && echo "$SEEDS" | grep -a -q '^check_sensitive_seeds: read .* finding(s)\.$'; then
+            add_section "A secret stored as readable text in a seed, or a seed that would overwrite a stored secret" "$SEEDS"
+          elif [[ "$SEEDS_RC" -ne 0 ]]; then
+            add_section "check_sensitive_seeds.py did not finish (exit code $SEEDS_RC): its findings, if any, are unknown" "${SEEDS:-(the script printed nothing at all)}"
+          fi
+
           # 13) MariaDB-only DDL syntax (#<fix-issue> — MySQL 8 rejects with error 1064)
           MARIADB=$(python3 tools/audit-checks/check_mariadb_only_ddl.py 2>&1 | tail -n +3 || true)
           if echo "$MARIADB" | grep -q '•'; then
@@ -300,6 +701,10 @@ jobs:
           if echo "$PHP_TABLE_REFS" | grep -q '•'; then
             add_section "PHP references to tables not in full_schema.sql" "$PHP_TABLE_REFS"
           fi
+
+          # 14b) A document under docs/ that names a table that does not
+          #      exist: the function near the top of this step.
+          block_14b_documents_naming_tables
 
           # 15) mysqli bind_param() arity (#433 — catches an uncaught
           #     ValueError on PHP 8 when the type-string length doesn't
@@ -343,7 +748,49 @@ jobs:
             add_section "Native confirm() used instead of the portal's data-confirm modal" "$NATIVE_CONFIRM"
           fi
 
+          # 20) A call to a method that does not exist, a call with no arguments
+          #     to a method that needs some, or a core class used without an
+          #     import. Each is a fatal error when that line runs, and nothing
+          #     else here reads a method name (#494). Only the finding lines and
+          #     their headings go into the comment - the script's coverage
+          #     figures and its long explanation of what it cannot check would
+          #     bury the one line that matters.
+          STATIC_CALLS=$(python3 tools/audit-checks/check_static_calls.py 2>&1 || true)
+          # grep -a: treat the check's output as text even if a line holds a byte that is not valid UTF-8.
+          # Without it, GNU grep prints 'binary file matches' instead of the finding line, and the finding
+          # never reaches the report (found 13 September 2026 while fixing the wrapper's output handling).
+          if echo "$STATIC_CALLS" | grep -a -q '•'; then
+            add_section "Calls to methods that do not exist, or core classes used with no import (a fatal error the moment that line runs)" "$(echo "$STATIC_CALLS" | grep -a -E '^[[:space:]]*•|^###')"
+          fi
+
+          # 21) A change to an account or to the access it carries (a password,
+          #     the on/off switch, a membership, the portal-wide administrator
+          #     flag, an offboarding, a safeguarding record) written without
+          #     asking AccountGuard first. That is the shape of #518, where an
+          #     administrator of one organisation could change any account in
+          #     the whole installation. The check has its own short allow list,
+          #     with a reason for each entry, and also reports an allow-list
+          #     entry that no longer matches anything.
+          ACCOUNT_GUARD=$(python3 tools/audit-checks/check_account_writes_guarded.py 2>&1 | tail -n +4 || true)
+          if echo "$ACCOUNT_GUARD" | grep -q '•'; then
+            add_section "Account or access changes written without asking AccountGuard (the #518 shape)" "$ACCOUNT_GUARD"
+          fi
+
+          # 22) Events read without the visibility rule or the imported-event
+          #     refusal (#514). #514 gave the portal one shared rule for who
+          #     may see an event (Portal\Core\EventVisibility) and made every
+          #     event copied in from an outside calendar read-only everywhere
+          #     else (D5). Neither is enforced by the database, so this flags
+          #     any line reading tblEvents with neither EventVisibility:: nor
+          #     an "externalFeedID IS [NOT] NULL" refusal nearby.
+          #     Reported in the PR comment only; not a hard gate.
+          EVENT_VISIBILITY=$(python3 tools/audit-checks/check_event_visibility.py 2>&1 | tail -n +3 || true)
+          if echo "$EVENT_VISIBILITY" | grep -q '•'; then
+            add_section "Events read without the visibility rule or the imported-event refusal (#514)" "$EVENT_VISIBILITY"
+          fi
+
           echo "hits=$HITS" >> "$GITHUB_OUTPUT"
+          echo "scope=all" >> "$GITHUB_OUTPUT"
           echo "Total finding sections: $HITS"
 
           if [[ -s "$REPORT" ]]; then
@@ -351,49 +798,1637 @@ jobs:
           fi
 
       # =====================================================================
+      # 23) Links between tables that point at something other than a real
+      #     key (#552). Deliberately its OWN step, not folded into the
+      #     "Heuristic anti-pattern scan" step above: that step exits
+      #     early — skipping checks 9-22 — on a pull request that changes
+      #     neither a PHP file under web/ nor anything under web/_sql/
+      #     (see the two "if" blocks near its top that end in "exit 0";
+      #     until #556 it left on any pull request with no PHP change).
+      #     A bad link between tables is most often introduced by a
+      #     migration with no PHP change at all. That early exit no longer
+      #     skips such a pull request, but this check stays out of its
+      #     reach all the same, so that no later change to it can skip
+      #     this one (the owner approved "every pull request" for this
+      #     one specifically). This step never looks at which files
+      #     changed.
+      #
+      #     Wired the same way as check 9 above, and for the same reason:
+      #     the exit code is kept and none of the output is thrown away.
+      #     Without --strict (not passed here) the script exits 0 with or
+      #     without findings, so any other exit code means it did not
+      #     finish: 1 is a crash (a Python traceback), 2 is its own
+      #     refusal when full_schema.sql or a migration file is missing,
+      #     cannot be read, or holds a byte that is not valid UTF-8.
+      #     Neither of those prints a bullet, so checking for a bullet
+      #     alone would report both as a clean run. grep -a for the same
+      #     reason as check 20 above.
+      # =====================================================================
+      # No continue-on-error here: it is not needed. The script below starts
+      # with `set +e` and never ends with an explicit non-zero `exit`, so
+      # this step always finishes with a success status on its own —
+      # proved by running it against a crashing copy of the script and a
+      # missing-schema tree, and both still ended the step at exit 0. (This
+      # used to say that was done "under GitHub's own default shell
+      # (`bash -eo pipefail`)". That is the shell for a step that NAMES
+      # bash; with no shell named, as in this file, GitHub uses `bash -e`.
+      # On 13 October 2026 the step's lines were run again under both.)
+      #
+      # `if: ${{ !cancelled() }}` — added in fix round 1 of the workflow
+      # package (25 September 2026). Without it this step used GitHub's
+      # default condition, `success()`, so a failure in an EARLIER step (the
+      # PHP lint hard gate above, the checkout step, or the gitleaks SARIF
+      # upload) skipped this one too — the exact thing the comment above
+      # says this check must never do ("putting this check behind that same
+      # early exit would skip it on exactly the pull requests it matters
+      # most for"). Proved by simulation: with the PHP lint step made to
+      # fail, this step was skipped, its `hits` output was never set, and
+      # the job summary line below then showed an EMPTY count next to the
+      # words "never skipped" — a skip that looked exactly like a clean
+      # run. `!cancelled()` runs this step whatever happened earlier, and
+      # only skips it if the whole workflow run itself was cancelled.
+      - name: Foreign-key target check (#552, check 23 — runs on every PR, even if an earlier step failed)
+        id: check23
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          REPORT=/tmp/security-report-check23.md
+          : > "$REPORT"
+          HITS=0
+
+          FK_TARGETS=$(python3 tools/audit-checks/check_fk_references_unique_key.py 2>&1)
+          FK_RC=$?
+          if [[ "$FK_RC" -ne 0 ]]; then
+            {
+              echo "### check_fk_references_unique_key.py did not finish (exit code $FK_RC): its findings, if any, are unknown"
+              echo
+              echo '```'
+              echo "${FK_TARGETS:-(the script printed nothing at all)}"
+              echo '```'
+              echo
+            } >> "$REPORT"
+            HITS=1
+          elif echo "$FK_TARGETS" | grep -a -q '•'; then
+            {
+              echo "### Links between tables that point at an ordinary index instead of a primary or unique key (MySQL 8.4 refuses them: ERROR 6125)"
+              echo
+              echo '```'
+              echo "$FK_TARGETS"
+              echo '```'
+              echo
+            } >> "$REPORT"
+            HITS=1
+          fi
+
+          echo "hits=$HITS" >> "$GITHUB_OUTPUT"
+          echo "check 23 finding sections: $HITS"
+          if [[ -s "$REPORT" ]]; then
+            cat "$REPORT"
+          fi
+
+      # =====================================================================
+      # Check 24 (#577): can the portal's own backup carry every column and
+      # link in the install script, and does a snapshot obey its two schema
+      # files? Report-only, like check 23, and for the same reason it runs on
+      # every pull request even after an earlier step failed: the fault this
+      # exists for was caused by a new column in a table nobody thought of as
+      # part of the backup, in a pull request that changed no backup code.
+      #
+      # The script's exit codes: 0 nothing found; 1 something found (and it
+      # then prints a line saying how many problems); 2 it could not read a
+      # file it needs. Anything else is reported as "did not finish", so a
+      # crash can never be read as a clean run. That includes exit code 1
+      # WITHOUT that line, which is what Python itself gives a script that
+      # stopped on an error: its traceback is not a list of findings and is
+      # not headed as one.
+      #
+      # No continue-on-error: the script below starts with `set +e` and never
+      # ends with a non-zero `exit`, so this step always finishes with a
+      # success status. (The workflow that turns RED on a backup fault is
+      # backup-selftest.yml; this step only puts the finding in the comment.)
+      # =====================================================================
+      - name: Backup column-type check (#577, check 24 — runs on every PR, even if an earlier step failed)
+        id: check24
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          REPORT=/tmp/security-report-check24.md
+          : > "$REPORT"
+          HITS=0
+
+          BACKUP_TYPES=$(python3 tools/audit-checks/check_backup_column_types.py --strict 2>&1)
+          BACKUP_RC=$?
+          if [[ "$BACKUP_RC" -eq 1 ]] && echo "$BACKUP_TYPES" | grep -a -q "problem(s) with what the portal's own backup can carry"; then
+            {
+              echo "### Columns or links the portal's own backup cannot carry, or a snapshot format that no longer matches its schema"
+              echo
+              echo '```'
+              echo "$BACKUP_TYPES"
+              echo '```'
+              echo
+            } >> "$REPORT"
+            HITS=1
+          elif [[ "$BACKUP_RC" -ne 0 ]]; then
+            {
+              echo "### check_backup_column_types.py did not finish (exit code $BACKUP_RC): its findings, if any, are unknown"
+              echo
+              echo '```'
+              echo "${BACKUP_TYPES:-(the script printed nothing at all)}"
+              echo '```'
+              echo
+            } >> "$REPORT"
+            HITS=1
+          fi
+
+          echo "hits=$HITS" >> "$GITHUB_OUTPUT"
+          echo "check 24 finding sections: $HITS"
+          echo "$BACKUP_TYPES" | tail -3
+          if [[ -s "$REPORT" ]]; then
+            cat "$REPORT"
+          fi
+
+      # =====================================================================
       # Post a single summary comment back to the PR
+      #
+      # Runs whenever there is anything to say: either the heuristic step
+      # (checks 9-22) did not leave early (it leaves early, and so skips
+      # this comment too, on a pull request that changes no PHP or SQL file
+      # under web/ and no document), OR check 23 or check 24
+      # above found something — both run on every PR, even after an earlier
+      # step failed (see their own `if:` above), so either can have a
+      # finding even when the heuristic step skipped itself entirely. Check
+      # 24 is tested with `== '1'` for the reason given below for check 23.
+      #
+      # IT SAYS ONLY WHAT HAPPENED (13 October 2026). This comment used to
+      # open with "No heuristic findings on the files changed in this PR"
+      # whenever the count was 0, and the count is also 0 when the scan
+      # NEVER RAN: after a failed PHP lint the scan is skipped, while this
+      # step, which runs always, still posted that line. A check that did
+      # not run had been reported as a pass. The scan's own outcome, and
+      # the "scope" it wrote down, now decide the first lines: "did not
+      # run", "left early", "only the two checks that read documents ran",
+      # or nothing extra when every check ran.
+      #
+      # `steps.check23.outputs.hits == '1'`, not `!= '0'` — tightened in fix
+      # round 1 of the workflow package (25 September 2026). Check 23's own
+      # step (above) only ever writes the literal string `0` or `1` to this
+      # output — see its `HITS=0` / `HITS=1` — so `== '1'` is the exact test
+      # for "check 23 found something". `!= '0'` reads as "found something"
+      # but is really "found something OR check 23 did not set an output at
+      # all" (an output that was never set is not `'0'` either), which is
+      # exactly what "the step was skipped" looks like — for example on a
+      # cancelled run. `== '1'` gives the right answer whether GitHub reads
+      # a never-set output as empty or as null, so "never ran" can never be
+      # misread as "has findings".
       # =====================================================================
       - name: Post findings to PR
-        if: always() && steps.heuristics.outputs.no_changes != 'true'
+        if: always() && (steps.heuristics.outputs.no_changes != 'true' || steps.check23.outputs.hits == '1' || steps.check24.outputs.hits == '1')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          HITS: ${{ steps.heuristics.outputs.hits }}
+          HEURISTIC_HITS: ${{ steps.heuristics.outputs.hits }}
+          HEURISTIC_OUTCOME: ${{ steps.heuristics.outcome }}
+          HEURISTIC_SCOPE: ${{ steps.heuristics.outputs.scope }}
+          CHECK23_HITS: ${{ steps.check23.outputs.hits }}
+          CHECK24_HITS: ${{ steps.check24.outputs.hits }}
         run: |
           REPORT=/tmp/security-report.md
+          REPORT23=/tmp/security-report-check23.md
+          REPORT24=/tmp/security-report-check24.md
           COMMENT=/tmp/comment.md
+
+          # Total findings = the heuristic step's count (0 if it skipped
+          # itself) plus check 23's and check 24's own counts (they always
+          # ran).
+          HITS=$(( ${HEURISTIC_HITS:-0} + ${CHECK23_HITS:-0} + ${CHECK24_HITS:-0} ))
+
+          # What the heuristic scan did, in words. Empty when every check in
+          # it ran, which is the only case where "no findings" is the whole
+          # truth. "success" is the one outcome that means the step ran:
+          # anything else (skipped, cancelled, failure) means it did not
+          # reach its end.
+          SCAN_WORDS=""
+          if [[ "$HEURISTIC_OUTCOME" != "success" ]]; then
+            SCAN_WORDS="🛑 **The heuristic scan (checks 3 to 22) DID NOT RUN on this pull request.** An earlier step of the job failed, or the run was cancelled: open the run to see which. Nothing in this comment says anything about those checks."
+          elif [[ "$HEURISTIC_SCOPE" == "none" ]]; then
+            SCAN_WORDS="ℹ️ The heuristic scan (checks 3 to 22) left early: this pull request changes no PHP or SQL file under \`web/\` and no document, so none of those checks ran."
+          elif [[ "$HEURISTIC_SCOPE" == "documents" ]]; then
+            SCAN_WORDS="ℹ️ Only documents changed in this pull request, so only the two checks that read documents ran (10f, a web address of ours; 14b, a document naming a table that does not exist). The other heuristic checks did not run."
+          fi
 
           {
             echo "## PR Security Checks"
             echo
-            if [[ "${HITS:-0}" == "0" ]]; then
+            if [[ -n "$SCAN_WORDS" ]]; then
+              echo "$SCAN_WORDS"
+              echo
+            fi
+            if [[ "$HITS" == "0" && -z "$SCAN_WORDS" ]]; then
               echo "✅ No heuristic findings on the files changed in this PR."
+            elif [[ "$HITS" == "0" ]]; then
+              echo "✅ The checks that did run found nothing."
             else
               echo "⚠️ **${HITS} category(ies) of findings** — these are heuristics, please review each:"
               echo
-              cat "$REPORT"
+              if [[ -s "$REPORT" ]]; then
+                cat "$REPORT"
+              fi
+              if [[ -s "$REPORT23" ]]; then
+                cat "$REPORT23"
+              fi
+              if [[ -s "$REPORT24" ]]; then
+                cat "$REPORT24"
+              fi
             fi
             echo
-            echo "<sub>Generated by \`.github/workflows/pr-security.yml\`. These checks are non-blocking on the merge gate; PHP lint is the only hard gate. False positives are expected — confirm before acting.</sub>"
+            echo "<sub>Generated by \`.github/workflows/pr-security.yml\`. These checks are non-blocking on the merge gate; PHP lint and the account-change guard are the hard gates. False positives are expected — confirm before acting.</sub>"
           } > "$COMMENT"
 
           gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$COMMENT"
 
       # =====================================================================
+      # Account-change guard — HARD GATE (Codex catch-up A3, 20 September 2026)
+      #
+      # Step 21 above runs the same check for the PR comment, but inside a
+      # step that never fails and with its exit code thrown away
+      # ("|| true"), so a real finding could never fail the build — even
+      # though the check documents itself as always-blocking. This step runs
+      # it again with the exit code honoured. It sits after the comment is
+      # posted so the comment still names the file and line, and runs even
+      # when an earlier step failed so its verdict is always in the log.
+      # =====================================================================
+      - name: Account-change guard (hard gate)
+        id: account_guard
+        if: always()
+        run: python3 tools/audit-checks/check_account_writes_guarded.py
+
+      # =====================================================================
+      # Only ONE place may judge the PHP version (#640) — hard gate.
+      #
+      # A hard gate rather than a comment line, for the same reason the
+      # account-change guard is one: the thing it protects is a SECURITY
+      # judgement, and a second copy of it can disagree with the first, so the
+      # portal would tell a customer on one page that their PHP is fine and on
+      # another that it is not. There is nothing to weigh up and no false
+      # positive worth tolerating — the fix is always "ask PhpRuntime".
+      #
+      # This was added in the same breath as the check itself, because a review
+      # pointed out that writing a check and not wiring it up leaves a file
+      # that looks like a guard and guards nothing.
+      # =====================================================================
+      - name: One place decides the PHP version (hard gate)
+        id: php_version_one_place
+        if: always()
+        run: python3 tools/audit-checks/check_php_version_one_place.py
+
+      # =====================================================================
+      # Ten checks that guarded something already found broken once, and ran
+      # NOWHERE until 28 October 2026 (#646)
+      # =====================================================================
+      # Every one of these exists because the thing it watches was found broken
+      # at least once. None of them was invoked by any workflow, so somebody
+      # could have reintroduced any of those faults and nothing in CI would have
+      # objected. All ten pass locally today, so all ten go in as HARD GATES, as
+      # the owner chose on 28 October 2026 ("hard gates where green").
+      #
+      # Each has its own `id` and `if: always()` so one failing does not hide
+      # the rest, matching the steps above. A step added but skipped by its `if:`
+      # looks wired and is not — this repository has had that shape of fault
+      # before (a `|| true` meant a check documented as always-blocking could
+      # never fail the build), which is why none of these carries `|| true`.
+
+      # Every two-factor gate takes the sign-in away FIRST. This guards the
+      # sign-in bypass fixed on 27 October 2026, where a gate granted an
+      # identity before the check that earns it, so `?redirect[]=x` left
+      # somebody signed in who was never asked for a code — on the password
+      # form. Its own note says TWO checks are needed because neither catches
+      # the other's half: this one watches the ORDER, section Z of
+      # two-step-selftest.php watches the behaviour, and REVERSING THE ORDER
+      # ALONE IS INVISIBLE TO THE SELF-TEST. That was measured, not assumed.
+      # So the half that catches a re-reversal is this one, and until now it
+      # ran nowhere (#646). A hard gate: there is nothing to weigh up and the
+      # fix is always the same.
+      - name: 'Every two-factor gate takes the sign-in away first (hard gate, #646)'
+        # 🔤 NOT `2fa_gate_order`: a step id must start with a letter or an
+        #    underscore, and `steps.2fa_gate_order.outcome` is not valid
+        #    expression syntax either, so nothing could ever read the result.
+        #    It was the only id in any workflow here beginning with a digit,
+        #    and the downside was the whole of pr-security.yml being rejected.
+        id: twofa_gate_order
+        if: always()
+        run: python3 tools/audit-checks/check_2fa_gate_order.py
+
+      # #900/#902. Every grant of a signed-in identity has Auth::beginSessionFor()
+      # before it in the same function. Presence and order only; part K of
+      # tools/two-step-selftest.php drives whether each one runs. Reads PHP with
+      # PHP's own tokeniser and REFUSES when there is no php.
+      - name: 'Every sign-in begins its session through Auth::beginSessionFor() (hard gate, #902)'
+        id: sign_in_begins_session
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_sign_in_begins_session.py
+          python3 tools/audit-checks/check_sign_in_begins_session.py --self-test
+
+      # #620. A "come back to" address taken from the request goes through
+      # Auth::safeRedirectUrl(), the ONE judge. Presence only (D-065): it
+      # follows no value; the HTTP test (come-back-addresses-selftest.php)
+      # proves the pages. Reads PHP with PHP's own tokeniser; REFUSES without php.
+      - name: 'A come-back address from the request is judged by Auth::safeRedirectUrl() (hard gate, #620)'
+        id: redirect_targets_judged
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_redirect_targets_judged.py
+          python3 tools/audit-checks/check_redirect_targets_judged.py --self-test
+
+      # A page that writes more than once must hand back the replacement
+      # anti-forgery token, because accepting one replaces it (#634).
+      - name: 'A page that writes twice hands back the replacement form token (hard gate, #646)'
+        id: csrf_rotation_returned
+        if: always()
+        run: python3 tools/audit-checks/check_csrf_rotation_returned.py
+
+      # A column an erasure must clear has to accept being emptied (#626).
+      - name: 'A column an erasure must clear can be emptied (hard gate, #646)'
+        id: erasure_columns_nullable
+        if: always()
+        run: python3 tools/audit-checks/check_erasure_columns_nullable.py
+
+      # An inline script without the answer's nonce is REFUSED by the browser
+      # and nothing is logged, so the page looks finished and the control does
+      # nothing (#625). Paired with page-scripts-selftest.php, now also wired.
+      - name: 'Every inline script carries the answer''s own nonce (hard gate, #646)'
+        id: inline_scripts_have_nonce
+        if: always()
+        run: python3 tools/audit-checks/check_inline_scripts_have_nonce.py
+
+      # The mail library must reach for nothing of the portal (#592).
+      - name: 'The mail library reaches for nothing of the portal (hard gate, #646)'
+        id: maillib_stands_alone
+        if: always()
+        run: python3 tools/audit-checks/check_maillib_stands_alone.py
+
+      # A membership question must be scoped to one organisation (#502, #511).
+      - name: 'Every membership question is scoped to one organisation (hard gate, #646)'
+        id: membership_queries_scoped
+        if: always()
+        run: python3 tools/audit-checks/check_membership_queries_scoped.py
+
+      # An organisation may not take a key the portal reserves.
+      - name: 'No organisation takes a key the portal reserves (hard gate, #646)'
+        id: reserved_site_keys
+        if: always()
+        run: python3 tools/audit-checks/check_reserved_site_keys.py
+
+      # A role key must be one the portal really has.
+      - name: 'Every role key is one the portal really has (hard gate, #646)'
+        id: role_keys
+        if: always()
+        run: python3 tools/audit-checks/check_role_keys.py
+
+      # Never store `session_id()` or the whole `$_SESSION` in a record (#622).
+      - name: 'No record stores a session identifier or a whole session (hard gate, #646)'
+        id: session_id_not_stored
+        if: always()
+        run: python3 tools/audit-checks/check_session_id_not_stored.py
+
+      # A long job must set its own time limit rather than inherit one.
+      - name: 'A long job sets its own time limit (hard gate, #646)'
+        id: time_limit_calls
+        if: always()
+        run: python3 tools/audit-checks/check_time_limit_calls.py
+
+      # A table name is never compared with capitals mattering (#697). Whether
+      # two names differing only in capitals are the same table is a SERVER
+      # setting, and on a server set to 1 every name SHOW TABLES reports is
+      # lower case - which made both of the restore's safety nets inert, with
+      # no warning. Every self-test here runs ONE server, set to 0, so no test
+      # in this repository can see that fault return. Note the step name is
+      # quoted: a '#' with a space before it starts a YAML comment, which
+      # silently truncated twelve step names when #646 wired its checks in.
+      - name: 'No table name is compared with capitals mattering (hard gate, #697)'
+        id: table_name_comparisons
+        if: always()
+        run: python3 tools/audit-checks/check_table_name_comparisons.py
+
+      # #775: fifteen addresses under cron/ are called by a customer's
+      # scheduler and until now only ONE recorded that it ran, so a portal
+      # could silently stop sending reminders, stop clearing out personal data
+      # past its retention period, or stop taking backups with nothing showing
+      # it. The recording is advisory at run time on purpose -- it must never
+      # be able to stop the job it records -- which means a job that stops
+      # recording looks exactly like one nobody has looked at. This is what
+      # notices, and its sharpest check is that `began()` comes AFTER the token
+      # gate: a request with the wrong token that could write there would let
+      # anybody on the internet make a dead job look alive.
+      - name: 'Every scheduled job records that it ran (hard gate, #775)'
+        id: scheduled_jobs_recorded
+        if: always()
+        run: python3 tools/audit-checks/check_scheduled_jobs_recorded.py
+
+      # The test OF the gate above's NESTING check. The token-refusal detector
+      # that came before it was wrong in BOTH directions in four of its five
+      # versions and was DELETED (D-065: refusal is behavioural, so it is now
+      # driven on all fifteen pages by tools/scheduled-jobs-selftest.php). What
+      # is left is static — is the gate nested inside something that can skip
+      # it — and this pins that in both directions, with its case counts pinned
+      # so a case cannot quietly go missing. It lives in
+      # tools/ rather than tools/audit-checks/ so the pre-push hook's glob does
+      # not run it twice, which means it must be named here or it runs nowhere
+      # (#646).
+      - name: 'The test OF the scheduled-jobs gate (hard gate, #775)'
+        id: scheduled_jobs_gate_selftest
+        if: always()
+        run: python3 tools/scheduled-jobs-gate-selftest.py
+
+      # CVE-2026-111497, the flaw called HTTP2Shell, is an out-of-bounds write
+      # in Google's Brotli decoder, remotely triggerable by a crafted stream and
+      # on CISA's actively-exploited list since 27 October 2026. This portal
+      # holds no Brotli code; what it controls is whether libcurl's content
+      # decoding is switched on at all. The trap, measured after a first fix
+      # failed: setting `CURLOPT_ENCODING` to ANY non-null value turns that
+      # decoding on, and libcurl then picks the decoder by name from the
+      # REPLY's `Content-Encoding` — so `'gzip, deflate'` still decoded Brotli.
+      # The rule is therefore that the option must not be set at all (#716).
+      - name: 'Nothing asks for a reply it would decode with Brotli (hard gate, #716)'
+        id: no_brotli_decode
+        if: always()
+        run: python3 tools/audit-checks/check_no_brotli_decode.py
+
+      # MySQL ignores case in keywords, so `fullText` IS the reserved word
+      # `FULLTEXT`. A bare reference does not parse, `php -l` cannot see it, and
+      # that is exactly how the statement that saves a transcript shipped unable
+      # to run — throwing after the outside provider had been called and charged
+      # (#276). The reference host moves to MySQL 8.4 on 9 November 2026, which
+      # adds reserved words, so the question is live again (#718).
+      - name: 'A reserved word used as an identifier is backticked or qualified (hard gate, #718)'
+        id: reserved_words_quoted
+        if: always()
+        run: python3 tools/audit-checks/check_reserved_words_quoted.py
+
+      # MySQL 9.7 has no MD5(), SHA1() or SHA() at all (measured on 9.7.4:
+      # ERROR 1305, "FUNCTION <db>.SHA1 does not exist"). Every named database
+      # lock in the portal was built with SHA1(DATABASE()), so on 9.7 every
+      # password sign-in was refused as "Too many failed attempts" and the mail
+      # queue job threw on every run (#887). No test that signs in ran on 9.7,
+      # so this TEXT check is the guard that works on every engine; the check's
+      # own cases run first, so a check that has stopped catching anything
+      # fails here rather than passing quietly.
+      - name: 'No SQL calls a function MySQL 9.7 removed (hard gate, #887)'
+        id: no_removed_sql_functions
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_no_removed_sql_functions.py --selftest
+          python3 tools/audit-checks/check_no_removed_sql_functions.py
+
+      # A snapshot reads the tables one after another, so without ONE consistent
+      # view it can hold half a record - and it still answers success, while the
+      # restore is the thing that finds out. TWO lines give that view, and
+      # measured on 'mysql:8.0.36 --transaction-isolation=READ-COMMITTED',
+      # deleting the first alone broke every snapshot while changing nothing at
+      # all on a server whose own level is REPEATABLE READ. Every self-test here
+      # runs the latter, so no test in this repository can see that fault
+      # return - the #646 situation. This check also pins that the scheduled
+      # backup job records being called, which is what stops the Backup page
+      # showing a schedule nobody set up as though it were running (#581).
+      - name: 'A snapshot is read at one moment and says so (hard gate, #581)'
+        id: snapshot_one_moment
+        if: always()
+        run: python3 tools/audit-checks/check_snapshot_one_moment.py
+
+      # A PDF is kept only when every byte of it was written (#711). `is_file()`
+      # is true for a file that exists and holds nothing, which is what a failed
+      # write leaves behind, so a truncated giving statement was handed back as a
+      # finished one. THE SELF-TEST CANNOT GUARD THIS HALF: a genuine short write
+      # cannot be forced without a quota or a tiny filesystem, and replacing the
+      # byte comparison with "did anything get written" leaves all 23 of its
+      # checks green (measured). It also pins the temporary-name-and-rename shape
+      # and, since the second round of review, create()'s own CALL and the gate
+      # that acts on its answer: `if (false && $whyNot !== '')` there, and
+      # deleting the call while leaving the method in place, each left all 23
+      # self-test checks and the rest of this gate green while create() handed
+      # back the path of a PDF that was never written (#709 round 2's lesson -
+      # when you pin a call, pin the gate that decides whether it is entered).
+      - name: 'A part-written PDF is never kept (hard gate, #711)'
+        id: pdf_write_verified
+        if: always()
+        run: python3 tools/audit-checks/check_pdf_write_verified.py
+
+      # 🧾 #720 is #711's fault in a second file and on a separate code path:
+      # the documents API's base64 branch tested `file_put_contents(...) !==
+      # false`, which accepts a SHORT COUNT, so on a full disk or over a hosting
+      # quota a part-written document got a tblDocuments row and was offered for
+      # download. The multipart branch beside it was already right
+      # (`move_uploaded_file()` answers a boolean), and the two sharing one
+      # `$written` variable is how the wrong test looked like the right one.
+      #
+      # Static, and that is deliberate rather than lazy: a genuine short write
+      # needs a quota or a tiny filesystem, the page refuses anything but an
+      # authenticated POST in its first statements, and its destination basename
+      # is a fixed 36 characters so the long-name trick pdf-write-selftest.php
+      # uses to force a real failure is not available. So the check pins whole
+      # conditions - including that the refusal comes BEFORE the INSERT, which
+      # is #720's own acceptance criterion and the one thing every other pin
+      # stays green through.
+      - name: 'A part-written upload is never recorded (hard gate, #720)'
+        id: document_write_verified
+        if: always()
+        run: python3 -I tools/audit-checks/check_document_write_verified.py
+
+      # And the test OF that check, wired for the same reason as #641's: a
+      # proof that runs once is not a guard (#646). It plants fifteen
+      # weakenings into the real file - the exact fault of #720 put back, `&&
+      # false` on the comparison, the gate moved below the INSERT, one extra
+      # `$whyNotWritten = '';` that silences the gate for ever while every
+      # pinned line stays as written - and requires each to be caught by the
+      # expected complaint AND BY NO OTHER, then restores the file and asserts
+      # its SHA-256. One case must stay GREEN on purpose: a closing brace inside
+      # a string in the gate's body, because a brace walk that cannot step over
+      # string literals cries wolf on correct code.
+      - name: 'That check actually catches things (hard gate, #720)'
+        id: document_write_check_selftest
+        if: always()
+        run: python3 -I tools/document-write-check-selftest.py
+
+      # A network address is personal data, and two rate-limit tables held one
+      # unchanged while NOTHING ever cleared either (#712). The two-factor
+      # bucket paired an account number with an address, so the row was a record
+      # of which person signed in from where, kept indefinitely and outside
+      # every retention rule the portal has. Nothing failed while it was there:
+      # the limits worked and the rows simply accumulated, which is why this is
+      # read from the code rather than tested for.
+      - name: 'No rate-limit row holds a network address (hard gate, #712)'
+        id: no_raw_address_stored
+        if: always()
+        run: python3 tools/audit-checks/check_no_raw_address_stored.py
+
+      # An activity record's WORDS outlive every erasure: an erasure empties the
+      # record's account number and address but keeps its description, and an
+      # installation may keep the log for ever (D-117). 41 writers that put a
+      # person's name, e-mail address, network address or own words there now
+      # write numbers; this stops a new one (#933). The few kept on purpose
+      # (a failed sign-in's typed name, D-137) are named exceptions. A
+      # presence check: it reads names, not values, and its header lists what
+      # it cannot see. Its own planted-fault test runs in the "audit-check
+      # self-tests" step below.
+      - name: 'No activity record is worded from a person''s details (hard gate, #933)'
+        id: activity_descriptions_personal
+        if: always()
+        run: python3 tools/audit-checks/check_activity_descriptions_personal.py
+
+      # Nothing under web/ may ask another website to draw a QR picture (#623).
+      # The rule existed for PHP and had no guard for JavaScript, which is how
+      # the noticeboard bundle's api.qrserver.com fallback went unnoticed. It is
+      # unreachable only because the noticeboard page hands the board the
+      # portal's own address; this also checks that guard is still there.
+      - name: 'No KNOWN outside QR service is reachable (hard gate, #623)'
+        id: no_outside_qr_service
+        if: always()
+        run: python3 tools/audit-checks/check_no_outside_qr_service.py
+
+      # #778 (D-058, D-072): nothing under web/ names a member-identifying
+      # outside host (Gravatar, Google's photo hosts, OpenStreetMap's tiles on
+      # a member's map) except where it is listed, counted and explained, and
+      # Avatar, the page rule and the directory map all go through
+      # Portal\Core\OutsideServices. Presence only; the self-test
+      # tools/outside-services-selftest.php drives the pages. Needs php for
+      # the tokeniser (the runner image ships it) and refuses without it.
+      - name: 'Outside services go through OutsideServices (hard gate, #778)'
+        id: outside_services_gated
+        if: always()
+        run: python3 tools/audit-checks/check_outside_services_gated.py
+
+      # #808 (D-158, D-195): every outside internet name the check can read in
+      # the code under web/ is accounted for -- switched on and off
+      # (OutsideServices::SERVICES), or named on both privacy pages
+      # (OutsideServices::NAMED, ::USED_BY_ORGANISATION; one host may be in
+      # several of those), or listed in the check as sending nobody's details --
+      # counted file by file, never where a browser loads by itself unless the
+      # privacy pages say the browser contacts it; and a listed name no code
+      # uses any more fails too. Its --self-test is run by the audit
+      # self-tests step (#919). Needs php for the tokeniser.
+      - name: 'Every outside company in code is named (hard gate, #808)'
+        id: outside_hosts_named
+        if: always()
+        run: python3 -I tools/audit-checks/check_outside_hosts_named.py
+
+      # #493 P4a: the public door's two feeds keep the shape their schemas
+      # promise to other people's websites, every property is described, and
+      # the check's own validator is proved both ways. The self-test
+      # tools/public-door-selftest.php runs it again over the answers it
+      # captures from the real door.
+      - name: 'The public door''s feeds match their schemas (hard gate, #493)'
+        id: public_door_schema
+        if: always()
+        run: python3 tools/audit-checks/check_public_door_schema.py
+
+      # #493 P4a: the public door reads no session and never Site::id(), runs
+      # its database statements only inside its readers, asks EventVisibility
+      # and PublicWebsite for what is public, gives its renderers no
+      # connection, and is answered before any session starts. Reads PHP with
+      # PHP's own tokeniser and refuses without php.
+      - name: 'The public door reads only through its readers (hard gate, #493)'
+        id: public_door_reads
+        if: always()
+        run: python3 tools/audit-checks/check_public_door_reads.py
+
+      # #493 P4a, round 2 of its check: every web-root file that starts the
+      # portal (index.php, error.php, api-docs/index.php, and any new one) asks
+      # Site::isDoorRequest() and Site::publicAddressUnknown() before any
+      # session starts, so an organisation's public address never answers a
+      # portal page (D-098). A new web-root file is how this would come back.
+      - name: 'Every web-root entry point hands the public door over first (hard gate, #493)'
+        id: webroot_door_handoff
+        if: always()
+        run: python3 tools/audit-checks/check_webroot_door_handoff.py
+
+      # #493 P4a, round 6 of its check: .htaccess refuses every direct PHP
+      # address — /robots.php/x and the like (extra path information), other
+      # PHP endings and capitals included — except the three entry points.
+      - name: '.htaccess refuses every direct PHP address (hard gate, #493)'
+        id: htaccess_php_denied
+        if: always()
+        # The second line plants each known way of making the rule do
+        # nothing (round 7 of P4a's check) and requires each to be reported.
+        run: |
+          python3 tools/audit-checks/check_htaccess_php_denied.py
+          python3 tools/audit-checks/check_htaccess_php_denied.py --self-test
+
+      # Every page that writes its own <head> must also write the description,
+      # canonical address and preview card (#569). Those pages are the ones a
+      # stranger sees — the sign-in page and the public forms — and before #569
+      # none of them wrote any of it, so a shared link showed as a bare
+      # address. This also guards header.php's own require, which hundreds of
+      # ordinary pages depend on and which no page-by-page check would notice.
+      # Its partner is tools/page-head-selftest.php, which fetches real pages.
+      - name: 'Pages write the shared head tags (hard gate, #569)'
+        id: page_head_tags
+        if: always()
+        run: python3 -I tools/audit-checks/check_page_head_tags.py
+
+      # The API description must agree with the code that answers it (#641).
+      # Nothing had ever compared the two, so they drifted for as long as the
+      # file existed: 17 endpoints that answer real requests appeared nowhere
+      # in it, two more were described only under their api/v1 address, and
+      # three operations said in so many words that a legacy address did not
+      # exist when it did. The drift is invisible from either
+      # file alone - you have to hold both at once, which is what this does.
+      # It reads the router's own name pattern and its api/v1 tables, so a
+      # helper file such as _coerce.php needs no exemption and a handler
+      # reachable only through the REST facade is not cried wolf over.
+      - name: 'The API description agrees with the code (hard gate, #641)'
+        id: api_spec_matches_code
+        if: always()
+        run: python3 -I tools/audit-checks/check_api_spec_matches_code.py
+
+      # A form that SAVES a setting installation-wide must not PREFILL it from
+      # the merged settings (#674, #668). $SETTINGS has already merged the
+      # installation's rows with the open organisation's, so a box filled from
+      # it shows the ORGANISATION's value while Save writes the INSTALLATION's.
+      # A global administrator opens the page while in an organisation that has
+      # its own value, sees it, and presses Save without touching anything - it
+      # is now everyone's. That is the wrong direction across a boundary between
+      # two parties, which may be a hosting provider and its customers.
+      # The pending list beside the check has been EMPTY since #943
+      # (11 November 2026), when the last thirteen pages were fixed, so this
+      # runs with --strict: a line added back to that list fails here too.
+      # tools/install-wide-prefill-selftest.php drives those pages over HTTP.
+      - name: 'No form prefills an installation-wide setting from the merged array (hard gate, #674)'
+        id: install_wide_prefill
+        if: always()
+        run: python3 -I tools/audit-checks/check_install_wide_prefill.py --strict
+
+      # A LIMIT an organisation can set is capped by the installation (#668).
+      # Same boundary as the check above and the opposite direction of travel:
+      # there the fault is an organisation's value becoming everyone's, here it
+      # is an organisation raising its own above what the installation allows.
+      # An organisation may hold itself to less and may never choose more. The
+      # fault is completely silent - the save succeeds, the number is stored,
+      # and only the installation's administrator would notice, who may never
+      # look.
+      #
+      # It asks the narrow question rather than grepping for "max": which files
+      # can create a PER-ORGANISATION settings row, and do any write a
+      # limit-shaped key without asking what the installation allows. Two such
+      # files today, both asking. It RESOLVES CONSTANTS, which is the only
+      # reason it works - the live breach it was built for is written as
+      # AnonymousCheckins::RETENTION_KEY and appears nowhere as a literal.
+      - name: 'A limit an organisation can set is capped by the installation (hard gate, #668)'
+        id: limit_settings_capped
+        if: always()
+        run: python3 -I tools/audit-checks/check_limit_settings_capped.py
+
+      # The API description satisfies its own schema, and every property and
+      # parameter explains itself (#641). This project's rule is that where it
+      # produces JSON a schema lives beside it, with a description on every
+      # property, wired into a check "so it actually runs; a schema nothing
+      # executes is a document, not a check". api-spec.json had no schema at
+      # all, which is part of how 286 undescribed properties accumulated.
+      # The validator is dependency-free on purpose: there is no jsonschema
+      # library on the development machine, and a check that cannot be run
+      # before pushing is the #646 failure over again.
+      - name: 'The API description satisfies its own schema (hard gate, #641)'
+        id: api_spec_schema
+        if: always()
+        run: python3 -I tools/audit-checks/check_api_spec_schema.py
+
+      # The words sent to an outside translation company come from the DATABASE,
+      # never from a request (#761). The handler this replaced took the text out
+      # of $_POST and looked nothing up, so its allow-list of tables constrained
+      # the LABEL and not the words: a member could have spent the customer's
+      # money translating anything, and the answer was then cached against a
+      # real row's number, so the next reader of announcement 42 would be shown
+      # text that was never in announcement 42. That fault catches no test by
+      # accident, because the feature goes on working - the button translates,
+      # something comes back, the cache fills. It also pins the allow-list
+      # WHOLE, so adding a table fails on purpose and whoever adds one reads the
+      # comment saying why a prayer request is not on it (D-049).
+      - name: 'Translation reads its text from the database (hard gate, #761)'
+        id: translation_text_from_db
+        if: always()
+        run: python3 -I tools/audit-checks/check_translation_text_from_db.py
+
+      # The translation ENGINE's code is pinned whole (#762, D-059, D-065). It
+      # decides whether a PAID translation is checked against the money and
+      # number limits and what cost is recorded, and no test can reach a paid
+      # provider - so five review rounds each switched the limits off for paid
+      # providers with ONE line that every behavioural test passed, each just
+      # outside whatever region had been pinned. Comments and spacing are free;
+      # any change to the code fails until it is repinned on purpose.
+      - name: 'Translation engine matches its pinned code (hard gate, #762)'
+        id: translation_engine_pinned
+        if: always()
+        run: python3 -I tools/audit-checks/check_translation_engine_pinned.py
+
+      # ONE place writes the replacement anti-forgery token into the page, and
+      # it writes every carrier (#768). FIVE separate copies of that rule
+      # existed and no two agreed about how many places a page holds the token:
+      # portal.js wrote the meta tag alone, event-hub-upload.js and
+      # report-builder.js wrote the tag and the form fields, api-docs wrote the
+      # tag, portal-translate.js wrote all three. Each new one had copied the
+      # NEAREST existing version rather than a shared one, so the incomplete
+      # rule spread and the complete one never did - the comments in
+      # report-builder.js and api-docs both name event-hub-upload.js as their
+      # source. The measured cost: on the Host Console, publishing a chat
+      # prompt rotates the token, so pressing "Send 'We're live'" (#612)
+      # afterwards was refused and the press was lost.
+      #
+      # This fails BOTH ways - an unlisted file that writes a carrier, AND a
+      # listed exception that no longer needs to be one. api-docs/index.php is
+      # the single exception because it loads no portal.js, and the check
+      # re-tests the condition that makes that safe rather than trusting the
+      # note beside it.
+      - name: 'One place writes the form token, and writes every carrier (hard gate, #768)'
+        id: one_csrf_writer
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_csrf_writer.py
+
+      # 🕐 A DAY IS NOT ALWAYS 86,400 SECONDS (#549). The portal is a diary, so
+      # an hour wrong is a congregation arriving at a locked building. Dividing
+      # a span by 86,400 to count DAYS is out by one on the two weekends a year
+      # the clocks change - and it was not hypothetical: the calendar month
+      # view rendered 41 cells where March 2026 needs 42 (a whole day missing,
+      # in London and New York alike), and a weekly pledge was an instalment
+      # out for the rest of its window.
+      #
+      # It reads PHP only, ignores multiplication and constants (a cache TTL
+      # and a cookie expiry want exact seconds and are right), and skips
+      # JavaScript countdowns inside PHP pages - because a check that cries
+      # wolf gets switched off (#483). It does NOT cover #549's mistake 2, a
+      # `diff()` result used as a length, and says so rather than implying it.
+      - name: 'A day is not always 86,400 seconds (hard gate, #549)'
+        id: clock_change_arithmetic
+        if: always()
+        run: python3 -I tools/audit-checks/check_clock_change_arithmetic.py
+
+      # The BEHAVIOURAL half of #768. It is NOT the first test here to drive a
+      # real browser - `tools/layout-audit.mjs` has done so since 30 October
+      # (#569) - but it IS the first wired into a workflow; that one is in
+      # none.
+      #
+      # ⚠️ CHECKING THAT LAST CLAIM NEARLY TURNED IT INTO A FALSE ONE, in a way
+      #    worth knowing. `grep -rln layout-audit .github/workflows/` answers
+      #    THIS FILE - because of the comment you are reading. A search for a
+      #    NAME is answered by any comment mentioning it (#647's shape), and
+      #    the comment had been written minutes earlier.
+      #
+      #    ⚠️ AND THE REMEDY FIRST WRITTEN HERE HAD THE IDENTICAL HOLE, in the
+      #       same breath as describing it: it prescribed
+      #       `... | grep "run:"`, and THIS comment line contains both
+      #       `layout-audit` and `run:`, so it answers one hit - the opposite
+      #       of the claim it was written to support. Drop the comments
+      #       instead, which really does answer nothing:
+      #         grep -rn "layout-audit" .github/workflows/ | grep -v "#"
+      #
+      # The check above reads source; this one loads the real
+      # portal.js, portal-translate.js, event-hub-upload.js and
+      # report-builder.js into Chrome and
+      # asks what they actually do to a page. That distinction is the whole
+      # point: #768's fault was invisible to every HTTP self-test, because the
+      # page SOURCE was correct and only what JavaScript did to it afterwards
+      # was wrong. It is also why #485 ended up pinning a whole script as TEXT
+      # after four rounds of one-edit bypasses - with no way to run the thing,
+      # comparing characters was the only guard left.
+      #
+      # It needs nothing installed beyond node: GitHub's Linux runners carry
+      # Chrome, and node provides a global WebSocket, so the DevTools protocol
+      # needs no package. It serves its own fixture over node's http module, so
+      # it does not need PHP either. If no Chromium-family browser is found it
+      # REFUSES loudly rather than skipping - a browser-only fault guarded by a
+      # test that silently did not run is the #646 shape.
+      # ⚠️ NOTHING HERE HAD EVER PINNED A NODE VERSION - which is NOT the same
+      #    as "the first step that runs node", as an earlier version of this
+      #    comment claimed. `portal-selftests.yml` already runs
+      #    `node --version`, and three self-tests there run a page's script in
+      #    Node. The command quoted for it (`grep -rn setup-node`) proves the
+      #    pinning claim, not the running claim: measuring one thing and
+      #    writing the conclusion about another is the shape #694 round 6
+      #    records.
+      #
+      #    ⚠️ AND THE SENTENCE SAYING SO CITED A LINE NUMBER, two sentences
+      #       before denying that it did - and the number was off by one (573
+      #       is the `if command -v node` guard; `node --version` is on 574).
+      #       Cite by file, which is what the rule actually asks for: line
+      #       numbers move, issue numbers and commit hashes do not.
+      #
+      #    The consequence worth knowing: those self-tests still take the
+      #    runner's default node, so pinning here does not cover them.
+      #
+      #    The test needs a global `WebSocket`. On a runner defaulting to an
+      #    older node it would throw `WebSocket is not defined` and this step
+      #    would be RED on every pull request - a new check that fails for its
+      #    own reasons gets ignored or switched off (#483). `22` is chosen as
+      #    the oldest line that provides it. `tools/layout-audit.mjs`, which
+      #    has driven a browser the same way since 30 October, already records
+      #    node 22 as where that global arrived - so this is not an invention,
+      #    though it was not re-measured here (only v26.11.1 was). If the
+      #    resolved 22.x somehow lacks it, the test refuses loudly and names
+      #    the reason rather than dying obscurely.
+      - name: 'Node for the browser test (#768)'
+        if: always()
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 'The form token really reaches every carrier, in a browser (#768)'
+        id: csrf_carriers_browser
+        if: always()
+        run: node tools/csrf-carriers-selftest.mjs
+
+
+      # 🎨 D-091: the colours worked out from an organisation's own colour are
+      #    really the ones a browser applies — the style block outweighs
+      #    portal.css — and every pair a person reads is at least 4.5:1, in
+      #    both themes. Needs a browser and PHP (the runner image has both);
+      #    it REFUSES rather than skipping without them.
+      - name: 'Brand colours read in a real browser (D-091)'
+        id: brand_colour_browser
+        if: always()
+        run: node tools/brand-colour-selftest.mjs
+
+      # 📵 #865: the offline page tries again by itself, and sw.js never keeps a
+      #    copy of anything marked "private" -- both in a real browser. Needs a
+      #    browser and PHP (the runner image has both); it REFUSES rather than
+      #    skipping without them.
+      - name: 'Offline page retries, and sw.js refuses private copies, in a real browser (#865)'
+        id: offline_page_browser
+        if: always()
+        run: node tools/offline-page-selftest.mjs
+
+      # 📱 #848: every page header (a page's <h1> and its buttons) is drawn in
+      #    a real browser at 320 and 390px with the real portal.css, and must
+      #    fit. The headers come from the page source, by the audit check
+      #    below, so the two cannot disagree about which headers exist. Needs
+      #    a browser, PHP, python3 and the internet (Bootstrap and Font
+      #    Awesome come from their CDNs, as on a real page); it REFUSES rather
+      #    than skipping without them.
+      - name: 'Every page header fits a phone, in a real browser (#848)'
+        id: page_headers_wrap_browser
+        if: always()
+        run: node tools/page-headers-wrap-selftest.mjs
+
+      # 🌍 #942, D-133: the installer's country suggestion promises to send
+      #    nothing anywhere. Every installer answer carries a strict Content
+      #    Security Policy (web/_install/csp.php). It refuses scripts without the
+      #    nonce, handlers, javascript: addresses, fetch, beacons and WebSockets;
+      #    it does NOT stop a navigation, a cdn.jsdelivr.net stylesheet, a DNS
+      #    hint or window.open. This text pin guards ONLY the suggestion script:
+      #    any change to it fails here until it is re-pinned with --repin, in
+      #    front of a reviewer. The installer's other three scripts are guarded
+      #    by nothing but review.
+      - name: 'The installer country suggestion script is as pinned (hard gate, #942)'
+        id: installer_country_pinned
+        if: always()
+        run: python3 -I tools/audit-checks/check_installer_country_script_pinned.py
+
+      # The browser test proves the policy in a real browser on the REAL
+      # installer page served by PHP: the page works under it, and six planted
+      # sends (a <SCRIPT> in capitals, the double escape, onload=, srcdoc, a
+      # javascript: address, a PHP-built tag) all reach a listener with the
+      # policy off and none with it on. Needs a browser and PHP (the runner
+      # image has both); it REFUSES rather than skipping without them.
+      - name: 'The installer browser rule, proved in a real browser (#942)'
+        id: installer_country_browser
+        if: always()
+        run: node tools/installer-country-script-selftest.mjs
+
+      # The test OF both checks above (#641, #646). Adding `and False` to any of
+      # their conditions leaves the check itself green - measured on eight
+      # separate conditions, not supposed. This plants 26 faults into the real
+      # files, requires each to be caught BY THE EXPECTED check and by nothing
+      # else, restores every file byte-for-byte, and then runs 35 cases against
+      # the hand-written validator directly, in both directions - because an
+      # end-to-end plant cannot reach a keyword api-spec.json does not happen to
+      # use, which is how a neutered `enum` check once left both green.
+      # Wired here rather than left in an evidence folder because a proof that
+      # runs once is not a guard: that is the whole lesson of #646.
+      - name: 'Those checks actually catch things (hard gate, #641)'
+        id: api_spec_check_selftest
+        if: always()
+        run: python3 -I tools/api-spec-check-selftest.py
+
+      # No call to a cURL close function PHP 8.5 deprecated (#673). Each one
+      # wrote a "Deprecated" line to the error log every time it ran, which
+      # buries real faults in noise. NOT every outside call the portal makes:
+      # SafeFetch, WebPush, MailerGoogle and Auth had already removed theirs,
+      # so fetching a typed address, sending a push and sending mail were
+      # never affected - saying otherwise overstates it.
+      # It reads the code through PHP's own tokeniser, not by searching text,
+      # because 21 comment lines across 19 files MENTION curl_close to explain
+      # why there is no call, and a text search reports every one as a fault.
+      # (It was 6 before this package; the package added the other 15 notes.)
+      # It covers BOTH spellings: curl_close() and \curl_close(), which PHP
+      # tokenises differently, in any mix of capitals. The first version missed
+      # the backslash form and so reported clean on a real deprecation - a
+      # leading backslash is ordinary style in namespaced code, and 14 of the
+      # 15 files this package changed are namespace Portal\Core.
+      # curl_multi_close() is deliberately NOT covered: measured on 8.5.11, it
+      # raises no notice, and flagging it would make the check cry wolf.
+      - name: 'No deprecated cURL close call (hard gate, #673)'
+        id: no_curl_close
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_curl_close.py
+
+      # The test OF that check, in both directions (#646). A guard that only
+      # ever says "clean" is worse than none, because it is believed. This
+      # proves a real call IS refused and that a comment, a doc block, a string
+      # and a method of the same name are NOT - and that scanning nothing is
+      # treated as a failure rather than a pass.
+      - name: 'That check actually catches things (hard gate, #673)'
+        id: no_curl_close_selftest
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_curl_close.py --selftest
+
+      # Every list of permitted event statuses matches what tblEvents.status
+      # actually accepts (#676). Three writers allowed "archived", which the
+      # column has never had, and omitted "postponed", which it has. Strict
+      # since #593 that is a 500; BEFORE #593 the column stored the EMPTY
+      # STRING, which no status filter can find - it still shows on the manage
+      # list, with a blank badge (migration 230 gives those back as drafts).
+      # It is scoped to files that WRITE tblEvents, and looks for a literal
+      # status only in a window after such a statement. An earlier version did
+      # neither and reported 14 faults, all false - "confirmed" is an RSVP's
+      # status, "pending_review" an erasure request's. Measured on the SHIPPED
+      # check: removing the file scoping alone brings back ONE, not 14, so the
+      # window is what does most of that work. A check that cries wolf gets
+      # switched off.
+      - name: 'Event statuses match the database column (hard gate, #676)'
+        id: event_status_matches_column
+        if: always()
+        run: python3 -I tools/audit-checks/check_event_status_matches_column.py
+
+      # The test OF that check (#646). It reads BOTH shapes a list can take -
+      # inline in the in_array call, and assigned to a variable first. The
+      # first version read only the inline shape, so events/api/update.php,
+      # one of the three files #676 is about, was never examined and putting
+      # "archived" back into it left the check GREEN while it reported three
+      # lists checked. Planting the fault is what found that.
+      - name: 'That check actually catches things (hard gate, #676)'
+        id: event_status_selftest
+        if: always()
+        run: python3 -I tools/audit-checks/check_event_status_matches_column.py --selftest
+
+      # Every table that points at an event must be named in
+      # SeriesRepattern::ATTACHMENTS (#669). That constant is the only thing
+      # stopping a series pattern change from hiding a date which carries
+      # somebody's attendance, a booked room, a child's check-in or a
+      # registration — and it is the worst possible shape for a safety list,
+      # because it LOOKS complete whatever is in it. Add a table with an
+      # eventID COLUMN and say nothing, and its rows become invisible to that
+      # page: the first pattern change afterwards hides the dates they hang
+      # off, nothing fails, and nothing is logged.
+      #
+      # THE COLUMN, NOT A FOREIGN KEY. The first version of this list was built
+      # from the schema's foreign keys, and two tables name an event without
+      # one - tblEventRSVPs, which holds every member's going/maybe/no answer,
+      # and tblZoomMeeting. Both were missing from it as a result.
+      #
+      # A hard gate, because there is nothing to weigh up. The check fails
+      # BOTH ways — a table missing from the constant, and an entry naming a
+      # table that no longer has such a key — and the second direction is the
+      # one that makes a list rot quietly, which is how the migration
+      # harness's own exception lists went stale unnoticed.
+      - name: 'Every table pointing at an event is accounted for (hard gate, #669)'
+        id: series_attachments_complete
+        if: always()
+        run: python3 -I tools/audit-checks/check_series_attachments_complete.py
+
+      # The seven lines of free text a PERSON decides about during an erasure
+      # are exactly the seven the owner agreed on 3 November 2026, and every one
+      # of them can really be emptied (#724).
+      #
+      # It fails BOTH ways, and the second direction is the silent one: a column
+      # that LOSES its `needsReview` marker simply stops being offered, so the
+      # erasure stops refusing and a request closes with somebody's own words
+      # still in it and nothing saying so. This check is the only thing that
+      # notices.
+      #
+      # WIRED HERE BECAUSE IT RAN IN NO WORKFLOW AT ALL until this fix round —
+      # the #646 shape re-created. `.githooks/pre-push` globs
+      # `tools/audit-checks/*.py`, so it did run locally before a push, but that
+      # hook is turned on per clone and `git push --no-verify` skips it. The
+      # standing rule after #646 is that these guards are hard gates on every
+      # pull request.
+      - name: 'The free text a person decides about is the agreed seven (hard gate, #724)'
+        id: erasure_review_items
+        if: always()
+        run: python3 -I tools/audit-checks/check_erasure_review_items.py
+
+      # 🚧 TWO CHECKS THAT USED TO PRINT A PROBLEM AND STILL EXIT 0 (the owner,
+      # 4 November 2026 — D-046; #730 and #747). Both reported exactly ONE
+      # complaint and both complaints were measured FALSE, so each sat in every
+      # pull request's output teaching the next reader to stop reading — which
+      # is how `check_schema_seed_parity.py`'s TRUE finding nearly let migration
+      # 223 ship unrecorded (#647).
+      #
+      # The order mattered: the false alarms were fixed FIRST, because gating a
+      # check that cries wolf blocks every push (#483). Both now exit 1 on a
+      # finding whatever arguments they are given, so the pre-push hook — which
+      # globs the folder and passes none — blocks as well. These steps exist so
+      # that a MERGE is also stopped: the hook is turned on per clone and
+      # `git push --no-verify` skips it.
+      #
+      # Both are ALSO read by the heuristic step further down, which puts their
+      # output in the bot comment. That is deliberate: the comment explains, the
+      # gate refuses.
+      - name: 'bind_param() tells the database the right number of values (hard gate, #730)'
+        id: bind_param_arity
+        if: always()
+        run: python3 -I tools/audit-checks/check_bind_param_arity.py
+
+      - name: 'Every key a fresh install declares, an upgrade also gets (hard gate, #747)'
+        id: fk_references_unique_key
+        if: always()
+        run: python3 -I tools/audit-checks/check_fk_references_unique_key.py
+
+      # The capability registry and its storage cannot drift (#727). A HARD
+      # GATE because the thing it guards is invisible: one word in
+      # `Capabilities::CAPABILITIES` decides whether #724's erasure review
+      # falls open for a global administrator who has not been given the Data
+      # Controller role, and changing it looks like nothing on every page.
+      # It also fails when a capability is offered that nothing asks, which is
+      # #671's shape -- a control with a Save button that changes nothing.
+      - name: 'The capability registry and its storage agree (hard gate, 727)'
+        id: capability_registry
+        if: always()
+        run: python3 -I tools/audit-checks/check_capability_registry.py
+
+      # No NEW hard-coded role gate (#739). #727 and #739 converted every
+      # feature gate from `App::hasRole('some_role')` to a capability an
+      # organisation can point at roles of its own. This is the half that
+      # stops that being undone one feature at a time -- which is the way it
+      # would be undone, because each individual `App::hasRole()` looks
+      # reasonable on its own and matches whatever the file around it used to
+      # do. A HARD GATE on the owner's decision of 3 November 2026 that a
+      # capability is "the mechanism going forward for all new features".
+      # It fails BOTH ways: an unlisted call, and a listed exception that has
+      # stopped being true. It pins `Roles::has()` as well, because that
+      # answers the same question one level down and would otherwise be a
+      # search-and-replace away from making the whole check decorative.
+      - name: 'No new hard-coded role gate (hard gate, 739)'
+        id: no_new_role_gates
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_new_role_gates.py
+
+      # What the portal TELLS a customer is tested is what is really tested
+      # (#475). `DbServer::TESTED_LINES` names the database release lines the
+      # migration harness runs on, and the sentence a customer reads is built
+      # from it. This compares the constant with the matrix in
+      # `e2e-migrations.yml` and fails BOTH ways; the dangerous direction is a
+      # line the constant CLAIMS and nothing runs, because the portal then
+      # tells somebody their version is tested when it is not.
+      #
+      # WIRED HERE BECAUSE IT RAN IN NO WORKFLOW AT ALL when it was written —
+      # the #646 shape re-created in the very package that cites #646, and
+      # found by the independent check, not by me. **This file names every
+      # audit script individually; there is NO folder glob in any workflow
+      # here.** `.githooks/pre-push` does glob the folder, which is what misled
+      # me — but that hook is turned on per clone and `git push --no-verify`
+      # skips it. **A new script under `tools/audit-checks/` is not wired up
+      # until it is named in this file.**
+      - name: 'What the portal says is tested is what is tested (hard gate, #475)'
+        id: tested_db_lines
+        if: always()
+        run: python3 -I tools/audit-checks/check_tested_db_lines.py
+
+      # A help page never points at a runbook section that has gone (#744).
+      # The owner chose on 4 November 2026 to make this binding rather than
+      # advisory, knowing it binds everybody: the in-app help is what an end
+      # user actually reads, and `help/disaster-recovery.php` had been pointing
+      # at a "runbook section 4.4" that #488 removed — found by hand, weeks
+      # later, on the one page somebody opens when something has already gone
+      # wrong (#583).
+      #
+      # It judges ONE mechanical thing. It cannot tell whether any advice is
+      # correct, and its own header says so rather than implying the help is
+      # verified.
+      - name: 'No help page points at a runbook section that has gone (hard gate, #744)'
+        id: help_page_references
+        if: always()
+        run: python3 -I tools/audit-checks/check_help_page_references.py
+
+      # The decision register is kept, and a decision taken twice is VISIBLE
+      # (the owner, 4 November 2026 — D-027).
+      #
+      # Said after noticing the same question had been asked more than once. It
+      # had: whether `alpha` should refuse a change until the tests pass was
+      # asked THREE times on 3-4 November and answered three different ways
+      # (D-020, D-021, D-024). The cause was structural — decisions were
+      # recorded in four places and none was complete, so there was nothing to
+      # search.
+      #
+      # `docs/decisions/` holds one file per decision, OUTSIDE any assistant's
+      # folder, because a record in `.claude/` is invisible to every other tool
+      # unless it is copied — and copies are the fault. This gate tests the
+      # register's SHAPE (rows well formed, numbers never reused,
+      # supersessions pointing both ways, the index complete) and that the
+      # instruction files POINT rather than restate.
+      #
+      # It CANNOT tell whether anybody searched the register before asking, nor
+      # whether a decision is true. Those are habits, not checks, and its own
+      # header says so.
+      - name: 'The decision register is kept and pointed to, not restated (hard gate)'
+        id: decisions_recorded
+        if: always()
+        run: python3 -I tools/audit-checks/check_decisions_recorded.py
+
+      # 📄 #852. Six pages drew their page list with one copied loop that put a
+      # "…" at FIXED positions, so a long list's first page read « 1 2 3 … … 6 ».
+      # All six now print one "…" per run of hidden pages. This fails if the
+      # fixed-position shape is copied back. It reads one literal shape only;
+      # the behaviour is tested by tools/top-bar-selftest.mjs on two pages.
+      - name: 'A page list prints one "…" per gap, never one per position (hard gate)'
+        id: pagination_one_ellipsis
+        if: always()
+        run: python3 -I tools/audit-checks/check_pagination_one_ellipsis.py
+
+      # 📱 #848. A page header is a flex row holding the page's <h1> and its
+      #    buttons, and a flex row does not wrap unless told to, so on a phone
+      #    the buttons ran off the screen. ONE rule in portal.css now lets
+      #    every such row wrap below 768px, keyed on the row's shape. This
+      #    fails if that rule is changed or removed, or if a page's <h1> is in
+      #    a shape the rule cannot reach (more than two levels inside its row,
+      #    or a row told flex-nowrap). Whether a header FITS is measured by
+      #    tools/page-headers-wrap-selftest.mjs, not here.
+      - name: 'Every page header can wrap on a phone (hard gate, #848)'
+        id: page_headers_wrap
+        if: always()
+        run: python3 -I tools/audit-checks/check_page_headers_wrap.py
+
+      # 🌍 #763. A member could choose their interface language, the choice was
+      #    stored, and nothing applied it: the question was asked during
+      #    start-up, before their session existed, so the two answers that
+      #    live in the session were skipped on every request. The switcher had
+      #    the same fault and it was worse, because it is the only thing that
+      #    has ever written tblUsers.locale. This gate fails when either call
+      #    goes missing, when either sits before Auth::ensureSession(), and
+      #    when start-up makes either call again.
+      - name: 'The language question is asked after the session starts (hard gate, #763)'
+        id: member_language_applied
+        if: always()
+        run: python3 -I tools/audit-checks/check_member_language_applied.py
+
+      # 🕐 #777. A column declared TIME holds a reading from a clock, and a time
+      #    on a clock is not a point in history until something gives it a date
+      #    AND a zone. `strtotime('01:30')` gives it today's date in PHP's own
+      #    default zone — and on the morning the clocks go forward that reading
+      #    does not exist, so PHP moves it an hour. Four pages did exactly that.
+      #    The column names come out of full_schema.sql, so a new TIME column is
+      #    covered without anybody remembering.
+      - name: 'A clock reading is never made a moment (hard gate, #777)'
+        id: clock_time_not_a_moment
+        if: always()
+        run: python3 -I tools/audit-checks/check_clock_time_not_a_moment.py
+
+      # 🕐 #785. The same mistake on the way IN, which is the worse direction:
+      #    a reader shows a wrong hour until somebody fixes it, a writer stores
+      #    it for ever. A handler that builds a moment from a posted reading,
+      #    formats it back and binds it into the place that fills a clock
+      #    column stores the moved hour on the morning the clocks go forward.
+      #    Two such faults (the room booking and the public event form) were
+      #    found by eye, never by a check. This follows the VALUE with PHP's
+      #    tokeniser, inside one function, to the `?` it fills.
+      - name: 'A clock reading is never STORED through a moment (hard gate, #785)'
+        id: clock_writes_not_moments
+        if: always()
+        run: python3 -I tools/audit-checks/check_wall_clock_writes_not_moments.py
+
+      # And the test OF that check: every shape it claims to see is planted
+      #    in a fixture tree and must be reported exactly, and every
+      #    must-stay-green case must stay green. A guard is worth what its
+      #    plants prove (#763, #775), and a proof that runs once is not a
+      #    guard (#646).
+      - name: 'That check actually catches things (hard gate, #785)'
+        id: clock_writes_selftest
+        if: always()
+        run: python3 -I tools/wall-clock-writes-selftest.py
+
+      # 🌍 #782. "Never hard-code a zone": an organisation's zone is
+      #    Site::timezone() (#604). Eighteen places wrote "Europe/London" as
+      #    the answer when nobody had chosen, so a church in Sydney had its
+      #    livestream countdown, its hall's bookings and its quiet hours on
+      #    London's clock. This fails on any zone name written as a quoted
+      #    value in the PHP or JavaScript under web/ that is not on the
+      #    gate's own reasoned list, AND on a listed entry that no longer
+      #    matches what is there. It reads PHP with PHP's tokeniser, so a
+      #    comment recording the old fault is never mistaken for it.
+      - name: 'No time zone is built in (hard gate, #782)'
+        id: no_built_in_time_zone
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_built_in_time_zone.py
+
+
+      # 🔑 ONE PLACE HASHES AND STORES A PASSWORD (#728).
+      #
+      # Before #728 eight places did it with their own SQL. Every one was
+      # correct about the hashing; what could not be done was enforce a RULE
+      # about passwords anywhere. #586 was exactly such a rule - a password
+      # cannot be stored for an account with no sign-in row - and its fix was a
+      # read-back inside ONE page's transaction, which protected that page
+      # alone and asked only whether a hash was PRESENT.
+      #
+      # Without this gate the conversion gets undone one feature at a time,
+      # which is #739's lesson in a path where the cost is a member who cannot
+      # sign in, or a password the portal said it saved and did not.
+      #
+      # It fails BOTH ways: an unlisted writer, and a named exception that has
+      # stopped being one. Its own header states what it cannot see.
+      - name: 'One place hashes and stores a password (hard gate)'
+        id: one_password_writer
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_password_writer.py
+
+      # 🚪 A membership is switched off or on, and its leaving moment written, by
+      #    ONE class (#934, D-211): `Portal\Core\Memberships`. A second writer
+      #    would make "has this person left?" mean two things and could start a
+      #    deletion clock on somebody who only paused. It fails BOTH ways; its own
+      #    header states what it cannot see (a statement built by sprintf).
+      - name: 'A membership is switched off by one class (hard gate)'
+        id: one_membership_switch
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_membership_switch.py
+
+      - name: 'A membership is switched off by one class (self-test, hard gate)'
+        id: one_membership_switch_selftest
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_membership_switch.py --self-test
+
+      # 🔑 A request that SPENDS the form token must hand back the next one
+      #    (#1134, #768). Four handlers did not and the next Save was refused.
+      #    Needs `php` on the path (it asks PHP's own tokeniser); fails both ways.
+      - name: 'A token-spending handler hands back the next token (hard gate)'
+        id: json_spenders_return_token
+        if: always()
+        run: python3 -I tools/audit-checks/check_json_spenders_return_token.py
+
+      - name: 'A token-spending handler hands back the next token (self-test, hard gate)'
+        id: json_spenders_return_token_selftest
+        if: always()
+        run: python3 -I tools/audit-checks/check_json_spenders_return_token.py --self-test
+
+      # 📝 No page sends a reader to a developer-only file (#1138): a customer
+      #    has no DEV_NOTES.md. Reads PHP's own tokens, so a mention in a PHP
+      #    comment is allowed and one in HTML, a string or a heredoc is not.
+      - name: 'No page names a developer-only file (hard gate)'
+        id: no_developer_notes_on_pages
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_developer_notes_on_pages.py
+
+      - name: 'No page names a developer-only file (self-test, hard gate)'
+        id: no_developer_notes_on_pages_selftest
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_developer_notes_on_pages.py --self-test
+
+      # 💷 A money record's currency is written by ONE rule (#966, D-139):
+      #    an UPDATE that writes it goes through Currency::onEdit(), and a
+      #    child row takes its parent's. "An edit relabels a record" failed
+      #    two check rounds running, each through a new caller's own branch.
+      - name: 'A money record keeps its currency (hard gate)'
+        id: currency_writes
+        if: always()
+        run: python3 -I tools/audit-checks/check_currency_writes.py
+
+      # 💷 #1004: money is never turned into hundredths through a float. Its
+      #    own --self-test is found and run by the audit self-tests step (#919).
+      - name: 'Money is never multiplied as a float (hard gate)'
+        id: no_float_money
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_float_money.py
+
+      # 🧹 #1003: no call to a function PHP deprecates (asks PHP for the list;
+      #    php -l exits 0 on a deprecation). Its own --self-test is found and
+      #    run by the audit self-tests step (#919).
+      - name: 'No deprecated PHP function called (hard gate, #1003)'
+        id: no_deprecated_php_functions
+        if: always()
+        run: python3 -I tools/audit-checks/check_no_deprecated_php_functions.py
+
+      # 🔮 PHP 8.6 deprecations that no other check can see (a name PHP reserves,
+      #    `return` in `finally`, setAccessible() ...) and the two lines that
+      #    keep argument values out of 8.6's warning text. Reads source only, so
+      #    the runner's PHP 8.3 is fine. Its own --self-test is run by the audit
+      #    self-tests step (#919). Blocks now.
+      - name: 'No PHP 8.6 deprecation or 8.6 hardening missing (hard gate)'
+        id: php86_compat
+        if: always()
+        run: python3 -I tools/audit-checks/check_php86_compat.py
+
+      # 🗂️ A worker's data download lists every record that keeps their name
+      #    as the worker (#929, D-142): each `retain` instruction on a worker
+      #    column in GdprEraser::catalogue() must be in
+      #    recordsCarryingYourName()'s list, and the list must hold nothing
+      #    else. Asks PHP (set up above) for the real instruction list and
+      #    reads the method through PHP's tokeniser. Its self-test runs in the
+      #    step below with every other audit self-test (#919).
+      - name: 'A worker download lists records carrying their name (hard gate)'
+        id: worker_records_listed
+        if: always()
+        run: python3 -I tools/audit-checks/check_worker_records_listed.py
+
+      # 🔀 #1064 (D-185): every column that holds an account number is known to
+      #    Portal\Core\AccountMerge, so a merge can never leave a new table's
+      #    rows naming the duplicate account. Fails both ways (an unlisted
+      #    account column; a listed column that is gone). Reads text only. Its
+      #    self-test runs in the audit self-tests step with the others (#919).
+      - name: 'The account merge knows every account-number column (hard gate, #1064)'
+        id: account_merge_columns
+        if: always()
+        run: python3 -I tools/audit-checks/check_account_merge_columns.py
+
+      # 🙈 #988: a record that names nobody is written only where a page
+      #    promises anonymity. Logger::activityNamingNobody() leaves out the
+      #    account, session fingerprint and facts, address, browser and headers;
+      #    this names every file allowed to call it, failing both ways.
+      - name: 'Records that name nobody are only where anonymity is promised (hard gate, #988)'
+        id: activity_naming_nobody
+        if: always()
+        run: python3 -I tools/audit-checks/check_activity_naming_nobody.py
+
+      # 🌐 #1019 (D-178): every column shaped like a network address has a
+      #    sentence in the personal-data catalogue saying how long it is kept,
+      #    which the privacy pages print; a sentence saying "No time limit is
+      #    set yet" must match the pending list, both ways. Not --strict yet:
+      #    the columns on tools/audit-checks/network_address_period_pending.txt
+      #    still have no period (the consent record waits on #934; the check
+      #    prints the list, so the count is not kept here).
+      - name: 'Every network-address column says how long it is kept (hard gate, #1019)'
+        id: network_address_periods
+        if: always()
+        run: python3 -I tools/audit-checks/check_network_address_periods.py
+
+      # 📰 Every release carries plain-English notes written by hand (#1166,
+      #    D-225). Fails when the file is badly formed, or when this pull
+      #    request changes web/ and adds no line to it (and not every such
+      #    commit says "Release-note: none"). It cannot tell whether a line is
+      #    true. Its --self-test is run by the audit self-tests step (#919).
+      - name: 'A change under web/ has a plain-English release note (hard gate)'
+        id: release_notes
+        if: always()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The pull request's OWN tip, not HEAD: HEAD here is GitHub's trial
+          # merge, which also holds whatever reached the base branch since
+          # (#1169).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I tools/audit-checks/check_release_notes.py --base "$BASE_SHA" --head "$HEAD_SHA"
+
+      # 🏷️ The rule that names a release stands twice in package.yml, and the
+      #    release notes are written inside it. This lifts both out and drives
+      #    them against a made-up repository (D-225). Needs no network.
+      - name: 'A release is named and described by the proved rule (hard gate)'
+        id: name_release
+        if: always()
+        run: bash tools/package/name-release-selftest.sh
+
+      # 🧪 EVERY AUDIT CHECK'S OWN SELF-TEST, FOUND RATHER THAN LISTED (#919).
+      #
+      # Several checks above carry a self-test (planted faults each must report,
+      # correct code each must not), and until #919 GitHub ran only the ones a
+      # step here happened to name. check_inline_scripts_have_nonce.py
+      # --self-test was named by NO workflow at all, and bind_param_arity's and
+      # backup_column_types' only in workflows GitHub has never registered
+      # (#754), so for those three a check that had stopped catching anything
+      # would have passed here unnoticed.
+      #
+      # tools/audit-check-selftests.py reads every tools/audit-checks/*.py with
+      # Python's parser, runs each one that takes --self-test or --selftest (nine
+      # on 11 November 2026), and fails on any not green. It ALSO fails when it
+      # cannot trust its own finding: a flag spelled some third way, a self-test
+      # function no flag reaches, both spellings in one check, a check it cannot
+      # parse, or none found. So a new check's self-test is gated here with no
+      # edit to this file. Needs php on the runner (the sign-in check's
+      # self-test reads PHP with PHP's own tokeniser), which ubuntu-latest has,
+      # as the sign-in step above already relies on.
+      #
+      # The steps above that already run six of these self-tests by name STAY,
+      # on purpose: each pairs a check with its own self-test under that
+      # check's own name, so a failure is reported where a reader looks first,
+      # and they do not depend on this finder working. The cost is about six
+      # seconds of running those six twice.
+      - name: 'Every audit check''s own self-test passes (hard gate, #919)'
+        id: audit_check_selftests
+        if: always()
+        run: python3 -I tools/audit-check-selftests.py
+
+
+      # =====================================================================
       # Summary in the Actions UI
       # =====================================================================
+      # 📋 The ten gates wired by #646 are deliberately NOT listed one by one
+      #    below: the summary would become a wall of names, and a failing step
+      #    already shows itself in the Actions list. One line says they ran, so
+      #    a reader of the summary can tell the difference between "they all
+      #    passed" and "they are not wired", which was the whole problem #646
+      #    was about.
       - name: Job summary
         if: always()
+        # 🧾 New lines take their outcome through `env:`, never `${{ ... }}`
+        #    inside the script: the whole script counts towards GitHub's
+        #    21,000-character ceiling once it holds one expression (#745).
+        env:
+          AUDIT_SELFTESTS_OUTCOME: ${{ steps.audit_check_selftests.outcome }}
         run: |
           {
             echo "### PR Security Checks"
             echo
-            echo "- PHP lint: passed (hard gate)"
-            echo "- gitleaks: see step output / artifact"
-            if [[ "${{ steps.heuristics.outputs.no_changes }}" == "true" ]]; then
-              echo "- Heuristic scans: no PHP files changed in web/ — skipped"
+            # Each line says what its step's own outcome was. "PHP lint" used
+            # to be printed as "passed" whatever had happened, and this step
+            # runs always, so a failed lint was summed up as a pass.
+            echo "- PHP lint: ${{ steps.php_lint.outcome }} (hard gate)"
+            echo "- Account-change guard: ${{ steps.account_guard.outcome }} (hard gate)"
+            echo "- One place decides the PHP version: ${{ steps.php_version_one_place.outcome }} (hard gate)"
+            # Its OWN line, deliberately NOT inside the #646 loop below: this
+            # guard is #623's, and adding it there made that loop's label say
+            # "the ten guards" over eleven results. This file has been bitten by
+            # a stale count before.
+            echo "- No known outside QR service is reachable: ${{ steps.no_outside_qr_service.outcome }} (hard gate, #623)"
+            # Its own line rather than joining the "#646 ten" list above, which
+            # says "ten" and would then be wrong - the exact shape of staleness
+            # this file keeps being caught by.
+            echo "- No table name is compared with capitals mattering: ${{ steps.table_name_comparisons.outcome }} (hard gate, #697)"
+            echo "- Pages write the shared head tags: ${{ steps.page_head_tags.outcome }} (hard gate, #569)"
+            # Its own line, again deliberately NOT inside the #646 loop below,
+            # which says "ten" and would be wrong the moment anything joined it.
+            echo "- The free text a person decides about is the agreed seven: ${{ steps.erasure_review_items.outcome }} (hard gate, #724)"
+            echo "- bind_param() tells the database the right number of values: ${{ steps.bind_param_arity.outcome }} (hard gate, #730)"
+            echo "- Every key a fresh install declares, an upgrade also gets: ${{ steps.fk_references_unique_key.outcome }} (hard gate, #747)"
+            echo "- One place writes the form token, and writes every carrier: ${{ steps.one_csrf_writer.outcome }} (hard gate, #768)"
+            echo "- A day is not always 86,400 seconds: ${{ steps.clock_change_arithmetic.outcome }} (hard gate, #549)"
+            echo "- The form token really reaches every carrier, in a browser: ${{ steps.csrf_carriers_browser.outcome }} (#768)"
+            echo "- Brand colours read in a real browser: ${{ steps.brand_colour_browser.outcome }} (D-091)"
+            echo "- Every audit check's own self-test passes: ${AUDIT_SELFTESTS_OUTCOME} (hard gate, #919)"
+            echo "- The installer country suggestion script is as pinned: ${{ steps.installer_country_pinned.outcome }} (hard gate, #942)"
+            echo "- The installer browser rule, proved in a real browser: ${{ steps.installer_country_browser.outcome }} (#942)"
+            # The ten guards wired by #646, as ONE line unless something failed.
+            # Ten separate lines would bury the rest of the summary; what a
+            # reader needs is to tell "they all passed" from "they are not
+            # wired at all", which is the state #646 was about.
+            gates646=""
+            for entry in \
+              "every two-factor gate takes the sign-in away first:${{ steps.twofa_gate_order.outcome }}" \
+              "a page that writes twice returns the form token:${{ steps.csrf_rotation_returned.outcome }}" \
+              "a column an erasure clears can be emptied:${{ steps.erasure_columns_nullable.outcome }}" \
+              "every inline script carries its nonce:${{ steps.inline_scripts_have_nonce.outcome }}" \
+              "the mail library stands alone:${{ steps.maillib_stands_alone.outcome }}" \
+              "membership questions are scoped to one organisation:${{ steps.membership_queries_scoped.outcome }}" \
+              "no organisation takes a reserved key:${{ steps.reserved_site_keys.outcome }}" \
+              "every role key really exists:${{ steps.role_keys.outcome }}" \
+              "no record stores a session identifier:${{ steps.session_id_not_stored.outcome }}" \
+              "a long job sets its own time limit:${{ steps.time_limit_calls.outcome }}" ; do
+              label="${entry%:*}"
+              outcome="${entry##*:}"
+              if [[ "$outcome" != "success" ]]; then
+                gates646="${gates646}  - ${label}: ${outcome}"$'\n'
+              fi
+            done
+            if [[ -z "$gates646" ]]; then
+              echo "- The ten guards wired by #646: all passed (hard gates)"
             else
-              echo "- Heuristic scans: ${{ steps.heuristics.outputs.hits }} finding category(ies)"
+              echo "- The ten guards wired by #646: NOT all passed (hard gates):"
+              printf '%s' "$gates646"
             fi
+            if [[ "${{ steps.install_gitleaks.outputs.installed }}" == "yes" ]]; then
+              echo "- gitleaks: see step output / artifact"
+            elif [[ "${{ steps.install_gitleaks.outcome }}" == "success" ]]; then
+              echo "- gitleaks: NOT RUN. It could not be installed (see the step \"Install gitleaks CLI\"), so nothing searched this pull request for secrets."
+            else
+              echo "- gitleaks: NOT RUN. The step that installs it did not run (it was ${{ steps.install_gitleaks.outcome }}: an earlier step failed, or the run was cancelled), so nothing searched this pull request for secrets."
+            fi
+            if [[ "${{ steps.heuristics.outcome }}" != "success" ]]; then
+              echo "- Heuristic scans (checks 3-22): DID NOT RUN (the step was ${{ steps.heuristics.outcome }}: an earlier step failed, or the run was cancelled)"
+            elif [[ "${{ steps.heuristics.outputs.no_changes }}" == "true" ]]; then
+              echo "- Heuristic scans (checks 9-22): no PHP or SQL file under web/ and no document changed — skipped"
+            elif [[ "${{ steps.heuristics.outputs.scope }}" == "documents" ]]; then
+              echo "- Heuristic scans: only documents changed, so only the two checks that read documents ran (10f and 14b): ${{ steps.heuristics.outputs.hits }} finding category(ies). The other checks did not run."
+            else
+              echo "- Heuristic scans (checks 9-22): ${{ steps.heuristics.outputs.hits }} finding category(ies)"
+            fi
+            echo "- Foreign-key target check (#552, check 23): ${{ steps.check23.outputs.hits }} finding section(s) — runs on every pull request, even when an earlier step failed (blank only if the run was cancelled)"
+            echo "- Backup column-type check (#577, check 24): ${{ steps.check24.outputs.hits }} finding section(s) — runs on every pull request, even when an earlier step failed (blank only if the run was cancelled)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ===========================================================================
+  # The web root's .htaccess, run by a REAL Apache (#493 P4a, round 8; D-065)
+  # ===========================================================================
+  # Whether the deny rule RUNS cannot be read off the file: three rounds of
+  # P4a's check each beat a static reading with the next shape (a rule above
+  # RewriteEngine On, a comment ending in a backslash, which Apache continues
+  # onto the next line). This job serves the repository's real .htaccess from
+  # php:8.4-apache in Docker, with every PHP file a stub that prints its own
+  # name, requires every refused form to be refused with no stub run and every
+  # must-work address to work, and plants each known dead rule into a copy.
+  # Its own job because it needs Docker; it has no ${{ }} in any script, so it
+  # adds nothing to the expression-length ceiling (#745).
+  htaccess-apache:
+    name: '.htaccess on a real Apache (hard gate, #493)'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Run the real .htaccess on a real Apache (hard gate)
+        run: php tools/htaccess-apache-selftest.php
+
+  # 🚪 #493 P4b and P4c: the script an organisation pastes into its own website
+  #    draws TEXT ONLY in a shadow root under a strict content policy, and the
+  #    page a website FRAMES is refused by a real browser on any website not
+  #    listed (D-082). Behaviour, so it is driven in a real browser (D-065).
+  #    A job of its own, as htaccess-apache has: since P4c the test also needs
+  #    PHP with openssl, and a setup-php step inside `security` would move every
+  #    LATER step there (the brand-colour test among them) off the runner
+  #    image's PHP. It refuses rather than skipping without a browser or PHP.
+  public-door-browser:
+    name: "The public door's script and framed page, in a real browser (#493 P4b, P4c)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl
+          coverage: none
+
+      - name: Node for the browser test
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: "The public door's script and framed page, in a real browser (#493 P4b, P4c)"
+        run: node tools/public-door-script-selftest.mjs
+
+  # 🔑 #903: what a real browser accepts as the name a passkey is tied to, and
+  #    that Portal\Core\PasskeyAddress::check() agrees with it — measured in a
+  #    headless browser with a virtual authenticator, because the rules live in
+  #    the browser, not the portal (D-065). It calls PHP for the class, so it
+  #    gets PHP 8.4 in a job of its own, as public-door-browser does. It refuses
+  #    rather than skipping without a browser or PHP.
+  passkey-address-browser:
+    name: "What a browser accepts as a passkey's name, in a real browser (#903)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Node for the browser test
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: "What a browser accepts as a passkey's name, in a real browser (#903)"
+        run: node tools/passkey-address-browser-selftest.mjs
+

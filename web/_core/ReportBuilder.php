@@ -49,6 +49,9 @@ final class ReportBuilder
     public const MAX_FILTERS     = 15;
     public const MAX_IN_VALUES   = 20;   // must equal ReportRegistry operator('in')['max']
     public const MAX_AGGREGATES  = 6;
+    /** 💷 The output column a report's currency appears under (#966, D-139). Also a selectable column of the money sources. */
+    public const CURRENCY_KEY = 'currency';
+
     public const MAX_VALUE_BYTES = 500;  // per bound filter value
     public const MAX_DEF_BYTES   = 16384; // stored/posted definition JSON cap
 
@@ -162,6 +165,11 @@ final class ReportBuilder
             $outputKeys[] = $groupColKey;
             $outputMeta[] = ['key' => $groupColKey, 'label' => (string) $groupCol['label'], 'type' => (string) $groupCol['type']];
 
+            // 💷 Set when an aggregate other than a count reads an amount that
+            //    has a currency (#966, D-139): the report then also groups by
+            //    that currency, so a sum, average, least or greatest is never
+            //    worked out across two currencies.
+            $currencyExprForAggs = null;
             $aggregates = $definition['aggregates'] ?? [];
             if (is_array($aggregates) === false || count($aggregates) === 0) {
                 throw new \InvalidArgumentException('At least one aggregate is required for a grouped report.');
@@ -200,6 +208,9 @@ final class ReportBuilder
                     self::noteJoin($joinsNeeded, $aggCol);
                     $aggExprSql = sprintf($template, $aggCol['expr']);
                     $aggAlias   = $fnKey . '_' . $aggColKeyRaw;
+                    if ($fnKey !== 'count' && is_string($aggCol['currencyExpr'] ?? null) === true) {
+                        $currencyExprForAggs = (string) $aggCol['currencyExpr'];
+                    }
                     $aggType    = self::aggregateOutputType($fnKey, $aggCol);
                 }
 
@@ -209,6 +220,12 @@ final class ReportBuilder
                 $selectList[] = $aggExprSql . ' AS `' . $aggAlias . '`';
                 $outputKeys[] = $aggAlias;
                 $outputMeta[] = ['key' => $aggAlias, 'label' => self::aggregateLabel($fnKey, $aggColKeyRaw), 'type' => $aggType];
+            }
+            if ($currencyExprForAggs !== null && $groupColKey !== self::CURRENCY_KEY) {
+                // Placed straight after the group column, and grouped by below.
+                array_splice($selectList, 1, 0, [$currencyExprForAggs . ' AS `' . self::CURRENCY_KEY . '`']);
+                array_splice($outputKeys, 1, 0, [self::CURRENCY_KEY]);
+                array_splice($outputMeta, 1, 0, [['key' => self::CURRENCY_KEY, 'label' => 'Currency', 'type' => 'string']]);
             }
         } else {
             // ── 3/4. Plain SELECT mode ──────────────────────────────────
@@ -231,6 +248,17 @@ final class ReportBuilder
                 $selectList[] = $col['expr'] . ' AS `' . $colKey . '`';
                 $outputKeys[] = $colKey;
                 $outputMeta[] = ['key' => $colKey, 'label' => (string) $col['label'], 'type' => (string) $col['type']];
+                if (is_string($col['currencyExpr'] ?? null) === true) {
+                    $plainCurrencyExpr = (string) $col['currencyExpr'];
+                }
+            }
+            // 💷 An amount is never shown without the currency it is in
+            //    (#966, D-139): the currency column is added when the report
+            //    did not choose it itself.
+            if (isset($plainCurrencyExpr) === true && in_array(self::CURRENCY_KEY, $outputKeys, true) === false) {
+                $selectList[] = $plainCurrencyExpr . ' AS `' . self::CURRENCY_KEY . '`';
+                $outputKeys[] = self::CURRENCY_KEY;
+                $outputMeta[] = ['key' => self::CURRENCY_KEY, 'label' => 'Currency', 'type' => 'string'];
             }
         }
 
@@ -339,6 +367,9 @@ final class ReportBuilder
         $groupBySql = '';
         if ($isGrouped === true) {
             $groupBySql = ' GROUP BY `' . $outputKeys[0] . '`';
+            if (($outputKeys[1] ?? null) === self::CURRENCY_KEY && $outputKeys[0] !== self::CURRENCY_KEY) {
+                $groupBySql .= ', `' . self::CURRENCY_KEY . '`';
+            }
         }
 
         // ── 8. ORDER BY (V) ──────────────────────────────────────────────
@@ -775,8 +806,10 @@ final class ReportBuilder
             return [(float) $raw, 'd'];
         }
         if ($type === 'date') {
+            // `\A…\z`, not `^…$`: `$` lets a trailing newline through (#892,
+            // round 4; the same shape as #956).
             $s = (string) $raw;
-            if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m) !== 1
+            if (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $s, $m) !== 1
                 || checkdate((int) $m[2], (int) $m[3], (int) $m[1]) === false
             ) {
                 throw new \InvalidArgumentException('Expected a date (YYYY-MM-DD).');
@@ -784,13 +817,83 @@ final class ReportBuilder
             return [$s, 's'];
         }
         if ($type === 'datetime') {
-            $s = (string) $raw;
-            $dt = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $s);
-            if ($dt === false) {
-                $dt = \DateTimeImmutable::createFromFormat('Y-m-d H:i', $s);
+            // 📅 A date-and-time that does not EXIST is refused (#951, #891,
+            //    #892). The two createFromFormat() calls below are EXACTLY the
+            //    ones this check has always made, so every value it accepted
+            //    before is still accepted -- unpadded parts, a two-digit year,
+            //    two spaces or a tab between date and time, all of which every
+            //    engine reads the same as the padded form and a saved report
+            //    could hold. ONE refusal is added: createFromFormat() quietly
+            //    CORRECTS an impossible value ('2027-02-31 10:00:00' becomes
+            //    3 March, '9:60' becomes 10:00, hour 24 the next midnight) and
+            //    reports that it did so as a warning ("The parsed date was
+            //    invalid", "The parsed time was invalid"). Any warning or
+            //    error means the text bound below is not the moment PHP read,
+            //    and such text splits the engines: `col BETWEEN ? AND ?` gives
+            //    no rows on MySQL 8.0/8.4 and rows on 9.7 and MariaDB for
+            //    31 February, and minute or second 60 gives no rows on MySQL
+            //    and every row on MariaDB (measured).
+            //    HISTORY, so neither is tried again: round 2 required the parse
+            //    to give back exactly the text written, which refused real
+            //    unpadded values; round 3 replaced it with a hand-written
+            //    pattern and claimed "no real value it accepted is refused",
+            //    which was FALSE -- it refused two-digit and three-digit years
+            //    and two spaces or a tab. This version keeps the old calls and
+            //    adds no second pattern to drift. Measured against the
+            //    1cb4b9fa check over a grid of written values (every mix of
+            //    padded and unpadded parts, in and out of range, years of one
+            //    to five digits, one space, two spaces or a tab, plus 'T', a
+            //    date alone, stray spaces, a newline and a fraction), BOTH
+            //    ways: no value it accepted whose written parts are real is
+            //    refused, and nothing it refused, or whose parts are not real,
+            //    is accepted. Hour 24 is among the values PHP warns about,
+            //    so it needs no rule of its own. PHP's own zone is not used:
+            //    no moment is kept, and a real reading in the hour the clocks
+            //    skip parses with no warning (#777).
+            $s       = (string) $raw;
+            $correct = false;
+            foreach (['Y-m-d H:i:s', 'Y-m-d H:i'] as $format) {
+                $dt = \DateTimeImmutable::createFromFormat($format, $s);
+                if ($dt === false) {
+                    continue;
+                }
+                // Read at once: the next call would replace it. PHP 8.2 and
+                // later answer false when there was nothing to report.
+                $errors  = \DateTimeImmutable::getLastErrors();
+                $correct = $errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0);
+                break;
             }
-            if ($dt === false) {
-                throw new \InvalidArgumentException('Expected a date/time (YYYY-MM-DD HH:MM[:SS]).');
+            // 📅 TWO MORE REFUSALS (#960): what lies BETWEEN the date and the
+            //    time. A space in a createFromFormat() pattern matches "zero or
+            //    more" spaces, tabs, NO-BREAK SPACES (U+00A0) and NARROW
+            //    no-break spaces (U+202F), so PHP accepted two kinds of value
+            //    the databases read differently from PHP, bound as typed
+            //    (measured on MySQL 8.0.36 for #960; MySQL 9.7 and MariaDB
+            //    11.4 as the issue reports them):
+            //      - a no-break space between date and time (what a word
+            //        processor or a copied web page often holds): PHP reads
+            //        10:00, MySQL and MariaDB read MIDNIGHT, so a range gives
+            //        the wrong rows with no warning;
+            //      - NOTHING between them ('2027-03-0110:00'): PHP reads
+            //        10:00, MySQL gives no rows, MariaDB gives every row.
+            //    So the text must be plain ASCII and must hold an ordinary
+            //    space or tab. Measured over a grid of written values (years
+            //    of one to five digits, padded and unpadded parts, fourteen
+            //    separators): the ONLY values these two rules newly refuse are
+            //    the no-separator and no-break-space ones; one space, two
+            //    spaces, a tab, or a space and a tab all still compile, so no
+            //    value a saved report could sensibly hold is lost. Neither
+            //    rule is a second date pattern: the reading is still
+            //    createFromFormat()'s, unchanged.
+            //    A FIVE-DIGIT YEAR ('10000-01-01 10:00'), the issue's third
+            //    case, needs no rule here: createFromFormat() already refuses
+            //    it on PHP 8.4.27, 8.5.12 and 8.6.0RC4 (measured, 12 November
+            //    2026), and part Z of the report-builder self-test pins that.
+            if ($correct === true && (preg_match('/[^\x00-\x7F]/', $s) === 1 || strpbrk($s, " \t") === false)) {
+                $correct = false;
+            }
+            if ($correct === false) {
+                throw new \InvalidArgumentException('Expected a date and time written as YYYY-MM-DD HH:MM (seconds optional), with an ordinary space between the date and the time.');
             }
             return [$s, 's'];
         }

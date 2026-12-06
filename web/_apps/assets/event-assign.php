@@ -42,10 +42,11 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   2.0.0
+ * @version   2.0.1
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/393
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/404
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/409
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/620
  * -----------------------------------------------------------------------------
  */
 
@@ -54,16 +55,24 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 
 // 🔐 CSRF FIRST — before any side-effect, per house convention (mirrors
 // owners-save.php/loan-action.php).
+//
+// #512 — Site::url() below gives the plain address outside path mode, so
+// nothing changes for a portal that does not use it; in path mode it adds
+// the organisation's own prefix, which a bare '/assets' here used to
+// drop, sending a path-mode visitor to organisation 1's Asset Tracker
+// instead of their own.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -78,7 +87,7 @@ $asset = $assetId > 0 ? AssetRegister::get($assetId) : null;
 if ($asset === null) {
     $_SESSION['flash_msg']  = 'Asset not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -87,7 +96,7 @@ if ($asset === null) {
 // manager-only gate. AssetRegister's own methods re-derive the IDOR/
 // eventID-existence checks independently regardless (see file header) —
 // this is purely the AUTHORITY gate, computed once, here.
-$canManage = App::isAdmin() === true || App::hasRole('asset_manager') === true;
+$canManage = App::isAdmin() === true || App::can(Capabilities::ASSETS_MANAGE) === true;
 if ($canManage === false && AssetRegister::isResponsibleFor($assetId, $userId) === false) {
     http_response_code(403);
     exit('Forbidden');
@@ -137,22 +146,33 @@ switch ($action) {
 }
 
 // 🔙 Return to wherever the form was rendered from — item.php's Assigned-
-// events panel (default) or the calendar event page's own section, via a
-// posted `returnTo` value. NEVER trusted as a raw redirect target: only a
-// value that starts with exactly ONE leading slash followed by `assets`
-// or `calendar` (no scheme, no host, no protocol-relative `//` prefix, no
-// embedded `://`) is honoured — everything else falls back to the safe
-// default. This is what keeps `returnTo` from ever becoming an open
-// redirect, per the file header's DOUBLE IDOR + safe-redirect note.
-$returnTo = (string) ($_POST['returnTo'] ?? 'item');
-$redirect = '/assets/item?id=' . $assetId; // 🛟 safe default
-if ($returnTo !== '' && $returnTo !== 'item'
-    && str_starts_with($returnTo, '//') === false
-    && str_contains($returnTo, '://') === false
-    && (str_starts_with($returnTo, '/assets') === true || str_starts_with($returnTo, '/calendar') === true)
-) {
-    $redirect = $returnTo;
-}
+// events panel (the default, which posts no `returnTo`, or posts "item") or
+// the calendar event page's own section, which posts
+// `Site::url('calendar/event') . '?slug=…'`.
+//
+// The posted value is judged by Auth::safeRedirectUrl(), the ONE judge of a
+// "come back to" address (the one every sign-in page uses). Refused, it falls
+// back to this asset's own page, not the organisation's front page, because
+// that is where the message about what just happened is printed: the assign
+// or unassign above HAS happened, and the front page (dashboard/index.php)
+// prints no such message.
+//
+// WHAT WAS WRONG (#620). This page had a judge of its own: the value had to
+// begin with Site::url('assets') or Site::url('calendar') followed by "/",
+// "?" or nothing, and must not hold "//" or "://". It accepted
+// "/north/assets/../../outside", which a browser works out to "/outside" —
+// still this site, but outside the organisation the person was working in
+// (#536). The one judge refuses a "." or ".." part in every set-up, so the
+// page's own judge is deleted rather than mended: two judges are two places
+// to get one rule wrong, and this one had.
+//
+// It is also WIDER than the old judge in one way, said plainly: any address
+// inside this organisation is now honoured, not only the asset and calendar
+// pages. No such address leaves the organisation, and the one judge is what
+// every sign-in page already trusts with the same question.
+$returnTo = $_POST['returnTo'] ?? 'item';
+$itemPage = Site::url('assets/item') . '?id=' . $assetId; // 🛟 the default, prefixed in path mode
+$redirect = $returnTo === 'item' ? $itemPage : Auth::safeRedirectUrl($returnTo, $itemPage);
 
 header('Location: ' . $redirect);
 exit();

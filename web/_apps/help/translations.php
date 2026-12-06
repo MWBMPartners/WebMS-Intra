@@ -20,7 +20,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Translations & Languages';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Translations' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Translations' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -31,7 +31,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-globe me-2"></i>Translations &amp; Languages</h1>
         <p class="text-secondary mb-0">How to change your language, contribute translations, and manage the portal's multilingual support.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Back to Help Centre
     </a>
 </div>
@@ -50,6 +50,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h6 class="card-title mb-2"><i class="fa-solid fa-list me-1" aria-hidden="true"></i>On this page</h6>
         <div class="d-flex flex-wrap gap-2">
             <a href="#change-language" class="badge text-bg-secondary text-decoration-none">Changing Your Language</a>
+            <a href="#translate-content" class="badge text-bg-secondary text-decoration-none">Translating Something You Are Reading</a>
             <a href="#how-it-works" class="badge text-bg-secondary text-decoration-none">How It Works</a>
             <a href="#supported-languages" class="badge text-bg-secondary text-decoration-none">Supported Languages</a>
             <a href="#add-language" class="badge text-bg-secondary text-decoration-none">Adding a New Language</a>
@@ -60,6 +61,109 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="#admin-settings" class="badge text-bg-secondary text-decoration-none">Admin Settings</a>
         </div>
     </div>
+</div>
+
+
+<?php
+// 🌐 CONTENT TRANSLATION (#485, #761) — a different thing from the rest of
+//    this page, and the section below says so in its first line. Everything
+//    else here is about the portal's own words (buttons, labels, menus), which
+//    are translated by people and shipped in `web/_lang/*.php`. This section is
+//    about what members and administrators have WRITTEN, which is translated by
+//    an outside company when somebody asks.
+//
+//    ⚠️ IF `Portal\Core\ContentTranslation::SOURCES` CHANGES, CHANGE THIS
+//    SECTION IN THE SAME EDIT. It names the three things that carry the button
+//    and says a prayer request never will, and a help page describing a list it
+//    no longer matches is worse than one that says nothing. This is the one
+//    page a member reads before deciding whether to switch it on.
+?>
+<!-- ================================================================== -->
+<!-- Section 1b: Translating something you are reading -->
+<!-- ================================================================== -->
+<div class="portal-card p-4 mb-4" id="translate-content">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-comment-dots me-2 text-primary" aria-hidden="true"></i>Translating Something You Are Reading</h2>
+
+    <p>
+        This is <strong>different</strong> from everything else on this page. The rest of this
+        guide is about the portal's own words &mdash; buttons, menus and labels &mdash; which
+        are translated by people. This section is about the things your organisation has
+        <em>written</em>: an announcement, a project&rsquo;s description, or an update posted
+        about a project.
+    </p>
+
+    <p>
+        If your organisation has switched it on, you can ask for one of those to be put into
+        your own language. A <strong>Translate</strong> button appears underneath it. Press it
+        and the translation appears below the original, which stays exactly where it was.
+    </p>
+
+    <div class="alert alert-info">
+        <strong>You have to switch it on for yourself first</strong>, under
+        <em>My Account &rarr; Translation</em>. We ask because translating means sending the
+        text to an outside translation company. Nothing is sent while the setting is off, and
+        nothing is sent until you press the button.
+    </div>
+
+    <h3 class="h6 mt-4">Things worth knowing</h3>
+    <ul>
+        <li>
+            <strong>Prayer requests are never translated.</strong> A prayer request is
+            somebody&rsquo;s own words, and often about another person &mdash; a relative in
+            hospital, say &mdash; who has no way to agree to their circumstances being sent to
+            another company. So the button does not appear on them, and that is deliberate.
+        </li>
+        <?php
+        // ⚠️ THIS BULLET SAID "anything already translated keeps working" AND THAT
+        //    STOPPED BEING TRUE WITH #799 (migration 256): a stored translation is
+        //    now served only while the source's words are the ones it was made
+        //    from, so an edited piece is paid for again and is REFUSED at a limit.
+        //    The admin page and api-spec.json were corrected in the same package;
+        //    this page, the one an end user reads, was missed until the check.
+        ?>
+        <li>
+            <strong>It costs your organisation money.</strong> The first time a piece is put
+            into a particular language it is paid for. After that everyone who asks for the
+            same piece in the same language gets the stored copy, which costs nothing &mdash;
+            until somebody <em>edits</em> the piece: the stored copy is of the old words, so
+            the next request is translated, and paid for, again. Your organisation has monthly
+            limits &mdash; on the money spent and on the number of translations; once either
+            is reached, nothing new is translated until the next month. Pieces already
+            translated from their current words keep working; a piece edited since it was
+            translated is not translated again until the limit resets.
+        </li>
+        <li>
+            <strong>It is a machine translation.</strong> It is usually good enough to follow,
+            and it is not checked by a person. The original is always on the page, so you can
+            compare them.
+        </li>
+        <?php
+        // ⚠️ THIS BULLET USED TO NAME A STATE A MEMBER CANNOT BE IN. It said the
+        //    message beside the button would "most often" say that the
+        //    organisation had not switched translation on — but when it is
+        //    switched off the BUTTON IS NOT DRAWN AT ALL (the partial prints
+        //    nothing, which check G04 of the self-test proves), so there is no
+        //    message beside anything. It also promised "nothing is charged for a
+        //    failed attempt", which the portal cannot know. Both corrected: this
+        //    is the one page a member reads when confused.
+        ?>
+        <li>
+            <strong>If there is no Translate button at all</strong>, either your organisation
+            has not switched translation on, or you have not switched it on for your own
+            account under <em>My Account &rarr; Translation</em>.
+        </li>
+        <li>
+            <strong>If you press it and nothing appears</strong>, the message beside the
+            button says why. The usual ones are that the text is already in your language,
+            that your organisation has reached its limit for this month, or that the
+            translation company did not answer. In that last case nothing was translated;
+            we cannot tell you whether the attempt was charged for. It is not added to the
+            money your organisation has spent this month, but it does count as one of the
+            month&rsquo;s translations, because the portal cannot tell whether the request
+            reached the company, and it may have been charged for. If the message says translation has not been fully set up, nothing
+            was sent at all and nothing was counted.
+        </li>
+    </ul>
 </div>
 
 
@@ -422,7 +526,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
             <div>
                 <strong>Merge and deploy to dev</strong>
-                <p class="mb-0 small text-secondary">Once approved, the changes are merged into the main branch and automatically deployed to the dev site for testing.</p>
+                <p class="mb-0 small text-secondary">Once approved, the changes go onto the
+                <code>alpha</code> branch, which deploys the development site for testing. (This
+                used to say the <code>main</code> branch &mdash; that one deploys the LIVE site.)</p>
             </div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
@@ -436,7 +542,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1">6</span>
             <div>
                 <strong>Release to production</strong>
-                <p class="mb-0 small text-secondary">When a new version is tagged, the translations go live on the production site along with all other changes.</p>
+                <p class="mb-0 small text-secondary">The translations reach the live site the same
+                way everything else does: the change is promoted to <code>beta</code>, then to
+                <code>main</code>, and <code>main</code> deploys live. (This used to say a new tag
+                published them. Nobody tags by hand any more, and the workflow that published on a
+                tag has been removed.)</p>
             </div>
         </div>
     </div>

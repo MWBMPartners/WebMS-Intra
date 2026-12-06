@@ -21,7 +21,10 @@
  *     "userID":     42,                               (bearer mode ONLY — required)
  *     "items": [                                       (required, non-empty)
  *       { "itemName": "Snacks", "unitCost": 12.50, "quantity": 3,
- *         "description": "…", "purchaseDate": "2026-07-17", "supplier": "Tesco" }
+ *         "description": "…", "purchaseDate": "2026-07-17", "supplier": "Tesco",
+ *         "quotedCurrency": "USD", "convertedAmount": 29.60 }  (both optional:
+ *         a line quoted in another currency than the claim's needs the cost in
+ *         the claim's currency from the claimant's statement — #966, D-139)
  *     ]
  *   }
  *
@@ -45,6 +48,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\ExpenseRules;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
@@ -91,7 +95,13 @@ $deptId = (int) ($body['deptID'] ?? 0);
 if ($deptId <= 0) {
     ApiResponse::error('deptID is required', 400);
 }
-$deptCheck = $db->prepare('SELECT deptID FROM tblDepts WHERE deptID = ? AND siteID = ? LIMIT 1');
+// 🏢 #517: the department must belong to this organisation AND be switched
+//    on — the same rule as the claim form (expenses/submit/save.php), so a
+//    retired department takes no new claims through the API either. The
+//    API description (_core/api-spec.json, deptID) says "must exist for the
+//    current site and be active". The error text below is unchanged on
+//    purpose: a retired department and a missing one answer identically.
+$deptCheck = $db->prepare('SELECT deptID FROM tblDepts WHERE deptID = ? AND siteID = ? AND isActive = 1 LIMIT 1');
 if ($deptCheck === false) {
     Logger::errorPlatform('MySQL', 'Error', 'API_EXP_CREATE_DEPT_PREP', $db->error, '');
     ApiResponse::error('Database error', 500);
@@ -128,7 +138,8 @@ if (is_array($itemsRaw) === false || count($itemsRaw) === 0) {
 }
 
 $items      = [];
-$totalAmount = 0.0;
+// 💷 A claim is in the organisation's currency today (#966, D-139).
+$claimCurrency = \Portal\Core\Currency::ofSite();
 foreach ($itemsRaw as $idx => $itemRaw) {
     if (is_array($itemRaw) === false) {
         ApiResponse::error('items[' . $idx . '] must be an object', 400);
@@ -144,15 +155,13 @@ foreach ($itemsRaw as $idx => $itemRaw) {
         $description = null;
     }
 
-    if (is_numeric($itemRaw['unitCost'] ?? null) === false || (float) $itemRaw['unitCost'] < 0) {
-        ApiResponse::error('items[' . $idx . '].unitCost must be a decimal ≥ 0', 400);
-    }
-    $unitCost = round((float) $itemRaw['unitCost'], 2);
-
-    $quantity = (int) ($itemRaw['quantity'] ?? 0);
-    if ($quantity < 1) {
-        ApiResponse::error('items[' . $idx . '].quantity must be an integer ≥ 1', 400);
-    }
+    // 🔢 unitCost and quantity are judged by ExpenseRules::expenseLine() below,
+    //    with the rest of the line (#1013). This used to be `is_numeric()`
+    //    then `round((float) …, 2)` and `(int)`: "1e5" was accepted as
+    //    100,000.00, "12.345" was rounded, a quantity of 2.5 became 2, and a
+    //    figure larger than DECIMAL(10,2) holds was not refused at all. The
+    //    values go to the rule as the JSON decoded them, so a number and a
+    //    string of figures are read by the same converter as the claim form.
 
     $purchaseDate = null;
     if (isset($itemRaw['purchaseDate']) === true && trim((string) $itemRaw['purchaseDate']) !== '') {
@@ -173,20 +182,38 @@ foreach ($itemsRaw as $idx => $itemRaw) {
     }
 
     // 🧮 Server-side line total — NEVER trust a client-supplied lineTotal.
-    $lineTotal = round($unitCost * $quantity, 2);
-    $totalAmount += $lineTotal;
+    // 💷 Through the ONE rule (ExpenseRules::expenseLine(), #966, D-139): the
+    //    QUOTED amount and currency are kept, and the CONVERTED amount in the
+    //    claim's currency is what the total adds up.
+    $judged = ExpenseRules::expenseLine($itemName, $itemRaw['quantity'] ?? null, $itemRaw['unitCost'] ?? null, $itemRaw['quotedCurrency'] ?? '', $itemRaw['convertedAmount'] ?? '', $claimCurrency);
+    if (is_string($judged) === true) {
+        ApiResponse::error('items[' . $idx . ']: ' . $judged, 400);
+    }
 
     $items[] = [
         'itemName'     => $itemName,
         'description'  => $description,
-        'unitCost'     => $unitCost,
-        'quantity'     => $quantity,
-        'lineTotal'    => $lineTotal,
+        'unitCost'     => $judged['unit'],
+        'quantity'     => $judged['qty'],
+        'lineTotal'    => $judged['lineTotal'],
+        'lineHundredths' => $judged['lineHundredths'],
+        'currency'        => $judged['currency'],
+        'quotedCurrency'  => $judged['quotedCurrency'],
+        'quotedLineTotal' => $judged['quotedLineTotal'],
         'purchaseDate' => $purchaseDate,
         'supplier'     => $supplier,
     ];
 }
-$totalAmount = round($totalAmount, 2);
+// 🧮 Added up in whole hundredths and refused when it would not fit the
+//    claim's DECIMAL(10,2) column (#1013), or when it comes to nothing:
+//    this door had no zero test at all, so unitCost 0 × 1 answered 201 and
+//    stored a Pending claim of 0.00 (round 2 of #1013's check). Bound as
+//    text, never a float.
+$totalHundredths = ExpenseRules::claimTotal($items, $claimCurrency);
+if (is_string($totalHundredths) === true) {
+    ApiResponse::error($totalHundredths, 400);
+}
+$totalAmount = \Portal\Core\Currency::hundredthsToDecimal($totalHundredths);
 
 $status = 'Pending';
 
@@ -196,15 +223,15 @@ $status = 'Pending';
 App::beginTransaction();
 try {
     $stmt = $db->prepare(
-        'INSERT INTO tblExpenseClaims (siteID, userID, deptID, claimTitle, claimDate, totalAmount, status) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO tblExpenseClaims (siteID, userID, deptID, claimTitle, claimDate, totalAmount, status, `currency`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     if ($stmt === false) {
         throw new \RuntimeException('Failed to prepare claim insert: ' . $db->error);
     }
     $stmt->bind_param(
-        'iiissds',
-        $siteId, $ownerUserId, $deptId, $claimTitle, $claimDate, $totalAmount, $status
+        'iiisssss',
+        $siteId, $ownerUserId, $deptId, $claimTitle, $claimDate, $totalAmount, $status, $claimCurrency
     );
     if ($stmt->execute() === false) {
         throw new \RuntimeException('Failed to insert claim: ' . $stmt->error);
@@ -214,17 +241,18 @@ try {
 
     $itemStmt = $db->prepare(
         'INSERT INTO tblExpenseClaimItems '
-        . '(claimID, itemName, description, unitCost, quantity, lineTotal, purchaseDate, supplier) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        . '(claimID, itemName, description, unitCost, quantity, lineTotal, purchaseDate, supplier, `currency`, `quotedCurrency`, `quotedLineTotal`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     if ($itemStmt === false) {
         throw new \RuntimeException('Failed to prepare item insert: ' . $db->error);
     }
     foreach ($items as $it) {
         $itemStmt->bind_param(
-            'issdidss',
+            'isssissssss',
             $claimId, $it['itemName'], $it['description'], $it['unitCost'],
-            $it['quantity'], $it['lineTotal'], $it['purchaseDate'], $it['supplier']
+            $it['quantity'], $it['lineTotal'], $it['purchaseDate'], $it['supplier'],
+            $it['currency'], $it['quotedCurrency'], $it['quotedLineTotal']
         );
         if ($itemStmt->execute() === false) {
             throw new \RuntimeException('Failed to insert item: ' . $itemStmt->error);
@@ -246,9 +274,10 @@ Logger::audit('tblExpenseClaims', $claimId, 'create', null, [
     'claimTitle'  => $claimTitle,
     'claimDate'   => $claimDate,
     'totalAmount' => $totalAmount,
+    'currency'    => $claimCurrency,
     'status'      => $status,
     'itemCount'   => count($items),
 ]);
-Logger::activity('ApiExpenseCreate', 'API: submitted expense claim #' . $claimId . ' (£' . number_format($totalAmount, 2) . ')');
+Logger::activity('ApiExpenseCreate', 'API: submitted expense claim #' . $claimId . ' (' . \Portal\Core\Currency::formatMajor($totalAmount, $claimCurrency) . ')');
 
 ApiResponse::success(['claimID' => $claimId], 201);

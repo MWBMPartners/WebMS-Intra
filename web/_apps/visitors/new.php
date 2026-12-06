@@ -11,10 +11,22 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
+
+// 🛡️ Role gate (#1151, D-017). A first-time visitor's name, e-mail address and
+//    telephone number are personal details, so being signed in is not enough:
+//    an administrator, or whoever this organisation has pointed "Follow up
+//    first-time visitors" at. It ships pointing at `visitor_coordinator`, the
+//    role the app already names for this work. Every page and handler here
+//    asks the same question.
+if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
+    http_response_code(403);
+    exit('This area is restricted to the visitor follow-up team.');
+}
 
 $db     = App::db();
 $siteId = Site::id();
@@ -28,10 +40,14 @@ $coordRole = (string) (App::settings()['visitors']['coordinator_role'] ?? 'visit
 $coords    = [];
 if ($coordRole !== '') {
     $stmt = $db->prepare(
+        // 🏷️ #516: tblRoles is tied to tblUserRoles (r.siteID = ur.siteID)
+        // and tblUserSites (joined after) is tied back to both — a
+        // coordinator role held in a DIFFERENT organisation must not
+        // appear in this organisation's picker.
         'SELECT DISTINCT u.userID, u.fullName FROM tblUsers u '
         . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID '
-        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.roleKey = ? '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
+        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID AND r.roleKey = ? '
+        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 AND us.siteID = ur.siteID '
         . 'WHERE u.isActive = 1 ORDER BY u.fullName'
     );
     if ($stmt !== false) {
@@ -62,7 +78,7 @@ if ($coordRole !== '') {
 
 $pageTitle   = 'Add visitor';
 $pageSection = 'visitors';
-$breadcrumbs = ['Dashboard' => '/', 'Visitors' => '/visitors', 'Add' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Visitors' => Site::url('visitors'), 'Add' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
@@ -71,7 +87,7 @@ $csrf = Auth::csrfToken();
 
 <div class="card">
     <div class="card-body">
-        <form method="post" action="/visitors/save">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('visitors/save'), ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="row g-2">
                 <div class="col-md-6"><label class="form-label">Full name</label><input type="text" name="fullName" class="form-control" required maxlength="255"></div>
@@ -102,7 +118,7 @@ $csrf = Auth::csrfToken();
             </div>
             <div class="mt-3">
                 <button type="submit" class="btn btn-primary">Save visitor</button>
-                <a href="/visitors" class="btn btn-outline-secondary">Cancel</a>
+                <a href="<?php echo htmlspecialchars(Site::url('visitors'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>
     </div>

@@ -39,7 +39,7 @@ if (Venues::canManage() !== true) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /venues/invoices');
+    header('Location: ' . Site::url('venues/invoices'));
     exit();
 }
 
@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /venues/invoices');
+    header('Location: ' . Site::url('venues/invoices'));
     exit();
 }
 
@@ -61,21 +61,32 @@ if ($action === 'delete') {
     $ok    = Venues::deletePayment($payId, $siteId, $userId);
     $_SESSION['flash_msg']  = $ok === true ? 'Payment removed.' : 'Payment not found.';
     $_SESSION['flash_type'] = $ok === true ? 'success' : 'danger';
-    header('Location: /venues/invoice?id=' . $invoiceId);
+    header('Location: ' . Site::url('venues/invoice') . '?id=' . $invoiceId);
     exit();
 }
 
 // -----------------------------------------------------------------------------
 // ➕ Add.
 // -----------------------------------------------------------------------------
+// 💷 A typed amount becomes whole hundredths through the ONE converter,
+//    Currency::parseAmount() (#1004), never `(int) round((float) $v * 100)`.
+//    That wrapped an absurd figure into a small or negative one: measured on
+//    PHP 8.5, "184467440737095557.12" was stored as 40.96, and "1e17" came out
+//    negative so the page said "Amount cannot be negative", which was untrue.
+//    It answers an int, or the true reason the text was refused, which is
+//    shown and nothing is written. A typed box takes figures only (D-152):
+//    no comma and no currency sign. No currency is passed, so a "too large"
+//    refusal states the limit as a plain number.
+$amountPence = \Portal\Core\Currency::parseAmount((string) ($_POST['amount'] ?? ''), '');
+if (is_string($amountPence) === true) {
+    $_SESSION['flash_msg']  = $amountPence . ' No payment was recorded.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('venues/invoice') . '?id=' . $invoiceId);
+    exit();
+}
+
 $data = [
-    'amountPence' => (static function (string $raw): ?int {
-        $v = trim($raw);
-        if ($v === '' || is_numeric($v) === false) {
-            return null;
-        }
-        return (int) round(((float) $v) * 100);
-    })((string) ($_POST['amount'] ?? '')) ?? -1,
+    'amountPence' => $amountPence,
     'paidDate' => (string) ($_POST['paidDate'] ?? ''),
     'method'   => (string) ($_POST['method'] ?? 'bank-transfer'),
     'reference' => (string) ($_POST['reference'] ?? ''),
@@ -87,7 +98,7 @@ $result = Venues::recordPayment($siteId, $invoiceId, $data, $userId);
 if ($result['payID'] <= 0) {
     $_SESSION['flash_msg']  = count($result['errors']) > 0 ? implode(' ', $result['errors']) : 'Could not record payment.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /venues/invoice?id=' . $invoiceId);
+    header('Location: ' . Site::url('venues/invoice') . '?id=' . $invoiceId);
     exit();
 }
 
@@ -102,13 +113,13 @@ if ($updated !== null) {
     }
     $outstanding = (int) $updated['amountPence'] - $paid;
     $_SESSION['flash_msg'] = sprintf(
-        'Payment recorded — invoice now %s (£%s outstanding).',
+        'Payment recorded — invoice now %s (%s outstanding).',
         (string) $updated['status'],
-        number_format($outstanding / 100, 2)
+        \Portal\Core\Currency::format($outstanding, (string) $updated['currency'])
     );
 } else {
     $_SESSION['flash_msg'] = 'Payment recorded.';
 }
 $_SESSION['flash_type'] = 'success';
-header('Location: /venues/invoice?id=' . $invoiceId);
+header('Location: ' . Site::url('venues/invoice') . '?id=' . $invoiceId);
 exit();

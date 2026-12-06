@@ -262,5 +262,155 @@ $reCheck('grouped tasks definition with IN + BETWEEN filters', [
     'sort' => ['col' => 'count_dueDate', 'dir' => 'desc'],
 ], 7);
 
+echo "\n=== PART Z — a date that does not EXIST is refused, never rolled (#951, #891, #892) ===\n";
+// Why it matters: the filter value is bound AS TYPED, and `col BETWEEN ? AND ?`
+// answers an impossible day differently by engine -- no rows on MySQL 8.0/8.4,
+// rows on MySQL 9.7 and MariaDB 11.4 (measured). The `date` type always used
+// checkdate(); the `datetime` type used createFromFormat(), which ROLLS
+// '2027-02-31 10:00:00' into 3 March and said yes. It still makes the same
+// createFromFormat() calls, and now refuses a value whenever PHP reports that
+// it had to correct it (DateTime::getLastErrors()). These go red if that
+// refusal is taken out of ReportBuilder::coerceValue(). Minute and second 60
+// matter most: they split the engines (no rows on MySQL, every row on
+// MariaDB), and a first version of this part did not try them.
+$tasksWith = static fn (array $row): array => [
+    'v' => 1, 'source' => 'tasks', 'columns' => ['priority'],
+    'filters' => ['conjunction' => 'AND', 'rows' => [$row]],
+];
+foreach ([
+    ['completedAt', 'between', ['2027-02-31 10:00:00', '2027-12-31 23:59:59'], '31 February, start of a datetime range'],
+    ['completedAt', 'between', ['2027-01-01 00:00:00', '2027-04-31 10:00'], '31 April, end of a datetime range (minutes only)'],
+    ['completedAt', 'gte', ['2027-00-10 10:00:00'], 'month 00 on a datetime'],
+    ['completedAt', 'lt', ['2027-03-01 25:00:00'], 'hour 25 on a datetime'],
+    ['completedAt', 'lt', ['2027-03-01 24:00'], 'hour 24 on a datetime (PHP turns it into the next midnight)'],
+    ['completedAt', 'gte', ['2027-03-01 9:60'], 'minute 60 on a datetime'],
+    ['completedAt', 'gte', ['2027-03-01 10:00:60'], 'second 60 on a datetime'],
+    ['dueDate', 'gte', ["2027-03-01\n"], 'a date followed by a newline (`$` used to let it through)'],
+    ['dueDate', 'between', ['2027-02-29', '2027-12-31'], '29 February in a year that has none, on a date'],
+    // Refused before this work too, and must stay refused: a 'T' between date
+    // and time, and a date with no time, on a date-and-time column.
+    ['completedAt', 'gte', ['2027-06-01T10:00:00'], 'a "T" between the date and the time'],
+    ['completedAt', 'gte', ['2027-06-01'], 'a date with no time on a date-and-time column'],
+    // #960: what lies BETWEEN the date and the time. PHP's createFromFormat()
+    // takes a no-break space (U+00A0) or a narrow no-break space (U+202F) as
+    // a space, and takes NOTHING at all, while the databases do not: MySQL
+    // and MariaDB read the time after a no-break space as midnight, and the
+    // run-together form gives no rows on MySQL and every row on MariaDB. The
+    // first four go red if that refusal is taken out of coerceValue().
+    ['completedAt', 'between', ["2027-03-01\u{00A0}10:00", '2027-12-31 23:59'], 'a NO-BREAK space (U+00A0) between the date and the time'],
+    ['completedAt', 'gte', ["2027-03-01\u{202F}10:00:00"], 'a NARROW no-break space (U+202F) between the date and the time'],
+    ['completedAt', 'gte', ["2027-03-01\u{00A0} 10:00"], 'a no-break space followed by an ordinary one'],
+    ['completedAt', 'lt', ['2027-03-0110:00'], 'NOTHING between the date and the time (2027-03-0110:00)'],
+    // Already refused before #960 (measured on PHP 8.4.27, 8.5.12 and
+    // 8.6.0RC4: createFromFormat() itself refuses it), and pinned here so it
+    // stays refused: a year above 9999 splits the engines the same way.
+    ['completedAt', 'gte', ['10000-01-01 10:00'], 'a five-digit year (10000-01-01 10:00)'],
+] as [$col, $op, $vals, $what]) {
+    expectThrows('Z: ' . $what . ' is refused', static function () use ($tasksWith, $col, $op, $vals): void {
+        ReportBuilder::compile($tasksWith(['col' => $col, 'op' => $op, 'vals' => $vals]), 1);
+    });
+}
+// ...and the over-reach direction: real values still compile, INCLUDING a
+// reading in the hour London's clocks skip. PHP's own zone is set to London for
+// these cases on purpose -- createFromFormat() reads in it, and that reading
+// must parse with no warning -- and put back afterwards.
+$zoneWas = date_default_timezone_get();
+date_default_timezone_set('Europe/London');
+foreach ([
+    [['2028-02-29 10:00:00', '2028-03-26 01:30:00'], 'a leap day, and 01:30 on the morning London skips it'],
+    [['2027-01-01 00:00', '2027-12-31 23:59'], 'minutes-only values'],
+    // UNPADDED parts were accepted by the old createFromFormat() check and
+    // every engine reads them correctly; round 2's "must give back exactly what
+    // was written" refused them (found by round 2 of the check). A saved
+    // report could hold one, so each must still compile.
+    [['2026-06-01 9:00', '2026-06-01 23:00'], 'a one-digit hour (9:00)'],
+    [['2026-01-01 00:00', '2026-6-1 10:00'], 'a one-digit month and day (2026-6-1)'],
+    [['2026-01-01 00:00', '2026-06-01 1:00:00'], 'a one-digit hour with seconds (1:00:00)'],
+    // ...and three more the original check accepted, every engine reads the
+    // same as the four-digit, one-space form, and round 3's hand-written
+    // pattern REFUSED (found by round 3 of the check):
+    [['2026-01-01 00:00', '26-06-01 10:00'], 'a two-digit year (26-06-01)'],
+    [['2026-01-01 00:00', '2026-06-01  10:00'], 'two spaces between the date and the time'],
+    [['2026-01-01 00:00', "2026-06-01\t10:00"], 'a tab between the date and the time'],
+    // #960's two new refusals must not reach this: a space AND a tab is still
+    // only ordinary white space, and every engine reads it as the time.
+    [['2026-01-01 00:00', "2026-06-01 \t10:00"], 'a space and a tab between the date and the time'],
+] as [$vals, $what]) {
+    $compiled = null;
+    try {
+        $compiled = ReportBuilder::compile($tasksWith(['col' => 'completedAt', 'op' => 'between', 'vals' => $vals]), 1);
+    } catch (\Throwable $e) {
+        $compiled = null;
+    }
+    assertTrue('Z: real values still compile -- ' . $what, $compiled !== null && in_array($vals[1], $compiled['params'], true) === true);
+}
+date_default_timezone_set($zoneWas);
+
+// =============================================================================
+// PART M — money is never added across currencies (#966, D-139)
+// =============================================================================
+// A claim and a gift each keep their own currency. A report that adds amounts up
+// must group by that currency as well, and a report that shows an amount must
+// show its currency beside it. The money columns are gated (treasurer, or an
+// administrator of the organisation), so this part stands in a global
+// administrator by setting App's cached user — there is no database here — and
+// puts the cache back afterwards.
+echo "\n=== PART M — money is never added across currencies (#966, D-139) ===\n";
+$appClass  = new \ReflectionClass(\Portal\Core\App::class);
+$loadedWas = $appClass->getStaticPropertyValue('userLoaded');
+$userWas   = $appClass->getStaticPropertyValue('currentUser');
+$appClass->setStaticPropertyValue('userLoaded', true);
+$appClass->setStaticPropertyValue('currentUser', ['userID' => 1, 'isActive' => 1, 'isAdmin' => 1, 'isRootAdmin' => 1, 'isSiteAdmin' => 1, 'isSiteRootAdmin' => 1]);
+try {
+    $sumByStatus = ReportBuilder::compile([
+        'v' => 1, 'source' => 'expenses',
+        'group' => ['col' => 'status', 'transform' => null],
+        'aggregates' => [['col' => 'totalAmount', 'fn' => 'sum']],
+    ], 1);
+    assertTrue('M1 a sum of claim totals grouped by status is ALSO grouped by currency, and shows it straight after the group column',
+        str_contains($sumByStatus['sql'], 'ec.currency AS `currency`') === true
+        && str_contains($sumByStatus['sql'], ' GROUP BY `status`, `currency`') === true
+        && array_column($sumByStatus['columns'], 'key') === ['status', 'currency', 'sum_totalAmount']);
+    $avgGift = ReportBuilder::compile([
+        'v' => 1, 'source' => 'giving',
+        'group' => ['col' => 'method', 'transform' => null],
+        'aggregates' => [['col' => 'amountPence', 'fn' => 'avg']],
+    ], 1);
+    assertTrue('M2 so is an AVERAGE of gifts (an average across two currencies is as meaningless as a sum)',
+        str_contains($avgGift['sql'], ' GROUP BY `method`, `currency`') === true);
+    $countOnly = ReportBuilder::compile([
+        'v' => 1, 'source' => 'expenses',
+        'group' => ['col' => 'status', 'transform' => null],
+        'aggregates' => [['col' => 'totalAmount', 'fn' => 'count'], ['col' => null, 'fn' => 'count']],
+    ], 1);
+    assertTrue('M3 a COUNT of claims adds no currency: counting claims in two currencies is still one count',
+        str_contains($countOnly['sql'], '`currency`') === false && str_contains($countOnly['sql'], ' GROUP BY `status` ') === true);
+    $byCurrency = ReportBuilder::compile([
+        'v' => 1, 'source' => 'expenses',
+        'group' => ['col' => 'currency', 'transform' => null],
+        'aggregates' => [['col' => 'totalAmount', 'fn' => 'sum']],
+    ], 1);
+    assertTrue('M4 grouping BY the currency is allowed and does not add it twice',
+        array_column($byCurrency['columns'], 'key') === ['currency', 'sum_totalAmount'] && substr_count($byCurrency['sql'], ' AS `currency`') === 1
+        && str_contains($byCurrency['sql'], ' GROUP BY `currency` ') === true);
+    $plain = ReportBuilder::compile(['v' => 1, 'source' => 'expenses', 'columns' => ['claimTitle', 'totalAmount']], 1);
+    assertTrue('M5 a plain list showing claim totals also shows each claim\'s currency, added at the end',
+        array_column($plain['columns'], 'key') === ['claimTitle', 'totalAmount', 'currency'] && str_contains($plain['sql'], 'ec.currency AS `currency`') === true);
+    $plainChosen = ReportBuilder::compile(['v' => 1, 'source' => 'expenses', 'columns' => ['currency', 'totalAmount']], 1);
+    assertTrue('M6 ...and not twice when the report chose the currency itself',
+        array_column($plainChosen['columns'], 'key') === ['currency', 'totalAmount']);
+    $noMoney = ReportBuilder::compile(['v' => 1, 'source' => 'expenses', 'columns' => ['claimTitle']], 1);
+    assertTrue('M7 a list with no amount in it gains no currency column',
+        array_column($noMoney['columns'], 'key') === ['claimTitle']);
+    $reCheck('grouped sum of claim totals (currency added)', [
+        'v' => 1, 'source' => 'expenses',
+        'group' => ['col' => 'status', 'transform' => null],
+        'aggregates' => [['col' => 'totalAmount', 'fn' => 'sum']],
+    ], 1);
+} finally {
+    $appClass->setStaticPropertyValue('userLoaded', $loadedWas);
+    $appClass->setStaticPropertyValue('currentUser', $userWas);
+}
+
 echo "\n" . ($failures === 0 ? "ALL PASS ({$failures} failures)\n" : "{$failures} FAILURE(S)\n");
 exit($failures === 0 ? 0 : 1);

@@ -11,12 +11,14 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\GdprEraser;
 use Portal\Core\Markdown;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
-if (App::isAdmin() === false && App::hasRole('care_team') === false) {
+if (App::isAdmin() === false && App::can(Capabilities::CARE_REGISTER) === false) {
     http_response_code(403);
     exit('This area is restricted to the care team.');
 }
@@ -27,7 +29,7 @@ $userId = (int) ($_SESSION['user_id'] ?? 0);
 $caseId = (int) ($_GET['id'] ?? 0);
 
 if ($caseId <= 0) {
-    header('Location: /care');
+    header('Location: ' . Site::url('care'));
     exit();
 }
 
@@ -63,9 +65,28 @@ try {
 
 $visits = [];
 $stmt = $db->prepare(
+    // LEFT JOIN, not JOIN. `visitedByID` is emptied when the person who made
+    // a visit asks to be forgotten (migration 208). With a plain JOIN that
+    // visit, and its notes, dropped off this page altogether: kept in the
+    // database as safeguarding requires, and invisible to the team.
+    //
+    // 🧾 WHOSE NAME IS SHOWN (#703, the owner's decision D-016). An erasure now
+    //    KEEPS who made a visit: the number stays and the name written when
+    //    the visit was recorded (`visitedByName`) stays. But the visitor's own
+    //    account is emptied, so its `fullName` reads "[Deleted User]". So:
+    //      - while the account is live, its CURRENT name, so somebody who has
+    //        changed their name is not shown under the old one;
+    //      - once the account has been emptied by an erasure, or is missing,
+    //        the name kept on the visit;
+    //      - neither (a visit whose visitor was erased before #703, when the
+    //        number was emptied too): the page's own "Somebody no longer
+    //        recorded" below.
+    //    `GdprEraser::emptiedAccountSql()` is the ONE test of "emptied by an
+    //    erasure"; it is asked rather than copied.
     'SELECT v.visitID, v.visitedAt, v.kind, v.notes, v.followUpAt, '
-    . '       u.fullName AS visitorName '
-    . 'FROM tblCareVisit v JOIN tblUsers u ON u.userID = v.visitedByID '
+    . '       CASE WHEN u.userID IS NULL OR ' . GdprEraser::emptiedAccountSql('u') . ' '
+    . '            THEN v.visitedByName ELSE u.fullName END AS visitorName '
+    . 'FROM tblCareVisit v LEFT JOIN tblUsers u ON u.userID = v.visitedByID '
     . 'WHERE v.caseID = ? ORDER BY v.visitedAt DESC'
 );
 if ($stmt !== false) {
@@ -80,7 +101,7 @@ if ($stmt !== false) {
 
 $pageTitle   = 'Care case';
 $pageSection = 'care';
-$breadcrumbs = ['Dashboard' => '/', 'Care Register' => '/care', $case['personName'] => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Care Register' => Site::url('care'), $case['personName'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
@@ -96,7 +117,7 @@ $csrf = Auth::csrfToken();
 <div class="card mb-3">
     <div class="card-body">
         <h2 class="h5">Add visit / contact</h2>
-        <form method="post" action="/care/visit-save" class="row g-2">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('care/visit-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="caseID" value="<?php echo (int) $caseId; ?>">
             <div class="col-md-3">
@@ -134,7 +155,7 @@ $csrf = Auth::csrfToken();
                 <div class="border-bottom py-2">
                     <p class="mb-1 small text-muted">
                         <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $v['visitedAt'])), ENT_QUOTES, 'UTF-8'); ?>
-                        &middot; <strong><?php echo htmlspecialchars((string) $v['visitorName'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                        &middot; <strong><?php echo htmlspecialchars((string) ($v['visitorName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></strong>
                         &middot; <?php echo htmlspecialchars((string) $v['kind'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($v['followUpAt'] !== null): ?>
                             &middot; <span class="badge bg-info text-dark">Follow up: <?php echo htmlspecialchars(date('j M', strtotime((string) $v['followUpAt'])), ENT_QUOTES, 'UTF-8'); ?></span>

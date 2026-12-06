@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\SmallGroups;
@@ -35,7 +36,12 @@ if (SmallGroups::isEnabled() === false) {
 }
 
 $siteId = Site::id();
-$isManageAll = App::isAdmin() === true || App::hasRole('groups_coordinator') === true;
+// 🚪 #739: was `App::hasRole('groups_coordinator')`. It is now the
+//    `groups.manage` capability, which this organisation may point at roles of
+//    its own on the Roles page. It ships pointing at `groups_coordinator` and
+//    falls open for a global administrator, so this answers exactly what it
+//    answered before on an installation that has never opened that page.
+$isManageAll = App::isAdmin() === true || App::can(Capabilities::GROUPS_MANAGE) === true;
 
 $groupId = (int) ($_GET['id'] ?? 0);
 
@@ -68,12 +74,20 @@ if ($groupId > 0 && $group === null) {
     return;
 }
 
+// 📅 A day that is not REAL falls back to the default, like an empty one
+//    (#891, #892). The shape test alone let '2026-02-31' through to
+//    SmallGroups::attendanceStats(), whose `meetingDate BETWEEN ? AND ?`
+//    answers such a day differently on MySQL 8.0/8.4 (no meetings) and on 9.7
+//    and MariaDB (some), measured. checkdate() decides it; export.php does the
+//    same, so the CSV link below always carries a range this page used.
+$realDay = static fn (string $d): bool => preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $d, $p) === 1
+    && checkdate((int) $p[2], (int) $p[3], (int) $p[1]) === true;
 $from = trim((string) ($_GET['from'] ?? ''));
 $to   = trim((string) ($_GET['to'] ?? ''));
-if ($from === '' || preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) !== 1) {
+if ($realDay($from) === false) {
     $from = date('Y-m-d', strtotime('-12 weeks'));
 }
-if ($to === '' || preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) !== 1) {
+if ($realDay($to) === false) {
     $to = date('Y-m-d');
 }
 
@@ -81,7 +95,7 @@ $stats = $groupId > 0 ? SmallGroups::attendanceStats($siteId, $groupId, $from, $
 
 $pageTitle   = 'Attendance Report' . ($group !== null ? ' — ' . $group['groupName'] : '');
 $pageSection = 'small-groups';
-$breadcrumbs = ['Dashboard' => '/', 'Small Groups' => '/small-groups', 'Report' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Small Groups' => Site::url('small-groups'), 'Report' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
@@ -90,13 +104,13 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-chart-column me-2"></i>Attendance Report</h1>
-    <a href="/small-groups<?php echo $groupId > 0 ? '/group?id=' . $groupId : ''; ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
+    <a href="<?php echo htmlspecialchars($groupId > 0 ? Site::url('small-groups/group') . '?id=' . $groupId : Site::url('small-groups'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
 </div>
 
-<form method="get" action="/small-groups/report" class="row g-2 align-items-end mb-4">
+<form method="get" action="<?php echo htmlspecialchars(Site::url('small-groups/report'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end mb-4">
     <div class="col-12 col-md-4">
         <label for="id" class="form-label">Group</label>
-        <select name="id" id="id" class="form-select" onchange="this.form.submit()">
+        <select name="id" id="id" class="form-select" data-portal-submit-on-change>
             <?php foreach ($myGroups as $g): ?>
                 <option value="<?php echo (int) $g['groupID']; ?>" <?php echo $groupId === (int) $g['groupID'] ? 'selected' : ''; ?>>
                     <?php echo $esc($g['groupName']); ?>
@@ -119,7 +133,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 
 <?php if ($groupId > 0): ?>
     <div class="d-flex justify-content-end mb-2">
-        <a href="/small-groups/export?type=attendance&amp;id=<?php echo $groupId; ?>&amp;from=<?php echo $esc($from); ?>&amp;to=<?php echo $esc($to); ?>" class="btn btn-sm btn-outline-secondary">
+        <a href="<?php echo htmlspecialchars(Site::url('small-groups/export'), ENT_QUOTES, 'UTF-8'); ?>?type=attendance&amp;id=<?php echo $groupId; ?>&amp;from=<?php echo $esc($from); ?>&amp;to=<?php echo $esc($to); ?>" class="btn btn-sm btn-outline-secondary">
             <i class="fa-solid fa-file-csv me-1"></i>Export CSV
         </a>
     </div>

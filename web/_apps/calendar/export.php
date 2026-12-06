@@ -27,12 +27,29 @@
  * RRULE even if that event belongs to a recurring series — the caller asked
  * for one occurrence, not a subscription to the whole series.
  *
+ * #503 — a single `id=` download follows the event page's own draft rule: a
+ * draft only for people who can manage events (anybody else gets the same
+ * "not available" page as a missing event).
+ *
+ * #544 — the `series=` download stopped handing a signed-out visitor the
+ * internal events of a series (an interim test, 21 September 2026).
+ *
+ * #514 part P2 — all three downloads now use the one shared visibility rule,
+ * Portal\Core\EventVisibility, inside their queries: a public event for
+ * anybody, a members-only event for an active member of THAT event's own
+ * organisation (or its administrator), an event copied in from an outside
+ * calendar by its own level. This replaced the separate sign-in tests (and
+ * #544's interim test), which let ANY signed-in account download another
+ * organisation's internal events (#534 items 1 and 2). An event the viewer may
+ * see only as "title, date and time" goes into the file with no description,
+ * location, web link, map position or last-changed time.
+ *
  * @see       https://datatracker.ietf.org/doc/html/rfc5545
  * @package   Portal\Calendar
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.4.0
+ * @version   0.4.1
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/338
  * -----------------------------------------------------------------------------
  */
@@ -40,6 +57,9 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\EventRecurrence;
+use Portal\Core\Events;
+use Portal\Core\EventVisibility;
 use Portal\Core\Ical;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -62,53 +82,296 @@ $exportAll = ($_GET['all'] ?? '') === '1';
 // 🌐 Multi-site scope
 $siteId = Site::id();
 
+// 🛡️ Asked BEFORE the lookup, and on every request, whatever it turns out
+//    to find — the same discipline calendar/event.php already follows.
+//    What was wrong before: App::isAdmin() below only ran for a row that
+//    turned out to be a draft, so a signed-in visitor asking for a draft
+//    number cost one more database query than one asking for a missing
+//    number — a small but real timing difference between "exists but
+//    refused" and "does not exist" (#503/#532 discipline applied here too).
+//    Only the single-event draft rule reads it.
+//
+//    (#514 part P2 removed the second question read here, "is anybody
+//    signed in": the shared visibility rule in each query now decides who
+//    may see what, so nothing reads it any more. The viewer's number and
+//    today's date are read instead; they cost no database work.)
+$canManage = App::isAdmin();
+$viewerId  = EventVisibility::sessionViewerId();
+$today     = date('Y-m-d');
+
+// 👁️ Which visibility rule THIS request is answering under. Each branch
+//    below sets it beside its own query, and `$seriesRunForViewer()` reuses it
+//    so a series' whole run is read under exactly the rule that selected the
+//    rows being sent. Defaults to the narrowest of the three.
+$exportMode   = EventVisibility::MODE_ANONYMOUS;
+$exportViewer = 0;
+
 $events = [];
 
 if ($eventId > 0) {
     // 📅 Single event
-    $stmt = $db->prepare(
-        'SELECT * FROM tblEvents WHERE eventID = ? AND isDeleted = 0 AND siteID = ? LIMIT 1'
-    );
+    //
+    // 👁️ #514 part P2: the shared rule (session mode) is part of the lookup,
+    //    appended after the page's own literal conditions, so an event this
+    //    viewer may not see comes back as no row — exactly like a missing one,
+    //    for the same one statement. canSeeFull is selected beside the row;
+    //    its values are bound first (the SELECT list comes before the WHERE).
+    //
+    //    Why sprintf() with `%s` for the canSeeFull expression, and not plain
+    //    joining: tools/audit-checks/check_sql_columns.py does not recognise
+    //    a statement at all when PHP code sits between SELECT and FROM, so
+    //    joining the expression in with `.` hid this whole statement — the
+    //    page's own column names included — from it (measured on 21 September
+    //    2026 while building #514 part P2: this file went from 5 statements
+    //    it could read to 1). Written as one literal with `%s`, the statement
+    //    is read and its own columns are checked again. The text put in by
+    //    sprintf() is SQL built by EventVisibility itself, never anything a
+    //    visitor sent; every value is still bound.
+    //
+    // 🔒 #968 — ALL THREE LOOKUPS IN THIS FILE NAME THEIR COLUMNS instead of
+    //    `e.*`. This is a public download (the whole-calendar subscription is
+    //    fetched by calendar apps with nobody signed in), and `e.*` brought
+    //    the whole row into memory, including the name and e-mail address of
+    //    a member of the public who suggested the event (#963, D-134) and the
+    //    moderation note. Nothing wrote them into the file, but nothing but
+    //    habit stopped a later change doing so. The list is exactly what the
+    //    entry builder at the foot of this file reads from a row — the
+    //    columns `Ical::emit()` is given (SUMMARY, DESCRIPTION, LOCATION,
+    //    GEO, STATUS, the dates, zone and all-day shape, UID, URL,
+    //    LAST-MODIFIED) plus `seriesID`, which decides whether a series is
+    //    collapsed — and it is the same in all three statements. In
+    //    tools/event-suggester-privacy-selftest.php, section R is the main
+    //    guard: it fills every column of tblEvents, downloads all three kinds
+    //    of file with these lists and with `e.*` put back, and requires them
+    //    identical, and its plants take each listed column off in turn. It
+    //    sees a missing column only when one of its events holds a value that
+    //    makes the read reach the file (#981).
+    //    Section C is a cheap tripwire on the source (PHP's tokeniser: every
+    //    `$row[…]`, `$r[…]`, `$ev[…]`, `$events[0][…]` read must be listed,
+    //    every listed column read, the three lists the same). The event page's
+    //    first list was one column short (`locationW3W`), which is why both
+    //    exist.
+    //    ⚠️ Adding a field to the file? Add its column to all three lists;
+    //       both sections go red until you do.
+    $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, $today);
+    $fullDetail = EventVisibility::fullDetailSelect('e', EventVisibility::MODE_SESSION, $viewerId, $today, 'canSeeFull');
+    $row  = null;
+    $stmt = $db->prepare(sprintf(
+        'SELECT `e`.`eventID`, `e`.`seriesID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`description`, '
+        . '`e`.`startDateTime`, `e`.`endDateTime`, `e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, '
+        . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`status`, `e`.`updatedAt`, %s '
+        . 'FROM `tblEvents` `e` WHERE `e`.`eventID` = ? AND `e`.`isDeleted` = 0 AND `e`.`siteID` = ?',
+        $fullDetail['sql']
+    ) . $visibility['sql'] . ' LIMIT 1');
     if ($stmt !== false) {
-        $stmt->bind_param('ii', $eventId, $siteId);
+        $stmt->bind_param(
+            $fullDetail['types'] . 'ii' . $visibility['types'],
+            ...array_merge($fullDetail['params'], [$eventId, $siteId], $visibility['params'])
+        );
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
-        if ($row !== null) {
-            $events[] = $row;
-        }
         $stmt->close();
     }
+
+    // 🛡️ Who may download ONE event (#503). The same rule as the event's own
+    //    page (calendar/event.php), whose "Add to Calendar" button links here.
+    //
+    //    What was wrong before: this lookup had no condition on status or on
+    //    isPublic and asked nobody to sign in. Anybody could download any
+    //    draft or internal event, with its description and location, by trying
+    //    id=1, id=2 and so on. Event numbers count upward, so that needs no
+    //    guessing at all.
+    //
+    //    1. A draft goes only to people who can manage events: App::isAdmin(),
+    //       exactly the check every page under calendar/manage/ makes. For
+    //       anybody else the row is dropped, so the request falls through to
+    //       the same "not available" page as a number that matches no event,
+    //       and the answer does not reveal that the draft exists.
+    //    2. Who may see the event at all is decided by the shared rule inside
+    //       the lookup above (#514 part P2). Until then this was "an event not
+    //       marked public needs sign-in", which let ANY signed-in account —
+    //       a member of another organisation included — download it (#534).
+    //
+    //    The series and "all upcoming" downloads below already leave drafts out
+    //    with their own status test, so they are not changed here.
+    if ($row !== null
+        && in_array((string) ($row['status'] ?? ''), ['published', 'cancelled', 'postponed'], true) === false
+        && $canManage === false
+    ) {
+        $row = null;
+    }
+
+    // 🛡️ ONE page for a refused download and a missing one — the owner's
+    //    answer of 20 September 2026, matching calendar/event.php:
+    //    Router::renderEventUnavailable(), a 404 with a sign-in link for a
+    //    signed-out visitor, never a sign-in redirect (a DEAD link must not
+    //    ask anybody to sign in for something that no longer exists). An
+    //    event the rule refuses, a draft this visitor cannot manage and a
+    //    number that matches nothing all reach this line with $row null.
+    //    (#514 part P2 removed the sign-in test that used to sit here; the
+    //    rule in the lookup above has already decided.)
+    if ($row === null) {
+        Router::renderEventUnavailable();
+        return;
+    }
+
+    $events[] = $row;
 } elseif ($seriesId > 0) {
-    // 🔄 All events in a series
-    $stmt = $db->prepare(
-        'SELECT * FROM tblEvents WHERE seriesID = ? AND isDeleted = 0 AND status = \'published\' AND siteID = ? ORDER BY startDateTime'
-    );
+    // 🔄 All events in a series — with the ONE shared visibility rule
+    //    (#514 part P2) applied to every row, inside the query.
+    //
+    //    What was wrong before #544 (21 September 2026): this lookup asked
+    //    only for published rows of this organisation. It never asked whether
+    //    an event was public, or who was asking. The address needs no sign-in
+    //    (its route is seeded with isProtected = 0, so that a public series
+    //    can be downloaded and subscribed to), so anybody could download every
+    //    published event of an INTERNAL series, descriptions and locations
+    //    included, by trying series=1, series=2 and so on.
+    //
+    //    #544 was the INTERIM fix: two whole statements, chosen by "is anybody
+    //    signed in", the signed-out one adding `isPublic = 1`. It deliberately
+    //    did not ask whether a signed-in visitor belonged to the event's own
+    //    organisation, so any signed-in account still got any organisation's
+    //    internal series (#534).
+    //
+    //    NOW (#514 part P2): ONE statement for everybody, with
+    //    EventVisibility::where() in session mode appended after the page's
+    //    own conditions. A signed-out visitor (viewer 0) still gets only the
+    //    series' public events — exactly what #544 gave — and a signed-in
+    //    visitor gets its members-only events only as an active member of the
+    //    event's own organisation, or its administrator. Imported events follow
+    //    their own level. A series with some events a visitor may see and some
+    //    they may not gives them only the first kind.
+    //
+    //    The test is part of the SQL rather than applied to the fetched rows,
+    //    so an internal series and a series number that matches nothing cost
+    //    the database the same work — one statement, the same text whoever
+    //    asks — and return the same nothing (#503): no refused row leaves the
+    //    database.
+    //
+    //    ⚠️ Keep the page's own conditions whole, literal and FIRST, with the
+    //    fragment added after them. tools/audit-checks/check_sql_columns.py
+    //    checks the column names a WHERE clause tests only in literal SQL
+    //    text, and stops reading at the first quoted value ('published' here);
+    //    a piece added in a variable is invisible to it (proved on 21 September
+    //    2026: a misspelt column in such a piece passed). The fragment's own
+    //    column names are checked instead by tools/event-visibility-selftest.php,
+    //    which prepares every mode against the real tables.
+    //
+    //    Drafts stay out for EVERYBODY, including people who can manage
+    //    events, through the unchanged status test, so $canManage plays no
+    //    part here; it matters only to the single-event download's draft rule.
+    //    That is today's behaviour, kept on purpose.
+    [$exportMode, $exportViewer] = [EventVisibility::MODE_SESSION, $viewerId];
+    $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, $today);
+    $fullDetail = EventVisibility::fullDetailSelect('e', EventVisibility::MODE_SESSION, $viewerId, $today, 'canSeeFull');
+    //    (The canSeeFull expression goes in through sprintf()'s `%s` for the
+    //    same reason as in the single-event branch above.)
+    $stmt = $db->prepare(sprintf(
+        'SELECT `e`.`eventID`, `e`.`seriesID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`description`, '
+        . '`e`.`startDateTime`, `e`.`endDateTime`, `e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, '
+        . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`status`, `e`.`updatedAt`, %s '
+        . 'FROM `tblEvents` `e` WHERE `e`.`seriesID` = ? AND `e`.`isDeleted` = 0 AND `e`.`siteID` = ? AND `e`.`status` = \'published\'',
+        $fullDetail['sql']
+    ) . $visibility['sql'] . ' ORDER BY e.startDateTime');
     if ($stmt !== false) {
-        $stmt->bind_param('ii', $seriesId, $siteId);
+        $stmt->bind_param(
+            $fullDetail['types'] . 'ii' . $visibility['types'],
+            ...array_merge($fullDetail['params'], [$seriesId, $siteId], $visibility['params'])
+        );
         $stmt->execute();
         $result = $stmt->get_result();
         while ($r = $result->fetch_assoc()) {
             $events[] = $r;
         }
         $stmt->close();
+    }
+
+    // 🛡️ ONE answer for "nothing here for you" — Router::renderEventUnavailable(),
+    //    the page the single-event branch already uses (#532, #544). A series
+    //    number that matches nothing, another organisation's series, a series
+    //    with no events, a series with only drafts, and an internal series
+    //    asked for by a signed-out visitor all reach this line the same way:
+    //    one query, no rows (#514 part P2: and so does an internal series
+    //    asked for by a signed-in member of ANOTHER organisation). The page is
+    //    a 404 underneath, with a sign-in link for a visitor who is not signed
+    //    in.
+    //
+    //    What was wrong before: an empty result fell through to the generic
+    //    "page not found" page at the end of the selection below. That was not
+    //    itself a leak (the rows above were), but once a signed-out visitor is
+    //    refused an internal series, the refusal MUST look exactly like a
+    //    missing series, and this page is the one answer the owner chose for
+    //    that on 20 September 2026.
+    if (count($events) === 0) {
+        Router::renderEventUnavailable();
+        return;
     }
 } elseif ($exportAll === true) {
-    // 📅 All upcoming public events
-    $stmt = $db->prepare(
-        'SELECT * FROM tblEvents WHERE isDeleted = 0 AND status = \'published\' '
-        . 'AND isPublic = 1 AND startDateTime >= NOW() AND siteID = ? ORDER BY startDateTime LIMIT 200'
-    );
-    if ($stmt !== false) {
-        $stmt->bind_param('i', $siteId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        while ($r = $result->fetch_assoc()) {
-            $events[] = $r;
+    // 📅 All upcoming events the whole world may see
+    //
+    // 👁️ #514 part P2: the literal `isPublic = 1` became the shared rule in
+    //    "anonymous" mode (viewer 0, administrator branches off), whoever is
+    //    asking. This download is a public subscription address that calendar
+    //    apps fetch without signing in, so it must never depend on a session:
+    //    the portal's own events only when marked public, and an imported event
+    //    only at its public level. The fragment goes after the literal
+    //    conditions (see the series branch above for why), and the canSeeFull
+    //    expression through sprintf()'s `%s` (see the single-event branch).
+    [$exportMode, $exportViewer] = [EventVisibility::MODE_ANONYMOUS, 0];
+    $visibility = EventVisibility::where('e', EventVisibility::MODE_ANONYMOUS, 0, $today);
+    $fullDetail = EventVisibility::fullDetailSelect('e', EventVisibility::MODE_ANONYMOUS, 0, $today, 'canSeeFull');
+    // 🕰️ "Upcoming" on EACH EVENT'S OWN CLOCK (#804). This was
+    //    `e.startDateTime >= NOW()`, the DATABASE SERVER's clock in its own
+    //    session zone, so a subscriber's calendar app lost an event hours
+    //    before it began, or kept one hours after, whenever the organisation
+    //    (or the event) was in a different zone from the database host.
+    //    Events::nowOnItsOwnClock() is exact row by row inside SQL, so the
+    //    200-event `LIMIT` is filled from the right rows; the loose bound is
+    //    only for the `startDateTime` index.
+    $nowOnClock = Events::nowOnItsOwnClock($db, 'e', $siteId);
+    // ⏱️ WHICH 200 (#811): the soonest 200 by their REAL moment, through
+    //    `Events::soonestByRealStart()` — `ORDER BY startDateTime LIMIT 200`
+    //    compared readings from different clocks, so on a full calendar an
+    //    event on a clock ahead of the others could be cut off although it
+    //    comes sooner. The statement itself is unchanged apart from the
+    //    optional upper bound and limit that helper asks for.
+    // The rule from EventVisibility::where() above (anonymous mode) is
+    // appended to this statement as `$visibility['sql']`.
+    $readUpcoming = static function (?string $upTo, ?int $max) use ($db, $siteId, $fullDetail, $nowOnClock, $visibility): array {
+        $stmt = $db->prepare(sprintf(
+            'SELECT `e`.`eventID`, `e`.`seriesID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`description`, '
+            . '`e`.`startDateTime`, `e`.`endDateTime`, `e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, '
+            . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`status`, `e`.`updatedAt`, %s '
+            . 'FROM `tblEvents` `e` WHERE `e`.`isDeleted` = 0 AND `e`.`startDateTime` >= ? AND `e`.`startDateTime` >= %s AND `e`.`siteID` = ? AND `e`.`status` = \'published\'',
+            $fullDetail['sql'],
+            $nowOnClock['sql']
+        ) . ($upTo === null ? '' : ' AND `e`.`startDateTime` <= CAST(? AS DATETIME)')
+          . $visibility['sql'] . ' ORDER BY e.startDateTime, e.eventID' . ($max === null ? '' : ' LIMIT ?'));
+        if ($stmt === false) {
+            return [];
         }
+        $stmt->bind_param(
+            $fullDetail['types'] . 's' . $nowOnClock['types'] . 'i' . ($upTo === null ? '' : 's') . $visibility['types'] . ($max === null ? '' : 'i'),
+            ...array_merge($fullDetail['params'], [Events::looseUtcBound('-1 day')], $nowOnClock['params'], [$siteId],
+                $upTo === null ? [] : [$upTo], $visibility['params'], $max === null ? [] : [$max])
+        );
+        $stmt->execute();
+        $got = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+
+        return $got;
+    };
+    foreach (Events::soonestByRealStart($db, $siteId, 200, $readUpcoming) as $r) {
+        $events[] = $r;
     }
 }
 
+// 📭 Only the "all upcoming" download and a request that names nothing
+//    (no id=, series= or all=1) can reach this line with nothing to send;
+//    the single-event and series branches above answer their own
+//    "not available" page. Nothing about a visitor's rights is decided
+//    here, so the plain "page not found" answer is kept for these two.
 if (count($events) === 0) {
     Router::renderError(404);
     return;
@@ -116,7 +379,24 @@ if (count($events) === 0) {
 
 // 📤 Calendar name / filename basis (unchanged from the hand-built version)
 $siteName = App::settings('site.name') ?? 'Portal';
-$siteUrl  = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'portal.millrdsdacambridge.uk');
+
+// 🔗 The start of this portal's web address (for example https://portal.example.org),
+//    used below to give each event in the download a link back to its page.
+//    It comes from the address the visitor used (HTTP_HOST), because
+//    WebMS-Intra is installed by many customers at many addresses and none
+//    may be built in.
+//    What was wrong before: with no HTTP_HOST this fell back to one
+//    customer's live address, so a download from any other customer's portal
+//    would have linked to that customer's site. Now the link is simply left
+//    out of the file (Ical::emit() skips an empty address). HTTP_HOST is
+//    rarely missing: very old clients that do not say which site they want,
+//    some test requests, and unusual server set-ups can all leave it out.
+//    (An earlier version of this comment said "only" very old clients; the
+//    Codex review of 14 September 2026 pointed out that was too strong.)
+//    ⚠️ It still always says https://, exactly as before. A portal served
+//    only over plain http gets a link that does not open. Not changed here.
+$requestHost = (string) ($_SERVER['HTTP_HOST'] ?? '');
+$siteUrl     = $requestHost !== '' ? 'https://' . $requestHost : '';
 
 $calName = $siteName . ' Calendar';
 if ($eventId > 0) {
@@ -158,6 +438,37 @@ $buildRrule = function (array $rule, bool $allDay): ?string {
     }
     if ($interval > 1) {
         $parts[] = 'INTERVAL=' . $interval;
+
+        // 📆 WKST — WHICH DAY THE WEEK STARTS ON, and it is not a nicety.
+        //
+        //    RFC 5545 §3.3.10 says WKST defaults to MO, and WKST only matters
+        //    for a WEEKLY rule whose INTERVAL is greater than 1 — it decides
+        //    where one "every other week" block ends and the next begins.
+        //
+        //    `Portal\Core\EventRecurrence` counts those weeks from SUNDAY (its
+        //    own day numbering is 0 = Sunday, and `weeklyStarts()` walks from
+        //    the Sunday that begins the first occurrence's week). So without
+        //    this the feed described a different fortnight from the one the
+        //    portal actually created.
+        //
+        //    Measured by the independent check of #569: "Sunday and Wednesday,
+        //    every fortnight" from Sunday 2028-11-05 put 11-05, 11-08, 11-19,
+        //    11-22, 12-03, 12-06 in the diary, while the same RRULE without
+        //    WKST expands to 11-05, 11-15, 11-19, 11-29, 12-03, 12-13 — three
+        //    of the six dates wrong in every subscriber's calendar. An ordinary
+        //    church pattern, not a corner case.
+        //
+        //    Declaring WKST=SU is the smaller and more honest of the two fixes:
+        //    it reports what the portal really did, rather than changing which
+        //    dates a fortnightly series produces. It is emitted only where it
+        //    can matter, so no other series' output changes.
+        //    TESTED AGAINST THE MAPPED FREQUENCY, not `$frequency`: at this
+        //    point `$frequency` is still the portal's own word, so a
+        //    'fortnightly' row would have been missed — and fortnightly is
+        //    precisely the case WKST exists for here.
+        if ($freqMap[$frequency] === 'WEEKLY') {
+            $parts[] = 'WKST=SU';
+        }
     }
 
     // 📅 BYDAY — CSV of 0=Sun..6=Sat from tblRecurrenceRules.dayOfWeek,
@@ -233,7 +544,7 @@ $buildRrule = function (array $rule, bool $allDay): ?string {
 };
 
 // 🔎 Lazily load (and cache) the recurrence rule for a series. Returns null
-//     if the series has no tblRecurrenceRules row — the common case today.
+//     if the series has no `tblRecurrenceRules` row — the common case today.
 $loadRecurrenceRule = function (int $seriesId) use ($db): ?array {
     $stmt = $db->prepare(
         'SELECT frequency, intervalVal, dayOfWeek, dayOfMonth, weekOfMonth, monthOfYear, endDate, maxOccurrences '
@@ -246,7 +557,217 @@ $loadRecurrenceRule = function (int $seriesId) use ($db): ?array {
     $stmt->execute();
     $rule = $stmt->get_result()->fetch_assoc();
     $stmt->close();
+
     return $rule; // null when no rule row exists for this series
+};
+
+// 🛡️ A PATTERN IS ONLY PUBLISHED WHILE IT IS STILL TRUE (#569, #670)
+// -----------------------------------------------------------------------------
+// Collapsing a series into one VEVENT publishes a PATTERN and then skips every
+// other row of that series. So the pattern had better be true, and it is only
+// true if nothing has happened to the series since it was made. Two ordinary
+// actions broke it, both measured by an independent check:
+//
+//   • Attaching an ordinary one-off event to a series that has a rule — the
+//     Series drop-down on the event form offers every series the organisation
+//     has, ruled ones included. The series then held five rows against a rule
+//     saying four, and the added event was published NOWHERE, because the
+//     collapse skipped it. A public event invisible in every subscriber's
+//     calendar.
+//   • Moving ONE occurrence, which is how a coordinator moves a single date.
+//     The feed went on publishing the original pattern — including a date the
+//     diary had never held — and left the moved one out.
+//
+// The save handler does remove a rule when it knows it has stopped being true,
+// but it cannot know about every later edit, delete or re-attachment. Asking
+// here, at the one place a rule is USED, makes the guarantee hold BY
+// CONSTRUCTION rather than resting on every writer remembering.
+//
+// WHAT IT COMPARES, exactly, because an earlier version of this note claimed
+// more than the code did and that is the fault this project treats most
+// seriously:
+//
+//   • the START reading of every row, against the pattern expanded from row 0;
+//   • the END reading of every row, likewise;
+//   • and every field the published entry RENDERS — the summary, description,
+//     location, status, time zone and all-day flag — which must be identical
+//     across the rows, because the collapsed entry carries row 0's copy of each
+//     and speaks for the whole run.
+//
+// Comparing the COUNT alone was the first attempt and is not enough — measured:
+// moving one occurrence leaves the count untouched, so a counts-only guard
+// published a pattern containing a date that had never existed.
+//
+// Comparing starts alone was the second, and is also not enough — measured:
+// renaming the third occurrence of a public series and extending it by two
+// hours left the start alone, so the series still collapsed, the renamed event
+// appeared in NO subscriber's calendar, and the feed advertised the old
+// finishing time for a date that had changed. Same outcome as the fault round 3
+// found, reached through a different column.
+//
+// WHAT IS STILL NOT COMPARED, said plainly: a column the entry does not render
+// — the hero image, and `locationWebURL` — may differ across the rows without
+// stopping the collapse. None of that reaches the calendar file. The list has to
+// be kept honest if the renderer ever starts carrying more, and it has already
+// been wrong once: it named the MAP POSITION as an example, which the file does
+// render as a GEO line, so a moved pin on one occurrence was published for every
+// date. Measured, not reasoned. `locationGeoLat`/`locationGeoLng` are compared
+// now.
+//
+// Four more rendered things are deliberately NOT compared, because they CANNOT
+// match across a run and are handled instead by taking them from the same row as
+// the dates: the identifier, the link, and the last-changed time. See the
+// substitution where the master entry is built.
+//
+// IT COMPARES AGAINST THE SERIES' WHOLE RUN AS THIS VIEWER MAY SEE IT, which
+// `$seriesRunForViewer()` reads. The long note there explains why the time
+// filter and the visibility filter had to be separated: the first version
+// compared against the rows already in hand, which was safe but meant an
+// ongoing series could never match its own pattern.
+//
+// The PRIVACY half of that still holds and is the reason the run is read under
+// the request's own visibility rule rather than counted outright: a series may
+// hold an event this viewer may not see, and a bare count would find the
+// pattern "true", collapse it, and publish a COUNT covering a date they were
+// never allowed to know about.
+//
+// `Portal\Core\EventRecurrence` is the same class that CREATED these dates, so
+// this is not a second implementation to keep in step — it is the one
+// implementation asked the same question twice. It opens no connection.
+//
+// When the answer is no, the series is simply not collapsed and every event
+// goes out on its own exactly as before rules existed: less tidy, always true.
+//
+// @param array<string,mixed>            $rule The row from tblRecurrenceRules.
+// @param list<array<string,mixed>>      $rows That series' rows, as fetched for
+//                                             this viewer, oldest first.
+$patternStillTrue = static function (array $rule, array $rows): bool {
+    if ($rows === []) {
+        return false;
+    }
+
+    $first = $rows[0];
+
+    // 🏷️ Every field the collapsed entry renders must be the same on every
+    //    row, because that entry carries row 0's copy and speaks for them all.
+    //    Named explicitly rather than "everything except the dates": a list
+    //    somebody has to extend on purpose is safer than one that silently
+    //    grows. These are the columns `Ical::emit()` turns into SUMMARY,
+    //    DESCRIPTION, LOCATION, STATUS, the TZID and the all-day shape.
+    //    `locationGeoLat`/`locationGeoLng` are in this list because the entry
+    //    really does render them, as a GEO line. A comment here used to name
+    //    the map position as an example of something that "does not reach the
+    //    file" — measurably false, and false in the direction of claiming more
+    //    safety than existed: moving one occurrence's pin left the series
+    //    collapsed and published that one pin for every date.
+    foreach ([
+        'eventName', 'description', 'locationName', 'locationAddress',
+        'status', 'timezone', 'isAllDay', 'locationGeoLat', 'locationGeoLng',
+    ] as $rendered) {
+        foreach ($rows as $row) {
+            if ((string) ($row[$rendered] ?? '') !== (string) ($first[$rendered] ?? '')) {
+                return false;
+            }
+        }
+    }
+    $worked = EventRecurrence::datesFor(
+        $rule,
+        (string) $first['startDateTime'],
+        $first['endDateTime'] === null ? null : (string) $first['endDateTime'],
+        (string) $first['timezone'],
+        [
+            // The rule's own count is the ceiling where it has one, so none of
+            // the installation's limits can cut the expansion short here and
+            // make a true pattern look false.
+            //
+            // A rule with NO count falls back to the HARD maximum, not to 1.
+            // `max(1, (int) $rule['maxOccurrences'])` was here and is wrong for
+            // exactly that case: `(int) null` is 0, so the ceiling became 1,
+            // the expansion produced one date, and every multi-row series
+            // failed the comparison. Not reachable from today's save handler,
+            // which always writes a count — but defensive code that is wrong in
+            // the defensive case, beside a comment claiming it was right, is
+            // the shape this project keeps finding.
+            'occurrences' => ((int) ($rule['maxOccurrences'] ?? 0)) > 0
+                ? (int) $rule['maxOccurrences']
+                : EventRecurrence::HARD_MAX_OCCURRENCES,
+            'years'       => EventRecurrence::HARD_MAX_YEARS,
+        ]
+    );
+
+    // 📅 Starts AND ends. `$worked['dates']` already carries both; the first
+    //    version threw the ends away, which is how an occurrence lengthened
+    //    from 11:00 to 13:00 went on being published as 11:00.
+    $pattern = array_map(
+        static fn (array $d): string => (string) $d['start'] . '/' . (string) ($d['end'] ?? ''),
+        $worked['dates']
+    );
+    $actual = array_map(
+        static fn (array $r): string => (string) $r['startDateTime'] . '/' . (string) ($r['endDateTime'] ?? ''),
+        $rows
+    );
+
+    return $pattern === $actual;
+};
+
+// 🔁 A SERIES' WHOLE RUN, as this viewer may see it (#569, owner's decision
+//     of 29 October 2026).
+// -----------------------------------------------------------------------------
+// The guard below compares the stored pattern against the series' rows. WHICH
+// rows is the whole question, and the first version got it wrong in a way that
+// was safe but not useful: it compared against the rows already in hand, and
+// the whole-calendar download selects only events from NOW ON. So a series that
+// had already begun could never match its own pattern, and every ongoing weekly
+// service went out one entry per date — exactly the series a subscriber most
+// wants as one tidy entry.
+//
+// Two filters were being conflated, and they are not the same kind of thing:
+//
+//   • the TIME filter ("from now on") is about what this download carries. It
+//     must NOT stop a series being described as a pattern: the pattern covers
+//     past dates too, and a subscribed calendar showing them is ordinary.
+//   • the VISIBILITY filter is about what this viewer may know. It MUST stop
+//     it: a series holding an event this viewer may not see would otherwise be
+//     published as a count covering a date they were never meant to know
+//     about.
+//
+// So this reads the series' whole run under the request's own visibility rule
+// and status filter, with no time filter.
+//
+// THE STATUS FILTER IS BELT-AND-BRACES, and saying so is more useful than
+// claiming it carries the guarantee. A drafted, cancelled or postponed
+// occurrence is already caught by the comparison below, because `status` is one
+// of the columns required to be identical across the run. Removing EITHER on its
+// own changes nothing observable — measured, by planting the removal of this
+// filter and finding all 126 checks still green. It is kept because it makes
+// this query mean one clear thing, "the run as the feed could carry it", rather
+// than leaving the reader to work out that another comparison happens to cover
+// it. Do not take the green run as licence to drop it without also checking what
+// `status` does in that list.
+$seriesRunForViewer = function (int $seriesId) use ($db, $siteId, $today, &$exportMode, &$exportViewer): array {
+    $visibility = EventVisibility::where('e', $exportMode, $exportViewer, $today);
+    $stmt       = $db->prepare(
+        'SELECT e.startDateTime, e.endDateTime, e.timezone, e.isAllDay, e.eventName, '
+        . 'e.description, e.locationName, e.locationAddress, e.status, '
+        . 'e.locationGeoLat, e.locationGeoLng, e.eventID, e.eventSlug, e.updatedAt '
+        . 'FROM tblEvents e WHERE e.seriesID = ? AND e.isDeleted = 0 AND e.siteID = ? '
+        . 'AND e.status = \'published\''
+        . $visibility['sql']
+        . ' ORDER BY e.startDateTime, e.eventID'
+    );
+    if ($stmt === false) {
+        return [];
+    }
+    $stmt->bind_param(
+        'ii' . $visibility['types'],
+        ...array_merge([$seriesId, $siteId], $visibility['params'])
+    );
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $run    = $result === false ? [] : $result->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    return $run;
 };
 
 // 🧩 Build the Ical::emit() event list. A series whose recurrence rule
@@ -256,10 +777,21 @@ $loadRecurrenceRule = function (int $seriesId) use ($db): ?array {
 //     Recurrence collapsing never applies to a single `id=` export: the
 //     caller asked for one occurrence, not the whole series.
 $ruleCache        = [];
+$patternCache     = [];
+$runCache         = [];
 $seenSeriesIds    = [];
 $icalEvents       = [];
 
 foreach ($events as $ev) {
+    // 👁️ #514 part P2 — "title, date and time only" (canSeeFull 0, which the
+    //    number 1 or 0 from the database says). redact() empties the
+    //    description, location, address, map position, web link and images, so
+    //    the entry below carries none of them; the web link back to the event's
+    //    page and the last-changed time are left out further down as well (the
+    //    #514 plan, section 1.4).
+    $canSeeFull = (int) $ev['canSeeFull'] === 1;
+    $ev         = EventVisibility::redact($ev, $canSeeFull);
+
     $sid      = (int) ($ev['seriesID'] ?? 0);
     $isAllDay = ((int) $ev['isAllDay']) === 1;
 
@@ -267,7 +799,7 @@ foreach ($events as $ev) {
     if ($eventId <= 0 && $sid > 0) {
         if (isset($seenSeriesIds[$sid]) === true) {
             // Already emitted this series' master VEVENT from its earliest
-            // row (rows are fetched ORDER BY startDateTime) — the rest of
+            // row (rows come soonest first: by their real moment for the "all upcoming" download since #811, by reading otherwise) — the rest of
             // this series' rows fold into that VEVENT's RRULE.
             continue;
         }
@@ -275,11 +807,65 @@ foreach ($events as $ev) {
             $ruleCache[$sid] = $loadRecurrenceRule($sid);
         }
         $rule = $ruleCache[$sid];
-        if ($rule !== null) {
+
+        // 🛡️ The pattern is used only while it still describes this series'
+        //    WHOLE run as this viewer may see it — see the notes on
+        //    `$seriesRunForViewer` and `$patternStillTrue`.
+        //
+        //    Both the run and the ANSWER are cached, not only the rule row. A
+        //    series that does NOT collapse never sets `$seenSeriesIds`, so
+        //    without this the query and the expansion ran again for every one
+        //    of its rows.
+        if (array_key_exists($sid, $runCache) === false) {
+            $runCache[$sid] = $rule === null ? [] : $seriesRunForViewer($sid);
+        }
+        if (array_key_exists($sid, $patternCache) === false) {
+            $patternCache[$sid] = $rule !== null
+                && $patternStillTrue($rule, $runCache[$sid]) === true;
+        }
+        if ($rule !== null && $patternCache[$sid] === true) {
             $rrule = $buildRrule($rule, $isAllDay);
         }
         if ($rrule !== null) {
             $seenSeriesIds[$sid] = true;
+
+            // 📅 THE MASTER ENTRY IS THE SERIES' FIRST OCCURRENCE, not whichever
+            //    row this download happened to reach first.
+            //
+            //    For a series that started weeks ago, `$ev` is its first FUTURE
+            //    row. Publishing the pattern from there while counting the whole
+            //    run would advertise dates past the real end of it — hence the
+            //    dates below. A subscriber therefore sees the series' past dates
+            //    as well, which is ordinary for a subscribed calendar and is the
+            //    owner's decision of 29 October 2026, taken so an ongoing weekly
+            //    service is one tidy entry rather than one entry per week.
+            //
+            //    THE IDENTIFIER, THE LINK AND THE LAST-CHANGED TIME COME FROM THE
+            //    SAME ROW, and that is not tidiness. An earlier version took only
+            //    the dates here and justified leaving the rest to `$ev` by saying
+            //    `$patternStillTrue()` had "required every rendered field to be
+            //    identical across the run". That was untrue on EVERY collapse, not
+            //    in some edge case: `uid` comes from `eventID`, `url` from
+            //    `eventSlug` and `lastModified` from `updatedAt`, and those three
+            //    can never match across a run. The measured consequence on the
+            //    whole-calendar download was that the entry was identified by one
+            //    occurrence and dated at another, the UID CHANGED EVERY TIME A DATE
+            //    PASSED, and the same series went out under two different UIDs
+            //    depending on which address was asked. A subscribing client saw a
+            //    delete-and-re-add each week.
+            //
+            //    Taking all five from the run's first row makes the entry coherent:
+            //    it IS the first occurrence, with a repeat rule attached. The UID is
+            //    then stable for the life of the series and the same from every
+            //    address.
+            $runFirst = $runCache[$sid][0] ?? null;
+            if ($runFirst !== null) {
+                $ev['startDateTime'] = (string) $runFirst['startDateTime'];
+                $ev['endDateTime']   = $runFirst['endDateTime'];
+                $ev['eventID']       = $runFirst['eventID'];
+                $ev['eventSlug']     = $runFirst['eventSlug'];
+                $ev['updatedAt']     = $runFirst['updatedAt'];
+            }
         }
     }
 
@@ -314,12 +900,29 @@ foreach ($events as $ev) {
         'startsAt'    => (string) $ev['startDateTime'],
         'endsAt'      => (string) ($ev['endDateTime'] ?? ''),
         'allDay'      => $isAllDay,
-        'timezone'    => (string) ($ev['timezone'] ?? 'Europe/London'),
-        'url'         => $siteUrl . '/calendar/event?slug=' . urlencode((string) $ev['eventSlug']),
+        // The event's own zone; the organisation's as the stand-in (#604). The
+        // stand-in used to be "Europe/London", typed in here.
+        'timezone'    => (string) ($ev['timezone'] ?? Site::timezone()),
+        // 🔗 Link back to the event's own page. Site::url() adds the
+        //    organisation's part of the address when the portal tells
+        //    organisations apart by address ("path mode", for example
+        //    /cambridge/calendar/event); otherwise it gives /calendar/event,
+        //    exactly as before. What was wrong before: a bare
+        //    '/calendar/event' in path mode opened the FIRST organisation's
+        //    event with the same slug (slugs are only unique within one
+        //    organisation), or "not found". Empty when there is no host (see
+        //    $siteUrl above), which leaves the link out of the file.
+        //    #514 part P2: no link at "title, date and time only" (an empty
+        //    value leaves URL out of the file).
+        'url'         => $siteUrl !== '' && $canSeeFull === true
+            ? $siteUrl . Site::url('calendar/event') . '?slug=' . urlencode((string) $ev['eventSlug'])
+            : '',
         'status'      => $status,
     ];
 
-    if ($ev['updatedAt'] !== null) {
+    // #514 part P2: no LAST-MODIFIED at "title, date and time only" — when an
+    // event last changed can itself tell somebody that its hidden details did.
+    if ($ev['updatedAt'] !== null && $canSeeFull === true) {
         $entry['lastModified'] = (string) $ev['updatedAt'];
     }
 

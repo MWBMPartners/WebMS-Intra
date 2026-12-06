@@ -44,13 +44,15 @@ $raised    = Projects::raisedPence($projectId);
 $pledged   = Projects::pledgedPence($projectId);
 $target    = max(1, (int) $project['targetAmountPence']);
 $pct       = min(100, (int) round(($raised / $target) * 100));
-$cur       = (string) ($project['currency'] ?? 'GBP');
-$sym       = match ($cur) { 'GBP' => '£', 'EUR' => '€', 'USD' => '$', default => $cur . ' ' };
+$cur       = (string) ($project['currency'] ?? '');
+$sym       = \Portal\Core\Currency::prefix($cur);
 $canPledge = (string) $project['status'] === 'active';
 
 $updates = [];
 $stmt = $db->prepare(
-    'SELECT u.content, u.postedAt, p.fullName '
+    // 🌐 `updateID` is selected because the "Translate" control names the
+    //    row it is about (#485). It is not shown to anybody.
+    'SELECT u.updateID, u.content, u.postedAt, p.fullName '
     . 'FROM tblProjectUpdate u LEFT JOIN tblUsers p ON p.userID = u.postedByID '
     . 'WHERE u.projectID = ? ORDER BY u.postedAt DESC LIMIT 20'
 );
@@ -80,7 +82,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = (string) $project['title'];
 $pageSection = 'projects';
-$breadcrumbs = ['Dashboard' => '/', 'Projects' => '/projects', (string) $project['title'] => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Projects' => Site::url('projects'), (string) $project['title'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -99,6 +101,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endif; ?>
         <div class="card mb-4"><div class="card-body">
             <?php echo Markdown::render((string) ($project['description'] ?? ''), ['allow_links' => true]); ?>
+            <?php
+            // 🌐 "Translate" (#485). This page is PUBLIC — a visitor who is not
+            //    signed in reaches it — and the partial prints nothing for
+            //    them, because translating spends the organisation's money
+            //    with an outside company and a passer-by must not be able to.
+            $trTable = 'tblProject';
+            $trId    = (int) $project['projectID'];
+            require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'translate-control.php';
+            ?>
         </div></div>
 
         <?php if (count($updates) > 0): ?>
@@ -110,6 +121,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php if (($u['fullName'] ?? '') !== ''): ?> · <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                     </div>
                     <?php echo Markdown::render((string) $u['content'], ['allow_links' => true]); ?>
+                    <?php
+                    $trTable = 'tblProjectUpdate';
+                    $trId    = (int) $u['updateID'];
+                    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'translate-control.php';
+                    ?>
                 </div></div>
             <?php endforeach; ?>
         <?php endif; ?>
@@ -125,14 +141,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php if ($pledged > 0): ?> · <?php echo $sym . number_format($pledged / 100, 2); ?> pending<?php endif; ?>
             </p>
             <p class="text-muted small mt-2 mb-0">
-                <a href="/projects/contributors?slug=<?php echo urlencode($slug); ?>">See contributors →</a>
+                <a href="<?php echo htmlspecialchars(Site::url('projects/contributors'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo urlencode($slug); ?>">See contributors →</a>
             </p>
         </div></div>
 
         <?php if ($canPledge === true): ?>
             <div class="card"><div class="card-body">
                 <h5>Make a pledge</h5>
-                <form method="post" action="/projects/pledge">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('projects/pledge'), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">
                     <div class="mb-2">

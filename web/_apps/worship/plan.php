@@ -29,6 +29,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Asset;
 use Portal\Core\Auth;
+use Portal\Core\Router;
 use Portal\Core\ServicePlanLink;
 use Portal\Core\Site;
 
@@ -48,10 +49,14 @@ if ($isNew === true) {
         'isActive' => 1, 'eventID' => null, 'eventName' => null,
     ];
 } elseif ($planId > 0) {
+    // 👁️ EventVisibility (#514 D5, fix round 1: checker finding 2b). Today this page never
+    // prints $plan['eventName'] — only worship/plans.php's list does — but excluding an imported
+    // event's name here too closes the gap before any future change to this file starts printing
+    // it without re-discovering the rule. The eventID link itself is untouched.
     $stmt = $mysqli->prepare(
         'SELECT p.planID, p.name, p.notes, p.isActive, p.eventID, e.eventName '
         . 'FROM tblServicePlans p '
-        . 'LEFT JOIN tblEvents e ON e.eventID = p.eventID '
+        . 'LEFT JOIN tblEvents e ON e.eventID = p.eventID AND e.externalFeedID IS NULL '
         . 'WHERE p.planID = ? AND p.siteID = ?'
     );
     $stmt->bind_param('ii', $planId, $siteId);
@@ -148,7 +153,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 
     <?php if ($canWrite === true): ?>
-        <form method="post" action="/worship/plan/save" class="mb-4">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>" class="mb-4">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
             <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
             <input type="hidden" name="action" value="save-metadata">
@@ -173,7 +178,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-12">
                     <button class="btn btn-primary btn-sm"><i class="fa-solid fa-save me-1"></i>Save plan</button>
-                    <a href="/worship/plans" class="btn btn-link btn-sm">Back to list</a>
+                    <a href="<?php echo htmlspecialchars(Site::url('worship/plans'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-link btn-sm">Back to list</a>
                 </div>
             </div>
         </form>
@@ -188,7 +193,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-list">
                     <div class="portal-data-row">
                         <div class="portal-data-row-main">
-                            <a href="/service-plans/edit?id=<?php echo (int) $runSheetLink['planID']; ?>" class="text-decoration-none fw-semibold">
+                            <a href="<?php echo htmlspecialchars(Site::url('service-plans/edit'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $runSheetLink['planID']; ?>" class="text-decoration-none fw-semibold">
                                 <?php echo htmlspecialchars((string) $runSheetLink['title'], ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                             <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars((string) $runSheetLink['status'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -201,10 +206,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             </div>
                         </div>
                         <div class="portal-data-row-aside">
-                            <a href="/service-plans/edit?id=<?php echo (int) $runSheetLink['planID']; ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-pen me-1"></i>Open</a>
-                            <a href="/service-plans/print?id=<?php echo (int) $runSheetLink['planID']; ?>" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-print me-1"></i>Print</a>
+                            <a href="<?php echo htmlspecialchars(Site::url('service-plans/edit'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $runSheetLink['planID']; ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-pen me-1"></i>Open</a>
+                            <a href="<?php echo htmlspecialchars(Site::url('service-plans/print'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $runSheetLink['planID']; ?>" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-print me-1"></i>Print</a>
                             <?php if ($canWrite === true): ?>
-                                <form method="post" action="/worship/plan/link" class="d-inline">
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/link'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                     <input type="hidden" name="worshipPlanID" value="<?php echo (int) $plan['planID']; ?>">
                                     <input type="hidden" name="action" value="unpair">
@@ -217,7 +222,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php elseif ($canWrite === true): ?>
                 <?php if (count($runSheetCandidates) > 0): ?>
-                    <form method="post" action="/worship/plan/link" class="row g-2 align-items-end">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/link'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="worshipPlanID" value="<?php echo (int) $plan['planID']; ?>">
                         <input type="hidden" name="action" value="pair">
@@ -282,21 +287,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <?php if ($canWrite === true): ?>
                         <div class="portal-data-row-aside">
-                            <form method="post" action="/worship/plan/save" class="d-inline">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                 <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
                                 <input type="hidden" name="action" value="move-up">
                                 <input type="hidden" name="itemID" value="<?php echo (int) $i['itemID']; ?>">
                                 <button class="btn btn-sm btn-outline-secondary" title="Move up"><i class="fa-solid fa-arrow-up"></i></button>
                             </form>
-                            <form method="post" action="/worship/plan/save" class="d-inline">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                 <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
                                 <input type="hidden" name="action" value="move-down">
                                 <input type="hidden" name="itemID" value="<?php echo (int) $i['itemID']; ?>">
                                 <button class="btn btn-sm btn-outline-secondary" title="Move down"><i class="fa-solid fa-arrow-down"></i></button>
                             </form>
-                            <form method="post" action="/worship/plan/save" class="d-inline">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                 <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
                                 <input type="hidden" name="action" value="remove-item">
@@ -317,7 +322,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="card h-100">
                         <div class="card-body">
                             <h3 class="h6"><i class="fa-solid fa-music me-1"></i>Song</h3>
-                            <form method="post" action="/worship/plan/save">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                 <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
                                 <input type="hidden" name="action" value="add-song">
@@ -336,7 +341,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="card h-100">
                         <div class="card-body">
                             <h3 class="h6"><i class="fa-solid fa-align-left me-1"></i>Text slide</h3>
-                            <form method="post" action="/worship/plan/save">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                 <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
                                 <input type="hidden" name="action" value="add-text">
@@ -351,7 +356,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="card h-100">
                         <div class="card-body">
                             <h3 class="h6"><i class="fa-solid fa-book-bible me-1"></i>Verse</h3>
-                            <form method="post" action="/worship/plan/save">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/save'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                 <input type="hidden" name="planID" value="<?php echo (int) $plan['planID']; ?>">
                                 <input type="hidden" name="action" value="add-verse">
@@ -375,7 +380,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 if ($isNew !== true && $canWrite === true && count($items) > 1) {
     echo Asset::sortableJs();
     ?>
-<script>
+<script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 (function () {
     'use strict';
     if (typeof Sortable === 'undefined') return;
@@ -383,27 +388,60 @@ if ($isNew !== true && $canWrite === true && count($items) > 1) {
     if (!list) return;
     const planID = list.dataset.planId;
     const csrf   = <?php echo json_encode($csrf); ?>;
+    // The token the page was drawn with is only the fallback: every accepted
+    // post spends it and the answer carries the replacement (#1134), which
+    // Portal.rememberCsrf() writes into every carrier. Read at posting time.
+    const liveToken = () => ((window.Portal && typeof window.Portal.csrf === 'function' && window.Portal.csrf()) || csrf);
+    // One drag in flight at a time: two requests holding one token cannot both succeed.
+    let saving = false;
+    let again  = false;
+    // A small message where a refused save is shown: nothing else on the page says so.
+    const note = document.createElement('div');
+    note.className = 'alert alert-warning small d-none';
+    note.setAttribute('role', 'alert');
+    note.textContent = <?php echo json_encode('The new order was not saved. Reload the page and try again.'); ?>;
+    list.parentNode.insertBefore(note, list);
+
+    async function save(rows) {
+        const body = new URLSearchParams();
+        body.append('csrf_token', liveToken());
+        body.append('planID', planID);
+        rows.forEach(r => body.append('items[]', r.dataset.itemId));
+        let saved = false;
+        try {
+            const res = await fetch('<?php echo Router::urlForScript('worship/plan/reorder'); ?>', { method: 'POST', body: body });
+            const j = await res.json();
+            if (j && window.Portal && typeof window.Portal.rememberCsrf === 'function') {
+                window.Portal.rememberCsrf(j);
+            }
+            saved = !!(j && j.ok === true);
+        } catch (e) { console.error('Reorder error:', e); }
+        return saved;
+    }
 
     Sortable.create(list, {
         animation: 150,
         ghostClass: 'bg-light',
         handle: '.portal-data-row-main',
         onEnd: async function () {
-            const rows = list.querySelectorAll('.portal-data-row[data-item-id]');
-            const body = new URLSearchParams();
-            body.append('csrf_token', csrf);
-            body.append('planID', planID);
-            rows.forEach(r => body.append('items[]', r.dataset.itemId));
-            try {
-                const res = await fetch('/worship/plan/reorder', { method: 'POST', body: body });
-                const j = await res.json();
-                if (!j || !j.ok) console.warn('Reorder rejected:', j);
-                // Update visible sort numbers without a full reload.
-                rows.forEach((r, idx) => {
-                    const badge = r.querySelector('.badge.bg-secondary');
-                    if (badge) badge.textContent = String(idx + 1);
-                });
-            } catch (e) { console.error('Reorder error:', e); }
+            // A drag finished while a save is running: save once more afterwards, with the final order.
+            if (saving) { again = true; return; }
+            saving = true;
+            let saved = true;
+            do {
+                again = false;
+                const rows = list.querySelectorAll('.portal-data-row[data-item-id]');
+                saved = await save(rows);
+                // Renumber the visible sort numbers ONLY when the server kept the order.
+                if (saved) {
+                    rows.forEach((r, idx) => {
+                        const badge = r.querySelector('.badge.bg-secondary');
+                        if (badge) badge.textContent = String(idx + 1);
+                    });
+                }
+            } while (again);
+            saving = false;
+            note.classList.toggle('d-none', saved);
         }
     });
 })();

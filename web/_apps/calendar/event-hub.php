@@ -34,6 +34,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnonymousCheckins;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\CloudflareStream;
@@ -56,10 +57,11 @@ $userId = (int) ($_SESSION['user_id'] ?? 0);
 
 // 📋 Fetch event (site-scoped, soft-delete aware).
 $event = null;
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
 $stmt = $mysqli->prepare(
     'SELECT eventID, eventName, eventSlug, startDateTime, endDateTime, '
     . '       locationName, status '
-    . 'FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0'
+    . 'FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL'
 );
 if ($stmt !== false) {
     $stmt->bind_param('ii', $eventId, $siteId);
@@ -73,6 +75,30 @@ if ($event === null) {
 }
 
 $canManage = App::isAdmin() === true || Auth::isCoordinatorOf($eventId) === true;
+
+// 🚪 Anonymous check-ins (#525) — a small tile inside the coordinator/admin
+//    tool strip below.
+//
+//    TWO separate gates, on purpose. The hub itself lets in any member of the
+//    event team: a crew member, somebody holding a job, anybody with a
+//    tblEventPeople row. `$canManage` is the narrower "runs this event" test,
+//    and the door figures sit inside it, so a crew member never sees them. The
+//    organisation's own setting is then applied on top of that and can only
+//    narrow it further — it can never show the tile to somebody `$canManage`
+//    already refused.
+$anonChoice  = AnonymousCheckins::readVisibilityChoice($siteId);
+$mayViewAnon = AnonymousCheckins::mayView(
+    $anonChoice,
+    $canManage,
+    App::isAdmin(),
+    Auth::isCoordinatorOf($eventId),
+    true
+);
+
+$anon = null;
+if ($mayViewAnon === true) {
+    $anon = AnonymousCheckins::summaryForEvent($mysqli, $eventId, $siteId);
+}
 
 // 🎫 Viewer's own roster context — crew(s), job(s), event-person role(s).
 $rosterChips = [];
@@ -223,9 +249,9 @@ $statusBadge = [
 $pageTitle   = 'Team Hub — ' . (string) $event['eventName'];
 $pageSection = 'calendar';
 $breadcrumbs = [
-    'Dashboard' => '/',
-    'Calendar'  => '/calendar',
-    (string) $event['eventName'] => '/calendar/event?slug=' . rawurlencode((string) $event['eventSlug']),
+    'Dashboard' => Site::url(''),
+    'Calendar'  => Site::url('calendar'),
+    (string) $event['eventName'] => Site::url('calendar/event') . '?slug=' . rawurlencode((string) $event['eventSlug']),
     'Team Hub'  => '',
 ];
 
@@ -247,7 +273,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <i class="fa-solid fa-people-roof me-2 text-primary"></i>Team Hub
             </h1>
             <p class="mb-1">
-                <a href="/calendar/event?slug=<?php echo htmlspecialchars((string) $event['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none fw-semibold">
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars((string) $event['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none fw-semibold">
                     <?php echo htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF-8'); ?>
                 </a>
                 <span class="badge <?php echo $statusBadge[$event['status']] ?? 'bg-secondary'; ?> ms-2">
@@ -256,7 +282,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
             <p class="text-muted small mb-0">
                 <i class="fa-regular fa-calendar me-1"></i>
-                <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $event['startDateTime'])), ENT_QUOTES, 'UTF-8'); ?>
+                <?php /* #777: a wall-clock reading, put into words without making it a moment */ echo htmlspecialchars(\Portal\Core\I18n::formatClockDateTime((string) $event['startDateTime'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                 <?php if (!empty($event['locationName'])): ?>
                     &middot; <i class="fa-solid fa-location-dot ms-1 me-1"></i>
                     <?php echo htmlspecialchars((string) $event['locationName'], ENT_QUOTES, 'UTF-8'); ?>
@@ -281,22 +307,49 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php if ($canManage === true): ?>
         <div class="card mb-4">
             <div class="card-body d-flex flex-wrap gap-2">
-                <a href="/calendar/event/crews?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/event/crews'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="fa-solid fa-people-group me-1"></i>Crews
                 </a>
-                <a href="/calendar/event/jobs?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/event/jobs'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="fa-solid fa-briefcase me-1"></i>Jobs
                 </a>
-                <a href="/calendar/event/attendance?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/event/attendance'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="fa-solid fa-clipboard-check me-1"></i>Attendance
                 </a>
-                <a href="/calendar/event/broadcast?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/event/broadcast'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="fa-solid fa-bullhorn me-1"></i>Broadcast
                 </a>
-                <a href="/admin/calendar/registrations?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/registrations'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="fa-solid fa-clipboard-list me-1"></i>Registrations
                 </a>
             </div>
+
+            <!-- 🚪 Anonymous check-ins at the door (#525). Inside the
+                 coordinator/admin strip, so a crew member or job holder never
+                 sees it, and inside its own visibility test on top of that.
+                 Two figures and a link — the full breakdown lives on the
+                 attendance page and is not repeated here. -->
+            <?php if ($mayViewAnon === true && $anon !== null && $anon['checkins'] > 0): ?>
+                <div class="card-footer bg-body-tertiary">
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <span class="small">
+                            <i class="fa-solid fa-door-open me-1 text-info"></i>
+                            <strong>Anonymous check-ins at the door:</strong>
+                            <?php echo number_format($anon['people']); ?> people claimed,
+                            from <?php echo number_format($anon['checkins']); ?>
+                            check-in<?php echo $anon['checkins'] === 1 ? '' : 's'; ?>.
+                        </span>
+                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event/attendance'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo $eventId; ?>"
+                           class="btn btn-outline-info btn-sm">
+                            See the breakdown
+                        </a>
+                    </div>
+                    <p class="small text-muted mb-0 mt-1">
+                        Not part of the attendance record unless an administrator adds them to a
+                        session on purpose.
+                    </p>
+                </div>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 
@@ -329,7 +382,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                             <?php if ($canManage === true): ?>
                                                 <details class="mt-1">
                                                     <summary class="small text-decoration-underline" style="cursor:pointer;">Edit</summary>
-                                                    <form method="post" action="/calendar/event/hub/save" class="row g-2 mt-1 p-2 bg-body-tertiary rounded">
+                                                    <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mt-1 p-2 bg-body-tertiary rounded">
                                                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                         <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                                                         <input type="hidden" name="action" value="editResource">
@@ -366,7 +419,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         </div>
                                         <?php if ($canManage === true): ?>
                                             <div class="portal-data-row-aside text-end">
-                                                <form method="post" action="/calendar/event/hub/save" class="d-inline">
+                                                <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                     <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                                                     <input type="hidden" name="action" value="reorder">
@@ -375,7 +428,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                                     <button type="submit" name="direction" value="up" class="btn btn-link btn-sm p-0 me-2" title="Move up"><i class="fa-solid fa-arrow-up"></i></button>
                                                     <button type="submit" name="direction" value="down" class="btn btn-link btn-sm p-0 me-2" title="Move down"><i class="fa-solid fa-arrow-down"></i></button>
                                                 </form>
-                                                <form method="post" action="/calendar/event/hub/save" class="d-inline" data-confirm="Remove this resource?">
+                                                <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" data-confirm="Remove this resource?">
                                                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                     <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                                                     <input type="hidden" name="action" value="removeResource">
@@ -395,7 +448,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php if ($canManage === true): ?>
                 <details class="mb-4">
                     <summary class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-plus me-1"></i>Add a resource</summary>
-                    <form method="post" action="/calendar/event/hub/save" class="row g-2 mt-2 p-2 bg-body-tertiary rounded">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mt-2 p-2 bg-body-tertiary rounded">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                         <input type="hidden" name="action" value="addResource">
@@ -405,7 +458,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small">Type</label>
-                            <select name="resourceType" class="form-select form-select-sm" onchange="this.form.querySelector('.hub-res-url').classList.toggle('d-none', this.value!=='link'); this.form.querySelector('.hub-res-body').classList.toggle('d-none', this.value!=='note');">
+                            <select name="resourceType" class="form-select form-select-sm" data-hub-resource-type>
                                 <option value="link">Link</option>
                                 <option value="note">Note</option>
                             </select>
@@ -427,6 +480,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                     </form>
                 </details>
+                <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+                // 🔀 The Type chooser shows the URL box for a link and the Note box
+                // for a note. It did this with onchange="..." written on the
+                // <select>, which browsers refuse on a page with the standard
+                // header (#144, 3 June 2026; #625). The Note box stayed hidden, so
+                // a note could not be added at all. This script is printed only
+                // with the form it serves (the same `if` as the form).
+                (function () {
+                    'use strict';
+                    var chooser = document.querySelector('[data-hub-resource-type]');
+                    if (chooser === null || !chooser.form) { return; }
+                    chooser.addEventListener('change', function () {
+                        chooser.form.querySelector('.hub-res-url').classList.toggle('d-none', chooser.value !== 'link');
+                        chooser.form.querySelector('.hub-res-body').classList.toggle('d-none', chooser.value !== 'note');
+                    });
+                }());
+                </script>
             <?php endif; ?>
         </div>
 
@@ -488,7 +558,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <span class="small fw-semibold"><?php echo htmlspecialchars((string) $video['title'], ENT_QUOTES, 'UTF-8'); ?></span>
                                     <?php if ($canManage === true): ?>
                                         <div>
-                                            <form method="post" action="/calendar/event/hub/save" class="d-inline">
+                                            <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                 <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                                                 <input type="hidden" name="action" value="reorder">
@@ -497,7 +567,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                                 <button type="submit" name="direction" value="up" class="btn btn-link btn-sm p-0 me-2" title="Move up"><i class="fa-solid fa-arrow-up"></i></button>
                                                 <button type="submit" name="direction" value="down" class="btn btn-link btn-sm p-0 me-2" title="Move down"><i class="fa-solid fa-arrow-down"></i></button>
                                             </form>
-                                            <form method="post" action="/calendar/event/hub/save" class="d-inline" data-confirm="Remove this video from the hub?">
+                                            <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" data-confirm="Remove this video from the hub?">
                                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                 <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                                                 <input type="hidden" name="action" value="removeVideo">
@@ -511,7 +581,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <div class="card-body py-1 border-top">
                                         <details>
                                             <summary class="small text-decoration-underline" style="cursor:pointer;">Stream settings</summary>
-                                            <form method="post" action="/calendar/event/hub/video-settings" class="row g-2 mt-1 p-2 bg-body-tertiary rounded">
+                                            <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/video-settings'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mt-1 p-2 bg-body-tertiary rounded">
                                                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                                 <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                                                 <input type="hidden" name="videoID" value="<?php echo (int) $video['videoID']; ?>">
@@ -543,7 +613,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php if ($canManage === true): ?>
                 <details class="mb-4">
                     <summary class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-plus me-1"></i>Add a video</summary>
-                    <form method="post" action="/calendar/event/hub/save" class="row g-2 mt-2 p-2 bg-body-tertiary rounded">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/event/hub/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mt-2 p-2 bg-body-tertiary rounded">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">
                         <input type="hidden" name="action" value="addVideo">

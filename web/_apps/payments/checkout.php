@@ -12,14 +12,15 @@
  * #430). Descriptions are built server-side from the validated category /
  * project name — the POSTed `description` field is never read (S11, closes
  * the provider-page text-injection vector PayPal's own hosted checkout page
- * makes reachable). Giving amounts additionally carry a sanity ceiling
- * (S10) — see GIVING_MAX_AMOUNT_PENCE below.
+ * makes reachable). Giving amounts additionally carry a ceiling (S10), which
+ * is a limit set per installation and organisation since #992 (D-172) — see
+ * Giving::onlineGiftCeiling().
  *
  * @package   Portal\Payments
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.0.2
+ * @version   1.0.3
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/268
  */
 
@@ -31,36 +32,26 @@ use Portal\Core\Payments;
 use Portal\Core\Site;
 
 /**
- * 🛡️ Open-redirect guard for the POST-supplied `return_to` value. Mirrors
- * assets/event-assign.php's safe-redirect rule: reject protocol-relative
- * (`//`), absolute-URL (`://`), backslash (`/\` — browsers normalise `\`
- * to `/`, so `/\evil.com` resolves as protocol-relative `//evil.com`), or
- * non-rooted values; fall back to `/`.
+ * 🔙 Where to send the person back to when the checkout cannot start: the
+ * posted `return_to`, judged by Auth::safeRedirectUrl() — the ONE judge of a
+ * "come back to" address, the same one every sign-in page uses — and the
+ * organisation's own front page when it is refused or missing.
  *
- * @param mixed $raw Raw POST value.
+ * WHAT WAS WRONG (#620). This page had a judge of its own,
+ * `sanitizeReturnTo()`, which refused "//", "://", a backslash and anything
+ * not starting with "/". It accepted "/<tab>/outside.example", which a
+ * browser reads as "//outside.example" — another site — because a browser
+ * takes tabs out of an address before reading it; and it accepted any path
+ * at all, including another organisation's ("/other-organisation/…") and a
+ * ".." part that leaves this one. It sat behind the form token, so a
+ * stranger's link could not reach it, but a page of the portal tricked into
+ * posting to it could. It is deleted rather than mended: a second judge is a
+ * second place to get the rule wrong, and this one had.
  *
- * @return string A same-origin, root-relative path.
+ * Who posts `return_to` today: giving/give.php and projects/my-pledges.php,
+ * each with Site::url() of its own page, which the judge accepts.
  */
-function sanitizeReturnTo(mixed $raw): string
-{
-    $value = (string) $raw;
-    if ($value === ''
-        || str_starts_with($value, '//') === true
-        || str_contains($value, '://') === true
-        || str_contains($value, '\\') === true
-        || str_starts_with($value, '/') === false
-    ) {
-        return '/';
-    }
-    return $value;
-}
-
-// 💷 Fat-finger/fraud ceiling on self-service online GIVING only (S10) —
-// large legitimate gifts should go through the office rather than this
-// form. Pledges are exempt (their amount is forced from the pledge row
-// below, never the POSTed value, so a large pledge is never at risk of
-// this rejecting it). Tune here.
-const GIVING_MAX_AMOUNT_PENCE = 1_000_000; // £10,000.00
+$backTo = static fn (): string => Auth::safeRedirectUrl($_POST['return_to'] ?? null);
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -77,15 +68,29 @@ if ((string) ($settings['enabled'] ?? '0') !== '1') {
 
 $siteId   = Site::id();
 $userId   = (int) ($_SESSION['user_id'] ?? 0);
-$currency = (string) ($settings['currency'] ?? 'GBP');
+// 💷 The organisation's currency (#966); a pledge below uses its project's own.
+$currency = \Portal\Core\Currency::ofSite();
 
-$amountRaw   = (string) ($_POST['amount'] ?? '');
-$clean       = preg_replace('/[^0-9.]/', '', $amountRaw) ?? '';
-$amountPence = (int) round(((float) $clean) * 100);
+// 💷 The typed gift is read by the ONE converter, Currency::parseAmount()
+//    (#1004): figures only (D-152), so "£12.50" and "1,000" are refused with
+//    a plain sentence asking for figures.
+//    It used to strip every character that was not a figure or a point and go
+//    through a float: "1e5" became 15.00, "-5" became 5.00, "12,50" became
+//    1,250.00, and an absurd figure wrapped. Its maximum is what the payment's
+//    INT column holds; the giving ceiling below still applies to gifts, with
+//    its own message (Giving::onlineGiftCeiling()).
+$amountRaw   = $_POST['amount'] ?? '';
+$amountPence = \Portal\Core\Currency::parseAmount(is_string($amountRaw) === true ? $amountRaw : '', $currency, \Portal\Core\Currency::INT_COLUMN_MAX);
+if (is_string($amountPence) === true) {
+    $_SESSION['flash_msg']  = $amountPence . ' Nothing was charged.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . $backTo());
+    exit();
+}
 if ($amountPence < 100) {
     $_SESSION['flash_msg']  = 'Minimum amount is 1.00.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . sanitizeReturnTo($_POST['return_to'] ?? '/'));
+    header('Location: ' . $backTo());
     exit();
 }
 
@@ -109,7 +114,9 @@ if ($purpose === 'pledge') {
     $pledge   = null;
     if ($pledgeId > 0) {
         $stmt = $db->prepare(
-            'SELECT p.donorID, p.amountPence, pr.currency, pr.title '
+            // 💷 The pledge's OWN currency (#966, D-139), else its project's
+            //    for an older pledge that recorded none.
+            'SELECT p.donorID, p.amountPence, COALESCE(NULLIF(p.`currency`, \'\'), pr.`currency`) AS `currency`, pr.title '
             . 'FROM tblProjectPledge p INNER JOIN tblProject pr ON pr.projectID = p.projectID '
             . 'WHERE p.pledgeID = ? AND pr.siteID = ? AND p.fulfilledAt IS NULL LIMIT 1'
         );
@@ -125,7 +132,7 @@ if ($purpose === 'pledge') {
     if ($pledge === null || $userId <= 0 || (int) ($pledge['donorID'] ?? 0) !== $userId) {
         $_SESSION['flash_msg']  = "That pledge can't be paid.";
         $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . sanitizeReturnTo($_POST['return_to'] ?? '/'));
+        header('Location: ' . $backTo());
         exit();
     }
     // Force the amount + currency to the pledge's own record — never trust
@@ -153,15 +160,20 @@ if ($purpose === 'pledge') {
     if ($category === null) {
         $_SESSION['flash_msg']  = "That giving category can't be used.";
         $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . sanitizeReturnTo($_POST['return_to'] ?? '/'));
+        header('Location: ' . $backTo());
         exit();
     }
-    // 💷 Fat-finger/fraud ceiling (S10) — large legitimate gifts should go
-    // through the office rather than this self-service form.
-    if ($amountPence > GIVING_MAX_AMOUNT_PENCE) {
-        $_SESSION['flash_msg']  = 'For large gifts please contact the office.';
+    // 💷 Fat-finger/fraud ceiling on self-service online GIVING only (S10):
+    //    large legitimate gifts go through the office rather than this form.
+    //    Pledges are exempt (their amount is forced from the pledge row above,
+    //    never the POSTed value). The ceiling was a fixed 10,000.00 here in
+    //    every currency; it is a limit now, in the organisation's own currency,
+    //    the installation's figure capping the organisation's (#992, D-172).
+    $ceiling = \Portal\Core\Giving::onlineGiftCeiling();
+    if ($amountPence > $ceiling) {
+        $_SESSION['flash_msg']  = \Portal\Core\Giving::onlineGiftTooLargeWords($ceiling, $currency);
         $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . sanitizeReturnTo($_POST['return_to'] ?? '/'));
+        header('Location: ' . $backTo());
         exit();
     }
     // The donation amount is the donor's own choice (subject to the
@@ -177,11 +189,24 @@ if ($purpose === 'pledge') {
     $purposeRef = null;
 }
 
+// 💷 Refused BEFORE anything reaches a provider (#966): with no currency
+//    chosen there is nothing honest to charge in, and a currency outside the
+//    list is one the portal does not send to Stripe or PayPal (a zero-decimal
+//    one would be charged 100 times over). It used to fall back to GBP.
+if (in_array($currency, \Portal\Core\Currency::PAYMENT_CURRENCIES, true) === false) {
+    $_SESSION['flash_msg']  = $currency === ''
+        ? 'Payments cannot be taken yet: no currency is chosen for this organisation.'
+        : 'Payments cannot be taken in ' . $currency . ' online.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . $backTo());
+    exit();
+}
+
 $redirect = Payments::startCheckout($siteId, $userId, $amountPence, $currency, $description, $purpose, $purposeRef !== null && $purposeRef !== '' ? $purposeRef : null);
 if ($redirect === null || $redirect === '') {
     $_SESSION['flash_msg']  = 'Could not start checkout — provider may not be configured.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . sanitizeReturnTo($_POST['return_to'] ?? '/'));
+    header('Location: ' . $backTo());
     exit();
 }
 

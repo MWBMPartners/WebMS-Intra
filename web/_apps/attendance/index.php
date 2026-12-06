@@ -20,12 +20,16 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\AttendanceAccess;
+// ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and
+//    the line only fails when it RUNS — `php -l` is happy without it (#536).
+use Portal\Core\I18n;
 use Portal\Core\Site;
 
 // 📌 Page metadata
 $pageTitle   = 'Attendance';
 $pageSection = 'attendance';
-$breadcrumbs = ['Dashboard' => '/', 'Attendance' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Attendance' => ''];
 
 // 🛡️ Ensure session
 Auth::ensureSession();
@@ -42,6 +46,23 @@ $offset      = ($page - 1) * $perPage;
 
 // 🌐 Multi-site scope
 $siteId = Site::id();
+
+// 🔒 #529 / D-106 — the attendance TOTALS on this page follow the same rule as
+//    the reports page, asked of the ONE place that decides it: the "View
+//    Reports" card, the "Total Headcount This Month" card (the same figure the
+//    reports page shows for a month) and the spreadsheet download button are
+//    drawn only for administrators and holders of "See the attendance totals".
+//    So no card is a promise the target then breaks, and no total is shown
+//    here that the reports page would refuse.
+//
+//    D-109 (#917) takes the same rule down to each SESSION: the list below
+//    shows its Headcount column, and each row's Edit button (the edit form
+//    shows the stored counts), only to the same people. Everybody else still
+//    sees the list — date, service, event, who recorded it — and can record a
+//    new session or delete one, as before. (The figures are still READ by the
+//    queries below, which also count sessions; they are only never drawn.)
+$viewerId       = (int) ($_SESSION['user_id'] ?? 0);
+$mayViewReports = AttendanceAccess::mayViewTotals($mysqli, $viewerId, $siteId, App::isAdmin(), App::isRootAdmin());
 
 // 📊 Build WHERE clause
 $conditions = ['s.isDeleted = 0', 's.siteID = ?'];
@@ -88,14 +109,19 @@ if (count($params) > 0) {
 $totalPages = max(1, (int) ceil($totalRows / $perPage));
 
 // 📋 Fetch sessions with total headcount
-$sql = 'SELECT s.sessionID, s.sessionDate, s.sessionTime, s.notes, '
+$sql = 'SELECT s.sessionID, s.sessionDate, s.sessionTime, s.notes, s.createdByID, '
      . 'st.typeName AS serviceTypeName, st.typeSlug, '
      . 'e.eventName, '
      . 'COALESCE(SUM(c.headcount), 0) AS totalCount, '
      . 'u.fullName AS recorderName '
      . 'FROM tblAttendanceSessions s '
      . 'INNER JOIN tblAttendanceServiceTypes st ON st.serviceTypeID = s.serviceTypeID '
-     . 'LEFT JOIN tblEvents e ON e.eventID = s.eventID '
+     // Imported events are read-only (#514 D5); a session cannot store one any more
+     // (attendance/record/save.php validates it), but this JOIN carries its own marker so an
+     // older session that predates that validation still shows a blank event name rather than an
+     // imported event's own name. e.siteID = s.siteID also closes the same cross-organisation gap
+     // every other JOIN in this query already avoids by binding s.siteID separately.
+     . 'LEFT JOIN tblEvents e ON e.eventID = s.eventID AND e.siteID = s.siteID AND e.externalFeedID IS NULL '
      . 'LEFT JOIN tblAttendanceCounts c ON c.sessionID = s.sessionID '
      . 'LEFT JOIN tblUsers u ON u.userID = s.createdByID '
      . $where . ' '
@@ -156,25 +182,72 @@ if ($stmt !== false) {
 }
 
 // 📄 Include shared header template
+// 📋 The waiting message (#921). The record, save and delete handlers all send
+//    the person here with a message, and until #529 round 2 this page never
+//    printed one, so it appeared later on the record page instead.
+$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
+$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
+<?php if ($flashMsg !== ''): ?>
+    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
+        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php endif; ?>
+
 <!-- 📋 Attendance Header -->
-<div class="d-flex justify-content-between align-items-center mb-4">
+<?php
+// 📱 #833: the title and its buttons may WRAP onto two lines, and so may the
+//    buttons themselves. On a 320px phone the five buttons alone made a 407px
+//    row and the page 570px wide, so it scrolled sideways (measured in Edge,
+//    7 November 2026). Where the row fits on one
+//    line nothing moves. Where it does not, the buttons go onto a line below
+//    the title instead of squeezing it onto two, and `gap-2` keeps 8px
+//    between them, so a row that only just fitted before may now wrap.
+?>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-clipboard-list me-2"></i>Attendance</h1>
-    <div class="d-flex gap-2">
-        <?php if (App::isAdmin() === true): ?>
-            <a href="/attendance/export?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
+    <div class="d-flex flex-wrap gap-2">
+        <?php if ($mayViewReports === true): ?>
+            <!-- 📄 The attendance spreadsheet (#529, D-106): offered to exactly
+                 the people the download itself admits. -->
+            <a href="<?php echo htmlspecialchars(Site::url('attendance/export'), ENT_QUOTES, 'UTF-8'); ?>?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
                class="btn btn-outline-success" title="Export CSV">
                 <i class="fa-solid fa-file-csv"></i>
             </a>
         <?php endif; ?>
-        <a href="/attendance/record" class="btn btn-success">
+        <?php if (App::isAdmin() === true): ?>
+            <!-- 📊 The anonymous check-in spreadsheet (#525). A SEPARATE file
+                 from the one beside it, because the two have different columns
+                 and because "anonymous check-ins are never merged into the
+                 named attendance record" should be literally true in the files
+                 as well as on the screens. Administrators only, whatever the
+                 organisation's visibility setting says — a file leaves the
+                 building, and unlike the screens it names the events. -->
+            <a href="<?php echo htmlspecialchars(Site::url('attendance/export/anonymous'), ENT_QUOTES, 'UTF-8'); ?>?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
+               class="btn btn-outline-info" title="Download the anonymous check-in counts (administrators only)">
+                <i class="fa-solid fa-door-open"></i>
+            </a>
+        <?php endif; ?>
+        <a href="<?php echo htmlspecialchars(Site::url('attendance/record'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-success">
             <i class="fa-solid fa-plus me-1"></i> Record Attendance
         </a>
         <?php if (App::isAdmin() === true): ?>
-            <a href="/attendance/manage" class="btn btn-outline-primary">
+            <a href="<?php echo htmlspecialchars(Site::url('attendance/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
                 <i class="fa-solid fa-gear me-1"></i> Manage Types
+            </a>
+            <!-- ⚙️ The way in to the anonymous check-in settings (#525). This
+                 link is NOT optional. /admin/settings/organisation was shipped
+                 with nothing anywhere linking to it, so it can only be reached
+                 by typing its address and almost nobody knows it exists. A new
+                 page with the same problem would be a second one. -->
+            <a href="<?php echo htmlspecialchars(Site::url('admin/settings/attendance'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary"
+               title="Who may see the anonymous check-in counts">
+                <i class="fa-solid fa-door-open me-1"></i> Check-in counts
             </a>
         <?php endif; ?>
     </div>
@@ -190,6 +263,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+    <?php if ($mayViewReports === true): ?>
     <div class="col-6 col-md-3">
         <div class="card text-center shadow-sm">
             <div class="card-body">
@@ -198,6 +272,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+    <?php endif; ?>
     <div class="col-6 col-md-3">
         <div class="card text-center shadow-sm">
             <div class="card-body">
@@ -206,20 +281,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+    <?php if ($mayViewReports === true): ?>
     <div class="col-6 col-md-3">
         <div class="card text-center shadow-sm">
             <div class="card-body">
-                <a href="/attendance/report" class="btn btn-outline-secondary btn-sm w-100">
+                <a href="<?php echo htmlspecialchars(Site::url('attendance/report'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm w-100">
                     <i class="fa-solid fa-chart-bar me-1"></i> View Reports
                 </a>
                 <small class="text-muted d-block mt-1">Trends &amp; Insights</small>
             </div>
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
 <!-- 🔍 Filters -->
-<form method="get" action="/attendance" class="row g-2 mb-4">
+<form method="get" action="<?php echo htmlspecialchars(Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-4">
     <div class="col-12 col-md-3">
         <select name="type" class="form-select form-select-sm">
             <option value="">All Service Types</option>
@@ -246,26 +323,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
     <?php if ($filterType !== '' || $filterFrom !== '' || $filterTo !== ''): ?>
         <div class="col-12 col-md-2">
-            <a href="/attendance" class="btn btn-sm btn-outline-secondary w-100">
+            <a href="<?php echo htmlspecialchars(Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-secondary w-100">
                 <i class="fa-solid fa-xmark me-1"></i> Clear
             </a>
         </div>
     <?php endif; ?>
 </form>
 
-<!-- 📋 Session list -->
+<!-- 📋 Session list. The Headcount column and the Edit button are drawn only
+     for $mayViewReports (D-109); without the column the Event column takes its
+     width, so the row still fills the line. -->
 <?php if (count($sessions) === 0): ?>
     <div class="alert alert-info">
         <i class="fa-solid fa-circle-info me-1"></i>
-        No attendance sessions found. <a href="/attendance/record" class="alert-link">Record your first attendance</a>.
+        No attendance sessions found. <a href="<?php echo htmlspecialchars(Site::url('attendance/record'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Record your first attendance</a>.
     </div>
 <?php else: ?>
     <div class="portal-data-list">
         <div class="portal-data-row portal-data-header d-none d-md-flex">
             <div class="col-md-2">Date</div>
             <div class="col-md-3">Service Type</div>
-            <div class="col-md-2">Event</div>
+            <div class="col-md-<?php echo $mayViewReports === true ? 2 : 4; ?>">Event</div>
+            <?php if ($mayViewReports === true): ?>
             <div class="col-md-2 text-center">Headcount</div>
+            <?php endif; ?>
             <div class="col-md-1">Recorder</div>
             <div class="col-md-2 text-end">Actions</div>
         </div>
@@ -280,7 +361,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <span class="d-md-none fw-semibold">Date: </span>
                     <strong><?php echo htmlspecialchars($sessDate->format('D, j M Y'), ENT_QUOTES, 'UTF-8'); ?></strong>
                     <?php if ($sess['sessionTime'] !== null && $sess['sessionTime'] !== ''): ?>
-                        <br><small class="text-muted"><?php echo htmlspecialchars(date('g:i A', strtotime($sess['sessionTime'])), ENT_QUOTES, 'UTF-8'); ?></small>
+                        <?php
+                        // 🕐 A time on a CLOCK, never turned into a moment. This
+                        //    read `date('g:i A', strtotime(...))`, which is an
+                        //    hour out on the morning the clocks go forward:
+                        //    `strtotime('01:30')` resolves against TODAY, and
+                        //    01:30 does not exist that day, so PHP moved it to
+                        //    02:30 (#777, #549's mistake 1). Measured.
+                        ?>
+                        <br><small class="text-muted"><?php echo htmlspecialchars(I18n::formatClockTime((string) $sess['sessionTime']), ENT_QUOTES, 'UTF-8'); ?></small>
                     <?php endif; ?>
                     <?php if ($isToday === true): ?>
                         <span class="badge bg-success ms-1">Today</span>
@@ -290,24 +379,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <span class="d-md-none fw-semibold">Service: </span>
                     <span class="badge bg-secondary"><?php echo htmlspecialchars($sess['serviceTypeName'], ENT_QUOTES, 'UTF-8'); ?></span>
                 </div>
-                <div class="col-12 col-md-2">
+                <div class="col-12 col-md-<?php echo $mayViewReports === true ? 2 : 4; ?>">
                     <span class="d-md-none fw-semibold">Event: </span>
                     <small><?php echo htmlspecialchars($sess['eventName'] ?? '—', ENT_QUOTES, 'UTF-8'); ?></small>
                 </div>
+                <?php if ($mayViewReports === true): ?>
                 <div class="col-12 col-md-2 text-md-center">
                     <span class="d-md-none fw-semibold">Headcount: </span>
                     <span class="badge bg-primary fs-6"><?php echo number_format((int) $sess['totalCount']); ?></span>
                 </div>
+                <?php endif; ?>
                 <div class="col-12 col-md-1">
                     <span class="d-md-none fw-semibold">Recorder: </span>
                     <small><?php echo htmlspecialchars($sess['recorderName'] ?? '—', ENT_QUOTES, 'UTF-8'); ?></small>
                 </div>
                 <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">
-                    <a href="/attendance/record?edit=<?php echo (int) $sess['sessionID']; ?>"
+                    <?php if ($mayViewReports === true): ?>
+                    <a href="<?php echo htmlspecialchars(Site::url('attendance/record'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $sess['sessionID']; ?>"
                        class="btn btn-sm btn-outline-primary me-1" title="Edit">
                         <i class="fa-solid fa-pen"></i>
                     </a>
-                    <form method="post" action="/attendance/record/delete" class="d-inline">
+                    <?php endif; ?>
+                    <?php // 🔒 D-114: the delete control only for those the handler lets delete THIS session. ?>
+                    <?php if (AttendanceAccess::decideDelete($mayViewReports, (int) ($sess['createdByID'] ?? 0), $viewerId) === true): ?>
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('attendance/record/delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="sessionID" value="<?php echo (int) $sess['sessionID']; ?>">
                         <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete"
@@ -315,6 +410,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <i class="fa-solid fa-trash"></i>
                         </button>
                     </form>
+                    <?php endif; ?>
                 </div>
             </div>
         <?php endforeach; ?>
@@ -322,10 +418,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <!-- 📖 Pagination -->
     <?php if ($totalPages > 1): ?>
+        <?php
+        // 📱 #833 round 2: the page list WRAPS. With seven or more pages of
+        //    sessions it was wider than a 320px phone (about 308px of links in
+        //    296px of space), and the whole page scrolled sideways. The same
+        //    `flex-wrap` as announcements/index.php's.
+        ?>
         <nav aria-label="Attendance pagination" class="mt-4">
-            <ul class="pagination justify-content-center">
+            <ul class="pagination justify-content-center flex-wrap">
                 <?php
-                $baseUrl = '/attendance?' . http_build_query(array_filter([
+                $baseUrl = Site::url('attendance') . '?' . http_build_query(array_filter([
                     'type' => $filterType,
                     'from' => $filterFrom,
                     'to'   => $filterTo,
@@ -335,12 +437,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <li class="page-item <?php echo ($page <= 1) ? 'disabled' : ''; ?>">
                     <a class="page-link" href="<?php echo htmlspecialchars($baseUrl . $sep . 'page=' . ($page - 1), ENT_QUOTES, 'UTF-8'); ?>">&laquo;</a>
                 </li>
+                <?php
+                // ONE "…" for each run of hidden pages (#852 item 1). This used to
+                // print one at page 4 and another at page N-3, so with 8 pages page
+                // 1 showed « 1 2 3 … … 6 7 8 »: both were hidden and next to each
+                // other. $inGap says the last thing printed was already a "…".
+                $inGap = false;
+                ?>
                 <?php for ($i = 1; $i <= $totalPages; $i++): ?>
-                    <?php if ($i <= 3 || $i >= $totalPages - 2 || abs($i - $page) <= 1): ?>
+                    <?php if ($i <= 3 || $i >= $totalPages - 2 || abs($i - $page) <= 1): $inGap = false; ?>
                         <li class="page-item <?php echo ($i === $page) ? 'active' : ''; ?>">
                             <a class="page-link" href="<?php echo htmlspecialchars($baseUrl . $sep . 'page=' . $i, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $i; ?></a>
                         </li>
-                    <?php elseif ($i === 4 || $i === $totalPages - 3): ?>
+                    <?php elseif ($inGap === false): $inGap = true; ?>
                         <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
                     <?php endif; ?>
                 <?php endfor; ?>

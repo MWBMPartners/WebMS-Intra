@@ -7,17 +7,44 @@ use Portal\Core\Captcha;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /', true, 302); exit(); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: ' . Site::url(''), true, 302); exit(); }
 
 Auth::ensureSession();
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) { http_response_code(400); exit('Bad request'); }
 if (class_exists(Captcha::class) === true && Captcha::isConfigured() === true) {
-    if (Captcha::verify($_POST) === false) { http_response_code(400); exit('Captcha failed.'); }
+    if (Captcha::verify($_POST, 'decision-card') === false) { http_response_code(400); exit('Captcha failed.'); }
 }
 
 $siteId = Site::id();
 $eventId = (int) ($_POST['eventID'] ?? 0);
 $eventIdArg = $eventId > 0 ? $eventId : null;
+
+// 🔗 Keep the event number only when it is one of THIS organisation's own
+//    events, not deleted and not imported. Anything else is stored as "no
+//    event". WHAT WAS WRONG (12 October 2026): the posted number was stored
+//    unchecked. Another organisation's event number was accepted, and a
+//    number that matched no event made the database refuse the whole row
+//    (the column is linked to tblEvents), so the visitor lost what they had
+//    just entered: the decision card was never saved.
+//    NEVER refuse the card over a bad event number. The event is a label on
+//    the record, not the reason for it. attendance/record/save.php treats a
+//    posted event number the same way.
+if ($eventIdArg !== null) {
+    $eventHere  = false;
+    $eventCheck = $mysqli->prepare(
+        'SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL'
+    );
+    if ($eventCheck !== false) {
+        $eventCheck->bind_param('ii', $eventIdArg, $siteId);
+        $eventCheck->execute();
+        $eventHere = $eventCheck->get_result()->fetch_assoc() !== null;
+        $eventCheck->close();
+    }
+    // Could not ask counts as "not ours": the record is still saved.
+    if ($eventHere === false) {
+        $eventIdArg = null;
+    }
+}
 
 $fullName = mb_substr(trim((string) ($_POST['fullName'] ?? '')), 0, 120);
 $email    = trim((string) ($_POST['email'] ?? ''));
@@ -44,7 +71,10 @@ $stmt->execute();
 $newId = (int) $stmt->insert_id;
 $stmt->close();
 
-Logger::activity('SalvationCardReceived', 'Card #' . $newId . ' (' . $fullName . ', ' . $decision . ')');
+// #933: the card's NUMBER and the decision word only, never the name written
+//    on the card. Whoever filled it in may have no account here, so no erasure
+//    could ever find the name in the log's words; it is on the card itself.
+Logger::activity('SalvationCardReceived', 'Card #' . $newId . ' (' . $decision . ')');
 if (class_exists('\\Portal\\Core\\WebhookDispatcher') === true) {
     \Portal\Core\WebhookDispatcher::emit('salvation.card.received', ['cardID' => $newId, 'decision' => $decision]);
 }

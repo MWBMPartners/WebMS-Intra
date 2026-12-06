@@ -123,8 +123,17 @@ foreach ($txns as $t) {
 }
 
 $tolDays      = max(0, (int) (App::settings('giving.reconcile.toleranceDays') ?? '5'));
-$siteCurrency = (string) (App::settings('giving.currency') ?? 'GBP');
-$depositsApplicable = ($currency === $siteCurrency);
+// 💷 Count deposits in this statement's OWN currency are offered (#966,
+//    D-139): each count keeps the currency it was counted in.
+//    A statement with NO currency recorded matches no count (the automatic
+//    match skips it, and match.php refuses a posted one), and the page says
+//    so — round 4 of #966's check found this flag always true, so the
+//    message below could never show. GIFTS are different, said plainly: an
+//    unrecorded statement is still offered, and matched to, gifts that are
+//    unrecorded too ('' = '', both the same unknown), by the page, the
+//    automatic match and a posted match alike.
+$siteCurrency       = $currency;
+$depositsApplicable = $currency !== '';
 
 // -----------------------------------------------------------------------------
 // 📋 Bulk-load candidate universes over the padded window, once — reused for
@@ -141,12 +150,12 @@ if ($minTxnDate !== null && $maxTxnDate !== null) {
             'SELECT cs.countSessionID, cs.serviceDate, c.name AS categoryName, '
             . 'CAST(ROUND((cs.cashTotal + cs.chequeTotal + cs.envelopeTotal) * 100) AS SIGNED) AS depositPence '
             . 'FROM tblCountSessions cs INNER JOIN tblGivingCategory c ON c.categoryID = cs.categoryID '
-            . 'WHERE cs.siteID = ? AND cs.status = \'closed\' AND cs.serviceDate BETWEEN ? AND ? '
+            . 'WHERE cs.siteID = ? AND cs.status = \'closed\' AND cs.serviceDate BETWEEN ? AND ? AND cs.`currency` = ? '
             . 'AND NOT EXISTS (SELECT 1 FROM tblBankTxns bt WHERE bt.matchedCountSessionID = cs.countSessionID) '
             . 'ORDER BY cs.serviceDate'
         );
         if ($stmt !== false) {
-            $stmt->bind_param('iss', $siteId, $windowStart, $maxTxnDate);
+            $stmt->bind_param('isss', $siteId, $windowStart, $maxTxnDate, $currency);
             $stmt->execute();
             $rs = $stmt->get_result();
             while ($r = $rs->fetch_assoc()) {
@@ -308,7 +317,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Statement: ' . $import['filename'];
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Reconcile' => '/giving/reconcile', 'Statement' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Reconcile' => Site::url('giving/reconcile'), 'Statement' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -319,13 +328,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-file-invoice-dollar me-2"></i><?php echo htmlspecialchars((string) $import['filename'], ENT_QUOTES, 'UTF-8'); ?></h1>
     <div class="d-flex gap-2">
-        <form method="post" action="/giving/reconcile/match" class="d-inline">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="rematch">
             <input type="hidden" name="importID" value="<?php echo $importId; ?>">
             <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-rotate me-1"></i>Re-run auto-match</button>
         </form>
-        <form method="post" action="/giving/reconcile/match" class="d-inline">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="delete-import">
             <input type="hidden" name="importID" value="<?php echo $importId; ?>">
@@ -335,7 +344,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <i class="fa-solid fa-trash me-1"></i>Delete import
             </button>
         </form>
-        <a href="/giving/reconcile" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/reconcile'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
     </div>
 </div>
 
@@ -385,7 +394,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php else: ?>
                                 <?php foreach ($suggestions as $sug): ?>
                                     <?php if ($sug['type'] === 'session'): ?>
-                                        <form method="post" action="/giving/reconcile/match" class="d-flex align-items-center gap-1 mb-1">
+                                        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex align-items-center gap-1 mb-1">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                             <input type="hidden" name="action" value="match-session">
                                             <input type="hidden" name="txnID" value="<?php echo $txnId; ?>">
@@ -394,7 +403,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                             <button type="submit" class="btn btn-outline-success btn-sm">Match</button>
                                         </form>
                                     <?php else: ?>
-                                        <form method="post" action="/giving/reconcile/match" class="d-flex align-items-center gap-1 mb-1">
+                                        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex align-items-center gap-1 mb-1">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                             <input type="hidden" name="action" value="match-entry">
                                             <input type="hidden" name="txnID" value="<?php echo $txnId; ?>">
@@ -407,7 +416,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php endif; ?>
                         </div>
                         <div class="col-12 col-md-2">
-                            <form method="post" action="/giving/reconcile/match" class="d-flex gap-1">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex gap-1">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="ignore">
                                 <input type="hidden" name="txnID" value="<?php echo $txnId; ?>">
@@ -454,7 +463,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-12 col-md-2 text-md-end"><?php echo htmlspecialchars(Giving::formatAmount((int) $t['amountPence'], $currency), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-3 small"><?php echo htmlspecialchars($matchLabel, ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-2">
-                            <form method="post" action="/giving/reconcile/match" class="d-inline">
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="unmatch">
                                 <input type="hidden" name="txnID" value="<?php echo (int) $t['txnID']; ?>">
@@ -488,7 +497,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-12 col-md-2 text-md-end"><?php echo htmlspecialchars(Giving::formatAmount((int) $t['amountPence'], $currency), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-12 col-md-3 small text-muted"><?php echo htmlspecialchars((string) ($t['matchNote'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-12 col-md-2">
-                        <form method="post" action="/giving/reconcile/match" class="d-inline">
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/reconcile/match'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="action" value="unmatch">
                             <input type="hidden" name="txnID" value="<?php echo (int) $t['txnID']; ?>">
@@ -540,7 +549,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         <?php endif; ?>
         <?php if ($depositsApplicable === false): ?>
-            <p class="small text-muted p-3 mb-0">Count-session deposits are not shown — this statement's currency (<?php echo htmlspecialchars($currency, ENT_QUOTES, 'UTF-8'); ?>) differs from the site's giving currency (<?php echo htmlspecialchars($siteCurrency, ENT_QUOTES, 'UTF-8'); ?>); offering-count sessions carry no per-currency record.</p>
+            <p class="small text-muted p-3 mb-0">Count-session deposits are not shown — this statement has no currency recorded, so no count can be matched to it. An administrator can record one on Organisation settings.</p>
         <?php endif; ?>
     </div>
 </div>

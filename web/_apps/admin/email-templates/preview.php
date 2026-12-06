@@ -33,9 +33,10 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Router;
+use Portal\Core\Site;
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /admin/email-templates', true, 302);
+    header('Location: ' . Site::url('admin/email-templates'), true, 302);
     exit();
 }
 Auth::ensureSession();
@@ -66,7 +67,7 @@ $samples = [
     'statusLabel'       => 'Approved',
     'decisionNote'      => 'Looks fine — thanks!',
     'claimLink'         => 'https://example.org/expenses/view?id=123',
-    'claimAmount'       => '£123.45',
+    'claimAmount'       => \Portal\Core\Currency::format(12345, \Portal\Core\Currency::ofSite()),
 ];
 
 $rendered = $bodyHtml;

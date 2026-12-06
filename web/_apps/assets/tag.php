@@ -126,7 +126,7 @@ $loggedIn           = Auth::check();
 if ($loggedIn === true) {
     $privileged = App::isAdmin() === true || AssetRegister::isResponsibleFor($assetId) === true;
     if ($isConfidential === false || $privileged === true) {
-        header('Location: /assets/item?id=' . $assetId, true, 302);
+        header('Location: ' . Site::url('assets/item') . '?id=' . $assetId, true, 302);
         exit();
     }
     // ⬇️ Deliberately falls through — see access-model comment above.
@@ -185,6 +185,36 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo $assetNameSafe; ?> &middot; <?php echo $siteNameSafe; ?></title>
+    <!-- 📝 What this page is, in one line (#569, #821). Written here by hand
+         rather than through head-meta.php, on purpose: this file is on the
+         EXEMPT list in tools/audit-checks/check_page_head_tags.py (reached by
+         scanning the tag on an item, not by a shared link), so a canonical
+         address and a preview card would describe nothing. A description is
+         different: the owner's checklist of 4 October 2026 covers every page,
+         and it costs nothing. It names neither the item nor the organisation:
+         those are already on the page, and a description is what a search or
+         a preview would repeat elsewhere. -->
+    <meta name="description" content="A found-property page: how to let the owner of this item know where it is.">
+    <!-- 🔖 "THIS PAGE HAS NO ICON", SAID OUT LOUD (#821). With no icon link
+         at all a browser falls back to /favicon.ico by convention; nothing
+         answers that address, so the browser got a 404 and reported it as
+         a console error. What was measured, and no more: on 9 November
+         2026, in headless Edge driven by tools/layout-audit.mjs (which since
+         #821 prints the address of a failed request), this page audited
+         alone reported "Failed to load resource ... 404 — at /favicon.ico"
+         before this line was added. That browser asked ONCE PER RUN, on the
+         first page it loaded, not on every page; how often a visitor's own
+         browser asks again was not measured.
+
+         Why an EMPTY icon and not the portal's own: the portal's icon is
+         worked out by head-meta.php, which this file deliberately does not use
+         (see above), and copying those lines here would make a third place
+         that works the icon out, where head-meta.php's own note says there are
+         two and must be no third. Somebody who has scanned the tag on a found
+         item needs the page, not a tab icon. `data:,` is a picture with
+         nothing in it: the browser asks nobody and shows its own plain tab
+         icon. The same choice as the kiosk screen (assets/kiosk.php). -->
+    <link rel="icon" href="data:,">
     <!-- 🤖 Never index a lost-and-found token page — it identifies a
          specific physical item and its owning organisation. -->
     <meta name="robots" content="noindex, nofollow, noai, noimageai">
@@ -253,7 +283,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
              found-save.php looks the asset up exactly the way this page
              did. Field allow-list is deliberately tiny: a name, SOME way
              to get in touch (or at least a message), nothing else. -->
-        <form method="post" action="/assets/found-save" novalidate>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('assets/found-save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="token" value="<?php echo htmlspecialchars($token, ENT_QUOTES, 'UTF-8'); ?>">
 

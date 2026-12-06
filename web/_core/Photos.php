@@ -113,6 +113,46 @@ class Photos
 
     /**
      * Map the current user's roles to the highest tier they have.
+     *
+     * 🚪 #739: the staff rung was `App::hasRole('staff')`, the role key
+     *    written into this file. It is now the `photos.staff` capability,
+     *    which an organisation may point at roles of its own on the Roles
+     *    page. It SHIPS pointing at `staff` and falls open for a global
+     *    administrator, so on an installation that has never opened that page
+     *    this answers exactly what it answered before — and in any case an
+     *    administrator has already been given rank 3 two lines above, so the
+     *    global-administrator half of either test is unreachable here.
+     *
+     *    🙋 THE VOLUNTEER RUNG IS REAL NOW, AND THAT IS A BEHAVIOUR CHANGE
+     *       (the owner, 4 November 2026 — D-047; #756). It used to return 1
+     *       and the fall-through below it returned 1 as well, for every
+     *       signed-in member — deliberately, "to keep portals where role
+     *       rollout is partial functional" — so holding the `volunteer` role
+     *       changed nothing for anybody, and had not since `8625b9e`. The
+     *       comment beside the fall-through said access was granted "ONLY if
+     *       you've explicitly granted them — the role check above gates
+     *       that", which was UNTRUE IN THE REASSURING DIRECTION: the line
+     *       immediately below it gave every member the same tier.
+     *
+     *       Asked which of the two was intended, the owner chose the comment.
+     *       So the fall-through returns 0 and the rung became real — and a
+     *       real rung is a capability (D-017), so it is
+     *       `Capabilities::PHOTOS_VOLUNTEER`, shipping pointing at
+     *       `volunteer`.
+     *
+     *       ⚠️ THIS TAKES PHOTOS AWAY FROM PEOPLE WHO CAN SEE THEM TODAY.
+     *          Every signed-in member reaches the volunteer tier before this
+     *          change; afterwards only those holding the role (or whatever
+     *          role the organisation points the capability at) do. It is the
+     *          one part of the capability conversion that changes what
+     *          somebody sees, and the owner was told that before deciding.
+     *
+     *       What rank 0 means for a signed-in member with no tier: exactly
+     *       what a stranger sees. `canView()` lets a `public` photo through
+     *       before it asks about rank at all, so nothing public is lost —
+     *       checked rather than assumed, in that method and in the three
+     *       pages that read this one (`photos/index.php`, `photos/album.php`,
+     *       and `canView()` for `view.php` and `serve.php`).
      */
     public static function userTierRank(): int
     {
@@ -122,17 +162,22 @@ class Photos
         if (App::isAdmin() === true) {
             return 3;
         }
-        if (App::hasRole('staff') === true) {
+        if (App::can(Capabilities::PHOTOS_STAFF) === true) {
             return 2;
         }
-        if (App::hasRole('volunteer') === true) {
+        if (App::can(Capabilities::PHOTOS_VOLUNTEER) === true) {
             return 1;
         }
-        // Any authenticated user gets volunteer-tier read on `volunteers` photos
-        // ONLY if you've explicitly granted them — the role check above gates that.
-        // Default authenticated tier matches `volunteers` to keep portals where
-        // role rollout is partial functional, but stays below `staff`.
-        return 1;
+        // 🚪 SIGNED IN, AND NO TIER. This used to `return 1` — the same number
+        //    the branch above returns — so the branch above decided nothing.
+        //    See this method's docblock: the owner settled which of the two was
+        //    intended (D-047), and it was the gate.
+        //
+        //    0 is "no tier", the same answer a stranger gets, and that is
+        //    deliberate rather than a sentinel: `canView()` lets a `public`
+        //    photo through before it asks about rank, so a member with no tier
+        //    still sees everything shared with everybody.
+        return 0;
     }
 
     /**
@@ -185,7 +230,7 @@ class Photos
         header('Cache-Control: private, max-age=3600');
         header('X-Content-Type-Options: nosniff');
         self::outputGd($img, $mime);
-        imagedestroy($img);
+        // No imagedestroy(): it has done nothing since PHP 8.0 (the picture is freed with its variable), and PHP 8.5 reports it as deprecated.
         return true;
     }
 

@@ -21,73 +21,215 @@ namespace Portal\Core;
 
 class Giving
 {
-    public const ROLE_KEY = 'treasurer';
+    // 🚪 `ROLE_KEY = 'treasurer'` USED TO LIVE HERE AND IS GONE (#739).
+    //    `canManage()` was its only reader, and that gate is now the
+    //    `giving.records` capability, whose entry in
+    //    `Portal\Core\Capabilities` records `treasurer` as the role it ships
+    //    with. Keeping the constant as well would be a second place to read
+    //    the shipped role from, and the two could then disagree about who
+    //    opens the donor records. Do not reinstate it: an organisation that
+    //    has re-pointed the capability would still be refused by anything
+    //    that asked for this key.
+
+    // -------------------------------------------------------------------------
+    // 💷 THE LARGEST GIFT THE ONLINE GIVING FORM TAKES (#992; the owner,
+    //    12 November 2026 — D-172).
+    //
+    //    It used to be `GIVING_MAX_AMOUNT_PENCE`, 10,000.00 written into
+    //    `payments/checkout.php` — the same figure in every currency, which
+    //    is a very different ceiling in, say, Thai baht (10,000 baht is a few
+    //    hundred pounds) than in pounds. It
+    //    is a LIMIT now under the three-tier rule (#668): the hard maximum
+    //    below, then the installation's figure, then the organisation's, each
+    //    unable to loosen the one above. Set on Admin, Settings, Member
+    //    limits; read only through `onlineGiftCeiling()`.
+    //
+    //    IN HUNDREDTHS OF THE ORGANISATION'S OWN CURRENCY, AND NOT CONVERTED.
+    //    The installation's figure is a number of units the same way: it is
+    //    "the most any organisation here may set", in whatever currency each
+    //    organisation uses. The portal holds no exchange rates (#993), so it
+    //    cannot compare amounts across currencies — and an installation
+    //    hosting an organisation that gives in baht can now raise its figure
+    //    for that, which the fixed number never allowed. (Not the yen, nor any
+    //    currency not counted in hundredths: `Currency::whyNotChoosable()`
+    //    refuses those for every amount, this one included, and online
+    //    payments are taken only in `Currency::PAYMENT_CURRENCIES`.)
+    //
+    //    WHAT IT COVERS: a gift through the SELF-SERVICE online form only, as
+    //    the old constant did. A pledge is paid at its own recorded amount,
+    //    and a gift an office records by hand (`giving/entry-save`) is not a
+    //    payment a stranger can mistype. 0 is NOT "no ceiling": D-172 rules
+    //    out removing it, so the saves refuse 0.
+    // -------------------------------------------------------------------------
+    public const ONLINE_GIFT_MAX_KEY      = 'giving.online.maxGift';
+    /** 10,000.00 — what the fixed ceiling was, so nothing changes until somebody chooses. */
+    public const ONLINE_GIFT_MAX_DEFAULT  = 1000000;
+    /** What the payment's amount column can hold. */
+    public const ONLINE_GIFT_MAX_HARD_MAX = Currency::INT_COLUMN_MAX;
 
     /**
-     * Whether the current user is allowed to see / record all entries
-     * (treasurer-or-admin). Members without this can only see their own.
+     * 💷 The largest online gift, in hundredths of the organisation's own
+     * currency, for the organisation being served.
+     */
+    public static function onlineGiftCeiling(): int
+    {
+        return SettingLimit::effective(self::ONLINE_GIFT_MAX_KEY, self::ONLINE_GIFT_MAX_DEFAULT, self::ONLINE_GIFT_MAX_HARD_MAX);
+    }
+
+    /**
+     * 💬 What the giver reads when a gift is above the ceiling: the ceiling
+     * itself, in their own currency, and where a larger gift can go. It used
+     * to say only "For large gifts please contact the office", which left a
+     * giver guessing what "large" was.
+     */
+    public static function onlineGiftTooLargeWords(int $ceiling, string $currency): string
+    {
+        return 'The most that can be given online here in one gift is ' . Currency::format($ceiling, $currency)
+            . '. For a larger gift, please contact the office. Nothing was charged.';
+    }
+
+    /**
+     * ⏳ What a statement row's `errorMsg` holds while its e-mail is WAITING
+     * in the mail queue (#592): kept, not yet sent. The row's `emailedAt`
+     * stays stamped meanwhile, because that stamp is what stops a second
+     * run e-mailing the same statement again; this word is what stops the
+     * pages calling it "emailed". statementMailSettled() replaces it when
+     * the e-mail goes or fails.
+     */
+    public const MAIL_WAITING = 'waiting in the mail queue';
+
+    /**
+     * 🧾 WHICH STATEMENT ROWS THE SCHEDULED JOB SENDS: the WHERE clause of
+     * `cron/giving-statements`, and the ONE copy of it (#820). The job's
+     * query and Check this portal's count of waiting work
+     * (`PortalCheck::JOB_WORK_WAITING`) are both built from this, so the page
+     * counts exactly the rows the job takes.
+     *
+     * WHAT WAS WRONG. The job and the page each held their own copy, and a
+     * self-test compared the two as TEXT, so a change to how the job builds
+     * its query (a JOIN before the WHERE, an extra condition after it) could
+     * change what it sends with that test still green. And the job's copy
+     * left out one condition the page carried — that the organisation is
+     * active — so rows for a switched-off organisation were selected, then
+     * skipped a step later (Site::forceContext() refuses them), on every run
+     * for ever, each using up one of the run's LIMIT places ahead of real
+     * work, because the rows are taken oldest first.
+     *
+     * A row that FAILED to send (`errorMsg` set) is deliberately not taken:
+     * the bulk-statements design (gap #4, security item 9) says "failures never
+     * auto-retry (manual retry only) so a misconfiguration can't loop-spam
+     * donors". A treasurer's Retry on the statements page clears the error,
+     * and the job then takes the row again.
+     */
+    public const STATEMENTS_THE_JOB_SENDS = '`queuedAt` IS NOT NULL AND `emailedAt` IS NULL AND `errorMsg` IS NULL '
+        . 'AND `siteID` IN (SELECT `siteID` FROM `tblSites` WHERE `isActive` = 1)';
+
+    /**
+     * Whether the current user is allowed to see / record all entries.
+     * Members without this can only see their own.
+     *
+     * 🚪 #739: was `App::hasRole(self::ROLE_KEY)`, i.e. the `treasurer` role
+     *    written into this file. It is now the `giving.records` capability,
+     *    which an organisation may point at roles of its own on the Roles
+     *    page without anybody editing PHP. It SHIPS pointing at `treasurer`
+     *    and falls open for a global administrator, so on an installation
+     *    that has never opened that page this answers exactly what it
+     *    answered before — the same two grounds, in the same order.
+     *
+     *    It is deliberately NOT the same capability as paying an approved
+     *    expense claim (`expenses.treasury`), although both ship with the
+     *    `treasurer` role: this door is donors' names, home addresses and
+     *    every gift. Folding them together would hand the donor list to
+     *    whoever a customer had made responsible for paying claims, without
+     *    telling them.
      */
     public static function canManage(): bool
     {
-        return App::isAdmin() === true || App::hasRole(self::ROLE_KEY) === true;
+        return App::isAdmin() === true || App::can(Capabilities::GIVING_RECORDS) === true;
     }
 
-    /**
-     * Convert a free-form user-entered amount (e.g. "12.50", "12", "£12.50")
-     * into integer pence. Returns 0 for invalid input — caller validates.
-     */
-    public static function parseAmount(string $input): int
-    {
-        $clean = preg_replace('/[^0-9.\-]/', '', $input);
-        if ($clean === '' || $clean === null) {
-            return 0;
-        }
-        $f = (float) $clean;
-        return (int) round($f * 100);
-    }
+    // 💷 parseAmount() and parseDecimal() used to live here (#1004). Both
+    //    stripped every character that was not a figure, a point or a minus and
+    //    went through a float, so "1e5" became 15.00, "12,50" became 1,250.00,
+    //    "12.999" was silently rounded, and an absurd figure wrapped into a
+    //    small or negative one. They are gone: every typed amount is read by
+    //    Currency::parseAmount(), the ONE converter, which refuses such text
+    //    with the reason, and a DECIMAL column's text is written by
+    //    Currency::hundredthsToDecimal().
 
     /**
-     * Convert a free-form user-entered amount (e.g. "125.50", "£125", "")
-     * into a validated non-negative DECIMAL(10,2) string suitable for
-     * binding to a `DECIMAL` column — used by the offering-count workflow
-     * (#299 sub-feature 1), which stores independent counter totals as
-     * DECIMAL rather than pence. Returns null for blank/invalid/negative
-     * input so the caller can distinguish "not entered yet" from "0.00".
+     * 🧾 The statement's closing totals, one line per currency (D-139): "Total
+     * given: £120.00 · of which Gift Aid eligible: £100.00". With gifts in two
+     * currencies there are two lines, never one sum.
      *
-     * Deliberately round-trips through float → round → number_format
-     * server-side rather than trusting the client string verbatim, so a
-     * value like "12.999" or "1e2" never reaches SQL unnormalised.
+     * 🎁 ONLY A POUNDS LINE names a Gift Aid figure (#999). Gift Aid is a UK
+     * scheme claimed in pounds, and the claim file holds pounds only
+     * (buildHmrcCsv(), D-139), so a line in any other currency says plainly
+     * that Gift Aid does not apply to it. It used to say "of which Gift Aid
+     * eligible: €100.00" for euro gifts by a donor with a declaration — a
+     * figure the charity could never claim, which the statement then
+     * disagreed with the claim file about.
+     *
+     * @param array<string,int> $totals
+     * @param array<string,int> $giftAidTotals
      */
-    public static function parseDecimal(string $input): ?string
+    private static function statementTotalsHtml(array $totals, array $giftAidTotals, string $emptyCurrency, callable $esc): string
     {
-        $trimmed = trim($input);
-        if ($trimmed === '') {
-            return null;
+        if ($totals === []) {
+            $totals = [$emptyCurrency => 0];
         }
-        $clean = preg_replace('/[^0-9.\-]/', '', $trimmed);
-        if ($clean === '' || $clean === null || is_numeric($clean) === false) {
-            return null;
+        ksort($totals, SORT_STRING);
+        $html = '';
+        foreach ($totals as $code => $hundredths) {
+            $html .= '<p class="total right">Total given: ' . $esc(Currency::format((int) $hundredths, (string) $code));
+            if ((string) $code === self::GIFT_AID_CURRENCY) {
+                $html .= ' &middot; of which Gift Aid eligible: ' . $esc(Currency::format((int) ($giftAidTotals[$code] ?? 0), (string) $code));
+            } else {
+                $html .= ' &middot; ' . $esc(self::GIFT_AID_NOT_THIS_CURRENCY);
+            }
+            $html .= '</p>';
         }
-        $f = (float) $clean;
-        if ($f < 0) {
-            return null;
-        }
-        return number_format(round($f, 2), 2, '.', '');
+
+        return $html;
+    }
+
+    /** What a statement says beside a total in any currency but pounds (#999). */
+    public const GIFT_AID_NOT_THIS_CURRENCY = 'Gift Aid applies only to gifts recorded in pounds sterling';
+
+    /**
+     * 🎁 "Is this gift one a Gift Aid claim can include?", as SQL over the
+     * giving entry aliased `$e` — the ONE rule the statement and the
+     * statements preview (and so the statement log's `giftAidPence`) ask, so
+     * they cannot disagree (#999). Two conditions:
+     *   - the gift is in POUNDS (GIFT_AID_CURRENCY): the claim file holds
+     *     pounds only, so a gift in any other currency, or with none
+     *     recorded, is never counted as eligible;
+     *   - an active declaration of the donor's covers the gift's date, asked
+     *     with EXISTS (never a JOIN), so two overlapping declarations can
+     *     never count one gift twice.
+     * The claim file's own reader, hmrcRows(), keeps one row per gift by
+     * choosing a single declaration (it needs that declaration's address),
+     * and filters to pounds in buildHmrcCsv(); the two agree on which gifts.
+     * The currency is a constant in code, never input, so it is written into
+     * the SQL as text.
+     */
+    private static function giftAidEligibleSql(string $e): string
+    {
+        return '(' . $e . '.`currency` = \'' . self::GIFT_AID_CURRENCY . '\' AND EXISTS (SELECT 1 FROM `tblGiftAidDeclaration` `gd` '
+            . 'WHERE `gd`.`siteID` = ' . $e . '.`siteID` AND `gd`.`donorID` = ' . $e . '.`donorID` AND `gd`.`status` = \'active\' '
+            . 'AND `gd`.`validFrom` <= ' . $e . '.`donatedAt` AND (`gd`.`validTo` IS NULL OR `gd`.`validTo` >= ' . $e . '.`donatedAt`)))';
     }
 
     /**
-     * Format pence as a currency display string. Default GBP — caller
-     * passes the currency code from `giving.currency` or per-entry.
+     * Format pence as a currency display string. Pass the entry's OWN
+     * currency where it has one; left out (null), it is the open
+     * organisation's currency (Currency::ofSite()). It used to default to
+     * GBP, so an organisation anywhere had its gifts shown in pounds (#966).
+     * The writing itself is Currency::format(), the one place it is done.
      */
-    public static function formatAmount(int $pence, string $currency = 'GBP'): string
+    public static function formatAmount(int $pence, ?string $currency = null): string
     {
-        $symbol = match ($currency) {
-            'GBP' => '£',
-            'EUR' => '€',
-            'USD' => '$',
-            default => $currency . ' ',
-        };
-        return $symbol . number_format($pence / 100, 2);
+        return Currency::format($pence, $currency ?? Currency::ofSite());
     }
 
     /**
@@ -99,25 +241,152 @@ class Giving
      * Only includes entries from donors with an `active` declaration that
      * was valid on the donation date.
      *
+     * A DONOR WHO HAS SINCE BEEN ERASED still appears, under their real name,
+     * for as long as this organisation is keeping it (roll-out package A2b).
+     * Their account is emptied and says "[Deleted User]", so the name is read
+     * from `tblGivingKeptDonors` when there is an uncleared row there. Before
+     * that, a gift given before the erasure and claimed after it would have
+     * gone to the tax office under a made-up name. Once the retention job has
+     * cleared the kept row the gift has no account number left, so it is not
+     * in this file at all.
+     *
+     * THE MADE-UP NAME NEVER REACHES THE TAX OFFICE (#941 check round 3). The
+     * name used to be `COALESCE(k.fullName, u.fullName)`: the kept name, or
+     * else the account's. When a kept row joins, the account has been
+     * emptied (the join asks), so "else the account's" meant "[Deleted
+     * User]" whenever the kept name was empty - which it is by design for a
+     * donor whose account was emptied before the giving step ran, and since
+     * #941 round 3 also for a donor whose account name was blank (the
+     * Microsoft and Google sign-ins write `fullName = ''` when the provider
+     * sends no name), because a blank is stored as NULL. Measured on 8.0.36:
+     * the claim file then read "[Deleted,User]". Now:
+     *   - when a kept row joins, its name is used and NOTHING else, empty or
+     *     not;
+     *   - with no kept row, an account still reading "[Deleted User]" gives
+     *     an empty name, never the made-up one. This keys on the made-up NAME
+     *     ALONE, on purpose, and never on `isActive` (#941 check round 4): a
+     *     global administrator COULD save an erased account with Active
+     *     ticked (admin/users/save.php), which leaves it reading "[Deleted
+     *     User]" while it is switched on - and that also stops the kept row
+     *     joining above, because the join asks emptiedAccountSql(), which
+     *     requires the account to be switched off. Since #977 no page can
+     *     do that any more (AccountGuard refuses every change to an erased
+     *     account), but an account re-saved BEFORE #977 is still in that
+     *     state on an installation that did it, so this rule stays. A rule that let a switched-on
+     *     account through would put "[Deleted User]" back in the file
+     *     (measured: `WHEN u.isActive = 1 THEN u.fullName` did exactly that).
+     *     The name is the one fact that says "made up";
+     *   - otherwise the account's own name.
+     * An empty name is the behaviour this file has always had for a nameless
+     * donor: the row is written with an empty first and last name, which
+     * HMRC's upload refuses, so somebody looks at it rather than a made-up
+     * name being claimed for.
+     *
      * @link https://www.gov.uk/claim-gift-aid-online
      */
     public static function buildHmrcCsv(int $siteId, string $fromDate, string $toDate): string
     {
+        // 💷 Gift Aid is a UK scheme claimed in POUNDS (#966, D-139): only gifts
+        //    recorded in GBP go into the claim file. A gift in another currency
+        //    is left out, never converted and never written as if it were
+        //    pounds; hmrcLeftOutCount() says how many, for the page to show.
+        $rows = array_values(array_filter(self::hmrcRows($siteId, $fromDate, $toDate),
+            static fn (array $r): bool => self::isGiftAidCurrency((string) $r['currency'])));
+
+        return self::hmrcCsvFrom($rows);
+    }
+
+    /**
+     * 💷 What tblGivingStatementLog.currency holds for a statement covering
+     * SEVERAL currencies (its totals are then 0; the document lists one total
+     * per currency). Not a currency code, so nothing can format money in it,
+     * and not '' ("not recorded"), so Currency::unlabelledCount() never counts
+     * such a row and labelling never stamps one currency on it (#966, D-139).
+     */
+    public const STATEMENT_SEVERAL_CURRENCIES = '*';
+
+    /** 💷 The one currency Gift Aid is claimed in (a UK tax scheme, in pounds by law). */
+    public const GIFT_AID_CURRENCY = 'GBP';
+
+    /**
+     * 💷 Is a gift's stored currency the one Gift Aid is claimed in? The SQL
+     * rule (giftAidEligibleSql()) compares `currency = 'GBP'` under the
+     * table's case-insensitive collation, which also ignores trailing spaces
+     * in a CHAR column, so "gbp" or "GBP " counts there. The claim file's PHP
+     * filter compared with `===` and would have left such a gift out of the
+     * file while the statement called it eligible (round 2 of #999's check).
+     * This agrees with the SQL for EVERY CODE A WRITER CAN STORE, and not for
+     * every string: under utf8mb4_general_ci 'ĜBP' = 'GBP' is true (measured
+     * on MySQL 8.0.36 and MariaDB 11.4 by #999's round-2 check) while this
+     * answers no. No writer can store that: Currency::fromPosted() gives three
+     * ASCII capitals or '', Currency::onEdit() upper-cases what was posted (or
+     * keeps what is already stored), and a CHAR(3)
+     * column under strict mode refuses a value with a leading space. A row
+     * written by hand outside the portal could still make the two differ.
+     */
+    private static function isGiftAidCurrency(string $code): bool
+    {
+        return strtoupper(trim($code)) === self::GIFT_AID_CURRENCY;
+    }
+
+    /**
+     * 💷 How many gifts a claim file for this range would hold but for their
+     * currency: gifts by a donor with a Gift Aid declaration, in another
+     * currency than pounds (or none recorded). Shown beside the file's link,
+     * so leaving them out is never silent (#966, D-139).
+     */
+    public static function hmrcLeftOutCount(int $siteId, string $fromDate, string $toDate): int
+    {
+        return count(array_filter(self::hmrcRows($siteId, $fromDate, $toDate),
+            static fn (array $r): bool => self::isGiftAidCurrency((string) $r['currency']) === false));
+    }
+
+    /**
+     * Every gift in the range that a Gift Aid declaration covers, in ANY
+     * currency, with the gift's own currency: the ONE reader behind
+     * buildHmrcCsv() and hmrcLeftOutCount(), so the two cannot disagree.
+     * EXACTLY ONE ROW PER GIFT however many declarations cover it (#999):
+     * the address comes from the most recent of them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function hmrcRows(int $siteId, string $fromDate, string $toDate): array
+    {
         $db = App::db();
         $rows = [];
+        // FIXED TEXT: the tombstone is a constant in code, never input.
+        $claimName = "CASE WHEN `k`.`keptDonorID` IS NOT NULL THEN `k`.`fullName` "
+            . "WHEN `u`.`fullName` = '" . GdprEraser::TOMBSTONE_NAME . "' THEN NULL ELSE `u`.`fullName` END";
         $stmt = $db->prepare(
-            'SELECT u.userID, u.fullName, u.emailAddress, '
-            . '       e.donatedAt, e.amountPence, '
-            . '       d.address, d.postcode '
-            . 'FROM tblGivingEntry e '
-            . 'INNER JOIN tblUsers u ON u.userID = e.donorID '
-            . 'INNER JOIN tblGiftAidDeclaration d ON d.donorID = e.donorID '
-            . '    AND d.siteID = e.siteID '
-            . '    AND d.status = "active" '
-            . '    AND d.validFrom <= e.donatedAt '
-            . '    AND (d.validTo IS NULL OR d.validTo >= e.donatedAt) '
-            . 'WHERE e.siteID = ? AND e.donatedAt BETWEEN ? AND ? '
-            . 'ORDER BY u.fullName, e.donatedAt'
+            'SELECT `u`.`userID`, ' . $claimName . ' AS `fullName`, `u`.`emailAddress`, '
+            . '       `e`.`donatedAt`, `e`.`amountPence`, `e`.`currency`, '
+            . '       `d`.`address`, `d`.`postcode` '
+            . 'FROM `tblGivingEntry` `e` '
+            . 'INNER JOIN `tblUsers` `u` ON `u`.`userID` = `e`.`donorID` '
+            // 🎁 ONE declaration per gift, never one row per declaration (#999).
+            //    This used to join EVERY active declaration covering the gift's
+            //    date, so a donor with two overlapping declarations (one made
+            //    online and one on paper, say) put the same gift in the claim
+            //    file twice, and the charity would have claimed it twice from
+            //    HMRC. The declaration is now chosen by a subquery that names
+            //    exactly one: the most recent to start (`validFrom`), then the
+            //    newest record (`declarationID`), because the latest declaration
+            //    carries the address the donor most recently gave.
+            . 'INNER JOIN `tblGiftAidDeclaration` `d` ON `d`.`declarationID` = ('
+            . '    SELECT `d2`.`declarationID` FROM `tblGiftAidDeclaration` `d2` '
+            . '    WHERE `d2`.`donorID` = `e`.`donorID` AND `d2`.`siteID` = `e`.`siteID` '
+            . "      AND `d2`.`status` = 'active' "
+            . '      AND `d2`.`validFrom` <= `e`.`donatedAt` '
+            . '      AND (`d2`.`validTo` IS NULL OR `d2`.`validTo` >= `e`.`donatedAt`) '
+            . '    ORDER BY `d2`.`validFrom` DESC, `d2`.`declarationID` DESC LIMIT 1) '
+            // The kept name is used only for a donor whose account has
+            // really been emptied. A kept row beside a LIVE member (an
+            // erasure that stopped part way) is not that: their name is
+            // still on their account, and is read from there.
+            . 'LEFT JOIN `tblGivingKeptDonors` `k` ON `k`.`siteID` = `e`.`siteID` AND `k`.`donorID` = `e`.`donorID` AND `k`.`clearedAt` IS NULL '
+            . '    AND ' . GdprEraser::emptiedAccountSql('u') . ' '
+            . 'WHERE `e`.`siteID` = ? AND `e`.`donatedAt` BETWEEN ? AND ? '
+            . 'ORDER BY ' . $claimName . ', `e`.`donatedAt`'
         );
         if ($stmt !== false) {
             $stmt->bind_param('iss', $siteId, $fromDate, $toDate);
@@ -129,12 +398,22 @@ class Giving
             $stmt->close();
         }
 
+        return $rows;
+    }
+
+    /**
+     * The claim file's text from rows hmrcRows() read (already only pounds).
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    private static function hmrcCsvFrom(array $rows): string
+    {
         $out = fopen('php://temp', 'w+');
         fputcsv($out, [
             'Title', 'First name', 'Last name', 'House name or number',
             'Postcode', 'Aggregated donations', 'Sponsored event',
             'Donation date', 'Amount',
-        ]);
+        ], ',', '"', '');
         foreach ($rows as $r) {
             $name = trim((string) $r['fullName']);
             $parts = explode(' ', $name, 2);
@@ -154,7 +433,7 @@ class Giving
                 '',
                 date('d/m/Y', (int) strtotime((string) $r['donatedAt'])),
                 number_format(((int) $r['amountPence']) / 100, 2, '.', ''),
-            ]);
+            ], ',', '"', '');
         }
         rewind($out);
         $csv = stream_get_contents($out);
@@ -182,19 +461,92 @@ class Giving
      * renders for any site" hole the original query had — a donor with
      * neither an active membership NOR any recorded gift at this site can
      * never match either arm, so cross-tenant rendering stays impossible.
+     *
+     * The document's words are built by statementHtml(), and ONLY there; this
+     * method turns them into the PDF and saves it (#999 round 3).
      */
     public static function renderStatementPdf(int $siteId, int $donorId, string $fromDate, string $toDate, string $periodLabel): string|false
     {
+        $html = self::statementHtml($siteId, $donorId, $fromDate, $toDate, $periodLabel);
+        if ($html === false) {
+            return false;
+        }
+
+        // 📁 Namespaced by siteID + periodKey — the old flat
+        // statement-{donor}-{year}.pdf naming let the same donor in two
+        // sites overwrite one file with the other site's data (#440).
+        $periodKey = self::statementPeriodKey($fromDate, $toDate);
+        $dir = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'giving'
+             . DIRECTORY_SEPARATOR . 'statements' . DIRECTORY_SEPARATOR . (string) $siteId;
+        if (is_dir($dir) === false) {
+            mkdir($dir, 0755, true);
+        }
+        $path = $dir . DIRECTORY_SEPARATOR . 'statement-' . $donorId . '-' . $periodKey . '.pdf';
+        return Pdf::create($html, $path);
+    }
+
+    /**
+     * 🏛️ The name a giving statement carries as its issuer (#1156): the
+     * organisation's `giving.charityName` if one was typed, else the
+     * organisation's own name. Read for the GIVEN organisation only.
+     */
+    public static function issuerName(int $siteId): string
+    {
+        $typed = trim((string) (App::settingForSite('giving.charityName', $siteId) ?? ''));
+        if ($typed !== '') {
+            return $typed;
+        }
+        $stmt = App::db()->prepare('SELECT `siteName` FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
+        if ($stmt === false) {
+            return '';
+        }
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row !== null ? trim((string) $row['siteName']) : '';
+    }
+
+    /**
+     * 🧾 The statement document's HTML — every word and figure the PDF will
+     * carry — or false where renderStatementPdf() would refuse (an unreal date
+     * range, an erased donor, a donor with no tie to this organisation). Split
+     * out of renderStatementPdf() (#999 round 3) for one reason: a test can
+     * DRIVE the real per-gift Gift Aid query and read its answer without
+     * dompdf, which a test copy does not ship. A pin that only counted calls to
+     * giftAidEligibleSql() was fooled by a dead call (`if (false) { … }`) beside
+     * the old query. There is no second copy of the query: the PDF is made
+     * from exactly this text.
+     */
+    public static function statementHtml(int $siteId, int $donorId, string $fromDate, string $toDate, string $periodLabel): string|false
+    {
         // 🛡️ Reject anything that isn't a real, ordered date range before
-        // it touches SQL or a filename — statementPeriodKey() below trusts
-        // its callers to have already done this.
+        // it touches SQL — renderStatementPdf(), which calls this first,
+        // then builds a file name with statementPeriodKey(), which trusts
+        // its callers to have already done this. isRealDay() first:
+        // strtotime() alone accepted '2026-02-31' (#891, #892), and the gifts
+        // below are read with BETWEEN, which answers differently for such a
+        // day on different database engines -- see isRealDay().
         $fromTs = strtotime($fromDate);
         $toTs   = strtotime($toDate);
-        if ($fromTs === false || $toTs === false || $fromTs > $toTs) {
+        if (self::isRealDay($fromDate) === false || self::isRealDay($toDate) === false
+            || $fromTs === false || $toTs === false || $fromTs > $toTs
+        ) {
             return false;
         }
 
         $db = App::db();
+
+        // 🚫 Never render for a donor who has been erased (roll-out package
+        //    A2b). Their account says "[Deleted User]", so a new statement
+        //    would carry a made-up name - and it would be written to the SAME
+        //    file name as the statement kept as tax evidence, replacing the
+        //    one copy that still shows who the donor was.
+        if (self::isErasedDonor($siteId, $donorId) === true) {
+            return false;
+        }
+
         $donor = null;
         $stmt = $db->prepare(
             'SELECT u.userID, u.fullName, u.emailAddress FROM tblUsers u '
@@ -217,10 +569,7 @@ class Giving
         $stmt = $db->prepare(
             'SELECT e.donatedAt, e.amountPence, e.currency, e.method, e.reference, '
             . '       c.name AS categoryName, '
-            . '       EXISTS (SELECT 1 FROM tblGiftAidDeclaration d '
-            . '               WHERE d.siteID = e.siteID AND d.donorID = e.donorID AND d.status = "active" '
-            . '                 AND d.validFrom <= e.donatedAt AND (d.validTo IS NULL OR d.validTo >= e.donatedAt)'
-            . '              ) AS giftAidEligible '
+            . '       ' . self::giftAidEligibleSql('e') . ' AS giftAidEligible '
             . 'FROM tblGivingEntry e INNER JOIN tblGivingCategory c ON c.categoryID = e.categoryID '
             . 'WHERE e.siteID = ? AND e.donorID = ? AND e.donatedAt BETWEEN ? AND ? '
             . 'ORDER BY e.donatedAt, e.entryID'
@@ -235,24 +584,33 @@ class Giving
             $stmt->close();
         }
 
-        $settings    = App::settings()['giving'] ?? [];
-        $charityName = (string) ($settings['charityName'] ?? '');
-        $charityNo   = (string) ($settings['charityNumber'] ?? '');
-        $currency    = (string) ($settings['currency'] ?? 'GBP');
+        // 🏛️ WHO ISSUED IT (#1156, D-217: the statement is the tax receipt). Read
+        //    for THIS statement's organisation, never from the request's merged
+        //    settings, because a scheduled job builds statements for every
+        //    organisation in one process (#683). The charity name is the
+        //    organisation's own `giving.charityName`; where none was typed, the
+        //    organisation's own name (`tblSites.siteName`), so a statement is
+        //    never anonymous. The charity number is shown only where one is held.
+        $charityName = self::issuerName($siteId);
+        $charityNo   = trim((string) (App::settingForSite('giving.charityNumber', $siteId) ?? ''));
+        // The organisation's currency, for a total; each line shows its own (#966).
+        $currency    = Currency::ofOrganisation($siteId);
 
         $esc = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-        $total = 0;
-        $giftAidTotal = 0;
+        // 💷 Totals PER CURRENCY (D-139): each gift keeps the currency it was
+        //    given in, and two currencies are never added together.
+        $totals        = [];
+        $giftAidTotals = [];
         foreach ($entries as $e) {
             $amount = (int) $e['amountPence'];
-            $total += $amount;
-            // 🎁 Gift Aid eligibility per entry, computed above via EXISTS
-            // (never a JOIN against tblGiftAidDeclaration) — an overlapping
-            // pair of active declarations can never double-count a single
-            // entry's amount into this sum, mirroring buildHmrcCsv()'s own
-            // known JOIN hazard note above.
+            Currency::addTo($totals, (string) ($e['currency'] ?? ''), $amount);
+            // 🎁 Gift Aid eligibility per entry, from giftAidEligibleSql(): an
+            // EXISTS (never a JOIN against tblGiftAidDeclaration), so an
+            // overlapping pair of active declarations can never count one
+            // gift twice, and in POUNDS only (#999), so this figure is what the
+            // claim file can really hold.
             if ((int) $e['giftAidEligible'] === 1) {
-                $giftAidTotal += $amount;
+                Currency::addTo($giftAidTotals, (string) ($e['currency'] ?? ''), $amount);
             }
         }
 
@@ -293,25 +651,100 @@ class Giving
             // reclaim figure (#440 Q2 default): the reclaim is the
             // charity's own figure, calculated and claimed via the
             // existing HMRC CSV export, not a donor-facing estimate.
-            . '<p class="total right">Total given: ' . $esc(self::formatAmount($total, $currency))
-            . ' &middot; of which Gift Aid eligible: ' . $esc(self::formatAmount($giftAidTotal, $currency)) . '</p>'
+            . self::statementTotalsHtml($totals, $giftAidTotals, $currency, $esc)
             . '<p class="muted" style="margin-top:32px;">'
             . 'This statement is for your records. Please retain a copy for tax purposes. '
-            . 'The "Gift Aid eligible" figure is the portion of your giving covered by an active Gift Aid '
-            . 'declaration on file — it is not the amount reclaimed, which is calculated and claimed by the charity.'
+            . 'The "Gift Aid eligible" figure is the portion of your giving in pounds sterling covered by an active '
+            . 'Gift Aid declaration on file — it is not the amount reclaimed, which is calculated and claimed by the '
+            . 'charity. Gift Aid applies only to gifts recorded in pounds sterling.'
             . '</p></body></html>';
 
-        // 📁 Namespaced by siteID + periodKey — the old flat
-        // statement-{donor}-{year}.pdf naming let the same donor in two
-        // sites overwrite one file with the other site's data (#440).
-        $periodKey = self::statementPeriodKey($fromDate, $toDate);
-        $dir = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'giving'
-             . DIRECTORY_SEPARATOR . 'statements' . DIRECTORY_SEPARATOR . (string) $siteId;
-        if (is_dir($dir) === false) {
-            mkdir($dir, 0755, true);
+        return $html;
+    }
+
+    /**
+     * "This donor has been erased, with giving records kept (or once kept)
+     * at this organisation", as a piece of SQL: a kept row exists AND the
+     * account it points at has really been emptied.
+     *
+     * BOTH halves matter. A kept row alone is not enough: it is written near
+     * the start of an erasure, and a run that stops before the account is
+     * emptied leaves it beside a live member. Asking only "is there a kept
+     * row" refused that member their own statement and left them out of
+     * statement runs (found by the independent check, 12 October 2026).
+     * What "emptied" means is defined once, in GdprEraser::emptiedAccountSql().
+     *
+     * FIXED TEXT. `$site` and `$donor` are column names written in code, or
+     * a question mark for a bound value.
+     */
+    private static function erasedDonorSql(string $site, string $donor): string
+    {
+        return 'EXISTS (SELECT 1 FROM tblGivingKeptDonors k INNER JOIN tblUsers ku ON ku.userID = k.donorID '
+            . 'WHERE k.siteID = ' . $site . ' AND k.donorID = ' . $donor . ' AND ' . GdprEraser::emptiedAccountSql('ku') . ')';
+    }
+
+    /**
+     * Has this donor been erased, with giving records kept (or once kept) at
+     * this organisation? True whether or not the kept name has since been
+     * cleared: either way the account names nobody. FALSE for a live member
+     * who merely has a kept row left by an erasure that stopped before it
+     * emptied their account; see erasedDonorSql().
+     *
+     * A database not yet upgraded to migration 209 has no such table and so
+     * has no such donor: that answers false, not an error.
+     */
+    public static function isErasedDonor(int $siteId, int $donorId): bool
+    {
+        try {
+            $stmt = App::db()->prepare('SELECT ' . self::erasedDonorSql('?', '?'));
+            if ($stmt === false) {
+                return false;
+            }
+            $stmt->bind_param('ii', $siteId, $donorId);
+            $stmt->execute();
+            $answer = $stmt->get_result()->fetch_row();
+            $stmt->close();
+
+            return $answer !== null && (int) $answer[0] === 1;
+        } catch (\mysqli_sql_exception $e) {
+            if ((int) $e->getCode() === 1146) {
+                return false;
+            }
+            throw $e;
         }
-        $path = $dir . DIRECTORY_SEPARATOR . 'statement-' . $donorId . '-' . $periodKey . '.pdf';
-        return Pdf::create($html, $path);
+    }
+
+    /**
+     * 📅 Is this a REAL day, written `YYYY-MM-DD` and nothing else (#891, #892)?
+     *
+     * THE ONE TEST the giving pages use on a date a person typed or put in an
+     * address, before it reaches a query. It exists because every giving range
+     * ends up in `donatedAt BETWEEN ? AND ?`, and BETWEEN does NOT treat a day
+     * that does not exist the same way on every engine. Measured with the
+     * portal's own strict mode, gifts on 15 Feb, 2 Mar, 10 Mar and 1 Jun 2026:
+     *
+     *   range                               MySQL 8.0/8.4   MySQL 9.7, MariaDB 11.4
+     *   '2026-02-31' .. '2026-12-31'        0 rows          3 rows
+     *   '2026-01-01' .. '2026-02-31'        0 rows          1 row
+     *   ''           .. '2026-12-31'        0 rows          4 rows
+     *
+     * So the same address gave an empty Gift Aid file on one server and a full
+     * one on another. (Plain `<`, `<=`, `>`, `>=` and `=` agree on all four
+     * for a month of 00-12 and a day of 00-31 -- it is BETWEEN, and a
+     * comparison whose column side is an expression, that split there -- but
+     * not beyond: at month 13 or day 32 MariaDB answers differently from
+     * MySQL even for the plain ones, measured.) The pages used to check with strtotime(), or not at all, and
+     * strtotime() ACCEPTS '2026-02-31' (it rolls it to 3 March), so it was
+     * never a test of whether a day exists.
+     *
+     * `\A…\z`, not `^…$`: `$` lets a trailing newline through. Anything that is
+     * not a string (an address can send `from[]=…`) is not a day.
+     */
+    public static function isRealDay(mixed $value): bool
+    {
+        return is_string($value) === true
+            && preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $value, $part) === 1
+            && checkdate((int) $part[2], (int) $part[3], (int) $part[1]) === true;
     }
 
     /**
@@ -348,9 +781,9 @@ class Giving
 
     /**
      * Per-donor preview for the bulk statements page — site-scoped totals,
-     * Gift Aid eligible sum (via EXISTS, never a declaration JOIN, so
-     * overlapping declarations can't double-count — same rule as
-     * buildHmrcCsv() above), opt-out flag, and this period's log status.
+     * Gift Aid eligible sum (giftAidEligibleSql(): pounds only, via EXISTS,
+     * never a declaration JOIN, so overlapping declarations can't
+     * double-count), opt-out flag, and this period's log status.
      *
      * Donors with no active tblUserSites row for this site (#440 Q3 —
      * "left the site but gave during the period") are INCLUDED here
@@ -358,7 +791,22 @@ class Giving
      * individually download their statement; they are simply never
      * queued for bulk email (enforced separately by the email handler).
      *
-     * @return array<int, array{donorID:int, fullName:string, emailAddress:string,
+     * A donor who has been ERASED is left out altogether (roll-out package
+     * A2b). They would be listed as "[Deleted User]", and "Generate" would
+     * then write a statement under that name over the one kept as tax
+     * evidence. The statement issued to them before the erasure is still on
+     * disk and on its log row; it is listed at Admin, Settings, Giving
+     * records, not here.
+     *
+     * Totals are PER CURRENCY (D-139): `totals` and `giftAidTotals` map a
+     * currency to hundredths; `totalPence`/`giftAidPence` hold a figure only
+     * when the donor gave in one currency (`currency`), else 0 and ''.
+     * `giftAidTotals` holds POUNDS only (#999): Gift Aid is claimed in pounds,
+     * so it is empty for a donor who gave in no pounds, and `giftAidPence` is
+     * 0 for any other currency (giftAidEligibleSql()).
+     *
+     * @return array<int, array{totals:array<string,int>, giftAidTotals:array<string,int>, currency:string,
+     *   donorID:int, fullName:string, emailAddress:string,
      *   usActive:bool, optedOut:bool, entryCount:int, totalPence:int,
      *   giftAidPence:int, pdfPath:?string, queuedAt:?string, emailedAt:?string,
      *   emailedTo:?string, errorMsg:?string}>
@@ -371,20 +819,23 @@ class Giving
             'SELECT e.donorID, u.fullName, u.emailAddress, u.notifyPrefs, '
             . '       MAX(us.userID IS NOT NULL) AS usActive, '
             . '       COUNT(*) AS entryCount, '
+            . '       e.currency AS currency, '
             . '       SUM(e.amountPence) AS totalPence, '
-            . '       SUM(CASE WHEN EXISTS ('
-            . '             SELECT 1 FROM tblGiftAidDeclaration d '
-            . '             WHERE d.siteID = e.siteID AND d.donorID = e.donorID AND d.status = "active" '
-            . '               AND d.validFrom <= e.donatedAt AND (d.validTo IS NULL OR d.validTo >= e.donatedAt)'
-            . '           ) THEN e.amountPence ELSE 0 END) AS giftAidPence '
+            // 🎁 The one eligibility rule (#999): pounds only, EXISTS not JOIN.
+            . '       SUM(CASE WHEN ' . self::giftAidEligibleSql('e') . ' THEN e.amountPence ELSE 0 END) AS giftAidPence '
             . 'FROM tblGivingEntry e '
             . 'INNER JOIN tblUsers u ON u.userID = e.donorID '
             . 'LEFT JOIN tblUserSites us ON us.userID = e.donorID AND us.siteID = e.siteID AND us.isActive = 1 '
             . 'WHERE e.siteID = ? AND e.donorID IS NOT NULL AND e.donatedAt BETWEEN ? AND ? '
-            . 'GROUP BY e.donorID, u.fullName, u.emailAddress, u.notifyPrefs '
+            . '  AND NOT ' . self::erasedDonorSql('e.siteID', 'e.donorID') . ' '
+            . 'GROUP BY e.donorID, u.fullName, u.emailAddress, u.notifyPrefs, e.currency '
             . 'HAVING SUM(e.amountPence) > 0 '
-            . 'ORDER BY u.fullName '
-            . 'LIMIT 2000'
+            // 💷 NO LIMIT on these rows (round 4 of #966's check): they are one per
+            //    donor AND currency, so a LIMIT could cut a donor's second currency
+            //    off while keeping the first, and their statement would then show
+            //    part of their giving as all of it. The 2,000-donor ceiling is
+            //    applied below, AFTER the rows are folded into one per donor.
+            . 'ORDER BY u.fullName, e.donorID'
         );
         if ($stmt === false) {
             return [];
@@ -392,8 +843,36 @@ class Giving
         $stmt->bind_param('iss', $siteId, $from, $to);
         $stmt->execute();
         $rs = $stmt->get_result();
+        // 💷 One row per donor AND CURRENCY comes back (D-139); they are folded
+        //    into one entry per donor carrying a total per currency. 'totalPence'
+        //    and 'giftAidPence' are kept only when the donor gave in ONE currency
+        //    ('currency' names it); with two they are 0 and 'currency' is
+        //    STATEMENT_SEVERAL_CURRENCIES, so no caller can add currencies
+        //    together by reading them. (It was '' until round 3 of #966's check,
+        //    and '' means "not recorded": the organisation page counted such
+        //    rows as unlabelled and labelling stamped ONE currency on a
+        //    statement that covered two.)
         while ($r = $rs->fetch_assoc()) {
-            $rows[(int) $r['donorID']] = [
+            $did = (int) $r['donorID'];
+            if (isset($rows[$did]) === true) {
+                Currency::addTo($rows[$did]['totals'], (string) $r['currency'], (int) $r['totalPence']);
+                // 🎁 A Gift Aid figure is kept for POUNDS only (#999): the
+                //    sum is 0 for every other currency, and listing "€0.00"
+                //    beside it would read as if Gift Aid could apply.
+                if (strtoupper((string) $r['currency']) === self::GIFT_AID_CURRENCY) {
+                    Currency::addTo($rows[$did]['giftAidTotals'], (string) $r['currency'], (int) $r['giftAidPence']);
+                }
+                $rows[$did]['entryCount']  += (int) $r['entryCount'];
+                $rows[$did]['totalPence']   = 0;
+                $rows[$did]['giftAidPence'] = 0;
+                $rows[$did]['currency']     = self::STATEMENT_SEVERAL_CURRENCIES;
+                continue;
+            }
+            $rows[$did] = [
+                'totals'        => [strtoupper((string) $r['currency']) => (int) $r['totalPence']],
+                'giftAidTotals' => strtoupper((string) $r['currency']) === self::GIFT_AID_CURRENCY
+                    ? [self::GIFT_AID_CURRENCY => (int) $r['giftAidPence']] : [],
+                'currency'      => strtoupper((string) $r['currency']),
                 'donorID'      => (int) $r['donorID'],
                 'fullName'     => (string) $r['fullName'],
                 'emailAddress' => (string) ($r['emailAddress'] ?? ''),
@@ -414,6 +893,11 @@ class Giving
         if (count($rows) === 0) {
             return [];
         }
+        // The ceiling the query used to hold, now on DONORS: the first 2,000 in
+        // name order (the order rows arrive in), each with every currency. This
+        // is NOT always the same donors as before: the old LIMIT counted rows,
+        // so a donor giving in two currencies used up two places.
+        $rows = array_slice($rows, 0, 2000, true);
 
         // 🔗 Keyed lookup against this period's log rows rather than a SQL
         // JOIN — keeps the aggregate above simple and avoids re-deriving
@@ -467,25 +951,30 @@ class Giving
      * member) — #440 Q6 out-of-scope for statements, surfaced only as an
      * informational line on the bulk page.
      *
-     * @return array{count:int, totalPence:int}
+     * Totals are PER CURRENCY (D-139): 'totals' maps a currency to hundredths.
+     *
+     * @return array{count:int, totals:array<string,int>}
      */
     public static function statementsExcludedSummary(int $siteId, string $from, string $to): array
     {
         $db = App::db();
-        $count = 0;
-        $totalPence = 0;
+        $count  = 0;
+        $totals = [];
         $stmt = $db->prepare(
-            'SELECT COUNT(*), COALESCE(SUM(amountPence), 0) FROM tblGivingEntry '
-            . 'WHERE siteID = ? AND donorID IS NULL AND donatedAt BETWEEN ? AND ?'
+            'SELECT COUNT(*) AS `n`, COALESCE(SUM(`amountPence`), 0) AS `pence`, `currency` FROM `tblGivingEntry` '
+            . 'WHERE `siteID` = ? AND `donorID` IS NULL AND `donatedAt` BETWEEN ? AND ? GROUP BY `currency`'
         );
         if ($stmt !== false) {
             $stmt->bind_param('iss', $siteId, $from, $to);
             $stmt->execute();
-            $stmt->bind_result($count, $totalPence);
-            $stmt->fetch();
+            $rs = $stmt->get_result();
+            while (($row = $rs->fetch_assoc()) !== null) {
+                $count += (int) $row['n'];
+                Currency::addTo($totals, (string) $row['currency'], (int) $row['pence']);
+            }
             $stmt->close();
         }
-        return ['count' => (int) $count, 'totalPence' => (int) $totalPence];
+        return ['count' => $count, 'totals' => $totals];
     }
 
     /**
@@ -507,9 +996,10 @@ class Giving
         $db = App::db();
         $stmt = $db->prepare(
             'INSERT INTO tblGivingStatementLog '
-            . '(siteID, donorID, periodKey, fromDate, toDate, totalPence, giftAidPence, createdByID) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
-            . 'ON DUPLICATE KEY UPDATE totalPence = VALUES(totalPence), giftAidPence = VALUES(giftAidPence), updatedAt = NOW()'
+            . '(siteID, donorID, periodKey, fromDate, toDate, totalPence, giftAidPence, createdByID, `currency`) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) '
+            . 'ON DUPLICATE KEY UPDATE totalPence = VALUES(totalPence), giftAidPence = VALUES(giftAidPence), '
+            . '`currency` = VALUES(`currency`), updatedAt = NOW()'
         );
         if ($stmt === false) {
             return 0;
@@ -519,8 +1009,14 @@ class Giving
             $donorId      = (int) $d['donorID'];
             $totalPence   = (int) $d['totalPence'];
             $giftAidPence = (int) $d['giftAidPence'];
+            // 💷 One row per donor and period, one document (D-139): its totals are
+            //    recorded with their currency when the donor gave in ONE currency.
+            //    With two, the row records STATEMENT_SEVERAL_CURRENCIES ('*') and 0 —
+            //    the statement itself lists each currency's total, and this row
+            //    never adds them together. Never '': that means "not recorded".
+            $logCurrency  = (string) $d['currency'];
             $stmt->bind_param(
-                'iisssiii',
+                'iisssiiis',
                 $siteId,
                 $donorId,
                 $periodKey,
@@ -528,7 +1024,8 @@ class Giving
                 $to,
                 $totalPence,
                 $giftAidPence,
-                $createdByID
+                $createdByID,
+                $logCurrency
             );
             if ($stmt->execute() === true) {
                 $count++;
@@ -544,7 +1041,11 @@ class Giving
      * dispatch pattern, Newsletter::dispatch()) until nothing remains.
      * `$regenerate = true` first nulls every pdfPath for the period (a
      * post-correction refresh) — it never touches emailedAt, so dedupe
-     * survives a regenerate. A row whose render fails gets `errorMsg` set
+     * survives a regenerate. An ERASED donor's rows are left out of both the
+     * reset and the rendering (roll-out package A2b): their statement is
+     * kept as tax evidence exactly as it was issued, and rendering it again
+     * would replace it with one in the name "[Deleted User]".
+     * A row whose render fails gets `errorMsg` set
      * and is excluded from the next batch's selection (manual retry only —
      * never auto-retried, so a systemic failure can't loop forever).
      *
@@ -557,7 +1058,10 @@ class Giving
         $periodLabel = self::periodLabel($from, $to);
 
         if ($regenerate === true) {
-            $u = $db->prepare('UPDATE tblGivingStatementLog SET pdfPath = NULL WHERE siteID = ? AND periodKey = ?');
+            $u = $db->prepare(
+                'UPDATE tblGivingStatementLog l SET l.pdfPath = NULL WHERE l.siteID = ? AND l.periodKey = ? '
+                . 'AND NOT ' . self::erasedDonorSql('l.siteID', 'l.donorID')
+            );
             if ($u !== false) {
                 $u->bind_param('is', $siteId, $periodKey);
                 $u->execute();
@@ -567,9 +1071,10 @@ class Giving
 
         $pending = [];
         $stmt = $db->prepare(
-            'SELECT logID, donorID FROM tblGivingStatementLog '
-            . 'WHERE siteID = ? AND periodKey = ? AND pdfPath IS NULL AND errorMsg IS NULL '
-            . 'ORDER BY donorID LIMIT ?'
+            'SELECT l.logID, l.donorID FROM tblGivingStatementLog l '
+            . 'WHERE l.siteID = ? AND l.periodKey = ? AND l.pdfPath IS NULL AND l.errorMsg IS NULL '
+            . '  AND NOT ' . self::erasedDonorSql('l.siteID', 'l.donorID') . ' '
+            . 'ORDER BY l.donorID LIMIT ?'
         );
         if ($stmt !== false) {
             $stmt->bind_param('isi', $siteId, $periodKey, $batchCap);
@@ -609,7 +1114,8 @@ class Giving
 
         $remaining = 0;
         $stmt = $db->prepare(
-            'SELECT COUNT(*) FROM tblGivingStatementLog WHERE siteID = ? AND periodKey = ? AND pdfPath IS NULL AND errorMsg IS NULL'
+            'SELECT COUNT(*) FROM tblGivingStatementLog l WHERE l.siteID = ? AND l.periodKey = ? AND l.pdfPath IS NULL AND l.errorMsg IS NULL '
+            . 'AND NOT ' . self::erasedDonorSql('l.siteID', 'l.donorID')
         );
         if ($stmt !== false) {
             $stmt->bind_param('is', $siteId, $periodKey);
@@ -712,8 +1218,9 @@ class Giving
         // here (affected_rows !== 1) and does nothing — no double email.
         // Mirrors Payments::markPaymentSucceeded()'s atomic
         // `WHERE status = "pending"` transition. If Mailer then fails,
-        // the claim is rolled back (emailedAt reset to NULL) so the row
-        // remains eligible for a future retry.
+        // the claim is rolled back (emailedAt reset to NULL, the failure
+        // recorded) so a treasurer's Retry can send it again — by hand only:
+        // see rollbackStatementClaim() (#820).
         $claimed = 0;
         $claim = $db->prepare('UPDATE tblGivingStatementLog SET emailedAt = NOW() WHERE logID = ? AND emailedAt IS NULL');
         if ($claim !== false) {
@@ -733,9 +1240,26 @@ class Giving
         // bootstrap $SETTINGS snapshot reflects only the FIRST resolved
         // site of that request (venues/asset cron precedent —
         // cron/venue-reminders.php's own header note).
-        $charityName = (string) (App::settingForSite('giving.charityName', $siteId) ?? '');
+        $charityName = self::issuerName($siteId);
         $charityNo   = (string) (App::settingForSite('giving.charityNumber', $siteId) ?? '');
         $subjectTpl  = (string) (App::settingForSite('giving.statements.emailSubject', $siteId) ?? 'Your {year} giving statement');
+
+        // 🔗 The "View Giving" button's address (#500), from PortalAddress,
+        //    the one place that decides the address in a link the portal
+        //    sends out, asked for THIS organisation (the sweep works through
+        //    every organisation in one run). It used to be built from the
+        //    request's host name ($_SERVER['HTTP_HOST'], or "localhost").
+        //    With no address to give the statement is NOT sent: the
+        //    template always shows the button, and a button that opens
+        //    nothing does not belong in a letter about somebody's money. It
+        //    is handled exactly like a send that failed, so the row can be
+        //    tried again once the address is set.
+        $portalUrl = PortalAddress::absolute('giving', $siteId);
+        if ($portalUrl === '') {
+            Logger::errorPlatform('GivingStatements', 'Error', 'NO_PORTAL_ADDRESS', 'A giving statement was not e-mailed, because the portal does not know its own web address. Set it at Admin, Settings, Organisation.', '');
+            self::rollbackStatementClaim($logId, 'no-portal-address');
+            return false;
+        }
 
         $periodLabel = self::periodLabel((string) $logRow['fromDate'], (string) $logRow['toDate']);
         $year        = date('Y', (int) strtotime((string) $logRow['toDate']));
@@ -750,11 +1274,29 @@ class Giving
             'periodLabel'   => $periodLabel,
             'charityName'   => $charityName,
             'charityNumber' => $charityNo,
-            'portalUrl'     => self::absoluteUrl('/giving'),
+            'portalUrl'     => $portalUrl,
         ];
 
         try {
-            $ok = Mailer::sendTemplated($email, $subject, 'giving-statement', $vars, [$pdfPath]);
+            // 📮 A statement run is BULK mail (#592, part 3): it goes after
+            //    everything else, and once the request has used its own
+            //    budget the rest is kept in the mail queue and sent by the
+            //    job. `true` therefore means "sent, or kept to be sent". The
+            //    queue takes a COPY of the PDF when it keeps the message, so
+            //    the statement still goes if this file has been removed by
+            //    then; a copy that has gone missing fails the message, and
+            //    it is never sent without its statement. It is NOT marked as
+            //    safe to repeat: a second copy of a statement would not do.
+            //    `origin` names this row, so that the queue can tell it what
+            //    became of a kept e-mail (statementMailSettled()).
+            //    `siteId` names the organisation whose name and support address
+            //    the footer states (#683). A statement run walks every
+            //    organisation from one job, and the settings the job merged at
+            //    start-up never change as it walks — so without this, every
+            //    donor in every organisation received a statement footed with
+            //    ONE organisation's name and support mailbox. The portal link
+            //    was already right, because it is built from $siteId above.
+            $ok = Mailer::sendTemplated($email, $subject, 'giving-statement', $vars, [$pdfPath], ['priority' => 'bulk', 'origin' => 'statement:' . $logId, 'siteId' => $siteId]);
         } catch (\Throwable $e) {
             Logger::errorPlatform('GivingStatements', 'Error', 'EMAIL_SEND_FAIL', 'Failed to email giving statement', $e->getMessage());
             self::rollbackStatementClaim($logId, 'send-exception');
@@ -763,6 +1305,18 @@ class Giving
         if ($ok !== true) {
             self::rollbackStatementClaim($logId, 'send-failed');
             return false;
+        }
+
+        // ⏳ ONLY KEPT, NOT SENT (#592). WHAT WAS WRONG: the row was recorded
+        //    as e-mailed, with the address, the moment the queue took the
+        //    message, and stayed so when the message later failed. Now it
+        //    says "waiting" and names no address; statementMailSettled()
+        //    records it as e-mailed when it has gone, or as failed.
+        //    `emailedAt` is left stamped on purpose: see MAIL_WAITING.
+        if (Mailer::lastIsWaiting() === true) {
+            self::markStatementError($logId, self::MAIL_WAITING);
+
+            return true;
         }
 
         // ✅ emailedAt was already stamped by the SEC-03 claim above —
@@ -777,9 +1331,42 @@ class Giving
     }
 
     /**
+     * 📣 The mail queue's word on a statement e-mail that was WAITING: it
+     * went, or it never will (#592). MailQueue::tellOrigin() calls this;
+     * nothing else should.
+     *
+     * Only a row that still says MAIL_WAITING is changed. When the e-mail
+     * went, the row is recorded as e-mailed NOW, to the address it went to.
+     * When it failed, the stamp is taken off and the row says 'send-failed',
+     * exactly as a send that failed at once is recorded
+     * (rollbackStatementClaim()), so a treasurer can retry it.
+     *
+     * @param int    $logId tblGivingStatementLog.logID.
+     * @param bool   $went  True: a mail service accepted it. False: it failed or expired.
+     * @param string $to    The address the message was for, as the queue held it.
+     */
+    public static function statementMailSettled(\mysqli $db, int $logId, bool $went, string $to): void
+    {
+        $waiting = self::MAIL_WAITING;
+        if ($went === true) {
+            $to   = mb_substr(trim($to), 0, 255);
+            $stmt = $db->prepare('UPDATE tblGivingStatementLog SET emailedAt = NOW(), emailedTo = ?, errorMsg = NULL WHERE logID = ? AND errorMsg = ?');
+            $stmt->bind_param('sis', $to, $logId, $waiting);
+        } else {
+            $failed = 'send-failed';
+            $stmt   = $db->prepare('UPDATE tblGivingStatementLog SET emailedAt = NULL, errorMsg = ? WHERE logID = ? AND errorMsg = ?');
+            $stmt->bind_param('sis', $failed, $logId, $waiting);
+        }
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    /**
      * Record a generate/send failure on one log row. Manual-retry-only —
-     * nothing in this file ever clears `errorMsg` automatically; a
+     * nothing in this file ever clears a FAILURE automatically; a
      * treasurer must explicitly retry (see giving/statements-generate.php).
+     * (MAIL_WAITING is written through here too. It is not a failure, and
+     * statementMailSettled() replaces it by itself.)
      */
     private static function markStatementError(int $logId, string $message): void
     {
@@ -795,9 +1382,17 @@ class Giving
     /**
      * SEC-03 rollback — undo a claim-then-send claim (sendStatementEmail())
      * when Mailer actually fails AFTER the atomic claim already stamped
-     * `emailedAt`. Resets it back to NULL so the row's claim predicate
-     * (`emailedAt IS NULL`) makes it eligible for a future retry, instead
-     * of being permanently (and falsely) stuck looking "sent".
+     * `emailedAt`. Resets it back to NULL so the row is not permanently (and
+     * falsely) stuck looking "sent", and records the failure in `errorMsg`.
+     *
+     * ⚠️ THE ROW IS NOT RETRIED BY ITSELF (#820). This used to say it "remains
+     * eligible for a future retry", which read as though the scheduled job
+     * would try it again — and the job never does, because it takes only rows
+     * with no `errorMsg` (STATEMENTS_THE_JOB_SENDS). That is on purpose
+     * (failures are retried by hand only, so a misconfiguration cannot mail
+     * donors over and over): a treasurer's Retry on the statements page clears
+     * `errorMsg`, and only then do the page's Email button and the job take
+     * the row again.
      */
     private static function rollbackStatementClaim(int $logId, string $message): void
     {
@@ -808,20 +1403,6 @@ class Giving
             $stmt->execute();
             $stmt->close();
         }
-    }
-
-    /**
-     * Absolute URL builder for statement emails — scheme+host resolution
-     * mirrors `venueReminderUrl()` in cron/venue-reminders.php. $_SERVER
-     * values come from the webserver/connection itself, never a request
-     * body.
-     */
-    private static function absoluteUrl(string $path): string
-    {
-        $https  = (string) ($_SERVER['HTTPS'] ?? '');
-        $scheme = ($https !== '' && $https !== 'off') ? 'https' : 'http';
-        $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        return $scheme . '://' . $host . $path;
     }
 
     /**
@@ -986,7 +1567,22 @@ class Giving
             return 0;
         }
 
-        $daysElapsed = max(0, intdiv($asOfTs - $startTs, 86400));
+        // 🚨 A DAY IS NOT ALWAYS 86,400 SECONDS (#549's mistake 3). Both of
+        //    these are bare DATES, so `strtotime()` puts them at midnight in
+        //    PHP's own zone — and when a clock change falls between them the
+        //    span is 23 or 25 hours short of a multiple of 86,400, so the
+        //    integer division loses a day. A weekly pledge would then be a
+        //    whole instalment out for the rest of its window, because
+        //    `$periodsElapsed` is derived from this.
+        //
+        //    A date has no zone, so UTC is the honest way to read two of them:
+        //    `diff()->days` then counts whole calendar days with no clock
+        //    change to fall over. The monthly branch below already avoids the
+        //    same trap, and its comment says why.
+        $utc        = new \DateTimeZone('UTC');
+        $startDay   = new \DateTimeImmutable(date('Y-m-d', $startTs) . ' 00:00:00', $utc);
+        $asOfDay    = new \DateTimeImmutable(date('Y-m-d', $asOfTs) . ' 00:00:00', $utc);
+        $daysElapsed = max(0, (int) $startDay->diff($asOfDay)->days);
 
         $periodsElapsed = match ($schedule) {
             'one-off' => 1,

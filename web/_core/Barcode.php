@@ -995,11 +995,12 @@ class Barcode
     // #############################################################################
 
     /**
-     * Render an SVG from a module bit string. One `<rect>` per `1` module
-     * — mirrors `Qr::renderSvg()`'s own "simple over clever" approach
-     * rather than merging adjacent bars into wider rects; Code 128's
-     * 48-char cap keeps the total module count (and so the rect count)
-     * comfortably bounded either way.
+     * Render an SVG from a module bit string. One `<rect>` per `1` module,
+     * "simple over clever", rather than merging adjacent bars into wider
+     * rects; Code 128's 48-char cap keeps the total module count (and so the
+     * rect count) comfortably bounded either way. (`Qr::renderSvg()` drew
+     * this way too until #623. It now joins runs, because a QR picture has
+     * far more squares than a barcode has bars.)
      */
     private static function renderSvg(
         string $bits,
@@ -1073,7 +1074,7 @@ class Barcode
         $white = imagecolorallocate($img, 255, 255, 255);
         $black = imagecolorallocate($img, 0, 0, 0);
         if ($white === false || $black === false) {
-            imagedestroy($img);
+            // No imagedestroy(): it has done nothing since PHP 8.0 (the picture is freed with its variable), and PHP 8.5 reports it as deprecated.
             return '';
         }
         imagefilledrectangle($img, 0, 0, $width, $totalH, $white);
@@ -1101,7 +1102,7 @@ class Barcode
         ob_start();
         imagepng($img);
         $bytesOut = (string) ob_get_clean();
-        imagedestroy($img);
+        // No imagedestroy(): it has done nothing since PHP 8.0 (the picture is freed with its variable), and PHP 8.5 reports it as deprecated.
         return $bytesOut;
     }
 

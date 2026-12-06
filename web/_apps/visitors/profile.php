@@ -11,18 +11,30 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Markdown;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 
+// 🛡️ Role gate (#1151, D-017). A first-time visitor's name, e-mail address and
+//    telephone number are personal details, so being signed in is not enough:
+//    an administrator, or whoever this organisation has pointed "Follow up
+//    first-time visitors" at. It ships pointing at `visitor_coordinator`, the
+//    role the app already names for this work. Every page and handler here
+//    asks the same question.
+if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
+    http_response_code(403);
+    exit('This area is restricted to the visitor follow-up team.');
+}
+
 $db     = App::db();
 $siteId = Site::id();
 $id     = (int) ($_GET['id'] ?? 0);
 
 if ($id <= 0) {
-    header('Location: /visitors');
+    header('Location: ' . Site::url('visitors'));
     exit();
 }
 
@@ -45,9 +57,13 @@ if ($v === null) {
 
 $contacts = [];
 $stmt = $db->prepare(
+    // LEFT JOIN, not JOIN. `contactedByID` is emptied when the person who
+    // wrote a note asks to be forgotten (migration 208). With a plain JOIN
+    // such a note dropped out of this list altogether: still in the
+    // database, and invisible to the people following the visitor up.
     'SELECT c.contactID, c.contactedAt, c.method, c.summary, c.nextContactAt, '
     . '       u.fullName AS byName '
-    . 'FROM tblVisitorContact c JOIN tblUsers u ON u.userID = c.contactedByID '
+    . 'FROM tblVisitorContact c LEFT JOIN tblUsers u ON u.userID = c.contactedByID '
     . 'WHERE c.visitorID = ? ORDER BY c.contactedAt DESC'
 );
 if ($stmt !== false) {
@@ -68,10 +84,13 @@ $coordRole = (string) (App::settings()['visitors']['coordinator_role'] ?? 'visit
 $users     = [];
 if ($coordRole !== '') {
     $stmt = $db->prepare(
+        // 🏷️ #516: tblRoles is tied to tblUserRoles (r.siteID = ur.siteID)
+        // and tblUserSites (joined after) is tied back to both — see
+        // new.php's matching coordinator picker for the full reasoning.
         'SELECT DISTINCT u.userID, u.fullName FROM tblUsers u '
         . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID '
-        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.roleKey = ? '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
+        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID AND r.roleKey = ? '
+        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 AND us.siteID = ur.siteID '
         . 'WHERE u.isActive = 1 ORDER BY u.fullName'
     );
     if ($stmt !== false) {
@@ -102,7 +121,7 @@ if ($coordRole !== '') {
 
 $pageTitle   = $v['fullName'];
 $pageSection = 'visitors';
-$breadcrumbs = ['Dashboard' => '/', 'Visitors' => '/visitors', $v['fullName'] => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Visitors' => Site::url('visitors'), $v['fullName'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
@@ -127,7 +146,7 @@ $csrf = Auth::csrfToken();
         <div class="card h-100">
             <div class="card-body">
                 <h2 class="h6">Status &amp; assignment</h2>
-                <form method="post" action="/visitors/save" class="row g-2 align-items-end">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('visitors/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="updateStatus" value="1">
                     <input type="hidden" name="visitorID" value="<?php echo (int) $id; ?>">
@@ -160,7 +179,7 @@ $csrf = Auth::csrfToken();
 <div class="card mb-3">
     <div class="card-body">
         <h2 class="h6">Record contact</h2>
-        <form method="post" action="/visitors/contact-save" class="row g-2">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('visitors/contact-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="visitorID" value="<?php echo (int) $id; ?>">
             <div class="col-md-3">
@@ -195,7 +214,7 @@ $csrf = Auth::csrfToken();
             <div class="border-bottom py-2">
                 <p class="mb-1 small text-muted">
                     <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $c['contactedAt'])), ENT_QUOTES, 'UTF-8'); ?>
-                    &middot; <strong><?php echo htmlspecialchars((string) $c['byName'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                    &middot; <strong><?php echo htmlspecialchars((string) ($c['byName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></strong>
                     &middot; <?php echo htmlspecialchars((string) $c['method'], ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($c['nextContactAt'] !== null): ?>
                         &middot; <span class="badge bg-info text-dark">Next: <?php echo htmlspecialchars(date('j M', strtotime((string) $c['nextContactAt'])), ENT_QUOTES, 'UTF-8'); ?></span>

@@ -16,11 +16,17 @@
  * in the invite's site rather than session key `site_id` that Site::id()
  * never reads.
  *
+ * #518 FIX (17 September 2026): an "admin" invitation used to set the
+ * new account's PORTAL-WIDE isAdmin flag — a full takeover of every
+ * organisation on the installation, from a single accepted invitation.
+ * It now sets isSiteAdmin on the membership row for the invitation's own
+ * organisation only.
+ *
  * @package   Portal\Invites
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.2.1
+ * @version   0.3.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/239
  * -----------------------------------------------------------------------------
  */
@@ -30,6 +36,9 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\PublicWebsiteSetup;
+use Portal\Core\Roles;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 
@@ -42,7 +51,7 @@ if (preg_match('/^[a-f0-9]{64}$/i', $token) === 1) {
     $hash = hash('sha256', $token);
     $db = App::db();
     $stmt = $db->prepare(
-        'SELECT invitationID, siteID, email, intendedRole, welcomeMessage, '
+        'SELECT invitationID, siteID, email, intendedRole, welcomeMessage, createdByID, '
         . '       expiresAt, acceptedAt, revokedAt '
         . 'FROM tblInvitation WHERE tokenHash = ? LIMIT 1'
     );
@@ -71,7 +80,7 @@ if ($valid === false) {
     echo '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Invitation</title></head>'
        . '<body style="font-family:system-ui;text-align:center;padding:4rem 1rem;">'
        . '<h1>Invitation unavailable</h1><p>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'
-       . '<p><a href="/">Return to portal</a></p></body></html>';
+       . '<p><a href="' . htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8') . '">Return to portal</a></p></body></html>';
     exit();
 }
 
@@ -104,43 +113,130 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flashType = 'danger';
         } else {
             $db = App::db();
+            // 🧾 Whether the account has been CREATED (#902). The catch below
+            //    used to answer every failure with "That username or email is
+            //    already in use." and a rollback — right before the commit, and
+            //    untrue after it: a failure in signing the new person in (the
+            //    calls after the commit) told them their name was taken for an
+            //    account that had just been made, and left the form on screen to
+            //    fill in again for an invitation that was now spent.
+            //
+            //    THAT WAS REACHABLE, and an earlier draft of this comment said it
+            //    was not. Auth::initSessionSite() catches its own failures ONLY
+            //    in multi-site session mode. In every other mode it calls
+            //    Site::userBelongsTo() (through getUserSiteRole()) and
+            //    Site::resolveDefaultSiteForUser(), whose prepare() and execute()
+            //    are not caught and, under the portal's strict reporting
+            //    (bootstrap.php sets MYSQLI_REPORT_STRICT | MYSQLI_REPORT_ERROR),
+            //    THROW. So a database failure after the commit — a lost
+            //    connection, a lock-wait timeout — landed here, with the person
+            //    already written into the session. (Auth::beginSessionFor()
+            //    throws only when no session is active, and ensureSession() at
+            //    the top of this page starts one.) Part K of
+            //    tools/two-step-selftest.php makes initSessionSite() throw to
+            //    prove what is said now, and that the half-made sign-in is taken
+            //    back.
+            $committed = false;
+            // 🎟️ #539: why the whole acceptance was refused, in plain words,
+            //    and whether it was D-093's rule (recorded AFTER the rollback,
+            //    because the activity log writes on this same connection).
+            $refusedWhy      = '';
+            $refusedHandOut  = false;
             try {
                 $db->begin_transaction();
 
-                // Create user
+                // 🛡️ #518: role "admin" used to give the new account the
+                //    PORTAL-WIDE isAdmin flag — administrator of EVERY
+                //    organisation on the installation, not only the one
+                //    that sent the invitation (proven on a real database
+                //    while investigating #518). It now makes the person an
+                //    administrator of THIS organisation only, via the
+                //    site-scoped isSiteAdmin flag on their membership row.
+                //    This also covers an invitation that was SENT before
+                //    this fix shipped and is only now being accepted —
+                //    deliberate, since intendedRole is read fresh here, at
+                //    acceptance time, not frozen at send time.
                 $intendedRole = (string) ($invite['intendedRole'] ?? 'user');
-                $isAdmin = ($intendedRole === 'admin' ? 1 : 0);
                 $stmt = $db->prepare(
                     'INSERT INTO tblUsers (fullName, emailAddress, isActive, isAdmin) '
-                    . 'VALUES (?, ?, 1, ?)'
+                    . 'VALUES (?, ?, 1, 0)'
                 );
                 if ($stmt === false) {
                     throw new \RuntimeException('User prepare failed');
                 }
-                $stmt->bind_param('ssi', $name, $invite['email'], $isAdmin);
+                $stmt->bind_param('ss', $name, $invite['email']);
                 $stmt->execute();
                 $newUserId = (int) $stmt->insert_id;
                 $stmt->close();
 
-                // Site membership (tblUserSites)
+                // Site membership (tblUserSites) — isSiteAdmin=1 only for
+                // an "admin" invitation, and only for THIS site.
+                $isSiteAdmin = ($intendedRole === 'admin') ? 1 : 0;
+                $inviteSiteId = (int) $invite['siteID'];
                 $stmt = $db->prepare(
-                    'INSERT INTO tblUserSites (userID, siteID, isActive) VALUES (?, ?, 1)'
+                    'INSERT INTO tblUserSites (userID, siteID, isSiteAdmin, isActive) VALUES (?, ?, ?, 1)'
                 );
                 if ($stmt !== false) {
-                    $stmt->bind_param('ii', $newUserId, $invite['siteID']);
+                    $stmt->bind_param('iii', $newUserId, $inviteSiteId, $isSiteAdmin);
                     $stmt->execute();
                     $stmt->close();
                 }
 
-                // Local account
-                $hash = password_hash($password, PASSWORD_DEFAULT);
-                $stmt = $db->prepare(
-                    'INSERT INTO tblLocalAccounts (userID, username, passwordHash) VALUES (?, ?, ?)'
-                );
-                if ($stmt !== false) {
-                    $stmt->bind_param('iss', $newUserId, $username, $hash);
-                    $stmt->execute();
-                    $stmt->close();
+                // 🎟️ #539: "volunteer" and "staff" used to be offered, stored and
+                //    then ignored here, so the invited person arrived with no role
+                //    at all. They are granted now, inside THIS transaction, so a
+                //    role that cannot be granted takes the whole acceptance back
+                //    (no account, no membership, no half-invited person), and
+                //    the invitation stays usable once somebody has put it right.
+                //    Read fresh at acceptance, like "admin" above, so an
+                //    invitation sent before this fix is honoured too.
+                if ($intendedRole === 'volunteer' || $intendedRole === 'staff') {
+                    $inviterId = (int) ($invite['createdByID'] ?? 0);
+                    // D-093, asked of the INVITER (the person handing the role
+                    // out) a second time, on facts read under the lock: a
+                    // global administrator may have pointed "Set up the public
+                    // website" at this role since the invitation was saved.
+                    $whyNot = PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole]);
+                    if ($whyNot !== '') {
+                        $refusedHandOut = true;
+                        $refusedWhy     = 'This invitation cannot be accepted as it stands. Please ask the person who invited you.';
+                        throw new \RuntimeException('Role hand-out refused (D-093)');
+                    }
+                    $roleId = 0;
+                    foreach (Roles::forSite($db, $inviteSiteId) as $roleRow) {
+                        if ($roleRow['roleKey'] === $intendedRole) {
+                            $roleId = $roleRow['roleID'];
+                        }
+                    }
+                    // The answer is checked: anything but 'ok' (a role deleted
+                    // since the invitation was sent comes back as 'not_found')
+                    // refuses the whole acceptance.
+                    $granted = $roleId > 0
+                        ? Roles::grant($db, $newUserId, $roleId, $inviteSiteId, $inviterId > 0 ? $inviterId : null)
+                        : 'not_found';
+                    if ($granted !== 'ok') {
+                        $refusedWhy = 'This invitation cannot be accepted as it stands. Please ask the person who invited you.';
+                        throw new \RuntimeException('The invited role could not be granted: ' . $granted);
+                    }
+                }
+
+                // 🔑 ONE PLACE STORES A PASSWORD (#728).
+                //
+                //    The old code here was `if ($stmt !== false) { ... }` with
+                //    NOTHING in the else — so a failed `prepare()` skipped the
+                //    password write, and the page went on to mark the
+                //    invitation accepted and SIGN THE PERSON IN. They would
+                //    have an account they could never sign in to again, and
+                //    their one-use invitation would be spent. Under strict mode
+                //    `prepare()` throws, so that branch was unreachable; but
+                //    the shape is the fault #728 is about, and the refusal
+                //    below is now real rather than implied.
+                $stored = Auth::setPassword($db, $newUserId, $password, $username);
+                if ($stored['ok'] === false) {
+                    // Inside the transaction, so the person, their membership
+                    // and the acceptance all go back with it. The invitation
+                    // stays usable, which is the whole point.
+                    throw new \RuntimeException('The password could not be stored: ' . $stored['why']);
                 }
 
                 // Mark invitation accepted
@@ -154,14 +250,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $db->commit();
+                $committed = true;
 
-                // 🔄 Regenerate the session ID before granting identity on
-                // this public, pre-auth page (#B6b) — session fixation
-                // defence, identical to every other place a session gets
-                // promoted to an authenticated one (Auth::loginLocal(),
-                // the OAuth callbacks, WebAuthn login).
+                // 🔑 Replace the session ID before granting identity on this
+                // public, pre-auth page (#B6b) — session fixation defence,
+                // identical to every other place a session gets promoted to an
+                // authenticated one — AND decide what is kept of the session
+                // before it (#900). `Auth::beginSessionFor()` does both, in the
+                // one place every sign-in path asks. This page does not refuse
+                // a browser somebody is already signed in on, and the account
+                // made here is always a NEW person, so whatever was waiting in
+                // the session for the previous one is removed rather than handed
+                // over. It used to be a bare `session_regenerate_id(true)`,
+                // which keeps every entry.
                 // See: https://owasp.org/www-community/attacks/Session_fixation
-                session_regenerate_id(true);
+                Auth::beginSessionFor($newUserId);
 
                 // Sign in (write session). `active_site_id` — NOT `site_id`
                 // — is the key Site::id() actually reads (#B6c); the old
@@ -170,19 +273,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // is the same site-context initializer the password/SSO/
                 // WebAuthn login paths all call.
                 $_SESSION['user_id'] = $newUserId;
+                // #1138 item 8: every other sign-in sets the name and address the
+                //    top bar shows; this one set neither, so a new member read
+                //    "User" until they signed in again. They are the values
+                //    just stored for the new account ($name was inserted as the
+                //    full name and the invitation's address as the e-mail),
+                //    never read from the request a second time.
+                $_SESSION['user_name']  = $name;
+                $_SESSION['user_email'] = (string) $invite['email'];
                 Auth::initSessionSite($newUserId, $db);
 
-                header('Location: /');
+                header('Location: ' . Site::url(''));
                 exit();
             } catch (\Throwable $e) {
+                if ($committed === true) {
+                    // ✅ The account EXISTS and the invitation is spent; only
+                    //    signing in failed. Take back anything of a sign-in
+                    //    that got part-way (a session naming the person with no
+                    //    organisation chosen is not a state any page expects),
+                    //    record why, and say what is true: the account is
+                    //    there, sign in with what you just chose. Not the form
+                    //    again — it would be refused as "already accepted".
+                    unset($_SESSION['user_id'], $_SESSION['user_name'], $_SESSION['user_email']);
+                    Logger::errorPlatform('Invites', 'Error', 'INVITE_SIGNIN_FAIL', $e->getMessage(), '');
+                    echo '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Invitation</title></head>'
+                       . '<body style="font-family:system-ui;text-align:center;padding:4rem 1rem;">'
+                       . '<h1>Your account has been created</h1>'
+                       . '<p>You could not be signed in automatically. Please sign in with the username and password you have just chosen.</p>'
+                       . '<p><a href="' . htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8') . '">Sign in</a></p></body></html>';
+                    exit();
+                }
                 $db->rollback();
-                // 🔐 Public pre-auth page — never reflect the raw exception
-                // message (table/column names on a duplicate-key, etc.) back
-                // to the client. Log it server-side and show a generic
-                // message instead, mirroring auth/reset-password/save.php.
-                Logger::errorPlatform('Invites', 'Error', 'INVITE_ACCEPT_FAIL', $e->getMessage(), '');
-                $flash = 'That username or email is already in use.';
-                $flashType = 'danger';
+                if ($refusedHandOut === true) {
+                    PublicWebsiteSetup::recordHandOutRefused((int) ($invite['createdByID'] ?? 0) > 0 ? (int) $invite['createdByID'] : null, (int) $invite['siteID'], 'an invitation being accepted');
+                }
+                if ($refusedWhy !== '') {
+                    Logger::errorPlatform('Invites', 'Warning', 'INVITE_ROLE_REFUSED', $e->getMessage(), '');
+                    $flash = $refusedWhy;
+                    $flashType = 'danger';
+                } else {
+                    // 🔐 Public pre-auth page — never reflect the raw exception
+                    // message (table/column names on a duplicate-key, etc.) back
+                    // to the client. Log it server-side and show a generic
+                    // message instead, mirroring auth/reset-password/save.php.
+                    Logger::errorPlatform('Invites', 'Error', 'INVITE_ACCEPT_FAIL', $e->getMessage(), '');
+                    $flash = 'That username or email is already in use.';
+                    $flashType = 'danger';
+                }
             }
         }
     }
@@ -204,6 +341,15 @@ $passwordPolicy = Auth::passwordPolicy();
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Accept invitation — <?php echo htmlspecialchars($portalName, ENT_QUOTES, 'UTF-8'); ?></title>
+    <?php
+    // 🔗 #569 — the description, canonical address and preview card.
+    //    This page prints its own <head>, so it includes the shared
+    //    file itself rather than inheriting it from header.php.
+    $pageTitle       = 'Accept invitation';
+    $pageDescription = 'Accept your invitation and set up your account.';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
+    ?>
+
 <style>
 :root{--bg:#f7f8fa;--surface:#fff;--text:#1b2330;--muted:#6b7280;--border:#e5e7eb;--primary:#5e6ad2;}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--surface:#161a22;--text:#e8eaf0;--muted:#9aa3b2;--border:#2c3441;}}

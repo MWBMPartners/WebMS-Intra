@@ -12,18 +12,37 @@
  *   • Prayer-request moderation (for moderators)
  *   • Announcement notifications
  *   • Task reminders / Rota duty reminders (gap #439, cron/user-reminders)
+ *   • Rota swap requests (#657, Portal\Core\RotaSwaps) — asked to take a
+ *     duty, and an answer to a swap you asked for
  *   • Workflow approval requests (#443, Portal\Core\Workflow)
  *   • Web Push master prefs (#322) — pushLivestream / pushServiceReminders.
  *     These gate the NOTIFICATION content only; per-DEVICE opt-in (which
  *     browsers actually receive a push at all) is the separate
  *     `[data-push-optin]` widget below, backed by Portal\Core\WebPush.
+ *   • Imported events waiting for approval (#514 part 9), for
+ *     administrators: the daily e-mail is switched by `approvalRequests`
+ *     and the push by `pushApprovals` (Portal\Core\ImportNotifier). A
+ *     person who is not an administrator is never sent either, whatever
+ *     these say.
+ *
+ * ADDING A SWITCH: add the key to `NotifyPrefs::SETTABLE` (the ONE list of
+ * choices a member can set) and to `$defaults` here, and draw it with
+ * `$switchRow`, which puts the hidden "this form drew me" marker beside it.
+ * The save page changes ONLY the switches a form marks as drawn and keeps
+ * every other stored choice (#667), so a key with no switch here is never
+ * touched — it is not switched off for everybody, as it used to be.
  *
  * Stored in tblUsers.notifyPrefs (JSON column from migration 026).
  *
- * Delivery gate: when notifications.deliveryReady === 'false' the page
- * shows a banner explaining that preferences are saved but emails aren't
- * being sent yet. Admins flip the setting once Mailer + the digest cron
- * are wired up.
+ * REMOVED — the "delivery gate" banner (#569). This page used to read
+ * `notifications.deliveryReady`, seeded 'false', and show every member a
+ * banner saying notifications were "not yet being sent on this site". That
+ * was UNTRUE: the setting was read in this one place, no sender ever
+ * consulted it, and the mail queue sends these messages regardless. So on a
+ * fresh install every member was told their preferences would not take
+ * effect, while they did. The banner also printed the raw setting name at
+ * the member, which the plain-English rule rules out. The setting itself is
+ * removed by migration 225; do not reintroduce either.
  *
  * @package   Portal\Auth
  * @license   All Rights Reserved
@@ -35,6 +54,9 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\MailQueue;
+use Portal\Core\Newsletter;
+use Portal\Core\NotifyPrefs;
 use Portal\Core\Site;
 use Portal\Core\WebPush;
 
@@ -43,13 +65,11 @@ Auth::requireLogin();
 
 $pageTitle   = 'Notification preferences';
 $pageSection = 'auth';
-$breadcrumbs = ['Dashboard' => '/', 'Account' => '/account', 'Notifications' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Account' => Site::url('account'), 'Notifications' => ''];
 
 $user   = App::user();
 $userId = (int) ($user['userID'] ?? 0);
 
-// 🚦 Delivery gate — informational only; we still save preferences.
-$deliveryReady = (App::settings('notifications.deliveryReady') ?? 'false') === 'true';
 $siteDigestOn  = (App::settings('notifications.digestEnabled')  ?? 'true')  === 'true';
 $digestDay     = (string) (App::settings('notifications.digestDay') ?? 'monday');
 
@@ -92,9 +112,11 @@ $defaults = [
     'givingStatements'      => true,
     'taskReminders'         => true,
     'rotaReminders'         => true,
+    'rotaSwaps'             => true,
     'approvalRequests'      => true,
     'pushLivestream'        => true,
     'pushServiceReminders'  => true,
+    'pushApprovals'         => true,
 ];
 foreach ($defaults as $k => $v) {
     if (array_key_exists($k, $prefs) === false) {
@@ -143,10 +165,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 /**
  * 🎨 Helper — render a single switch row
  */
+//
+// 🔖 Every switch carries its own hidden "this form drew me" marker
+//    (`NotifyPrefs::shownMarker()`, #667). The save page changes ONLY the
+//    switches that carry one: a marked switch that is not ticked is OFF, and a
+//    choice this page did not draw is left exactly as stored. Drawing the
+//    marker HERE, inside the one helper that draws a switch, is what keeps the
+//    two from drifting apart — there is no separate list to forget.
 $switchRow = static function (string $key, string $label, string $helpText) use ($prefs): string {
     $checked = (bool) ($prefs[$key] ?? false) === true ? 'checked' : '';
     $id = 'np-' . htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
     return '<div class="form-check form-switch py-2 border-bottom">'
+         . NotifyPrefs::shownMarker($key)
          . '<input class="form-check-input" type="checkbox" role="switch" '
          . 'name="prefs[' . htmlspecialchars($key, ENT_QUOTES, 'UTF-8') . ']" value="1" '
          . 'id="' . $id . '" ' . $checked . '>'
@@ -159,7 +189,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-bell me-2"></i>Notification preferences</h1>
-    <a href="/account" class="btn btn-outline-secondary">
+    <a href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i> Back to Account
     </a>
 </div>
@@ -171,50 +201,63 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     </div>
 <?php endif; ?>
 
-<?php if ($deliveryReady === false): ?>
-    <div class="alert alert-info">
-        <i class="fa-solid fa-circle-info me-1"></i>
-        <strong>Notifications are not yet being sent on this site.</strong>
-        Your preferences below are saved and will take effect once delivery is enabled.
-        Site admins control this via the <code>notifications.deliveryReady</code> setting.
-    </div>
-<?php endif; ?>
 
-<form method="post" action="/account/notifications/save">
+<form method="post" action="<?php echo htmlspecialchars(Site::url('account/notifications/save'), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
-    <div class="card shadow-sm mb-3">
-        <div class="card-header"><h2 class="h6 mb-0">Email digest</h2></div>
-        <div class="card-body">
-            <?php if ($siteDigestOn === false): ?>
-                <p class="small text-muted mb-2">
-                    The site admin has disabled email digests for this site
-                    (<code>notifications.digestEnabled</code>). Your preference below is
-                    remembered for when it's re-enabled.
-                </p>
-            <?php else: ?>
-                <p class="small text-muted mb-2">
-                    Weekly summary of upcoming events, pending tasks, and any actions awaiting you.
-                    Sent on <strong><?php echo htmlspecialchars(ucfirst($digestDay), ENT_QUOTES, 'UTF-8'); ?></strong>.
-                </p>
-            <?php endif; ?>
-            <?php echo $switchRow('emailDigest', 'Send me the weekly digest', 'One email per week, summarising the things that matter to you.'); ?>
-        </div>
-    </div>
+    <?php
+    // 🧹 Three whole cards were removed here on 29 October 2026 (#569, #662):
+    //    "Email digest", "Expenses" and "Other", together with the RSVP
+    //    confirmation switch in Events below.
+    //
+    //    Every switch on them was SAVED AND NEVER READ. Measured, not assumed:
+    //    nothing under web/_core or web/_apps/cron — the only places anything
+    //    is sent from — mentions emailDigest, eventRsvpConfirmation,
+    //    expenseStatusUpdates, expenseApproverNudges, announcementsNew,
+    //    prayerModeration or accountSecurity. There is no weekly digest job at
+    //    all, and "Security alerts" said "Strongly recommended — leave on"
+    //    for something that has never sent anything.
+    //
+    //    A preference that does nothing is a quieter version of a control
+    //    whose label does not match its effect: the member believes they have
+    //    chosen, and has not. Each switch goes back on this page WITH its
+    //    sender, never before it — see #662, which lists what each one needs.
+    //
+    //    They were removed from the save page's allowed-key list in the same
+    //    change, because at the time that handler wrote `false` for every
+    //    listed key the form did not send. Since #667 the save changes only
+    //    the switches a form marks as drawn, so a switch taken off this page
+    //    simply stops being written and the member's stored choice is kept.
+    ?>
 
     <div class="card shadow-sm mb-3">
         <div class="card-header"><h2 class="h6 mb-0">Events &amp; Calendar</h2></div>
         <div class="card-body">
             <?php echo $switchRow('eventReminders',        'Event reminders',                'Get notified ahead of events you have RSVP\'d to.'); ?>
-            <?php echo $switchRow('eventRsvpConfirmation', 'RSVP confirmations',            'Confirmation email when you RSVP to an event.'); ?>
-        </div>
-    </div>
-
-    <div class="card shadow-sm mb-3">
-        <div class="card-header"><h2 class="h6 mb-0">Expenses</h2></div>
-        <div class="card-body">
-            <?php echo $switchRow('expenseStatusUpdates',  'Status updates on my claims', 'When an approver decides on a claim you submitted.'); ?>
-            <?php echo $switchRow('expenseApproverNudges', 'Approver nudges',             'For approvers: when a claim is waiting on you.'); ?>
+            <?php
+            // ✅ THIS SWITCH NOW STOPS THE REMINDER E-MAILS (#666, 1 November
+            //    2026) — the day-before and one-hour ones. The day-of summary
+            //    sent to coordinators and administrators is a different
+            //    notification and is not filtered by this key.
+            //
+            //    A standing warning used to sit here saying that switching this
+            //    off affected only the push notification. Its e-mail half was
+            //    true and is what the notice existed to admit:
+            //    `cron/event-reminders.php` read no preference for the e-mails
+            //    at all. Its PUSH half was WRONG, and that is worth recording
+            //    rather than repeating — the push is gated on a separate key,
+            //    `pushServiceReminders` ("Service reminders" further down), so
+            //    this switch never affected the push either. It was read by
+            //    nothing. The job reads it now, so the warning is gone —
+            //    deleted rather than reworded, because a notice that no longer
+            //    describes anything is worse than none.
+            //
+            //    Taking this switch off the page no longer rewrites anybody's
+            //    choice: since #667 the save page changes only the switches a
+            //    form marks as drawn. But the reminder job still READS the
+            //    key, so removing the switch would leave members unable to
+            //    change a choice that still takes effect.
+            ?>
         </div>
     </div>
 
@@ -230,6 +273,16 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
         <div class="card-body">
             <?php echo $switchRow('taskReminders', 'Task reminders', 'Get notified when a task you\'re assigned to reaches its reminder time.'); ?>
             <?php echo $switchRow('rotaReminders', 'Rota reminders', 'Get notified ahead of duties you\'re rostered on for.'); ?>
+            <?php
+            // 🔁 #657. Read by Portal\Core\RotaSwaps::whyNotTold() at the moment
+            //    each e-mail would go, through WebPush::notifyPrefAllows() (a
+            //    choice never made counts as ON). It covers every e-mail the
+            //    rota sends about swaps: being asked by name, an OPEN request
+            //    from anybody in the organisation (D-141: an e-mail is
+            //    attempted to every member with this switch on), and an answer
+            //    to a swap you asked for. A withdrawal e-mails nobody.
+            ?>
+            <?php echo $switchRow('rotaSwaps', 'Rota swap requests', 'An e-mail when somebody asks you to take one of their duties, when somebody posts an open request for anyone to cover a duty, and when somebody accepts or declines a swap you asked for.'); ?>
         </div>
     </div>
 
@@ -242,9 +295,30 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
                     <i class="fa-solid fa-circle-info me-1"></i>
                     Browser push notifications are not configured on this site yet.
                 </p>
+                <?php
+                // 🧷 The push switches are not shown while push is not set
+                //    up, so the form carries NO marker for them, and the save
+                //    page leaves every stored push choice exactly as it is
+                //    (#667) — on stays on, off stays off, nothing chosen stays
+                //    nothing chosen (which reads as on).
+                //
+                //    WHAT USED TO BE HERE, and why it has gone. The save page
+                //    used to store "off" for every key on its list that the
+                //    form did not send, so each push choice that was ON had to
+                //    be carried in a hidden `prefs[...]` field, or pressing
+                //    Save here switched it off (#514 part 9 found the older
+                //    two were still being lost after the first fix). Now that
+                //    the save page changes only the switches a form MARKS as
+                //    drawn, those hidden fields would do nothing at all, and a
+                //    field that does nothing under a comment saying it matters
+                //    is how the next reader is misled — so they are removed.
+                //    Section N of `tools/access-pages-selftest.php` pins the
+                //    behaviour.
+                ?>
             <?php else: ?>
                 <?php echo $switchRow('pushLivestream', 'We\'re live now', 'Notify me when a livestream starts (if I\'ve enabled notifications on this device below).'); ?>
                 <?php echo $switchRow('pushServiceReminders', 'Service reminders', 'Notify me shortly before a service I\'ve RSVP\'d to starts.'); ?>
+                <?php echo $switchRow('pushApprovals', 'Imported events waiting for approval', 'For administrators: notify me when an event copied in from an outside calendar starts waiting for approval (if I\'ve enabled notifications on this device below). The notification gives a number only, never an event\'s title.'); ?>
                 <div class="pt-3">
                     <p class="small text-muted mb-2">
                         These preferences control WHAT you're notified about. Whether THIS device
@@ -262,7 +336,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     <div class="card shadow-sm mb-3">
         <div class="card-header"><h2 class="h6 mb-0">Approvals</h2></div>
         <div class="card-body">
-            <?php echo $switchRow('approvalRequests', 'Approval requests', 'Get notified when a workflow step is waiting on you, or when a request you submitted is approved/rejected.'); ?>
+            <?php echo $switchRow('approvalRequests', 'Approval requests', 'Get notified when a workflow step is waiting on you, or when a request you submitted is approved/rejected. For administrators it also covers one e-mail a day, on a day when events copied in from an outside calendar are waiting for approval.'); ?>
         </div>
     </div>
 
@@ -272,6 +346,11 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
         <div class="card-header"><h2 class="h6 mb-0">Newsletter</h2></div>
         <div class="card-body">
             <div class="form-check form-switch py-2">
+                <?php /* #875: "this form drew the newsletter choice, for this
+                         organisation, ticked or not". Without it, for another
+                         organisation, or with the box left as drawn, the
+                         handler leaves the member's choice as stored. */
+                      echo Newsletter::choiceShownMarker($siteId, $newsletterOptedIn); ?>
                 <input class="form-check-input" type="checkbox" role="switch"
                        name="newsletterOptedIn" value="1" id="np-newsletterOptedIn"
                        <?php echo $newsletterOptedIn === true ? 'checked' : ''; ?>>
@@ -287,15 +366,6 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     </div>
     <?php endif; ?>
 
-    <div class="card shadow-sm mb-3">
-        <div class="card-header"><h2 class="h6 mb-0">Other</h2></div>
-        <div class="card-body">
-            <?php echo $switchRow('announcementsNew', 'New announcements',           'Site-wide notices when admins post a new announcement.'); ?>
-            <?php echo $switchRow('prayerModeration', 'Prayer-request moderation', 'For moderators: new submissions awaiting review.'); ?>
-            <?php echo $switchRow('accountSecurity',  'Security alerts',           'Sign-ins from new devices, password changes, 2FA enrolments. Strongly recommended — leave on.'); ?>
-        </div>
-    </div>
-
     <?php if ($sabbathOrgOn === true): ?>
     <!-- 🕯️ Sabbath quiet hours per-user override (#231) -->
     <div class="card mb-3">
@@ -303,9 +373,70 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
             <i class="fa-solid fa-moon me-1"></i> Sabbath quiet hours
         </div>
         <div class="card-body">
+            <?php
+            // 🗣️ This sentence used to say that non-urgent e-mail is held back
+            //    until quiet hours end. No e-mail is: nothing in the portal
+            //    holds e-mail for quiet hours, and the owner (Salem874)
+            //    decided on 12 October 2026 that the mail queue will not
+            //    either. What quiet hours do hold is a text message that is
+            //    not urgent (Sms::send()).
+            //
+            //    WHAT BECOMES OF A HELD TEXT changed with #610. Until then
+            //    nothing sent it afterwards, and this sentence said "it is
+            //    not sent afterwards either". Now the scheduled job sends it
+            //    once the person's quiet hours have ended, unless its use-by
+            //    moment has passed (Sms::sendHeld()). ONLY THE JOB does
+            //    that, so the sentence asks whether the job is running
+            //    (MailQueue::jobIsRunning(), the one place that says) and
+            //    says what is true on THIS installation. REJECTED: saying
+            //    "sent afterwards" everywhere. With no job running that
+            //    would be the same untrue promise the old record made.
+            //
+            //    WHAT THE JOB'S ANSWER MEANS, AND WHAT IT DOES NOT.
+            //    jobIsRunning() says only that the job has run in the last
+            //    15 minutes. When it has not, the sentence used to say "On
+            //    this portal it is not sent afterwards either". The second
+            //    check showed that untrue for a job that runs once an hour,
+            //    a job that is late, and a job set up the next day: each
+            //    sent the held texts at its next call. So that half now says
+            //    what is known (the job has not run lately) and what a held
+            //    text needs (the job to run before the text is two days
+            //    old), and promises nothing either way.
+            //
+            //    WHAT IS NEVER HELD: a critical alert (the code that confirms
+            //    a number is sent as one) and an emergency notice. The owner
+            //    decided the second on 13 October 2026, "Never hold an
+            //    emergency text"; the list is Sms::NEVER_HELD. The example of
+            //    an out-of-date text used to be "a notice about that same
+            //    morning", which is exactly the kind that is no longer held.
+            //    tools/held-texts-selftest.php reads these lines in both
+            //    states of the job: change the two together.
+            //
+            //    NO EXCEPTION. #514 part 9 was first built to hold its own
+            //    notice (imported events waiting for approval) during quiet
+            //    hours, and for a few hours on 13 October 2026 this sentence
+            //    named that exception. The owner then decided "hold nothing":
+            //    that notice is sent like every other e-mail, and so is its
+            //    push. Do not add an exception here without that decision
+            //    being changed.
+            ?>
             <p class="small text-muted">
-                When Sabbath quiet hours are active, non-urgent email notifications
-                from the portal are held back until the window ends.
+                E-mail from the portal is not held back during Sabbath quiet hours:
+                it is sent as usual. Quiet hours apply to text messages. While they
+                are active, a text message that is not urgent is not sent to you.
+                <?php if (MailQueue::jobIsRunning($mysqli) === true): ?>
+                    It is kept, and sent once your quiet hours have ended, unless by
+                    then it is too old to be worth sending (nothing waits more than
+                    two days).
+                <?php else: ?>
+                    It is kept. Whether it is sent afterwards depends on the portal's
+                    scheduled job, which has not run in the last 15 minutes: the text
+                    is sent only if that job runs before the text is two days old. An
+                    administrator can check that the job is set up.
+                <?php endif; ?>
+                Three things are never held and are sent at once, whatever the hour:
+                a critical alert, an emergency notice, and the code that confirms
+                your number.
             </p>
             <div class="form-check">
                 <input class="form-check-input" type="radio" name="sabbathHonour" id="sabInherit" value="inherit" <?php echo $sabbathHonour === 'inherit' ? 'checked' : ''; ?>>
@@ -326,7 +457,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     <button type="submit" class="btn btn-success">
         <i class="fa-solid fa-save me-1"></i> Save preferences
     </button>
-    <a href="/account" class="btn btn-outline-secondary">Cancel</a>
+    <a href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
 </form>
 
 <?php if ($pushPublicKey !== ''): ?>

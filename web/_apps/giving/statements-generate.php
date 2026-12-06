@@ -35,6 +35,7 @@ use Portal\Core\Giving;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
+use Portal\Core\TimeLimit;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -50,8 +51,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
-$from = (string) ($_POST['from'] ?? '');
-$to   = (string) ($_POST['to']   ?? '');
+// Giving::isRealDay() first (#891, #892): strtotime() alone accepted
+// '2026-02-31', and everything below reads gifts with BETWEEN, which answers
+// such a day differently on MySQL 8.0/8.4 (no donors) and on 9.7 and MariaDB
+// (donors, then a statement-log row the DATE column refuses), measured.
+$realDays = Giving::isRealDay($_POST['from'] ?? null) && Giving::isRealDay($_POST['to'] ?? null);
+$from = $realDays === true ? (string) $_POST['from'] : '';
+$to   = $realDays === true ? (string) $_POST['to'] : '';
 $fromTs = strtotime($from);
 $toTs   = strtotime($to);
 // 🛡️ Real, ordered, sane-sized (≤ 5 years) range only — mirrors the sanity
@@ -60,7 +66,7 @@ $toTs   = strtotime($to);
 if ($fromTs === false || $toTs === false || $fromTs > $toTs || ($toTs - $fromTs) > (5 * 366 * 86400)) {
     $_SESSION['flash_msg']  = 'Invalid date range.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/statements');
+    header('Location: ' . Site::url('giving/statements'));
     exit();
 }
 
@@ -76,11 +82,16 @@ if ($action === 'retry') {
     if ($donorId > 0) {
         $periodKey = Giving::statementPeriodKey($from, $to);
         $db = App::db();
+        // ⏳ Not "waiting in the mail queue" (#592): that is not an error to
+        //    clear, and clearing it would leave the row reading "emailed"
+        //    for an e-mail that has not gone. The page offers no Retry for
+        //    it; this is for a request made by hand.
         $stmt = $db->prepare(
-            'UPDATE tblGivingStatementLog SET errorMsg = NULL WHERE siteID = ? AND donorID = ? AND periodKey = ?'
+            'UPDATE tblGivingStatementLog SET errorMsg = NULL WHERE siteID = ? AND donorID = ? AND periodKey = ? AND errorMsg <> ?'
         );
         if ($stmt !== false) {
-            $stmt->bind_param('iis', $siteId, $donorId, $periodKey);
+            $mailWaiting = Giving::MAIL_WAITING;
+            $stmt->bind_param('iiss', $siteId, $donorId, $periodKey, $mailWaiting);
             $stmt->execute();
             $stmt->close();
         }
@@ -88,7 +99,7 @@ if ($action === 'retry') {
     }
     $_SESSION['flash_msg']  = 'Error cleared — click Generate or Email again to retry.';
     $_SESSION['flash_type'] = 'info';
-    header('Location: /giving/statements?from=' . urlencode($from) . '&to=' . urlencode($to));
+    header('Location: ' . Site::url('giving/statements') . '?from=' . urlencode($from) . '&to=' . urlencode($to));
     exit();
 }
 
@@ -106,7 +117,7 @@ if ($cap < 1) {
 // 🕰️ DreamHost shared FastCGI can still kill a long request regardless of
 // this — batching (not a raised time limit) is the actual mechanism, this
 // is only a defensive backstop (offsite-backup-run.php precedent).
-@set_time_limit(300);
+TimeLimit::atLeast(300);
 
 $upserted = Giving::upsertStatementLogRows($siteId, $from, $to, $userId > 0 ? $userId : null);
 $result   = Giving::renderStatementBatch($siteId, $from, $to, $cap, $regenerate);
@@ -135,5 +146,5 @@ $msg .= $result['remaining'] > 0
 
 $_SESSION['flash_msg']  = $msg;
 $_SESSION['flash_type'] = $result['failed'] > 0 ? 'warning' : 'success';
-header('Location: /giving/statements?from=' . urlencode($from) . '&to=' . urlencode($to));
+header('Location: ' . Site::url('giving/statements') . '?from=' . urlencode($from) . '&to=' . urlencode($to));
 exit();

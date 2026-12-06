@@ -21,6 +21,21 @@
  *                       anniversaries to designated roles
  *                       (`milestones.digest_recipients`, migration 076).
  *
+ * WHOSE CLOCK (#1028): the rota's "today" and the birthday digest's hour
+ * and date are the ORGANISATION's own (`Site::timezone($siteId)`, and
+ * `RotaSwaps::today()` for the rota), worked out inside the
+ * per-organisation loop -- never the database server's CURDATE(), and never
+ * PHP's default zone, which is whichever organisation the request happened
+ * to resolve to.
+ *
+ * The task-reminder family is on the organisation's clock too (#1041).
+ *    `tblTasks.reminderDate` is a WALL-CLOCK reading typed on a
+ *    `datetime-local` box, so "is it due?" compares it, as text, with what
+ *    the organisation's clock reads now (`I18n::wallClockNow()`), bound as a
+ *    parameter. It used to compare with the database's NOW(), which is the
+ *    database server's clock in its own session zone, so a reminder went
+ *    hours early or late for an organisation far from it.
+ *
  * TOKEN GATE: `?key=` vs `user_reminders.cron_token`, constant-time
  * `hash_equals()`, empty stored token ⇒ ALWAYS 403 — migration 171 seeds
  * `user_reminders.cron_token` empty + isSensitive=1, so this endpoint is
@@ -95,8 +110,13 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\I18n;
 use Portal\Core\Logger;
+use Portal\Core\MailQueue;
 use Portal\Core\Mailer;
+use Portal\Core\PortalAddress;
+use Portal\Core\RotaSwaps;
+use Portal\Core\ScheduledJobs;
 use Portal\Core\Settings;
 use Portal\Core\Site;
 
@@ -112,27 +132,36 @@ if ($expected === '' || hash_equals($expected, $incoming) === false) {
     exit('Forbidden');
 }
 
+// ⏰ The token was accepted, so this really is the scheduler
+//    calling. Record that the job began (#775). AFTER the gate
+//    on purpose: a request with the wrong token must never be
+//    able to make a job that has stopped look alive.
+ScheduledJobs::began(App::db(), 'cron/user-reminders');
+
 header('Content-Type: text/plain; charset=utf-8');
 
 if ((string) Settings::get('user_reminders.enabled', '1') !== '1') {
     echo 'User reminders disabled';
+    // ⏰ A FINISH, because a setting switches user reminders off (#775). This path is the job
+    //    doing what it was told, not failing to run, and a start
+    //    with no finish would report it as having died part-way
+    //    — a job working as configured read as broken, for ever.
+    ScheduledJobs::finished(App::db(), 'cron/user-reminders', ScheduledJobs::OUTCOME_REFUSED);
     exit();
 }
 
 $db = App::db();
 
 // -----------------------------------------------------------------------------
-// 🔗 Absolute link builder for reminder emails — scheme+host resolution
-// mirrors `venueReminderUrl()` in cron/venue-reminders.php. $_SERVER
-// values come from the webserver/connection itself, never a request body.
+// 🔗 The link in each reminder comes from PortalAddress::linkHtml(), for the
+// organisation whose reminder it is (#500). This file used to hold a helper
+// of its own that put the request's host name in front of the page
+// ($_SERVER['HTTP_HOST'], or "localhost" when there was none). This job is
+// started by ONE request and works through EVERY organisation, so that gave
+// organisation B the address of whoever started the job, and no "/<B's
+// key>/" where organisations are told apart by the first part of the
+// address. With no address to give, the reminder still goes, without a link.
 // -----------------------------------------------------------------------------
-function userReminderUrl(string $path): string
-{
-    $https  = (string) ($_SERVER['HTTPS'] ?? '');
-    $scheme = ($https !== '' && $https !== 'off') ? 'https' : 'http';
-    $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    return $scheme . '://' . $host . $path;
-}
 
 /**
  * Does this user's notifyPrefs JSON allow sending under $key? Default-on:
@@ -221,10 +250,13 @@ function resolveMilestoneDigestRecipients(\mysqli $db, int $siteId, string $csv)
     }
 
     $placeholders = implode(',', array_fill(0, count($roleKeys), '?'));
+    // 🏷️ #516: tblUserSites joined first, so tblUserRoles ties to it and
+    // tblRoles to tblUserRoles — a role held in a DIFFERENT organisation
+    // must not be emailed about THIS organisation's reminder.
     $sql = 'SELECT DISTINCT u.emailAddress AS email FROM tblUsers u '
         . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-        . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID '
-        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID '
+        . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID AND ur.siteID = us.siteID '
+        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID '
         . "WHERE u.isActive = 1 AND u.emailAddress IS NOT NULL AND u.emailAddress != '' "
         . "AND r.roleKey IN ({$placeholders})";
     $stmt = $db->prepare($sql);
@@ -284,7 +316,14 @@ $grandTotals = [
     'milestone-digest' => ['due' => 0, 'sent' => 0, 'skipped' => 0],
 ];
 
-$hour = (int) date('H');
+// 🕰️ No "hour" or "today" is read here, before the loop (#1028). This
+//    job runs across EVERY organisation, each on its own clock, so each
+//    one's hour and date are worked out inside the loop from
+//    Site::timezone($siteId). It used to read `date('H')` once, here, in
+//    PHP's default zone -- which start-up sets to the zone of whichever
+//    organisation the REQUEST resolved to, and Site::forceContext() does not
+//    change -- so every other organisation's 06:00-08:59 window was judged
+//    on somebody else's clock.
 
 foreach ($siteIds as $siteId) {
     // 🌐 Force this site's context — see file header's MULTI-SITE note.
@@ -309,6 +348,13 @@ foreach ($siteIds as $siteId) {
         'milestone-digest' => ['due' => 0, 'sent' => 0, 'skipped' => 0],
     ];
 
+    // 🕰️ THIS organisation's own clock, read once for the whole of its turn
+    //    (#1028): its hour decides the digest's window and its date decides
+    //    "today's" birthdays. Site::timezone() is the one answer to an
+    //    organisation's zone (#604).
+    $siteNow = new \DateTimeImmutable('now', new \DateTimeZone(Site::timezone($siteId)));
+    $hour    = (int) $siteNow->format('G');
+
     // -------------------------------------------------------------------
     // ⏰ Family: task-reminder.
     // -------------------------------------------------------------------
@@ -317,6 +363,26 @@ foreach ($siteIds as $siteId) {
     if (in_array($tasksEnabled, ['1', 'true'], true) === true && $taskRemindersOn !== '0') {
         $lookbackDays = (int) (App::settingForSite('tasks.reminder_lookback_days', $siteId) ?? '7');
 
+        // 🕰️ WHOSE CLOCK (#1041): `reminderDate` is a reading on THIS
+        //    organisation's clock, so it is compared with what that clock
+        //    reads now -- two readings, compared as `Y-m-d H:i:s` text, which
+        //    sorts in time order. Never the database's NOW(): that is the
+        //    database server's clock in its own session zone, and an
+        //    organisation hours away from it was reminded hours early or
+        //    late. And never a moment built from the stored reading: on the
+        //    morning the clocks go forward the hour it names does not exist
+        //    and PHP would move it (#777).
+        //
+        //    The look-back is counted back from the reading by CALENDAR days,
+        //    on a reading built in UTC (`I18n::wallClockReading()`), which
+        //    has no clock changes -- so "seven days ago" is the same time of
+        //    day seven dates back, as the organisation's clock would say it.
+        $taskNowReading = I18n::wallClockNow(new \DateTimeZone(Site::timezone($siteId)));
+        $taskNowAsDate  = I18n::wallClockReading($taskNowReading);
+        $taskEarliest   = $taskNowAsDate !== null
+            ? $taskNowAsDate->modify('-' . max(0, $lookbackDays) . ' days')->format('Y-m-d H:i:s')
+            : $taskNowReading;
+
         $stmt = $db->prepare(
             'SELECT t.taskID, t.title, t.description, t.priority, t.dueDate, '
             . 'u.emailAddress, u.notifyPrefs '
@@ -324,10 +390,10 @@ foreach ($siteIds as $siteId) {
             . 'INNER JOIN tblUsers u ON u.userID = t.assignedToID AND u.isActive = 1 '
             . "WHERE t.siteID = ? AND t.isDeleted = 0 AND t.status IN ('pending','in_progress') "
             . 'AND t.reminderSent = 0 AND t.reminderDate IS NOT NULL '
-            . 'AND t.reminderDate <= NOW() AND t.reminderDate >= DATE_SUB(NOW(), INTERVAL ? DAY)'
+            . 'AND t.reminderDate <= ? AND t.reminderDate >= ?'
         );
         if ($stmt !== false) {
-            $stmt->bind_param('ii', $siteId, $lookbackDays);
+            $stmt->bind_param('iss', $siteId, $taskNowReading, $taskEarliest);
             $stmt->execute();
             $result = $stmt->get_result();
             while ($t = $result->fetch_assoc()) {
@@ -343,20 +409,23 @@ foreach ($siteIds as $siteId) {
                     $desc = mb_substr($desc, 0, 300) . '…';
                 }
                 $descEsc = htmlspecialchars($desc, ENT_QUOTES, 'UTF-8');
-                $url     = htmlspecialchars(userReminderUrl('/tasks?edit=' . $taskId), ENT_QUOTES, 'UTF-8');
 
                 $subject = '⏰ Task reminder: ' . $title;
                 $body = '<p><strong>' . $titleEsc . '</strong> (' . $priorityEsc . ' priority)'
                       . ($dueDateEsc !== null ? ' — due ' . $dueDateEsc : '') . '</p>'
                       . ($descEsc !== '' ? '<p>' . nl2br($descEsc) . '</p>' : '')
-                      . '<p><a href="' . $url . '">View this task</a></p>';
+                      . PortalAddress::linkHtml('tasks?edit=' . $taskId, 'View this task', $siteId);
 
                 $mailed = 0;
                 $email  = (string) $t['emailAddress'];
                 if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false
                     && notifyPrefAllows($t['notifyPrefs'] !== null ? (string) $t['notifyPrefs'] : null, 'taskReminders') === true
                 ) {
-                    if (Mailer::send($email, $subject, $body) === true) {
+                    // "true" is sent OR kept in the mail queue (#592): only
+                    // one a mail service took is counted as sent. No use-by
+                    // moment: a task reminder is still true, and still
+                    // wanted, however late it arrives.
+                    if (Mailer::send($email, $subject, $body) === true && Mailer::lastOutcome() === Mailer::OUTCOME_SENT) {
                         $mailed = 1;
                     }
                 }
@@ -393,6 +462,21 @@ foreach ($siteIds as $siteId) {
     if (in_array($rotaEnabled, ['1', 'true'], true) === true && $rotaRemindersOn !== '0') {
         $leadDays = (int) (App::settingForSite('rota.reminder_days_before', $siteId) ?? '3');
 
+        // 📅 Which duties are due, on THIS ORGANISATION's calendar (#1028).
+        //    A duty's `slotDate` is a date on the organisation's own
+        //    calendar, so "today" must be too: RotaSwaps::today($siteId), the
+        //    rule the rota swap pages use (#987). This was
+        //    `BETWEEN CURDATE() AND DATE_ADD(CURDATE(), ...)` -- the DATABASE
+        //    SERVER's date in its own session zone -- so an organisation far
+        //    ahead of or behind the database was reminded a day early or a
+        //    day late around its midnight (#783's shape). The last day is
+        //    counted on a calendar built in UTC, which has no clock changes,
+        //    so adding days is plain date arithmetic.
+        $rotaFirstDay = RotaSwaps::today($siteId);
+        $rotaLastDay  = (new \DateTimeImmutable($rotaFirstDay . ' 00:00:00', new \DateTimeZone('UTC')))
+            ->modify(($leadDays >= 0 ? '+' : '') . $leadDays . ' days')
+            ->format('Y-m-d');
+
         $stmt = $db->prepare(
             'SELECT s.slotID, s.slotDate, s.startTime, s.endTime, s.notes, s.assignedToID, '
             . 'r.name AS roleName, u.emailAddress, u.notifyPrefs '
@@ -400,11 +484,11 @@ foreach ($siteIds as $siteId) {
             . 'INNER JOIN tblRotaRoleType r ON r.roleTypeID = s.roleTypeID '
             . 'INNER JOIN tblUsers u ON u.userID = s.assignedToID AND u.isActive = 1 '
             . 'WHERE s.siteID = ? AND s.assignedToID IS NOT NULL AND s.reminderSentAt IS NULL '
-            . 'AND s.slotDate BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY) '
+            . 'AND `s`.`slotDate` BETWEEN ? AND ? '
             . 'ORDER BY s.assignedToID, s.slotDate, s.startTime'
         );
         if ($stmt !== false) {
-            $stmt->bind_param('ii', $siteId, $leadDays);
+            $stmt->bind_param('iss', $siteId, $rotaFirstDay, $rotaLastDay);
             $stmt->execute();
             $result = $stmt->get_result();
 
@@ -444,16 +528,28 @@ foreach ($siteIds as $siteId) {
                 }
                 $n = count($group['slots']);
                 $subject = '📅 Rota reminder: ' . $n . ' upcoming ' . ($n === 1 ? 'duty' : 'duties');
-                $url     = htmlspecialchars(userReminderUrl('/rota'), ENT_QUOTES, 'UTF-8');
                 $body = '<p>You have ' . $n . ' upcoming ' . ($n === 1 ? 'duty' : 'duties') . ':</p>'
                       . '<ul>' . implode('', $lines) . '</ul>'
-                      . '<p><a href="' . $url . '">View the rota</a></p>';
+                      . PortalAddress::linkHtml('rota', 'View the rota', $siteId);
 
                 $mailed = 0;
                 if (filter_var($group['email'], FILTER_VALIDATE_EMAIL) !== false
                     && notifyPrefAllows($group['notifyPrefs'], 'rotaReminders') === true
                 ) {
-                    if (Mailer::send($group['email'], $subject, $body) === true) {
+                    // ⏳ Use-by (#592): the END OF THE DAY of the LAST duty
+                    //    listed, in this organisation's own time zone. After
+                    //    that every duty in the message is over and it is no
+                    //    use to anybody. (Not the first duty's day: a
+                    //    reminder that arrives after the first is still the
+                    //    only one the person gets for the rest.)
+                    $lastDuty = (string) max(array_column($group['slots'], 'slotDate'));
+                    //    The day after is counted on a UTC calendar (no clock
+                    //    changes), never by strtotime() in PHP's default zone.
+                    $useBy    = MailQueue::useBy(
+                        (new \DateTimeImmutable($lastDuty . ' 00:00:00', new \DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d'),
+                        Site::timezone($siteId)
+                    );
+                    if (Mailer::send($group['email'], $subject, $body, [], ['expiresAt' => $useBy]) === true && Mailer::lastOutcome() === Mailer::OUTCOME_SENT) {
                         $mailed = 1;
                     }
                 }
@@ -494,7 +590,14 @@ foreach ($siteIds as $siteId) {
             && $digestEnabled !== '0'
             && $recipientsCsv !== ''
         ) {
-            $today = date('Y-m-d');
+            // 🎂 "Today" and its month-and-day on THIS ORGANISATION's
+            //    calendar (#1028). It was `date('Y-m-d')` (PHP's default
+            //    zone: whichever organisation the request resolved to) for
+            //    the once-a-day mark, and the database's CURDATE() for whose
+            //    birthday it is -- two different clocks, neither this
+            //    organisation's.
+            $today    = $siteNow->format('Y-m-d');
+            $monthDay = $siteNow->format('m-d');
 
             if (userReminderAlreadySent($db, 'milestone-digest', $siteId, $today) === true) {
                 $siteTotals['milestone-digest']['skipped']++;
@@ -504,12 +607,12 @@ foreach ($siteIds as $siteId) {
                     . 'FROM tblUserMilestone m '
                     . 'INNER JOIN tblUsers u ON u.userID = m.userID AND u.isActive = 1 '
                     . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-                    . "WHERE m.monthDay = DATE_FORMAT(CURDATE(), '%m-%d') AND m.privacy <> 'private' "
+                    . "WHERE `m`.`monthDay` = ? AND m.privacy <> 'private' "
                     . 'ORDER BY u.fullName'
                 );
                 $milestones = [];
                 if ($stmt !== false) {
-                    $stmt->bind_param('i', $siteId);
+                    $stmt->bind_param('is', $siteId, $monthDay);
                     $stmt->execute();
                     $result = $stmt->get_result();
                     while ($m = $result->fetch_assoc()) {
@@ -530,23 +633,31 @@ foreach ($siteIds as $siteId) {
                         $line = htmlspecialchars((string) $m['fullName'], ENT_QUOTES, 'UTF-8')
                               . ' — ' . htmlspecialchars($kindLabel, ENT_QUOTES, 'UTF-8');
                         if ($m['originYear'] !== null) {
-                            $years = (int) date('Y') - (int) $m['originYear'];
+                            $years = (int) $siteNow->format('Y') - (int) $m['originYear'];
                             $line .= ' — ' . htmlspecialchars(ordinalSuffix($years), ENT_QUOTES, 'UTF-8');
                         }
                         $lines[] = '<li>' . $line . '</li>';
                     }
 
-                    $subject = "🎂 Today's milestones — " . date('j M');
-                    $url     = htmlspecialchars(userReminderUrl('/milestones'), ENT_QUOTES, 'UTF-8');
+                    $subject = "🎂 Today's milestones — " . $siteNow->format('j M');
                     $body = '<p>Today\'s milestones:</p>'
                           . '<ul>' . implode('', $lines) . '</ul>'
-                          . '<p><a href="' . $url . '">View Milestones</a></p>';
+                          . PortalAddress::linkHtml('milestones', 'View Milestones', $siteId);
 
                     $recipients = resolveMilestoneDigestRecipients($db, $siteId, $recipientsCsv);
-                    $sent = 0;
+                    // ⏳ Use-by (#592): the end of the day this digest calls
+                    //    "today", on the same clock that chose that day --
+                    //    the organisation's (#1028; it was PHP's default
+                    //    zone). "Today's milestones" delivered tomorrow
+                    //    would be wrong.
+                    $useBy = MailQueue::useBy(
+                        (new \DateTimeImmutable($today . ' 00:00:00', new \DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d'),
+                        Site::timezone($siteId)
+                    );
+                    $sent  = 0;
                     foreach (array_unique($recipients) as $email) {
                         if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
-                            if (Mailer::send($email, $subject, $body) === true) {
+                            if (Mailer::send($email, $subject, $body, [], ['expiresAt' => $useBy]) === true && Mailer::lastOutcome() === Mailer::OUTCOME_SENT) {
                                 $sent++;
                             }
                         }
@@ -596,3 +707,11 @@ foreach ($grandTotals as $family => $t) {
         $t['skipped']
     );
 }
+// ⏰ THE WORK IS DONE, so record the finish (#775). A run that
+//    began and never reached here leaves `finishedAtUtc` empty,
+//    which is how a job dying part-way is told apart from one
+//    that is not being called at all.
+ScheduledJobs::finished(App::db(), 'cron/user-reminders');
+
+// ⏳ Reminders only KEPT in the mail queue in this run (#592): not sent yet.
+echo "waiting-in-mail-queue=" . Mailer::keptThisRequest() . "\n";

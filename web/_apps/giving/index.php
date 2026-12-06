@@ -25,7 +25,7 @@ $db       = App::db();
 $siteId   = Site::id();
 $userId   = (int) ($_SESSION['user_id'] ?? 0);
 $settings = App::settings()['giving'] ?? [];
-$currency = (string) ($settings['currency'] ?? 'GBP');
+$currency = \Portal\Core\Currency::ofSite();
 
 $entries = [];
 $stmt = $db->prepare(
@@ -44,11 +44,13 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$ytdTotal = 0;
+// 💷 This year's total PER CURRENCY (D-139): a gift keeps the currency it was
+//    given in, so a year spanning a currency change shows two totals.
+$ytdTotals = [];
 $year = (int) date('Y');
 foreach ($entries as $e) {
     if ((int) date('Y', (int) strtotime((string) $e['donatedAt'])) === $year) {
-        $ytdTotal += (int) $e['amountPence'];
+        \Portal\Core\Currency::addTo($ytdTotals, (string) ($e['currency'] ?? ''), (int) $e['amountPence']);
     }
 }
 
@@ -60,27 +62,27 @@ $paymentsEnabled = (string) (App::settings()['payments']['enabled'] ?? '0') === 
 
 $pageTitle   = 'My Giving';
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h1 class="mb-1"><i class="fa-solid fa-hand-holding-dollar me-2"></i>My Giving</h1>
-        <p class="text-secondary mb-0">Your contribution history. <?php echo (int) $year; ?> total: <strong><?php echo htmlspecialchars(Giving::formatAmount($ytdTotal, $currency), ENT_QUOTES, 'UTF-8'); ?></strong></p>
+        <p class="text-secondary mb-0">Your contribution history. <?php echo (int) $year; ?> total: <strong><?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($ytdTotals, $currency), ENT_QUOTES, 'UTF-8'); ?></strong></p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($paymentsEnabled === true): ?>
-            <a href="/giving/give" class="btn btn-success btn-sm"><i class="fa-solid fa-heart me-1"></i>Give online</a>
+            <a href="<?php echo htmlspecialchars(Site::url('giving/give'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-success btn-sm"><i class="fa-solid fa-heart me-1"></i>Give online</a>
         <?php endif; ?>
-        <a href="/giving/campaigns" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-bullseye me-1"></i>Campaigns</a>
-        <a href="/giving/my-statement" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-pdf me-1"></i>Year-end statement</a>
-        <a href="/giving/gift-aid" class="btn btn-outline-<?php echo $hasDeclaration === true ? 'success' : 'warning'; ?> btn-sm">
+        <a href="<?php echo htmlspecialchars(Site::url('giving/campaigns'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-bullseye me-1"></i>Campaigns</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/my-statement'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-pdf me-1"></i>Year-end statement</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/gift-aid'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-<?php echo $hasDeclaration === true ? 'success' : 'warning'; ?> btn-sm">
             <i class="fa-solid fa-file-signature me-1"></i>Gift Aid
             <?php if ($hasDeclaration === false): ?>(needed)<?php endif; ?>
         </a>
         <?php if (Giving::canManage() === true): ?>
-            <a href="/giving/manage" class="btn btn-primary btn-sm"><i class="fa-solid fa-gear me-1"></i>Manage</a>
+            <a href="<?php echo htmlspecialchars(Site::url('giving/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-gear me-1"></i>Manage</a>
         <?php endif; ?>
     </div>
 </div>

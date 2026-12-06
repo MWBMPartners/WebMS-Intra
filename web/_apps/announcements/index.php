@@ -31,7 +31,7 @@ if (Auth::check() === false) {
 // 📌 Page metadata
 $pageTitle   = 'Announcements';
 $pageSection = 'announcements';
-$breadcrumbs = ['Dashboard' => '/', 'Announcements' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Announcements' => ''];
 
 $siteId = Site::id();
 $now    = date('Y-m-d H:i:s');
@@ -85,7 +85,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-bullhorn me-2"></i>Announcements</h1>
     <?php if (App::isAdmin() === true): ?>
-        <a href="/announcements/manage" class="btn btn-primary">
+        <a href="<?php echo htmlspecialchars(Site::url('announcements/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
             <i class="fa-solid fa-plus me-1"></i>New Announcement
         </a>
     <?php endif; ?>
@@ -109,7 +109,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php if ((int) $ann['isPinned'] === 1): ?>
                                 <i class="fa-solid fa-thumbtack text-warning me-1" title="Pinned"></i>
                             <?php endif; ?>
-                            <a href="/announcements/view?slug=<?php echo htmlspecialchars(urlencode($ann['slug']), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
+                            <a href="<?php echo htmlspecialchars(Site::url('announcements/view'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars(urlencode($ann['slug']), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
                                 <?php echo htmlspecialchars($ann['title'], ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </h5>
@@ -141,12 +141,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <li class="page-item <?php echo ($page <= 1 ? 'disabled' : ''); ?>">
                     <a class="page-link" href="?page=<?php echo $page - 1; ?>">Previous</a>
                 </li>
+                <?php
+                // ONE "…" per run of hidden pages (#852): this printed one at a fixed
+                // position (4 and N-3), and the two sat side by side when every page
+                // between them was hidden too (near either end of a long list),
+                // giving « 1 2 3 … … 6 7 8 ». tools/audit-checks/check_pagination_one_ellipsis.py
+                // fails if that shape comes back.
+                $inGap = false;
+                ?>
                 <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-                    <?php if ($p <= 3 || $p >= $totalPages - 2 || abs($p - $page) <= 1): ?>
+                    <?php if ($p <= 3 || $p >= $totalPages - 2 || abs($p - $page) <= 1): $inGap = false; ?>
                         <li class="page-item <?php echo ($p === $page ? 'active' : ''); ?>">
                             <a class="page-link" href="?page=<?php echo $p; ?>"><?php echo $p; ?></a>
                         </li>
-                    <?php elseif ($p === 4 || $p === $totalPages - 3): ?>
+                    <?php elseif ($inGap === false): $inGap = true; ?>
                         <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
                     <?php endif; ?>
                 <?php endfor; ?>

@@ -25,17 +25,61 @@ if (Giving::canManage() === false) {
 $db       = App::db();
 $siteId   = Site::id();
 $settings = App::settings()['giving'] ?? [];
-$currency = (string) ($settings['currency'] ?? 'GBP');
+$currency = \Portal\Core\Currency::ofSite();
 
-$from = (string) ($_GET['from'] ?? date('Y-01-01'));
-$to   = (string) ($_GET['to']   ?? date('Y-m-d'));
+// 📅 THE RANGE IS CHECKED BEFORE ANY QUERY (#891, #892). Both ends go into
+//    `donatedAt BETWEEN ? AND ?` below, and until this change they went in
+//    exactly as typed. BETWEEN does not treat a day that does not exist the
+//    same way everywhere: '2026-02-31' as either end gives NO gifts on MySQL
+//    8.0 and 8.4 and SOME on MySQL 9.7 and MariaDB (measured), so one address
+//    showed different totals on different servers.
+//    - An EMPTY box (the date picker cleared) counts as not chosen, exactly as
+//      a missing one does: it used to reach BETWEEN as '' too, which was
+//      "nothing" on one engine and "everything" on another.
+//    - Anything else must be a real day (Giving::isRealDay(), the one test),
+//      or the page refuses with the giving app's own 400 (as reconcile/match
+//      does) and runs no query at all.
+$from = $_GET['from'] ?? '';
+$to   = $_GET['to']   ?? '';
+$from = $from === '' ? date('Y-01-01') : $from;
+$to   = $to === '' ? date('Y-m-d') : $to;
+if (Giving::isRealDay($from) === false || Giving::isRealDay($to) === false) {
+    Router::renderError(400);
+    return;
+}
+
+/**
+ * 💷 Fold rows that come back per group AND per currency (D-139) into one
+ * row per group, carrying 'n' summed and 'totals' per currency. Two
+ * currencies are never added together; the first-seen order is kept.
+ *
+ * @param list<array<string,mixed>> $rows
+ * @return list<array<string,mixed>>
+ */
+$foldByCurrency = static function (array $rows, string $keyField): array {
+    $out = [];
+    foreach ($rows as $r) {
+        $key = (string) $r[$keyField];
+        if (isset($out[$key]) === false) {
+            $out[$key] = $r;
+            $out[$key]['n'] = 0;
+            $out[$key]['totals'] = [];
+        }
+        $out[$key]['n'] += (int) $r['n'];
+        if ($r['currency'] !== null) {
+            \Portal\Core\Currency::addTo($out[$key]['totals'], (string) $r['currency'], (int) $r['total']);
+        }
+    }
+
+    return array_values($out);
+};
 
 $byCategory = [];
 $stmt = $db->prepare(
-    'SELECT c.name, COUNT(e.entryID) AS n, COALESCE(SUM(e.amountPence), 0) AS total '
+    'SELECT c.categoryID, c.name, COUNT(e.entryID) AS n, COALESCE(SUM(e.amountPence), 0) AS total, e.`currency` AS `currency` '
     . 'FROM tblGivingCategory c LEFT JOIN tblGivingEntry e '
     . '    ON e.categoryID = c.categoryID AND e.donatedAt BETWEEN ? AND ? '
-    . 'WHERE c.siteID = ? GROUP BY c.categoryID ORDER BY total DESC'
+    . 'WHERE c.siteID = ? GROUP BY c.categoryID, e.`currency` ORDER BY total DESC'
 );
 if ($stmt !== false) {
     $stmt->bind_param('ssi', $from, $to, $siteId);
@@ -46,12 +90,13 @@ if ($stmt !== false) {
     }
     $stmt->close();
 }
+$byCategory = $foldByCurrency($byCategory, 'categoryID');
 
 $byMonth = [];
 $stmt = $db->prepare(
-    'SELECT DATE_FORMAT(donatedAt, "%Y-%m") AS ym, COUNT(*) AS n, SUM(amountPence) AS total '
+    'SELECT DATE_FORMAT(donatedAt, "%Y-%m") AS ym, COUNT(*) AS n, SUM(amountPence) AS total, `currency` '
     . 'FROM tblGivingEntry WHERE siteID = ? AND donatedAt BETWEEN ? AND ? '
-    . 'GROUP BY ym ORDER BY ym DESC'
+    . 'GROUP BY ym, `currency` ORDER BY ym DESC'
 );
 if ($stmt !== false) {
     $stmt->bind_param('iss', $siteId, $from, $to);
@@ -62,14 +107,18 @@ if ($stmt !== false) {
     }
     $stmt->close();
 }
+$byMonth = $foldByCurrency($byMonth, 'ym');
 
 $byDonor = [];
 $stmt = $db->prepare(
     'SELECT COALESCE(u.fullName, e.donorName, "Anonymous") AS donor, '
-    . '       COUNT(e.entryID) AS n, SUM(e.amountPence) AS total '
+    . '       COUNT(e.entryID) AS n, SUM(e.amountPence) AS total, e.`currency` AS `currency` '
     . 'FROM tblGivingEntry e LEFT JOIN tblUsers u ON u.userID = e.donorID '
     . 'WHERE e.siteID = ? AND e.donatedAt BETWEEN ? AND ? '
-    . 'GROUP BY donor ORDER BY total DESC LIMIT 50'
+    // 💷 NO LIMIT here (#966 round 3): a LIMIT on donor-and-currency rows could
+    //    cut one of a donor's currencies off while keeping another. The top 50
+    //    donors are chosen below, AFTER their currencies are folded together.
+    . 'GROUP BY donor, e.`currency` ORDER BY total DESC'
 );
 if ($stmt !== false) {
     $stmt->bind_param('iss', $siteId, $from, $to);
@@ -80,10 +129,17 @@ if ($stmt !== false) {
     }
     $stmt->close();
 }
+$byDonor = $foldByCurrency($byDonor, 'donor');
+// 🏆 The top 50, ranked by each donor's LARGEST total in any one currency
+//    (amounts in two currencies cannot be added to rank them), then by name.
+usort($byDonor, static fn (array $a, array $b): int
+    => [max($b['totals'] !== [] ? $b['totals'] : [0]), (string) $a['donor']]
+    <=> [max($a['totals'] !== [] ? $a['totals'] : [0]), (string) $b['donor']]);
+$byDonor = array_slice($byDonor, 0, 50);
 
 $pageTitle   = 'Giving Reports';
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Reports' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Reports' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -104,7 +160,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-1 border-bottom small">
                         <div class="col-7"><?php echo htmlspecialchars((string) $c['name'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-2 text-muted text-end"><?php echo (int) $c['n']; ?></div>
-                        <div class="col-3 text-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $c['total'], $currency), ENT_QUOTES, 'UTF-8'); ?></strong></div>
+                        <div class="col-3 text-end"><strong><?php echo \Portal\Core\Currency::totalsHtml($c['totals'], $currency); ?></strong></div>
                     </div>
                 <?php endforeach; ?>
             </div>
@@ -118,7 +174,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-1 border-bottom small">
                         <div class="col-7"><?php echo htmlspecialchars((string) $m['ym'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-2 text-muted text-end"><?php echo (int) $m['n']; ?></div>
-                        <div class="col-3 text-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $m['total'], $currency), ENT_QUOTES, 'UTF-8'); ?></strong></div>
+                        <div class="col-3 text-end"><strong><?php echo \Portal\Core\Currency::totalsHtml($m['totals'], $currency); ?></strong></div>
                     </div>
                 <?php endforeach; ?>
             </div>
@@ -132,7 +188,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-1 border-bottom small">
                         <div class="col-md-7"><?php echo htmlspecialchars((string) $d['donor'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 text-muted text-end"><?php echo (int) $d['n']; ?> gifts</div>
-                        <div class="col-md-3 text-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $d['total'], $currency), ENT_QUOTES, 'UTF-8'); ?></strong></div>
+                        <div class="col-md-3 text-end"><strong><?php echo \Portal\Core\Currency::totalsHtml($d['totals'], $currency); ?></strong></div>
                     </div>
                 <?php endforeach; ?>
             </div>

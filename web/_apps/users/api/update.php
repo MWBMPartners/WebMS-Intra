@@ -18,17 +18,30 @@
  * (`isActive` → 0 on the caller's own userID is rejected with 400) — this
  * only guards session self-lockout; a bearer key has no session to protect.
  *
+ * -----------------------------------------------------------------------------
+ * #518 FIX (17 September 2026): the membership fetch below already scopes
+ * `userID` to THIS site (so a cross-organisation id already got 404), but
+ * nothing stopped a session-mode administrator changing `isAdmin` — the
+ * PORTAL-WIDE flag — from inside one organisation, and nothing stopped
+ * changing `fullName`/`isActive` on a global administrator's account, a
+ * portal-wide administrator's account, or an account that also belongs to
+ * another organisation (each of those reaches beyond this site even
+ * though the site-membership row itself is fine). Every write now goes
+ * through Portal\Core\AccountGuard first — see that class for the full
+ * rule.
+ *
  * @package   Portal\API\Users
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.1.0
+ * @version   0.2.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/323
  * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
 
+use Portal\Core\AccountGuard;
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
@@ -43,11 +56,24 @@ if ($userId <= 0) {
     ApiResponse::error('userID is required', 400);
 }
 
+// 🛡️ #518: is this caller even allowed to SEE this account? A missing
+//    account and one that belongs to another organisation must look
+//    identical — a plain 404 either way — see AccountGuard's own
+//    docblock for why. This runs before anything else touches the
+//    account.
+if (AccountGuard::check($userId, AccountGuard::REACH_VIEW, 'API: update account #' . $userId) !== AccountGuard::ALLOW) {
+    ApiResponse::error('User not found', 404);
+}
+
 $db     = App::db();
 $siteId = Site::id();
 
 // 🔍 Fetch the existing user AS A MEMBER OF THIS SITE — 404 otherwise (both
-//    for a genuinely unknown userID and for a cross-site id probe).
+//    for a genuinely unknown userID and for a cross-site id probe). On a
+//    SINGLE-organisation installation this still 404s for an account with
+//    no membership row at all, exactly as it did before #518 — the
+//    isSiteAdmin field this endpoint can also write needs that row to
+//    update, so an account with none simply cannot be reached here.
 $fetch = $db->prepare(
     'SELECT u.userID, u.fullName, u.isActive, u.isAdmin, COALESCE(us.isSiteAdmin, 0) AS isSiteAdmin '
     . 'FROM tblUsers u '
@@ -79,60 +105,169 @@ if (array_key_exists('isActive', $body) === true) {
 }
 
 // -----------------------------------------------------------------------------
-// 🛠️ Collect provided, updatable fields (email + password are excluded — not
-//    read from the body at all, so they are silently ignored if present)
+// 🛡️ #518 catch-up (A1, 20 September 2026, Codex): WHAT WAS WRONG — every
+//    field present in the request body was queued into the UPDATE below
+//    regardless of whether it actually differed from what is already
+//    stored, but the AccountGuard checks further down only run for a field
+//    that had genuinely changed. So a caller re-sending a field's CURRENT
+//    value (an "unchanged" request) skipped every guard below and still
+//    ran the UPDATE. Picture a site administrator re-submitting
+//    isAdmin=true for an account that is already a portal administrator,
+//    while — in the moment between this page reading the row and writing
+//    it back — a global administrator removes that same right: the stale
+//    1 would be written straight back over the removal, with no
+//    REACH_PORTAL check and no refusal record, because nothing ever
+//    treated it as a change.
+//
+//    THE FIX: read and validate every provided field first, without
+//    queuing anything for the database. Work out what really differs from
+//    the row fetched above. If nothing differs, answer straight away
+//    without touching the database at all (mirrors
+//    admin/users/save.php's "Nothing was changed."). The guards further
+//    down then run only for a field that is a real change, and the write
+//    block after them queues ONLY those changed fields — a field that is
+//    not changing is never written, so it can never carry a stale value
+//    over the top of somebody else's change.
+//
+//    WHAT THIS CANNOT DO: a field that genuinely IS changing is still a
+//    check, then a separate write, two statements apart — the caller held
+//    the right at the moment it was checked, not necessarily still at the
+//    moment the write runs a few lines later. Locking the row for the
+//    whole request was considered and rejected: it is heavier, and on its
+//    own would still write an unchanged field back over someone else's
+//    change unless combined with this same change-detection anyway.
+// -----------------------------------------------------------------------------
+$fullNameProvided = array_key_exists('fullName', $body) === true;
+$fullName         = $fullNameProvided === true ? trim((string) $body['fullName']) : null;
+if ($fullNameProvided === true && ($fullName === '' || mb_strlen($fullName) > 255)) {
+    ApiResponse::error('fullName must be non-empty and ≤255 characters', 400);
+}
+
+$isActiveProvided = array_key_exists('isActive', $body) === true;
+$isActive         = $isActiveProvided === true ? ((bool) $body['isActive'] === true ? 1 : 0) : null;
+
+// 🛡️ isAdmin is the PORTAL-WIDE admin flag, read ONLY from a session
+//    caller — a bearer key's isAdmin is ignored, exactly as before (a
+//    site-scoped key must never promote a member to portal admin, #323
+//    Phase 2 review; see ApiAuth.php's own corrected comment, #518). This
+//    write is also re-checked below against AccountGuard::REACH_PORTAL —
+//    which is where the actual "only a GLOBAL administrator" rule is
+//    enforced. isSiteAdmin (site-scoped, below) remains available to
+//    bearer keys.
+$isAdminProvided = ApiAuth::source() === 'session' && array_key_exists('isAdmin', $body) === true;
+$isAdmin         = $isAdminProvided === true ? ((bool) $body['isAdmin'] === true ? 1 : 0) : null;
+
+$hasSiteAdmin = array_key_exists('isSiteAdmin', $body) === true;
+$isSiteAdmin  = $hasSiteAdmin === true ? ((bool) $body['isSiteAdmin'] === true ? 1 : 0) : null;
+
+if ($fullNameProvided === false && $isActiveProvided === false && $isAdminProvided === false && $hasSiteAdmin === false) {
+    // A bearer key sending only isAdmin lands here too (isAdminProvided is
+    // false for a bearer caller), exactly as it did before this fix.
+    ApiResponse::error('No updatable fields in request body', 400);
+}
+
+// -----------------------------------------------------------------------------
+// 🛡️ Work out what really changes, against the row already fetched above —
+//    a field re-submitted with its own current value is not a change.
+//    $old's flags came from a prepared statement, so they are compared
+//    here as whole numbers, never as text (#497).
+// -----------------------------------------------------------------------------
+$portalChange  = $isAdminProvided === true  && $isAdmin  !== (int) $old['isAdmin'];
+$nameChange    = $fullNameProvided === true && $fullName !== (string) $old['fullName'];
+$activeChange  = $isActiveProvided === true && $isActive !== (int) $old['isActive'];
+$accountChange = $nameChange === true || $activeChange === true;
+$thisOrgChange = $hasSiteAdmin === true     && $isSiteAdmin !== (int) $old['isSiteAdmin'];
+
+if ($portalChange === false && $accountChange === false && $thisOrgChange === false) {
+    // Nothing differs from what is stored: nothing to check, nothing to
+    // write, nothing to audit. Mirrors admin/users/save.php's "Nothing
+    // was changed." The caller already passed the REACH_VIEW check above,
+    // so answering with the current record tells them nothing new — and,
+    // critically, it means this request never reaches the UPDATE below.
+    ApiResponse::success(ApiResponse::filterSensitive($old), 200);
+}
+
+// 🛡️ Portal-wide rights first, on their own — this is where "only a
+//    GLOBAL administrator" is actually enforced (see the isAdmin comment
+//    above).
+if ($portalChange === true) {
+    $verdict = AccountGuard::check($userId, AccountGuard::REACH_PORTAL, 'API: change portal-wide administrator rights on account #' . $userId);
+    if ($verdict === AccountGuard::NOT_FOUND) {
+        ApiResponse::error('User not found', 404);
+    }
+    if ($verdict !== AccountGuard::ALLOW) {
+        ApiResponse::error(AccountGuard::message($verdict, AccountGuard::REACH_PORTAL), 403);
+    }
+}
+
+// 🛡️ Then anything stored on the account itself.
+if ($accountChange === true) {
+    $verdict = AccountGuard::check($userId, AccountGuard::REACH_ACCOUNT, 'API: change account #' . $userId);
+    if ($verdict === AccountGuard::NOT_FOUND) {
+        ApiResponse::error('User not found', 404);
+    }
+    if ($verdict !== AccountGuard::ALLOW) {
+        ApiResponse::error(AccountGuard::message($verdict, AccountGuard::REACH_ACCOUNT), 403);
+    }
+}
+
+// 🛡️ Finally, a change limited to THIS organisation's own membership row.
+if ($thisOrgChange === true) {
+    $verdict = AccountGuard::check($userId, AccountGuard::REACH_THIS_ORG, 'API: change site administrator flag on account #' . $userId);
+    if ($verdict === AccountGuard::NOT_FOUND) {
+        ApiResponse::error('User not found', 404);
+    }
+    if ($verdict !== AccountGuard::ALLOW) {
+        ApiResponse::error(AccountGuard::message($verdict, AccountGuard::REACH_THIS_ORG), 403);
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 💾 Queue ONLY the fields that genuinely changed, now that every guard
+//    above has had a chance to refuse a real change (see the A1 comment
+//    higher up). A field that is not changing is never queued, so it can
+//    never be written — which is the whole point of this fix.
 // -----------------------------------------------------------------------------
 $userSet    = [];
 $userTypes  = '';
 $userParams = [];
 
-if (array_key_exists('fullName', $body) === true) {
-    $fullName = trim((string) $body['fullName']);
-    if ($fullName === '' || mb_strlen($fullName) > 255) {
-        ApiResponse::error('fullName must be non-empty and ≤255 characters', 400);
-    }
+if ($nameChange === true) {
     $userSet[]    = 'fullName = ?';
     $userTypes   .= 's';
     $userParams[] = $fullName;
     $new['fullName'] = $fullName;
 }
-
-if (array_key_exists('isActive', $body) === true) {
-    $isActive = (bool) $body['isActive'] === true ? 1 : 0;
+if ($activeChange === true) {
     $userSet[]    = 'isActive = ?';
     $userTypes   .= 'i';
     $userParams[] = $isActive;
     $new['isActive'] = $isActive;
 }
-
-// 🛡️ isAdmin is the PORTAL-WIDE admin flag — only a session admin (already a
-//    global admin via sessionNeedsAdmin) may change it; a site-scoped bearer key
-//    must not promote a member to portal admin (#323 Phase 2 review). isSiteAdmin
-//    (site-scoped, below) remains available to bearer keys.
-if (ApiAuth::source() === 'session' && array_key_exists('isAdmin', $body) === true) {
-    $isAdmin = (bool) $body['isAdmin'] === true ? 1 : 0;
+if ($portalChange === true) {
     $userSet[]    = 'isAdmin = ?';
     $userTypes   .= 'i';
     $userParams[] = $isAdmin;
     $new['isAdmin'] = $isAdmin;
 }
-
-$hasSiteAdmin = array_key_exists('isSiteAdmin', $body) === true;
-$isSiteAdmin  = null;
-if ($hasSiteAdmin === true) {
-    $isSiteAdmin = (bool) $body['isSiteAdmin'] === true ? 1 : 0;
+if ($thisOrgChange === true) {
     $new['isSiteAdmin'] = $isSiteAdmin;
-}
-
-if (count($userSet) === 0 && $hasSiteAdmin === false) {
-    ApiResponse::error('No updatable fields in request body', 400);
 }
 
 // -----------------------------------------------------------------------------
 // 💾 Transaction: tblUsers (role/active) + tblUserSites (site-membership)
 // -----------------------------------------------------------------------------
 App::beginTransaction();
+$mergedAway = false;
 try {
+    // 🔒 #1064 round 8: AccountGuard above refuses a merged-away account, but
+    //    a request that passed it just before a merge committed would wait on
+    //    the merge's lock and then write over (or switch back on) the closed
+    //    account. Asked again here, under the account row's lock.
+    if (\Portal\Core\AccountMerge::mergedAwayUnderLock($db, $userId) === true) {
+        $mergedAway = true;
+        throw new \RuntimeException('merged away');
+    }
     if (count($userSet) > 0) {
         $userTypes   .= 'i';
         $userParams[] = $userId;
@@ -148,7 +283,9 @@ try {
         $stmt->close();
     }
 
-    if ($hasSiteAdmin === true) {
+    if ($thisOrgChange === true) {
+        // Only when isSiteAdmin is actually CHANGING (before this fix this
+        // ran whenever the field was merely present, even unchanged).
         $usStmt = $db->prepare(
             'UPDATE tblUserSites SET isSiteAdmin = ? WHERE userID = ? AND siteID = ?'
         );
@@ -165,6 +302,9 @@ try {
     App::commit();
 } catch (\Throwable $ex) {
     App::rollback();
+    if ($mergedAway === true) {
+        ApiResponse::error(AccountGuard::message(AccountGuard::MERGED, AccountGuard::REACH_THIS_ORG), 403);
+    }
     Logger::errorPlatform('MySQL', 'Error', 'API_USER_UPDATE_FAIL', $ex->getMessage(), '');
     ApiResponse::error('Database error', 500);
 }

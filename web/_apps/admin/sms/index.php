@@ -5,12 +5,14 @@
  *
  * @package   Portal\Admin
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/272
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/943
  */
 
 declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\Sms;
@@ -24,7 +26,24 @@ if (App::isAdmin() === false) {
 
 $db       = App::db();
 $siteId   = Site::id();
-$settings = App::settings()['sms'] ?? [];
+// 🏢 THE INSTALLATION'S OWN ROWS, never the merged settings (#943, #674). save.php
+//    writes every field on the provider form installation-wide (`siteID IS NULL`),
+//    the daily limit included, so every box and every "configured" badge shows THAT
+//    row. WHAT WAS WRONG: they were read from the merged settings, where the open
+//    organisation's own row has already won, so a global administrator who opened
+//    this page inside such an organisation saw ITS values, pressed Save untouched,
+//    and made them every organisation's — its daily limit among them.
+$settings = InstallationSettings::value('sms') ?? [];
+$settings = is_array($settings) === true ? $settings : [];
+$installWideDiffering = InstallationSettings::differsHere('sms');
+// 📊 The two summary cards say what THIS organisation is really held to and sending
+//    with, which is what Sms::send() reads: the merged settings. Kept apart from the
+//    boxes on purpose. Only the provider card's label says so ("in use here"); the
+//    cap card's wording ("/ N cap") was left as it was.
+$inForce         = App::settings()['sms'] ?? [];
+$inForce         = is_array($inForce) === true ? $inForce : [];
+$dailyCapInForce = (int) ($inForce['dailyCap'] ?? 100);
+$providerInForce = (string) ($inForce['provider'] ?? 'twilio');
 $enabled  = (string) ($settings['enabled'] ?? '0') === '1';
 $provider = (string) ($settings['provider'] ?? 'twilio');
 $dailyCap = (int) ($settings['dailyCap'] ?? 100);
@@ -38,11 +57,11 @@ $hasAwsSec   = ((string) ($settings['aws']['secret'] ?? '')) !== '';
 $awsRegion   = (string) ($settings['aws']['region'] ?? 'eu-west-1');
 
 $sentToday   = Sms::sentTodayCount($siteId);
-$monthSpend  = Sms::monthSpendPence($siteId);
+$spendLines = \Portal\Core\ProviderSpend::pageLines(\Portal\Core\ProviderSpend::monthSummary($db, $siteId, 'sms'));
 
 $recent = [];
 $stmt = $db->prepare(
-    'SELECT m.messageID, m.recipientNumber, m.body, m.category, m.status, m.costPence, m.createdAt, '
+    'SELECT m.messageID, m.recipientNumber, m.body, m.category, m.status, m.costCurrency, m.costMillionths, m.createdAt, m.sentAt, '
     . '       u.fullName '
     . 'FROM tblSmsMessage m LEFT JOIN tblUsers u ON u.userID = m.recipientUserID '
     . 'WHERE m.siteID = ? ORDER BY m.createdAt DESC LIMIT 50'
@@ -64,7 +83,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'SMS';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'SMS' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'SMS' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -78,27 +97,29 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-md-4">
         <div class="card"><div class="card-body">
             <div class="small text-muted">Sent today</div>
-            <div class="display-6"><?php echo (int) $sentToday; ?> <span class="fs-6 text-muted">/ <?php echo (int) $dailyCap; ?> cap</span></div>
+            <div class="display-6"><?php echo (int) $sentToday; ?> <span class="fs-6 text-muted">/ <?php echo (int) $dailyCapInForce; ?> cap</span></div>
         </div></div>
     </div>
     <div class="col-md-4">
         <div class="card"><div class="card-body">
             <div class="small text-muted">This month's spend</div>
-            <div class="display-6">£<?php echo number_format($monthSpend / 100, 2); ?></div>
+            <div class="h4"><?php echo htmlspecialchars($spendLines['spent'], ENT_QUOTES, 'UTF-8'); ?></div>
         </div></div>
     </div>
     <div class="col-md-4">
         <div class="card"><div class="card-body">
-            <div class="small text-muted">Provider</div>
-            <div class="display-6"><?php echo htmlspecialchars($provider, ENT_QUOTES, 'UTF-8'); ?></div>
+            <div class="small text-muted">Provider in use here</div>
+            <div class="display-6"><?php echo htmlspecialchars($providerInForce, ENT_QUOTES, 'UTF-8'); ?></div>
         </div></div>
     </div>
 </div>
 
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
+
 <div class="card mb-3">
     <div class="card-header"><strong>Provider configuration</strong></div>
     <div class="card-body">
-        <form method="post" action="/admin/sms/save" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/sms/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="col-md-3">
                 <label class="form-label">Provider</label>
@@ -146,7 +167,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-12">
                 <button class="btn btn-primary" type="submit">Save</button>
-                <a href="/admin/sms/send" class="btn btn-outline-secondary ms-2">Compose broadcast →</a>
+                <a href="<?php echo htmlspecialchars(Site::url('admin/sms/send'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary ms-2">Compose broadcast →</a>
             </div>
         </form>
     </div>
@@ -166,13 +187,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         default            => 'secondary',
                     };
                 ?>
+                    <?php
+                    // 🕰️ The moment shown is the moment the text was HANDED
+                    //    OVER (`sentAt`) when it has one, and the moment it
+                    //    was written otherwise. It used to be the moment it
+                    //    was written, always: a text held on a Friday evening
+                    //    and sent on the Saturday then read "sent" beside
+                    //    Friday's time. A text that was NEVER handed to the
+                    //    provider has no "sent at", so it still shows when it
+                    //    was written: one that is still held, and one
+                    //    recorded as not sent. A held text that the provider
+                    //    then REFUSED was handed over: it shows that moment,
+                    //    beside "failed". (This note used to say every unsent
+                    //    text shows when it was written.)
+                    //    WHAT THIS CANNOT DO: both moments are on the
+                    //    database server's own clock, not the organisation's.
+                    $shownAt = (string) ($m['sentAt'] ?? $m['createdAt']);
+                    ?>
                     <div class="row py-1 border-bottom small">
-                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('d/m H:i', (int) strtotime((string) $m['createdAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('d/m H:i', (int) strtotime($shownAt)), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3"><?php echo htmlspecialchars((string) ($m['fullName'] ?? $m['recipientNumber']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $m['category'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 text-truncate" title="<?php echo htmlspecialchars((string) $m['body'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(mb_substr((string) $m['body'], 0, 80), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-1"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $m['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
-                        <div class="col-md-1 text-end small text-muted"><?php echo $m['costPence'] !== null ? 'p' . (int) $m['costPence'] : '—'; ?></div>
+                        <div class="col-md-1 text-end small text-muted"><?php echo htmlspecialchars(\Portal\Core\ProviderSpend::spendWords($m['costCurrency'] === null ? null : (string) $m['costCurrency'], $m['costMillionths'] === null ? null : (int) $m['costMillionths']), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>
                 <?php endforeach; ?>
             </div>

@@ -5,18 +5,62 @@
 # matches a static asset. This enables clean URLs like /expenses/submit
 # instead of /expenses/submit/index.php.
 #
-# SECURITY: Direct access to .php files anywhere under public_html/ is BLOCKED
-# (returns 404). The only entry points that may execute PHP via direct URL are
-# /index.php (the front controller itself), /api-docs/ (Swagger UI viewer,
-# served via Apache's DirectoryIndex), and /error.php (Apache ErrorDocument
-# target — must remain externally reachable as Apache invokes it for 4xx/5xx
-# subrequests). Every other PHP file lives in web/_apps/ outside the webroot
-# entirely after #159 and is reached via the front-controller → Router →
-# tblRoutes pipeline.
+# SECURITY: an address that names a PHP file directly is refused with a 404
+# by the deny rule below, wherever the file is, with three exceptions it lets
+# through exactly: /index.php, /api-docs/index.php and /error.php. Every APP
+# page lives in web/_apps/, outside this folder (#159), and is reached only
+# through the front controller, the Router and tblRoutes.
+#
+# WHICH FILES IN THIS FOLDER REALLY RUN, measured on Apache 2.4 with
+# php:8.4-apache and pinned by tools/htaccess-apache-selftest.php (round 9 of
+# P4a's check: this paragraph used to say only the three exceptions ran, and
+# that offline/index.php was refused and reached only through the router,
+# which is untrue on Apache):
+#   - index.php runs for "/" (the folder's DirectoryIndex) and for every
+#     address the rules below hand to it. Typing /index.php itself is
+#     redirected to "/" by the rule that hides the front controller;
+#   - error.php runs at /error.php, and as the page for every 403, 404, 500
+#     and 503 (the ErrorDocument lines at the end);
+#   - api-docs/index.php runs at /api-docs/ through that folder's
+#     DirectoryIndex, and at /api-docs/index.php;
+#   - offline/index.php runs at /offline/ through that folder's
+#     DirectoryIndex. The deny rule sees the address /offline/, not
+#     /offline/index.php, so it does not refuse it. The address /offline (no
+#     slash) never reaches the router on Apache: the server's own
+#     DirectorySlash answers it first with a redirect to /offline/. It is the
+#     static offline page; the public door's self-test runs it directly and
+#     finds no session started and nobody named.
+#   - robots.php, sitemap.php, manifest.php and openapi.php are refused when
+#     named directly. They answer only through the router, at the clean
+#     addresses seeded in tblRoutes: robots.txt, sitemap.xml, manifest.json
+#     and openapi.json.
+# So the deny rule's exception list is NOT a list of what is in this folder,
+# and a new file put here does NOT belong on it: give it a route instead. Do
+# not "tidy away" any of these files on the strength of a list that leaves
+# them out: each one answers a live address.
 #
 # This means a probe like "/expenses/submit/save.php" returns 404 — no leak of
 # the backend language, no way to bypass the router's auth + CSRF gates by
 # hitting handler files directly.
+#
+# EXTRA PATH INFORMATION IS COVERED TOO (#493 P4a, round 6 of its check). The
+# rule used to match only addresses ENDING in .php, and Apache runs
+# /robots.php/x as robots.php with "/x" as extra path information — so
+# /manifest.php/x, /robots.php/x, /sitemap.php/x and /openapi.php/x ran
+# directly (measured on Apache 2.4 with php:8.4-apache: 200 with a fatal error
+# naming the server's file path when display_errors is on). The rule now
+# matches ".php" followed by "/" or the end, case-insensitively, and the other
+# endings a server may run as PHP (.php5 and the like, .phtml, .phar). The
+# three entry points are allowed only EXACTLY, so /index.php/x is refused as
+# well. tools/htaccess-apache-selftest.php is the guard: it serves this file
+# from a real Apache and requires every such address to be refused with no
+# PHP file run (round 8 of P4a's check — three static readings of this file
+# were each beaten by the next shape: a rule written ABOVE RewriteEngine On
+# still runs, and a comment ending in a backslash continues onto the next
+# line and swallows it). tools/audit-checks/check_htaccess_php_denied.py is
+# a cheap early warning that pins the block's text.
+#
+# ⚠️ So never end a comment line in this file with a backslash.
 #
 # @see https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html
 # @see https://owasp.org/www-community/Security_by_Design_Principles
@@ -43,13 +87,29 @@ RewriteRule ^index\.php$ / [R=301,L]
 #       /index.php           — front controller (rewrite target)
 #       /api-docs/index.php  — Swagger UI bundle (DirectoryIndex)
 #       /error.php           — Apache ErrorDocument target
-#     After #159 the webroot contains only those three .php files; every
-#     app controller now lives in web/_apps/ outside the webroot entirely.
-RewriteCond %{REQUEST_URI} \.php$
+#     After #159 every app controller lives in web/_apps/ outside the webroot
+#     entirely. NOTE: this is a list of the three addresses Apache may EXECUTE
+#     directly, not a list of the .php files in this folder — there are eight
+#     of them, and the other five are meant to be 404'd here and reached
+#     through the router instead. See the header for which, and why adding a
+#     file here never means adding a line to this list.
+RewriteCond %{REQUEST_URI} \.(php[0-9]?|phtml|phar)(/|$) [NC]
 RewriteCond %{REQUEST_URI} !^/index\.php$
 RewriteCond %{REQUEST_URI} !^/api-docs/index\.php$
 RewriteCond %{REQUEST_URI} !^/error\.php$
 RewriteRule .* - [R=404,L]
+
+# 🔑 Hand the Authorization header to PHP (#1153). Under Apache with PHP as a
+# MODULE the header is not passed on, so an API key (`Authorization: Bearer
+# wbms_...`) looked absent: /api/v1/* answered 401 and /openapi.json 404 to a
+# valid key. This copies it into the environment, where PHP finds it as
+# HTTP_AUTHORIZATION (or REDIRECT_HTTP_AUTHORIZATION after the rewrite to the
+# front controller); ApiAuth::authorizationHeader() is the one reader. It sits
+# AFTER the deny rule on purpose (that rule's text is pinned by
+# check_htaccess_php_denied.py) and before the rules that hand the request on.
+# It cannot help a PHP-FPM or CGI host whose web server drops the header
+# before this file is read: that needs that server's own setting (untested).
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 # 🏷️ Asset Tracker app route (#393). The bare `/assets` URL collides with
 #     the physical static `assets/` directory (css/js/images/fonts/vendor)

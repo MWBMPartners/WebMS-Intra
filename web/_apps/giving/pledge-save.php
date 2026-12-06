@@ -50,7 +50,7 @@ $action     = (string) ($_POST['action'] ?? 'save');
 if ($campaignId <= 0) {
     $_SESSION['flash_msg']  = 'Choose a campaign to pledge to.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/campaigns');
+    header('Location: ' . Site::url('giving/campaigns'));
     exit();
 }
 
@@ -70,24 +70,17 @@ if ($action === 'cancel') {
     Logger::activity('GivingPledgeCancelled', 'Cancelled pledge to campaign #' . $campaignId, $userId);
     $_SESSION['flash_msg']  = 'Your pledge has been cancelled.';
     $_SESSION['flash_type'] = 'success';
-    header('Location: /giving/campaign?id=' . $campaignId);
+    header('Location: ' . Site::url('giving/campaign') . '?id=' . $campaignId);
     exit();
 }
 
 // -----------------------------------------------------------------------------
 // 💾 Save — new pledge, or update of the pledger's own existing row.
 // -----------------------------------------------------------------------------
-$amount   = Giving::parseAmount((string) ($_POST['amount'] ?? ''));
+$amountTyped = is_string($_POST['amount'] ?? null) === true ? (string) $_POST['amount'] : '';
 $schedule = (string) ($_POST['paymentSchedule'] ?? 'monthly');
 if (in_array($schedule, ['one-off', 'weekly', 'monthly'], true) === false) {
     $schedule = 'monthly';
-}
-
-if ($amount <= 0) {
-    $_SESSION['flash_msg']  = 'Enter a pledge amount greater than zero.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/campaign?id=' . $campaignId);
-    exit();
 }
 
 // 🛡️ Validate the campaign accepts new pledges: exists at this site, is
@@ -97,7 +90,7 @@ if ($amount <= 0) {
 $today    = date('Y-m-d');
 $campaign = null;
 $stmt = $db->prepare(
-    'SELECT campaignID FROM tblPledgeCampaigns '
+    'SELECT campaignID, `currency` FROM tblPledgeCampaigns '
     . 'WHERE campaignID = ? AND siteID = ? AND isActive = 1 '
     . '  AND (endDate IS NULL OR endDate >= ?) LIMIT 1'
 );
@@ -110,7 +103,25 @@ if ($stmt !== false) {
 if ($campaign === null) {
     $_SESSION['flash_msg']  = 'This campaign is not currently accepting pledges.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/campaign?id=' . $campaignId);
+    header('Location: ' . Site::url('giving/campaign') . '?id=' . $campaignId);
+    exit();
+}
+
+// 💷 The pledge is read by the ONE converter, Currency::parseAmount() (#1004),
+//    in the CAMPAIGN's currency, which the pledge is stored in (D-139) — so it
+//    is read only once the campaign is known. A figure it refuses is said back
+//    with the reason; an empty box or 0 keeps the old sentence.
+$amount = \Portal\Core\Currency::parseAmount($amountTyped, (string) $campaign['currency']);
+if (trim($amountTyped) !== '' && is_string($amount) === true) {
+    $_SESSION['flash_msg']  = 'Pledge amount: ' . $amount . ' Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('giving/campaign') . '?id=' . $campaignId);
+    exit();
+}
+if (is_string($amount) === true || $amount <= 0) {
+    $_SESSION['flash_msg']  = 'Enter a pledge amount greater than zero.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('giving/campaign') . '?id=' . $campaignId);
     exit();
 }
 
@@ -118,23 +129,25 @@ if ($campaign === null) {
 // pledger's one row per campaign (#299 edge case 3), re-opening a cancelled
 // pledge rather than duplicating it.
 $stmt = $db->prepare(
-    'INSERT INTO tblPledges (siteID, campaignID, userID, amountPence, paymentSchedule, status) '
-    . 'VALUES (?, ?, ?, ?, ?, \'open\') '
+    // 💷 A pledge is in its CAMPAIGN's currency, kept on the row (D-139).
+    'INSERT INTO tblPledges (siteID, campaignID, userID, amountPence, paymentSchedule, status, `currency`) '
+    . 'VALUES (?, ?, ?, ?, ?, \'open\', (SELECT `c`.`currency` FROM `tblPledgeCampaigns` `c` WHERE `c`.`campaignID` = ?)) '
     . 'ON DUPLICATE KEY UPDATE amountPence = VALUES(amountPence), '
-    . '    paymentSchedule = VALUES(paymentSchedule), status = \'open\''
+    . '    paymentSchedule = VALUES(paymentSchedule), status = \'open\', `currency` = VALUES(`currency`)'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('iiiis', $siteId, $campaignId, $userId, $amount, $schedule);
+    $stmt->bind_param('iiiisi', $siteId, $campaignId, $userId, $amount, $schedule, $campaignId);
     $stmt->execute();
     $stmt->close();
 }
 
 Logger::activity(
     'GivingPledgeSaved',
-    'Pledged ' . Giving::formatAmount($amount) . ' (' . $schedule . ') to campaign #' . $campaignId,
+    // 💷 In the campaign's own currency, as the pledge row is (#966, D-139).
+    'Pledged ' . Giving::formatAmount($amount, (string) ($campaign['currency'] ?? '')) . ' (' . $schedule . ') to campaign #' . $campaignId,
     $userId
 );
 $_SESSION['flash_msg']  = 'Your pledge has been saved. Thank you!';
 $_SESSION['flash_type'] = 'success';
-header('Location: /giving/campaign?id=' . $campaignId);
+header('Location: ' . Site::url('giving/campaign') . '?id=' . $campaignId);
 exit();

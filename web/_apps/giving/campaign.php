@@ -62,7 +62,7 @@ if ((int) $campaign['isActive'] === 0 && $canManage === false) {
 }
 
 $settings = App::settings()['giving'] ?? [];
-$currency = (string) ($campaign['currency'] ?? ($settings['currency'] ?? 'GBP'));
+$currency = (string) ($campaign['currency'] ?? \Portal\Core\Currency::ofSite());
 
 // -----------------------------------------------------------------------------
 // 📊 Thermometer (§3.1) — raised is a single indexed SUM; the *100 happens in
@@ -70,14 +70,23 @@ $currency = (string) ($campaign['currency'] ?? ($settings['currency'] ?? 'GBP'))
 // large campaign.
 // -----------------------------------------------------------------------------
 $goal   = (int) $campaign['goalAmountPence'];
-$raised = 0;
-$stmt = $db->prepare('SELECT COALESCE(SUM(amountPence), 0) AS raised FROM tblGivingEntry WHERE siteID = ? AND campaignID = ?');
+// 💷 Per currency (D-139): only gifts in the campaign's own currency count
+//    towards its goal; gifts in another are shown beside it, never added in.
+$raised      = 0;
+$raisedOther = [];
+$stmt = $db->prepare('SELECT `currency`, COALESCE(SUM(amountPence), 0) AS raised FROM tblGivingEntry WHERE siteID = ? AND campaignID = ? GROUP BY `currency`');
 if ($stmt !== false) {
     $stmt->bind_param('ii', $siteId, $campaignId);
     $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
+    $raisedRows = $stmt->get_result();
+    while (($row = $raisedRows->fetch_assoc()) !== null) {
+        if (strtoupper((string) $row['currency']) === strtoupper($currency)) {
+            $raised += (int) $row['raised'];
+        } else {
+            \Portal\Core\Currency::addTo($raisedOther, (string) $row['currency'], (int) $row['raised']);
+        }
+    }
     $stmt->close();
-    $raised = $row !== null ? (int) $row['raised'] : 0;
 }
 $pct      = $goal > 0 ? intdiv($raised * 100, $goal) : 0;
 $barWidth = min(100, $pct);
@@ -106,11 +115,13 @@ if ($stmt !== false) {
 
 $paidByPledge = [];
 $stmt = $db->prepare(
+    // 💷 Only gifts in the campaign's currency count as paid towards a pledge,
+    //    which is in that currency too (D-139).
     'SELECT pledgeID, COALESCE(SUM(amountPence), 0) AS paid FROM tblGivingEntry '
-    . 'WHERE siteID = ? AND campaignID = ? AND pledgeID IS NOT NULL GROUP BY pledgeID'
+    . 'WHERE siteID = ? AND campaignID = ? AND pledgeID IS NOT NULL AND `currency` = ? GROUP BY pledgeID'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('ii', $siteId, $campaignId);
+    $stmt->bind_param('iis', $siteId, $campaignId, $currency);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
@@ -217,7 +228,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = (string) $campaign['name'];
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Campaigns' => '/giving/campaigns', (string) $campaign['name'] => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Campaigns' => Site::url('giving/campaigns'), (string) $campaign['name'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -239,7 +250,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php echo $campaign['endDate'] !== null ? htmlspecialchars(date('d/m/Y', (int) strtotime((string) $campaign['endDate'])), ENT_QUOTES, 'UTF-8') : 'ongoing'; ?>
         </p>
     </div>
-    <a href="/giving/campaigns" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>All campaigns</a>
+    <a href="<?php echo htmlspecialchars(Site::url('giving/campaigns'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>All campaigns</a>
 </div>
 
 <?php if ((string) ($campaign['description'] ?? '') !== ''): ?>
@@ -255,6 +266,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <p class="mb-0">
             <strong><?php echo htmlspecialchars(Giving::formatAmount($raised, $currency), ENT_QUOTES, 'UTF-8'); ?></strong>
             of <?php echo htmlspecialchars(Giving::formatAmount($goal, $currency), ENT_QUOTES, 'UTF-8'); ?>
+            <?php if ($raisedOther !== []): ?><br><span class="text-muted" data-raised-other>plus <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($raisedOther), ENT_QUOTES, 'UTF-8'); ?> given in another currency, not counted towards the goal</span><?php endif; ?>
             <?php if ($pct >= 100): ?><span class="badge text-bg-success ms-1">Goal reached</span><?php endif; ?>
         </p>
     </div>
@@ -292,7 +304,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php if ((int) $campaign['isActive'] === 0): ?>
             <p class="text-muted mb-0">This campaign is no longer accepting pledges.</p>
         <?php else: ?>
-            <form method="post" action="/giving/pledge-save" class="row g-2 align-items-end">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/pledge-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="campaignID" value="<?php echo $campaignId; ?>">
                 <input type="hidden" name="action" value="save">
@@ -316,7 +328,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             </form>
             <?php if ($myPledge !== null): ?>
-                <form method="post" action="/giving/pledge-save" class="mt-2">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/pledge-save'), ENT_QUOTES, 'UTF-8'); ?>" class="mt-2">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="campaignID" value="<?php echo $campaignId; ?>">
                     <input type="hidden" name="action" value="cancel">
@@ -396,7 +408,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card mb-4">
         <div class="card-header"><strong>Edit campaign</strong></div>
         <div class="card-body">
-            <form method="post" action="/giving/campaign-save" class="row g-2 align-items-end">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/campaign-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="campaignID" value="<?php echo $campaignId; ?>">
                 <div class="col-md-4">

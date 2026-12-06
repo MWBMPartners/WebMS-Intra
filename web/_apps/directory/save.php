@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\GeoLocation;
+use Portal\Core\Site;
 use Portal\Core\What3Words;
 
 Auth::ensureSession();
@@ -39,11 +40,22 @@ $vBio     = $validVisibility((string) ($_POST['visibilityBio']     ?? 'members')
 $vRoles   = $validVisibility((string) ($_POST['visibilityRoles']   ?? 'members'));
 
 // 📍 #456 Chunk B — member's own coordinates + what3words. Pair-or-null
-// (GeoLocation::validateCoords()); an out-of-range or half-supplied pair
-// is silently dropped to NULL rather than fatalling the whole save. A
-// non-empty INVALID W3W value, however, is rejected with a flash + the
-// save aborted entirely — never silently drop what looks like a typo'd
-// three-word address.
+// (GeoLocation::validateCoords()). A non-empty INVALID W3W value is rejected
+// with a flash + the save aborted entirely — never silently drop what looks
+// like a typo'd three-word address.
+//
+// A map position TYPED but unusable is now refused the same way (#1030). It
+// used to be "silently dropped to NULL rather than fatalling the whole save",
+// as this note said: the member was told their entry was saved while the
+// position they had already given was WIPED. GeoLocation::positionRefusal()
+// decides and words it. Both boxes empty still means "no position".
+$positionRefusal = GeoLocation::positionRefusal($_POST['latitude'] ?? null, $_POST['longitude'] ?? null);
+if ($positionRefusal !== null) {
+    $_SESSION['flash_msg']  = $positionRefusal;
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('directory/my-settings'));
+    exit();
+}
 $coords = GeoLocation::validateCoords($_POST['latitude'] ?? null, $_POST['longitude'] ?? null);
 $latVal = $coords['lat'] ?? null;
 $lngVal = $coords['lng'] ?? null;
@@ -55,7 +67,7 @@ if ($w3wRaw !== '') {
     if ($w3w === null) {
         $_SESSION['flash_msg']  = t('location.w3w_invalid');
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /directory/my-settings');
+        header('Location: ' . Site::url('directory/my-settings'));
         exit();
     }
     // 🗺️ W3W dual-mode verify (contract §3 / What3Words.php save-path
@@ -80,7 +92,21 @@ if ($w3wRaw !== '') {
     }
 }
 
+// 🔒 #1064 round 8: the write and a re-check under the account row's lock, in
+//    ONE transaction. A merge closes the duplicate account and ends its
+//    sessions, but a save already on its way from the duplicate's own session
+//    would wait on the merge's lock and then write the person's address,
+//    position and telephone number back onto the closed account. Refused
+//    instead, with nothing written. (An erasure of the surviving account
+//    empties a merged-in account's personal details too, so a write that got
+//    past this some other way is still reached.)
+$mergedAway = false;
+$db->begin_transaction();
 try {
+    if (\Portal\Core\AccountMerge::mergedAwayUnderLock($db, $userId) === true) {
+        $mergedAway = true;
+        throw new \RuntimeException('merged away');
+    }
     $stmt = $db->prepare(
         'UPDATE tblUsers SET '
         . 'displayBio = ?, displayPhone = ?, displayAddress = ?, latitude = ?, longitude = ?, what3words = ?, '
@@ -103,9 +129,17 @@ try {
         $stmt->execute();
         $stmt->close();
     }
+    $db->commit();
 } catch (\Throwable $e) {
-    \Portal\Core\Logger::errorPlatform('Directory', 'Warning', 'SAVE', $e->getMessage(), '');
+    $db->rollback();
+    if ($mergedAway === true) {
+        $_SESSION['flash_msg']  = 'This account has been merged into another one, so nothing was saved here. '
+            . 'Sign in with the account it was merged into.';
+        $_SESSION['flash_type'] = 'danger';
+    } else {
+        \Portal\Core\Logger::errorPlatform('Directory', 'Warning', 'SAVE', $e->getMessage(), '');
+    }
 }
 
-header('Location: /directory/my-settings');
+header('Location: ' . Site::url('directory/my-settings'));
 exit();

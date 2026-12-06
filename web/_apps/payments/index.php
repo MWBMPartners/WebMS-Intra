@@ -31,7 +31,12 @@ $settings = App::settings()['payments'] ?? [];
 $enabled  = (string) ($settings['enabled'] ?? '0') === '1';
 $provider = (string) ($settings['provider'] ?? 'stripe');
 $testMode = (string) ($settings['test_mode'] ?? '1') === '1';
-$currency = (string) ($settings['currency'] ?? 'GBP');
+// 💷 The organisation's currency (#966): one per organisation, chosen on
+//    Organisation settings. `payments.currency` (GBP, EUR or USD for the whole
+//    installation) is gone, because it let a payment be taken in a different
+//    money from the gifts and projects it paid for.
+$currency = \Portal\Core\Currency::ofSite();
+$currencyTakesPayments = in_array($currency, \Portal\Core\Currency::PAYMENT_CURRENCIES, true);
 
 $stripePub  = (string) ($settings['stripe']['publishable'] ?? '');
 $hasStSec   = ((string) ($settings['stripe']['secret'] ?? '')) !== '';
@@ -46,17 +51,25 @@ $ppWebhookId = (string) ($settings['paypal']['webhookId'] ?? '');
 $hasGcTok   = ((string) ($settings['gocardless']['token'] ?? '')) !== '';
 
 // Reconciliation snapshot for the current month.
-$monthAgg = ['count' => 0, 'gross' => 0, 'fees' => 0, 'refunded' => 0];
+// 💷 Added up PER CURRENCY (D-139): each payment keeps the currency it was
+//    taken in, and two currencies are never added together.
+$monthAgg = ['count' => 0, 'gross' => [], 'fees' => [], 'refunded' => []];
 $stmt = $db->prepare(
     'SELECT COUNT(*) AS n, COALESCE(SUM(amountPence),0) AS gross, '
     . '       COALESCE(SUM(feePence),0) AS fees, '
-    . '       COALESCE(SUM(CASE WHEN status = "refunded" THEN amountPence ELSE 0 END),0) AS refunded '
-    . 'FROM tblPayment WHERE siteID = ? AND createdAt >= DATE_FORMAT(NOW(), "%Y-%m-01")'
+    . '       COALESCE(SUM(CASE WHEN status = "refunded" THEN amountPence ELSE 0 END),0) AS refunded, `currency` '
+    . 'FROM tblPayment WHERE siteID = ? AND createdAt >= DATE_FORMAT(NOW(), "%Y-%m-01") GROUP BY `currency`'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $siteId);
     $stmt->execute();
-    $monthAgg = $stmt->get_result()->fetch_assoc() ?? $monthAgg;
+    $aggRows = $stmt->get_result();
+    while (($aggRow = $aggRows->fetch_assoc()) !== null) {
+        $monthAgg['count'] += (int) $aggRow['n'];
+        \Portal\Core\Currency::addTo($monthAgg['gross'], (string) $aggRow['currency'], (int) $aggRow['gross']);
+        \Portal\Core\Currency::addTo($monthAgg['fees'], (string) $aggRow['currency'], (int) $aggRow['fees']);
+        \Portal\Core\Currency::addTo($monthAgg['refunded'], (string) $aggRow['currency'], (int) $aggRow['refunded']);
+    }
     $stmt->close();
 }
 
@@ -82,11 +95,11 @@ $flashType = $_SESSION['flash_type'] ?? '';
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
-$sym = match ($currency) { 'GBP' => '£', 'EUR' => '€', 'USD' => '$', default => $currency . ' ' };
+$sym = \Portal\Core\Currency::prefix($currency);
 
 $pageTitle   = 'Payments';
 $pageSection = 'payments';
-$breadcrumbs = ['Dashboard' => '/', 'Payments' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Payments' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -99,32 +112,75 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </h1>
 
 <div class="row g-3 mb-3">
-    <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">This month gross</div><div class="display-6"><?php echo $sym . number_format(((int) $monthAgg['gross']) / 100, 2); ?></div></div></div></div>
-    <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Processor fees</div><div class="display-6"><?php echo $sym . number_format(((int) $monthAgg['fees']) / 100, 2); ?></div></div></div></div>
-    <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Refunded</div><div class="display-6"><?php echo $sym . number_format(((int) $monthAgg['refunded']) / 100, 2); ?></div></div></div></div>
+    <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">This month gross</div><div class="display-6"><?php echo \Portal\Core\Currency::totalsHtml($monthAgg['gross'], $currency); ?></div></div></div></div>
+    <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Processor fees</div><div class="display-6"><?php echo \Portal\Core\Currency::totalsHtml($monthAgg['fees'], $currency); ?></div></div></div></div>
+    <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Refunded</div><div class="display-6"><?php echo \Portal\Core\Currency::totalsHtml($monthAgg['refunded'], $currency); ?></div></div></div></div>
     <div class="col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Payments</div><div class="display-6"><?php echo (int) $monthAgg['count']; ?></div></div></div></div>
 </div>
 
 <div class="card mb-3">
     <div class="card-header"><strong>Provider configuration</strong></div>
     <div class="card-body">
-        <form method="post" action="/payments/save" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('payments/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="col-md-3">
                 <label class="form-label">Provider</label>
+                <?php
+                // 💳 GoCardless is NOT offered (#569, and #664 to finish it).
+                //
+                //    It used to sit here labelled "(follow-up)", and choosing
+                //    it FAILED EVERY PAYMENT: Portal\Core\Payments marks the
+                //    attempt failed with 'gocardless-not-implemented', and
+                //    webhook verification for it was never written. A payment
+                //    provider that cannot take money must not be a choice.
+                //
+                //    IT IS STILL SHOWN WHEN IT IS ALREADY THE STORED VALUE,
+                //    and that is the important part. Simply deleting the
+                //    option would leave the select showing Stripe for an
+                //    installation set to GoCardless, so pressing Save — to
+                //    change something else entirely, such as the currency —
+                //    would silently switch that installation's payment
+                //    provider. Shown, and named for what it is, so nothing
+                //    changes by accident and nobody newly chooses it.
+                ?>
                 <select class="form-select" name="provider">
                     <option value="stripe"     <?php echo $provider === 'stripe'     ? 'selected' : ''; ?>>Stripe</option>
                     <option value="paypal"     <?php echo $provider === 'paypal'     ? 'selected' : ''; ?>>PayPal</option>
-                    <option value="gocardless" <?php echo $provider === 'gocardless' ? 'selected' : ''; ?>>GoCardless (follow-up)</option>
+                    <?php if ($provider === 'gocardless'): ?>
+                    <?php
+                    // NOT `disabled`, and that was measured rather than
+                    // assumed. A disabled control is not submitted, and
+                    // payments/save.php reads `$_POST['provider'] ?? 'stripe'`
+                    // — so a disabled select would make Save switch this
+                    // installation to Stripe silently, which is the very
+                    // accident this option exists to prevent. It is shown,
+                    // enabled, and named for what it is.
+                    ?>
+                    <option value="gocardless" selected>GoCardless — not available, payments will fail</option>
+                    <?php endif; ?>
                 </select>
+                <?php if ($provider === 'gocardless'): ?>
+                <div class="form-text text-danger">
+                    <i class="fa-solid fa-triangle-exclamation me-1"></i>
+                    This installation is set to GoCardless, which this release cannot
+                    use: every payment through it fails. Choose Stripe or PayPal.
+                </div>
+                <?php endif; ?>
             </div>
             <div class="col-md-2">
-                <label class="form-label">Currency</label>
-                <select class="form-select" name="currency">
-                    <?php foreach (['GBP','EUR','USD'] as $c): ?>
-                        <option value="<?php echo $c; ?>" <?php echo $currency === $c ? 'selected' : ''; ?>><?php echo $c; ?></option>
-                    <?php endforeach; ?>
-                </select>
+                <span class="form-label d-block">Currency</span>
+                <?php // Not a box any more (#966): payments are taken in the organisation's
+                      // currency, which is chosen on Organisation settings. ?>
+                <div class="fw-semibold" data-payments-currency="<?php echo htmlspecialchars($currency, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($currency !== '' ? $currency : 'None chosen', ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="form-text">
+                    <?php if ($currency === ''): ?>
+                        <span class="text-danger">No currency is chosen for this organisation, so no payment can be taken. Choose one in <a href="<?php echo htmlspecialchars(Site::url('admin/settings/organisation'), ENT_QUOTES, 'UTF-8'); ?>">Organisation settings</a>.</span>
+                    <?php elseif ($currencyTakesPayments === false): ?>
+                        <span class="text-danger">Online payments cannot be taken in <?php echo htmlspecialchars($currency, ENT_QUOTES, 'UTF-8'); ?>: it is not one the portal sends to Stripe and PayPal.</span>
+                    <?php else: ?>
+                        The organisation&rsquo;s currency, set in <a href="<?php echo htmlspecialchars(Site::url('admin/settings/organisation'), ENT_QUOTES, 'UTF-8'); ?>">Organisation settings</a>.
+                    <?php endif; ?>
+                </div>
             </div>
             <div class="col-md-3 d-flex align-items-end">
                 <div class="form-check">
@@ -166,11 +222,28 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <small class="text-muted d-block mt-1">Webhook URL: <code><?php echo htmlspecialchars((($_SERVER['HTTPS'] ?? '') !== '' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? '') . '/payments/webhook?provider=paypal', ENT_QUOTES, 'UTF-8'); ?></code></small>
                 <small class="text-muted d-block">Subscribe to: <code>CHECKOUT.ORDER.APPROVED</code>, <code>PAYMENT.CAPTURE.COMPLETED</code>, <code>PAYMENT.CAPTURE.REFUNDED</code></small>
             </div>
+            <?php
+            // 🚫 The GoCardless access-token box is gone with the option above
+            //    (#569). Asking somebody for an access token for a provider
+            //    that cannot take a payment wastes their time and puts a real
+            //    credential into the database for nothing.
+            //
+            //    The box is still shown to an installation that ALREADY has a
+            //    token stored, so that it can be seen and cleared rather than
+            //    left behind invisibly. $hasGcTok never reveals the token
+            //    itself, only whether one is there.
+            ?>
+            <?php if ($hasGcTok === true || $provider === 'gocardless'): ?>
             <div class="col-md-3">
-                <h6 class="text-muted">GoCardless <span class="badge bg-secondary">follow-up</span></h6>
+                <h6 class="text-muted">GoCardless <span class="badge bg-danger">not available</span></h6>
                 <label class="form-label small">Access token <?php echo $hasGcTok === true ? '<span class="badge bg-success">set</span>' : ''; ?></label>
                 <input type="password" class="form-control form-control-sm" name="gc_token" placeholder="<?php echo $hasGcTok === true ? 'Leave blank to keep' : ''; ?>" autocomplete="off">
+                <small class="text-muted d-block mt-1">
+                    This release cannot take payments through GoCardless. The box is
+                    here only so a token already stored can be seen and replaced.
+                </small>
             </div>
+            <?php endif; ?>
             <div class="col-12">
                 <button class="btn btn-primary" type="submit">Save</button>
             </div>
@@ -197,11 +270,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('d/m H:i', (int) strtotime((string) $p['createdAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3"><?php echo htmlspecialchars((string) ($p['fullName'] ?? 'anon'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $p['purpose'], ENT_QUOTES, 'UTF-8'); ?></span></div>
-                        <div class="col-md-2"><?php echo $sym . number_format(((int) $p['amountPence']) / 100, 2); ?></div>
+                        <div class="col-md-2"><?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $p['amountPence'], (string) ($p['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $p['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-1 text-end">
                             <?php if ((string) $p['status'] === 'succeeded'): ?>
-                                <form method="post" action="/payments/refund" class="d-inline">
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url('payments/refund'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="paymentID" value="<?php echo (int) $p['paymentID']; ?>">
                                     <button type="submit" class="btn btn-link btn-sm text-danger p-0" data-confirm="Refund this payment?">refund</button>

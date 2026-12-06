@@ -9,17 +9,27 @@
  *
  * CSV columns: fullName, emailAddress, isAdmin (0/1, optional)
  *
+ * -----------------------------------------------------------------------------
+ * #518 FIX (17 September 2026): a CSV `isAdmin` column let any
+ * administrator import an account with the portal-wide isAdmin flag
+ * switched on — no different from setting it by hand on the Add User
+ * form, which #518 also closes. Only a global administrator (checked at
+ * BOTH preview time and import time, because the preview sits in the
+ * session and the person's rights could have changed since) may bring in
+ * a row asking for it.
+ *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.8.2
+ * @version   0.9.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/87
  * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
 
+use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
@@ -29,11 +39,16 @@ use Portal\Core\Site;
 // 📌 Page metadata
 $pageTitle   = 'Import Users';
 $pageSection = 'admin';
-$breadcrumbs = [
-    ['label' => 'Admin', 'url' => '/admin'],
-    ['label' => 'Users', 'url' => '/admin/users'],
-    ['label' => 'Import', 'url' => ''],
-];
+// #508: a breadcrumb trail is [label => address, …] — a flat map, not a
+// list of small arrays. This page used to pass the wrong shape
+// ([['label' => …, 'url' => …], …]), so header.php's loop handed an ARRAY
+// to htmlspecialchars() and the page died half drawn before any of this
+// page's own messages — including the #518 refusal wording — could ever
+// be seen. header.php now guards against the wrong shape too (see its own
+// comment), but the fix belongs here: the trail should be right in the
+// first place. Bare '/admin', not prefixed for path mode — that is #512
+// item 4's separate, portal-wide problem, matching every other admin page.
+$breadcrumbs = ['Admin' => Site::url('admin'), 'Users' => Site::url('admin/users'), 'Import' => ''];
 
 // 🛡️ Admin access check
 if (App::isAdmin() === false) {
@@ -47,6 +62,7 @@ $preview = [];
 $results = [];
 $error = '';
 $imported = false;
+$emailTooManyRows = 0; // #521 — how many preview rows hit the per-hour email-clash limit
 
 // ---------------------------------------------------------------------------
 // Handle POST — preview or import
@@ -55,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /admin/users/import');
+        header('Location: ' . Site::url('admin/users/import'));
         exit();
     }
 
@@ -90,17 +106,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($nameCol === false || $emailCol === false) {
                         $error = 'CSV must contain "fullName" and "emailAddress" columns. Found: ' . implode(', ', $header);
                     } else {
-                        // 📋 Fetch existing emails for duplicate detection
-                        $existingEmails = [];
-                        $exStmt = $mysqli->prepare('SELECT LOWER(emailAddress) AS email FROM tblUsers');
-                        if ($exStmt !== false) {
-                            $exStmt->execute();
-                            $exResult = $exStmt->get_result();
-                            while ($exRow = $exResult->fetch_assoc()) {
-                                $existingEmails[$exRow['email']] = true;
-                            }
-                            $exStmt->close();
-                        }
+                        // 🔍 #521 (20 September 2026): WHAT WAS WRONG BEFORE —
+                        //    this used to load EVERY email address on the
+                        //    WHOLE installation into memory and test each
+                        //    CSV row against that list in PHP. That told a
+                        //    non-global administrator, row by row, whether
+                        //    an address belongs to an account in ANOTHER
+                        //    organisation — the same installation-wide
+                        //    oracle #521 closes on the members page and the
+                        //    API. It is replaced below with
+                        //    AccountGuard::emailAvailability(), called ONCE
+                        //    PER ROW: a preview reveals something to the
+                        //    administrator reading it, per row, so each row
+                        //    counts toward the SAME hourly limit as any
+                        //    other attempt (see that method's own docblock).
+                        //    Once the limit is reached, every LATER row —
+                        //    used address or not — gets the "too many"
+                        //    wording, which is the bound doing its job: it
+                        //    reveals nothing further about any one address.
+                        $emailTooManyRows = 0;
 
                         $rowNum = 1;
                         while (($row = fgetcsv($handle)) !== false) {
@@ -109,19 +133,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 continue;
                             }
 
-                            $name    = trim($row[$nameCol] ?? '');
-                            $email   = strtolower(trim($row[$emailCol] ?? ''));
-                            $isAdmin = ($adminCol !== false) ? (int) ($row[$adminCol] ?? 0) : 0;
+                            $name  = trim($row[$nameCol] ?? '');
+                            $email = strtolower(trim($row[$emailCol] ?? ''));
+                            // 🛡️ #518: exact-string '1' only, not a plain (int) cast — a cast
+                            //    would turn a value like "2" into 2, which would then be
+                            //    stored straight into a column that only ever means yes/no.
+                            $isAdmin = ($adminCol !== false && trim((string) ($row[$adminCol] ?? '')) === '1') ? 1 : 0;
 
                             $rowErrors = [];
                             if ($name === '') {
                                 $rowErrors[] = 'Name is required';
                             }
-                            if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+                            $emailFormatOk = $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+                            if ($emailFormatOk === false) {
                                 $rowErrors[] = 'Invalid email';
                             }
-                            if ($email !== '' && isset($existingEmails[$email]) === true) {
-                                $rowErrors[] = 'Email already exists';
+                            // 🔍 #521: only rows whose address is well-formed are worth
+                            //    checking at all — an obviously invalid address should
+                            //    never count toward the hourly limit.
+                            if ($emailFormatOk === true) {
+                                $emailVerdict = AccountGuard::emailAvailability($email, null, 'import row ' . $rowNum);
+                                if ($emailVerdict === AccountGuard::EMAIL_TOO_MANY) {
+                                    $emailTooManyRows++;
+                                }
+                                if ($emailVerdict !== AccountGuard::EMAIL_FREE) {
+                                    $rowErrors[] = AccountGuard::emailMessage($emailVerdict);
+                                }
+                            }
+                            // 🛡️ #518: the portal-wide isAdmin flag reaches every
+                            //    organisation this account is ever added to, so an import
+                            //    asking for it must come from a global administrator.
+                            if ($isAdmin === 1 && AccountGuard::actorIsGlobal() === false) {
+                                $rowErrors[] = 'Only a global administrator can create accounts with administrator rights across the whole portal. Remove the isAdmin value from this row, or ask a global administrator to import it.';
                             }
 
                             $preview[] = [
@@ -151,6 +194,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $created = 0;
             $skipped = 0;
+            // 🛡️ #518: this test runs at IMPORT time, not just preview
+            //    time, because a preview sits in the SESSION between the
+            //    two steps, so the person's rights could have changed in
+            //    between, and a preview built on a copy of this page from
+            //    before this fix shipped would never have been checked at
+            //    all. Codex catch-up A4 (20 September 2026): it now runs
+            //    FIRST in the loop below, for every row, before the
+            //    ordinary valid/invalid skip — see the comment at the
+            //    loop for why that ordering matters. WHAT THIS CANNOT DO:
+            //    it counts an ATTEMPT to import portal-wide rights, not a
+            //    successful one — a row can be refused for this reason
+            //    and never reach the "is this email already taken"
+            //    check, so $refusedPortal can include a row that would
+            //    also have failed for another reason.
+            $actorGlobal   = AccountGuard::actorIsGlobal();
+            $refusedPortal = 0;
 
             // Note: tblUsers has NO siteID column — multi-site assignment is
             // via tblUserSites (inserted below). An earlier version of this
@@ -167,6 +226,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($insertStmt !== false && $siteStmt !== false) {
                 foreach ($preview as &$row) {
+                    // 🛡️ Codex catch-up A4 (20 September 2026): WHAT WAS
+                    //    WRONG — this portal-grant check used to run AFTER
+                    //    the ordinary $row['valid'] === false skip below,
+                    //    so the everyday case — the preview itself already
+                    //    marked an isAdmin=1 row invalid for a non-global
+                    //    administrator — was skipped before ever reaching
+                    //    $refusedPortal, and so it never reached the one
+                    //    security record written after this loop either.
+                    //    Only a row that slipped PAST the preview (rights
+                    //    changed since, or an older copy of this page)
+                    //    was ever counted or logged. THE FIX: judge the
+                    //    portal-grant refusal FIRST, for every row,
+                    //    whatever else is wrong with it — so every row
+                    //    asking for portal-wide rights from a non-global
+                    //    administrator is counted here, whether the
+                    //    preview already caught it or not. A row refused
+                    //    for this reason AND invalid for another reason
+                    //    too (a bad email, say) is counted here as a
+                    //    portal-grant attempt, because that is what it
+                    //    is — the "skipped" total below still counts the
+                    //    row once, not twice.
+                    if ((int) $row['isAdmin'] === 1 && $actorGlobal === false) {
+                        $row['result'] = 'Skipped: only a global administrator can create accounts with administrator rights across the whole portal';
+                        $skipped++;
+                        $refusedPortal++;
+                        continue;
+                    }
+
                     if ($row['valid'] === false) {
                         $row['result'] = 'Skipped';
                         $skipped++;
@@ -183,13 +270,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $row['result'] = 'Created';
                         $created++;
                     } catch (\mysqli_sql_exception $e) {
-                        $row['result'] = 'Error: ' . $e->getMessage();
+                        // 🛡️ #521 (20 September 2026): WHAT WAS WRONG BEFORE
+                        //    — `$e->getMessage()` was shown straight to the
+                        //    administrator, and MySQL's own duplicate-key
+                        //    message reads "Duplicate entry 'jane@example
+                        //    .com' for key 'emailAddress'" — the SAME
+                        //    installation-wide "does this address exist"
+                        //    oracle by a different door, even after the
+                        //    preview check above was fixed. THE FIX: the
+                        //    raw message is never shown again. Error 1062
+                        //    (the address was taken by somebody else between
+                        //    preview and import — a real race, not
+                        //    hypothetical, since the two steps are separated
+                        //    by however long the administrator takes to
+                        //    press "Import") gets the SAME bounded wording
+                        //    as the preview check, and emailAvailability()
+                        //    is called once more for this address so the
+                        //    attempt is actually recorded — the preview's
+                        //    OWN check ran against a different point in time
+                        //    and must not be trusted as the only record of
+                        //    this attempt. Any OTHER database error gets a
+                        //    generic message and is logged server-side only.
+                        if ($e->getCode() === 1062) {
+                            AccountGuard::emailAvailability($row['email'], null, 'import row ' . $row['row']);
+                            $row['result'] = 'Skipped: ' . AccountGuard::emailMessage(AccountGuard::EMAIL_NOT_AVAILABLE);
+                        } else {
+                            $row['result'] = 'Error: this account could not be created';
+                            Logger::exception($e);
+                        }
                         $skipped++;
                     }
                 }
                 unset($row);
                 $insertStmt->close();
                 $siteStmt->close();
+            }
+
+            // 🛡️ #518: one security record for the whole import, not one per
+            //    refused row — the account numbers do not exist yet, so
+            //    there is nothing to name, and a bulk import commonly
+            //    produces the same refusal many times over.
+            if ($refusedPortal > 0) {
+                AccountGuard::logRefusal(
+                    'import ' . $refusedPortal . ' account(s) with portal-wide administrator rights',
+                    AccountGuard::GLOBAL_ONLY,
+                    'portal_grant',
+                    null
+                );
             }
 
             $results = $preview;
@@ -205,7 +332,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="h3 mb-0">Import Users</h1>
-    <a href="/admin/users" class="btn btn-outline-secondary btn-sm">
+    <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">
         <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Back to Users
     </a>
 </div>
@@ -274,6 +401,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-info">
         <strong>Preview:</strong> <?php echo $validCount; ?> valid row(s) ready to import<?php echo ($invalidCount > 0) ? ', ' . $invalidCount . ' with errors (will be skipped)' : ''; ?>.
     </div>
+    <?php if ($emailTooManyRows > 0): ?>
+        <div class="alert alert-warning">
+            <?php echo (int) $emailTooManyRows; ?> row(s) were not checked because too many unavailable
+            addresses were tried in the last hour; a global administrator can import them.
+        </div>
+    <?php endif; ?>
 
     <div class="card mb-3">
         <div class="card-body p-0">
@@ -309,7 +442,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <button type="submit" class="btn btn-primary">
                 <i class="fa-solid fa-upload me-1" aria-hidden="true"></i>Import <?php echo $validCount; ?> User(s)
             </button>
-            <a href="/admin/users/import" class="btn btn-outline-secondary ms-2">Cancel</a>
+            <a href="<?php echo htmlspecialchars(Site::url('admin/users/import'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary ms-2">Cancel</a>
         </form>
     <?php endif; ?>
 

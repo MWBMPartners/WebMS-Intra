@@ -29,14 +29,14 @@ if (App::isAdmin() === false) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /calendar/manage');
+    header('Location: ' . Site::url('calendar/manage'));
     exit();
 }
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /calendar/manage');
+    header('Location: ' . Site::url('calendar/manage'));
     exit();
 }
 
@@ -46,7 +46,9 @@ $eventID = (int) ($_POST['eventID'] ?? 0);
 $siteId = Site::id();
 
 if ($eventID > 0) {
-    $stmt = $mysqli->prepare('UPDATE tblEvents SET isDeleted = 1 WHERE eventID = ? AND siteID = ?');
+    // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing
+    // one: the update affects 0 rows instead of soft-deleting a row that only the source calendar owns.
+    $stmt = $mysqli->prepare('UPDATE tblEvents SET isDeleted = 1 WHERE eventID = ? AND siteID = ? AND externalFeedID IS NULL');
     if ($stmt !== false) {
         $stmt->bind_param('ii', $eventID, $siteId);
         $stmt->execute();
@@ -62,5 +64,5 @@ if ($eventID > 0) {
     $_SESSION['flash_type'] = 'danger';
 }
 
-header('Location: /calendar/manage');
+header('Location: ' . Site::url('calendar/manage'));
 exit();

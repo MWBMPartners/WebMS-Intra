@@ -32,7 +32,7 @@ if (Auth::check() === false) {
 // 📌 Page metadata
 $pageTitle   = 'Tasks';
 $pageSection = 'tasks';
-$breadcrumbs = ['Dashboard' => '/', 'Tasks' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Tasks' => ''];
 
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
@@ -66,7 +66,7 @@ if ($editId !== null && $editId > 0) {
     ) {
         $_SESSION['flash_msg']  = 'You do not have permission to edit this task.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /tasks');
+        header('Location: ' . Site::url('tasks'));
         exit();
     }
 }
@@ -127,28 +127,44 @@ if ($isAdmin === true) {
     }
 }
 
+// 💬 The message a Tasks handler left (#1041). Nothing prints one centrally,
+//    and this page printed none, so every message `tasks/save.php` and
+//    `tasks/complete.php` set -- "Task updated.", "Title is required." and,
+//    since #1041, "The reminder must be a real date and time." -- was set and
+//    never shown: a refused save looked like a page that simply reloaded.
+$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
+$flashType = (string) ($_SESSION['flash_type'] ?? '');
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+if (in_array($flashType, ['success', 'danger', 'warning', 'info'], true) === false) {
+    $flashType = 'info';
+}
+
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
+<?php if ($flashMsg !== ''): ?>
+    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" role="alert"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
+
 <!-- ✅ Task Management -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-list-check me-2"></i>Tasks</h1>
-    <a href="/tasks?edit=0" class="btn btn-primary">
+    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?edit=0" class="btn btn-primary">
         <i class="fa-solid fa-plus me-1"></i>New Task
     </a>
 </div>
 
 <!-- 🔍 Filters -->
 <div class="d-flex gap-2 mb-4">
-    <a href="/tasks" class="btn btn-sm <?php echo ($filterStatus === '' && $showAll === false ? 'btn-primary' : 'btn-outline-primary'); ?>">My Tasks</a>
+    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo ($filterStatus === '' && $showAll === false ? 'btn-primary' : 'btn-outline-primary'); ?>">My Tasks</a>
     <?php foreach (['pending', 'in_progress', 'completed'] as $fs): ?>
-        <a href="/tasks?status=<?php echo $fs; ?>" class="btn btn-sm <?php echo ($filterStatus === $fs ? 'btn-primary' : 'btn-outline-primary'); ?>">
+        <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?status=<?php echo $fs; ?>" class="btn btn-sm <?php echo ($filterStatus === $fs ? 'btn-primary' : 'btn-outline-primary'); ?>">
             <?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $fs)), ENT_QUOTES, 'UTF-8'); ?>
         </a>
     <?php endforeach; ?>
     <?php if ($isAdmin === true): ?>
-        <a href="/tasks?all=1" class="btn btn-sm <?php echo ($showAll === true ? 'btn-primary' : 'btn-outline-primary'); ?>">All Tasks</a>
+        <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?all=1" class="btn btn-sm <?php echo ($showAll === true ? 'btn-primary' : 'btn-outline-primary'); ?>">All Tasks</a>
     <?php endif; ?>
 </div>
 
@@ -159,7 +175,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <h5 class="mb-0"><?php echo $editing !== null ? 'Edit Task' : 'New Task'; ?></h5>
         </div>
         <div class="card-body">
-            <form method="post" action="/tasks/save">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('tasks/save'), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="taskID" value="<?php echo (int) ($editing['taskID'] ?? 0); ?>">
 
@@ -206,8 +222,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                     <div class="col-md-3">
                         <label for="reminderDate" class="form-label">Reminder</label>
+                        <?php
+                        // 🕰️ The stored reminder is a reading on the organisation's
+                        //    clock (#1041), so it goes back into the box as that
+                        //    reading, built in UTC by I18n::wallClockReading() --
+                        //    never through strtotime(), which on the morning the
+                        //    clocks go forward moved a 01:30 reading to 02:30, so
+                        //    pressing Save untouched would have stored the moved
+                        //    hour (#777).
+                        $reminderShown = $editing !== null ? I18n::wallClockReading($editing['reminderDate'] !== null ? (string) $editing['reminderDate'] : null) : null;
+                        ?>
                         <input type="datetime-local" class="form-control" id="reminderDate" name="reminderDate"
-                               value="<?php echo $editing !== null && $editing['reminderDate'] !== null ? htmlspecialchars(date('Y-m-d\TH:i', strtotime($editing['reminderDate'])), ENT_QUOTES, 'UTF-8') : ''; ?>">
+                               value="<?php echo $reminderShown !== null ? htmlspecialchars($reminderShown->format('Y-m-d\TH:i'), ENT_QUOTES, 'UTF-8') : ''; ?>">
                     </div>
                 </div>
 
@@ -215,8 +241,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="row g-3 mb-3">
                     <div class="col-md-3">
                         <div class="form-check form-switch mt-4">
+                            <?php
+                            // 🔢 Was `($editing['isRecurring'] ?? '0') === '1'`. The task is read
+                            //    through a prepared statement, which hands this flag back as the
+                            //    whole number 1, never the text '1', so the test was always false.
+                            //    The box showed unticked on every recurring task, and saving the
+                            //    form then stored 0: editing a task quietly switched recurrence
+                            //    off. The test now accepts exactly 1 or '1' (a cast would also
+                            //    accept true, '01' and 1.5).
+                            $taskRecurringFlag = $editing['isRecurring'] ?? null;
+                            ?>
                             <input class="form-check-input" type="checkbox" id="isRecurring" name="isRecurring" value="1"
-                                   <?php echo (($editing['isRecurring'] ?? '0') === '1' ? 'checked' : ''); ?>>
+                                   <?php echo (($taskRecurringFlag === 1 || $taskRecurringFlag === '1') ? 'checked' : ''); ?>>
                             <label class="form-check-label" for="isRecurring">Recurring</label>
                         </div>
                     </div>
@@ -247,7 +283,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <button type="submit" class="btn btn-primary">
                         <i class="fa-solid fa-floppy-disk me-1"></i><?php echo $editing !== null ? 'Update' : 'Create'; ?>
                     </button>
-                    <a href="/tasks" class="btn btn-outline-secondary">Cancel</a>
+                    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
                 </div>
             </form>
         </div>
@@ -310,7 +346,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-2 text-end">
                     <?php if ($task['status'] !== 'completed' && $task['status'] !== 'cancelled'): ?>
-                        <form method="post" action="/tasks/complete" class="d-inline">
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('tasks/complete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="taskID" value="<?php echo (int) $task['taskID']; ?>">
                             <button type="submit" class="btn btn-sm btn-outline-success" title="Complete">
@@ -318,7 +354,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             </button>
                         </form>
                     <?php endif; ?>
-                    <a href="/tasks?edit=<?php echo (int) $task['taskID']; ?>" class="btn btn-sm btn-outline-primary" title="Edit">
+                    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $task['taskID']; ?>" class="btn btn-sm btn-outline-primary" title="Edit">
                         <i class="fa-solid fa-pen"></i>
                     </a>
                 </div>

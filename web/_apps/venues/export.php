@@ -32,6 +32,15 @@ use Portal\Core\Venues;
 Auth::ensureSession();
 Auth::requireLogin();
 
+// 🛡️ Only this organisation's own people may see its bookings: Venues::canView()
+//    says why. A refusal looks exactly like a page that does not exist, the
+//    same answer this app gives for another organisation's venue or booking,
+//    so nothing here tells an outsider what this organisation has.
+if (Venues::canView() === false) {
+    Router::renderError(404);
+    return;
+}
+
 $siteId = Site::id();
 $isMgr  = Venues::canManage();
 
@@ -58,7 +67,7 @@ if ($venueId > 0) {
 if ($venue === null) {
     $_SESSION['flash_msg']  = 'Choose a venue before exporting its schedule.';
     $_SESSION['flash_type'] = 'warning';
-    header('Location: /venues');
+    header('Location: ' . Site::url('venues'));
     exit();
 }
 
@@ -99,6 +108,9 @@ foreach ($bookings as $b) {
     ];
     if ($isMgr === true) {
         $row['Cost'] = $b['costPence'] !== null ? number_format((int) $b['costPence'] / 100, 2) : '';
+        // 💷 The booking's OWN currency beside its cost (#966, D-139), so a
+        //    spreadsheet never adds two currencies into one column unawares.
+        $row['Currency'] = $b['costPence'] !== null ? (string) ($b['currency'] ?? '') : '';
     }
     $rows[] = $row;
 }

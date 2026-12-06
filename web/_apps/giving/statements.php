@@ -40,16 +40,22 @@ if (Giving::canManage() === false) {
 
 $siteId   = Site::id();
 $settings = App::settings()['giving'] ?? [];
-$currency = (string) ($settings['currency'] ?? 'GBP');
+$currency = \Portal\Core\Currency::ofSite();
 
 // 📅 Q1 default — last FULL calendar year. A free from/to pair (plus the
 // client-side UK-tax-year preset button below) covers everything else;
 // there is no server-side tax-year logic anywhere in this codebase to
 // reuse, so the preset is deliberately just a form-filler (see the plan).
 $defaultYear = (int) date('Y') - 1;
-$from = (string) ($_GET['from'] ?? ($defaultYear . '-01-01'));
-$to   = (string) ($_GET['to']   ?? ($defaultYear . '-12-31'));
-if (strtotime($from) === false || strtotime($to) === false || strtotime($from) > strtotime($to)) {
+// A range this page cannot use falls back to the default year, as it always
+// has. Giving::isRealDay() is asked first (#891, #892): strtotime() accepts
+// '2026-02-31', and the preview below reads gifts with BETWEEN, which answers
+// such a day differently on MySQL 8.0/8.4 and on 9.7 and MariaDB (measured).
+$from = $_GET['from'] ?? ($defaultYear . '-01-01');
+$to   = $_GET['to']   ?? ($defaultYear . '-12-31');
+if (Giving::isRealDay($from) === false || Giving::isRealDay($to) === false
+    || strtotime($from) === false || strtotime($to) === false || strtotime($from) > strtotime($to)
+) {
     $from = $defaultYear . '-01-01';
     $to   = $defaultYear . '-12-31';
 }
@@ -68,10 +74,15 @@ foreach ($rows as $r) {
     if ($r['pdfPath'] !== null) {
         $generatedCount++;
     }
-    if ($r['emailedAt'] !== null) {
+    // ⏳ A statement whose e-mail is WAITING in the mail queue (#592) is
+    //    neither e-mailed nor in error. Its row carries the "e-mailed"
+    //    stamp already (that is what stops a second run sending it again),
+    //    so it has to be left out of both counts by name.
+    $mailWaiting = $r['errorMsg'] === Giving::MAIL_WAITING;
+    if ($r['emailedAt'] !== null && $mailWaiting === false) {
         $emailedCount++;
     }
-    if ($r['errorMsg'] !== null) {
+    if ($r['errorMsg'] !== null && $mailWaiting === false) {
         $erroredCount++;
     }
     if ($r['optedOut'] === true) {
@@ -90,13 +101,13 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
 
 $pageTitle   = 'Annual Statements';
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Manage' => '/giving/manage', 'Statements' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Manage' => Site::url('giving/manage'), 'Statements' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-file-invoice me-2"></i>Annual Statements</h1>
-    <a href="/giving/manage" class="btn btn-outline-secondary btn-sm">← Back to Manage</a>
+    <a href="<?php echo htmlspecialchars(Site::url('giving/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">← Back to Manage</a>
 </div>
 
 <?php if ($flashMsg !== ''): ?>
@@ -119,7 +130,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <button class="btn btn-outline-primary btn-sm w-100" type="submit">Apply</button>
             </div>
             <div class="col-md-4">
-                <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="applyUkTaxYearPreset()">
+                <button type="button" class="btn btn-outline-secondary btn-sm w-100" id="stmt-uk-tax-year">
                     <i class="fa-regular fa-calendar me-1"></i>UK tax year (6 Apr – 5 Apr)
                 </button>
             </div>
@@ -143,7 +154,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card mb-3">
     <div class="card-header"><strong>Actions</strong></div>
     <div class="card-body d-flex flex-wrap gap-2">
-        <form method="post" action="/giving/statements-generate" class="d-inline">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/statements-generate'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="from" value="<?php echo htmlspecialchars($from, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="to" value="<?php echo htmlspecialchars($to, ENT_QUOTES, 'UTF-8'); ?>">
@@ -155,11 +166,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </form>
 
         <a class="btn btn-outline-secondary btn-sm"
-           href="/giving/statements-download?from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?>">
+           href="<?php echo htmlspecialchars(Site::url('giving/statements-download'), ENT_QUOTES, 'UTF-8'); ?>?from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?>">
             <i class="fa-solid fa-file-zipper me-1"></i>Download all as ZIP
         </a>
 
-        <form method="post" action="/giving/statements-email" class="d-inline">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/statements-email'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="from" value="<?php echo htmlspecialchars($from, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="to" value="<?php echo htmlspecialchars($to, ENT_QUOTES, 'UTF-8'); ?>">
@@ -173,7 +184,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </form>
     </div>
     <div class="card-footer small text-muted">
-        Statements batch in groups of <?php echo (int) ($settings['statements']['batchPerRun'] ?? 25); ?> per click — re-click "Generate"/"Email" to continue a larger run, or configure the giving cron to finish unattended (see DEV_NOTES.md).
+        Statements batch in groups of <?php echo (int) ($settings['statements']['batchPerRun'] ?? 25); ?> per click — re-click "Generate"/"Email" to continue a larger run, or add the scheduled job <code>/cron/giving-statements</code> (the installation guide, INSTALL.md, step 11) to finish unattended.
     </div>
 </div>
 
@@ -197,11 +208,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <span class="badge bg-warning text-dark">no email</span>
                         <?php endif; ?>
                     </div>
-                    <div class="col-md-1 text-end"><?php echo htmlspecialchars(Giving::formatAmount($r['totalPence'], $currency), ENT_QUOTES, 'UTF-8'); ?></div>
-                    <div class="col-md-2 text-end text-muted">Gift Aid: <?php echo htmlspecialchars(Giving::formatAmount($r['giftAidPence'], $currency), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="col-md-1 text-end"><?php // 💷 One line per currency the donor gave in (D-139). ?><?php echo implode('<br>', array_map(static fn (string $line): string => htmlspecialchars($line, ENT_QUOTES, 'UTF-8'), \Portal\Core\Currency::totalsLines($r['totals'], $currency))); ?></div>
+                    <div class="col-md-2 text-end text-muted"><?php // 🎁 Pounds only (#999): Gift Aid is claimed in pounds, so a donor who gave no pounds shows £0.00, never "€0.00". ?>Gift Aid: <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($r['giftAidTotals'], Giving::GIFT_AID_CURRENCY), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-md-2">
                         <?php if ($r['optedOut'] === true): ?><span class="badge bg-secondary">opted out</span><?php endif; ?>
-                        <?php if ($r['errorMsg'] !== null): ?>
+                        <?php if ($r['errorMsg'] === Giving::MAIL_WAITING): ?>
+                            <?php // ⏳ Kept in the mail queue, not sent yet (#592). Shown as its own state: it used to read "emailed". ?>
+                            <span class="badge bg-warning text-dark" title="The e-mail is waiting in the mail queue. It is marked as emailed only once it has gone.">waiting to be emailed</span>
+                        <?php elseif ($r['errorMsg'] !== null): ?>
                             <span class="badge bg-danger" title="<?php echo htmlspecialchars($r['errorMsg'], ENT_QUOTES, 'UTF-8'); ?>">error</span>
                         <?php elseif ($r['emailedAt'] !== null): ?>
                             <span class="badge bg-success">emailed</span>
@@ -214,12 +228,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-2 text-end">
                         <?php if ($r['pdfPath'] !== null): ?>
                             <a class="btn btn-link btn-sm p-0 me-2"
-                               href="/giving/statements-download?from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?>&donorID=<?php echo (int) $r['donorID']; ?>">
+                               href="<?php echo htmlspecialchars(Site::url('giving/statements-download'), ENT_QUOTES, 'UTF-8'); ?>?from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?>&donorID=<?php echo (int) $r['donorID']; ?>">
                                 <i class="fa-solid fa-download"></i> PDF
                             </a>
                         <?php endif; ?>
-                        <?php if ($r['errorMsg'] !== null): ?>
-                            <form method="post" action="/giving/statements-generate" class="d-inline">
+                        <?php // No Retry for a waiting e-mail: there is nothing to retry, and clearing the mark would hide that it has not gone. ?>
+                        <?php if ($r['errorMsg'] !== null && $r['errorMsg'] !== Giving::MAIL_WAITING): ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/statements-generate'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="retry">
                                 <input type="hidden" name="from" value="<?php echo htmlspecialchars($from, ENT_QUOTES, 'UTF-8'); ?>">
@@ -238,7 +253,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php if ($excluded['count'] > 0): ?>
     <p class="small text-muted mt-3">
         <?php echo (int) $excluded['count']; ?> gift(s) totalling
-        <?php echo htmlspecialchars(Giving::formatAmount($excluded['totalPence'], $currency), ENT_QUOTES, 'UTF-8'); ?>
+        <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($excluded['totals'], $currency), ENT_QUOTES, 'UTF-8'); ?>
         were recorded without a named member donor (anonymous or free-text) and are not included above —
         statements can only be produced for a member donor.
     </p>
@@ -259,6 +274,14 @@ function applyUkTaxYearPreset() {
     document.getElementById('stmt-from').value = startYear + '-04-06';
     document.getElementById('stmt-to').value = (startYear + 1) + '-04-05';
 }
+// 👂 The "UK tax year" button calls the function above. It used to do so with
+// onclick="..." written on the button, which browsers refuse on a page with
+// the standard header even though this script itself carries the nonce (#144,
+// 3 June 2026; #625). So the button did nothing.
+(function () {
+    var button = document.getElementById('stmt-uk-tax-year');
+    if (button !== null) { button.addEventListener('click', applyUkTaxYearPreset); }
+}());
 </script>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

@@ -84,6 +84,7 @@ use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
+use Portal\Core\PortalAddress;
 use Portal\Core\RateLimiter;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -91,7 +92,7 @@ use Portal\Core\Site;
 // 🚦 1. Method gate — POST only. Nothing has been looked up yet, so a
 // plain redirect home is safe (no oracle to protect here — see header).
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /', true, 303);
+    header('Location: ' . Site::url(''), true, 303);
     exit();
 }
 
@@ -151,7 +152,7 @@ if ($globalPagesEnabled === false || $assetPageEnabled === false || $isConfident
 // rejection redirects back to the token page with a flash message rather
 // than a 404 (see file header, step 4).
 // -----------------------------------------------------------------------------
-$backToTag = '/a/' . $token;
+$backToTag = Site::url('a/') . $token;
 
 /**
  * Redirect back to this asset's public page with a flash message, then
@@ -189,7 +190,7 @@ if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
 
 // 🤖 7. Captcha — same multi-provider helper prayer-requests/visitors use.
 // Gracefully allows through when no provider is configured.
-if (Captcha::verify($_POST) === false) {
+if (Captcha::verify($_POST, 'found-item') === false) {
     Logger::activity('AssetFoundReportRejected', 'Captcha failed on found-save for asset #' . $assetId);
     $bounce('Verification failed — please try again.', 'danger');
 }
@@ -209,7 +210,10 @@ if (RateLimiter::tooMany($rateBucket, $rateMax, $rateWindowSeconds) === true) {
     // OTHER submissions from this visitor succeeded.
     $bounce('Too many submissions from this connection — please try again later.', 'warning');
 }
-RateLimiter::recordHit($rateBucket, $rateWindowSeconds);
+// 🧹 The family prefix (#712). Reporting a found asset is a one-off, so
+//    without it the row — which holds a fingerprint of the reporter's
+//    address — stays for ever.
+RateLimiter::recordHit($rateBucket, $rateWindowSeconds, 'assets:found-save:');
 
 // -----------------------------------------------------------------------------
 // 📥 9. Field validation. AssetRegister::createFoundReport() ALSO trims/
@@ -268,8 +272,11 @@ try {
     $mStmt = $db->prepare(
         'SELECT DISTINCT u.emailAddress AS email, u.fullName FROM tblUsers u '
         . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-        . 'LEFT JOIN tblUserRoles ur ON ur.userID = u.userID '
-        . 'LEFT JOIN tblRoles r ON r.roleID = ur.roleID '
+        // 🏷️ #516: tblUserSites joined first, so tblUserRoles ties to it
+        // and tblRoles to tblUserRoles — an asset_manager held in a
+        // DIFFERENT organisation must not be notified about a find here.
+        . 'LEFT JOIN tblUserRoles ur ON ur.userID = u.userID AND ur.siteID = us.siteID '
+        . 'LEFT JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID '
         . 'WHERE u.isActive = 1 AND u.emailAddress IS NOT NULL AND u.emailAddress != "" '
         . 'AND (u.isAdmin = 1 OR r.roleKey = ?)'
     );
@@ -287,13 +294,20 @@ try {
         $safeName      = $reporterName !== '' ? htmlspecialchars($reporterName, ENT_QUOTES, 'UTF-8') : 'Someone';
         $safeContact   = $reporterContact !== '' ? htmlspecialchars($reporterContact, ENT_QUOTES, 'UTF-8') : 'no contact details given';
         $safeMessage   = $message !== '' ? nl2br(htmlspecialchars($message, ENT_QUOTES, 'UTF-8')) : '';
-        $host          = htmlspecialchars((string) ($_SERVER['HTTP_HOST'] ?? ''), ENT_QUOTES, 'UTF-8');
 
         $body = '<p><strong>' . $safeName . '</strong> reported finding <strong>' . $safeAssetName
               . '</strong> via its public lost-and-found page.</p>'
               . '<p><strong>Contact:</strong> ' . $safeContact . '</p>'
               . ($safeMessage !== '' ? '<p><strong>Message:</strong><br>' . $safeMessage . '</p>' : '')
-              . ($host !== '' ? '<p><a href="https://' . $host . '/assets/found-reports">Review found-item reports</a></p>' : '');
+              // 🔗 A whole link for this organisation, from PortalAddress (#500).
+              //    This page is PUBLIC, and the link used to be built from the
+              //    request's own host name: a stranger could post the form with a
+              //    made-up host and have every asset manager mailed a "review"
+              //    link to a site of the stranger's choosing. Once the portal's
+              //    address is SET, the link uses that whatever the request says
+              //    (until then it still follows the request: see PortalAddress).
+              //    Left out when there is no address to give.
+              . PortalAddress::linkHtml('assets/found-reports', 'Review found-item reports', $siteIdForNotify);
 
         while ($mRow = $mResult->fetch_assoc()) {
             $recipientEmail = (string) ($mRow['email'] ?? '');

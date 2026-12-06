@@ -18,7 +18,9 @@
  *
  * Params: `start`, `end` (both `Y-m-d\TH:i` wall-clock — the exact shape a
  * `datetime-local` input posts, and what `calendar/manage/save.php` stores
- * verbatim into `tblEvents`), `tz` (IANA string, default `Europe/London`),
+ * verbatim into `tblEvents`; either sent as a list is refused, #937), `tz`
+ * (IANA string; when absent, or sent as a list, the ORGANISATION's own zone
+ * from `Site::timezone()` — it was `Europe/London` for everybody until #782),
  * `venueID` (optional int), `roomID` (optional int, #436). WALL-CLOCK RULE
  * (see `Venues.php`'s own class header): these strings are passed straight
  * through to `Venues::classifyEventCoverage()` as the pseudo-event's
@@ -56,10 +58,20 @@ declare(strict_types=1);
 
 use Portal\Core\ApiResponse;
 use Portal\Core\Settings;
+use Portal\Core\Site;
 use Portal\Core\Venues;
 
-// 🔐 Session OR bearer — read-only, no CSRF surface (02 §12 item 6).
+// 🔐 A signed-in session — read-only, no CSRF surface (02 §12 item 6).
+//    (This comment used to say "session OR bearer". That was never true:
+//    requireAuth() accepts a session only, so an API key gets 401 here.)
 ApiResponse::requireAuth();
+
+// 🛡️ Only this organisation's own people may ask whether its venue is booked:
+//    Venues::canView() says why. Somebody who may not is answered further
+//    down exactly as an unknown venue is (the "venue-missing" answer, HTTP
+//    200), after the same checks on the dates, so the reply does not tell an
+//    outsider whether the venue exists or is booked.
+$mayView = Venues::canView();
 
 /**
  * Strict `Y-m-d\TH:i` validator (the exact `datetime-local` input shape) —
@@ -78,11 +90,32 @@ $isValidLocalDateTime = static function (string $s): bool {
     return (int) $m[4] <= 23 && (int) $m[5] <= 59;
 };
 
-$startRaw = trim((string) ($_GET['start'] ?? ''));
-$endRaw   = trim((string) ($_GET['end'] ?? ''));
-$tzRaw    = trim((string) ($_GET['tz'] ?? ''));
+// 🧷 A REQUEST CHOOSES THE TYPE AS WELL AS THE VALUE (#937; the 27 October
+//    lesson in .claude/CLAUDE.md). `start[]=x` arrives as a LIST, and these
+//    two lines used to cast it with `(string)`, which raises PHP's "Array to
+//    string conversion" warning — written into `tblErrors` by the portal's
+//    error handler on every such request — before the shape check refused the
+//    resulting "Array". A non-string is now refused HERE, before any cast,
+//    with the same answer a malformed time gets. Unlike `tz` below, a list is
+//    not treated as absent: an absent `start` is itself refused, and an absent
+//    `end` means "no end", which is not what somebody who sent one asked for.
+$startGiven = $_GET['start'] ?? '';
+$endGiven   = $_GET['end'] ?? '';
+if (is_string($startGiven) === false || is_string($endGiven) === false) {
+    ApiResponse::error('invalid-range', 400);
+}
+$startRaw = trim($startGiven);
+$endRaw   = trim($endGiven);
+// 🕰️ No `tz` means the ORGANISATION's own zone (#782), answered by Site::timezone() (#604).
+//    It used to mean "Europe/London" for every customer, and the API description said so out
+//    loud — so a check sent without a zone from a church in Sydney read its times as London's,
+//    nine to eleven hours out depending on the season. A morning start stayed on the same day
+//    on a Sydney hall's clock (the hour wrong, the day right); an evening start moved into the
+//    NEXT day (the day wrong too, so it was compared with the next day's bookings). A `tz` sent
+//    as a list is not text and counts as absent.
+$tzRaw    = is_string($_GET['tz'] ?? null) === true ? trim((string) $_GET['tz']) : '';
 if ($tzRaw === '') {
-    $tzRaw = 'Europe/London';
+    $tzRaw = Site::timezone();
 }
 
 if ($isValidLocalDateTime($startRaw) === false) {
@@ -99,6 +132,11 @@ try {
 
 $venueIdParam = (int) ($_GET['venueID'] ?? 0);
 $venueId = $venueIdParam > 0 ? $venueIdParam : (int) Settings::get('venues.calendar_default_venue', '0');
+if ($mayView === false) {
+    // Venue number 0 never exists, so classifyEventCoverage() gives its own
+    // "venue-missing" answer and reads no booking.
+    $venueId = 0;
+}
 
 // 🚪 #436 — optional room narrowing. Re-validated inside
 // classifyEventCoverage() itself (site+venue scoped) — no duplicate check

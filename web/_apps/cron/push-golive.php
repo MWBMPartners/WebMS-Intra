@@ -23,10 +23,15 @@
  *   starting-soon     — `push.reminders.broadcast` (per-site). If
  *                       `Livestream::nextScheduled($siteId)` starts within
  *                       60 minutes, broadcast to the WHOLE "reminders"
- *                       channel (no onlyUserIds) — the anonymous-viewer
- *                       counterpart to cron/event-reminders.php's per-RSVP
- *                       1h push (which only reaches logged-in RSVP'd
- *                       users). Dedupe: once per channel per day
+ *                       channel (no onlyUserIds) — everyone with an account
+ *                       who has reminders switched on, not only those who
+ *                       RSVP'd (cron/event-reminders.php's per-RSVP 1h push
+ *                       is the narrower one). It used to be called the
+ *                       "anonymous" broadcast because devices with no
+ *                       account were addressed too; since 13 October 2026
+ *                       they are not (WebPush::sendToChannel() leaves them
+ *                       out), so it reaches signed-in people's devices only.
+ *                       Dedupe: once per channel per day
  *                       (refType='push-service-1h').
  *
  * TOKEN GATE: `?key=` vs `push.cron_token`, constant-time `hash_equals()`,
@@ -59,6 +64,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Livestream;
 use Portal\Core\Logger;
+use Portal\Core\ScheduledJobs;
 use Portal\Core\Settings;
 use Portal\Core\Site;
 use Portal\Core\WebPush;
@@ -72,6 +78,12 @@ if ($expected === '' || hash_equals($expected, $incoming) === false) {
     http_response_code(403);
     exit('Forbidden');
 }
+
+// ⏰ The token was accepted, so this really is the scheduler
+//    calling. Record that the job began (#775). AFTER the gate
+//    on purpose: a request with the wrong token must never be
+//    able to make a job that has stopped look alive.
+ScheduledJobs::began(App::db(), 'cron/push-golive');
 
 header('Content-Type: text/plain; charset=utf-8');
 
@@ -119,14 +131,21 @@ function claimPushGolive(\mysqli $db, int $siteId, string $refType, int $refId, 
     }
 }
 
-/** "Today" in the schedule's own timezone, matching Livestream::currentlyLive()'s own tz resolution. */
-function todayInTz(string $tz): string
+/**
+ * "Today" on the schedule slot's own clock, as `Livestream::zoneOf()` answers
+ * it — the SAME function currentlyLive() and nextScheduled() ask, so "today"
+ * here is the day those two meant (#782).
+ *
+ * WHAT WAS WRONG. This took the zone as text with `?? 'Europe/London'` in
+ * front of it (never reached: the column is NOT NULL) and, for a zone PHP
+ * could not open, fell back to `date()` — PHP's own zone, which a scheduled
+ * job does not reset per organisation (`Site::forceContext()` leaves it
+ * alone). So the day this job used to stop a second push could differ from
+ * the day currentlyLive() had just used, for the same slot.
+ */
+function todayOnClock(\DateTimeZone $zone): string
 {
-    try {
-        return (new \DateTimeImmutable('now', new \DateTimeZone($tz)))->format('Y-m-d');
-    } catch (\Throwable $e) {
-        return date('Y-m-d');
-    }
+    return (new \DateTimeImmutable('now', $zone))->format('Y-m-d');
 }
 
 // -----------------------------------------------------------------------------
@@ -166,7 +185,7 @@ foreach ($siteIds as $siteId) {
         $live = Livestream::currentlyLive($siteId);
         if ($live !== null) {
             $channelId = (int) $live['channelID'];
-            $dueDate   = todayInTz((string) ($live['timezone'] ?? 'Europe/London'));
+            $dueDate   = todayOnClock(Livestream::zoneOf($live, $siteId));
             if (pushGoliveAlreadySent($db, 'push-golive', $channelId, $dueDate) === false) {
                 $ttl = (int) (App::settingForSite('push.ttl.golive', $siteId) ?? '900');
                 $stats = WebPush::sendToChannel(
@@ -175,7 +194,7 @@ foreach ($siteIds as $siteId) {
                     [
                         'title' => (string) (App::settingForSite('site.name', $siteId) ?? 'Portal') . ' is live now',
                         'body'  => (string) ($live['name'] ?? 'Livestream'),
-                        'url'   => '/live',
+                        'url'   => Site::url('live'),
                         'tag'   => 'golive',
                     ],
                     $ttl,
@@ -191,7 +210,8 @@ foreach ($siteIds as $siteId) {
     }
 
     // -------------------------------------------------------------------
-    // ⏳ Anonymous "starting soon" broadcast (push.reminders.broadcast, default OFF).
+    // ⏳ "Starting soon" broadcast to the whole reminders channel (push.reminders.broadcast, default OFF).
+    //    Devices with an account only (see the note at the top of this file).
     // -------------------------------------------------------------------
     $broadcastOn = (string) (App::settingForSite('push.reminders.broadcast', $siteId) ?? 'false');
     if ($broadcastOn === 'true') {
@@ -202,7 +222,7 @@ foreach ($siteIds as $siteId) {
                 $minutesUntil = (int) floor(($nextAt - time()) / 60);
                 if ($minutesUntil >= 0 && $minutesUntil <= 60) {
                     $channelId = (int) $next['channelID'];
-                    $dueDate   = todayInTz((string) ($next['timezone'] ?? 'Europe/London'));
+                    $dueDate   = todayOnClock(Livestream::zoneOf($next, $siteId));
                     if (pushGoliveAlreadySent($db, 'push-service-1h', $channelId, $dueDate) === false) {
                         $ttl = (int) (App::settingForSite('push.ttl.reminder', $siteId) ?? '3600');
                         $stats = WebPush::sendToChannel(
@@ -211,7 +231,7 @@ foreach ($siteIds as $siteId) {
                             [
                                 'title' => (string) ($next['name'] ?? 'Service') . ' starts soon',
                                 'body'  => 'Starting at ' . date('H:i', $nextAt),
-                                'url'   => '/live',
+                                'url'   => Site::url('live'),
                                 'tag'   => 'evt' . $channelId,
                             ],
                             $ttl,
@@ -227,5 +247,11 @@ foreach ($siteIds as $siteId) {
         }
     }
 }
+// ⏰ THE WORK IS DONE, so record the finish (#775). A run that
+//    began and never reached here leaves `finishedAtUtc` empty,
+//    which is how a job dying part-way is told apart from one
+//    that is not being called at all.
+ScheduledJobs::finished(App::db(), 'cron/push-golive');
+
 
 echo 'OK ' . json_encode($totals);

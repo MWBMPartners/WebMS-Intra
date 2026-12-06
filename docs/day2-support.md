@@ -1,7 +1,7 @@
 # Day-2 Support Contract
 
 **Status:** Active from first congregation rollout.
-**Owner:** Lance Salem (Mill Rd Cambridge SDA portal admin).
+**Owner:** Salem874 (Mill Rd Cambridge SDA portal admin).
 **Last reviewed:** 2026-05-31.
 
 This is a short, deliberately realistic statement of how problems with the portal are handled in production. It is NOT a vendor SLA — it sets expectations between maintainers and users.
@@ -10,16 +10,20 @@ This is a short, deliberately realistic statement of how problems with the porta
 
 | Channel | What for |
 |---|---|
-| In-portal feedback link (footer → "Report a problem") | Anything: bugs, confusion, suggestions |
-| Email `portal-support@millrdsdacambridge.uk` | Account issues, password reset failures |
-| Direct message to Lance | True emergencies only (data loss, security) |
+| Tell your portal administrator | Anything: bugs, confusion, suggestions |
+| The support e-mail address shown at Help → Support in your portal (an administrator sets it at Admin → Settings → Organisation) | Account issues, password reset failures |
+| Direct message to Salem874 | True emergencies only (data loss, security) |
 
-In-portal reports are preferred — they include the user, page, browser, and a screenshot automatically.
+**There is no in-portal feedback link.** This section used to name one in the footer and say
+that reports through it carried the user, the page, the browser and a screenshot automatically.
+No such link and no such feature exists, so ask people to say what they were doing, what they
+expected and what happened, and to give the page address and the time — those two let an
+administrator find the matching entry in the activity log.
 
 ## 2. Triage owner
 
-**Primary:** Lance (reads inbox at least once per weekday).
-**Backup (when Lance is unavailable):** TBD before rollout.
+**Primary:** Salem874 (reads inbox at least once per weekday).
+**Backup (when Salem874 is unavailable):** TBD before rollout.
 
 Backup needs documented contact + the ability to disable the portal (set `portal.maintenance.active = '1'`) if something goes badly wrong.
 
@@ -40,13 +44,21 @@ When a Critical issue is identified, follow the
 [disaster-recovery runbook](disaster-recovery-runbook.md) — it covers
 the steps below command-by-command.
 
-1. Maintenance mode goes on (`/admin/maintenance` or `portal.maintenance.active = '1'`).
+1. Maintenance mode goes on, at **`/admin/settings/maintenance`** (or by setting
+   `portal.maintenance.active = '1'`). That is the address of the toggle; this step
+   used to say `/admin/maintenance`, which nothing answers.
 2. Reporter + congregation notified via a single email blast.
 3. JSON backup taken if not already automatic.
 4. Diagnose + fix in a feature branch.
 5. Test on the dev environment.
 6. Deploy + run upgrade.
-7. Maintenance mode off (auto-clears on `installed_version` update).
+7. Maintenance mode off — **you must untick it yourself.** This step used to say it
+   "auto-clears on `installed_version` update", and that is wrong: an explicit flag
+   wins over everything else (`Maintenance::isActive()`, `web/_core/Maintenance.php`),
+   so a flag switched on by hand at step 1 stays on however the versions compare.
+   Trusting the old wording leaves the portal closed after the incident is over. (What
+   DOES clear by itself is the automatic closure while a database upgrade is really
+   waiting — nobody switched that on, so nobody has to switch it off.)
 8. Post-incident note posted in announcements + sent to congregation.
 
 ## 5. Maintenance windows

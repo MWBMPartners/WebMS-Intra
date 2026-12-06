@@ -75,7 +75,7 @@ $token = (string) ($_POST['token'] ?? '');
 // POST must never even reach the terminal-resolution logic below.
 // -----------------------------------------------------------------------------
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
-    header('Location: /assets/kiosk?token=' . rawurlencode($token), true, 303);
+    header('Location: ' . Site::url('assets/kiosk') . '?token=' . rawurlencode($token), true, 303);
     exit();
 }
 
@@ -86,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 // -----------------------------------------------------------------------------
 $terminal = AssetRegister::resolveKioskTerminal($token);
 if ($terminal === null) {
-    header('Location: /assets/kiosk?token=' . rawurlencode($token), true, 303);
+    header('Location: ' . Site::url('assets/kiosk') . '?token=' . rawurlencode($token), true, 303);
     exit();
 }
 
@@ -96,13 +96,13 @@ $tokenId = (int) $terminal['tokenID'];
 try {
     Site::forceContext($siteId);
 } catch (\Throwable $e) {
-    header('Location: /assets/kiosk?token=' . rawurlencode($token), true, 303);
+    header('Location: ' . Site::url('assets/kiosk') . '?token=' . rawurlencode($token), true, 303);
     exit();
 }
 
 $kioskEnabled = (string) (App::settingForSite('assets.kiosk_enabled', $siteId) ?? 'false') === 'true';
 if ($kioskEnabled === false) {
-    header('Location: /assets/kiosk?token=' . rawurlencode($token), true, 303);
+    header('Location: ' . Site::url('assets/kiosk') . '?token=' . rawurlencode($token), true, 303);
     exit();
 }
 
@@ -111,7 +111,7 @@ if ($kioskEnabled === false) {
 // further redirect target is hard-coded to THIS SAME validated token.
 // Never a caller-supplied return URL (no open redirect).
 // -----------------------------------------------------------------------------
-$backToKiosk = '/assets/kiosk?token=' . rawurlencode($token);
+$backToKiosk = Site::url('assets/kiosk') . '?token=' . rawurlencode($token);
 
 /**
  * Flash a message and redirect back to THIS terminal, then stop. Local
@@ -180,13 +180,22 @@ switch ($action) {
             $buckets[] = ['astkiosk_pin_idday:' . $siteId . ':' . $idHash, 30, 86400];
         }
 
+        // 🚦 REFUSED WHENEVER ANY TIER SAYS "TOO MANY" (#598 item 10).
+        //    WHAT WAS WRONG: the refusal was decided by the NUMBER of seconds
+        //    left being above 0. In the last second of a window tooMany() said
+        //    "over" while the time left rounded to 0 (measured: five hits, the
+        //    oldest exactly 300 seconds old: tooMany 1, retryAfter 0), so one
+        //    more PIN try went through. Now tooMany() alone decides, and the
+        //    seconds are only the number shown, never less than 1.
+        $blocked    = false;
         $retryAfter = 0;
         foreach ($buckets as [$bucketKey, $bucketMax, $bucketWindow]) {
             if (RateLimiter::tooMany($bucketKey, $bucketMax, $bucketWindow) === true) {
-                $retryAfter = max($retryAfter, RateLimiter::retryAfter($bucketKey, $bucketMax, $bucketWindow));
+                $blocked    = true;
+                $retryAfter = max($retryAfter, 1, RateLimiter::retryAfter($bucketKey, $bucketMax, $bucketWindow));
             }
         }
-        if ($retryAfter > 0) {
+        if ($blocked === true) {
             // 🚫 Refuse WITHOUT ever checking the PIN.
             $bounce('Too many attempts — please try again in ' . $retryAfter . ' second(s).', 'warning');
         }
@@ -199,7 +208,9 @@ switch ($action) {
             // wrong PIN are all indistinguishable from this response. Every
             // tier records the failed attempt.
             foreach ($buckets as [$bucketKey, , $bucketWindow]) {
-                RateLimiter::recordHit($bucketKey, $bucketWindow);
+                // 🧹 The family prefix (#712) covers all four shapes above,
+                //    because `astkiosk_pin` is a prefix of every one of them.
+                RateLimiter::recordHit($bucketKey, $bucketWindow, 'astkiosk_pin');
             }
             Logger::activity('AssetKioskIdentifyFailed', 'Failed kiosk identify on terminal #' . $tokenId);
             $bounce('Incorrect details — please try again.', 'danger');

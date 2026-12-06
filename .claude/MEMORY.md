@@ -17,8 +17,10 @@ everyone on the team and inside the build server, not just on one laptop.
 ## What the product is
 
 An internal portal platform for churches and similar organisations —
-announcements, calendar, giving, rotas, safeguarding and around forty other
-small apps, all switchable on or off per site. Built and sold by MWBM Partners
+announcements, calendar, giving, rotas, safeguarding and dozens of other small
+apps, all switchable on or off per site. Count them from `web/_apps/` rather
+than from any document — this file deliberately does not keep the number, for
+the same reason it warns about counts below. Built and sold by MWBM Partners
 Ltd, trading as MWservices. All rights reserved.
 
 The product name is chosen at install time from a set of brand presets
@@ -31,9 +33,14 @@ codebase ships under different names.
   no Docker, no build step. Anything proposed has to work as plain PHP files
   copied onto the server.
 - **PHP 8.5**, staying backward compatible with 8.4.
-- **MySQL 8.0 in production.** MariaDB-only SQL syntax — `IF NOT EXISTS` on
-  `ADD COLUMN`, `ADD INDEX`, `MODIFY COLUMN` and friends — is a hard error
-  there. (`CREATE TABLE IF NOT EXISTS` and `DROP TABLE IF EXISTS` are fine.)
+- **MySQL 8 in production** — DreamHost shared hosting runs MySQL 8, offers no
+  MariaDB, and does not let a customer choose the version. **Which** MySQL 8 has
+  not been confirmed, and it matters: 8.0's support ended April 2026, while
+  8.4 LTS runs to 2029. The portal shows the version on the admin dashboard.
+  Issue #475. Write SQL to the MySQL 8 ∩ MariaDB intersection meanwhile:
+  MariaDB-only syntax — `IF NOT EXISTS` on `ADD COLUMN`, `ADD INDEX`,
+  `MODIFY COLUMN` and friends — is a hard error on MySQL. (`CREATE TABLE IF NOT
+  EXISTS` and `DROP TABLE IF EXISTS` are fine.)
 - **Anything fetched from the public internet at page-load time needs a local
   copy to fall back on**, because some customer networks block public content
   delivery networks outright.
@@ -68,8 +75,13 @@ suspicion — they have gone stale before. Confirm against the code:
 
 ## Branch and release rules
 
-Four-step promotion: `alpha` → `beta` → `release-candidate` → `main`.
-`main` is production.
+Promotion is planned as `alpha` → `beta` → `release-candidate` → `main`, with
+`main` as production. **The third branch is called `release-candidate` (D-225,
+4 December 2026; earlier notes called it `rc`), and it does not exist yet** —
+nothing in the repository creates it.
+So the promotion
+that really runs today is `alpha` → `beta` → `main`, each branch deploying to
+its own web folder (the table is in `DEV_NOTES.md`).
 
 - **One work-in-progress branch at a time.** As of 7 September 2026 that is
   `claude/alpha-wip`.
@@ -82,9 +94,21 @@ Four-step promotion: `alpha` → `beta` → `release-candidate` → `main`.
 
 ## How the team wants work done
 
-- **Deep analysis and planning:** sequential Fable 5 agents, never a parallel
-  fan-out. Fall back to Opus only if Fable is unavailable, and try Fable again
-  next time.
+- **Deep analysis and planning:** the strongest reasoning model available, one
+  agent at a time, each building on what the one before it found. Since
+  23 September 2026 that is **Opus, not Fable** — the owner swapped them
+  deliberately, because the newest Opus costs less and is at least as good at
+  this, so there is nothing left to fall back to. **The rule is about the tier,
+  not the name:** an older note naming Fable as the planner is out of date
+  rather than a reminder.
+- **Never two analysis runs at once**, and nothing new starts — not even
+  planning the next package — while a finished one is being independently
+  checked. Two exceptions have been added since, both deliberate:
+  **fact-gathering may run in parallel** (reading code, working through a list
+  of issues, web research — work that only finds out what is already true;
+  owner, 21 September 2026), and **two packages that change no file in common
+  may run side by side** (owner, 12 October 2026). Judgements about one package
+  still happen one agent at a time.
 - **Building:** Sonnet or Haiku. Opus only when the work is genuinely hard.
 - **Guiding principle:** get it right first time. Spend effort efficiently, but
   never at the cost of correctness.
@@ -95,7 +119,15 @@ Four-step promotion: `alpha` → `beta` → `release-candidate` → `main`.
 
 ## After finishing any piece of work
 
-1. Commit and push to the current work-in-progress branch.
+1. Commit to the current work-in-progress branch. **Do not push.** The owner
+   reserves pushes, pull requests, merges, tags and releases for their own
+   explicit approval, and that rule says in so many words that an older
+   repository instruction to push after every task does not supply it.
+   **Know that this is a live conflict, not a settled wording:** standing
+   instruction 6 of `.claude/CLAUDE.md` and rule 6 of `.OpenAI/CONTEXT.md`
+   both still read "commit and push". The owner's reservation wins, and those
+   two rule files are deliberately left alone until the owner settles the
+   wording themselves. Prepare the commit and stop at that boundary.
 2. Update the relevant GitHub issue.
 3. Update `.claude/` (this file, `CLAUDE.md`, `HANDOFF.md`) and the repository
    documentation.

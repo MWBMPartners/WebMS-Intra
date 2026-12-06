@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -14,8 +15,8 @@ Auth::requireLogin();
 // 🛡️ Safeguarding gate (#298 gap fix) — the checkout terminal resolves
 //     ANY badge code at the site to a child's full name + authorised
 //     pickup list, and releases the child on a typed name match, so it
-//     must be staff-only. Mirrors care/index.php's gate exactly.
-if (App::isAdmin() === false && App::hasRole('kids_team') === false) {
+//     must be staff-only. The same capability checkin.php asks (#727).
+if (App::isAdmin() === false && App::can(Capabilities::KIDS_CHECKIN) === false) {
     Router::renderError(403);
     return;
 }
@@ -67,13 +68,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($ok === false) {
                 $message = '"' . htmlspecialchars($pickupName, ENT_QUOTES, 'UTF-8') . '" is NOT on the authorised pickup list for ' . htmlspecialchars((string) $row['fullName'], ENT_QUOTES, 'UTF-8') . '. Refer to a leader.';
                 $messageClass = 'danger';
+                // 🛡️ The name typed for the adult who tried to collect the child
+                //    stays READABLE here, on purpose (#933, the D-137 reasoning
+                //    applied to a safeguarding record): a refused collection is
+                //    exactly what a children's worker or the safeguarding lead
+                //    must be able to look into afterwards, and the name is the
+                //    one thing that says who it was. A refused attempt is not
+                //    stored anywhere else — the check-in row records only the
+                //    adult who DID collect — so this line is the only record.
+                //    The cost, knowingly: that person usually has no account
+                //    here, so no erasure can reach their name in these words.
+                //    (A collection that went ahead is recorded by numbers only,
+                //    below: its name is on the check-in row.)
                 Logger::activity('KidCheckoutBlocked', 'Child #' . $row['childID'] . ' tried by "' . $pickupName . '"');
             } else {
-                $stmt = $mysqli->prepare('UPDATE tblKidCheckins SET checkedOutAt = NOW(), checkedOutByID = ?, pickupName = ? WHERE checkinID = ?');
-                $stmt->bind_param('isi', $staffId, $pickupName, $row['checkinID']);
+                // 🧾 Who checked the child OUT is written by name as well as
+                //    by number (#703, D-111, migration 272): an erasure keeps
+                //    it and empties the helper's own account, so the number
+                //    alone would point at "[Deleted User]". Read from the
+                //    account in the same statement, never from the session.
+                $stmt = $mysqli->prepare(
+                    'UPDATE `tblKidCheckins` SET `checkedOutAt` = NOW(), `checkedOutByID` = ?, '
+                    . '`checkedOutByName` = (SELECT `u`.`fullName` FROM `tblUsers` `u` WHERE `u`.`userID` = ?), '
+                    . '`pickupName` = ? WHERE `checkinID` = ?'
+                );
+                $checkinId = (int) $row['checkinID'];
+                $stmt->bind_param('iisi', $staffId, $staffId, $pickupName, $checkinId);
                 $stmt->execute();
                 $stmt->close();
-                Logger::activity('KidCheckedOut', 'Child #' . $row['childID'] . ' to "' . $pickupName . '"');
+                // #933: numbers only; the collecting adult's name is on the
+                //    check-in row (`pickupName`), not in the log's words.
+                Logger::activity('KidCheckedOut', 'Child #' . $row['childID'] . ' checked out (check-in #' . $checkinId . ')');
                 $message = htmlspecialchars((string) $row['fullName'], ENT_QUOTES, 'UTF-8') . ' checked out to ' . htmlspecialchars($pickupName, ENT_QUOTES, 'UTF-8') . '.';
                 $messageClass = 'success';
             }

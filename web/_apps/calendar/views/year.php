@@ -63,21 +63,27 @@ if ($stmtMt !== false) {
 
 // 🗂️ Bucket events by Y-m-d, repeating multi-day events on each day they span.
 $byDate = [];
+// 🕰️ #777 part two: readings on the event's own clock, made objects that
+//    cannot move -- see the same step in views/month.php for why.
+//
+// #806: this walked from the start READING while still `<=` the end READING,
+// so an event ending earlier in the day than it started (06-01 10:00 to 06-03
+// 09:00) lost its LAST DAY -- see views/month.php. I18n::wallClockDays()
+// compares dates, and the year's own bounds are its window, so an event that
+// runs for years (an import may end as late as 9999-12-31) costs at most one
+// step per day of THIS year rather than one per day of its whole length.
 foreach ($events as $ev) {
-    $start = new DateTimeImmutable((string) $ev['startDateTime']);
-    $end   = $ev['endDateTime'] !== null
-        ? new DateTimeImmutable((string) $ev['endDateTime'])
-        : $start;
-    $cur = $start;
-    while ($cur <= $end) {
-        if ((int) $cur->format('Y') === $year) {
-            $k = $cur->format('Y-m-d');
-            if (isset($byDate[$k]) === false) {
-                $byDate[$k] = [];
-            }
-            $byDate[$k][] = $ev;
+    $evDays = \Portal\Core\I18n::wallClockDays(
+        (string) $ev['startDateTime'],
+        $ev['endDateTime'] !== null ? (string) $ev['endDateTime'] : null,
+        sprintf('%04d-01-01', $year),
+        sprintf('%04d-12-31', $year)
+    );
+    foreach ($evDays as $k) {
+        if (isset($byDate[$k]) === false) {
+            $byDate[$k] = [];
         }
-        $cur = $cur->modify('+1 day');
+        $byDate[$k][] = $ev;
     }
 }
 
@@ -167,7 +173,7 @@ $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanH
             <!-- Header row: month names (each spans 2 sub-columns) -->
             <?php foreach ($months as $monthNum => $monthName): ?>
                 <?php $strap = $monthThemes[$monthNum] ?? ''; ?>
-                <a href="/calendar?view=month&amp;date=<?php echo $year; ?>-<?php echo sprintf('%02d', $monthNum); ?>-01"
+                <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>?view=month&amp;date=<?php echo $year; ?>-<?php echo sprintf('%02d', $monthNum); ?>-01"
                    class="portal-cal-yearplan-monthhead"
                    style="grid-column: span 2;">
                     <span class="portal-cal-yearplan-monthhead-name"><?php echo $esc($monthName); ?></span>
@@ -238,7 +244,7 @@ $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanH
 
                     <!-- Day number + day-of-week initial -->
                     <a class="<?php echo implode(' ', $numClasses); ?>"
-                       href="/calendar?view=day&amp;date=<?php echo $esc($cellDate); ?>"
+                       href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>?view=day&amp;date=<?php echo $esc($cellDate); ?>"
                        title="<?php echo $esc($dt->format('l, j F Y')); ?>"<?php echo $numVenueStyle; ?>>
                         <span class="portal-cal-yearplan-num-day"><?php echo sprintf('%02d', $day); ?></span>
                         <span class="portal-cal-yearplan-num-dow"><?php echo $esc($dowInit); ?></span>
@@ -255,7 +261,7 @@ $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanH
                                     $textColored = ($evStyle === 'text' && $evColor !== null);
                                     ?>
                                     <li class="<?php echo $textColored === true ? 'is-text-style' : ''; ?>">
-                                        <a href="/calendar/event?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
+                                        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                                            <?php if ($evColor !== null): ?>style="--ev-color: <?php echo $esc($evColor); ?>;<?php echo $textColored === true ? ' color: ' . $esc($evColor) . '; font-weight: 600;' : ''; ?>"<?php endif; ?>
                                            title="<?php echo $esc((string) $ev['eventName']); ?>">
                                             <?php echo $esc((string) $ev['eventName']); ?>

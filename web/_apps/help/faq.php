@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - FAQ';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'FAQ' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'FAQ' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -28,7 +28,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-comments me-2"></i>Frequently Asked Questions</h1>
         <p class="text-secondary mb-0">Quick answers to common questions about the portal.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -83,11 +83,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </h2>
         <div id="faqLogin2" class="accordion-collapse collapse" data-bs-parent="#accordionLogin">
             <div class="accordion-body">
-                <p>The portal has a rate-limiting feature to protect against brute-force attacks. If you have been locked out:</p>
+                <?php /* Reworded 12 October 2026 (#580). This used to say the Microsoft 365 button gets round the
+                         limit; it does not, because that button reads the same count for a connection. It also sent
+                         people to an administrator, when "Forgot password" works while sign-in is paused. */ ?>
+                <p>To stop somebody guessing passwords, the portal pauses sign-in after too many wrong tries: five from one connection, or ten for one account, within 15 minutes. If that has happened to you:</p>
                 <ul>
-                    <li><strong>Wait a few minutes</strong> -- the lockout is temporary and will expire automatically.</li>
-                    <li>Try the <strong>Microsoft 365 SSO</strong> button instead, which bypasses the local login rate limiter.</li>
-                    <li>If you have forgotten your local password, contact your administrator to have it reset.</li>
+                    <li><strong>Wait</strong> -- the sign-in page says how many minutes are left. It is never more than 15, and trying again while you wait does not make it longer.</li>
+                    <li>If you have forgotten your password, use <strong>Forgot password</strong> on the sign-in page. It works while sign-in is paused.</li>
+                    <li>If no reset e-mail arrives, contact your administrator.</li>
                 </ul>
             </div>
         </div>
@@ -101,12 +104,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </h2>
         <div id="faqLogin3" class="accordion-collapse collapse" data-bs-parent="#accordionLogin">
             <div class="accordion-body">
-                <p>Your display name and avatar are pulled from your Microsoft 365 profile each time you sign in. To update them:</p>
+                <p>Your display name is pulled from the account you sign in with each time you sign in. To update it:</p>
                 <ol>
-                    <li>Update your name and photo in your <strong>Microsoft 365 account settings</strong>.</li>
+                    <li>Update your name in that account's settings (for example <strong>Microsoft 365</strong> or Google).</li>
                     <li><strong>Sign out</strong> of the portal.</li>
                     <li><strong>Sign back in</strong> -- the portal will fetch your updated profile information.</li>
                 </ol>
+                <?php /* 🛂 #778: a picture from an outside company is shown only where it is allowed. */ ?>
+                <p class="mb-0"><strong>A grey silhouette instead of your photo can be expected.</strong> A photo kept by the
+                company you sign in with, or by Gravatar, is fetched from that company's servers, which tells it who is
+                looking and when. So it is shown only where it is allowed. Whoever runs this portal and your
+                organisations decide whether it is allowed, and whether it starts switched on or off; if you belong to
+                several organisations, the strictest of them decides. You can always switch it off for yourself, and
+                switch it on where it is allowed, under <strong>My account, Outside services</strong>, which also says
+                what is in force for you now.</p>
             </div>
         </div>
     </div>
@@ -202,11 +213,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <span>Declined by the approver. Check comments for the reason.</span>
                     </div>
                     <div class="list-group-item d-flex align-items-center gap-3 px-0">
-                        <span class="portal-badge portal-badge-paid"><i class="fa-solid fa-sterling-sign"></i> Reimbursed</span>
+                        <span class="portal-badge portal-badge-paid"><i class="fa-solid fa-money-bill-wave"></i> Reimbursed</span>
                         <span>Payment has been processed by treasury.</span>
                     </div>
+                    <?php
+                    // #587: the fifth status, added with the fix that made
+                    // withdrawing a claim work. The grey is Bootstrap's own
+                    // "secondary" pair, as on the Expenses guide's entry: the
+                    // stylesheet has no portal-badge colour for this status.
+                    ?>
+                    <div class="list-group-item d-flex align-items-center gap-3 px-0">
+                        <span class="portal-badge bg-secondary-subtle text-secondary-emphasis"><i class="fa-solid fa-rotate-left"></i> Withdrawn</span>
+                        <span>Taken back by the person who made it, before a final decision. It will not be approved or paid, and it cannot be reopened.</span>
+                    </div>
                 </div>
-                <p class="mt-2 mb-0 small text-secondary">For more detail, see the <a href="/help/expenses#statuses">Expenses Guide -- Status Meanings</a>.</p>
+                <p class="mt-2 mb-0 small text-secondary">For more detail, see the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>#statuses">Expenses Guide -- Status Meanings</a>.</p>
             </div>
         </div>
     </div>
@@ -314,7 +335,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div id="faqPortal1" class="accordion-collapse collapse" data-bs-parent="#accordionPortal">
             <div class="accordion-body">
                 <p>Click the <i class="fa-solid fa-moon"></i> moon icon in the top navigation bar (near your avatar). The theme toggles between light and dark mode instantly. Your preference is saved in your browser's local storage and will persist across visits.</p>
-                <p class="mb-0">See the <a href="/help/getting-started#dark-mode">Getting Started -- Dark Mode</a> section for more details.</p>
+                <p class="mb-0">See the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/getting-started'), ENT_QUOTES, 'UTF-8'); ?>#dark-mode">Getting Started -- Dark Mode</a> section for more details.</p>
             </div>
         </div>
     </div>
@@ -408,21 +429,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h5>Didn't find your answer?</h5>
         <p class="text-secondary mb-2">Try the detailed guides for step-by-step instructions:</p>
         <div class="d-flex flex-wrap justify-content-center gap-2">
-            <a href="/help/getting-started" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-rocket me-1"></i>Getting Started</a>
-            <a href="/help/expenses" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-receipt me-1"></i>Expenses</a>
-            <a href="/help/approvals" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-check-double me-1"></i>Approvals</a>
-            <a href="/help/treasury" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-sterling-sign me-1"></i>Treasury</a>
-            <a href="/help/admin" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-gear me-1"></i>Admin</a>
+            <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/getting-started'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-rocket me-1"></i>Getting Started</a>
+            <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-receipt me-1"></i>Expenses</a>
+            <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/approvals'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-check-double me-1"></i>Approvals</a>
+            <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/treasury'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-money-bill-wave me-1"></i>Treasury</a>
+            <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-gear me-1"></i>Admin</a>
         </div>
     </div>
 </div>
 
 <!-- Navigation -->
 <div class="d-flex justify-content-between">
-    <a href="/help/admin" class="btn btn-outline-secondary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i>Admin Guide
     </a>
-    <a href="/help" class="btn btn-primary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
         <i class="fa-solid fa-house me-1"></i>Help Centre Home
     </a>
 </div>

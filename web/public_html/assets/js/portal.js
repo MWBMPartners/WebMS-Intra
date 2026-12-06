@@ -7,6 +7,8 @@
  *
  * Features:
  *   - Dark mode toggle with localStorage persistence
+ *   - Portal.url(): the address of a portal page, inside the organisation
+ *     being looked at (#536)
  *   - AJAX helper for JSON API requests with CSRF token
  *   - File upload dropzone interactivity
  *   - Toast notification display
@@ -24,6 +26,40 @@
 
 (function () {
     'use strict';
+
+    /**
+     * 🧩 Say "the top bar's menus work here" (#822).
+     *
+     * portal.css opens the top bar's menus on hover and on keyboard focus ONLY
+     * while `data-portal-menus` is missing from <html>. That is the fallback,
+     * and the only way into those menus when their buttons cannot open them.
+     * Where the buttons DO work, the fallback does harm: focusing a button
+     * showed its menu while it said aria-expanded="false", and Escape could
+     * not dismiss it (WCAG 1.4.13 and 4.1.2).
+     *
+     * ⚠️ So the mark means "Bootstrap's dropdown code is here", and is set
+     *    only once `bootstrap.Dropdown` exists. Round 1 set it from the head
+     *    script, which proves only that inline scripts run: with Bootstrap
+     *    blocked every menu on the bar was dead (#822 round 2, measured).
+     *    Bootstrap's own tag comes before this deferred file, so it is
+     *    normally here already; when the CDN fails, the local copy is added
+     *    afterwards by Asset's fallback listener and may arrive later, and a
+     *    script added before the page's `load` event delays that event, so
+     *    looking once more at `load` covers it. If neither copy ever arrives
+     *    the mark is never set and the menus open on hover and focus.
+     *
+     * @returns {boolean} whether the mark was set
+     */
+    function markMenusWork() {
+        if (window.bootstrap && typeof window.bootstrap.Dropdown === 'function') {
+            document.documentElement.setAttribute('data-portal-menus', 'on');
+            return true;
+        }
+        return false;
+    }
+    if (markMenusWork() === false) {
+        window.addEventListener('load', markMenusWork);
+    }
 
     /**
      * Initialise the theme toggle button(s).
@@ -264,6 +300,24 @@
                 return;
             }
 
+            // 🔄 Keep the page's anti-forgery token current. The server REPLACES
+            //    the token every time it accepts one, so a page that posts more
+            //    than once without reloading is left holding a spent one and is
+            //    refused on its second post — silently, because the refusal is a
+            //    403 most scripts ignore. It runs for a REFUSAL as well as a
+            //    success, because a request refused for some other reason after
+            //    the check has still spent the token. See #634; the same shape
+            //    was live on the live-chat moderation page and the Host Console.
+            //
+            //    WHAT THIS DOES **NOT** COVER, said plainly because an earlier
+            //    version of this comment got it wrong: this runs only for posts
+            //    made through portalFetch, and the only caller of that in the
+            //    portal is web/_apps/documents/index.php. portal-tour.js,
+            //    push-subscribe.js and report-builder.js all use plain fetch(),
+            //    so they are NOT corrected by this and must call
+            //    Portal.rememberCsrf() on their own answers.
+            rememberCsrf(response);
+
             if (xhr.status >= 200 && xhr.status < 300) {
                 if (onSuccess) {
                     onSuccess(response);
@@ -283,16 +337,212 @@
     }
 
     /**
-     * Read the CSRF token from the page's meta tag.
+     * Read the page's current anti-forgery token, from whichever carrier it has.
      *
-     * @returns {string|null} The CSRF token, or null if not found
+     * ⚠️ IT ASKS ALL THREE CARRIERS, AND READING ONLY THE META TAG WAS A REAL
+     *    FAULT (#768, found by the independent check). The three carriers are
+     *    the ones writeCsrf() writes, and a page need not have all of them.
+     *
+     *    What went wrong when this read the meta tag alone: ONE page —
+     *    `admin/host-console/event.php` — takes the shape
+     *    `if (rememberCsrf(answer) === true) { csrf = Portal.csrf() || csrf;
+     *    return; }` with a fallback below that reads the token straight out of
+     *    the answer. On a page with form fields but NO meta tag,
+     *    rememberCsrf() reported success (rightly — it had written the fields),
+     *    this function then answered empty, `|| csrf` kept the SPENT token, and
+     *    the `return` meant the fallback that would have got it right was never
+     *    reached. Measured in a real browser on a no-meta fixture: SPENT where
+     *    the older code gave FRESH.
+     *
+     *    ⚠️ BE EXACT ABOUT HOW LIVE THAT IS — a first version of this comment
+     *       was not, and overstating harm to justify a change is a fault this
+     *       same package corrected once already. **Neither of the two pages
+     *       that branch on this answer can actually be in that state**: both
+     *       `require` header.php (event.php:97, chat.php:92) and header.php
+     *       writes `<meta name="csrf-token">` unconditionally. So the trap is
+     *       LATENT, not a live fault — it bites the first page that posts
+     *       without that template. And `admin/live/chat.php` is NOT the second
+     *       example: it has no `return` and no fallback, it simply carries on
+     *       and reloads on a refusal, so an unconditional true could not have
+     *       had this effect there at all.
+     *
+     * ⚠️ THE ORDER IS DELIBERATE, AND IT IS WHAT MAKES THIS WIDENING UNABLE TO
+     *    REGRESS ANYTHING. The meta tag is asked FIRST, so **every page that
+     *    has one gets exactly the answer it got before**; only pages that used
+     *    to get `null` can behave differently. A widening that cannot change
+     *    an existing reader is a widening nobody has to audit.
+     *
+     *    If the carriers ever DISAGREE, the meta tag wins (measured in a
+     *    browser). They cannot diverge through this file — writeCsrf() sets
+     *    all three in one call — and `check_one_csrf_writer.py` forbids anyone
+     *    else writing one, so a disagreement means something outside the rule
+     *    wrote a carrier. Preferring the meta tag is then the conservative
+     *    answer: it keeps the old behaviour rather than guessing which copy is
+     *    fresher, and guessing wrong would hand out a spent token.
+     *
+     * @returns {string|null} The current token, or null if the page carries none
      */
     function getMetaCsrf() {
         var meta = document.querySelector('meta[name="csrf-token"]');
-        if (meta) {
+        if (meta && meta.getAttribute('content')) {
             return meta.getAttribute('content');
         }
+        var field = document.querySelector('input[name="csrf_token"]');
+        if (field && field.value) {
+            return field.value;
+        }
+        var carrier = document.querySelector('[data-csrf]');
+        if (carrier && carrier.getAttribute('data-csrf')) {
+            return carrier.getAttribute('data-csrf');
+        }
         return null;
+    }
+
+    /**
+     * Write a replacement anti-forgery token into EVERY carrier on the page.
+     *
+     * ⚠️ THE PAGE CARRIES THE TOKEN IN THREE PLACES, AND WRITING ONLY ONE OF
+     *    THEM IS THE FAULT THIS FUNCTION EXISTS TO END (#768).
+     *
+     *    1. `<meta name="csrf-token">`, written by `header.php` on every page.
+     *       `Portal.apiRequest`, `portal-tour.js`, `push-subscribe.js`,
+     *       `report-builder.js` and `event-hub-upload.js` all read it.
+     *    2. Every `input[name="csrf_token"]` — the hidden field in each
+     *       ordinary `<form>`. This is the one a person actually loses work
+     *       through: the form looks fine and Save is refused.
+     *    3. Every `[data-csrf]` element — at present the Translate control
+     *       drawn by `_core/templates/translate-control.php`, which keeps its
+     *       own copy on the element because one page may carry many controls.
+     *
+     *    `Auth::verifyCsrf()` REPLACES the token on every acceptance and
+     *    `Auth::csrfToken()` is ONE token per session, so after any accepted
+     *    post every carrier on the page is stale together. Updating the meta
+     *    tag alone left the forms holding a spent token, and the measured cost
+     *    was real: on the Host Console, publishing a chat prompt (which goes
+     *    through `ApiAuth::requireWrite()` and rotates) then pressing "Send
+     *    'We're live'" (#612) was refused and the press was lost.
+     *
+     *    **FIVE copies of this rule used to exist, not two** — and a first
+     *    version of this docblock said two, naming only `event-hub-upload.js`
+     *    and `portal-translate.js` while the check eight files away correctly
+     *    listed five. A list named after a number is the shape that goes
+     *    stale, in the package whose whole subject is copies drifting apart.
+     *    The five: `rememberCsrf()` here (the meta tag only), `syncCsrf()` in
+     *    `event-hub-upload.js` and again in `report-builder.js` (tag and
+     *    fields), `storeToken()` in `api-docs/index.php` (the tag), and
+     *    `shareToken()` in `portal-translate.js` (all three, one answer shape).
+     *    Each was written because this function was incomplete rather than
+     *    because sharing was wrong. **Do not write a sixth: extend this one.**
+     *
+     * Nothing is written when there is no token. An answer carrying none must
+     * never blank a carrier, or the next post would send nothing at all; a
+     * token is only ever replaced by another token.
+     *
+     * @param {string} token - The replacement token
+     * @returns {boolean} True when a token was written somewhere
+     */
+    function writeCsrf(token) {
+        if (typeof token !== 'string' || token === '') {
+            return false;
+        }
+
+        var written = false;
+        var index;
+
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) {
+            meta.setAttribute('content', token);
+            written = true;
+        }
+
+        var fields = document.querySelectorAll('input[name="csrf_token"]');
+        for (index = 0; index < fields.length; index += 1) {
+            fields[index].value = token;
+            written = true;
+        }
+
+        var carriers = document.querySelectorAll('[data-csrf]');
+        for (index = 0; index < carriers.length; index += 1) {
+            carriers[index].setAttribute('data-csrf', token);
+            written = true;
+        }
+
+        return written;
+    }
+
+    /**
+     * Store a replacement anti-forgery token from an answer, if it carries one.
+     *
+     * THREE shapes are accepted, because the portal really does answer in three
+     * ways: the `meta.csrfToken` of an ApiResponse envelope; a plain top-level
+     * `csrfToken` from a handler that answers with bare JSON; and a top-level
+     * `csrf_token`, the older spelling, which is what the two push handlers
+     * (push/api/subscribe.php and unsubscribe.php) send. The third was missed
+     * at first and those two handlers' replacement tokens were being thrown
+     * away. Anything else is left alone.
+     *
+     * ⚠️ THE ANSWER MEANS "A TOKEN WAS FOUND **AND WRITTEN SOMEWHERE**", AND
+     *    BOTH HALVES MATTER. It used to answer false whenever the page had no
+     *    meta tag, even though a token had been found — so a page carrying only
+     *    forms stored nothing and reported nothing to store. It now hands back
+     *    writeCsrf()'s own answer, so a page with NO carrier at all still gets
+     *    false, which is the truth and is what the two callers below need.
+     *
+     *    **A first version of this returned true unconditionally once a token
+     *    was found, and that was wrong in a way worth recording.** ONE page —
+     *    `admin/host-console/event.php` — takes the shape
+     *    `if (rememberCsrf(answer) === true) { csrf = Portal.csrf() || csrf;
+     *    return; }` with a fallback beneath that reads the token out of the
+     *    answer itself. An unconditional true sent it down the first branch on
+     *    a page that had stored nothing, so it kept a SPENT token and the
+     *    `return` stopped the fallback ever running. **The trap is LATENT, not
+     *    live** — that page requires header.php, which writes the meta tag
+     *    unconditionally, so it cannot reach the state; it would bite the
+     *    first page that posts without that template. And `admin/live/chat.php`
+     *    is NOT a second example: it has no `return` and no fallback, it
+     *    carries on and reloads on a refusal.
+     *
+     *    (All of that was corrected in `getMetaCsrf()`'s docblock a round
+     *    earlier and left wrong HERE, 120 lines away — the instance fixed, the
+     *    class left open. A document asserting a fix while still stating the
+     *    thing it fixed is worse than one that says nothing, because the next
+     *    reader stops looking.) The comment beside it
+     *    claimed the wider answer was "strictly better"; measured in a real
+     *    browser it was strictly worse on exactly the edge the change created.
+     *    Two things fix it together: this honest answer, and `Portal.csrf()`
+     *    now reading every carrier rather than the meta tag alone.
+     *
+     * @param {Object} response - Parsed JSON answer from the portal
+     * @returns {boolean} True when a token was found AND written to a carrier
+     */
+    function rememberCsrf(response) {
+        if (!response || typeof response !== 'object') {
+            return false;
+        }
+
+        // Checked in order, and each one only when the one before it yielded
+        // nothing — so an envelope whose meta carries no token can still be
+        // read for a top-level one, rather than stopping at the envelope.
+        var token = null;
+        if (response.meta && typeof response.meta.csrfToken === 'string' && response.meta.csrfToken !== '') {
+            token = response.meta.csrfToken;
+        }
+        if (!token && typeof response.csrfToken === 'string') {
+            token = response.csrfToken;
+        }
+        if (!token && typeof response.csrf_token === 'string') {
+            token = response.csrf_token;
+        }
+
+        // An empty string is not a token. Treat it as nothing rather than
+        // writing it into a carrier.
+        if (!token) {
+            return false;
+        }
+
+        // Hand back whether it was really stored, not merely whether it was
+        // found. See the warning above for what an unconditional true cost.
+        return writeCsrf(token);
     }
 
     /* ========================================================================
@@ -496,8 +746,97 @@
         initPasswordMeters();
     }
 
+    /* ========================================================================
+       5a. Portal.url() — an address inside the organisation being looked at
+       ======================================================================== */
+
+    /**
+     * The address of a portal page, for a script FILE to ask for.
+     *
+     *     fetch(Portal.url('api/tours/active'))
+     *
+     * WHY IT EXISTS (#536). One installation can serve several
+     * organisations, told apart by the first part of the address:
+     * "/north/calendar" is the North organisation's calendar. A script file
+     * is the same file for every organisation and has no PHP in it, so it
+     * cannot know that part. An address written out bare in a script
+     * ("/api/tours/active") therefore asked the DEFAULT organisation,
+     * whichever one the person was looking at.
+     *
+     * HOW IT KNOWS. The page header prints the organisation's front address
+     * once, as <meta name="portal-base" content="/north/">. This puts the
+     * page's name after it. On an ordinary installation the tag is not
+     * printed at all, and a missing tag means "/", so the answer there is
+     * the plain address, exactly as before.
+     *
+     * The tag is read each time, not once when this file loads: it costs
+     * nothing, and a script that runs before the header has been read in
+     * full cannot be left holding the wrong answer.
+     *
+     * WHAT IT CANNOT DO
+     *   - It does not check that the page exists.
+     *   - On a page that prints its own <head> without the shared header
+     *     there is no tag, so it gives the plain address. Such a page must
+     *     print the tag itself.
+     *   - It is for the portal's own pages only. Do not use it for a file
+     *     under /assets/, or any other real file in the web folder: the web
+     *     server answers those itself and an organisation's part in front
+     *     would break them.
+     *   - It is not a filter for text a visitor typed. It refuses the two
+     *     shapes below; it does not judge anything else about a route.
+     *
+     * WHAT IT REFUSES, AND WHY. The answer always starts with one "/", so
+     * that it is an address on THIS site. Three kinds of character straight
+     * after that "/" would make a browser read it as ANOTHER site: a second
+     * "/" ("//host"), a backslash (browsers read "\" as "/"), and a tab,
+     * line break or other control character (browsers drop those, so
+     * "/<tab>/host" is "//host" too). So:
+     *   - a tag whose content does not start with exactly one "/" followed
+     *     by something harmless is not believed, and the answer is built as
+     *     if there were no tag;
+     *   - a route that starts that way (once its leading "/" are taken
+     *     off) is refused, and the answer is the organisation's front page.
+     * This used to believe both. No caller passes a visitor's text today,
+     * and the page's own policy blocks requests to other sites, so nothing
+     * could use it; the refusal is here so that it stays that way.
+     *
+     * @param {string} route  The page's address, with or without a leading
+     *                        "/", and with any "?…" it needs.
+     * @returns {string}      The address to ask for.
+     */
+    function portalUrl(route) {
+        var tag  = document.querySelector('meta[name="portal-base"]');
+        var base = tag !== null ? (tag.getAttribute('content') || '/') : '/';
+        if (/^\/(?![\/\\\u0000-\u001f\u007f])/.test(base) === false) {
+            base = '/';
+        }
+        var page = String(route).replace(/^\/+/, '');
+        if (/^[\\\u0000-\u001f\u007f]/.test(page) === true) {
+            page = '';
+        }
+
+        // Exactly one "/" between the two, however either was written.
+        return base.replace(/\/+$/, '') + '/' + page;
+    }
+
     // Expose public API on window.Portal
     window.Portal = window.Portal || {};
+    window.Portal.url = portalUrl;
     window.Portal.fetch = portalFetch;
     window.Portal.toast = showToast;
+    // 🔄 Published so a page that posts with its own `fetch()` — rather than
+    //    through Portal.fetch above — still keeps the anti-forgery token
+    //    current without writing its own copy of this. Read the token with
+    //    Portal.csrf() AT THE MOMENT OF POSTING, never once at page load, and
+    //    hand every answer to Portal.rememberCsrf(). See #634.
+    //
+    //    Portal.writeCsrf(token) is for the caller that has already pulled the
+    //    token out of an answer shape this file does not know. It is the ONE
+    //    place the three carriers are written (#768) — the meta tag, every
+    //    form's hidden field, and every [data-csrf] element. A caller that
+    //    writes a carrier itself is a fourth copy waiting to go stale; extend
+    //    writeCsrf instead.
+    window.Portal.csrf = getMetaCsrf;
+    window.Portal.rememberCsrf = rememberCsrf;
+    window.Portal.writeCsrf = writeCsrf;
 })();

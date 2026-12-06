@@ -78,19 +78,47 @@ if (function_exists('render_day_columns') === false) {
             $dayKeys[] = $k;
         }
 
+        // 🕰️ #777 part two. `startDateTime`/`endDateTime` are readings on the
+        //    EVENT's own clock. `new DateTimeImmutable()` of them used PHP's
+        //    default zone, so on the morning the clocks go forward a reading
+        //    inside the missing hour was drawn an hour low in the column (and
+        //    in a zone that skips 23:00, in the NEXT day's column).
+        //    `wallClockReading()` gives objects that cannot move -- and the
+        //    day columns they are compared with must be readings TOO: `$days`
+        //    arrive from the router in PHP's default zone, and comparing a
+        //    reading with one of those would compare across two clocks. So
+        //    each column's bounds are rebuilt from its date as readings.
         foreach ($events as $ev) {
-            $start = new DateTimeImmutable((string) $ev['startDateTime']);
+            $start = \Portal\Core\I18n::wallClockReading((string) $ev['startDateTime']);
+            if ($start === null) {
+                continue;
+            }
             $end   = isset($ev['endDateTime']) === true && $ev['endDateTime'] !== null
-                ? new DateTimeImmutable((string) $ev['endDateTime'])
+                ? (\Portal\Core\I18n::wallClockReading((string) $ev['endDateTime']) ?? $start->modify('+1 hour'))
                 : $start->modify('+1 hour');
             $isAllDay = (int) ($ev['isAllDay'] ?? 0) === 1;
 
+            // 📆 WHICH DAYS IT IS ON: `I18n::wallClockDaySpan()`, the ONE place a
+            //    page asks it (#806, #811). This was an overlap test of the
+            //    event against each column's 00:00:00-23:59:59, and an END OF
+            //    EXACTLY 00:00:00 touches the next column's first second — so an
+            //    evening event ending at midnight was ALSO drawn in the next
+            //    day's column, as a 15-minute sliver at the top (the drawing
+            //    never shows less than 15 minutes), while the month grid and
+            //    the attendance register, which ask the span, left that day
+            //    out. Same rule everywhere now: an end at 00:00:00 does not
+            //    occupy its own day. The end passed is the one this grid draws
+            //    (the stored end, or an hour after the start when there is
+            //    none), so an event with no end that runs past midnight on the
+            //    grid still shows its part of the next day, as before.
+            $span = \Portal\Core\I18n::wallClockDaySpan($start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s'));
+            if ($span === null) {
+                continue;
+            }
+
             foreach ($days as $d) {
-                $dStart = $d->setTime(0, 0, 0);
-                $dEnd   = $d->setTime(23, 59, 59);
-                // overlap test
-                if ($start <= $dEnd && $end >= $dStart) {
-                    $k = $d->format('Y-m-d');
+                $k = $d->format('Y-m-d');
+                if (strcmp($k, $span['first']) >= 0 && strcmp($k, $span['last']) <= 0) {
                     if ($isAllDay === true) {
                         $allDayByDay[$k][] = $ev;
                     } else {
@@ -148,7 +176,7 @@ if (function_exists('render_day_columns') === false) {
                         <div class="portal-cal-allday-cell">
                             <?php foreach ($allDayByDay[$k] as $ev): ?>
                                 <a class="portal-cal-event portal-cal-event-allday"
-                                   href="/calendar/event?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
+                                   href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                                    style="--ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                                    title="<?php echo $esc((string) $ev['eventName']); ?>">
                                     <?php echo $esc((string) $ev['eventName']); ?>
@@ -182,12 +210,14 @@ if (function_exists('render_day_columns') === false) {
                         <!-- Events absolutely positioned -->
                         <?php foreach ($byDay[$k] as $ev): ?>
                             <?php
-                            $colDate = new DateTimeImmutable($k);
-                            $colStart = $colDate->setTime(0, 0, 0);
-                            $colEnd   = $colDate->setTime(23, 59, 59);
-                            $evStart  = new DateTimeImmutable((string) $ev['startDateTime']);
+                            // #777: readings on both sides -- see the bucketing above.
+                            // (Bucketing skipped any row whose start is not a reading,
+                            // so `$evStart` is never null here.)
+                            $colStart = \Portal\Core\I18n::wallClockReading($k . ' 00:00:00');
+                            $colEnd   = \Portal\Core\I18n::wallClockReading($k . ' 23:59:59');
+                            $evStart  = \Portal\Core\I18n::wallClockReading((string) $ev['startDateTime']);
                             $evEnd    = $ev['endDateTime'] !== null
-                                ? new DateTimeImmutable((string) $ev['endDateTime'])
+                                ? (\Portal\Core\I18n::wallClockReading((string) $ev['endDateTime']) ?? $evStart->modify('+1 hour'))
                                 : $evStart->modify('+1 hour');
 
                             // Clip to the visible column window
@@ -203,7 +233,7 @@ if (function_exists('render_day_columns') === false) {
                             $height = ($duration  / 60) * $pxPerHour;
                             ?>
                             <a class="portal-cal-event portal-cal-event-timed <?php echo (int) ($ev['isFeatured'] ?? 0) === 1 ? 'is-featured' : ''; ?>"
-                               href="/calendar/event?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
+                               href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                                style="top: <?php echo (int) round($top); ?>px; height: <?php echo (int) round($height); ?>px; --ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                                title="<?php echo $esc($evStart->format('H:i') . ' – ' . $evEnd->format('H:i') . ' · ' . (string) $ev['eventName']); ?>">
                                 <div class="portal-cal-event-time small">

@@ -5,7 +5,7 @@
  * Admin — Geocoding integration settings 🌍 (#456 Chunk A)
  * -----------------------------------------------------------------------------
  * Provider chain: Google (when a key is set) -> OpenStreetMap Nominatim
- * fallback (<=1 request/second, cached, attribution required). Nominatim
+ * fallback (the portal waits about a second between its own calls, cached, attribution required). Nominatim
  * requires a descriptive User-Agent built from the product name/version +
  * an admin contact address (`privacy.contactEmail`, falling back to
  * `mail.defaultFromAddress`).
@@ -14,8 +14,9 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.4.0
+ * @version   1.5.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/456
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/943
  * -----------------------------------------------------------------------------
  */
 
@@ -23,7 +24,9 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -32,8 +35,18 @@ if (App::isAdmin() === false) {
     return;
 }
 
-$hasGoogleKey = ((string) (App::settings('geo.google.apiKey') ?? '')) !== '';
-$autoGeocode  = (string) (App::settings('geo.autoGeocode') ?? 'false') === 'true';
+// 🏢 THE INSTALLATION'S OWN ROWS, never the merged settings (#943, #674). save.php
+//    writes both of these installation-wide (`siteID IS NULL`), so the box and the
+//    "configured" badge must show THAT row. WHAT WAS WRONG: they were read from the
+//    merged settings, where the open organisation's own row has already won, so a
+//    global administrator who opened this page inside such an organisation saw ITS
+//    switch, pressed Save without touching anything, and made it every organisation's.
+$hasGoogleKey = ((string) (InstallationSettings::value('geo.google.apiKey') ?? '')) !== '';
+$autoGeocode  = (string) (InstallationSettings::value('geo.autoGeocode') ?? 'false') === 'true';
+// 🔎 Said on the page when this organisation uses something else (names only).
+$installWideDiffering = InstallationSettings::differsHere('geo');
+// 📮 The contact Nominatim is told is the EFFECTIVE one for this organisation:
+//    it is what the lookup really sends, and this page does not save it.
 $contactEmail = (string) (App::settings('privacy.contactEmail') ?? '');
 if ($contactEmail === '') {
     $contactEmail = (string) (App::settings('mail.defaultFromAddress') ?? '');
@@ -60,7 +73,7 @@ $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
 $pageTitle   = 'Geocoding Integration';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => '/', 'Admin' => '/admin', 'Integrations' => '/admin/integrations', 'Geocoding' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Geocoding' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -72,22 +85,41 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <h1 class="mb-3"><i class="fa-solid fa-earth-europe me-2"></i>Geocoding Integration</h1>
 <p class="text-secondary">
-    Converts an address to coordinates (and back). Provider chain: <strong>Google</strong> when a key
-    is set below, otherwise <strong>OpenStreetMap Nominatim</strong> — throttled to one request per
-    second and cached, so a given address is only ever geocoded once.
+    Finds the map position (coordinates) for an address. When a key is set below, <strong>Google</strong>
+    is asked first; if it has no answer, or its answer is not a usable map position, <strong>OpenStreetMap
+    Nominatim</strong> is asked instead. With no key, only Nominatim is asked. The portal waits about a
+    second between its own calls to Nominatim, as its rules ask, but two look-ups made at the same
+    moment are not held apart.
+    A usable answer is kept, so the same address limited to the same country is normally looked up
+    only once; an address that got no usable answer is asked again the next time.
 </p>
+<?php
+// 📝 #1034 (12 November 2026): this used to say "Google when a key is set,
+//    otherwise Nominatim" and "a given address is only ever geocoded once".
+//    Neither was true: a failed or unusable Google answer falls through to
+//    Nominatim, an answer that is not a real position is never kept (so it is
+//    asked again), and since #1035 the same address is kept once per country.
+//    Round 3 (12 November 2026) removed two more untrue claims: "(and back)" —
+//    nothing turns coordinates into an address, `Geocoder::reverse()` has
+//    never had a caller (`git log -S"Geocoder::reverse" e3f8cbc1 -- web/` shows only
+//    3694c693; 44970579 adds the name only in comments) — and "at most once a
+//    second", which the spacing cannot
+//    guarantee because nothing locks it (see Geocoder::throttle()).
+?>
 
 <div class="alert alert-info small">
     Nominatim's usage policy requires a descriptive User-Agent identifying this install and an admin
     contact. That contact currently resolves to
     <code><?php echo $contactEmail !== '' ? htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8') : 'not set'; ?></code>
-    (<a href="/admin/settings">privacy.contactEmail</a>, falling back to <code>mail.defaultFromAddress</code>).
+    (<a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">privacy.contactEmail</a>, falling back to <code>mail.defaultFromAddress</code>).
 </div>
+
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
 
 <div class="card mb-4">
     <div class="card-header"><strong>Provider</strong></div>
     <div class="card-body">
-        <form method="post" action="/admin/integrations/geocoding/save" class="row g-3">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
 
             <div class="col-md-6">
@@ -112,12 +144,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </form>
 
-        <form method="post" action="/admin/integrations/geocoding/test" class="mt-3 pt-3 border-top">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding/test'), ENT_QUOTES, 'UTF-8'); ?>" class="mt-3 pt-3 border-top">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
             <button class="btn btn-outline-secondary" type="submit">
                 <i class="fa-solid fa-plug me-1"></i>Test connection
             </button>
-            <small class="text-muted d-block mt-1">Geocodes a fixed test address through the live provider chain.</small>
+            <small class="text-muted d-block mt-1">Looks up a fixed test address with the providers themselves (never a kept answer) and says which one answered.</small>
         </form>
     </div>
 </div>
@@ -138,6 +170,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
-<a href="/admin/integrations" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Integrations</a>
+<a href="<?php echo htmlspecialchars(Site::url('admin/integrations'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Integrations</a>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

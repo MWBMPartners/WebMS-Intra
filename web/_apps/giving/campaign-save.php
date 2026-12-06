@@ -49,40 +49,64 @@ $userId = (int) ($_SESSION['user_id'] ?? 0);
 $campaignId  = (int) ($_POST['campaignID'] ?? 0);
 $name        = trim((string) ($_POST['name'] ?? ''));
 $description = trim((string) ($_POST['description'] ?? ''));
-$goalAmount  = Giving::parseAmount((string) ($_POST['goalAmount'] ?? ''));
+// 💷 Read by the ONE converter, Currency::parseAmount() (#1004), in the
+//    campaign's own currency: an existing campaign keeps its own (D-139), a new
+//    one is in the organisation's. A figure it refuses is said back below.
+$goalCurrency = \Portal\Core\Currency::ofSite();
+if ($campaignId > 0) {
+    $cur = $db->prepare('SELECT `currency` FROM `tblPledgeCampaigns` WHERE `campaignID` = ? AND `siteID` = ? LIMIT 1');
+    $cur->bind_param('ii', $campaignId, $siteId);
+    $cur->execute();
+    $curRow = $cur->get_result()->fetch_assoc();
+    $cur->close();
+    $goalCurrency = is_array($curRow) === true ? (string) $curRow['currency'] : $goalCurrency;
+}
+$goalTyped   = is_string($_POST['goalAmount'] ?? null) === true ? (string) $_POST['goalAmount'] : '';
+$goalAmount  = \Portal\Core\Currency::parseAmount($goalTyped, $goalCurrency);
 $startDate   = (string) ($_POST['startDate'] ?? '');
 $endDateRaw  = trim((string) ($_POST['endDate'] ?? ''));
 $endDate     = $endDateRaw === '' ? null : $endDateRaw;
 $isActive    = isset($_POST['isActive']) ? 1 : 0;
 
 // 🛡️ Validation — a rejected save must never touch the DB (#299 edge case 2).
-if ($name === '' || $goalAmount <= 0 || $startDate === '' || strtotime($startDate) === false) {
+if (trim($goalTyped) !== '' && is_string($goalAmount) === true) {
+    $_SESSION['flash_msg']  = 'Goal amount: ' . $goalAmount . ' Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('giving/campaigns'));
+    exit();
+}
+if ($name === '' || is_string($goalAmount) === true || $goalAmount <= 0 || $startDate === '' || strtotime($startDate) === false) {
     $_SESSION['flash_msg']  = 'Name, a positive goal amount, and a valid start date are required.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/campaigns');
+    header('Location: ' . Site::url('giving/campaigns'));
     exit();
 }
 if ($endDate !== null && (strtotime($endDate) === false || $endDate < $startDate)) {
     $_SESSION['flash_msg']  = 'End date must be a valid date on or after the start date.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /giving/campaigns');
+    header('Location: ' . Site::url('giving/campaigns'));
     exit();
 }
 
 $settings   = App::settings()['giving'] ?? [];
-$currency   = (string) ($settings['currency'] ?? 'GBP');
+// 💷 A NEW campaign is in the organisation's currency. An existing one KEEPS its
+//    own (#966, D-139, round 3 of the check): the form has no currency field, so
+//    an update never names the column. Writing today's currency here used to
+//    relabel an old campaign's goal after the organisation changed currency,
+//    drop its own gifts from the goal and reshow its pledges in the new money.
+$currency   = \Portal\Core\Currency::ofSite();
 $descParam  = $description === '' ? null : $description;
 
 if ($campaignId > 0) {
     // ✏️ Update — siteID-scoped so a cross-site id can never be edited.
     $stmt = $db->prepare(
-        'UPDATE tblPledgeCampaigns SET name = ?, description = ?, goalAmountPence = ?, currency = ?, '
+        'UPDATE tblPledgeCampaigns SET name = ?, description = ?, goalAmountPence = ?, '
         . 'startDate = ?, endDate = ?, isActive = ? WHERE campaignID = ? AND siteID = ?'
     );
     if ($stmt !== false) {
         $stmt->bind_param(
-            'ssisssiii',
-            $name, $descParam, $goalAmount, $currency, $startDate, $endDate, $isActive, $campaignId, $siteId
+            'ssissiii',
+            $name, $descParam, $goalAmount, $startDate, $endDate, $isActive, $campaignId, $siteId
         );
         $stmt->execute();
         $stmt->close();
@@ -111,5 +135,5 @@ if ($campaignId > 0) {
     $_SESSION['flash_type'] = 'success';
 }
 
-header('Location: /giving/campaigns');
+header('Location: ' . Site::url('giving/campaigns'));
 exit();

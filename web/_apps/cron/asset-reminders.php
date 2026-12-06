@@ -74,6 +74,8 @@ use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
+use Portal\Core\PortalAddress;
+use Portal\Core\ScheduledJobs;
 use Portal\Core\Settings;
 use Portal\Core\Site;
 
@@ -89,31 +91,36 @@ if ($expected === '' || hash_equals($expected, $incoming) === false) {
     exit('Forbidden');
 }
 
+// ⏰ The token was accepted, so this really is the scheduler
+//    calling. Record that the job began (#775). AFTER the gate
+//    on purpose: a request with the wrong token must never be
+//    able to make a job that has stopped look alive.
+ScheduledJobs::began(App::db(), 'cron/asset-reminders');
+
 header('Content-Type: text/plain; charset=utf-8');
 
 if ((string) Settings::get('assets.reminders_enabled', '1') !== '1') {
     echo 'Asset reminders disabled';
+    // ⏰ A FINISH, because a setting switches asset reminders off (#775). This path is the job
+    //    doing what it was told, not failing to run, and a start
+    //    with no finish would report it as having died part-way
+    //    — a job working as configured read as broken, for ever.
+    ScheduledJobs::finished(App::db(), 'cron/asset-reminders', ScheduledJobs::OUTCOME_REFUSED);
     exit();
 }
 
 $db = App::db();
 
 // -----------------------------------------------------------------------------
-// 🔗 Absolute /assets/item?id=… link for a reminder email. Same
-// scheme+host resolution as AssetRegister::siteBaseUrl() (private to that
-// class) — duplicated here rather than exposed, matching the existing
-// house convention of small per-call-site scheme+host resolution (see
-// Newsletter::baseUrl(), PrayerChain's own inline resolution). $_SERVER
-// values are set by the webserver from the connection itself, never from
-// a request body.
+// 🔗 The link in each reminder comes from PortalAddress::linkHtml(), for the
+// organisation whose reminder it is (#500). This file used to hold a helper
+// of its own that put the request's host name in front of the page
+// ($_SERVER['HTTP_HOST'], or "localhost" when there was none). This job is
+// started by ONE request and works through EVERY organisation, so that gave
+// organisation B the address of whoever started the job, and no "/<B's
+// key>/" where organisations are told apart by the first part of the
+// address. With no address to give, the reminder still goes, without a link.
 // -----------------------------------------------------------------------------
-function assetReminderUrl(int $assetId): string
-{
-    $https  = (string) ($_SERVER['HTTPS'] ?? '');
-    $scheme = ($https !== '' && $https !== 'off') ? 'https' : 'http';
-    $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    return $scheme . '://' . $host . '/assets/item?id=' . $assetId;
-}
 
 /**
  * Send one reminder email to every valid address in $recipients, UNLESS
@@ -127,8 +134,11 @@ function assetReminderUrl(int $assetId): string
  *
  * @param string[] $recipients
  *
- * @return int|null Recipients actually mailed, or NULL when this due item
- *         was already handled by an earlier run (nothing sent this call).
+ * @return int|null Recipients a mail service ACCEPTED a reminder for in this
+ *         run, or NULL when this due item was already handled by an earlier
+ *         run (nothing sent this call). A reminder that was only kept in the
+ *         mail queue (#592) is not counted: the job reports those as
+ *         "waiting" at the end. (It used to be counted as sent.)
  */
 function sendAssetReminder(
     \mysqli $db,
@@ -164,7 +174,7 @@ function sendAssetReminder(
     $sent = 0;
     foreach (array_unique($recipients) as $email) {
         if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
-            if (Mailer::send($email, $subject, $bodyHtml) === true) {
+            if (Mailer::send($email, $subject, $bodyHtml) === true && Mailer::lastOutcome() === Mailer::OUTCOME_SENT) {
                 $sent++;
             }
         }
@@ -297,7 +307,7 @@ foreach ($siteIds as $siteId) {
               . ' has ' . htmlspecialchars(ucfirst((string) $m['maintType']), ENT_QUOTES, 'UTF-8') . ' due on '
               . htmlspecialchars($dueDate, ENT_QUOTES, 'UTF-8') . '.</p>'
               . '<p>' . htmlspecialchars((string) $m['title'], ENT_QUOTES, 'UTF-8') . '</p>'
-              . '<p><a href="' . htmlspecialchars(assetReminderUrl($assetId), ENT_QUOTES, 'UTF-8') . '">View this asset</a></p>';
+              . PortalAddress::linkHtml('assets/item?id=' . $assetId, 'View this asset', $siteId);
 
         $sent = sendAssetReminder($db, $siteId, 'maintenance', (int) $m['maintID'], $assetId, $dueDate, 'maintenance', $subject, $body, $recipients);
         if ($sent === null) {
@@ -324,7 +334,7 @@ foreach ($siteIds as $siteId) {
         $body = '<p><strong>' . htmlspecialchars($assetName, ENT_QUOTES, 'UTF-8') . '</strong>'
               . ($w['assetTagCode'] !== null ? ' (' . htmlspecialchars((string) $w['assetTagCode'], ENT_QUOTES, 'UTF-8') . ')' : '')
               . '&#39;s warranty expires on ' . htmlspecialchars($dueDate, ENT_QUOTES, 'UTF-8') . '.</p>'
-              . '<p><a href="' . htmlspecialchars(assetReminderUrl($assetId), ENT_QUOTES, 'UTF-8') . '">View this asset</a></p>';
+              . PortalAddress::linkHtml('assets/item?id=' . $assetId, 'View this asset', $siteId);
 
         $sent = sendAssetReminder($db, $siteId, 'warranty', $assetId, $assetId, $dueDate, 'asset', $subject, $body, $recipients);
         if ($sent === null) {
@@ -361,7 +371,7 @@ foreach ($siteIds as $siteId) {
               // 🔐 insurancePolicyNumber is deliberately NEVER interpolated
               // into this body — a reference number is exactly the kind of
               // quasi-secret this codebase avoids putting in outbound mail.
-              . '<p><a href="' . htmlspecialchars(assetReminderUrl($assetId), ENT_QUOTES, 'UTF-8') . '">View this asset</a></p>';
+              . PortalAddress::linkHtml('assets/item?id=' . $assetId, 'View this asset', $siteId);
 
         $sent = sendAssetReminder($db, $siteId, 'insurance', $assetId, $assetId, $dueDate, 'asset', $subject, $body, $recipients);
         if ($sent === null) {
@@ -396,7 +406,7 @@ foreach ($siteIds as $siteId) {
               . htmlspecialchars($direction, ENT_QUOTES, 'UTF-8') . ') was due back on '
               . htmlspecialchars($dueDate, ENT_QUOTES, 'UTF-8') . ' and is now overdue.</p>'
               . '<p>Counterparty: ' . htmlspecialchars((string) $loan['counterpartyDisplayName'], ENT_QUOTES, 'UTF-8') . '</p>'
-              . '<p><a href="' . htmlspecialchars(assetReminderUrl($assetId), ENT_QUOTES, 'UTF-8') . '">View this asset</a></p>';
+              . PortalAddress::linkHtml('assets/item?id=' . $assetId, 'View this asset', $siteId);
 
         $sent = sendAssetReminder($db, $siteId, 'loan-overdue', $loanId, $assetId, $dueDate, 'loan', $subject, $body, $recipients);
         if ($sent === null) {
@@ -460,6 +470,14 @@ foreach ($grandTotals as $family => $t) {
         $t['skipped']
     );
 }
+// ⏰ THE WORK IS DONE, so record the finish (#775). A run that
+//    began and never reached here leaves `finishedAtUtc` empty,
+//    which is how a job dying part-way is told apart from one
+//    that is not being called at all.
+ScheduledJobs::finished(App::db(), 'cron/asset-reminders');
+
+// ⏳ Reminders only KEPT in the mail queue in this run (#592): not sent yet.
+echo "waiting-in-mail-queue=" . Mailer::keptThisRequest() . "\n";
 echo "valuationsWritten=" . $grandValuationsWritten . "\n";
 echo "foundReportsPurged=" . $grandFoundReportsPurged . "\n";
 echo "scanLogPurged=" . $grandScanLogPurged . "\n";

@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 $pageTitle   = 'Help - Treasury';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => '/', 'Help' => '/help', 'Treasury' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Treasury' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -24,10 +24,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- Treasury Guide -->
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-sterling-sign me-2"></i>Treasury Guide</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-money-bill-wave me-2"></i>Treasury Guide</h1>
         <p class="text-secondary mb-0">For treasury staff: processing reimbursements and recording payments.</p>
     </div>
-    <a href="/help" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
     </a>
 </div>
@@ -36,7 +36,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="alert alert-info d-flex gap-2 mb-4" role="alert">
     <i class="fa-solid fa-building-columns mt-1"></i>
     <div>
-        <strong>Who is this for?</strong> This guide is for treasury or finance team members responsible for processing reimbursements. If you need to submit claims, see the <a href="/help/expenses" class="alert-link">Expenses Guide</a>. If you need to approve claims, see the <a href="/help/approvals" class="alert-link">Approvals Guide</a>.
+        <strong>Who is this for?</strong> This guide is for treasury or finance team members responsible for processing reimbursements. If you need to submit claims, see the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Expenses Guide</a>. If you need to approve claims, see the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/approvals'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Approvals Guide</a>.
     </div>
 </div>
 
@@ -59,12 +59,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <p>The treasury dashboard lists all expense claims that have been <strong>approved</strong> and are awaiting reimbursement.</p>
 
+    <div class="alert alert-warning d-flex gap-2 mb-3" role="alert">
+        <i class="fa-solid fa-lock mt-1"></i>
+        <div>
+            <strong>Who can open it:</strong> only a person who holds the <strong>Treasurer</strong> role in this organisation, or an administrator. Everybody else &mdash; including a treasurer of a <em>different</em> organisation on the same portal &mdash; sees an &ldquo;Access Denied&rdquo; page and none of the claims. If you process payments and cannot open the page, ask an administrator of your organisation to give you the Treasurer role (Admin &rarr; Users &rarr; the <strong>Roles</strong> button).
+        </div>
+    </div>
+
     <div class="list-group list-group-flush mb-3">
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">1</span>
             <div>
-                <strong>Navigate to the Treasury section</strong>
-                <p class="mb-0 small text-secondary">Access the treasury page via the Expenses navigation. You will see the heading <strong>"Treasury -- Approved Claims"</strong>.</p>
+                <strong>Open the Treasury page</strong>
+                <p class="mb-0 small text-secondary">Go to <code>/expenses/treasury</code> on your organisation's own address. There is no menu entry for it: type or bookmark the address, or use the <strong>Go to Treasury</strong> button that treasurers and administrators see on an approved claim's page. You will see the heading <strong>"Treasury -- Approved Claims"</strong>.</p>
             </div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
@@ -82,6 +89,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <strong>Note:</strong> If there are no approved claims awaiting payment, you will see a blue information banner stating "No approved claims awaiting reimbursement."
         </div>
     </div>
+
+    <?php // #545: why a treasurer's own approved claim is missing from the list. ?>
+    <p class="mb-0">
+        <strong>Your own claims are not listed.</strong> Nobody records their own expense claim as paid, so a claim you
+        made yourself is left off this list and the portal refuses if you try to pay it. Another treasurer or an
+        administrator must pay it.
+    </p>
+
+    <?php // #648 / D-040: a treasurer may download the claims spreadsheet, and sees every claim in it. ?>
+    <p class="mb-0 mt-3">
+        <strong>A spreadsheet of every claim.</strong> As a treasurer you can open any claim in your organisation,
+        and the <strong>Export</strong> button on the <code>/expenses/approve</code> page downloads every claim as a
+        spreadsheet (claim number, claimant, department, title, date, amount and status).
+    </p>
 </div>
 
 <!-- Section 2: Recording a Reimbursement -->
@@ -123,7 +144,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-success rounded-pill mt-1">5</span>
             <div>
                 <strong>Click "Mark as Reimbursed"</strong>
-                <p class="mb-0 small text-secondary">The claim status will change to <span class="portal-badge portal-badge-paid"><i class="fa-solid fa-sterling-sign"></i> Reimbursed</span> and it will be removed from the treasury queue.</p>
+                <p class="mb-0 small text-secondary">The claim status will change to <span class="portal-badge portal-badge-paid"><i class="fa-solid fa-money-bill-wave"></i> Reimbursed</span> and it will be removed from the treasury queue.</p>
             </div>
         </div>
     </div>
@@ -223,10 +244,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- Navigation -->
 <div class="d-flex justify-content-between">
-    <a href="/help/approvals" class="btn btn-outline-secondary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/approvals'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i>Approvals Guide
     </a>
-    <a href="/help/admin" class="btn btn-primary">
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
         Admin Guide<i class="fa-solid fa-arrow-right ms-1"></i>
     </a>
 </div>

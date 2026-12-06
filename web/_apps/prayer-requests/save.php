@@ -26,10 +26,11 @@ use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\PrayerChain;
 use Portal\Core\Site;
+use Portal\Core\RateLimiter;
 
 // 🛡️ Only POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /prayer-requests/submit', true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit'), true, 302);
     exit();
 }
 
@@ -38,14 +39,14 @@ Auth::requireLogin();
 
 // 🚦 Feature gate
 if ((App::settings('prayer-requests.enabled') ?? 'true') !== 'true') {
-    header('Location: /prayer-requests', true, 302);
+    header('Location: ' . Site::url('prayer-requests'), true, 302);
     exit();
 }
 
 // 🔐 CSRF
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     Logger::activity('PrayerRequestRejected', 'Invalid CSRF on prayer-requests/save');
-    header('Location: /prayer-requests/submit?err=' . urlencode('Security check failed. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Security check failed. Please try again.'), true, 302);
     exit();
 }
 
@@ -57,7 +58,7 @@ $isAnonymous = isset($_POST['isAnonymous']) === true && $_POST['isAnonymous'] ==
 
 // 🛡️ Validate
 if ($subject === '' || $body === '') {
-    header('Location: /prayer-requests/submit?err=' . urlencode('Subject and request text are required.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Subject and request text are required.'), true, 302);
     exit();
 }
 if (mb_strlen($subject) > 255) {
@@ -86,13 +87,17 @@ $siteId = Site::id();
 $user   = App::user();
 $userId = (int) ($user['userID'] ?? 0);
 
-$ip = $_SERVER['HTTP_CF_CONNECTING_IP']
-    ?? $_SERVER['HTTP_X_FORWARDED_FOR']
-    ?? $_SERVER['REMOTE_ADDR']
-    ?? '';
-if (str_contains((string) $ip, ',') === true) {
-    $ip = trim(explode(',', (string) $ip)[0]);
-}
+// 🛑 This used to read the Cloudflare and X-Forwarded-For headers directly and
+//    believe them. Anybody can send those headers, so anybody could claim any
+//    address they liked. RateLimiter::clientIp() is now the ONE place in the
+//    portal that decides which address to believe: it trusts those headers only
+//    when the request really arrived through a proxy listed in the
+//    portal.trustedProxies setting, and otherwise uses the address the
+//    connection actually came from. Delegating means a fix to that rule reaches
+//    this code too, instead of this copy quietly drifting out of step - which is
+//    exactly how it went wrong. Here the address is written into the prayer
+//    request, a record that is only worth keeping if it is true.
+$ip = RateLimiter::clientIp();
 $ip = mb_substr((string) $ip, 0, 45);
 
 // 💾 Insert
@@ -103,7 +108,7 @@ $stmt = $mysqli->prepare(
 );
 if ($stmt === false) {
     Logger::errorPlatform('MySQL', 'Error', 'PR_INSERT_PREP', $mysqli->error, '');
-    header('Location: /prayer-requests/submit?err=' . urlencode('Something went wrong. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Something went wrong. Please try again.'), true, 302);
     exit();
 }
 
@@ -124,7 +129,7 @@ $stmt->close();
 
 if ($ok === false) {
     Logger::errorPlatform('MySQL', 'Error', 'PR_INSERT_FAIL', $mysqli->error, '');
-    header('Location: /prayer-requests/submit?err=' . urlencode('Failed to save your request. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Failed to save your request. Please try again.'), true, 302);
     exit();
 }
 
@@ -145,8 +150,8 @@ PrayerChain::maybeAutoAssign($siteId, $newId);
 
 // 🔀 Redirect — pending shows a "thanks, awaiting review" message; active jumps straight to view
 if ($initialStatus === 'pending') {
-    header('Location: /prayer-requests?submitted=1', true, 302);
+    header('Location: ' . Site::url('prayer-requests') . '?submitted=1', true, 302);
 } else {
-    header('Location: /prayer-requests/view?id=' . $newId, true, 302);
+    header('Location: ' . Site::url('prayer-requests/view') . '?id=' . $newId, true, 302);
 }
 exit();

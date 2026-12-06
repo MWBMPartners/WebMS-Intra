@@ -22,6 +22,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Auth;
+use Portal\Core\Events;
+use Portal\Core\HiddenSeriesDates;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\Venues;
@@ -29,7 +31,7 @@ use Portal\Core\Venues;
 // 📌 Page metadata
 $pageTitle   = 'Manage Events';
 $pageSection = 'calendar';
-$breadcrumbs = ['Dashboard' => '/', 'Calendar' => '/calendar', 'Manage' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Calendar' => Site::url('calendar'), 'Manage' => ''];
 
 // 🛡️ Admin access check
 if (App::isAdmin() === false) {
@@ -43,17 +45,42 @@ $siteId = Site::id();
 // -----------------------------------------------------------------------------
 // 🔍 Check if we're editing a specific event
 // -----------------------------------------------------------------------------
-$editId    = (int) ($_GET['edit'] ?? 0);
-$editEvent = null;
+$editId     = (int) ($_GET['edit'] ?? 0);
+$editEvent  = null;
+// Set below when the date asked for is one of this organisation's HIDDEN dates (#1000).
+$hiddenEdit = null;
 $editPeople = [];
 
 if ($editId > 0) {
-    $stmt = $mysqli->prepare('SELECT * FROM tblEvents WHERE eventID = ? AND siteID = ? LIMIT 1');
+    // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one,
+    // so the manage form can never be opened to edit one.
+    $stmt = $mysqli->prepare('SELECT * FROM tblEvents WHERE eventID = ? AND siteID = ? AND externalFeedID IS NULL LIMIT 1');
     if ($stmt !== false) {
         $stmt->bind_param('ii', $editId, $siteId);
         $stmt->execute();
         $editEvent = $stmt->get_result()->fetch_assoc();
         $stmt->close();
+    }
+
+    // 🚫 A HIDDEN DATE IS NOT OPENED FOR EDITING (#1000).
+    //    This load has no `isDeleted` test on purpose — it is what lets the
+    //    page say WHY instead of a bare "not found" — so the test is here. A
+    //    hidden date's status decides what it comes back as (D-145 to D-147),
+    //    and the series bulk update and the events API already refuse to
+    //    change one; this form, and `save.php` behind it, used not to.
+    //
+    //    The words are truthful rather than "not found" because the row is
+    //    THIS organisation's (the load is scoped to `siteID`), and a hidden date
+    //    of an administrator's own organisation is no secret from them — its
+    //    series' bulk-edit page lists it. Another organisation's number never
+    //    gets this far: the load above finds nothing, exactly as before.
+    if ($editEvent !== null && (int) ($editEvent['isDeleted'] ?? 0) === 1) {
+        $hiddenSeries = $editEvent['seriesID'] === null ? null : (int) $editEvent['seriesID'];
+        $hiddenEdit   = [
+            'words'    => HiddenSeriesDates::editRefusalWords($hiddenSeries, false),
+            'seriesID' => $hiddenSeries,
+        ];
+        $editEvent = null;
     }
 
     if ($editEvent !== null) {
@@ -74,7 +101,7 @@ if ($editId > 0) {
         }
 
         $pageTitle = 'Edit: ' . $editEvent['eventName'];
-        $breadcrumbs = ['Dashboard' => '/', 'Calendar' => '/calendar', 'Manage' => '/calendar/manage', 'Edit' => ''];
+        $breadcrumbs = ['Dashboard' => Site::url(''), 'Calendar' => Site::url('calendar'), 'Manage' => Site::url('calendar/manage'), 'Edit' => ''];
     }
 }
 
@@ -105,8 +132,20 @@ if ($stmtType !== false) {
     $stmtType->close();
 }
 
+// 👁️ EventVisibility (#514 D5, fix round 1: checker finding 6 — a plan gap, not a slip in the
+// original build). Imported events are read-only, and so is any series that holds one
+// (calendar/manage/series.php enforces this on the series page itself) — but before this fix, this
+// drop-down still OFFERED an imported series to whoever is creating or editing an own event, and
+// manage/save.php below stored whatever seriesID was posted with no check at all. So an
+// administrator could put one of their own events inside a series the importer manages, silently
+// mixing the two. The same NOT EXISTS test the series page's own list uses is repeated here.
 $seriesList = [];
-$stmtSeries = $mysqli->prepare('SELECT seriesID, seriesName FROM tblEventSeries WHERE isActive = 1 AND siteID = ? ORDER BY seriesName');
+$stmtSeries = $mysqli->prepare(
+    'SELECT s.seriesID, s.seriesName FROM tblEventSeries s '
+    . 'WHERE s.isActive = 1 AND s.siteID = ? '
+    . '  AND NOT EXISTS (SELECT 1 FROM tblEvents xi WHERE xi.seriesID = s.seriesID AND xi.externalFeedID IS NOT NULL) '
+    . 'ORDER BY s.seriesName'
+);
 if ($stmtSeries !== false) {
     $stmtSeries->bind_param('i', $siteId);
     $stmtSeries->execute();
@@ -169,7 +208,10 @@ if ($editEvent === null) {
     $perPage = 25;
     $offset  = ($page - 1) * $perPage;
 
-    $conditions = ['e.isDeleted = 0', 'e.siteID = ?'];
+    // Imported events are read-only (#514 D5) and are managed at /admin/calendar/feeds instead;
+    // this keeps them off the manage list entirely, and off its count, so nobody can open a form
+    // that has nowhere to save.
+    $conditions = ['e.isDeleted = 0', 'e.siteID = ?', 'e.externalFeedID IS NULL'];
     $params = [$siteId];
     $types  = 'i';
 
@@ -201,6 +243,8 @@ if ($editEvent === null) {
     }
     $totalPages = max(1, (int) ceil($totalRows / $perPage));
 
+    // Imported events are read-only (#514 D5); $where already carries "e.externalFeedID IS NULL"
+    // from $conditions above, so this list never offers one to edit or delete.
     $sql = 'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.status, '
          . 'e.isPublic, e.isFeatured, c.categoryName, t.typeName, s.seriesName '
          . 'FROM tblEvents e '
@@ -235,14 +279,107 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
+<?php if ($hiddenEdit !== null): ?>
+    <?php
+    // 🚫 #1000: the edit address of a hidden date. Not dismissible and not the
+    //    flash box, so it can never be mistaken for the result of a save; the
+    //    list of live events is drawn below it as usual.
+    ?>
+    <div class="alert alert-warning" role="status" data-hidden-date-refusal>
+        <i class="fa-solid fa-eye-slash me-1"></i>
+        <?php echo htmlspecialchars($hiddenEdit['words'], ENT_QUOTES, 'UTF-8'); ?>
+        <?php if ($hiddenEdit['seriesID'] !== null): ?>
+            <a class="alert-link" href="<?php echo htmlspecialchars(Site::url('calendar/manage/series-edit') . '?seriesID=' . (int) $hiddenEdit['seriesID'], ENT_QUOTES, 'UTF-8'); ?>">Open its series' bulk-edit page</a>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
+
+<?php
+// 🕰️ Events saved with a time zone the portal cannot use (#604): found,
+//    counted and listed here for an administrator, and never changed for
+//    them. See Events::withUnknownZone() for why there can be any. A failure
+//    to look must not stop this page, so it is caught and logged.
+$unknownZoneEvents = ['count' => 0, 'events' => []];
+try {
+    $unknownZoneEvents = Events::withUnknownZone($mysqli, $siteId);
+} catch (\Throwable $e) {
+    error_log('Manage Events could not look for events with an unknown time zone: ' . $e->getMessage());
+}
+?>
+<?php if ($unknownZoneEvents['count'] > 0): ?>
+    <div class="alert alert-warning" role="alert" id="events-unknown-zone" data-count="<?php echo (int) $unknownZoneEvents['count']; ?>">
+        <p class="mb-2">
+            <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>
+            <strong><?php echo (int) $unknownZoneEvents['count']; ?> <?php echo $unknownZoneEvents['count'] === 1 ? 'event is' : 'events are'; ?> saved with a time zone the portal does not know.</strong>
+            Until the right one is chosen, <?php echo $unknownZoneEvents['count'] === 1 ? 'its times are' : 'their times are'; ?> read on this organisation's own clock (<?php echo htmlspecialchars(Site::timezone(), ENT_QUOTES, 'UTF-8'); ?>), which may not be what was meant. Nothing has been changed for you: open each one, choose its time zone and save.
+        </p>
+        <ul class="mb-0">
+            <?php foreach ($unknownZoneEvents['events'] as $zoneEvent): ?>
+                <li>
+                    <a class="alert-link" href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $zoneEvent['eventID']; ?>"><?php echo htmlspecialchars($zoneEvent['eventName'], ENT_QUOTES, 'UTF-8'); ?></a>
+                    · <?php echo htmlspecialchars(substr($zoneEvent['startDateTime'], 0, 16), ENT_QUOTES, 'UTF-8'); ?>
+                    · saved as "<?php echo htmlspecialchars($zoneEvent['timezone'], ENT_QUOTES, 'UTF-8'); ?>"
+                </li>
+            <?php endforeach; ?>
+        </ul>
+        <?php if ($unknownZoneEvents['count'] > count($unknownZoneEvents['events'])): ?>
+            <p class="mb-0 mt-2 small">The newest <?php echo count($unknownZoneEvents['events']); ?> are listed. The rest appear here as these are put right.</p>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
+
+<?php
+// 🕰️ Events made before the time-zone upgrade and still marked
+//    "Europe/London", in an organisation whose clock differs (#604): see
+//    Events::markedLondonBeforeUpgrade(). Found and listed, with one button
+//    to put them all on the organisation's zone. Never changed without it.
+$londonMarked = ['count' => 0, 'coming' => 0, 'zone' => '', 'ids' => [], 'events' => []];
+try {
+    $londonMarked = Events::markedLondonBeforeUpgrade($mysqli, $siteId);
+} catch (\Throwable $e) {
+    error_log('Manage Events could not look for events marked Europe/London before the upgrade: ' . $e->getMessage());
+}
+?>
+<?php if ($londonMarked['count'] > 0): ?>
+    <div class="alert alert-warning" role="alert" id="events-marked-london" data-count="<?php echo (int) $londonMarked['count']; ?>" data-coming="<?php echo (int) $londonMarked['coming']; ?>">
+        <p class="mb-2">
+            <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>
+            <strong><?php echo (int) $londonMarked['count']; ?> <?php echo $londonMarked['count'] === 1 ? 'event' : 'events'; ?> made before this version <?php echo $londonMarked['count'] === 1 ? 'is' : 'are'; ?> marked "Europe/London", and this organisation's time zone is <?php echo htmlspecialchars($londonMarked['zone'], ENT_QUOTES, 'UTF-8'); ?>.</strong>
+            <?php echo (int) $londonMarked['coming']; ?> of them <?php echo $londonMarked['coming'] === 1 ? 'is' : 'are'; ?> still to come.
+        </p>
+        <p class="mb-2">Why: before this version the event form filled its time zone box with Europe/London for every organisation, and the file import, the events API and members' suggestions stored it whatever the organisation. Reminders, the calendar feed and the calendar download go by the event's own time zone, so for these events they follow London's clock, not yours.</p>
+        <?php if (count($londonMarked['events']) > 0): ?>
+            <ul class="mb-2">
+                <?php foreach ($londonMarked['events'] as $londonEvent): ?>
+                    <li>
+                        <a class="alert-link" href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $londonEvent['eventID']; ?>"><?php echo htmlspecialchars($londonEvent['eventName'], ENT_QUOTES, 'UTF-8'); ?></a>
+                        · <?php echo htmlspecialchars(substr($londonEvent['startDateTime'], 0, 16), ENT_QUOTES, 'UTF-8'); ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+            <?php if ($londonMarked['coming'] > count($londonMarked['events'])): ?>
+                <p class="mb-2 small">The next <?php echo count($londonMarked['events']); ?> of the <?php echo (int) $londonMarked['coming']; ?> still to come are listed.</p>
+            <?php endif; ?>
+        <?php endif; ?>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" class="mb-2">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="action" value="zones-to-organisation">
+            <button type="submit" class="btn btn-sm btn-warning" data-confirm="Set the time zone of all <?php echo (int) $londonMarked['count']; ?> of these events to <?php echo htmlspecialchars($londonMarked['zone'], ENT_QUOTES, 'UTF-8'); ?>? Their times are not changed.">
+                <i class="fa-solid fa-clock me-1" aria-hidden="true"></i>Set all <?php echo (int) $londonMarked['count']; ?> to <?php echo htmlspecialchars($londonMarked['zone'], ENT_QUOTES, 'UTF-8'); ?>
+            </button>
+        </form>
+        <p class="mb-0 small">The button changes each event's time zone only, past events and coming ones, never the time stored for it: 19:00 stays 19:00, on your clock. If one of these events really is in London, do not press it: leave that event as it is, and open the others one by one to choose their time zone.</p>
+    </div>
+<?php endif; ?>
+
 <?php if ($editEvent !== null): ?>
 <!-- ✏️ Edit Event Form -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-pen me-2"></i>Edit Event</h1>
-    <a href="/calendar/manage" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back to List</a>
+    <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back to List</a>
 </div>
 
-<form method="post" action="/calendar/manage/save" enctype="multipart/form-data">
+<form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="action" value="update">
     <input type="hidden" name="eventID" value="<?php echo (int) $editEvent['eventID']; ?>">
@@ -251,7 +388,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <div class="mt-4 d-flex gap-2">
         <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i>Save Changes</button>
-        <a href="/calendar/manage" class="btn btn-secondary">Cancel</a>
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-secondary">Cancel</a>
     </div>
 </form>
 
@@ -260,14 +397,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-list-check me-2"></i>Manage Events</h1>
     <div class="d-flex gap-2 flex-wrap">
-        <a href="/calendar/manage/types" class="btn btn-outline-secondary">
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/types'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
             <i class="fa-solid fa-tags me-1"></i> Categories &amp; Types
         </a>
-        <a href="/calendar/manage/month-themes" class="btn btn-outline-secondary">
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/month-themes'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
             <i class="fa-solid fa-quote-left me-1"></i> Month Themes
         </a>
-        <a href="/calendar/manage/import" class="btn btn-outline-secondary">
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/import'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
             <i class="fa-solid fa-file-csv me-1"></i> Bulk Import (CSV)
+        </a>
+        <!-- 🔁 How big a repeating series may be (#569, migration 227). Here
+             rather than buried in the general settings editor, because this is
+             the page somebody is on when they wonder why their repeat stopped
+             where it did. -->
+        <a href="<?php echo htmlspecialchars(Site::url('admin/settings/repeats'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
+            <i class="fa-solid fa-repeat me-1"></i> Repeat Limits
         </a>
         <button class="btn btn-success" data-bs-toggle="collapse" data-bs-target="#createEventForm">
             <i class="fa-solid fa-plus me-1"></i> Create Event
@@ -275,12 +419,29 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
+<!-- 📅 #514 D5 pointer: this list only ever holds the organisation's own events (see the
+     externalFeedID IS NULL condition above) — an imported event is managed on its own
+     calendar's page instead, because nothing here can edit or delete one. -->
+<p class="text-body-secondary small mb-4">
+    Events imported from outside calendars are managed under
+    <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>">Outside calendars</a>.
+    <?php
+    // 🔗 Two pages that worked and nothing linked to (#569): the reminder
+    //    settings for events, and a coordinator's list of their own events.
+    //    Both had addresses, so the only way to reach either was to type it.
+    ?>
+    Reminders sent before an event are set under
+    <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/reminders'), ENT_QUOTES, 'UTF-8'); ?>">Event reminders</a>,
+    and the events you personally coordinate are listed under
+    <a href="<?php echo htmlspecialchars(Site::url('calendar/my-events'), ENT_QUOTES, 'UTF-8'); ?>">My events</a>.
+</p>
+
 <!-- ➕ Create event form (collapsible) -->
 <div class="collapse mb-4" id="createEventForm">
     <div class="card">
         <div class="card-header"><h5 class="mb-0">Create New Event</h5></div>
         <div class="card-body">
-            <form method="post" action="/calendar/manage/save" enctype="multipart/form-data">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="create">
 
@@ -295,7 +456,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <!-- 🔍 Filters -->
-<form method="get" action="/calendar/manage" class="row g-2 mb-4">
+<form method="get" action="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-4">
     <div class="col-12 col-md-4">
         <select name="status" class="form-select form-select-sm">
             <option value="">All Statuses</option>
@@ -342,7 +503,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-12 col-md-4">
                 <span class="d-md-none fw-semibold">Event: </span>
                 <strong><?php echo htmlspecialchars($ev['eventName'], ENT_QUOTES, 'UTF-8'); ?></strong>
-                <?php if ($ev['isFeatured'] === '1'): ?>
+                <?php
+                // 🔢 Was `$ev['isFeatured'] === '1'`, always false because the list is
+                //    read through a prepared statement, which returns the number 1, not
+                //    the text '1', so the Featured star never showed. Accepts exactly
+                //    1 or '1' (a cast would also accept true, '01' and 1.5).
+                if ($ev['isFeatured'] === 1 || $ev['isFeatured'] === '1'): ?>
                     <i class="fa-solid fa-star text-warning ms-1" title="Featured"></i>
                 <?php endif; ?>
                 <?php if ($ev['isPublic'] === '0' || (int) $ev['isPublic'] === 0): ?>
@@ -362,15 +528,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <small><?php echo htmlspecialchars($ev['categoryName'] ?? '—', ENT_QUOTES, 'UTF-8'); ?></small>
             </div>
             <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">
-                <a href="/calendar/event?slug=<?php echo htmlspecialchars($ev['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>"
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars($ev['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>"
                    class="btn btn-sm btn-outline-secondary me-1" title="View">
                     <i class="fa-solid fa-eye"></i>
                 </a>
-                <a href="/calendar/manage?edit=<?php echo (int) $ev['eventID']; ?>"
+                <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $ev['eventID']; ?>"
                    class="btn btn-sm btn-outline-primary me-1" title="Edit">
                     <i class="fa-solid fa-pen"></i>
                 </a>
-                <form method="post" action="/calendar/manage/delete" class="d-inline">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="eventID" value="<?php echo (int) $ev['eventID']; ?>">
                     <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete"
@@ -388,7 +554,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <nav aria-label="Event list pagination" class="mt-4">
         <ul class="pagination justify-content-center">
             <?php
-            $baseUrl = '/calendar/manage?' . http_build_query(array_filter(['status' => $filterStatus ?? '']));
+            $baseUrl = Site::url('calendar/manage') . '?' . http_build_query(array_filter(['status' => $filterStatus ?? '']));
             $sep = '&';
             ?>
             <li class="page-item <?php echo ($page <= 1) ? 'disabled' : ''; ?>">

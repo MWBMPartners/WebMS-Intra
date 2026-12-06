@@ -33,7 +33,8 @@ if (App::isAdmin() === false && Auth::isCoordinatorOf($eventId) === false) {
 $siteId = Site::id();
 $event = null;
 if ($eventId > 0) {
-    $stmt = $mysqli->prepare('SELECT eventID, eventName FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+    // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+    $stmt = $mysqli->prepare('SELECT eventID, eventName FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
     $stmt->bind_param('ii', $eventId, $siteId);
     $stmt->execute();
     $event = $stmt->get_result()->fetch_assoc() ?: null;
@@ -101,7 +102,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                 </div>
                 <div class="portal-data-row-aside">
-                    <form method="post" action="/admin/calendar/registrations/act" class="d-flex gap-1">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/calendar/registrations/act'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex gap-1">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="registrationID" value="<?php echo (int) $r['registrationID']; ?>">
                         <input type="hidden" name="eventID" value="<?php echo $eventId; ?>">

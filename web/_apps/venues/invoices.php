@@ -65,15 +65,19 @@ if ($statusFilter !== '') {
 }
 $invoices = Venues::listInvoices($siteId, $filters);
 
-// 💷 Pence-int footer totals across the filtered set.
-$totalBilled = 0;
-$totalPaid   = 0;
-$today       = date('Y-m-d');
+// 💷 Footer totals across the filtered set, PER CURRENCY (D-139): each invoice
+//    keeps its own currency (its payments share it), and two currencies are
+//    never added together, so a list holding two shows two lines each.
+$totalBilled      = [];
+$totalPaid        = [];
+$totalOutstanding = [];
+$today            = date('Y-m-d');
 foreach ($invoices as $inv) {
-    $totalBilled += (int) $inv['amountPence'];
-    $totalPaid   += (int) $inv['paidPence'];
+    $invCur = (string) ($inv['currency'] ?? '');
+    \Portal\Core\Currency::addTo($totalBilled, $invCur, (int) $inv['amountPence']);
+    \Portal\Core\Currency::addTo($totalPaid, $invCur, (int) $inv['paidPence']);
+    \Portal\Core\Currency::addTo($totalOutstanding, $invCur, (int) $inv['amountPence'] - (int) $inv['paidPence']);
 }
-$totalOutstanding = $totalBilled - $totalPaid;
 
 $statusBadge = [
     'pending'   => 'secondary',
@@ -85,7 +89,7 @@ $statusBadge = [
 
 $pageTitle   = 'Invoices & Payments';
 $pageSection = 'venues';
-$breadcrumbs = ['Dashboard' => '/', 'Venue Bookings' => '/venues', 'Invoices' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Venue Bookings' => Site::url('venues'), 'Invoices' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -100,10 +104,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="card mb-3">
     <div class="card-body">
-        <form method="get" action="/venues/invoices" class="row g-2 align-items-end">
+        <form method="get" action="<?php echo htmlspecialchars(Site::url('venues/invoices'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
             <div class="col-md-4">
                 <label class="form-label small" for="venue">Venue</label>
-                <select class="form-select form-select-sm" id="venue" name="venue" onchange="this.form.submit()">
+                <select class="form-select form-select-sm" id="venue" name="venue" data-portal-submit-on-change>
                     <option value="0">All venues</option>
                     <?php foreach ($venues as $v): ?>
                         <option value="<?php echo (int) $v['venueID']; ?>" <?php echo $venueFilter === (int) $v['venueID'] ? 'selected' : ''; ?>>
@@ -114,7 +118,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-md-3">
                 <label class="form-label small" for="status">Status</label>
-                <select class="form-select form-select-sm" id="status" name="status" onchange="this.form.submit()">
+                <select class="form-select form-select-sm" id="status" name="status" data-portal-submit-on-change>
                     <option value="">All statuses</option>
                     <?php foreach (Venues::INVOICE_STATUSES as $s): ?>
                         <option value="<?php echo htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $statusFilter === $s ? 'selected' : ''; ?>>
@@ -125,7 +129,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-md-5 text-end">
                 <?php if (count($venues) > 0): ?>
-                    <form method="get" action="/venues/invoice" class="d-inline-flex gap-2">
+                    <form method="get" action="<?php echo htmlspecialchars(Site::url('venues/invoice'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline-flex gap-2">
                         <select name="venue" class="form-select form-select-sm" required>
                             <option value="">— choose a venue —</option>
                             <?php foreach ($venues as $v): ?>
@@ -177,15 +181,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php echo $isOverdue ? ' (overdue)' : ''; ?>
                     </span>
                 </div>
-                <div class="col-2 text-end">£<?php echo number_format(((int) $inv['amountPence']) / 100, 2); ?></div>
-                <div class="col-2 text-end">£<?php echo number_format(((int) $inv['paidPence']) / 100, 2); ?></div>
+                <div class="col-2 text-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $inv['currency']), ENT_QUOTES, 'UTF-8'), number_format(((int) $inv['amountPence']) / 100, 2); ?></div>
+                <div class="col-2 text-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $inv['currency']), ENT_QUOTES, 'UTF-8'), number_format(((int) $inv['paidPence']) / 100, 2); ?></div>
                 <div class="col-1">
                     <span class="badge bg-<?php echo $statusBadge[(string) $inv['status']] ?? 'secondary'; ?>">
                         <?php echo htmlspecialchars((string) $inv['status'], ENT_QUOTES, 'UTF-8'); ?>
                     </span>
                 </div>
                 <div class="col-1 text-end">
-                    <a href="/venues/invoice?id=<?php echo (int) $inv['invoiceID']; ?>" class="btn btn-sm btn-outline-secondary" title="Open">
+                    <a href="<?php echo htmlspecialchars(Site::url('venues/invoice'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $inv['invoiceID']; ?>" class="btn btn-sm btn-outline-secondary" title="Open">
                         <i class="fa-solid fa-arrow-right"></i>
                     </a>
                 </div>
@@ -193,12 +197,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endforeach; ?>
     </div>
     <div class="d-flex justify-content-end gap-4 text-end mb-4">
-        <div><span class="text-muted small">Billed</span><br><strong>£<?php echo number_format($totalBilled / 100, 2); ?></strong></div>
-        <div><span class="text-muted small">Paid</span><br><strong>£<?php echo number_format($totalPaid / 100, 2); ?></strong></div>
-        <div><span class="text-muted small">Outstanding</span><br><strong>£<?php echo number_format($totalOutstanding / 100, 2); ?></strong></div>
+        <div><span class="text-muted small">Billed</span><br><strong data-total="billed"><?php echo \Portal\Core\Currency::totalsHtml($totalBilled, \Portal\Core\Currency::ofSite()); ?></strong></div>
+        <div><span class="text-muted small">Paid</span><br><strong data-total="paid"><?php echo \Portal\Core\Currency::totalsHtml($totalPaid, \Portal\Core\Currency::ofSite()); ?></strong></div>
+        <div><span class="text-muted small">Outstanding</span><br><strong data-total="outstanding"><?php echo \Portal\Core\Currency::totalsHtml($totalOutstanding, \Portal\Core\Currency::ofSite()); ?></strong></div>
     </div>
 <?php endif; ?>
 
-<a href="/venues" class="btn btn-outline-secondary mt-3"><i class="fa-solid fa-arrow-left me-1"></i>Back to schedule</a>
+<a href="<?php echo htmlspecialchars(Site::url('venues'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary mt-3"><i class="fa-solid fa-arrow-left me-1"></i>Back to schedule</a>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

@@ -14,6 +14,12 @@
  * Uses Mailer::send() (Microsoft Graph) with graceful fallback if
  * email is not configured (logs warning, does not throw).
  *
+ * THE BUTTONS ARE WHOLE LINKS (#500). They used to be written as
+ * `href="/expenses/view?id=…"`. A mail program has no site to add in front
+ * of an address like that, so the button opened nothing. linkHtml() below
+ * now asks PortalAddress for the whole address, for the claim's own
+ * organisation, and leaves the button out when there is none to give.
+ *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
@@ -91,26 +97,39 @@ class ExpenseMailer
         $claimTitle = htmlspecialchars($claim['claimTitle'], ENT_QUOTES, 'UTF-8');
         $claimant   = htmlspecialchars($claim['claimantName'], ENT_QUOTES, 'UTF-8');
         $dept       = htmlspecialchars($claim['deptName'], ENT_QUOTES, 'UTF-8');
-        $total      = '&pound;' . number_format((float) $claim['totalAmount'], 2);
+        // 💷 The claim's OWN currency (#966, D-139), never a pound sign by
+        //    default and never today's setting: a claim keeps the currency it
+        //    was made in, even after the organisation changes its own.
+        $total      = htmlspecialchars(\Portal\Core\Currency::formatMajor((float) $claim['totalAmount'], (string) ($claim['currency'] ?? '')), ENT_QUOTES, 'UTF-8');
         $claimDate  = date('j M Y', strtotime($claim['claimDate']));
 
         switch ($event) {
             case 'submitted':
-                // 📧 Notify dept approvers + treasury
-                $recipients = self::getApproverEmails((int) $claim['deptID']);
+                // 📧 Notify dept approvers + treasury.
+                //    #545: this is the one message that ASKS FOR A DECISION
+                //    ("requires your review"), so the claimant is left out
+                //    of it even when they are an approver of the claim's own
+                //    department: they may not decide their own claim. The
+                //    'withdrawn' and 'reimbursed' messages below only report
+                //    what happened, so they still go to every approver.
+                $recipients = self::getApproverEmails((int) $claim['deptID'], $siteId, (int) $claim['userID']);
                 $subject    = '[' . $siteName . '] New Expense Claim #' . $claimID . ' — ' . $claim['claimTitle'];
                 $body       = self::buildHtml(
                     'New Expense Claim Submitted',
                     '<p>A new expense claim has been submitted and requires your review.</p>'
                     . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
-                    . '<p><a href="/expenses/approve" style="' . self::btnStyle() . '">Review Claims</a></p>'
+                    . self::linkHtml('expenses/approve', 'Review Claims', $siteId)
                 );
                 break;
 
             case 'approved':
                 // 📧 Notify claimant + treasury
                 $recipients   = [$claim['claimantEmail']];
-                $recipients   = array_merge($recipients, self::getTreasuryEmails());
+                // 🏷️ #516: treasury email now goes to THIS claim's own
+                //    organisation's treasurers only — $siteId is the claim's
+                //    own siteID, already fetched above and used to look the
+                //    claim up in the first place.
+                $recipients   = array_merge($recipients, self::getTreasuryEmails($siteId));
                 $approverName = htmlspecialchars($extra['approverName'] ?? 'An approver', ENT_QUOTES, 'UTF-8');
                 $subject      = '[' . $siteName . '] Expense Claim #' . $claimID . ' Approved';
                 $body         = self::buildHtml(
@@ -118,7 +137,7 @@ class ExpenseMailer
                     '<p>Your expense claim has been <strong style="color:#198754">approved</strong> by ' . $approverName . '.</p>'
                     . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
                     . (($extra['comments'] ?? '') !== '' ? '<p><strong>Comments:</strong> ' . htmlspecialchars($extra['comments'], ENT_QUOTES, 'UTF-8') . '</p>' : '')
-                    . '<p><a href="/expenses/view?id=' . $claimID . '" style="' . self::btnStyle() . '">View Claim</a></p>'
+                    . self::linkHtml('expenses/view?id=' . $claimID, 'View Claim', $siteId)
                 );
                 break;
 
@@ -132,13 +151,13 @@ class ExpenseMailer
                     '<p>Your expense claim has been <strong style="color:#dc3545">declined</strong> by ' . $approverName . '.</p>'
                     . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
                     . (($extra['comments'] ?? '') !== '' ? '<p><strong>Reason:</strong> ' . htmlspecialchars($extra['comments'], ENT_QUOTES, 'UTF-8') . '</p>' : '')
-                    . '<p><a href="/expenses/view?id=' . $claimID . '" style="' . self::btnStyle() . '">View Claim</a></p>'
+                    . self::linkHtml('expenses/view?id=' . $claimID, 'View Claim', $siteId)
                 );
                 break;
 
             case 'withdrawn':
                 // 📧 Notify dept approvers that claim was withdrawn
-                $recipients   = self::getApproverEmails((int) $claim['deptID']);
+                $recipients   = self::getApproverEmails((int) $claim['deptID'], $siteId);
                 $claimantNote = htmlspecialchars($extra['claimantName'] ?? $claim['claimantName'], ENT_QUOTES, 'UTF-8');
                 $subject      = '[' . $siteName . '] Expense Claim #' . $claimID . ' Withdrawn';
                 $body         = self::buildHtml(
@@ -152,7 +171,7 @@ class ExpenseMailer
             case 'reimbursed':
                 // 📧 Notify claimant + approvers
                 $recipients = [$claim['claimantEmail']];
-                $recipients = array_merge($recipients, self::getApproverEmails((int) $claim['deptID']));
+                $recipients = array_merge($recipients, self::getApproverEmails((int) $claim['deptID'], $siteId));
                 $subject    = '[' . $siteName . '] Expense Claim #' . $claimID . ' Reimbursed';
                 $followUp   = (int) ($SETTINGS['expenses']['followUpDays'] ?? 7);
                 $body       = self::buildHtml(
@@ -161,7 +180,7 @@ class ExpenseMailer
                     . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
                     . '<p>If you have not received payment within <strong>' . $followUp . ' working days</strong>, '
                     . 'please contact the treasury team.</p>'
-                    . '<p><a href="/expenses/view?id=' . $claimID . '" style="' . self::btnStyle() . '">View Claim</a></p>'
+                    . self::linkHtml('expenses/view?id=' . $claimID, 'View Claim', $siteId)
                 );
                 break;
 
@@ -194,19 +213,65 @@ class ExpenseMailer
     }
 
     /**
-     * 📋 Get email addresses of dept approvers
+     * 🔗 One button of an expense e-mail, as a whole link for ONE
+     * organisation, or '' when the portal has no address to give. See the
+     * file header for why a bare "/expenses/…" is never written here.
+     *
+     * @param string $route  The page, as PortalAddress::absolute() takes it.
+     * @param string $label  The button's words. Fixed text from this file, never anything typed by a person.
      */
-    private static function getApproverEmails(int $deptID): array
+    private static function linkHtml(string $route, string $label, int $siteId): string
+    {
+        $url = PortalAddress::absolute($route, $siteId);
+
+        return $url === ''
+            ? ''
+            : '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" style="' . self::btnStyle() . '">' . $label . '</a></p>';
+    }
+
+    /**
+     * 📋 Get email addresses of dept approvers FOR ONE ORGANISATION (#517).
+     *
+     * Was a department-only join with no organisation and no membership
+     * test — a membership row left behind in an organisation the person had
+     * left still e-mailed them about new claims. Now scoped to the claim's
+     * organisation, with an active-membership join, mirroring
+     * `getTreasuryEmails()` below line for line.
+     *
+     * Also now includes members flagged ONLY as required approver
+     * (`isMandatoryApprover`). The approval list (`expenses/approve/index.php`)
+     * and the decision handler (`approve/save.php`) have always counted such
+     * a person as an approver — the claim cannot be fully approved without
+     * them — but this list did not, so they saw the claim in their queue and
+     * were never told about it. Proven while planning #517: the old flags
+     * listed two addresses, the new list adds the required-approver-only one.
+     *
+     * Like the approval queries, deliberately no test that the department is
+     * switched on: a retired department's pending claims are still finished
+     * (and so announced) by its own approvers (owner's answer Q3).
+     *
+     * #545: `$exceptUserId` leaves one account out — the claimant, when the
+     * message asks for a decision, because nobody decides their own claim.
+     * The default 0 matches no account, so the two callers that only report
+     * what happened get the same list as before.
+     *
+     * @param int $deptID       The claim's department.
+     * @param int $siteId       The organisation the claim belongs to.
+     * @param int $exceptUserId An account to leave out, or 0 for nobody.
+     */
+    private static function getApproverEmails(int $deptID, int $siteId, int $exceptUserId = 0): array
     {
         global $mysqli;
         $emails = [];
         $stmt = $mysqli->prepare(
-            'SELECT U.emailAddress FROM tblUserDepts UD '
+            'SELECT DISTINCT U.emailAddress FROM tblUserDepts UD '
             . 'JOIN tblUsers U ON U.userID = UD.userID '
-            . 'WHERE UD.deptID = ? AND (UD.isApprover = 1 OR UD.isDeptLead = 1) AND U.isActive = 1'
+            . 'JOIN tblUserSites US ON US.userID = U.userID AND US.siteID = UD.siteID AND US.isActive = 1 '
+            . 'WHERE UD.deptID = ? AND UD.siteID = ? AND UD.userID <> ? '
+            . 'AND (UD.isApprover = 1 OR UD.isDeptLead = 1 OR UD.isMandatoryApprover = 1) AND U.isActive = 1'
         );
         if ($stmt !== false) {
-            $stmt->bind_param('i', $deptID);
+            $stmt->bind_param('iii', $deptID, $siteId, $exceptUserId);
             $stmt->execute();
             $result = $stmt->get_result();
             while ($r = $result->fetch_assoc()) {
@@ -220,24 +285,38 @@ class ExpenseMailer
     }
 
     /**
-     * 💳 Get email addresses of treasury users
+     * 💳 Get email addresses of treasury users FOR ONE ORGANISATION (#516).
+     *
+     * Was a bare, portal-wide tblUserRoles/tblRoles join with no
+     * organisation at all — used to email EVERY treasurer on the whole
+     * portal about a single organisation's claim. Now uses a prepared
+     * statement scoped to $siteId, with an active-membership join added
+     * (there was none before), matching what `Roles::has()` itself
+     * requires before it will answer yes for a holding.
+     *
+     * @param int $siteId The organisation the claim belongs to.
      */
-    private static function getTreasuryEmails(): array
+    private static function getTreasuryEmails(int $siteId): array
     {
         global $mysqli;
         $emails = [];
-        $result = $mysqli->query(
-            'SELECT U.emailAddress FROM tblUserRoles UR '
-            . 'JOIN tblRoles R ON R.roleID = UR.roleID '
+        $stmt = $mysqli->prepare(
+            'SELECT DISTINCT U.emailAddress FROM tblUserRoles UR '
+            . 'JOIN tblRoles R ON R.roleID = UR.roleID AND R.siteID = UR.siteID '
             . 'JOIN tblUsers U ON U.userID = UR.userID '
-            . "WHERE R.roleKey = 'Treasurer' AND U.isActive = 1"
+            . 'JOIN tblUserSites US ON US.userID = U.userID AND US.siteID = UR.siteID AND US.isActive = 1 '
+            . "WHERE UR.siteID = ? AND R.roleKey = 'treasurer' AND U.isActive = 1"
         );
-        if ($result !== false) {
+        if ($stmt !== false) {
+            $stmt->bind_param('i', $siteId);
+            $stmt->execute();
+            $result = $stmt->get_result();
             while ($r = $result->fetch_assoc()) {
                 if ($r['emailAddress'] !== null && $r['emailAddress'] !== '') {
                     $emails[] = $r['emailAddress'];
                 }
             }
+            $stmt->close();
         }
         return $emails;
     }

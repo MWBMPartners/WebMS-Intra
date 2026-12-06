@@ -12,6 +12,9 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Site;
+// ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and
+//    the line only fails when it RUNS — `php -l` is happy without it (#536).
+use Portal\Core\I18n;
 
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-display.php';
 
@@ -22,7 +25,7 @@ $db     = App::db();
 $siteId = Site::id();
 $id     = (int) ($_GET['id'] ?? 0);
 if ($id <= 0) {
-    header('Location: /resources');
+    header('Location: ' . Site::url('resources'));
     exit();
 }
 
@@ -41,20 +44,37 @@ if ($r === null) {
     exit('Resource not found');
 }
 
+// 🕰️ "STILL TO COME" IS DECIDED ON THE ORGANISATION'S CLOCK (#783).
+//    `startAt` is a WALL-CLOCK reading on the organisation's own clock
+//    (migration 252 says so in the column comment). The query used to compare
+//    it with `NOW()` -- the DATABASE SERVER's clock, in its session zone,
+//    which is `SYSTEM` by default: whatever the database host happens to be
+//    set to. So a room in Auckland, on a database host in UTC, went on
+//    showing bookings that had started up to thirteen hours earlier, and one
+//    in New York hid bookings still to come. The resource belongs to THIS
+//    organisation (the query above checks `siteID`), so "now" is its clock's
+//    reading, worked out here and BOUND -- never the database's.
+$nowHere   = I18n::wallClockNow(new \DateTimeZone(Site::timezone($siteId)));
 $lookahead = (int) (App::settings()['resources']['lookahead_days'] ?? 90);
-$endWindow = date('Y-m-d', strtotime('+' . $lookahead . ' days'));
+// The window's far end, counted on the same clock: whole calendar days on from
+// today's date (a reading, so no clock change can move it).
+$endWindow = (string) I18n::wallClockReading($nowHere)?->modify('+' . $lookahead . ' days')->format('Y-m-d');
 
 $bookings = [];
 $stmt = $db->prepare(
+    // LEFT JOIN, not JOIN. `bookedByID` is emptied when whoever made a
+    // booking asks to be forgotten (migration 208). With a plain JOIN that
+    // booking dropped off this list, and the room then LOOKED free for a
+    // time it was still booked for.
     'SELECT b.bookingID, b.startAt, b.endAt, b.purpose, b.status, '
     . '       u.fullName AS bookedByName '
-    . 'FROM tblResourceBooking b JOIN tblUsers u ON u.userID = b.bookedByID '
+    . 'FROM tblResourceBooking b LEFT JOIN tblUsers u ON u.userID = b.bookedByID '
     . 'WHERE b.resourceID = ? AND b.status IN (\'pending\',\'approved\') '
-    . '  AND b.startAt >= NOW() AND b.startAt <= ? '
+    . '  AND `b`.`startAt` >= ? AND b.startAt <= ? '
     . 'ORDER BY b.startAt'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('is', $id, $endWindow);
+    $stmt->bind_param('iss', $id, $nowHere, $endWindow);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($row = $rs->fetch_assoc()) {
@@ -65,7 +85,7 @@ if ($stmt !== false) {
 
 $pageTitle   = (string) $r['name'];
 $pageSection = 'resources';
-$breadcrumbs = ['Dashboard' => '/', 'Resources' => '/resources', (string) $r['name'] => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Resources' => Site::url('resources'), (string) $r['name'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -87,7 +107,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     'showMap' => false,
 ]); ?>
 
-<a href="/resources/book?id=<?php echo $id; ?>" class="btn btn-primary mb-3">
+<a href="<?php echo htmlspecialchars(Site::url('resources/book'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>" class="btn btn-primary mb-3">
     <i class="fa-solid fa-calendar-plus me-1"></i>Book this resource
 </a>
 
@@ -101,11 +121,26 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php foreach ($bookings as $b): ?>
                     <div class="row py-2 border-bottom small">
                         <div class="col-md-3">
-                            <strong><?php echo htmlspecialchars(date('D j M, H:i', strtotime((string) $b['startAt'])), ENT_QUOTES, 'UTF-8'); ?></strong>
-                            <br>→ <?php echo htmlspecialchars(date('H:i', strtotime((string) $b['endAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php
+                            // 🕐 READ AS A WALL CLOCK, which is what the column
+                            //    holds. This was `date(…, strtotime($stored))`,
+                            //    which resolves the stored text as a moment in
+                            //    PHP's default zone — so on the morning the
+                            //    clocks go forward it showed an hour later than
+                            //    the booking. Measured: stored `01:30` displayed
+                            //    as `02:30` (#777).
+                            //
+                            //    It was invisible until the write side was fixed:
+                            //    the ask used to be MOVED on the way in too, so
+                            //    the two wrongs cancelled. **A fix on one side of
+                            //    a stored value makes the other side's fault
+                            //    visible — look at both sides.**
+                            ?>
+                            <strong><?php echo htmlspecialchars(I18n::formatClockDateTime((string) $b['startAt'], 'D j M, H:i'), ENT_QUOTES, 'UTF-8'); ?></strong>
+                            <br>→ <?php echo htmlspecialchars(I18n::formatClockDateTime((string) $b['endAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         </div>
                         <div class="col-md-5"><?php echo htmlspecialchars((string) ($b['purpose'] ?? '(no purpose given)'), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) $b['bookedByName'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) ($b['bookedByName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2">
                             <?php if ($b['status'] === 'pending'): ?>
                                 <span class="badge bg-warning text-dark">Pending approval</span>

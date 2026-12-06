@@ -53,10 +53,15 @@ class MailerGoogle
      * @param string $subj  Email subject line
      * @param string $html  HTML body content
      * @param array  $files Array of absolute file paths to attach (optional)
+     * @param int|false|null $forSiteId The organisation this send's line in the
+     *        send log is recorded under, as Mailer::logSend()'s last argument:
+     *        false (the default) for this request's; the queue row's for a
+     *        message the mail job sends later (#1006), because the job's own
+     *        organisation is not the message's.
      *
      * @return bool True if sent successfully
      */
-    public static function send(array $to, string $subj, string $html, array $files = []): bool
+    public static function send(array $to, string $subj, string $html, array $files = [], int|false|null $forSiteId = false): bool
     {
         global $SETTINGS;
 
@@ -89,9 +94,28 @@ class MailerGoogle
         // 📤 POST to Gmail API
         $url = 'https://gmail.googleapis.com/gmail/v1/users/' . urlencode($delegateUser) . '/messages/send';
 
+        // 📝 EVERY ANSWER OF false BELOW WRITES ITS OWN LINE IN THE SEND LOG
+        //    (#1043). The mail queue relies on that: Mailer::deliverQueued()
+        //    marks this route's answer `ownLog`, so logQueueAttempt() writes
+        //    nothing for it. Until #1043 the two network failures below (no
+        //    curl handle, and no answer at all) returned false with NO line,
+        //    so a message kept in the queue and tried through Google could be
+        //    tried again and finally given up on with nothing in the send log
+        //    about any of those tries. A THROW is different and stays so: it
+        //    ends here with no line, and whoever called writes it instead
+        //    (#1051): deliverQueued()'s catch turns `ownLog` off so the queue
+        //    writes it; Mailer::send() writes it for a page sending at once;
+        //    and Mailer::sendViaGraph() writes it when Google is Microsoft
+        //    365's fallback. Either way, one line per attempt - never none,
+        //    never two. (Inside the mail job a failure line is written as
+        //    'queued' and settled once the queue has decided: see
+        //    Mailer::$routeLines.)
+        $recipients = implode(', ', $to);
+
         $ch = curl_init($url);
         if ($ch === false) {
-            Logger::errorPlatform('Gmail', 'Error', 'CURL_INIT', 'curl_init() failed for Gmail send', '');
+            Mailer::errorRowFor($forSiteId, 'Gmail', 'CURL_INIT', 'curl_init() failed for Gmail send', ''); // the message's organisation (#1053)
+            Mailer::logSend('google', $delegateUser, $recipients, $subj, $attachmentCount, 'failed', null, 'CURL_INIT', 'The portal could not start a connection to Google (curl_init() failed).', $forSiteId);
             return false;
         }
 
@@ -116,17 +140,21 @@ class MailerGoogle
         // PHP 8+ auto-closes cURL handles when they go out of scope; no curl_close needed.
 
         if ($resp === false) {
-            Logger::errorPlatform('Gmail', 'Error', 'CURL_FAIL', 'Gmail API cURL error: ' . $err, '');
+            // 🌐 No answer at all: the network, a proxy, or Google hung up.
+            //    curl's own words are about the connection (a host name, a
+            //    proxy, a time limit), not the message's recipients or body.
+            Mailer::errorRowFor($forSiteId, 'Gmail', 'CURL_FAIL', 'Gmail API cURL error: ' . $err, ''); // the message's organisation (#1053)
+            Mailer::logSend('google', $delegateUser, $recipients, $subj, $attachmentCount, 'failed', $code > 0 ? $code : null, 'CURL_FAIL', 'No answer from Google: ' . $err, $forSiteId);
             return false;
         }
 
         if ($code >= 200 && $code < 300) {
-            Mailer::logSend('google', $delegateUser, implode(', ', $to), $subj, $attachmentCount, 'sent', $code, '', '');
+            Mailer::logSend('google', $delegateUser, $recipients, $subj, $attachmentCount, 'sent', $code, '', '', $forSiteId);
             return true;
         }
 
-        Logger::errorPlatform('Gmail', 'Error', (string) $code, 'Gmail send failed', (string) $resp);
-        Mailer::logSend('google', $delegateUser, implode(', ', $to), $subj, $attachmentCount, 'failed', $code, '', mb_substr((string) $resp, 0, 500));
+        Mailer::errorRowFor($forSiteId, 'Gmail', (string) $code, 'Gmail send failed', (string) $resp); // the message's organisation (#1053)
+        Mailer::logSend('google', $delegateUser, $recipients, $subj, $attachmentCount, 'failed', $code, '', mb_substr((string) $resp, 0, 500), $forSiteId);
         return false;
     }
 
@@ -234,19 +262,19 @@ class MailerGoogle
             throw new RuntimeException('Google service account key file or delegate user not configured.');
         }
 
-        // 📂 Load the service account JSON key from _auth_keys/
-        $keyPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . $keyFile;
-        if (is_readable($keyPath) === false) {
-            throw new RuntimeException('Service account key file not found: ' . $keyFile);
+        // 📂 Load the service account JSON key from _auth_keys/, through the
+        //    ONE place that decides whether a key file name and its contents
+        //    can be used (#598 item 9), so this and Mailer::canSend() can
+        //    never disagree.
+        $problem = self::keyFileProblem((string) $keyFile);
+        if ($problem !== null) {
+            throw new RuntimeException($problem);
         }
-
-        $keyJson = file_get_contents($keyPath);
-        if ($keyJson === false) {
-            throw new RuntimeException('Failed to read service account key file.');
-        }
-
-        $keyData = json_decode($keyJson, true);
-        if ($keyData === null || isset($keyData['private_key']) === false || isset($keyData['client_email']) === false) {
+        // Read again for the values themselves. The file can change between
+        // the check above and this read (it is on disk), so a null here is
+        // refused just as cleanly rather than used.
+        $keyData = self::readKeyFile((string) $keyFile);
+        if ($keyData === null) {
             throw new RuntimeException('Invalid service account key file format.');
         }
 
@@ -333,6 +361,78 @@ class MailerGoogle
     private static function base64urlEncode(string $data): string
     {
         return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+
+    /**
+     * 🔑 Is this a key file the portal can use? Null when it is, otherwise a
+     * sentence saying what is wrong (#598 item 9). The ONE place this is
+     * decided: Mailer::routeAndItsNeeds() (and so canSend() and the health
+     * page) and accessToken() above both ask here.
+     *
+     * WHAT WAS WRONG. canSend() asked only "is a file of this name readable".
+     * So it said "set up" for a NAME CLIMBING OUT of the key folder
+     * (`../something`), which also meant the portal would read whatever file
+     * that named, and for a file that was not a key at all, so every send
+     * then failed while the health page said all was well.
+     *
+     * THE RULES
+     *   - The name is a plain file name: no `/` or `\`, no `..`, no NUL byte.
+     *     The file must sit IN `_auth_keys`, never anywhere a name can reach.
+     *   - The file can be read and decodes as a JSON object.
+     *   - It holds `private_key` and `client_email`, each non-empty text: the
+     *     two things the sign-in to Google needs.
+     *
+     * WHAT IT CANNOT KNOW: whether Google will accept the key. Only sending
+     * shows that; use Send test on the e-mail page.
+     *
+     * @param string $name The setting `mail.google.serviceAccountKeyFile`.
+     */
+    public static function keyFileProblem(string $name): ?string
+    {
+        $name = trim($name);
+        if ($name === '') {
+            return 'the name of the Google service account key file';
+        }
+        if (str_contains($name, '/') === true || str_contains($name, '\\') === true
+            || str_contains($name, '..') === true || str_contains($name, "\0") === true
+        ) {
+            return 'a Google key file NAME with no folder in it: "' . $name . '" contains a / or \\ or "..", '
+                . 'and the file must be in the portal\'s _auth_keys folder itself';
+        }
+        $path = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . $name;
+        if (is_file($path) === false || is_readable($path) === false) {
+            return 'the Google key file itself: "' . $name . '" is not in the portal\'s _auth_keys folder, or cannot be read';
+        }
+        if (self::readKeyFile($name) === null) {
+            return 'a Google key file that is a real service account key: "' . $name . '" is not JSON holding '
+                . 'a private_key and a client_email';
+        }
+
+        return null;
+    }
+
+    /**
+     * The decoded key file, or null when it does not hold what a key must.
+     * Only ever called with a name keyFileProblem() has passed (or by it,
+     * after its own checks on the name).
+     *
+     * @return array{private_key: string, client_email: string}|null
+     */
+    private static function readKeyFile(string $name): ?array
+    {
+        $json = @file_get_contents(PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . trim($name));
+        if ($json === false) {
+            return null;
+        }
+        $data = json_decode($json, true);
+        if (is_array($data) === false
+            || is_string($data['private_key'] ?? null) === false || trim($data['private_key']) === ''
+            || is_string($data['client_email'] ?? null) === false || trim($data['client_email']) === ''
+        ) {
+            return null;
+        }
+
+        return $data;
     }
 
     /**

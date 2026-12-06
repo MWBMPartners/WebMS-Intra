@@ -100,10 +100,26 @@ if (isset($_SESSION['api_key_minted']) === true) {
         rotation carries a grace window so in-flight callers can switch over before the old
         key stops working.
     </p>
+    <?php // 🔐 D-215 / #1131: say how a key holder reads the API description. ?>
+    <p class="text-muted small">
+        A developer you give a key to reads the description of every address and field at
+        <code>/openapi.json</code>, sending the key in the same <code>Authorization: Bearer</code>
+        header. The browsable page at <code>/api-docs</code> is for administrators only.
+    </p>
+    <?php // 🔑 #514 part 8 (plan section 7.2): this is where an administrator hands
+          //    out a key, so it is where they need to know what a key receives from
+          //    outside calendars. The link comes from Site::url(), so it keeps the
+          //    organisation's own address prefix. ?>
+    <p class="small" id="api-keys-outside-calendars">
+        <i class="fa-solid fa-rss me-1" aria-hidden="true"></i>
+        An API key receives your events from outside calendars exactly as a signed-out visitor sees them. To stop a
+        calendar's events being sent through API keys, tick 'Don't show via API' on that calendar in
+        <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>">Outside calendars</a>.
+    </p>
 
     <details class="mb-4" <?php echo count($keys) === 0 ? 'open' : ''; ?>>
         <summary class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-plus me-1"></i>Mint a new key</summary>
-        <form method="post" action="/admin/integrations/api-keys/save" class="row g-2 mt-2 p-3 bg-light rounded">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/api-keys/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mt-2 p-3 bg-light rounded">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
             <div class="col-md-6">
                 <label class="form-label small">Name <span class="text-danger">*</span></label>
@@ -210,7 +226,7 @@ if (isset($_SESSION['api_key_minted']) === true) {
                 </div>
                 <?php if ($isActive === true): ?>
                     <div class="portal-data-row-aside">
-                        <form method="post" action="/admin/integrations/api-keys/rotate" class="d-inline-flex align-items-center gap-1" data-confirm="Rotate this key? A new plaintext is shown ONCE; the existing key follows the selected grace window before it stops working.">
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/api-keys/rotate'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline-flex align-items-center gap-1" data-confirm="Rotate this key? A new plaintext is shown ONCE; the existing key follows the selected grace window before it stops working.">
                             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                             <input type="hidden" name="keyID" value="<?php echo (int) $k['keyID']; ?>">
                             <select name="graceHours" class="form-select form-select-sm" style="width:auto;" title="Rotation grace period">
@@ -220,7 +236,7 @@ if (isset($_SESSION['api_key_minted']) === true) {
                             </select>
                             <button class="btn btn-sm btn-outline-warning" title="Rotate"><i class="fa-solid fa-arrows-rotate"></i></button>
                         </form>
-                        <form method="post" action="/admin/integrations/api-keys/revoke" class="d-inline" data-confirm="Revoke this key? Cannot be undone." data-confirm-destructive="true">
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/api-keys/revoke'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" data-confirm="Revoke this key? Cannot be undone." data-confirm-destructive="true">
                             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                             <input type="hidden" name="keyID" value="<?php echo (int) $k['keyID']; ?>">
                             <button class="btn btn-sm btn-outline-danger" title="Revoke"><i class="fa-solid fa-ban"></i></button>

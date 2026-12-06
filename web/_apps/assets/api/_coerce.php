@@ -45,7 +45,16 @@
  * coerced from `$body` (when the caller's JSON key was present, even if
  * `null`) or copied straight through from `$existing` (when the key was
  * absent), so an update.php caller who only sends `{"status":"in-repair"}`
- * can never accidentally wipe every other column.
+ * can never accidentally wipe every other column. ONE EXCEPTION, on
+ * purpose: `currency`. When the body leaves it out, it is NULL on an update
+ * too, never `$existing`'s value: `$existing` was read BEFORE the asset's
+ * lock, and AssetRegister::updateAsset() treats any currency it is handed
+ * as a POSTED one, so copying it through would write a stale currency back
+ * over a change made in between (#966 round 7, tested by Z1 of
+ * tools/currency-selftest.php). NULL lets Currency::onEdit() keep the
+ * currency the lock read. Do not "tidy" it back to `$was('currency')`.
+ * (Every OTHER absent field is still copied from `$existing`, read before
+ * the lock, and can overwrite a change made in between: #1001.)
  *
  * @package   Portal\API\Assets
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -132,10 +141,16 @@ function assets_api_build_data(array $body, ?array $existing): array
         if ($v === null || $v === '') {
             return null;
         }
-        if (is_numeric($v) === false || (float) $v < 0) {
-            \Portal\Core\ApiResponse::error("$key must be a non-negative integer number of pence", 400);
+        // 💷 Checked by Currency::parseHundredths() (#1004): a JSON whole
+        //    number or a string of figures, 0 up to what the INT column holds.
+        //    `is_numeric()` + `(int)` used to cut 899.5 to 899 without a word
+        //    and wrap a figure past PHP's integer range into a small or
+        //    negative one.
+        $hundredths = \Portal\Core\Currency::parseHundredths($v);
+        if (is_string($hundredths) === true) {
+            \Portal\Core\ApiResponse::error($key . ' ' . $hundredths, 400);
         }
-        return (int) $v;
+        return $hundredths;
     };
 
     // -------------------------------------------------------------------
@@ -267,18 +282,29 @@ function assets_api_build_data(array $body, ?array $existing): array
     }
 
     // -------------------------------------------------------------------
-    // 💷 currency — 3-letter ISO 4217 shape check, falls back to GBP/
-    // existing (never a hard 400 — a shape-invalid currency is rare
-    // enough, and low-stakes enough, to match save.php's silent-fallback
-    // treatment rather than the stricter ENUM-list rule above).
+    // 💷 currency — a currency the portal can store in hundredths, or a
+    // 400 (#966 round 3, D-139: it used to be replaced quietly with the
+    // organisation's, and before that with GBP). A change is refused with
+    // a 409 once repairs or valuations are recorded in the old currency.
     // -------------------------------------------------------------------
     if ($has('currency') === true) {
         $currency = strtoupper(trim((string) $body['currency']));
-        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-            $currency = 'GBP';
+        if (\Portal\Core\Currency::isChoosable($currency) === false) {
+            \Portal\Core\ApiResponse::error('currency must be an ISO 4217 code the portal can use (counted in hundredths)', 400);
+        }
+        if ($existing !== null) {
+            $currencyRefusal = \Portal\Core\AssetRegister::whyCurrencyCannotChange((int) $existing['assetID'], $currency);
+            if ($currencyRefusal !== '') {
+                \Portal\Core\ApiResponse::error($currencyRefusal, 409);
+            }
         }
     } else {
-        $currency = $existing !== null ? (string) $was('currency') : null; // null ⇒ createAsset() defaults to GBP
+        // Not posted: NULL on an update too (#966 round 7). Writing back the
+        // value read BEFORE the asset's lock counted as a POSTED currency in
+        // updateAsset(), so a change made in between was undone; with null,
+        // Currency::onEdit() keeps the currency the lock read. On create,
+        // null ⇒ createAsset() uses the organisation's currency.
+        $currency = null;
     }
 
     // -------------------------------------------------------------------
@@ -304,7 +330,9 @@ function assets_api_build_data(array $body, ?array $existing): array
     // own default applies rather than a literal NULL landing in a
     // NOT-NULL column — enumOrExisting()/boolOrExisting() already return
     // PHP null for exactly that case, so array_filter() below strips them
-    // (create only; every key is always populated on update).
+    // (create only). On update every key is populated from the body or
+    // `$existing` EXCEPT `currency`, which is NULL when the body leaves it out
+    // (see the file header: a stale currency must not be written back).
     // -------------------------------------------------------------------
     $data = [
         'assetKind'          => $enumOrExisting('assetKind', \Portal\Core\AssetRegister::ASSET_KINDS, 'physical'),
@@ -349,9 +377,11 @@ function assets_api_build_data(array $body, ?array $existing): array
     // 🧹 On CREATE only, strip keys that resolved to PHP null purely
     // because the body omitted them (see the comment above) — letting
     // createAsset()'s own `?? default` fill them in rather than writing a
-    // literal NULL into a NOT-NULL ENUM column. On UPDATE every one of
-    // these keys is always populated (existing value at worst), so this
-    // is a no-op there.
+    // literal NULL into a NOT-NULL ENUM column. On UPDATE this loop does not
+    // run: every key here is populated (the existing value at worst) EXCEPT
+    // `currency`, which stays NULL when the body leaves it out — and that is
+    // right, because AssetRegister::updateAsset() reads a NULL currency as
+    // "not posted" and keeps the one its lock read (see the file header).
     if ($existing === null) {
         foreach (['assetKind', 'conditionState', 'status', 'currency', 'depreciationMethod', 'labelSymbology', 'isConfidential', 'publicPageEnabled'] as $defaultedKey) {
             if ($data[$defaultedKey] === null) {

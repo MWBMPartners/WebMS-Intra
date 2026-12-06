@@ -46,7 +46,7 @@ if (SmallGroups::isEnabled() === false) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /small-groups');
+    header('Location: ' . Site::url('small-groups'));
     exit();
 }
 
@@ -54,7 +54,7 @@ $siteId  = Site::id();
 $user    = App::user();
 $userId  = (int) ($user['userID'] ?? 0);
 $groupId = (int) ($_POST['groupID'] ?? 0);
-$backUrl = '/small-groups/group?id=' . $groupId;
+$backUrl = Site::url('small-groups/group') . '?id=' . $groupId;
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
@@ -67,7 +67,7 @@ $group = SmallGroups::getGroup($siteId, $groupId);
 if ($group === null || $userId <= 0) {
     $_SESSION['flash_msg']  = 'Group not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /small-groups');
+    header('Location: ' . Site::url('small-groups'));
     exit();
 }
 
@@ -143,15 +143,22 @@ if ($action === 'join') {
         }
     }
 
-    $upd = $db->prepare("UPDATE tblSmallGroupMembers SET status = 'ended', endedAt = NOW() WHERE membershipID = ? AND userID = ?");
-    $ok = false;
-    if ($upd !== false) {
-        $upd->bind_param('ii', $membershipId, $userId);
-        $upd->execute();
-        $ok = $upd->affected_rows > 0;
-        $upd->close();
+    // 🏠 #952, D-168: leaving goes through the ONE place a membership ends,
+    //    which also empties any home of theirs the group meets in, in the
+    //    same transaction; the group's leaders are then told to choose a new
+    //    place. `$userId` as the last argument: the row must be the leaver's.
+    $outcome = SmallGroups::endMembership($db, $siteId, $groupId, $membershipId, $userId);
+    $ok      = $outcome['ended'];
+    $homeWords = '';
+    if ($ok === true && $outcome['released'] !== []) {
+        $told      = SmallGroups::tellLeadersHomesReleased($db, $outcome['released'], $userId);
+        $homeWords = ' Your home is no longer one of its meeting places, and its address has been taken off the group\'s places '
+            . '(a map position the portal looked up for it may be remembered until its keeping period ends). '
+            . ($told > 0
+                ? 'The group\'s leaders are being e-mailed to choose a new place.'
+                : 'No e-mail could be sent to the group\'s leaders, so please let them know.');
     }
-    $_SESSION['flash_msg']  = $ok === true ? 'You have left this group.' : 'Could not leave the group.';
+    $_SESSION['flash_msg']  = $ok === true ? 'You have left this group.' . $homeWords : 'Could not leave the group.';
     $_SESSION['flash_type'] = $ok === true ? 'success' : 'danger';
     if ($ok === true) {
         Logger::activity('SmallGroupLeft', 'Left group ' . $group['groupName'], $userId);

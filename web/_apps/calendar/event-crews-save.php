@@ -22,7 +22,7 @@ use Portal\Core\Logger;
 use Portal\Core\Site;
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /calendar', true, 302); exit();
+    header('Location: ' . Site::url('calendar'), true, 302); exit();
 }
 
 Auth::ensureSession();
@@ -40,14 +40,15 @@ if ($eventId <= 0 || (App::isAdmin() === false && Auth::isCoordinatorOf($eventId
 }
 
 // 🛡️ Cross-site guard.
-$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $ok = (bool) $stmt->get_result()->fetch_assoc();
 $stmt->close();
 if ($ok === false) { http_response_code(404); exit('Event not found'); }
 
-$redirect = '/calendar/event/crews?eventID=' . $eventId;
+$redirect = Site::url('calendar/event/crews') . '?eventID=' . $eventId;
 
 if ($action === 'addCrew') {
     $name           = mb_substr(trim((string) ($_POST['name'] ?? '')), 0, 80);
@@ -87,8 +88,13 @@ if ($action === 'addCrew') {
     );
     $stmt->bind_param('iss', $crewId, $extName, $role);
     $stmt->execute();
+    $memberRowId = (int) $stmt->insert_id;
     $stmt->close();
-    Logger::activity('EventCrewMemberAdded', 'Crew #' . $crewId . ' + "' . $extName . '" as ' . $role);
+    // #933: the member's row NUMBER, never the name typed for them. That name
+    //    belongs to somebody who has no account here, so no erasure could ever
+    //    find it in the log's words; it lives on the crew row, which can be
+    //    edited or deleted.
+    Logger::activity('EventCrewMemberAdded', 'Crew #' . $crewId . ' + membership #' . $memberRowId . ' as ' . $role);
 } elseif ($action === 'removeMember') {
     $memberId = (int) ($_POST['membershipID'] ?? 0);
     if ($memberId <= 0) { header('Location: ' . $redirect, true, 302); exit(); }

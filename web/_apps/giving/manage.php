@@ -25,10 +25,27 @@ if (Giving::canManage() === false) {
 $db       = App::db();
 $siteId   = Site::id();
 $settings = App::settings()['giving'] ?? [];
-$currency = (string) ($settings['currency'] ?? 'GBP');
+$currency = \Portal\Core\Currency::ofSite();
 
-$from = (string) ($_GET['from'] ?? date('Y-01-01'));
-$to   = (string) ($_GET['to']   ?? date('Y-m-d'));
+// 📅 THE RANGE IS CHECKED BEFORE ANY QUERY (#891, #892) -- the same rule,
+//    for the same reason, as giving/reports.php: both ends go into
+//    `donatedAt BETWEEN ? AND ?`, which answers a day that does not exist
+//    differently on MySQL 8.0/8.4 (no gifts) and on 9.7 and MariaDB (some),
+//    measured. An emptied box counts as not chosen; anything else must be a
+//    real day (Giving::isRealDay()) or the page refuses with 400 and runs no
+//    query. (The HMRC link below carries these same two values, so it can
+//    only ever be handed a range this page accepted.)
+$from = $_GET['from'] ?? '';
+$to   = $_GET['to']   ?? '';
+$from = $from === '' ? date('Y-01-01') : $from;
+$to   = $to === '' ? date('Y-m-d') : $to;
+if (Giving::isRealDay($from) === false || Giving::isRealDay($to) === false) {
+    Router::renderError(400);
+    return;
+}
+// 💷 Gifts the HMRC claim file leaves out because they are not in pounds
+//    (#966, D-139): said beside the link, so it is never silent.
+$hmrcLeftOut = Giving::hmrcLeftOutCount($siteId, $from, $to);
 $catId = (int)    ($_GET['cat']  ?? 0);
 $donorQ = trim((string) ($_GET['donor'] ?? ''));
 
@@ -94,7 +111,12 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$total = array_sum(array_map(static fn (array $e): int => (int) $e['amountPence'], $entries));
+// 💷 The listed gifts' total PER CURRENCY (D-139): each gift keeps the currency
+//    it was given in, and two currencies are never added together.
+$totals = [];
+foreach ($entries as $e) {
+    \Portal\Core\Currency::addTo($totals, (string) ($e['currency'] ?? ''), (int) $e['amountPence']);
+}
 
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
 $flashType = $_SESSION['flash_type'] ?? '';
@@ -103,7 +125,7 @@ $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Manage Giving';
 $pageSection = 'giving';
-$breadcrumbs = ['Dashboard' => '/', 'Giving' => '/giving', 'Manage' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Manage' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -114,20 +136,31 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-hand-holding-dollar me-2"></i>Manage Giving</h1>
     <div class="d-flex gap-2">
-        <a href="/giving/campaigns" class="btn btn-outline-secondary btn-sm">Campaigns</a>
-        <a href="/giving/count" class="btn btn-outline-secondary btn-sm">Count</a>
-        <a href="/giving/reconcile" class="btn btn-outline-secondary btn-sm">Reconcile</a>
-        <a href="/giving/categories" class="btn btn-outline-secondary btn-sm">Categories</a>
-        <a href="/giving/reports" class="btn btn-outline-secondary btn-sm">Reports</a>
-        <a href="/giving/hmrc-export?from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?>" class="btn btn-outline-warning btn-sm"><i class="fa-solid fa-file-csv me-1"></i>HMRC CSV</a>
-        <a href="/giving/statements" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-file-invoice me-1"></i>Statements</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/campaigns'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Campaigns</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/count'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Count</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/reconcile'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Reconcile</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/categories'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Categories</a>
+        <?php /* The largest online gift (#992, D-172) is set on Member limits, which is for administrators: the page itself refuses anybody else. */ ?>
+        <?php if (\Portal\Core\App::isAdmin() === true): ?>
+            <a href="<?php echo htmlspecialchars(Site::url('admin/settings/member-limits'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Online gift limit</a>
+        <?php endif; ?>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/reports'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Reports</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/hmrc-export'), ENT_QUOTES, 'UTF-8'); ?>?from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?>" class="btn btn-outline-warning btn-sm"><i class="fa-solid fa-file-csv me-1"></i>HMRC CSV</a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/statements'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-file-invoice me-1"></i>Statements</a>
     </div>
 </div>
+<?php if ($hmrcLeftOut > 0): ?>
+    <div class="alert alert-light border small" role="note" data-hmrc-left-out="<?php echo (int) $hmrcLeftOut; ?>">
+        The HMRC CSV for these dates leaves out <?php echo (int) $hmrcLeftOut; ?> gift(s) by Gift Aid donors that were
+        recorded in another currency than pounds, or with no currency recorded. Gift Aid is a UK scheme claimed in
+        pounds, and the portal does not convert a gift into pounds for a claim.
+    </div>
+<?php endif; ?>
 
 <div class="card mb-3">
     <div class="card-header"><strong>Record an entry</strong></div>
     <div class="card-body">
-        <form method="post" action="/giving/entry-save" class="row g-2 align-items-end">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/entry-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="col-md-3">
                 <label class="form-label small">Donor (search by name)</label>
@@ -235,7 +268,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="alert alert-light border d-flex justify-content-between align-items-center">
     <strong><?php echo count($entries); ?></strong> entries
-    <strong>Total: <?php echo htmlspecialchars(Giving::formatAmount($total, $currency), ENT_QUOTES, 'UTF-8'); ?></strong>
+    <strong>Total: <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($totals, $currency), ENT_QUOTES, 'UTF-8'); ?></strong>
 </div>
 
 <?php if (count($entries) === 0): ?>
@@ -261,7 +294,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) ($e['reference'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-md-1 text-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $e['amountPence'], (string) ($e['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                     <div class="col-md-1 text-end">
-                        <form method="post" action="/giving/entry-delete" class="d-inline">
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/entry-delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="entryID" value="<?php echo (int) $e['entryID']; ?>">
                             <button type="submit" class="btn btn-link btn-sm text-danger p-0" data-confirm="Delete this entry?">

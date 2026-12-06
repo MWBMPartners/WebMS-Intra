@@ -50,7 +50,7 @@ if (App::isAdmin() === false) {
 
 $enabled = (string) Settings::get('discipleship.enabled', 'false');
 if ($enabled !== '1' && $enabled !== 'true') {
-    header('Location: /admin/discipleship/pathways', true, 302);
+    header('Location: ' . Site::url('admin/discipleship/pathways'), true, 302);
     exit();
 }
 
@@ -115,7 +115,8 @@ if ($isEdit === true) {
             if ($rule === 'attended_category') {
                 $chk = $db->prepare('SELECT categoryID FROM tblEventCategories WHERE categoryID = ? AND siteID = ?');
             } else {
-                $chk = $db->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ?');
+                // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+                $chk = $db->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND externalFeedID IS NULL');
             }
             if ($chk !== false) {
                 $chk->bind_param('ii', $ref, $siteId);
@@ -132,9 +133,11 @@ if ($isEdit === true) {
 $eventOptions    = [];
 $categoryOptions = [];
 if ($isEdit === true) {
+    // Imported events are read-only (#514 D5); a discipleship step can only auto-complete against the
+    // organisation's own events, never one nobody here can edit or retire.
     $evStmt = $db->prepare(
         'SELECT eventID, eventName, startDateTime FROM tblEvents '
-        . 'WHERE siteID = ? AND isDeleted = 0 ORDER BY startDateTime DESC LIMIT 200'
+        . 'WHERE siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL ORDER BY startDateTime DESC LIMIT 200'
     );
     if ($evStmt !== false) {
         $evStmt->bind_param('i', $siteId);
@@ -178,7 +181,7 @@ function discipleshipRenderAutoRuleFields(array $step, array $eventOptions, arra
     ?>
     <div class="col-md-6">
         <label class="form-label small">Auto-completion rule</label>
-        <select name="autoRule" class="form-select form-select-sm discipleship-autorule" onchange="disciplershipToggleAutoRef(this)">
+        <select name="autoRule" class="form-select form-select-sm discipleship-autorule">
             <?php foreach ($rules as $val => $label): ?>
                 <option value="<?php echo htmlspecialchars($val, ENT_QUOTES, 'UTF-8'); ?>" <?php echo ($rule === $val ? 'selected' : ''); ?>>
                     <?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?>
@@ -193,7 +196,7 @@ function discipleshipRenderAutoRuleFields(array $step, array $eventOptions, arra
             <?php foreach ($eventOptions as $ev): ?>
                 <option value="<?php echo (int) $ev['eventID']; ?>" <?php echo ($eventVal === (int) $ev['eventID'] ? 'selected' : ''); ?>>
                     <?php echo htmlspecialchars((string) $ev['eventName'], ENT_QUOTES, 'UTF-8'); ?>
-                    (<?php echo htmlspecialchars(date('j M Y', (int) strtotime((string) $ev['startDateTime'])), ENT_QUOTES, 'UTF-8'); ?>)
+                    (<?php /* #777: a wall-clock reading, put into words without making it a moment */ echo htmlspecialchars(\Portal\Core\I18n::formatClockDateTime((string) $ev['startDateTime'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>)
                 </option>
             <?php endforeach; ?>
         </select>
@@ -215,9 +218,9 @@ function discipleshipRenderAutoRuleFields(array $step, array $eventOptions, arra
 $pageTitle   = $isEdit === true ? 'Edit pathway' : 'New pathway';
 $pageSection = 'admin';
 $breadcrumbs = [
-    'Dashboard'   => '/',
-    'Admin'       => '/admin',
-    'Pathways'    => '/admin/discipleship/pathways',
+    'Dashboard'   => Site::url(''),
+    'Admin'       => Site::url('admin'),
+    'Pathways'    => Site::url('admin/discipleship/pathways'),
     $pageTitle    => '',
 ];
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
@@ -245,7 +248,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <div class="card mb-4">
         <div class="card-body">
-            <form method="post" action="/admin/discipleship/pathways/save">
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways/save'), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                 <input type="hidden" name="pathwayID" value="<?php echo (int) $pathway['pathwayID']; ?>">
 
@@ -277,7 +280,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <i class="fa-solid fa-floppy-disk me-1"></i>
                     <?php echo $isEdit === true ? 'Save changes' : 'Create pathway'; ?>
                 </button>
-                <a href="/admin/discipleship/pathways" class="btn btn-outline-secondary btn-sm">Cancel</a>
+                <a href="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Cancel</a>
             </form>
         </div>
     </div>
@@ -312,7 +315,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         <span class="badge bg-warning text-dark ms-1" title="The event/category this rule pointed to no longer exists — re-point it below">(missing)</span>
                                     <?php endif; ?>
                                 </summary>
-                                <form method="post" action="/admin/discipleship/pathways/step/save" class="mt-2">
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways/step/save'), ENT_QUOTES, 'UTF-8'); ?>" class="mt-2">
                                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                                     <input type="hidden" name="pathwayID" value="<?php echo (int) $pathwayId; ?>">
                                     <input type="hidden" name="stepID" value="<?php echo (int) $s['stepID']; ?>">
@@ -364,7 +367,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                         <div class="portal-data-row-aside">
                             <form method="post"
-                                  action="/admin/discipleship/pathways/step/delete"
+                                  action="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways/step/delete'), ENT_QUOTES, 'UTF-8'); ?>"
                                   class="d-inline"
                                   data-confirm="Delete this step?"
                                   data-confirm-destructive="true">
@@ -384,7 +387,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card">
             <div class="card-body">
                 <h3 class="h6 mb-2"><i class="fa-solid fa-plus me-1"></i>Add a new step</h3>
-                <form method="post" action="/admin/discipleship/pathways/step/save">
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways/step/save'), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                     <input type="hidden" name="pathwayID" value="<?php echo (int) $pathwayId; ?>">
                     <input type="hidden" name="stepID" value="0">
@@ -430,7 +433,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     <?php endif; ?>
 </div>
-<script>
+<script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 // 🧩 Toggle which auto-completion ref picker shows based on the selected
 // autoRule (#303 Phase 2). Scoped to the enclosing <form> so multiple step
 // forms on the same page don't cross-toggle each other.
@@ -443,5 +446,17 @@ function disciplershipToggleAutoRef(selectEl) {
         picker.style.display = applies ? '' : 'none';
     });
 }
+// 👂 The rule chooser calls the function above when its choice changes. It
+// used to do so with onchange="..." written on the <select>, which browsers
+// refuse on a page with the standard header (#144, 3 June 2026; #625), so the
+// Event and Category pickers never appeared for a new step. One listener on
+// the document serves every step form on the page, since each has a chooser
+// with this class.
+document.addEventListener('change', function (event) {
+    var el = event.target;
+    if (el !== null && typeof el.matches === 'function' && el.matches('.discipleship-autorule') === true) {
+        disciplershipToggleAutoRef(el);
+    }
+});
 </script>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

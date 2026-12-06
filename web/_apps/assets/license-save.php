@@ -8,7 +8,7 @@
  * (assigns) a seat on a digital licence asset to a device asset, a portal
  * user, or a free-text device name, via AssetRegister::assignSeat().
  *
- * Gate: admin OR asset_manager role ONLY (manager-only, deliberately NOT
+ * Gate: an administrator, or a role this organisation has pointed "Manage the asset register" at (#727; `asset_manager` as shipped) (manager-only, deliberately NOT
  * widened to isResponsibleFor()/isMaintenanceAuthority/isLendingAuthority —
  * see AssetRegister::assignSeat()'s class-header doc, point 7: licence
  * management is treated as a manager action, mirroring owners-save.php's
@@ -42,6 +42,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -51,14 +53,18 @@ Auth::requireLogin();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
-// 🛡️ Manager gate — admins or the asset_manager role only. See file header
+// 🛡️ Manager gate — an administrator, or whoever this organisation has
+//    pointed "Manage the asset register" at (#727). `Capabilities` is the
+//    ONE place that decides; it ships pointing at the `asset_manager`
+//    role, so this answers exactly what `App::hasRole('asset_manager')`
+//    answered before. See file header
 // for why this is deliberately NOT widened to a responsible/authority
 // owner-party.
-if (App::isAdmin() !== true && App::hasRole('asset_manager') !== true) {
+if (App::isAdmin() !== true && App::can(Capabilities::ASSETS_MANAGE) !== true) {
     http_response_code(403);
     exit('Forbidden');
 }
@@ -74,7 +80,7 @@ $licenseAsset = $licenseAssetId > 0 ? AssetRegister::get($licenseAssetId) : null
 if ($licenseAsset === null) {
     $_SESSION['flash_msg']  = 'Licence asset not found.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /assets');
+    header('Location: ' . Site::url('assets'));
     exit();
 }
 
@@ -108,5 +114,5 @@ if ($result['id'] > 0) {
     $_SESSION['flash_type'] = 'danger';
 }
 
-header('Location: /assets/item?id=' . $licenseAssetId);
+header('Location: ' . Site::url('assets/item') . '?id=' . $licenseAssetId);
 exit();

@@ -33,17 +33,25 @@ return [
     'nav.error_log'         => 'Error Log',
     'nav.activity_log'      => 'Activity Log',
     'nav.user_management'   => 'User Management',
+    'nav.erasure_requests'  => 'Erasure requests',
     'nav.migrations'        => 'Migrations',
+    'nav.public_website'    => 'Public website',
     'nav.settings'          => 'Settings',
     'nav.audit_trail'       => 'Audit Trail',
     'nav.apps'              => 'Apps',
+    // The top bar's menu of every app (#822). 'nav.apps' above is the Admin
+    // menu's link to /admin/apps; the two say the same word for different things.
+    'nav.apps_menu'         => 'Apps',
     'nav.reports'           => 'Reports',
     'nav.workflows'         => 'Workflows',
     'nav.sms'               => 'SMS',
     'nav.transcription'     => 'Transcription',
     'nav.safeguarding'      => 'Safeguarding (DBS)',
     'nav.decision_cards'    => 'Decision Cards',
-    'nav.sites'             => 'Sites',
+    'nav.outside_calendars' => 'Outside calendars',
+    // #973: the page is called Organisations everywhere it is named in a sentence
+    // ("Admin, Organisations"), so the menu says the same. The key keeps its old name.
+    'nav.sites'             => 'Organisations',
     'nav.my_account'        => 'My Account',
     'nav.sign_in'           => 'Sign In',
     'nav.sign_out'          => 'Sign Out',
@@ -73,11 +81,14 @@ return [
     'auth.terms_notice_heading'     => 'Authorised use only.',
     'auth.terms_notice'             => ':site_name is a private intranet for staff and volunteers. All sign-ins, page views, and actions are logged and retained for audit purposes. By signing in you acknowledge that you are an authorised user and consent to monitoring of your activity.',
     'auth.password_reset_success'   => 'Your password has been updated. Please sign in.',
+    // #922: shown once on the sign-in page after a session is ended because its sign-in is no longer current.
+    'auth.signed_out_not_current'   => 'You were signed out because your sign-in is no longer current: since you signed in, your password was reset, changed or set by an administrator, or the portal\'s database was restored from a backup. Please sign in again. After a restore, an account\'s password, passkeys and Microsoft or Google links are as they were when that backup was taken.',
     'auth.invalid_session_token'    => 'Invalid session token. Please try again.',
     'auth.captcha_failed'           => 'Captcha verification failed.',
     'auth.enter_credentials'        => 'Please enter your username or email and password.',
     'auth.invalid_credentials'      => 'Invalid credentials.',
     'auth.too_many_attempts'        => 'Too many failed attempts. Please try again in :minutes minute(s).',
+    'auth.signin_unavailable'       => 'Signing in with a password is temporarily unavailable. Please try again later; if this continues, tell whoever looks after this portal.',
     'auth.new_password'             => 'New Password',
     'auth.confirm_password'         => 'Confirm Password',
     'auth.reset_password'           => 'Reset Password',
@@ -176,6 +187,18 @@ return [
     'calendar.no_events'            => 'No events scheduled.',
     'calendar.preaching_plan'       => 'Preaching Plan',
     'calendar.subscribe'            => 'Subscribe',
+
+    // -------------------------------------------------------------------------
+    // Event unavailable (added 20 September 2026) — the ONE page shown for an
+    // event that is missing, deleted, a draft, or internal and the viewer may
+    // not see it. Deliberately worded not to say WHICH of those applies
+    // (see Router::renderEventUnavailable()). 'auth.sign_in' above is reused
+    // for the button text rather than duplicated here.
+    // -------------------------------------------------------------------------
+    'event.unavailable_title'       => 'This event is not available',
+    'event.unavailable_signed_out'  => 'It may have been removed, or it may be one that only members can see. If you have an account, sign in and try the link again.',
+    'event.unavailable_signed_in'   => 'It may have been removed, or it may be one your account cannot see.',
+    'event.unavailable_calendar'    => 'Go to the calendar',
 
     // =========================================================================
     // 📊 Attendance
@@ -296,7 +319,7 @@ return [
     'error.db_export_activity'             => 'Database error exporting activity log.',
     'error.db_with_detail'                 => 'Database error: :detail',
     'error.csrf_failed'                    => 'CSRF check failed.',
-    'error.umbrella_admin_only'            => 'Access denied. Umbrella admin privileges required.',
+    'error.umbrella_admin_only'            => 'Access denied. Only a global administrator can do this.',
     'error.moderator_only'                 => 'Moderator access required.',
     'prayer_requests.error.not_found'      => 'Prayer request not found.',
     'prayer_requests.error.no_access'      => 'You do not have access to this prayer request.',

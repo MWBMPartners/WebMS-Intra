@@ -53,7 +53,7 @@ if (Venues::canManage() !== true) {
 // 🚪 Non-POST hits redirect to the parent page rather than rendering
 // anything (house convention, calendar/manage/save.php l.33-36 shape).
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /venues/agreements');
+    header('Location: ' . Site::url('venues/agreements'));
     exit();
 }
 
@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /venues/agreements');
+    header('Location: ' . Site::url('venues/agreements'));
     exit();
 }
 
@@ -69,17 +69,31 @@ $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $action = (string) ($_POST['action'] ?? 'save');
 
-/**
- * Convert a posted pounds-decimal string to an integer-pence value, or
- * null when blank/non-numeric (house money convention, #266 — mirrors
- * `_apps/assets/save.php`'s own `$pence` closure).
- */
-$toPence = static function (string $raw): ?int {
-    $v = trim($raw);
-    if ($v === '' || is_numeric($v) === false) {
+// 💷 A typed amount becomes whole hundredths through the ONE converter,
+//    Currency::parseAmount() (#1004), never `(int) round((float) $v * 100)`.
+//    That wrapped an absurd figure into a small or negative one: measured on
+//    PHP 8.5, "184467440737095557.12" was stored as 40.96, and "1e17" came out
+//    negative so the page said "Amount cannot be negative", which was untrue.
+//    It answers an int, or the true reason the text was refused, which is
+//    shown and nothing is written. A typed box takes figures only (D-152):
+//    no comma and no currency sign. No currency is passed, so a "too large"
+//    refusal states the limit as a plain number.
+//    A BLANK rate box means "no rate" (null), as before. Any other text must be
+//    an amount: a figure that could not be read used to CLEAR the stored rate
+//    without a word. A refusal goes back to the form with nothing written.
+$rateOrRefuse = static function (string $raw, string $back): ?int {
+    if (trim($raw) === '') {
         return null;
     }
-    return (int) round(((float) $v) * 100);
+    $rate = \Portal\Core\Currency::parseAmount($raw, '');
+    if (is_string($rate) === true) {
+        $_SESSION['flash_msg']  = 'Rate: ' . $rate . ' Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . $back);
+        exit();
+    }
+
+    return $rate;
 };
 
 if ($action === 'set-status') {
@@ -94,7 +108,7 @@ if ($action === 'set-status') {
     if (in_array($status, $manualFamily, true) === false) {
         $_SESSION['flash_msg']  = 'Invalid status transition.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /venues/agreements?edit=' . $agreementId);
+        header('Location: ' . Site::url('venues/agreements') . '?edit=' . $agreementId);
         exit();
     }
 
@@ -110,7 +124,7 @@ if ($action === 'set-status') {
 
     $_SESSION['flash_msg']  = count($result['errors']) > 0 ? implode(' ', $result['errors']) : 'Agreement status updated.';
     $_SESSION['flash_type'] = count($result['errors']) > 0 ? 'danger' : 'success';
-    header('Location: /venues/agreements?edit=' . $agreementId);
+    header('Location: ' . Site::url('venues/agreements') . '?edit=' . $agreementId);
     exit();
 }
 
@@ -130,9 +144,9 @@ if ($action === 'supersede') {
         'termEnd'          => (string) ($_POST['termEnd'] ?? ''),
         'renewalDate'      => (string) ($_POST['renewalDate'] ?? ''),
         'noticePeriodDays' => (string) ($_POST['noticePeriodDays'] ?? ''),
-        'rateAmountPence'  => $toPence((string) ($_POST['rateAmount'] ?? '')),
+        'rateAmountPence'  => $rateOrRefuse((string) ($_POST['rateAmount'] ?? ''), Site::url('venues/agreements') . '?edit=0&supersede=' . $oldAgreementId),
         'rateUnit'         => (string) ($_POST['rateUnit'] ?? ''),
-        'currency'         => (string) ($_POST['currency'] ?? 'GBP'),
+        'currency'         => (string) ($_POST['currency'] ?? ''),
         'status'           => (string) ($_POST['status'] ?? 'active'),
         'notes'            => (string) ($_POST['notes'] ?? ''),
     ];
@@ -142,13 +156,13 @@ if ($action === 'supersede') {
     if ($result['newId'] <= 0) {
         $_SESSION['flash_msg']  = count($result['errors']) > 0 ? implode(' ', $result['errors']) : 'Could not create the renewal.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: /venues/agreements?edit=0&supersede=' . $oldAgreementId);
+        header('Location: ' . Site::url('venues/agreements') . '?edit=0&supersede=' . $oldAgreementId);
         exit();
     }
 
     $_SESSION['flash_msg']  = 'Renewal created; previous agreement marked superseded.';
     $_SESSION['flash_type'] = 'success';
-    header('Location: /venues/agreements?edit=' . (int) $result['newId']);
+    header('Location: ' . Site::url('venues/agreements') . '?edit=' . (int) $result['newId']);
     exit();
 }
 
@@ -166,9 +180,10 @@ $data = [
     'termEnd'          => (string) ($_POST['termEnd'] ?? ''),
     'renewalDate'      => (string) ($_POST['renewalDate'] ?? ''),
     'noticePeriodDays' => (string) ($_POST['noticePeriodDays'] ?? ''),
-    'rateAmountPence'  => $toPence((string) ($_POST['rateAmount'] ?? '')),
+    'rateAmountPence'  => $rateOrRefuse((string) ($_POST['rateAmount'] ?? ''), Site::url('venues/agreements') . '?edit=' . $agreementId),
     'rateUnit'         => (string) ($_POST['rateUnit'] ?? ''),
-    'currency'         => (string) ($_POST['currency'] ?? 'GBP'),
+    // Absent means "keep" on an edit (Venues::saveAgreement() decides), never today's currency (D-139).
+    'currency'         => (string) ($_POST['currency'] ?? ''),
     'status'           => (string) ($_POST['status'] ?? 'draft'),
     'notes'            => (string) ($_POST['notes'] ?? ''),
 ];
@@ -178,11 +193,11 @@ $result = Venues::saveAgreement($siteId, $agreementId, $data, $userId);
 if (count($result['errors']) > 0 || $result['id'] <= 0) {
     $_SESSION['flash_msg']  = count($result['errors']) > 0 ? implode(' ', $result['errors']) : 'Could not save agreement.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: /venues/agreements?edit=' . $agreementId);
+    header('Location: ' . Site::url('venues/agreements') . '?edit=' . $agreementId);
     exit();
 }
 
 $_SESSION['flash_msg']  = 'Agreement saved.';
 $_SESSION['flash_type'] = 'success';
-header('Location: /venues/agreements?edit=' . (int) $result['id']);
+header('Location: ' . Site::url('venues/agreements') . '?edit=' . (int) $result['id']);
 exit();

@@ -48,7 +48,7 @@ use Portal\Core\Site;
 use Portal\Core\VideoEmbed;
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /calendar', true, 302);
+    header('Location: ' . Site::url('calendar'), true, 302);
     exit();
 }
 
@@ -70,7 +70,8 @@ if ($eventId <= 0 || (App::isAdmin() === false && Auth::isCoordinatorOf($eventId
 }
 
 // 🛡️ Cross-site guard — mirrors event-crews-save.php.
-$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0');
+// Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
+$stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
 $stmt->bind_param('ii', $eventId, $siteId);
 $stmt->execute();
 $ok = (bool) $stmt->get_result()->fetch_assoc();
@@ -80,7 +81,7 @@ if ($ok === false) {
     exit('Event not found');
 }
 
-$redirect = '/calendar/event/hub?eventID=' . $eventId;
+$redirect = Site::url('calendar/event/hub') . '?eventID=' . $eventId;
 
 /**
  * 🚩 Flash an error and redirect back to the hub, without mutating anything.
