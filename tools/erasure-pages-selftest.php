@@ -3061,7 +3061,12 @@ $givingShown = static function (string $html): array {
     ];
     foreach ($doc->querySelectorAll('.portal-data-list > .row') as $row) {
         $cells = [];
-        foreach ($row->children as $cell) {
+        // Element children by hand: `Dom\HTMLElement->children` exists only
+        // from PHP 8.5, and CI also runs 8.4 (#1171). `:scope > *` throws there.
+        foreach ($row->childNodes as $cell) {
+            if (($cell instanceof \Dom\Element) === false) {
+                continue;
+            }
             $cells[] = trim((string) preg_replace('/\s+/', ' ', (string) $cell->textContent));
         }
         // #927 check round 1: the badge is framed as what WOULD happen
@@ -6168,7 +6173,10 @@ $o929PageView = static function (string $html): ?array {
     $rows = [];
     foreach ($card->querySelectorAll('.portal-data-list > .row') as $row) {
         $cells = [];
-        foreach ($row->children as $cell) {
+        foreach ($row->childNodes as $cell) {
+            if (($cell instanceof \Dom\Element) === false) {
+                continue;
+            }
             $cells[] = trim((string) preg_replace('/\s+/', ' ', (string) $cell->textContent));
         }
         $rows[] = [(string) $row->getAttribute('data-record-kind'), $cells];
@@ -6531,7 +6539,10 @@ $p1012Counted = static function (array $got): array {
     $doc      = \Dom\HTMLDocument::createFromString((string) $got['page']['body'], LIBXML_NOERROR);
     foreach ($doc->querySelectorAll('.portal-data-list > .row') as $row) {
         $cells = [];
-        foreach ($row->children as $cell) {
+        foreach ($row->childNodes as $cell) {
+            if (($cell instanceof \Dom\Element) === false) {
+                continue;
+            }
             $cells[] = trim((string) preg_replace('/\s+/', ' ', (string) $cell->textContent));
         }
         if (inventoryWordsTable($cells[0] ?? '') === 'tblDbsChecks') {
@@ -6607,7 +6618,10 @@ $p1012Observe = static function () use ($p1012Fetch, $p1012Counted, $p1012Expect
     $brokenDoc  = \Dom\HTMLDocument::createFromString((string) $broken['page']['body'], LIBXML_NOERROR);
     foreach ($brokenDoc->querySelectorAll('[data-inventory-could-not-read]') as $row) {
         $cells = [];
-        foreach ($row->children as $cell) {
+        foreach ($row->childNodes as $cell) {
+            if (($cell instanceof \Dom\Element) === false) {
+                continue;
+            }
             $cells[] = trim((string) preg_replace('/\s+/', ' ', (string) $cell->textContent));
         }
         $unreadPage[] = $cells;

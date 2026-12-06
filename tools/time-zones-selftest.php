@@ -919,6 +919,22 @@ runSql(
     . "ALTER TABLE `tblEvents` MODIFY COLUMN `timezone` VARCHAR(50) NOT NULL DEFAULT 'Europe/London';"
     . "DELETE FROM `tblMigrations` WHERE `filename` = '217_one_time_zone_answer.sql';"
 );
+// 🕰️ CAN THIS PHP OPEN THE OLD NAME "US/Eastern"? (#1171) It depends on the machine, not the portal: PHP built
+//    with its own zone database opens it, while Ubuntu's PHP reads the system's zone files, and those hold the old
+//    names only when the `tzdata-legacy` package is installed (GitHub's runner image does not have it). The portal
+//    asks the same question (`Site::phpCanOpenZone()`) and answers by it, so the checks that use this name (W05,
+//    U01, U03, U04, U06, U09) expect what the portal REALLY does in each state, and each state has its own
+//    definite expectation. The test does not choose: it asks PHP exactly as the portal does.
+$oldNameOpens = (static function (): bool {
+    try {
+        new DateTimeZone('US/Eastern');
+
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+})();
+echo "  (this PHP " . ($oldNameOpens === true ? 'CAN' : 'CANNOT') . " open the old zone name \"US/Eastern\"; the checks that use it expect that)\n";
 /** eventID => [what it stands for, timezone before, eventTimezone before, timezone expected after] */
 $olderEvents = [
     960401 => ['made by the importer: the two columns agree', 'America/New_York', 'America/New_York', 'America/New_York'],
@@ -1357,14 +1373,30 @@ $update   = static fn (int $id, array $more): array => array_merge([
     'endDateTime' => str_replace(' ', 'T', substr(clockIn(60, '11:00:00'), 0, 16)), 'status' => 'published', 'isPublic' => '1',
 ], $more);
 post($adminJar, '/calendar/manage?edit=960406', '/calendar/manage/save', $update(960406, ['timezone' => 'US/Eastern']));
-$kept = zoneOfEvent(960406);
+$kept      = zoneOfEvent(960406);
+$firstSaid = flashAfter($adminJar, '/calendar/manage');
 post($adminJar, '/calendar/manage?edit=960406', '/calendar/manage/save', $update(960406, ['timezone' => 'Narnia/Lamp-post']));
-ok(
-    'W05 an event that already holds an OLD name PHP still opens ("US/Eastern") is offered it "as saved" and keeps it on Save; a zone that is no zone is refused for an existing event too, and its stored zone is left alone',
-    str_contains($editPage, '<option value="US/Eastern" selected>US/Eastern (as saved)</option>') === true && $kept === 'US/Eastern' && zoneOfEvent(960406) === 'US/Eastern'
-        && str_contains(flashAfter($adminJar, '/calendar/manage'), 'not a time zone name the portal knows') === true,
-    'offered as saved: ' . json_encode(str_contains($editPage, '(as saved)')) . '; after the first save ' . json_encode($kept) . '; after the refused one ' . json_encode(zoneOfEvent(960406))
-);
+$narniaSaid = flashAfter($adminJar, '/calendar/manage');
+if ($oldNameOpens === true) {
+    ok(
+        'W05 an event that already holds an OLD name PHP still opens ("US/Eastern") is offered it "as saved" and keeps it on Save; a zone that is no zone is refused for an existing event too, and its stored zone is left alone',
+        str_contains($editPage, '<option value="US/Eastern" selected>US/Eastern (as saved)</option>') === true && $kept === 'US/Eastern' && zoneOfEvent(960406) === 'US/Eastern'
+            && str_contains($narniaSaid, 'not a time zone name the portal knows') === true,
+        'offered as saved: ' . json_encode(str_contains($editPage, '(as saved)')) . '; after the first save ' . json_encode($kept) . '; after the refused one ' . json_encode(zoneOfEvent(960406))
+    );
+} else {
+    // PHP cannot open the old name here, so to the portal it is text that is no zone at all: not offered "as saved",
+    // the box stands on "Choose a time zone…", saving it unchanged is REFUSED with the same words as any other
+    // non-zone, and the stored text is left alone. (The branch above pins the opposite state.)
+    ok(
+        'W05 (this PHP cannot open "US/Eastern") an event that holds it is NOT offered it "as saved": the box stands on "Choose a time zone…", saving it unchanged is refused like any other non-zone, a zone that is no zone is refused too, and its stored text is left alone',
+        str_contains($editPage, '(as saved)') === false && str_contains($editPage, '<option value="" selected>Choose a time zone…</option>') === true
+            && $kept === 'US/Eastern' && zoneOfEvent(960406) === 'US/Eastern'
+            && str_contains($firstSaid, 'The "Time zone" box holds "US/Eastern"') === true && str_contains($firstSaid, 'not a time zone name the portal knows') === true
+            && str_contains($narniaSaid, 'not a time zone name the portal knows') === true,
+        'as saved printed: ' . json_encode(str_contains($editPage, '(as saved)')) . '; after the first save ' . json_encode($kept) . ' said "' . $firstSaid . '"; after the second ' . json_encode(zoneOfEvent(960406))
+    );
+}
 
 // An event at a time the ORGANISATION's clock skips, on the night its clocks go forward, in a zone where that
 // time exists. Its form must show the stored time, not the time an hour later that the organisation's clock
@@ -1905,13 +1937,22 @@ head('U. Text that is not a zone: found, counted and listed for an administrator
 // ---- events -------------------------------------------------------------------
 $listPage = req($adminJar, 'GET', '/calendar/manage')['body'];
 tz_find('#<div class="alert alert-warning" role="alert" id="events-unknown-zone" data-count="(\d+)">(.*?)</div>#s', $listPage, $listed);
-ok(
-    'U01 Manage Events lists the event stored with text that is not a zone ("London") and the two whose zone box was emptied on the old form, says how many there are (3), and does NOT list one stored with an old name PHP still opens ("US/Eastern")',
-    ($listed[1] ?? '') === '3' && str_contains($listed[2] ?? '', 'Selftest older event 960403') === true && str_contains($listed[2] ?? '', 'saved as "London"') === true
-        && str_contains($listed[2] ?? '', 'Selftest older event 960404') === true && str_contains($listed[2] ?? '', 'Selftest older event 960405') === true && str_contains($listed[2] ?? '', 'saved as ""') === true
-        && str_contains($listed[2] ?? '', '960406') === false,
-    isset($listed[1]) === true ? 'count ' . $listed[1] . ': ' . words($listed[2]) : 'no such notice on the page'
-);
+$unknownBase = ($listed[1] ?? '') === ($oldNameOpens === true ? '3' : '4') && str_contains($listed[2] ?? '', 'Selftest older event 960403') === true && str_contains($listed[2] ?? '', 'saved as "London"') === true
+    && str_contains($listed[2] ?? '', 'Selftest older event 960404') === true && str_contains($listed[2] ?? '', 'Selftest older event 960405') === true && str_contains($listed[2] ?? '', 'saved as ""') === true;
+if ($oldNameOpens === true) {
+    ok(
+        'U01 Manage Events lists the event stored with text that is not a zone ("London") and the two whose zone box was emptied on the old form, says how many there are (3), and does NOT list one stored with an old name PHP still opens ("US/Eastern")',
+        $unknownBase === true && str_contains($listed[2] ?? '', '960406') === false,
+        isset($listed[1]) === true ? 'count ' . $listed[1] . ': ' . words($listed[2]) : 'no such notice on the page'
+    );
+} else {
+    // PHP cannot open the old name here, so the portal counts it with the other unknown zones: four, not three.
+    ok(
+        'U01 (this PHP cannot open "US/Eastern") Manage Events lists the event stored with text that is not a zone ("London"), the two whose zone box was emptied, AND the one holding "US/Eastern", which PHP cannot open here: it says there are 4',
+        $unknownBase === true && str_contains($listed[2] ?? '', 'Selftest older event 960406') === true && str_contains($listed[2] ?? '', 'saved as "US/Eastern"') === true,
+        isset($listed[1]) === true ? 'count ' . $listed[1] . ': ' . words($listed[2]) : 'no such notice on the page'
+    );
+}
 $editUnknown = req($adminJar, 'GET', '/calendar/manage?edit=960403')['body'];
 post($adminJar, '/calendar/manage?edit=960403', '/calendar/manage/save', $update(960403, ['timezone' => '']));
 $stillLondon = zoneOfEvent(960403);
@@ -1924,8 +1965,9 @@ ok(
 post($adminJar, '/calendar/manage?edit=960403', '/calendar/manage/save', $update(960403, ['timezone' => 'Europe/Paris']));
 $listAfter = tz_find('#id="events-unknown-zone" data-count="(\d+)">(.*?)</div>#s', req($adminJar, 'GET', '/calendar/manage')['body'], $left) === 1 ? $left : ['', '', ''];
 ok(
-    'U03 once an administrator chooses a real zone it is saved, and that event leaves the list (the other two stay on it)',
-    zoneOfEvent(960403) === 'Europe/Paris' && $listAfter[1] === '2' && str_contains($listAfter[2], '960403') === false && str_contains($listAfter[2], '960404') === true,
+    'U03 once an administrator chooses a real zone it is saved, and that event leaves the list (the others stay on it: two, or three where this PHP cannot open "US/Eastern" and that event is listed too)',
+    zoneOfEvent(960403) === 'Europe/Paris' && $listAfter[1] === ($oldNameOpens === true ? '2' : '3') && str_contains($listAfter[2], '960403') === false && str_contains($listAfter[2], '960404') === true
+        && str_contains($listAfter[2], '960406') === !$oldNameOpens,
     'stored ' . json_encode(zoneOfEvent(960403)) . '; the list now counts ' . json_encode($listAfter[1])
 );
 q("UPDATE tblEvents SET timezone = 'London' WHERE eventID = 960403"); // back, for the health line and the reminder part
@@ -1933,10 +1975,12 @@ q("UPDATE tblEvents SET timezone = 'London' WHERE eventID = 960403"); // back, f
 // ---- organisations ----------------------------------------------------------------
 orgZone(ORG_TWO, 'US/Eastern');
 $orgs = req($adminJar, 'GET', '/admin/sites')['body'];
+// The card's own marker says which state it is in: "in-doubt" where PHP could still open the stored text, "unknown" where it cannot.
+$cardState = $oldNameOpens === true ? 'in-doubt' : 'unknown';
 ok(
-    'U04 Admin, Organisations says so on the card of an organisation whose stored zone is not a zone name: what is stored, that UTC is used, and (because PHP could still open it) that its zone-less outside calendars are not imported',
-    tz_find('#data-zone-problem="in-doubt">(.*?)</span>#s', $orgs, $card) === 1 && str_contains(words($card[1]), 'Stored as "US/Eastern", which is not a time zone name the portal knows. UTC is used.') === true
-        && str_contains(words($card[1]), 'outside calendars with no time zone of their own are not imported') === true,
+    'U04 Admin, Organisations says so on the card of an organisation whose stored zone is not a zone name: what is stored, that UTC is used, and (only where PHP could still open it) that its zone-less outside calendars are not imported' . ($oldNameOpens === true ? '' : ' [this PHP cannot open "US/Eastern": the card says "unknown" and does NOT say calendars wait]'),
+    tz_find('#data-zone-problem="' . $cardState . '">(.*?)</span>#s', $orgs, $card) === 1 && str_contains(words($card[1]), 'Stored as "US/Eastern", which is not a time zone name the portal knows. UTC is used.') === true
+        && str_contains(words($card[1]), 'outside calendars with no time zone of their own are not imported') === $oldNameOpens,
     isset($card[1]) === true ? words($card[1]) : 'no such warning on the page'
 );
 $orgFields = static fn (array $change): array => array_merge([
@@ -1958,6 +2002,7 @@ ok(
 q('UPDATE tblExternalFeeds SET siteID = ? WHERE feedID IN (?, ?)', 'iii', [ORG_TWO, FEED, FEED_OWN]);
 q('UPDATE tblEvents SET siteID = ? WHERE externalFeedID = ?', 'ii', [ORG_TWO, FEED]);
 $importedBefore = one('SELECT COUNT(*) AS n, MAX(timezone) AS zone, MAX(startDateTime) AS start FROM tblEvents WHERE externalFeedID = ?', 'i', [FEED]);
+$oldNameImport  = null; // set only where this PHP cannot open "US/Eastern" (see just below)
 // The file changes, so that "nothing has changed" is not what stops the import.
 $changeFile = static function () use ($child, $sep, $ics): void {
     file_put_contents($child . $sep . 'calendars' . $sep . 'floating.ics', str_replace('SUMMARY:Selftest zones outside calendar', 'SUMMARY:Selftest zones outside calendar ' . bin2hex(random_bytes(3)), $ics));
@@ -1965,6 +2010,19 @@ $changeFile = static function () use ($child, $sep, $ics): void {
 $refusals = [];
 foreach (['h' => 'US/Eastern', 'i' => 'pacific/auckland', 'j' => ' ' . ORG_ZONE] as $letter => $stored) {
     orgZone(ORG_TWO, $stored);
+    if ($letter === 'h' && $oldNameOpens === false) {
+        // PHP cannot open "US/Eastern" here, so it is text PHP cannot open at all, exactly like "Auckland" (case k,
+        // U08): not in doubt, so NOT refused. The pages and the importer both answer UTC for it. Expected, and
+        // checked below, instead of the refusal; i and j go on to be refused as before.
+        $changeFile();
+        q('UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP(), consecutiveFailures = 0 WHERE feedID = ?', 'i', [FEED]);
+        $oldNameImport  = child(['task' => 'import', 'feedId' => FEED, 'port' => $calendarPort]);
+        $oldNameZone    = (string) (one('SELECT MAX(timezone) AS zone FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0', 'i', [FEED])['zone'] ?? '');
+        $oldNameImport['storedZone'] = $oldNameZone;
+        // What "nothing already imported is changed" is measured against for i and j: the rows as h left them.
+        $importedBefore = one('SELECT COUNT(*) AS n, MAX(timezone) AS zone, MAX(startDateTime) AS start FROM tblEvents WHERE externalFeedID = ?', 'i', [FEED]);
+        continue;
+    }
     $changeFile();
     q('UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP(), consecutiveFailures = 0 WHERE feedID = ?', 'i', [FEED]);
     $result              = child(['task' => 'import', 'feedId' => FEED, 'port' => $calendarPort]);
@@ -1972,11 +2030,22 @@ foreach (['h' => 'US/Eastern', 'i' => 'pacific/auckland', 'j' => ' ' . ORG_ZONE]
 }
 $importedAfter = one('SELECT COUNT(*) AS n, MAX(timezone) AS zone, MAX(startDateTime) AS start FROM tblEvents WHERE externalFeedID = ?', 'i', [FEED]);
 $allRefused    = array_filter($refusals, static fn (array $r): bool => $r[0] === '' && $r[1] === 'failed' && str_contains($r[2], 'Choose the organisation\'s time zone at Admin, Organisations') === true) === $refusals;
-ok(
-    'U06 where the organisation\'s stored zone is in doubt (an old name, other capitals, a space in front: h, i, j) the importer REFUSES a calendar with no zone of its own, saying to choose the organisation\'s zone first; nothing already imported is changed',
-    $allRefused === true && $importedAfter === $importedBefore && str_contains((string) one('SELECT lastFetchMessage FROM tblExternalFeeds WHERE feedID = ?', 'i', [FEED])['lastFetchMessage'], 'Not imported, and nothing was changed') === true,
-    json_encode($refusals) . '; imported rows before ' . json_encode($importedBefore) . ', after ' . json_encode($importedAfter)
-);
+$lastMessage   = str_contains((string) one('SELECT lastFetchMessage FROM tblExternalFeeds WHERE feedID = ?', 'i', [FEED])['lastFetchMessage'], 'Not imported, and nothing was changed') === true;
+if ($oldNameOpens === true) {
+    ok(
+        'U06 where the organisation\'s stored zone is in doubt (an old name, other capitals, a space in front: h, i, j) the importer REFUSES a calendar with no zone of its own, saying to choose the organisation\'s zone first; nothing already imported is changed',
+        $allRefused === true && count($refusals) === 3 && $importedAfter === $importedBefore && $lastMessage === true,
+        json_encode($refusals) . '; imported rows before ' . json_encode($importedBefore) . ', after ' . json_encode($importedAfter)
+    );
+} else {
+    // The old name is NOT in doubt here (PHP cannot open it), so h is imported in UTC like case k; i and j still are.
+    ok(
+        'U06 (this PHP cannot open "US/Eastern") the old name (h) is NOT refused but imported in UTC, like text PHP cannot open at all; the other two doubtful states (other capitals, a space in front: i, j) still REFUSE a calendar with no zone of its own, saying to choose the organisation\'s zone first, and nothing already imported is changed by them',
+        $oldNameImport !== null && $oldNameImport['threw'] === '' && ($oldNameImport['result']['outcome'] ?? '') !== 'failed' && $oldNameImport['storedZone'] === 'UTC'
+            && array_keys($refusals) === ['i', 'j'] && $allRefused === true && $importedAfter === $importedBefore && $lastMessage === true,
+        json_encode($oldNameImport) . '; ' . json_encode($refusals) . '; imported rows before ' . json_encode($importedBefore) . ', after ' . json_encode($importedAfter)
+    );
+}
 $ownZone = child(['task' => 'import', 'feedId' => FEED_OWN, 'port' => $calendarPort]);
 ok(
     'U07 in the same organisation a calendar that names ITS OWN zone is imported as before, in that zone: the organisation\'s is not used for it',
@@ -1996,9 +2065,10 @@ orgZone(ORG_TWO, 'US/Eastern');
 $health = json_decode(req('', 'GET', '/cron/health?token=' . $healthToken)['body'], true);
 $line   = (string) ($health['probes']['Time zones']['detail'] ?? '');
 ok(
-    'U09 the health report counts both: the organisation whose zone is not a zone name (and that its calendars wait), and the three events stored with text that is not a zone; it names neither',
+    'U09 the health report counts both: the organisation whose zone is not a zone name (and, where PHP could still open it, that its calendars wait), and the events stored with text that is not a zone (three; four where this PHP cannot open "US/Eastern" and so counts that event too); it names neither',
     ($health['probes']['Time zones']['state'] ?? '') === 'warn' && str_contains($line, '1 organisation has a stored time zone that is not a time zone name') === true
-        && str_contains($line, 'not imported for 1 of them') === true && str_contains($line, '3 events are saved with a time zone the portal does not know') === true
+        && str_contains($line, 'not imported for 1 of them') === $oldNameOpens
+        && str_contains($line, ($oldNameOpens === true ? '3' : '4') . ' events are saved with a time zone the portal does not know') === true
         && str_contains($line, 'Selftest') === false,
     json_encode($health['probes']['Time zones'] ?? '(no such line)')
 );

@@ -4,6 +4,10 @@
 ## [Unreleased] (alpha)
 <!-- #474, #476, #748 -->
 
+### Five self-tests no longer fail on GitHub's Ubuntu 26.04 runner (#1171)
+
+- Tests only, nothing under `web/`: the erasure pages test reads element children by hand (PHP 8.4 has no `->children`); the time-zones test expects what the portal really does where PHP cannot open the old name "US/Eastern" (no `tzdata-legacy`) as well as where it can; the uploads test says plainly that its `finfo_close()` plants need PHP 8.5 and does not count them below that; the top-bar browser test tells headless Chrome it has a mouse and checks it; the expense receipts test says plainly that PHP 8.6's own 413 skips R10-R12. Not yet independently checked.
+
 ### Release notes in the portal, and five smaller packaging faults (#1168, #1169)
 
 - Admin, Release Notes shows `RELEASE-NOTES.md` and the installed version; the developer change log is a second view.
