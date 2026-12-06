@@ -22,7 +22,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.4.0
+ * @version   1.5.0
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/276
  */
 
@@ -30,6 +30,7 @@ declare(strict_types=1);
 
 use Portal\Core\TranscriptRetention;
 use Portal\Core\App;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Router;
@@ -113,6 +114,77 @@ $upsert = static function (mysqli $db, string $key, string $value, bool $isSensi
     }
 };
 
+// 🧪 EVERY CHECK COMES BEFORE ANY WRITE (#1172). The retention refusal below
+//    used to sit after the first four writes, so a refused save still changed
+//    the provider, the language and the batch size while its own message said
+//    "Nothing was saved". Judging first makes that sentence true.
+// 🎙️ How long a transcript is kept (#714). REFUSED rather than clamped, which
+//    is #668's rule and the opposite of what the monthly cap below does: a
+//    period somebody typed is a decision about how long verbatim speech is
+//    kept, and silently shortening it is how a person comes to believe a limit
+//    is in force when it is not. A field that did not arrive is left alone
+//    (#677) rather than read as 0, which would mean "keep for ever".
+$daysToWrite = null;
+if (array_key_exists('transcriptDays', $_POST) === true) {
+    $daysWanted = trim((string) $_POST['transcriptDays']);
+    if (preg_match('/^\d+$/', $daysWanted) !== 1
+        || (int) $daysWanted > TranscriptRetention::HARD_MAX_DAYS
+    ) {
+        Logger::activity(
+            'TranscriptRetentionRefused',
+            'A transcript retention period of "' . mb_substr($daysWanted, 0, 20) . '" was refused: it must '
+            . 'be a whole number of days up to ' . TranscriptRetention::HARD_MAX_DAYS,
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = 'How long transcripts are kept must be a whole number of days between 0 and '
+            . TranscriptRetention::HARD_MAX_DAYS . ', where 0 means "keep for ever". Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('admin/transcription'));
+        exit();
+    }
+    $daysToWrite = $daysWanted; // written with the others, once every check has passed
+}
+
+// 🖥️ The local program and model file (#1172, D-231). `Transcription::localSetup()`'s
+//    judges are the ONE place that decides whether a path may be run; this page
+//    only asks them. A field is acted on only when it ARRIVED and differs from
+//    what is stored (#677): a post with no `local_bin` used to blank the
+//    program, and an unchanged value is not re-judged, so a save that touched
+//    something else is never held up by a path somebody already stored. An
+//    empty box is allowed and stored as empty (it switches the local route off).
+//    A refusal records the REASON CODE only, never the path typed.
+$storedLocal = InstallationSettings::layer()['transcription']['local'] ?? [];
+$localWanted = [];
+foreach ([
+    'local_bin'   => ['program', 'binPath', Transcription::LOCAL_BIN_KEY],
+    'local_model' => ['model', 'modelPath', Transcription::LOCAL_MODEL_KEY],
+] as $field => [$which, $storedName, $settingKey]) {
+    if (array_key_exists($field, $_POST) === false) {
+        continue;
+    }
+    $typed = trim((string) $_POST[$field]);
+    if ($typed === trim((string) ($storedLocal[$storedName] ?? ''))) {
+        continue;
+    }
+    if ($typed !== '') {
+        $why = $which === 'model'
+            ? Transcription::whyLocalModelUnusable($typed)
+            : Transcription::whyLocalProgramUnusable($typed);
+        if ($why !== '') {
+            Logger::activity(
+                'TranscriptionSettingRefused',
+                'Refused: the local transcription ' . ($which === 'model' ? 'model file' : 'program') . ' was not changed (' . $why . ')',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = 'Nothing was saved. ' . Transcription::localSetupWords($which, $why);
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/transcription'));
+            exit();
+        }
+    }
+    $localWanted[$settingKey] = $typed;
+}
+
 $provider = (string) ($_POST['provider'] ?? 'openai');
 if (in_array($provider, ['openai','assemblyai','local'], true) === false) {
     $provider = 'openai';
@@ -145,34 +217,22 @@ if (preg_match('/^\d+$/', $capWanted) === 1) {
         false
     );
 }
-// 🎙️ How long a transcript is kept (#714). REFUSED rather than clamped, which
-//    is #668's rule and the opposite of what the monthly cap above does: a
-//    period somebody typed is a decision about how long verbatim speech is
-//    kept, and silently shortening it is how a person comes to believe a limit
-//    is in force when it is not. A field that did not arrive is left alone
-//    (#677) rather than read as 0, which would mean "keep for ever".
-if (array_key_exists('transcriptDays', $_POST) === true) {
-    $daysWanted = trim((string) $_POST['transcriptDays']);
-    if (preg_match('/^\d+$/', $daysWanted) !== 1
-        || (int) $daysWanted > TranscriptRetention::HARD_MAX_DAYS
-    ) {
-        Logger::activity(
-            'TranscriptRetentionRefused',
-            'A transcript retention period of "' . mb_substr($daysWanted, 0, 20) . '" was refused: it must '
-            . 'be a whole number of days up to ' . TranscriptRetention::HARD_MAX_DAYS,
-            $_SESSION['user_id'] ?? null
-        );
-        $_SESSION['flash_msg']  = 'How long transcripts are kept must be a whole number of days between 0 and '
-            . TranscriptRetention::HARD_MAX_DAYS . ', where 0 means "keep for ever". Nothing was saved.';
-        $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('admin/transcription'));
-        exit();
-    }
-    $upsert($db, TranscriptRetention::KEY, $daysWanted, false);
+if ($daysToWrite !== null) {
+    $upsert($db, TranscriptRetention::KEY, $daysToWrite, false);
 }
-
 $upsert($db, 'transcription.openai.model', trim((string) ($_POST['oa_model'] ?? 'whisper-1')), false);
-$upsert($db, 'transcription.local.binPath', trim((string) ($_POST['local_bin'] ?? '')), false);
+// 🖥️ Written only for a field that arrived and changed (see above).
+foreach ($localWanted as $key => $value) {
+    $upsert($db, $key, $value, false);
+}
+if (count($localWanted) > 0) {
+    // Values are not recorded: a path says where things are kept on the server.
+    Logger::activity(
+        'TranscriptionLocalProgramChanged',
+        'The local transcription program or model file was changed',
+        $_SESSION['user_id'] ?? null
+    );
+}
 
 $oa = trim((string) ($_POST['oa_key'] ?? ''));
 if ($oa !== '') {

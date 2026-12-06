@@ -286,7 +286,8 @@ appended with its real date and a note that it was added later.
 | [D-228](228-alpha-pre-releases-may-be-published-before-the-codex-review.md) | 2026-12-04 | D-228 · `alpha` pre-releases may be published before the Codex review | in force |
 | [D-229](229-the-pilot-draft-release-is-replaced-when-the-zip-is-rebuilt.md) | 2026-12-04 | D-229 · The pilot draft release is replaced when the pilot zip is rebuilt | in force |
 | [D-230](230-the-merge-into-alpha-goes-ahead-before-the-secrets-with-deploying-off.md) | 2026-12-04 | D-230 · The merge into `alpha` goes ahead now, with deploying switched off until the folder secrets exist | in force |
+| [D-231](231-the-local-transcription-route-runs-only-whisper-cpps-whisper-cli.md) | 2026-12-06 | D-231 · The local transcription route runs only whisper.cpp's `whisper-cli`, with a named model file, changed only on Admin, Transcription | in force |
 
-*230 decisions. This index is checked against the folder by
+*231 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

@@ -21,6 +21,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Transcription on your own server now runs only whisper.cpp's whisper-cli program, needs a model file to be
+  named on Admin, Transcription, and leaves no temporary copy of a transcript behind. The general Settings page
+  can no longer change which program runs.
 - This is the first set of release notes. The lines below describe the most recent work; the full history is in
   the developer change log.
 - Exchange rates: the portal fetches them daily from the European Central Bank, an administrator can type their

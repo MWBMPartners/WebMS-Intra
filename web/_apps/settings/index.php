@@ -461,6 +461,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             exit();
         }
 
+        // 🖥️ #1172: nor which program the server runs for local transcription.
+        if ($lockedKey !== null && \Portal\Core\Transcription::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" decides which program the server runs and cannot be deleted here',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\Transcription::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
+
         if ($lockedKey !== null && \Portal\Core\TranscriptRetention::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
             Logger::activity(
                 'SettingsDeleteRefused',
@@ -905,6 +918,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     //    asked, so the row offered an Edit button (and, to a global
                                     //    administrator, a Delete button) that could only be refused.
                                     $transcriptLocked = \Portal\Core\TranscriptRetention::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🖥️ #1172: and which program local transcription runs.
+                                    $transcriptProgramLocked = \Portal\Core\Transcription::lockedInGeneralEditor((string) $row['settingKey']);
                                     $currencyLocked   = \Portal\Core\Currency::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the country (#967), changed on the same page as the currency.
                                     $countryLocked    = \Portal\Core\Countries::lockedInGeneralEditor((string) $row['settingKey']);
@@ -942,7 +957,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
                                         || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
-                                        || $transcriptLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $rowRefusal !== null;
+                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
                                     <?php if ($editLocked === true): ?>
@@ -995,6 +1010,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/settings/registrations'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Registration retention</a>
                                     <?php elseif ($givingLocked === true): ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/settings/giving-records'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Giving records</a>
+                                    <?php elseif ($transcriptProgramLocked === true): ?>
+                                        <?php /* #1172: Transcription::LOCKED_MESSAGE. */ ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/transcription'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $isRoot === true ? 'Changed at Admin, Transcription' : 'Changed by a global administrator, at Admin, Transcription'; ?></a>
                                     <?php elseif ($transcriptLocked === true && $row['siteID'] === null): ?>
                                         <?php /* The installation's figure is set on Admin, Transcription (a
                                                  global administrator's card there); an organisation's own on
