@@ -17,8 +17,13 @@
   (planted: the old files passed, the new ones fail). The retention test now makes 144 checks.
 - `tools/event-date-range-selftest.php`, plant P4e on MariaDB: asserts the portal's plain-words refusal is gone and
   the database's own error 1292 is logged, which holds only without the guard.
-- The backup import file box carries `accept=`, which includes any file, because the handler judges content, not name.
+- The backup import file box deliberately has NO `accept=`: the handler judges a file by what is inside it, so a renamed
+  backup is taken, and a file picker with `accept=` can grey such a file out in some browsers (Safari, unmeasured).
 - Not changed: `Transcription.php` also uses `escapeshellcmd()` for a binary path (found, not in scope).
+
+### Five self-tests no longer fail on GitHub's Ubuntu 26.04 runner (#1171)
+
+- Tests only, nothing under `web/`: the erasure pages test reads element children by hand (PHP 8.4 has no `->children`); the time-zones test expects what the portal really does where PHP cannot open the old name "US/Eastern" (no `tzdata-legacy`) as well as where it can; the uploads test says plainly that its `finfo_close()` plants need PHP 8.5 and does not count them below that; the top-bar browser test tells headless Chrome it has a mouse and checks it; the expense receipts test says plainly that PHP 8.6's own 413 skips R10-R12. Not yet independently checked.
 
 ### Release notes in the portal, and five smaller packaging faults (#1168, #1169)
 

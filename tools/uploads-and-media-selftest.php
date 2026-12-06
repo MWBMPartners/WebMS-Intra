@@ -860,7 +860,17 @@ $handlerFile = [
     'assets/resource-save'   => 'assets/resource-save.php',
     'venues/import'          => 'venues/import.php',
 ];
-foreach ($handlerFile as $name => $rel) {
+// ⚠️ `finfo_close()` is only DEPRECATED from PHP 8.5 (8.4 and earlier accept it without a word), so on an older
+//    PHP putting it back records nothing and these plants CANNOT work: a "deprecation IS recorded" check would
+//    fail on correct code. They are therefore not run and not counted, as passed or failed, and that is said
+//    plainly. It hides nothing real: section U above still drives every handler, and what it asserts (no
+//    deprecation recorded) is exactly what this PHP can show; the check that U can FAIL needs 8.5 or newer (#1171).
+$plantsCanWork = PHP_VERSION_ID >= 80500;
+if ($plantsCanWork === false) {
+    echo '  NOT RUN: PHP ' . PHP_VERSION . " does not deprecate finfo_close() (that starts at 8.5), so these " . count($handlerFile) . " plants cannot work here.\n";
+    echo "  They are neither passed nor failed and are not in the count below; run this test on PHP 8.5 or newer for them.\n";
+}
+foreach ($plantsCanWork === true ? $handlerFile : [] as $name => $rel) {
     $path   = $child . $sep . 'web' . $sep . '_apps' . $sep . str_replace('/', $sep, $rel);
     $before = (string) file_get_contents($path);
     // The line that sets $sniffedMime from fileinfo, wherever it is.

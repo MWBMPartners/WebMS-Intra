@@ -21,8 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
-- Admin, Off-site backup, "Run now" now works when the portal's folder name contains a space. The backup
-  import page's file box also names the portal's own backup file type (any file can still be picked).
+- Admin, Off-site backup, "Run now" now works when the portal's folder name contains a space.
 - This is the first set of release notes. The lines below describe the most recent work; the full history is in
   the developer change log.
 - Exchange rates: the portal fetches them daily from the European Central Bank, an administrator can type their

@@ -167,6 +167,9 @@ function refuse(string $why): never
     exit(2);
 }
 
+/** How many checks were deliberately NOT RUN on this PHP (said where it happens; the expected total drops by this many). */
+$skippedChecks = 0;
+
 function check(string $name, mixed $got, mixed $want): void
 {
     global $passed, $failed;
@@ -1704,6 +1707,17 @@ $phpLogBefore = strlen((string) @file_get_contents($phpErrorLog));
 $claimsBefore = (int) ($db->query("SELECT COUNT(*) AS n FROM tblExpenseClaims WHERE userID = {$userId}")->fetch_assoc()['n'] ?? -1);
 $r5 = $submit('P870 R5 too large', [['files[]', 'Big scan ZZ-R5.png', str_repeat('z', 1536 * 1024)]]);
 $r5Form = $formState($r5['page']);
+// ⚠️ PHP 8.6's built-in web server answers a post over `post_max_size` with ITS OWN 413 before the portal runs at
+//    all (8.4 and 8.5 hand it on with the post emptied, which is the state R10-R12 are about). Where that happens
+//    the portal never sees the request, so what R10-R12 describe cannot be observed: they are NOT RUN and are
+//    neither passed nor failed, and the expected total below is lowered by exactly those three (#1171). Nothing
+//    changes on 8.4 and 8.5. R13 (the control on the same server) still runs.
+$serverAnsweredTooLarge = ($r5['post']['status'] ?? 0) === 413;
+if ($serverAnsweredTooLarge === true) {
+    $skippedChecks = 3;
+    echo "  NOT RUN: PHP " . PHP_VERSION . "'s built-in server answered the too-large post with its own 413 before the portal ran,\n";
+    echo "           so R10, R11 and R12 cannot be observed here. They are neither passed nor failed. Run on PHP 8.4 or 8.5 for them.\n";
+} else {
 check('R10 the premise: PHP really threw the post away for its size (its own warning names the 1 MB limit)',
     str_contains(substr((string) @file_get_contents($phpErrorLog), $phpLogBefore), 'exceeds the limit of 1048576 bytes'), true);
 check('R11 THE CLAIMANT IS TOLD IT WAS TOO LARGE, with both sizes — not "Invalid CSRF token."',
@@ -1712,6 +1726,7 @@ check('R11 THE CLAIMANT IS TOLD IT WAS TOO LARGE, with both sizes — not "Inval
 check('R12 ...nothing is saved, and the form says nothing was kept (nothing arrived to keep)',
     [(int) ($db->query("SELECT COUNT(*) AS n FROM tblExpenseClaims WHERE userID = {$userId}")->fetch_assoc()['n'] ?? -1), $r5Form['note'], $r5Form['title']],
     [$claimsBefore, false, '']);
+}
 // The control on the same server: a SMALL post with a wrong token is still a
 // wrong token, so the size story is told only when PHP really emptied it.
 $r6 = $submit('P870 R6 small bad token', [['files[]', '', '']], null, null, ['csrf_token' => 'not-the-token']);
@@ -1840,8 +1855,8 @@ $removeMember($userId);
 
 $total = $passed + $failed;
 echo "\n{$total} checks: {$passed} passed, {$failed} failed.\n";
-if ($total !== EXPECTED_CHECKS) {
-    echo "THE COUNT IS WRONG: expected " . EXPECTED_CHECKS . " checks, ran {$total}. A block was skipped or ran twice.\n";
+if ($total !== EXPECTED_CHECKS - $skippedChecks) {
+    echo "THE COUNT IS WRONG: expected " . (EXPECTED_CHECKS - $skippedChecks) . " checks, ran {$total}. A block was skipped or ran twice.\n";
     exit(1);
 }
 echo "It drives the REAL handler over HTTP and reads the database AND the disk.\n";

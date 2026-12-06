@@ -534,16 +534,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-md-6">
                 <label for="backupFile" class="form-label">The backup file</label>
                 <?php
-                // 📎 `accept` names the portal's own kind of file, and then
-                //    "any file" (#1173). The "any file" part is deliberate: the
-                //    handler above judges an upload by what is INSIDE it
-                //    (BackupArchive::envelopeOf) and never by its name, so a
-                //    backup that was renamed on the way is still taken, and the
-                //    file picker must not hide it. Do not drop it unless the
-                //    handler starts refusing other names.
+                // 📎 Deliberately NO `accept` attribute (#1173). The handler above
+                //    judges an upload by what is INSIDE it (BackupArchive::envelopeOf)
+                //    and never by its name, so a backup that was renamed on the way
+                //    is still taken, and a file picker must not hide it. Naming the
+                //    portal's own file type there, even with "any file" after it,
+                //    can grey out other names in some browsers (Safari: not
+                //    measured), which would turn a working restore into a stuck one.
+                //    Only add one if the handler starts refusing other names.
                 ?>
-                <input type="file" class="form-control" id="backupFile" name="backupFile" required
-                       accept=".<?php echo htmlspecialchars(BackupArchive::EXTENSION, ENT_QUOTES, 'UTF-8'); ?>,*/*">
+                <input type="file" class="form-control" id="backupFile" name="backupFile" required>
             </div>
             <div class="col-md-6">
                 <label for="uploadKey" class="form-label">The key it was protected with</label>

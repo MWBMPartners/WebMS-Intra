@@ -524,6 +524,11 @@ async function main() {
     const edge = spawn(browserPath, [
         '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${work}`,
         '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-scrollbars',
+        /* 🖱️ Headless Chrome on Linux has no mouse and reports `(hover: none)`, and the
+              bar's hover rules (and this test's hover checks) sit behind `(hover: hover)`,
+              so on a GitHub runner they never applied (#1171). Say there IS a mouse. The
+              premise check just after the first page loads proves it took effect. */
+        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     ], { stdio: 'ignore' });
 
     /* ⚠️ Wait for the browser to EXIT before removing its profile: removing it
@@ -634,9 +639,17 @@ async function main() {
 
         console.log(`Top bar, signed in as the ${LABEL} account, in ${browserPath.split('/').pop()}`);
         let premiseChecked = false;
+        let hoverPremiseChecked = false;
         for (const page of PAGES) {
             for (const width of WIDTHS) {
                 await load(page, width);
+                if (hoverPremiseChecked === false) {
+                    // The premise every hover check rests on: without it a hover rule that never applies reads as "nothing opened on hover".
+                    check('premise: the browser reports a mouse that can hover ((hover: hover) matches)',
+                        (await evaluate("matchMedia('(hover: hover)').matches")) === true,
+                        'the browser says (hover: none), so hover rules never apply and the hover checks prove nothing');
+                    hoverPremiseChecked = true;
+                }
                 const closed = await evaluate(CLOSED);
                 if (closed.noBar === true) {
                     check(`${page} @${width}: the page draws the top bar`, false, 'no nav.portal-navbar on the page — not signed in, or the page failed');
