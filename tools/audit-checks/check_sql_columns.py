@@ -436,8 +436,8 @@ and web/_apps/tasks/api/list.php, read via `git show`):
      `IN (SELECT userId FROM tblUsers)`, which is caught today, and a query
      that compares an outer column with itself is in practice nearly always
      a mistake anyway.
-     Two more ways, both in the SELECT column list, and both in the older
-     version (commit 9c77216) too:
+     One more way, in the SELECT column list, and in the older version
+     (commit 9c77216) too:
        - the pattern does not know where the statement's own column list
          ends. It runs on across a quoted value, the end of the PHP string, a
          semicolon, a UNION or a written \\n, to the first later ` FROM tblX`
@@ -449,25 +449,10 @@ and web/_apps/tasks/api/list.php, read via `git show`):
          semicolon instead of UNION, and the same with a real line break
          instead of the space before that last FROM, each WRONGLY REPORT
          "tblTasks.userID";
-       - a table whose name holds GROUP, ORDER, LIMIT or WHERE after at least
-         one letter following "tbl", when what follows the name is not one of
-         the words or characters the pattern accepts (a short name, for
-         example). Nothing makes the name end at a word boundary. So in
-         `SELECT groupID FROM tblSmallGroups sg WHERE ...` the pattern gives
-         back letters until "Groups" counts as the GROUP it looks for. On the
-         second match, over that shorter text, "tblSmallGroup" is the whole
-         name, and it IS WRONGLY REPORTED as an unknown table. (The older
-         version, which did not match a second time, said "tblSmall".) The
-         same happens after `SELECT COUNT(*)`, and with tblApiRateLimits,
-         tblLiveRateLimits, tblUserGroups, tblVenueBookingGroups and the other
-         tblSmallGroup tables. (tblGroups is safe: nothing is left before
-         "Groups".) On 14 September 2026 no SELECT column-list match on the
-         real tree reached such a table. The shape is written once in the
-         files this check reads, at web/_core/SmallGroups.php line 120:
-         `FROM tblSmallGroups g WHERE g.siteID = ?`. It gives no wrong report
-         only because that statement's column list (`SELECT g.*,` on line
-         113) is not on the same line as the FROM, and the FROM is not alone
-         at the start of its line, so the pattern never reaches it.
+     (A second way was listed here until #1173: a table whose name holds
+     GROUP, ORDER, LIMIT or WHERE, such as tblSmallGroupMembers, was cut
+     short at that word and reported as an unknown table. SELECT_RE now
+     requires the name to end where the word ends.)
      Words not in SQL_NOISE (blind spot 9), the limits of
      the map (blind spot 17) and a name split across two PHP strings at an
      escaped letter (blind spot 18) can cause wrong reports here too.
@@ -759,12 +744,13 @@ this reading is one small addition on top, not a second parser).
     (the same discipline as every numbered blind spot above):
       - a statement whose column list holds a quoted value before FROM is
         not recognised BY SELECT_TAIL_RE AT ALL, so this reading never
-        even sees it — this is blind spot 3, unchanged, and it is why
-        admin/live/chat.php's real `m.flaggedReason` fault (found by hand,
-        not by this reading, during the #519/#520 sweep) is not reported
-        by this check: that statement's column list holds
-        `COALESCE(e.eventName, "— no event —")`, and the double quote ends
-        SELECT_TAIL_RE's reading before it ever reaches FROM.
+        even sees it — this is blind spot 3, unchanged. It is why
+        admin/live/chat.php's `m.flaggedReason` fault was found by hand,
+        during the #519/#520 sweep, and not by this reading. That fault is
+        fixed (a75297aa: the page reads `m.flagReason AS flaggedReason`),
+        but the statement still holds `COALESCE(e.eventName, "— no event
+        —")` before FROM, and the double quote ends SELECT_TAIL_RE's reading,
+        so a wrong column name there would still not be reported.
       - a bare column name in a joined statement is unchanged — still not
         read (blind spot 4).
       - a quoted VALUE elsewhere in the recognised text that happens to
@@ -787,8 +773,7 @@ this reading is one small addition on top, not a second parser).
 Blind spots 4 (a short name after something the pattern cannot read), 6,
 9, 12 (a "where" in ordinary text joined after an UPDATE's SET part, the
 same wrong report blind spot 19 describes), 13, 15 (a sub-query's column
-list, a column list read on past its own FROM, and a table name holding
-GROUP, ORDER, LIMIT or WHERE), 17 (including SQL carried across a PHP join
+list and a column list read on past its own FROM), 17 (including SQL carried across a PHP join
 that PHP does not really make, in the SET part and in an UPDATE WHERE found
 by following the map), 18 (a name split across two PHP strings at an
 escaped letter) and 19 (text that is not SQL) are the known ways this check
@@ -1132,8 +1117,14 @@ SET_ASSIGN_RE = re.compile(r"(?<![\w`@$%}])(?<!->)(`)?(\w+)(?(1)`|(?!`))\s*=")
 
 # Match: SELECT col, col FROM `tblX` (no JOINs, no aliases — keeps the check
 # precise but narrow). Skip SELECT * patterns.
+#
+# The (?!\w) after the table name makes the name end where the word ends (#1173).
+# Without it the pattern could give letters back until one of the keywords below
+# appeared INSIDE the name: `FROM tblSmallGroupMembers m` was read as a table
+# "tblSmallGroup" followed by the word GROUP, and reported as an unknown table
+# although the query was correct.
 SELECT_RE = re.compile(
-    r"SELECT\s+(?!\*)([^\n]+?)\s+FROM\s+`?(tbl\w+)`?\s*"
+    r"SELECT\s+(?!\*)([^\n]+?)\s+FROM\s+`?(tbl\w+)(?!\w)`?\s*"
     r"(?:WHERE|ORDER|GROUP|LIMIT|;|\s*$|\)|\s+(?:LEFT|INNER|RIGHT|OUTER|JOIN))",
     re.IGNORECASE,
 )
@@ -3103,16 +3094,16 @@ def scan_php_inserts(
                     # header's "SELECT-ALIAS reading" section for the full
                     # account of what this does and does not catch — in
                     # short: it found #520's `u.email` and the leadership
-                    # API's `a.assignedAt`, both real, live faults; it does
-                    # NOT find admin/live/chat.php's `m.flaggedReason`
-                    # fault, because that statement's column list holds a
-                    # double-quoted value before FROM
+                    # API's `a.assignedAt`, both real, live faults when found.
+                    # It did NOT find admin/live/chat.php's `m.flaggedReason`
+                    # fault (since fixed, a75297aa), because that statement's
+                    # column list holds a double-quoted value before FROM
                     # (`COALESCE(e.eventName, "— no event —")`), which stops
                     # SELECT_TAIL_RE recognising the statement AT ALL — the
-                    # header's own long-documented blind spot 3. That is a
-                    # gap in what this script can see, not a gap in this
-                    # particular reading, and closing it is a separate
-                    # piece of work.
+                    # header's own long-documented blind spot 3. The statement
+                    # is still not read. That is a gap in what this script can
+                    # see, not a gap in this particular reading, and closing
+                    # it is a separate piece of work.
                     if by_alias:
                         coverage["select_qualified_statements"] += 1
                         seen_q: set[tuple[str, str]] = set()
@@ -3341,9 +3332,10 @@ def print_where_coverage(coverage: dict[str, int]) -> None:
     print(
         "  A statement whose column list holds a quoted value before FROM "
         "is not recognised at all (blind spot 3 in the header) and so is in "
-        "NONE of these figures either — this is why m.flaggedReason in "
-        "admin/live/chat.php is not found by this reading, even though it "
-        "is a real, live fault."
+        "NONE of these figures either — for example the moderation queue "
+        "statement in admin/live/chat.php is not read, so a wrong column "
+        "name in it would not be found (the m.flaggedReason fault once "
+        "there is fixed)."
     )
     print()
 

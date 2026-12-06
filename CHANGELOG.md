@@ -4,6 +4,22 @@
 ## [Unreleased] (alpha)
 <!-- #474, #476, #748 -->
 
+### Small findings from the #1171 triage (#1173)
+
+- "Run now" for the off-site backup quotes the script's path with `escapeshellarg()`; a folder name with a space
+  used to stop it running.
+- The personal-data catalogue named a table `tblGiving`; it is `tblGivingEntry`.
+- `check_sql_columns.py`: the SELECT pattern needs the table name to end at a word boundary, so
+  `tblSmallGroupMembers` is no longer read as `tblSmallGroup` plus `GROUP` (one false report on the tree, now none;
+  1,144 column-list matches before, 1,143 after, the one removed being that false one). Notes about the fixed
+  `m.flaggedReason` fault in `admin/live/chat.php` no longer call it live.
+- `zone-literals.php` and `tools/retention-caps-selftest.php` fail loudly when no listed time zone can be opened
+  (planted: the old files passed, the new ones fail). The retention test now makes 144 checks.
+- `tools/event-date-range-selftest.php`, plant P4e on MariaDB: asserts the portal's plain-words refusal is gone and
+  the database's own error 1292 is logged, which holds only without the guard.
+- The backup import file box carries `accept=`, which includes any file, because the handler judges content, not name.
+- Not changed: `Transcription.php` also uses `escapeshellcmd()` for a binary path (found, not in scope).
+
 ### Release notes in the portal, and five smaller packaging faults (#1168, #1169)
 
 - Admin, Release Notes shows `RELEASE-NOTES.md` and the installed version; the developer change log is a second view.

@@ -91,6 +91,8 @@ if ($root === '' || is_dir($web) === false) {
 //    $withSlash: rule 1. $withoutSlash: rule 2, minus the names that ARE UTC.
 $withSlash    = [];
 $withoutSlash = [];
+// How many listed names PHP could really open. See the refusal after the loop.
+$opened = 0;
 foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $name) {
     if (str_contains($name, '/') === true) {
         $withSlash[strtolower($name)] = $name;
@@ -118,6 +120,7 @@ foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $name) {
     } catch (Exception $e) {
         continue;
     }
+    $opened++;
     $steps = $zone->getTransitions(-2147483648, 4102444800);
     $isUtcItself = true;
     foreach (['2026-01-15 12:00:00', '2026-07-15 12:00:00'] as $moment) {
@@ -136,6 +139,16 @@ foreach (DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC) as $name) {
     if ($isUtcItself === false) {
         $withoutSlash[strtolower($name)] = $name;
     }
+}
+
+// 🧯 PASSING OVER ONE BAD NAME IS RIGHT; PASSING OVER EVERY NAME IS NOT
+//    (#1173). If PHP could open no zone at all, its time-zone data is missing
+//    or broken, rule 2's list is empty, and the check would report "nothing
+//    found" without having been able to look. Say so and stop instead. (Only
+//    names without a "/" are opened above, so this counts those.)
+if ($opened === 0) {
+    fwrite(STDERR, "zone-literals.php: PHP could not open any of the time zones it tried, so nothing was checked.\n");
+    exit(2);
 }
 
 // The three calls rule 2 looks inside, lower-case, without a leading "\".

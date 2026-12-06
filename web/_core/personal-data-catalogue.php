@@ -2692,7 +2692,7 @@ return [
     ],
     'tblGivingCategory' => [
         'decision' => 'not-personal',
-        'reason'   => 'The funds and appeals a donation can be given to. About where money goes, not who gave it: the donor is on tblGiving.',
+        'reason'   => 'The funds and appeals a donation can be given to. About where money goes, not who gave it: the donor is on tblGivingEntry.',
         'columns'  => ['name', 'description'],
     ],
     'tblLeadershipRoles' => [
