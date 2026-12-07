@@ -1848,7 +1848,7 @@ jobs:
       - name: 'Node for the top-bar browser test (#822)'
         id: node_topbar
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
