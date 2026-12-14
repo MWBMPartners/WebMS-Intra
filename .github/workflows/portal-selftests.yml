@@ -1957,6 +1957,23 @@ jobs:
           SELFTEST_DB_IN_MEMORY=0 TMPDIR="$RUNNER_TEMP" tools/run-all-selftests.sh --keep 2>&1 | tee "$RUNNER_TEMP/suite86.log"
           exit "${PIPESTATUS[0]}"
 
+      # 🔎 Prints the end of each failed suite's own log. The runner keeps
+      #    those logs (--keep) but the job never showed them, so a red suite
+      #    here could not be diagnosed (the `package` suite failed after 301
+      #    seconds on 14 December 2026 and the reason was unreadable).
+      - name: Show the end of every failed suite's log
+        if: always() && steps.php86_setup.outcome == 'success'
+        run: |
+          for log in "$RUNNER_TEMP"/run-all-selftests-*/logs/*.log; do
+            [ -f "$log" ] || continue
+            if grep -qE '(^|[^0-9])[1-9][0-9]* failed|✗|FAIL( |:|$)|REFUSED' "$log"; then
+              echo "::group::end of $(basename "$log")"
+              tail -40 "$log"
+              echo "::endgroup::"
+            fi
+          done
+          exit 0
+
       - name: List every distinct Deprecated line the suite printed (warnings, non-failing)
         if: always() && steps.php86_setup.outcome == 'success'
         run: |
