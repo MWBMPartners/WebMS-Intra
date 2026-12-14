@@ -1907,7 +1907,11 @@ jobs:
     name: 'Whole self-test suite on PHP 8.6 (preview, does not block)'
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 90
+    # 150, not 90: the whole suite needs about 90 minutes on its own (14
+    # December 2026: one run took 86, the next was cut off at 90 with the
+    # last suites still to run). It is advisory, so a long limit costs
+    # nothing but waiting.
+    timeout-minutes: 150
 
     steps:
       - name: Checkout
@@ -1964,14 +1968,21 @@ jobs:
       - name: Show the end of every failed suite's log
         if: always() && steps.php86_setup.outcome == 'success'
         run: |
-          for log in "$RUNNER_TEMP"/run-all-selftests-*/logs/*.log; do
-            [ -f "$log" ] || continue
-            if grep -qE '(^|[^0-9])[1-9][0-9]* failed|✗|FAIL( |:|$)|REFUSED' "$log"; then
-              echo "::group::end of $(basename "$log")"
-              tail -40 "$log"
-              echo "::endgroup::"
-            fi
-          done
+          # The runner prints one line per failed suite, "  <name>  ✗ exit N",
+          # and keeps each suite's output as <name>.log. A suite name may hold
+          # a colon (audit:finder), which the log's file name does not.
+          grep -E '^ +[A-Za-z0-9:_-]+ +✗ ' "$RUNNER_TEMP/suite86.log" 2>/dev/null \
+            | awk '{print $1}' | sort -u | while IFS= read -r name; do
+              file="$(echo "$name" | tr ':' '-')"
+              for log in "$RUNNER_TEMP"/run-all-selftests-*/logs/"$name".log \
+                         "$RUNNER_TEMP"/run-all-selftests-*/logs/"$file".log; do
+                [ -f "$log" ] || continue
+                echo "::group::end of $(basename "$log")"
+                tail -60 "$log"
+                echo "::endgroup::"
+                break
+              done
+            done
           exit 0
 
       - name: List every distinct Deprecated line the suite printed (warnings, non-failing)
