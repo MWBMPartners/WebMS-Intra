@@ -2,8 +2,8 @@
 # CodeQL Analysis
 # =============================================================================
 # Runs GitHub's CodeQL static analyser on every PR and weekly on `main`.
-# Targets the JavaScript/TypeScript surface of the repo — that's what
-# CodeQL natively supports for our stack. PHP static analysis is handled
+# Scans the JavaScript surface of the repo and the GitHub Actions workflow
+# files themselves (the two languages CodeQL supports for our stack). PHP static analysis is handled
 # in php-static-analysis.yml using Psalm.
 #
 # Scans:
@@ -34,8 +34,16 @@ permissions:
 
 jobs:
   analyse:
-    name: Analyse JavaScript
+    name: Analyse ${{ matrix.language }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # "actions" reads .github/workflows (script injection, unpinned
+        # permissions); "javascript-typescript" reads the browser scripts.
+        # Neither needs a build, so there is no Autobuild step (it was
+        # removed on 14 December 2026: for these two languages it does nothing).
+        language: [javascript-typescript, actions]
 
     steps:
       - name: Checkout
@@ -46,16 +54,32 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4.39.6
         with:
-          languages: javascript
+          languages: ${{ matrix.language }}
+          build-mode: none
           queries: security-and-quality
-          # Limit to the actual JS sources so the analyser doesn't try to
-          # parse our PHP files as JS.
-          source-root: web/public_html/assets/js
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v4.39.6
+          # Which folders are read lives in one file, so it is the same on
+          # every branch. PHP is not listed: CodeQL cannot read it.
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
+        id: analyze
+        # Code Scanning needs GitHub Code Security, which is not switched on
+        # for this repository yet, so uploading the results is refused with
+        # "Code Security must be enabled" even though the scan itself
+        # completes. Do not let that one refusal turn the check red. Remove
+        # this line once Code Security is on, so real failures show again.
+        continue-on-error: true
         uses: github/codeql-action/analyze@v4.39.6
         with:
-          category: "/language:javascript"
+          category: "/language:${{ matrix.language }}"
+          output: codeql-results
+
+      # Keeps the findings readable even while the upload is refused.
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-${{ matrix.language }}
+          path: codeql-results
+          if-no-files-found: ignore
+          retention-days: 30
