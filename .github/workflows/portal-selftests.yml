@@ -506,8 +506,12 @@ jobs:
     name: Self-tests on a database (MySQL ${{ matrix.mysql }})
     runs-on: ubuntu-latest
     # The seventeen tests that existed when this was written took about ten
-    # minutes together on a busy developer's Mac.
-    timeout-minutes: 60
+    # minutes together on a busy developer's Mac. Ninety-one steps later a
+    # healthy run needs most of an hour, so 60 minutes cancelled it part way
+    # (14 December 2026: both runs stopped at the same 60-minute mark, one of
+    # them with ten steps still to go). Ninety leaves room without letting a
+    # stuck run sit for hours.
+    timeout-minutes: 90
     strategy:
       # One version failing must not hide the other's result.
       fail-fast: false
@@ -526,8 +530,20 @@ jobs:
         # The health check asks over TCP on purpose. While the image is
         # setting itself up it runs a temporary server that accepts no
         # network connections, so a TCP answer means the real server is up.
+        #
+        # NO `--tmpfs` ON THIS ONE (14 December 2026). This server holds all
+        # sixty-odd throwaway databases of about 230 tables each, and a
+        # memory-backed data folder has a ceiling: when it fills, MySQL does
+        # not fail, it STOPS ANSWERING, so a test stalls at a different place
+        # each run until the job is cancelled. That is the MOST LIKELY cause,
+        # not a proven one: the MySQL 8.4 job stopped in section B and the
+        # 8.0 job in section C of the same test, 19 minutes with no output,
+        # and the other whole-suite job (PHP 8.6) was refused outright with
+        # "disk is full" on a table create. The "Report disk and memory" step
+        # at the end of this job prints the figures that would confirm or
+        # rule it out. The other two servers hold a handful of databases and
+        # stay in memory.
         options: >-
-          --tmpfs /var/lib/mysql
           --health-cmd="mysqladmin ping -h 127.0.0.1 --protocol=TCP -uroot -pselftest-root"
           --health-interval=2s
           --health-timeout=5s
@@ -1859,6 +1875,24 @@ jobs:
           SELFTEST_WEB_PORT: '9682'
         run: php -d memory_limit=512M tools/top-bar-selftest.php
 
+      # 📊 Always runs, even when the job is cancelled, so a stall leaves its
+      #    own evidence: how full the disks and memory were, and how big each
+      #    database server's data folder had grown.
+      - name: Report disk and memory
+        if: always()
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SECOND_CID: ${{ job.services.mysql_second.id }}
+          LOOSE_CID: ${{ job.services.mysql_loose.id }}
+        run: |
+          df -h / /tmp 2>&1 || true
+          free -m 2>&1 || true
+          for container in "$MYSQL_CID" "$SECOND_CID" "$LOOSE_CID"; do
+            echo "-- data folder of ${container:0:12}"
+            docker exec "$container" sh -c 'du -sh /var/lib/mysql; df -h /var/lib/mysql | tail -1' 2>&1 || true
+          done
+          exit 0
+
   # ===========================================================================
   # 🔮 PHP 8.6 PREVIEW: the WHOLE self-test suite on PHP 8.6 (18 November 2026)
   # ===========================================================================
@@ -1873,7 +1907,7 @@ jobs:
     name: 'Whole self-test suite on PHP 8.6 (preview, does not block)'
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 75
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -1917,7 +1951,10 @@ jobs:
             || { echo "::error::Expected PHP 8.6 to be active, got $(php -r 'echo PHP_VERSION;')"; exit 1; }
           # --keep leaves the logs; the runner VM is discarded, so leaving
           # containers behind costs nothing.
-          TMPDIR="$RUNNER_TEMP" tools/run-all-selftests.sh --keep 2>&1 | tee "$RUNNER_TEMP/suite86.log"
+          # SELFTEST_DB_IN_MEMORY=0: keep the database servers' data on the
+          # runner's disk. In memory it ran out of room ("disk is full" on a
+          # table create, 14 December 2026).
+          SELFTEST_DB_IN_MEMORY=0 TMPDIR="$RUNNER_TEMP" tools/run-all-selftests.sh --keep 2>&1 | tee "$RUNNER_TEMP/suite86.log"
           exit "${PIPESTATUS[0]}"
 
       - name: List every distinct Deprecated line the suite printed (warnings, non-failing)
