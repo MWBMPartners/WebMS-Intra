@@ -487,8 +487,16 @@ if [ "$NEED_DB" -eq 1 ]; then
         # shellcheck disable=SC2086
         set -- $spec
         docker rm -vf "$1" > /dev/null 2>&1
+        # Data lives in memory (fast, and nothing is left behind) unless
+        # SELFTEST_DB_IN_MEMORY=0: a small machine can run out of room there,
+        # and MySQL then stops answering or refuses a table create.
+        MEMORY_ARGS="--tmpfs /var/lib/mysql"
+        if [ "${SELFTEST_DB_IN_MEMORY:-1}" = "0" ]; then
+            MEMORY_ARGS=""
+        fi
+        # shellcheck disable=SC2086
         if ! docker run -d --rm --name "$1" -e MYSQL_ROOT_PASSWORD="$DB_PASS" -p "$2:3306" \
-                --tmpfs /var/lib/mysql "$IMAGE" > /dev/null; then
+                $MEMORY_ARGS "$IMAGE" > /dev/null; then
             echo "REFUSED: could not start $1." >&2
             exit 2
         fi
