@@ -57,7 +57,7 @@ jobs:
           fetch-depth: 1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4.39.5
+        uses: github/codeql-action/init@v4.39.6
         with:
           languages: ${{ matrix.language }}
           build-mode: none
@@ -74,7 +74,7 @@ jobs:
         # completes. Do not let that one refusal turn the check red. Remove
         # this line once Code Security is on, so real failures show again.
         continue-on-error: true
-        uses: github/codeql-action/analyze@v4.39.5
+        uses: github/codeql-action/analyze@v4.39.6
         with:
           category: "/language:${{ matrix.language }}"
           output: codeql-results
