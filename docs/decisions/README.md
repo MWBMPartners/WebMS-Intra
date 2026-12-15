@@ -288,7 +288,9 @@ appended with its real date and a note that it was added later.
 | [D-230](230-the-merge-into-alpha-goes-ahead-before-the-secrets-with-deploying-off.md) | 2026-12-04 | D-230 · The merge into `alpha` goes ahead now, with deploying switched off until the folder secrets exist | in force |
 | [D-231](231-the-local-transcription-route-runs-only-whisper-cpps-whisper-cli.md) | 2026-12-06 | D-231 · The local transcription route runs only whisper.cpp's `whisper-cli`, with a named model file, changed only on Admin, Transcription | in force |
 | [D-232](232-code-security-is-the-owners-to-switch-on-and-follow-up-fixes-get-their-own-pull-request.md) | 2026-12-14 | D-232 · Code Security is the owner's to switch on, and later fixes get their own pull request per branch | in force |
+| [D-233](233-the-installer-offers-to-wipe-any-database-that-is-not-empty.md) | 2026-12-15 | D-233 · The installer offers to wipe a database that is not empty, with a warning | in force |
+| [D-234](234-keeping-an-existing-portals-data-needs-an-administrators-sign-in.md) | 2026-12-15 | D-234 · Upgrading or reconnecting to an existing portal's data needs an administrator's sign-in | in force |
 
-*232 decisions. This index is checked against the folder by
+*234 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
