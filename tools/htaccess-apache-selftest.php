@@ -43,11 +43,17 @@
  *      /offline and /api-docs redirect where the server sends them (see the
  *      list); and the static files (/assets/js/portal.js, /sw.js,
  *      /sitemap.xsd) are served byte for byte, with no stub run.
+ *   L  what an unpack over an older release leaves behind (#1188): the copy
+ *      also gets admin/integrations/monitoring/index.php (a stub), a static
+ *      robots.txt holding STALE-ROBOTS and an empty folder stalefolder/. The
+ *      folders must reach the router, the stub must not run, and the stale
+ *      robots.txt must not be served. They are part of the A and B lists.
  *   P  the plants, each into the COPY: the three round-8 shapes (a comment
  *      ending in "\" before the deny rule, a pass-through rule above
  *      `RewriteEngine On`, a comment ending in "\" before `RewriteEngine
  *      On`), the round-6 rule (`\.php$`), the rule changed to `^never$`,
- *      `[OR]` on a condition, and `RewriteEngine Off`. Each must turn at
+ *      `[OR]` on a condition, `RewriteEngine Off`, the folder rule put back
+ *      to "any folder that exists", and the robots.txt rule deleted. Each must turn at
  *      least one A or B check red. One CONTROL must stay green: a rule above
  *      everything whose condition never matches — so "red" means the plant
  *      broke the rule, not that any edit is red.
@@ -75,7 +81,7 @@ declare(strict_types=1);
 
 const HAS_IMAGE = 'php:8.4-apache';
 /** Every check, counted: a probe list that shrinks must fail, not pass quietly. */
-const EXPECTED_CHECKS = 59; // 53, then three B probes for #493 P4b (door.js, /widget, /widget/countdown.js), two for P4c (/w/…/page.html, /page.html), and one for P4d (/door-check.txt)
+const EXPECTED_CHECKS = 67; // 59 before #1188's four must-work rows, one refused row and two plants, plus one for the stale robots.txt body. Before that: 53, then three B probes for #493 P4b (door.js, /widget, /widget/countdown.js), two for P4c (/w/…/page.html, /page.html), and one for P4d (/door-check.txt)
 
 $repo   = dirname(__DIR__);
 $webDir = $repo . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . 'public_html';
@@ -163,6 +169,13 @@ foreach (['zz-probe.php5', 'zz-probe.php7', 'zz-probe.phtml', 'zz-probe.phar'] a
     file_put_contents($root . DIRECTORY_SEPARATOR . $extra, $stub($extra));
     chmod($root . DIRECTORY_SEPARATOR . $extra, 0644);
 }
+// What unpacking a new package over an older release leaves behind (#1188).
+mkdir($root . '/admin/integrations/monitoring', 0755, true);
+mkdir($root . '/stalefolder', 0755);
+file_put_contents($root . '/admin/integrations/monitoring/index.php', $stub('admin/integrations/monitoring/index.php'));
+chmod($root . '/admin/integrations/monitoring/index.php', 0644);
+file_put_contents($root . '/robots.txt', "STALE-ROBOTS\n");
+chmod($root . '/robots.txt', 0644);
 file_put_contents($conf, "<Directory /var/www/html>\n    AllowOverride All\n    Options FollowSymLinks\n</Directory>\n"
     . "# Many hosts run these as PHP too; so does this copy, so the rule is tested against them RUNNING.\n"
     . "<FilesMatch \"\\.(php[0-9]|phtml|phar)$\">\n    SetHandler application/x-httpd-php\n</FilesMatch>\n");
@@ -222,6 +235,7 @@ $refused = [
     ['/robots%2ephp', 'robots.php', true], ['/robots.ph%70', 'robots.php', true], ['/robots.php%2fx', 'robots.php', false],
     ['//robots.php', 'robots.php', true], ['/./robots.php', 'robots.php', true], ['/assets/../robots.php', 'robots.php', true],
     ['/robots.php?x=1', 'robots.php', true], ['/robots.PHP/x', null, true],
+    ['/admin/integrations/monitoring/index.php', 'admin/integrations/monitoring/index.php', true],
 ];
 // [path, what must answer: a stub's path, 'static:<file>' for a file served
 // byte for byte, or 'redirect:<path>' for a redirect there]. MEASURED on
@@ -257,6 +271,10 @@ $mustWork = [
     // on disk either; with a query string, as the check always sends one.
     ['/door-check.txt?n=' . str_repeat('ab', 32), 'index.php'],
     ['/assets/js/portal.js', 'static:assets/js/portal.js'], ['/sw.js', 'static:sw.js'], ['/sitemap.xsd', 'static:sitemap.xsd'],
+    // #1188: leftovers from an older release. /robots.txt above is asked with
+    // the stale file in place, and its body is checked separately below.
+    ['/admin', 'redirect:/admin/'], ['/admin/', 'index.php'], ['/admin/integrations/monitoring/', 'index.php'],
+    ['/stalefolder/', 'index.php'],
 ];
 
 /** Runs every probe; returns [label => why it failed] (empty when all pass). */
@@ -303,6 +321,9 @@ $runAll = static function () use ($get, $refused, $mustWork, $root): array {
             }
             continue;
         }
+        if ($path === '/robots.txt' && str_contains($r['body'], 'STALE-ROBOTS') === true) {
+            $fail['stale robots.txt'] = 'the file an older release left behind was served';
+        }
         if (preg_match('/RAN:' . preg_quote($want, '/') . ':(\S+)/', $r['body'], $m) !== 1 || $m[1] === '404') {
             $fail['works ' . $path] = "answered {$r['status']} without {$want} running ("
                 . substr(str_replace("\n", ' ', $r['body']), 0, 60) . ')';
@@ -332,6 +353,8 @@ foreach ($mustWork as [$path, $want]) {
     $check("B works: {$path} → {$want}", isset($real['works ' . $path]) === false, $real['works ' . $path] ?? '');
 }
 
+$check('L the robots.txt left by an older release is not served', isset($real['stale robots.txt']) === false, $real['stale robots.txt'] ?? '');
+
 echo "P. The plants, each into the copy's .htaccess, each required to go red\n";
 $htPath = $root . DIRECTORY_SEPARATOR . '.htaccess';
 $deny   = 'RewriteRule .* - [R=404,L]';
@@ -350,6 +373,10 @@ $plants = [
     // Each plant names the DIRECTIVE's own line, never the bare words, which a
     // comment may quote (the .htaccess header does).
     'P7 RewriteEngine Off' => ["\nRewriteEngine On\n", "\nRewriteEngine Off\n"],
+    'P8 (#1188) the folder rule put back to "any folder that exists"'
+        => ["\nRewriteCond %{REQUEST_URI} !^/(api-docs|offline)(/|$)\n", "\nRewriteCond %{REQUEST_FILENAME} !-d\n"],
+    'P9 (#1188) the rule for robots.txt and its three fellows deleted'
+        => ["\nRewriteRule ^(robots\\.txt|sitemap\\.xml|manifest\\.json|openapi\\.json)$ index.php [QSA,L]\n", "\n"],
 ];
 foreach ($plants as $label => [$old, $new]) {
     if ($old !== null && substr_count($realHtaccess, $old) !== 1) {

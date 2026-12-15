@@ -728,7 +728,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                     When this page was opened, <?php echo htmlspecialchars($whyUnknown, ENT_QUOTES, 'UTF-8'); ?>.
                     <?php if ($versionBehind === true): ?>
-                        The portal&rsquo;s files are newer than the version the database is recorded at, so to be safe it stays closed until it can tell.
+                        The portal&rsquo;s files are newer than what the database has recorded (a newer version, or newer upgrade files), so to be safe it stays closed until it can tell.
                     <?php endif; ?>
                     <?php
                     // 💬 WHAT TO DO, BY CAUSE. There was one piece of advice for

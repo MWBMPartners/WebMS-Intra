@@ -86,7 +86,8 @@ if (Maintenance::versionIsBehind() === true) {
     <div class="alert alert-warning" id="migrations-use-upgrade">
         <p><strong>Nothing can be run here just now: the portal is part way through an upgrade.</strong></p>
         <p>
-            Its files are newer than the version the database is recorded at. Finish the upgrade on the Upgrade page.
+            Its files are newer than what the database has recorded: a newer version, or newer database upgrade files
+            under the same version number. Finish the upgrade on the Upgrade page.
             When a database upgrade is waiting, that page takes a snapshot of the database first, so there is a way
             back, and then runs it. Then, waiting or not, it stores encrypted any saved secret still kept as readable
             text and records the new version, which is what ends the upgrade. This page does none of those except run

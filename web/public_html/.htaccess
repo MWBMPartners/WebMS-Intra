@@ -2,8 +2,21 @@
 # Portal Front Controller - URL Rewriting + Hardening
 # =============================================================================
 # Rewrites all requests to index.php (the front controller) unless the request
-# matches a static asset. This enables clean URLs like /expenses/submit
-# instead of /expenses/submit/index.php.
+# names a file that really exists (a stylesheet, a script, an image) or is for
+# one of the two folders served as folders, api-docs and offline. This enables
+# clean URLs like /expenses/submit instead of /expenses/submit/index.php.
+#
+# A FOLDER DOES NOT HIDE AN ADDRESS (#1188). Customers upgrade by unpacking the
+# new package over the old one, which leaves behind whatever the old release
+# had here: one shipped admin/integrations/monitoring/ with its own index.php,
+# and a static robots.txt. While any existing folder was handed to Apache, the
+# leftover folder hid /admin and ran its old index.php through DirectoryIndex.
+# So every folder except those two goes to the router, and robots.txt,
+# sitemap.xml, manifest.json and openapi.json always do, file or no file. Two
+# things this does not change: Apache still answers a folder named WITHOUT its
+# slash with its own redirect to the same with one (/admin to /admin/, which
+# then reaches the router), and any other leftover FILE that is not PHP (an old
+# .js or .css) is still served as itself.
 #
 # SECURITY: an address that names a PHP file directly is refused with a 404
 # by the deny rule below, wherever the file is, with three exceptions it lets
@@ -30,6 +43,8 @@
 #     DirectorySlash answers it first with a redirect to /offline/. It is the
 #     static offline page; the public door's self-test runs it directly and
 #     finds no session started and nobody named.
+#   - a leftover folder's index.php from an older release does NOT run at the
+#     folder's address (see above), and is refused like any other when named;
 #   - robots.php, sitemap.php, manifest.php and openapi.php are refused when
 #     named directly. They answer only through the router, at the clean
 #     addresses seeded in tblRoutes: robots.txt, sitemap.xml, manifest.json
@@ -112,23 +127,27 @@ RewriteRule .* - [R=404,L]
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 # 🏷️ Asset Tracker app route (#393). The bare `/assets` URL collides with
-#     the physical static `assets/` directory (css/js/images/fonts/vendor)
-#     below — the `!-d` check two rules down would resolve `/assets` to
-#     that directory's listing/index rather than the front controller, so
-#     the Asset Tracker's own register page would never be reachable. This
-#     rule intercepts ONLY the exact bare path (with or without a trailing
-#     slash) and sends it to index.php before the static-file/-dir checks
-#     run. Deep links like `/assets/item` are untouched — they don't match
-#     `^assets/?$` and fall through to the normal rewrite below.
+#     the physical static `assets/` directory (css/js/images/fonts/vendor).
+#     This rule sends ONLY the exact bare path (with or without a trailing
+#     slash) to index.php. It was needed while every existing folder was
+#     handed to Apache; the catch-all below would now do the same, and it
+#     stays so that this address does not depend on that. Deep links like
+#     `/assets/item` don't match `^assets/?$` and fall through.
 RewriteRule ^assets/?$ index.php [QSA,L]
 
+# 🤖 These four are always the portal's own answer, even where an older
+#     release left a static file of the same name behind (#1188).
+RewriteRule ^(robots\.txt|sitemap\.xml|manifest\.json|openapi\.json)$ index.php [QSA,L]
+
 # 📁 Skip rewriting for existing static files (CSS, JS, images, fonts,
-#     /robots.txt, /openapi.json, /manifest.json, /sw.js, etc.)
+#     /sw.js, etc.)
 RewriteCond %{REQUEST_FILENAME} !-f
 
-# 📂 Skip rewriting for existing directories (so /api-docs/ resolves to its
-#     DirectoryIndex /api-docs/index.php correctly)
-RewriteCond %{REQUEST_FILENAME} !-d
+# 📂 Skip rewriting for the two folders that really are served as folders,
+#     each through its DirectoryIndex. NAMED, not "any folder that exists":
+#     see "A FOLDER DOES NOT HIDE AN ADDRESS" at the top (#1188). A new folder
+#     that must be served as a folder is added here.
+RewriteCond %{REQUEST_URI} !^/(api-docs|offline)(/|$)
 
 # 🎯 Route everything else through the front controller
 RewriteRule ^(.*)$ index.php [QSA,L]

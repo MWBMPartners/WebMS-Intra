@@ -33,6 +33,14 @@ This is not theoretical. Two faults of exactly this shape were found on
     published internal event names, dates and locations to the internet in the
     same moment.
 
+SINCE #1188 THE .htaccess NAMES THE FOLDERS IT SERVES AS FOLDERS (api-docs and
+offline) and sends every other folder to the portal, so that a folder left
+behind on a customer's server by an older release cannot hide an address. That
+does not make this check redundant: a REAL folder in the repository is still a
+mistake (the files inside it are still served as themselves, and Apache still
+answers the folder's name without a slash with its own redirect), so the check
+still fails on one.
+
 WHY THE EXISTING ROUTE CHECK CANNOT CATCH THIS
 ----------------------------------------------
 `check_route_targets.py` asks "does the file this address points at exist?" For

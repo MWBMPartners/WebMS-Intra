@@ -14,8 +14,12 @@
  *      first request that found nothing waiting. A request that arrived
  *      while a newer version was half uploaded then recorded it, and the
  *      upgrade file that landed a moment later never closed the portal.)
- *   3. While the version is behind, every request asks whether an upgrade is
- *      waiting, once. While the versions are equal, nothing is asked at all.
+ *   3. While the version is behind, or the newest file under _sql is not the
+ *      one recorded in `portal.schema_newest` (#1189), every request asks
+ *      whether an upgrade is waiting, once. While the versions are equal AND
+ *      the recorded file is the newest, nothing is asked at all.
+ *   4. A global administrator who lands on "/" or the dashboard while an
+ *      upgrade closes the portal is sent to the Upgrade page (#1190).
  * Nothing tested any of them before this file.
  *
  * WHAT IT DOES
@@ -70,6 +74,24 @@
  *   M. One organisation's own row for the recorded version does not count,
  *      and the Settings page refuses to change, add or delete the setting.
  *
+ * ADDED FOR THE UPGRADE FROM AN OLDER TEST COPY (15 December 2026, #1189 and
+ * #1190), where the version number was the same on both sides:
+ *
+ *   U1. Versions equal, no recorded newest file, one upgrade waiting: closed;
+ *       the button runs it and records the version AND the newest file.
+ *   U6. In that same state, a global administrator signs in and ends on the
+ *       Upgrade page; "/" and the dashboard send them there.
+ *   U7. In that same state, an administrator of ONE organisation is held back.
+ *   U8. Closed by the portal's own switch with nothing waiting: nobody is sent
+ *       to the Upgrade page.
+ *   U2. Versions equal and the newest file recorded: open even with the table
+ *       of applied upgrades renamed away, so the database is not asked.
+ *   U3. Then a newer file lands: closed at once.
+ *   U4. A stale record with nothing waiting: open, the notice says so, and
+ *       "Finish the upgrade" records the newest file.
+ *   U5. The Settings page refuses to add, change or delete that record, and
+ *       one organisation's own row of it does not count.
+ *
  * HOW "ASKS NOTHING", "ASKS ONCE" AND "RECORDED ONCE" ARE COUNTED. The
  * database server's own log of every statement is switched on (into a table)
  * for the run, and the test counts how often the gate's question and the
@@ -105,9 +127,9 @@
  *   same answer from Migrator::waiting() by a different error; that was
  *   tried once by hand on 13 October 2026, on the question alone and not
  *   through the pages, and is not repeated here.
- * - That the versions EQUAL with an upgrade file waiting is closed. It is
- *   open, as it was before the gate asked anything; sections J and L only
- *   use that state.
+ * - An upgrade file that is waiting but sorts BELOW the recorded newest file.
+ *   With the versions equal that does not close the portal; section L uses
+ *   that state.
  * - MariaDB.
  *
  * Usage:  SELFTEST_DB_NAME=selftest_x SELFTEST_DB_PORT=… SELFTEST_DB_USER=root \
@@ -120,7 +142,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.2.0
+ * @version   1.3.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/499
  * -----------------------------------------------------------------------------
  */
@@ -144,6 +166,8 @@ const UPS_PHANTOM   = '996_upgrade_pages_selftest_recorded_but_no_file.sql';
 const UPS_WAITS     = '995_upgrade_pages_selftest_waits.sql';
 const UPS_SELF      = '994_upgrade_pages_selftest_records_itself.sql';
 const UPS_EQUAL     = '993_upgrade_pages_selftest_versions_equal.sql';
+/** Section U3: a file newer than every other. */
+const UPS_NEWEST    = '999_selftest.sql';
 /** A table that does not exist: asking for it is how a file is made to fail. */
 const UPS_NO_TABLE  = 'tblZzUpsNoSuchTable';
 /** A setting the failing file's FIRST statement writes, to show the half that ran. */
@@ -158,7 +182,7 @@ const UPS_ASKS    = 'SELECT `filename` FROM `tblMigrations`%';
 const UPS_RECORDS = 'INSERT INTO `tblSettings`%portal.installed_version%';
 
 $ups = ['procs' => [], 'child' => '', 'token' => bin2hex(random_bytes(16)), 'ports' => [], 'logMark' => 0, 'errMark' => null,
-    'put_back' => [], 'log_was' => null, 'cleaned' => false];
+    'put_back' => [], 'log_was' => null, 'cleaned' => false, 'mark' => false];
 
 function ups_refuse(string $why): never
 {
@@ -192,7 +216,12 @@ function ups_tidyDatabase(): void
     if ((int) $w->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'tblMigrations' AND column_name = 'filenameSetAside'")->fetch_row()[0] === 1) {
         $w->query('ALTER TABLE tblMigrations RENAME COLUMN filenameSetAside TO filename');
     }
-    $w->query("DELETE FROM tblMigrations WHERE filename IN ('" . implode("', '", [UPS_MIGRATION, UPS_FAILS, UPS_PHANTOM, UPS_WAITS, UPS_SELF, UPS_EQUAL]) . "')");
+    $w->query("DELETE FROM tblMigrations WHERE filename IN ('" . implode("', '", [UPS_MIGRATION, UPS_FAILS, UPS_PHANTOM, UPS_WAITS, UPS_SELF, UPS_EQUAL, UPS_NEWEST]) . "')");
+    // The recorded newest upgrade file (#1189): put back as it was found, or
+    // taken away if the database had none.
+    if ($ups['mark'] !== false) {
+        ups_setMark($ups['mark']);
+    }
     $w->query("DELETE FROM tblSettings WHERE settingKey IN ('" . UPS_HALF . "', '" . UPS_CONTROL . "')");
     // Section M makes one organisation's own row for the recorded version.
     $w->query("DELETE FROM tblSettings WHERE settingKey = 'portal.installed_version' AND siteID IS NOT NULL");
@@ -347,6 +376,23 @@ function ups_set(string $key, string $value): void
     Brs::$writer->prepare('UPDATE tblSettings SET settingValue = ? WHERE settingKey = ? AND siteID IS NULL')->execute([$value, $key]);
 }
 
+/** Set the installation's recorded newest upgrade file (#1189); null takes the row away. */
+function ups_setMark(?string $value): void
+{
+    Brs::$writer->query("DELETE FROM tblSettings WHERE settingKey = 'portal.schema_newest'");
+    if ($value !== null) {
+        Brs::$writer->prepare("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES (NULL, 'portal.schema_newest', ?, '', 0)")->execute([$value]);
+    }
+}
+
+/** The newest numbered file in a folder, worked out here and not by asking the portal. */
+function ups_newestIn(string $folder): string
+{
+    $names = array_map('basename', glob($folder . '/[0-9][0-9][0-9]_*.sql') ?: []);
+    sort($names, SORT_STRING);
+    return (string) end($names);
+}
+
 /**
  * How often the question "is an upgrade waiting?" has been asked, and the
  * recording statement run, by the server's own log. A statement sent as it
@@ -437,6 +483,10 @@ foreach (['portal.installed_version', 'portal.maintenance.active', 'portal.maint
     $ups['put_back'][$key] = (string) $row[0];
 }
 ups_tidyDatabase();
+$markRow     = Brs::$writer->query("SELECT settingValue FROM tblSettings WHERE settingKey = 'portal.schema_newest' AND siteID IS NULL")->fetch_row();
+$ups['mark'] = $markRow === null ? null : (string) $markRow[0];
+// The ordinary day, for sections A to M: the newest upgrade file is recorded.
+ups_setMark(ups_newestIn($webSource . '/_sql'));
 $ups['errMark'] = (int) Brs::$writer->query('SELECT COALESCE(MAX(errorID), 0) FROM tblErrors')->fetch_row()[0];
 if ((int) Brs::$writer->query("SELECT COUNT(*) FROM tblMigrations")->fetch_row()[0] === 0) {
     ups_refuse('The database records no applied upgrade at all. Load web/_sql/full_schema.sql into it first.');
@@ -1218,6 +1268,184 @@ brs_check(
     'and the four refusals are written to the activity log',
     'update refusals: ' . (ups_lines('SettingsUpdateRefused', UPS_ROOT) - $updateRefused) . '; delete refusals: ' . (ups_lines('SettingsDeleteRefused', UPS_ROOT) - $deleteRefused)
 );
+
+echo "\nU1. Versions equal, no recorded newest file, one upgrade waiting\n";
+ups_set('portal.installed_version', $filesVersion);
+ups_set('portal.maintenance.active', '0');
+ups_setMark(null);
+Brs::$writer->query("DELETE FROM tblMigrations WHERE filename = '" . UPS_MIGRATION . "'");
+$stranger = ups_request('', 'GET', UPS_PAGE);
+$calendar = ups_request('', 'GET', '/calendar');
+$member   = ups_request($jar['member'], 'GET', '/dashboard');
+brs_check(
+    ups_isHoldingPage($stranger) === true && ups_isHoldingPage($calendar) === true && ups_isHoldingPage($member) === true,
+    'CLOSED though the version number is the same: a stranger (the dashboard, and /calendar) and a member get the holding page',
+    "HTTP {$stranger['status']}, {$calendar['status']}, {$member['status']}"
+);
+brs_check(
+    str_contains($stranger['body'], 'is being upgraded') === true && str_contains($stranger['body'], 'After signing in you are taken to the Upgrade page.') === true,
+    'and the holding page says an upgrade, and where a global administrator is taken after signing in'
+);
+$line = ups_healthLine($jar['root']);
+brs_check(
+    str_contains($line, 'The database has not recorded the newest upgrade files on the server (the version number is the same, ' . $filesVersion . ', as happens with test copies).') === true
+    && str_contains($line, 'One database upgrade is waiting, so the portal is closed') === true,
+    'the health page says why: the newest upgrade files are not recorded, and one upgrade is waiting',
+    $line
+);
+
+echo "\nU6. A global administrator signs in while that upgrade waits\n";
+$rootJar = $child . '/jar-root-during-upgrade.txt';
+$answer  = ups_request($rootJar, 'POST', '/login', ['csrf_token' => ups_token(ups_request($rootJar, 'GET', '/login')['body']), 'username' => 'selftest-upgrade-root', 'password' => $password]);
+$path    = '/login';
+$trail   = [];
+for ($hop = 0; $hop < 6 && in_array($answer['status'], [301, 302, 303], true) === true && $answer['location'] !== ''; $hop++) {
+    $path    = (string) parse_url($answer['location'], PHP_URL_PATH);
+    $trail[] = $path;
+    $answer  = ups_request($rootJar, 'GET', $path);
+}
+brs_check(
+    $path === '/admin/upgrade' && $answer['status'] === 200 && str_contains($answer['body'], UPS_MIGRATION) === true,
+    'signing in ENDS ON THE UPGRADE PAGE (HTTP 200, listing the waiting upgrade), not on a server error',
+    'HTTP ' . $answer['status'] . ' at ' . $path . '; redirects: ' . implode(' -> ', $trail)
+);
+$home = ups_request($rootJar, 'GET', '/');
+$dash = ups_request($rootJar, 'GET', '/dashboard');
+brs_check(
+    $home['status'] === 302 && $home['location'] === '/admin/upgrade' && $dash['status'] === 302 && $dash['location'] === '/admin/upgrade',
+    'and "/" and "/dashboard" both send a global administrator there (302)',
+    "/ {$home['status']} {$home['location']}; /dashboard {$dash['status']} {$dash['location']}"
+);
+$elsewhere = ups_request($rootJar, 'GET', '/admin/maintenance/health');
+brs_check($elsewhere['status'] === 200, 'CONTROL: only those two: another page is drawn for them as usual', 'HTTP ' . $elsewhere['status'] . ' ' . $elsewhere['location']);
+
+echo "\nU7. An administrator of one organisation, in the same state\n";
+$adminHome = ups_request($jar['admin'], 'GET', '/');
+$adminDash = ups_request($jar['admin'], 'GET', '/dashboard');
+brs_check(
+    ups_isHoldingPage($adminHome) === true && ups_isHoldingPage($adminDash) === true && $adminHome['location'] === '' && $adminDash['location'] === '',
+    'gets the holding page at "/" and at "/dashboard", and is not sent to the Upgrade page',
+    "/ {$adminHome['status']} {$adminHome['location']}; /dashboard {$adminDash['status']} {$adminDash['location']}"
+);
+
+echo "\nU1, finished\n";
+$page    = ups_request($jar['root'], 'GET', '/admin/upgrade');
+brs_check(preg_match('/Run 1 Pending Migration\s*</', $page['body']) === 1, 'the Upgrade page lists ONE waiting upgrade and offers its button', 'HTTP ' . $page['status']);
+$pressed = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => ups_token($page['body'])]);
+brs_check(
+    $pressed['status'] === 200 && $recordedAs(UPS_MIGRATION) === 1 && ups_setting('portal.installed_version') === $filesVersion
+    && ups_setting('portal.schema_newest') === ups_newestIn($sqlDir),
+    'pressing it runs the upgrade and records the version AND the newest upgrade file',
+    'HTTP ' . $pressed['status'] . '; run: ' . $recordedAs(UPS_MIGRATION) . '; newest recorded: ' . ups_setting('portal.schema_newest')
+);
+$member = ups_request($jar['member'], 'GET', '/dashboard');
+brs_check($member['status'] === 200, 'and a member then gets the dashboard (200)', 'HTTP ' . $member['status']);
+
+echo "\nU8. Closed by the portal's own switch, nothing waiting\n";
+ups_set('portal.maintenance.active', '1');
+$dash = ups_request($jar['root'], 'GET', '/dashboard');
+$home = ups_request($jar['root'], 'GET', '/');
+ups_set('portal.maintenance.active', '0');
+brs_check(
+    $dash['status'] === 200 && str_contains($home['location'], 'admin/upgrade') === false && ups_isHoldingPage($home) === false,
+    'a global administrator gets the dashboard, and neither "/" nor "/dashboard" sends them to the Upgrade page',
+    "/ {$home['status']} {$home['location']}; /dashboard {$dash['status']} {$dash['location']}"
+);
+
+echo "\nU2. Versions equal and the newest upgrade file recorded\n";
+Brs::$writer->query('RENAME TABLE tblMigrations TO tblZzUpsSetAside');
+try {
+    $before   = ups_counts();
+    $stranger = ups_request('', 'GET', UPS_PAGE);
+    $member   = ups_request($jar['member'], 'GET', '/dashboard');
+    $after    = ups_counts();
+    brs_check(
+        $stranger['status'] === 302 && ups_isHoldingPage($stranger) === false && $member['status'] === 200 && $after === $before,
+        'OPEN with the table of applied upgrades renamed away, and no question asked: the recorded newest file is what decides',
+        "HTTP {$stranger['status']} and {$member['status']}; " . json_encode($before) . ' then ' . json_encode($after)
+    );
+    ups_setMark(null);
+    $stranger = ups_request('', 'GET', UPS_PAGE);
+    brs_check(ups_isHoldingPage($stranger) === true, 'CONTROL: take the record away and the same state is closed (it asks, and cannot tell)', 'HTTP ' . $stranger['status']);
+} finally {
+    Brs::$writer->query('DROP TABLE IF EXISTS tblMigrations');
+    Brs::$writer->query('RENAME TABLE tblZzUpsSetAside TO tblMigrations');
+    ups_setMark(ups_newestIn($sqlDir));
+}
+
+echo "\nU3. A newer upgrade file lands\n";
+file_put_contents($sqlDir . '/' . UPS_NEWEST, "-- Written by tools/upgrade-pages-selftest.php for one run. Does nothing.\nSELECT 1;\n");
+$stranger = ups_request('', 'GET', UPS_PAGE);
+$line     = ups_healthLine($jar['root']);
+unlink($sqlDir . '/' . UPS_NEWEST);
+brs_check(
+    ups_isHoldingPage($stranger) === true && str_contains($line, 'One database upgrade is waiting, so the portal is closed') === true,
+    'CLOSED AT ONCE, with the versions equal: one upgrade is waiting',
+    'HTTP ' . $stranger['status'] . '; ' . $line
+);
+
+echo "\nU4. A stale record, nothing waiting\n";
+ups_setMark('000_selftest_an_older_copy.sql');
+$before   = ups_counts();
+$stranger = ups_request('', 'GET', UPS_PAGE);
+brs_check(
+    $stranger['status'] === 302 && ups_isHoldingPage($stranger) === false && ups_counts()['asks'] - $before['asks'] === 1,
+    'open, and the request asked once whether an upgrade is waiting',
+    'HTTP ' . $stranger['status'] . '; questions: ' . (ups_counts()['asks'] - $before['asks'])
+);
+$page   = ups_request($jar['root'], 'GET', '/admin/upgrade');
+$notice = preg_match('/<p id="upgrade-notice">(.*?)<\/p>/s', $page['body'], $found) === 1 ? ups_text($found[1]) : '(no such sentence)';
+brs_check(
+    str_contains($page['body'], 'id="upgrade-finish"') === true
+    && str_contains($notice, 'The database has not recorded the newest upgrade files on the server (the version number is the same, ' . $filesVersion . ', as happens with test copies). No database upgrade is waiting, so this does not close the portal.') === true,
+    'the Upgrade page offers "Finish the upgrade" and says why',
+    $notice
+);
+$signpost = ups_request($jar['root'], 'GET', '/admin/migrations');
+brs_check(str_contains($signpost['body'], 'id="migrations-use-upgrade"') === true && str_contains($signpost['body'], 'name="run"') === false, 'Admin, Migrations points to the Upgrade page and offers nothing to run');
+$pressed = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => ups_token($page['body'])]);
+brs_check(
+    $pressed['status'] === 200 && ups_setting('portal.schema_newest') === ups_newestIn($sqlDir),
+    'pressing it records the newest upgrade file',
+    'HTTP ' . $pressed['status'] . '; newest recorded: ' . ups_setting('portal.schema_newest')
+);
+$before = ups_counts();
+ups_request('', 'GET', UPS_PAGE);
+ups_request($jar['member'], 'GET', '/dashboard');
+brs_check(ups_counts() === $before, 'and that stopped the asking: two more requests, no question');
+
+echo "\nU5. The Settings page, and one organisation's own row of the record\n";
+$markRows   = static fn (): array => Brs::$writer->query("SELECT settingID, siteID, settingValue FROM tblSettings WHERE settingKey = 'portal.schema_newest' ORDER BY settingID")->fetch_all(MYSQLI_ASSOC);
+$rowsBefore = $markRows();
+$rowId      = (int) ($rowsBefore[0]['settingID'] ?? 0);
+$changed    = $sendToSettings('/settings/save', ['settingID' => (string) $rowId, 'settingKey' => 'portal.schema_newest', 'settingValue' => '999_typed.sql']);
+brs_check($rowId > 0 && $refusedInWords($changed) === true && $markRows() === $rowsBefore, 'CHANGING the recorded newest file there is refused, for a global administrator too', 'HTTP ' . $changed['status'] . '; rows: ' . json_encode($markRows()));
+$added         = $sendToSettings('/settings/save', ['settingID' => '0', 'settingKey' => 'portal.schema_newest', 'settingValue' => '999_typed.sql']);
+$addedCapitals = $sendToSettings('/settings/save', ['settingID' => '0', 'settingKey' => 'Portal.Schema_Newest', 'settingValue' => '999_typed.sql']);
+brs_check($refusedInWords($added) === true && $refusedInWords($addedCapitals) === true && $markRows() === $rowsBefore, 'ADDING it (also written with capitals) is refused in the same words', "HTTP {$added['status']} and {$addedCapitals['status']}; rows: " . json_encode($markRows()));
+$deleted = $sendToSettings('/settings', ['action' => 'delete', 'settingID' => (string) $rowId]);
+brs_check($refusedInWords($deleted) === true && $markRows() === $rowsBefore, 'DELETING it is refused in the same words', 'HTTP ' . $deleted['status'] . '; rows: ' . json_encode($markRows()));
+// One organisation's own row, put there by hand and naming the file that has just landed.
+Brs::$writer->query("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES (1, 'portal.schema_newest', '" . UPS_NEWEST . "', '', 0)");
+$orgRowId = (int) Brs::$writer->insert_id;
+file_put_contents($sqlDir . '/' . UPS_NEWEST, "-- Written by tools/upgrade-pages-selftest.php for one run. Does nothing.\nSELECT 1;\n");
+$stranger = ups_request('', 'GET', UPS_PAGE);
+$member   = ups_request($jar['member'], 'GET', '/dashboard');
+unlink($sqlDir . '/' . UPS_NEWEST);
+brs_check(
+    ups_isHoldingPage($stranger) === true && ups_isHoldingPage($member) === true,
+    'ONE ORGANISATION\'S OWN ROW naming the newest file does not count: closed',
+    "HTTP {$stranger['status']} and {$member['status']}"
+);
+$rowsWithOrg = $markRows();
+$orgChanged  = $sendToSettings('/settings/save', ['settingID' => (string) $orgRowId, 'settingKey' => 'portal.schema_newest', 'settingValue' => '998_typed.sql']);
+$orgDeleted  = $sendToSettings('/settings', ['action' => 'delete', 'settingID' => (string) $orgRowId]);
+brs_check(
+    count($rowsWithOrg) === 2 && $markRows() === $rowsWithOrg,
+    'and that organisation\'s row is neither changed nor deleted through the Settings page',
+    "HTTP {$orgChanged['status']} and {$orgDeleted['status']}; rows: " . json_encode($markRows())
+);
+Brs::$writer->query("DELETE FROM tblSettings WHERE settingKey = 'portal.schema_newest' AND siteID IS NOT NULL");
 
 $errors = trim((string) @file_get_contents($child . '/php-errors.log'));
 brs_check($errors === '', 'PHP\'s own error log is empty after all of that', substr($errors, 0, 600));

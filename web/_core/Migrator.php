@@ -259,6 +259,25 @@ class Migrator
     }
 
     /**
+     * 🏷️ The name of the newest numbered upgrade file that has arrived in the
+     * folder (the last one when sorted as strings), or null when the folder
+     * cannot be read or holds none (#1189).
+     *
+     * Maintenance compares it with the recorded `portal.schema_newest`, so
+     * that whether an upgrade might be waiting does not depend on the version
+     * number, which is the same on two test copies (D-024). It costs one
+     * folder listing and no query.
+     */
+    public static function newestFile(string $sqlDir = ''): ?string
+    {
+        $files = self::numberedFiles($sqlDir !== '' ? rtrim($sqlDir, DIRECTORY_SEPARATOR) : PORTAL_ROOT . DIRECTORY_SEPARATOR . '_sql');
+        if ($files === null || $files === []) {
+            return null;
+        }
+        return $files[count($files) - 1];
+    }
+
+    /**
      * Get list of migration files that have already been executed.
      *
      * @return array<string> List of executed filenames

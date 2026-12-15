@@ -197,6 +197,16 @@ if (Maintenance::blocks(Router::extractPath()) === true) {
     Maintenance::renderAndExit();
 }
 
+// 🛬 A global administrator landing on "/" or the dashboard while an upgrade
+//    waits is sent to the Upgrade page instead (#1190): signing in ends on
+//    "/", and the dashboard reads tables that may not exist yet. Everybody
+//    else was held back above. See Maintenance::upgradeLanding().
+$upgradeLanding = Maintenance::upgradeLanding(Router::extractPath());
+if ($upgradeLanding !== '') {
+    header('Location: ' . $upgradeLanding, true, 302);
+    exit();
+}
+
 // 🚧 Pre-release channel gate (alpha / beta / dev).
 // -----------------------------------------------------------------------------
 // WHAT WAS WRONG
