@@ -4,6 +4,17 @@
 ## [Unreleased] (alpha)
 <!-- #474, #476, #748 -->
 
+### The installer says what an existing database holds (#1187, D-233)
+
+- A database holding a finished portal used to be refused with "sign in as a global administrator first", which nobody
+  could do: the installer only runs while there is no portal to sign in to. It now reaches the choice page, which says
+  whether the portal is level with the files, has upgrades waiting, or has been upgraded further than the files, and
+  offers the wipe behind the same typed confirmation. "Carry on" is offered only for an installation that never finished.
+- A database with another program's `tbl` tables is no longer refused: the tables are named and can only be wiped. A view
+  named `tbl…`, or a foreign key from a table outside `tbl…` into one, refuses the database outright.
+- The database is looked at again when "Build the tables" is pressed. If its kind, or the list of tables that are not the
+  portal's, has changed since the page was drawn, nothing is deleted or built and the choice is asked again.
+
 ### Local transcription runs only whisper.cpp's whisper-cli (#1172, D-231)
 
 - The "local" route now runs only whisper.cpp's `whisper-cli`, found by following the typed path to the real file, with

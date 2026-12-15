@@ -21,6 +21,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The installer now says what an existing database holds (a finished portal, a newer one, or another program's
+  tables) and offers to wipe it with a clear warning, instead of asking for a sign-in that could not be given.
 - Admin, Off-site backup, "Run now" now works when the portal's folder name contains a space.
 - Transcription on your own server now runs only whisper.cpp's whisper-cli program, needs a model file to be
   named on Admin, Transcription, and leaves no temporary copy of a transcript behind. The general Settings page

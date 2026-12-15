@@ -72,15 +72,18 @@
  *      saying the files are a LIVE package: the pages say the file's word
  *      and who said it, and the finish leaves the file exactly as it was; a session lost after the tables are built, and
  *      again after the administrator is made, just asks for the code again;
- *      a database that also holds another program's tables is refused;
+ *      a database that also holds another program's tables is named as that,
+ *      can only be wiped, and is looked at again before the wipe (L04, L29);
+ *      a view or a link from another program's table refuses it (L28);
  *      "wipe it and start again" wipes once and only once, removes only
  *      tables named `tbl…` and leaves `_backups` alone; a key file and a
  *      portal address that were already there are kept, also across a
  *      finish that stopped part way; a rules file holding only a comment is
  *      written again, and one of somebody's own that does not refuse is
  *      left alone and SAID to be that on the last page; and a database that
- *      holds a FINISHED portal still demands a signed-in global
- *      administrator, and says so. Last, on all ten pages: one top-level
+ *      holds a FINISHED portal is said to be one (the same, older or newer
+ *      than the files), cannot be carried on with, and is wiped only on the
+ *      typed confirmation (L18, L26, L27). Last, on all ten pages: one top-level
  *      heading, and every link and form leads somewhere real.
  *   W. (inside part L, while its database is built and not yet finished)
  *      A choice belongs to ONE database. The check's own scenario of 13
@@ -98,7 +101,7 @@
  * ------
  * - It needs a database server it may create databases on, so run it only
  *   against a THROWAWAY server. The databases it uses are its own: it makes
- *   three, named `selftest_inst_<random>_a`, `_b` and `_c`, refuses to start
+ *   three (S20 uses the third first, and drops it again), named `selftest_inst_<random>_a`, `_b` and `_c`, refuses to start
  *   if any exists, and drops exactly those three at the end. When a SECOND
  *   throwaway server is named (SELFTEST_DB_PORT_2) it makes one more there,
  *   with the same name as `_c`, and drops it there.
@@ -192,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 161; // + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 166; // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -482,7 +485,9 @@ $wipeBlock     = preg_match('/\$wipeThisDatabase = \(\$buildChoice === \'drop\'\
 ok('S11 the installer never reads the session\'s choice for itself (only through the functions S10 has just tried), wipes in ONE place and only on a wipe choice held for the database in hand, and empties uploaded files only inside that wipe',
     str_contains($installerCode, "\$_SESSION['install_action']") === false && substr_count($installerCode, 'INSTALL_CHOICE_KEY') === 1 && substr_count($installerCode, '$buildChoice = installChoiceHeld();') === 1
     && substr_count($installerCode, 'DROP TABLE') === 1 && str_contains($wipeBlock, 'DROP TABLE') === true && str_contains($wipeBlock, 'installClearDirectory($uploadsDir)') === true
-    && substr_count($installerCode, 'installClearDirectory(') === 3, 'the wipe block was ' . ($wipeBlock === '' ? 'not found' : 'found') . '; installClearDirectory( appears ' . substr_count($installerCode, 'installClearDirectory(') . ' times');
+    && substr_count($installerCode, 'installClearDirectory(') === 3
+    && str_contains($installerCode, 'installElevatedAdminCheck') === false && str_contains($installerCode, 'installTablesNotOurs') === false
+    && str_contains($installerCode, "\$allowContinue = ((\$state['kind'] ?? '') === 'unfinished');") === true, 'the wipe block was ' . ($wipeBlock === '' ? 'not found' : 'found') . '; installClearDirectory( appears ' . substr_count($installerCode, 'installClearDirectory(') . ' times');
 
 // The code's source. PHP's ordinary random numbers can be set going from a known start, and then give the same answers
 // again; the secure source cannot. So: start the ordinary one the same way twice, and ask for a code each time.
@@ -941,6 +946,81 @@ ROUTER;
 file_put_contents($child . $sep . 'router-main.php', str_replace('__TOKEN__', $state['token'], $router));
 // The website pointed at the wrong folder: mark the answer, then let PHP's own server run whatever was asked for.
 file_put_contents($child . $sep . 'router-wrong.php', "<?php\n// Written by tools/installer-selftest.php for ONE run. Test only.\nheader('X-Installer-Selftest: " . $state['token'] . "');\nreturn false;\n");
+
+// =============================================================================
+// S20: what a database holds (#1187). The judge the installer asks, on one
+// scratch database put into each state in turn, against a made-up install
+// script and two made-up upgrade files. Each answer is compared whole.
+// =============================================================================
+head('S20. What a database holds: every kind, asked of a real database');
+$state['made'][] = $databases['c'];
+$kindDir = $child . $sep . 'unit-kinds';
+mkdir($kindDir, 0700);
+file_put_contents($kindDir . $sep . 'full_schema.sql', "CREATE TABLE IF NOT EXISTS `tblSettings` (x INT);\nCREATE TABLE `tblUsers` (x INT);\nCREATE TABLE `tblMigrations` (x INT);\n");
+file_put_contents($kindDir . $sep . '001_first.sql', "SELECT 1;\n");
+file_put_contents($kindDir . $sep . '002_second.sql', "SELECT 1;\n");
+$emptyDir = $child . $sep . 'unit-kinds-no-script';
+mkdir($emptyDir, 0700);
+$answer = static fn (array $differs): array => array_replace(['kind' => 'unreadable', 'installed_version' => null, 'table_count' => 0, 'ours' => 0, 'notOurs' => [], 'blockers' => [],
+    'waiting' => 0, 'unknownApplied' => 0, 'has_settings' => false, 'notes' => []], $differs);
+$ours    = [
+    'CREATE TABLE `tblUsers` (`id` INT PRIMARY KEY) ENGINE=InnoDB',
+    'CREATE TABLE `tblSettings` (`settingKey` VARCHAR(80), `settingValue` VARCHAR(80), `siteID` INT NULL) ENGINE=InnoDB',
+    'CREATE TABLE `tblMigrations` (`filename` VARCHAR(120)) ENGINE=InnoDB',
+];
+$version = static fn (string $v): string => "INSERT INTO `tblSettings` VALUES ('portal.installed_version', '" . $v . "', NULL)";
+$applied = static fn (string ...$files): string => "INSERT INTO `tblMigrations` VALUES ('" . implode("'), ('", $files) . "')";
+$both    = $applied('001_first.sql', '002_second.sql');
+$whole   = ['table_count' => 3, 'ours' => 3, 'has_settings' => true];
+$done    = $whole + ['installed_version' => '2.0.0'];
+$kinds   = [
+    'empty'                        => [[], $kindDir, $answer(['kind' => 'empty'])],
+    'only tables not named tbl'    => [['CREATE TABLE `notes` (`id` INT)'], $kindDir, $answer(['kind' => 'empty'])],
+    'no install script to compare' => [$ours, $emptyDir, $answer(['table_count' => 3])],
+    'a view'                       => [['CREATE TABLE `tblUsers` (`id` INT PRIMARY KEY) ENGINE=InnoDB', 'CREATE VIEW `tblSomeView` AS SELECT 1 AS `x`'], $kindDir,
+        $answer(['kind' => 'blocked', 'table_count' => 2, 'ours' => 1, 'blockers' => ['view:tblSomeView']])],
+    'a link from another table'    => [['CREATE TABLE `tblUsers` (`id` INT PRIMARY KEY) ENGINE=InnoDB', 'CREATE TABLE `outside_link` (`u` INT, FOREIGN KEY (`u`) REFERENCES `tblUsers` (`id`)) ENGINE=InnoDB'], $kindDir,
+        $answer(['kind' => 'blocked', 'table_count' => 1, 'ours' => 1, 'blockers' => ['link:' . $databases['c'] . '.outside_link>tblUsers']])],
+    'foreign among ours'           => [array_merge($ours, ['CREATE TABLE `tblInvoices` (`id` INT)']), $kindDir,
+        $answer(['kind' => 'foreign', 'table_count' => 4, 'ours' => 3, 'notOurs' => ['tblInvoices'], 'has_settings' => true])],
+    'foreign, none of it ours'     => [['CREATE TABLE `tblOrders` (`id` INT)', 'CREATE TABLE `tblInvoices` (`id` INT)'], $kindDir,
+        $answer(['kind' => 'foreign', 'table_count' => 2, 'notOurs' => ['tblInvoices', 'tblOrders']])],
+    'no version recorded'          => [$ours, $kindDir, $answer(['kind' => 'unfinished'] + $whole)],
+    'no list of upgrades'          => [[$ours[0], $ours[1], $version('2.0.0')], $kindDir,
+        $answer(['kind' => 'finished-unclear', 'installed_version' => '2.0.0', 'table_count' => 2, 'ours' => 2, 'has_settings' => true, 'notes' => ['tblMigrations']])],
+    'no table of accounts'         => [[$ours[1], $ours[2], $version('2.0.0')], $kindDir,
+        $answer(['kind' => 'finished-unclear', 'installed_version' => '2.0.0', 'table_count' => 2, 'ours' => 2, 'has_settings' => true, 'notes' => ['tblUsers']])],
+    'an upgrade these files lack'  => [array_merge($ours, [$version('2.0.0'), $both, $applied('999_future.sql')]), $kindDir, $answer(['kind' => 'finished-newer', 'unknownApplied' => 1] + $done)],
+    'a higher version'             => [array_merge($ours, [$version('3.0.0'), $both]), $kindDir, $answer(['kind' => 'finished-newer', 'installed_version' => '3.0.0'] + $whole)],
+    'an upgrade waiting'           => [array_merge($ours, [$version('2.0.0'), $applied('001_first.sql')]), $kindDir, $answer(['kind' => 'finished-older', 'waiting' => 1] + $done)],
+    'a lower version'              => [array_merge($ours, [$version('1.0.0'), $both]), $kindDir, $answer(['kind' => 'finished-older', 'installed_version' => '1.0.0'] + $whole)],
+    'level with these files'       => [array_merge($ours, [$version('2.0.0'), $both]), $kindDir, $answer(['kind' => 'finished-same'] + $done)],
+];
+$wrongKinds = [];
+foreach ($kinds as $what => [$statements, $dir, $want]) {
+    $got = 'not asked';
+    try {
+        $server->query('DROP DATABASE IF EXISTS `' . $databases['c'] . '`');
+        $server->query('CREATE DATABASE `' . $databases['c'] . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+        $server->select_db($databases['c']);
+        foreach ($statements as $statement) {
+            $server->query($statement);
+        }
+        $got = installDescribeDatabase($server, $dir, '2.0.0');
+    } catch (mysqli_sql_exception $e) {
+        $got = 'the database said: ' . $e->getMessage();
+    }
+    if ($got !== $want) {
+        $wrongKinds[] = $what . ': ' . json_encode($got);
+    }
+}
+try {
+    $server->query('DROP DATABASE IF EXISTS `' . $databases['c'] . '`');
+} catch (mysqli_sql_exception $e) {
+    $wrongKinds[] = 'the scratch database could not be dropped: ' . $e->getMessage();
+}
+ok('S20 a database is called what it is (' . count($kinds) . ' cases): empty, unreadable, blocked by a view, blocked by a link from another table, foreign with and without any of the portal\'s tables, unfinished, finished but unclear, newer, older and the same; older and newer by the upgrades recorded AND by the version',
+    $wrongKinds === [], implode(' | ', $wrongKinds));
 
 // =============================================================================
 // S, continued: the same helpers, on folders of this run's own
@@ -1960,12 +2040,16 @@ $nowhere = req($third, 'GET', '/?step=4');
 // Another program's table in the same database, named the way the portal names its own. The wipe would remove it.
 q($databases['b'], 'CREATE TABLE tblSomebodyElsesInvoices (id INT PRIMARY KEY) ENGINE=InnoDB');
 $shared  = post($third, '/?step=2', $realLogin($databases['b']) + ['action' => 'db_config']);
-$kept    = page(req($third, 'GET', '/?step=2.5'));
+$named   = req($third, 'GET', '/?step=2.5');
+$refused = post($third, '/?step=2.5', ['action' => 'install_action', 'install_action_choice' => 'continue']);
+$after   = req($third, 'GET', '/?step=3');
 $still   = n($databases['b'], "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'tblSomebodyElsesInvoices'", 's', [$databases['b']]);
 q($databases['b'], 'DROP TABLE tblSomebodyElsesInvoices');
-ok('L04 a database that also holds a table the portal does not make is refused by name: not built into, not wiped, and nothing of the login is kept',
-    page($shared) === 'database' && str_contains(message($shared), 'not everything in it is this portal\'s') === true && str_contains(message($shared), 'tblSomebodyElsesInvoices') === true
-    && str_contains(message($shared), 'Give the portal a database of its own') === true && $kept === 'database' && $still === 1, said($shared) . '; then page "' . $kept . '"');
+ok('L04 a database that also holds a table the portal does not make reaches the choice page, which names that table and offers no carrying on; "carry on" posted by hand is refused and keeps no choice; the table is still there',
+    $shared['location'] === '?step=2.5' && page($named) === 'existing' && str_contains($named['body'], 'id="install-existing-foreign"') === true && str_contains($named['body'], '<code>tblSomebodyElsesInvoices</code>') === true
+    && str_contains(words($named), 'Wiping deletes them too.') === true && str_contains($named['body'], 'choice_continue') === false && str_contains($named['body'], 'id="choice_drop"') === true
+    && page($refused) === 'existing' && str_starts_with(message($refused), 'Carrying on is not offered for this database') === true && str_contains(message($refused), 'Some of its tables are not this portal') === true
+    && page($after) === 'existing' && $still === 1, said($shared) . ' | ' . said($named) . ' | ' . said($refused) . ' | ' . said($after));
 $login   = post($third, '/?step=2', $realLogin($databases['b']) + ['action' => 'db_config']);
 ok('L05 with the code again and the database details again, a database that holds tables but never finished an installation is NOT refused for want of a sign-in nobody could give',
     $in['status'] === 302 && page($nowhere) === 'database' && $login['status'] === 302 && $login['location'] === '?step=2.5', said($login));
@@ -2330,20 +2414,100 @@ ok('L24 a rules file that held a comment and no rule (_uploads) was written agai
     && str_contains($private, '_backups holds a rules file (.htaccess) of its own, which the installer left as it is. It does not hold the line Require all denied') === true
     && str_contains($done['body'], 'class="alert alert-warning" id="install-done-private"') === true, $private);
 
-// CONTROL for L05: the same wizard, pointed at a database that holds a FINISHED portal, still asks who is signed in.
+// The same wizard, pointed at a database that holds a FINISHED portal, with the login file and the lock file gone (#1187).
 gone($authB . $sep . 'auth_creds.php');
 gone($authB . $sep . '.installed');
 $fifth = jar('fifth');
 req($fifth, 'GET', '/');
 giveCode($fifth, $rootB);
-$login = post($fifth, '/?step=2', $realLogin($databases['b']) + ['action' => 'db_config']);
-ok('L18 CONTROL: a database that holds a FINISHED portal still demands a signed-in global administrator, code or no code, and keeps nothing of the login it was given',
-    page($login) === 'database' && str_contains(message($login), 'There is already a portal installed on this database') === true && page(req($fifth, 'GET', '/?step=3')) === 'database', said($login));
+$codeVersion  = (string) (require $webSrc . $sep . '_core' . $sep . 'version.php');
+$typeB        = static fn (): array => post($fifth, '/?step=2', $realLogin($databases['b']) + ['action' => 'db_config']);
+$finishedIn   = $typeB();
+$finishedPage = req($fifth, 'GET', '/?step=2.5');
+$finishedWas  = asItIs($databases['b']);
+$carryOn      = post($fifth, '/?step=2.5', ['action' => 'install_action', 'install_action_choice' => 'continue']);
+$byAddress    = req($fifth, 'GET', '/?step=3');
+$pressed      = postFrom($fifth, $byAddress, ['action' => 'install_schema', 'step' => '3']);
+$unsure       = post($fifth, '/?step=2.5', ['action' => 'install_action', 'install_action_choice' => 'drop']);
+$notWiped     = asItIs($databases['b']) === $finishedWas && $finishedWas['tables'] > 100;
+
+// L26 and L27, on the same finished portal before it is wiped.
+q($databases['b'], "INSERT INTO `tblMigrations` (`filename`) VALUES ('999_from_the_future.sql')");
+$newerIn   = $typeB();
+$newerPage = req($fifth, 'GET', '/?step=2.5');
+q($databases['b'], "DELETE FROM `tblMigrations` WHERE `filename` = '999_from_the_future.sql'");
+ok('L26 a finished portal with an upgrade recorded that these files do not have is said to have been upgraded further than these files, and cannot be carried on with',
+    $newerIn['location'] === '?step=2.5' && str_contains($newerPage['body'], 'id="install-existing-newer"') === true
+    && str_contains(words($newerPage), 'upgraded further than these files: 1 database upgrades are recorded in it that these files do not have') === true
+    && str_contains($newerPage['body'], 'id="install-existing-finished"') === false && str_contains($newerPage['body'], 'choice_continue') === false, said($newerIn) . ' | ' . said($newerPage));
+$lastApplied = (string) (q($databases['b'], "SELECT `filename` FROM `tblMigrations` WHERE `filename` REGEXP '^[0-9]{3}_' ORDER BY `filename` DESC LIMIT 1")[0]['filename'] ?? '');
+q($databases['b'], 'DELETE FROM `tblMigrations` WHERE `filename` = ?', 's', [$lastApplied]);
+$versionThen = setting($databases['b'], 'portal.installed_version');
+$olderIn     = $typeB();
+$olderPage   = req($fifth, 'GET', '/?step=2.5');
+q($databases['b'], 'INSERT INTO `tblMigrations` (`filename`) VALUES (?)', 's', [$lastApplied]);
+ok('L27 a finished portal missing one recorded upgrade is said to have one still to apply, although it records the SAME version as the files: the list of upgrades decided it, not the version',
+    $lastApplied !== '' && $versionThen === $codeVersion && $olderIn['location'] === '?step=2.5' && str_contains($olderPage['body'], 'id="install-existing-finished"') === true
+    && str_contains(words($olderPage), '1 database upgrades in these files have not been applied to it.') === true
+    && str_contains(words($finishedPage), 'have not been applied') === false, $lastApplied . ' | ' . $versionThen . ' | ' . said($olderPage));
+
+// And now the wipe of the finished portal, with the text typed.
+$typeB();
+$wipeIt  = post($fifth, '/?step=2.5', ['action' => 'install_action', 'install_action_choice' => 'drop', 'drop_confirm' => $confirm]);
+$rebuilt = post($fifth, '/?step=3', ['action' => 'install_schema']);
+ok('L18 a database that holds a FINISHED portal reaches the choice page with no sign-in asked for: the page says so, with its version, its account and what a wipe deletes, and offers no carrying on; "carry on" posted by hand is refused and the build step still asks; "wipe" without the text wipes nothing; with the text it wipes, and keeps another program\'s table',
+    $finishedIn['location'] === '?step=2.5' && page($finishedPage) === 'existing' && str_contains($finishedPage['body'], 'id="install-existing-finished"') === true
+    && str_contains(words($finishedPage), 'This database holds a portal installed at version ' . $codeVersion . ',') === true && str_contains(words($finishedPage), '1 account and 1 global administrator.') === true
+    && str_contains(words($finishedPage), 'If you want to keep it, do not wipe it.') === true && str_contains($finishedPage['body'], 'id="install-existing-wipe-says"') === true
+    && str_contains($finishedPage['body'], 'choice_continue') === false && preg_match('/<input[^>]*name="install_action_choice"[^>]*checked/s', $finishedPage['body']) !== 1
+    && page($carryOn) === 'existing' && str_starts_with(message($carryOn), 'Carrying on is not offered for this database') === true && str_contains(message($carryOn), 'It holds a finished portal') === true
+    && page($byAddress) === 'existing' && page($pressed) === 'existing' && str_contains(message($pressed), 'no choice has been made for it yet') === true
+    && str_starts_with(message($unsure), 'Nothing was wiped') === true && $notWiped === true
+    && $wipeIt['location'] === '?step=3' && $rebuilt['location'] === '?step=4' && n($databases['b'], 'SELECT COUNT(*) AS n FROM tblUsers') === 0
+    && n($databases['b'], 'SELECT COUNT(*) AS n FROM another_programs_notes') === 1,
+    said($finishedIn) . ' | ' . said($finishedPage) . ' | ' . said($carryOn) . ' | ' . said($pressed) . ' | ' . said($unsure) . ' | ' . said($wipeIt) . ' | ' . said($rebuilt));
+
+// L28: two things a wipe must not be attempted beside.
+$bWas = asItIs($databases['b']);
+q($databases['b'], 'CREATE VIEW `tblSomeView` AS SELECT 1 AS `x`');
+$withView     = $typeB();
+$afterView    = page(req($fifth, 'GET', '/?step=2.5'));
+$viewStill    = n($databases['b'], "SELECT COUNT(*) AS n FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'tblSomeView'", 's', [$databases['b']]);
+$viewLeftAsIs = asItIs($databases['b']) === $bWas;
+q($databases['b'], 'DROP VIEW `tblSomeView`');
+$keyType = (string) (q($databases['b'], "SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'tblUsers' AND COLUMN_NAME = 'userID'", 's', [$databases['b']])[0]['t'] ?? 'INT');
+q($databases['b'], 'CREATE TABLE `outside_link` (`u` ' . $keyType . ' NULL, FOREIGN KEY (`u`) REFERENCES `tblUsers` (`userID`)) ENGINE=InnoDB');
+$linkWas      = asItIs($databases['b']);
+$withLink     = $typeB();
+$afterLink    = page(req($fifth, 'GET', '/?step=2.5'));
+$linkLeftAsIs = asItIs($databases['b']) === $linkWas && $linkWas['tables'] === $bWas['tables'] + 1;
+q($databases['b'], 'DROP TABLE `outside_link`');
+ok('L28 a view named like one of the portal\'s tables, and separately a link from another program\'s table into one, each refuse the database outright: named, nothing of the login kept, nothing changed',
+    page($withView) === 'database' && str_contains(message($withView), 'holds something the installer will not remove: a view called tblSomeView.') === true && $afterView === 'database' && $viewStill === 1 && $viewLeftAsIs === true
+    && page($withLink) === 'database' && str_contains(message($withLink), 'a link from the table ' . $databases['b'] . '.outside_link to the portal\'s table tblUsers') === true && $afterLink === 'database' && $linkLeftAsIs === true,
+    said($withView) . ' | ' . said($withLink));
+
+// L29: a table that arrives AFTER the wipe was confirmed. Nobody has been shown it, so nothing may be deleted.
+q($databases['b'], 'CREATE TABLE tblSomebodyElsesInvoices (id INT PRIMARY KEY) ENGINE=InnoDB');
+$typeB();
+$drawn     = req($fifth, 'GET', '/?step=2.5');
+$agreed    = post($fifth, '/?step=2.5', ['action' => 'install_action', 'install_action_choice' => 'drop', 'drop_confirm' => $confirm]);
+$buildPage = req($fifth, 'GET', '/?step=3');
+q($databases['b'], 'CREATE TABLE tblArrivedLater (id INT PRIMARY KEY) ENGINE=InnoDB');
+$staleWas  = asItIs($databases['b']);
+$tooLate   = postFrom($fifth, $buildPage, ['action' => 'install_schema', 'step' => '3']);
+$askAgain  = req($fifth, 'GET', '/?step=3');
+ok('L29 a wipe confirmed on a page that named one other program\'s table is not carried out once a second has arrived: the answer says the database has changed and shows both, nothing is deleted or built, and the choice is forgotten',
+    str_contains($drawn['body'], 'id="install-existing-foreign"') === true && $agreed['location'] === '?step=3' && page($buildPage) === 'tables'
+    && page($tooLate) === 'existing' && str_contains(message($tooLate), 'This database has changed since the page was drawn') === true && str_contains($tooLate['body'], '<code>tblArrivedLater</code>') === true
+    && asItIs($databases['b']) === $staleWas && page($askAgain) === 'existing', said($agreed) . ' | ' . said($buildPage) . ' | ' . said($tooLate) . ' | ' . said($askAgain));
+q($databases['b'], 'DROP TABLE tblArrivedLater');
+q($databases['b'], 'DROP TABLE tblSomebodyElsesInvoices');
 ok('L19 the second installation raised no PHP warning or notice either', errorLog() === '', errorLog());
 
 // Every link and every form on every page of the installer that was drawn above goes somewhere real.
 $strays = [];
-foreach (['code' => $first, 'checks' => $checks, 'organisation' => req($fifth, 'GET', '/?step=1.5'), 'database' => $login, 'existing' => $existing, 'tables' => $tablesPage,
+foreach (['code' => $first, 'checks' => $checks, 'organisation' => req($fifth, 'GET', '/?step=1.5'), 'database' => req($fifth, 'GET', '/?step=2'), 'existing' => $existing, 'tables' => $tablesPage,
     'administrator' => $adminPage, 'addresses' => $addressPage, 'finish' => $finish, 'done' => $done] as $name => $answer) {
     if (page($answer) !== $name) {
         $strays[] = $name . ' is page "' . page($answer) . '"';

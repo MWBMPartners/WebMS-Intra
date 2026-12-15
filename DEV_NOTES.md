@@ -8049,6 +8049,18 @@ philosophy, same "no oracle" security reasoning:
   code stand in for the sign-in there, but only when every `tbl…` table in it is one the install script makes
   (`installTablesNotOurs()`); otherwise it refuses. With a version recorded it demands a signed-in global
   administrator.
+- **What a database holds (#1187, D-233) is judged by `installDescribeDatabase()` in `web/_install/db_state.php`**, asked in
+  step 2 and again in step 3 just before a wipe or a "carry on". This replaces what the bullet above says about
+  `installTablesNotOurs()` and about demanding a signed-in administrator. Three facts it rests on, measured:
+  - The version number cannot tell older from the same: `main` and `alpha` both answered 1.4.1 (D-024), with 163 and 272
+    tables and highest migrations 158 and 307. Older, same or newer is decided by `tblMigrations` against the numbered
+    files, with the version only as a second signal. (A database that recorded a file since renamed or withdrawn, such as
+    300_suggestion_cancelled_while_waiting.sql, therefore reads as "upgraded further than these files".)
+  - When this was written no numbered migration had ever dropped or renamed a table, and every table `main` makes was
+    still in the install script. So a `tbl` table the install script does not make is somebody else's, not an old
+    release's leftover. A migration that removes a table would change that.
+  - A version recorded and no `.installed` or `auth_creds.php` is how every finished portal reaches the installer: it
+    refuses to run while either file exists. `detectDbState()`'s three lock-file states are unreachable for that reason.
 - **Shared with the upgrade page**: `web/_install/install_common.php` holds the private folders' "refuse
   everything" file and the words for the channel. A rules file with no rule in it is written again; one that holds
   a rule is left alone, and `installProtectFolder()` reports whether it holds the refusal, so that no page claims a

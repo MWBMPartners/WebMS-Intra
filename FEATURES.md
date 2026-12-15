@@ -1155,7 +1155,9 @@ the portal. Made for somebody with only a hosting panel (#499, #500).
   private folders, the web folder's `.htaccess`. Says which copy of the portal this is and how that was decided.
 - **Kind of organisation** (the product name), **database** (tested before any table is built; created if it is
   missing and the user may), **tables**.
-- **A database that is not empty**: names it, shows how many accounts it holds, and offers "carry on" or "wipe".
+- **A database that is not empty**: names it, says what it holds (an interrupted installation, a finished portal that is
+  level with, behind or ahead of the files, or another program's tables), shows how many accounts it holds, and offers
+  "wipe" behind a typed confirmation; "carry on" only for an interrupted installation (#1187).
   The choice is held for that one database; the build page says in amber when a wipe is coming.
 - **First administrator**, saved all or nothing — **the same 12-character password rules as the rest of the portal
   (#132)**, with the strength meter.

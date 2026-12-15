@@ -729,12 +729,11 @@ if (preg_match('/^[a-z0-9\-]{1,40}$/', $INSTALL_BRAND_ASSET_FOLDER) !== 1) {
 $error = '';
 $success = '';
 
-// 🔍 The words for what a database already holds (DB_STATE_…). Loaded for
-//    every request. It used to be loaded only inside step 2's handler, while
-//    the page AFTER it (2.5, "this database already holds tables") and that
-//    page's own handler both use its constants: so that page ended with
-//    "Undefined constant" for everybody, and neither "continue with what is
-//    there" nor "start again" could be reached.
+// 🔍 What a database holds, and the choice made for it. Loaded for every
+//    request. It used to be loaded only inside step 2's handler, while the
+//    page AFTER it (2.5) and that page's own handler both use it: so that
+//    page ended with an error for everybody, and neither choice could be
+//    reached.
 require_once INSTALL_ROOT . DIRECTORY_SEPARATOR . '_install' . DIRECTORY_SEPARATOR . 'db_state.php';
 
 // What the code page says when a code is refused. Never how close it was.
@@ -1084,106 +1083,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     //    the next one typed (see db_state.php).
                     installChoiceForget();
 
-                    // 🔍 Probe DB state so we can route the user appropriately.
-                    //    See _install/db_state.php for the classification rules.
-                    $policy = (array) (require INSTALL_ROOT
-                        . DIRECTORY_SEPARATOR . '_install'
-                        . DIRECTORY_SEPARATOR . 'upgrade-policy.php');
-                    $state = detectDbState(
-                        $testConn,
-                        INSTALL_VERSION,
-                        $policy,
-                        is_file(INSTALL_LOCK_FILE)
-                    );
-                    // 👥 How many accounts it holds, for the choice page to
-                    //    show: somebody about to wipe what they take for a
-                    //    half-built database should see that people are in it.
-                    $state['accounts'] = installAccountCount($testConn);
+                    // 🔍 Look at what the database holds, so the next page can
+                    //    say so. See installDescribeDatabase() in
+                    //    _install/db_state.php for the kinds.
+                    $state = installDescribeDatabase($testConn, INSTALL_SQL, INSTALL_VERSION);
+                    // 👥 How many accounts it holds, and how many of them are
+                    //    switched-on global administrators, for the choice
+                    //    page to show: somebody about to wipe should see that
+                    //    people are in it.
+                    $state['accounts']       = installAccountCount($testConn);
+                    $state['administrators'] = installAdministratorCount($testConn);
                     $_SESSION['install_db_state'] = $state;
 
-                    // 🔐 THERE IS ALREADY A PORTAL HERE. WHO IS ASKING?
+                    // 🔐 THERE IS SOMETHING HERE ALREADY. WHO MAY DO WHAT?
                     //
-                    //    Everything from this point on either upgrades an
-                    //    existing installation or destroys it. Neither is
-                    //    something a passer-by should be able to set off.
+                    //    For the WIPE, the ownership code plus the database
+                    //    login stand in for a sign-in (D-233): the code is
+                    //    proof that this person can open this hosting
+                    //    account's files, and with that and the database login
+                    //    they could already empty the database with any other
+                    //    tool. There is no portal to sign in to here anyway:
+                    //    the installer only runs while the login file is
+                    //    absent. KEEPING a finished portal's data needs one of
+                    //    its global administrators' passwords as well (D-234;
+                    //    not built yet, so it is not offered). Carrying on is
+                    //    offered only for an unfinished installation, which is
+                    //    what this wizard leaves behind when somebody's session
+                    //    ends between building the tables and the finish.
                     //
-                    //    On a FRESH install there is nobody to check - no users
-                    //    exist yet - and that is the only case where this
-                    //    question cannot be asked. So it is asked in exactly the
-                    //    cases where it CAN be: when tables are already there.
+                    //    REJECTED: asking for a signed-in global administrator
+                    //    whenever a version is recorded, which this did until
+                    //    #1187. Nobody could ever give that sign-in, so a
+                    //    database with an old portal in it was a dead end.
                     //
-                    //    The check is for an UMBRELLA administrator, not merely
-                    //    "an administrator". A site administrator looks after one
-                    //    organisation; wiping or reshaping the database affects
-                    //    every organisation on the installation, and everybody's
-                    //    data. On an ordinary single-organisation portal the
-                    //    owner is the umbrella administrator anyway.
-                    //
-                    //    Done here with a plain query rather than the portal's
-                    //    usual helpers, because this wizard deliberately runs
-                    //    without the portal's start-up code - that is what lets
-                    //    it work on a broken installation.
-                    //
-                    //    🔑 ONE CASE IS LET THROUGH WITHOUT A SIGN-IN (#499):
-                    //    a database that holds tables but has NEVER FINISHED
-                    //    an installation, which is one with no installed
-                    //    version recorded (the finish is what records it).
-                    //
-                    //    Why: that is what this wizard itself leaves behind
-                    //    when somebody's session ends between building the
-                    //    tables and the finish. Shared hosting ends a session
-                    //    after about twenty minutes of quiet, which is less
-                    //    time than it takes to think of a good password.
-                    //    Until October 2026 the question below was asked
-                    //    there too, and nobody could ever answer it: there
-                    //    is no installed portal to sign in to, and often no
-                    //    account. The only way forward was to empty the
-                    //    database by hand in another tool.
-                    //
-                    //    What stands in for the sign-in is the ownership
-                    //    code, which every visitor who gets this far has
-                    //    typed: proof that they can open this hosting
-                    //    account's files. With that, and the database login
-                    //    they have just typed, they could already do
-                    //    anything to this database with any other tool.
-                    //
-                    //    WHAT THIS CANNOT TELL APART: an installation that
-                    //    never finished, and a finished portal so old that
-                    //    it never recorded its version (or one whose record
-                    //    was emptied). Both are let through on the code. So
-                    //    the choice page never says "nothing was finished
-                    //    here": it says no finished installation is
+                    //    WHAT THIS CANNOT TELL APART: an installation that never
+                    //    finished, and a finished portal so old that it never
+                    //    recorded its version (or one whose record was emptied).
+                    //    So that page says no finished installation is
                     //    RECORDED, and how many accounts the database holds.
                     //
-                    //    🧳 BUT ONLY WHEN EVERYTHING THERE IS THE PORTAL'S.
-                    //    The next page offers to wipe, and the wipe removes
-                    //    every table whose name begins with "tbl". That is
-                    //    right for the portal's own tables and a disaster
-                    //    for another program's that happen to be named the
-                    //    same way and share the database. While this page
-                    //    could not be reached that could not happen; now
-                    //    that it can, a database holding any such table the
-                    //    install script does not make is refused outright:
-                    //    not built into, not wiped, nothing kept.
+                    //    Only two kinds are refused here, outright: not built
+                    //    into, not wiped, nothing kept.
                     $whoIsAsking = '';
-                    if ($state['state'] !== DB_STATE_EMPTY && $state['installed_version'] !== null) {
-                        $whoIsAsking = installElevatedAdminCheck($testConn);
-                    } elseif ($state['state'] !== DB_STATE_EMPTY) {
-                        $notOurs = installTablesNotOurs($testConn);
-                        if ($notOurs === null) {
-                            $whoIsAsking = 'This database is not empty, and the installer could not work out whether what is in '
-                                         . 'it belongs to this portal. To be safe it will not build into it or wipe it. Give the '
-                                         . 'portal a database of its own: create a new, empty one in your hosting panel and type '
-                                         . 'its name here. Nothing has been changed.';
-                        } elseif ($notOurs !== []) {
-                            $whoIsAsking = 'This database is not empty, and not everything in it is this portal\'s: it holds '
-                                         . count($notOurs) . (count($notOurs) === 1 ? ' table' : ' tables') . ' the portal does not '
-                                         . 'make (' . implode(', ', array_slice($notOurs, 0, 3)) . (count($notOurs) > 3 ? ' and others' : '')
-                                         . '). The installer will not build into such a database or wipe it, because it could not '
-                                         . 'do either without touching what is not its own. Give the portal a database of its '
-                                         . 'own: create a new, empty one in your hosting panel and type its name here. Nothing '
-                                         . 'has been changed.';
-                        }
+                    if ($state['kind'] === 'unreadable') {
+                        $whoIsAsking = 'This database is not empty, and the installer could not work out whether what is in '
+                                     . 'it belongs to this portal. To be safe it will not build into it or wipe it. Give the '
+                                     . 'portal a database of its own: create a new, empty one in your hosting panel and type '
+                                     . 'its name here. Nothing has been changed.';
+                    } elseif ($state['kind'] === 'blocked') {
+                        $whoIsAsking = 'This database holds something the installer will not remove: '
+                                     . installBlockersInWords($state['blockers']) . '. Wiping would break it or leave '
+                                     . 'it behind, so the installer will not build into this database or wipe it. Give the portal a '
+                                     . 'database of its own: create a new, empty one in your hosting panel and type its name here. '
+                                     . 'Nothing has been changed.';
                     }
                     if ($whoIsAsking !== '') {
                         // 🚫 THROW THE CREDENTIALS AWAY, not just the page.
@@ -1216,7 +1168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $testConn->close();
 
                     if ($error === '') {
-                        if ($state['state'] === DB_STATE_EMPTY) {
+                        if ($state['kind'] === 'empty') {
                             // Fresh install — straight to schema install.
                             // "Empty when looked at" is kept as this
                             // database's choice, so that the build step has
@@ -1226,15 +1178,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             exit();
                         }
                         // Anything else holds tables already: the choice
-                        // page. That includes a portal that is installed and
-                        // already at this exact version. That case used to
-                        // write the lock file back and bounce the visitor
-                        // straight to the portal, which was unhelpful in the
-                        // one situation where somebody has deliberately come
-                        // to the installer: they want to start again from
-                        // nothing. The choice page offers that behind the
-                        // same confirmation as every other destructive path
-                        // here, and decides nothing for them.
+                        // page, which says what they are and decides nothing
+                        // for the visitor.
                         header('Location: ?step=2.5');
                         exit();
                     }
@@ -1284,9 +1229,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Step 2.5: Existing-data choice (Continue vs Drop)
     if ($action === 'install_action') {
         $choice = installField('install_action_choice');
-        $state = $_SESSION['install_db_state'] ?? null;
-        $allowContinue = is_array($state)
-            && ($state['state'] ?? '') !== DB_STATE_FRESH_REQUIRED;
+        $state = is_array($_SESSION['install_db_state'] ?? null) === true ? $_SESSION['install_db_state'] : [];
+        // Carrying on is for an installation that never finished, and for
+        // nothing else. Decided here, not by which buttons the page drew: a
+        // form can be posted by hand.
+        $allowContinue = (($state['kind'] ?? '') === 'unfinished');
 
         if (isset($_SESSION['install_db']) === false) {
             // No database is held, so there is nothing to choose about. This
@@ -1303,12 +1250,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             //    now.
             $error = INSTALL_OTHER_DATABASE_MESSAGE;
             $isChoiceStep = true;
-        } elseif ($choice !== 'continue' && $choice !== 'drop') {
-            $error = 'Please choose one of the two: carry on with what is there, or wipe it and start again.';
-            $isChoiceStep = true;
         } elseif ($choice === 'continue' && $allowContinue === false) {
-            $error = 'Carrying on is not possible here: the portal in this database is too old to be brought up to '
-                   . 'date in place. The only choice is to wipe it and start again. Back it up first if you need anything in it.';
+            $kind = (string) ($state['kind'] ?? '');
+            if (str_starts_with($kind, 'finished-') === true) {
+                $why = 'It holds a finished portal, and carrying on from here would change it without the portal\'s own safety copy (see below).';
+            } elseif ($kind === 'foreign') {
+                $why = 'Some of its tables are not this portal\'s.';
+            } else {
+                $why = 'The installer does not know it to hold an unfinished installation. Go Back and type the database details again.';
+            }
+            $error = 'Carrying on is not offered for this database, so nothing was chosen and nothing has been changed. ' . $why;
+            $isChoiceStep = true;
+        } elseif ($choice !== 'continue' && $choice !== 'drop') {
+            $error = $allowContinue === true
+                ? 'Please choose one of the two: carry on with what is there, or wipe it and start again.'
+                : 'Nothing was chosen and nothing has been changed. To go on, choose to wipe it and start again, or go Back and give the portal another database.';
             $isChoiceStep = true;
         } elseif ($choice === 'drop') {
             // 🛡️ Destructive — require the user to confirm by typing
@@ -1401,6 +1357,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                       . 'database holds, and no choice has been made for it yet. Choose below what to do with '
                                       . 'it; if this message comes back, go Back and type the database details again.';
                     }
+                }
+            }
+            // 🔁 LOOKED AT AGAIN, at the point of deleting or carrying on.
+            //
+            //    The choice was made about what the database held when the
+            //    choice page was drawn, which may have been an hour ago. If it
+            //    is a different kind of database now, or holds other tables
+            //    that are not the portal's, nobody has agreed to what would
+            //    happen next: another program's table that arrived since would
+            //    be deleted without ever having been named. So nothing is
+            //    done, the choice is forgotten, and the page is drawn again
+            //    for what is there now.
+            if ($buildRefused === '' && ($buildChoice === 'drop' || $buildChoice === 'continue')) {
+                $recheck = installDescribeDatabase($db, INSTALL_SQL, INSTALL_VERSION);
+                $drawn   = is_array($_SESSION['install_db_state'] ?? null) === true ? $_SESSION['install_db_state'] : [];
+                if (installChoiceStillStands($buildChoice, $drawn, $recheck) === false) {
+                    $recheck['accounts']          = installAccountCount($db);
+                    $recheck['administrators']    = installAdministratorCount($db);
+                    $_SESSION['install_db_state'] = $recheck;
+                    installChoiceForget();
+                    $buildChoice  = '';
+                    $buildRefused = 'Nothing was built and nothing was removed. This database has changed since the page was drawn: '
+                                  . 'look at what it holds now, below, and choose again.';
                 }
             }
             if ($buildRefused !== '') {
@@ -2574,125 +2553,6 @@ function installClearDirectory(string $dir): void
             continue;
         }
         @unlink($path);
-    }
-}
-
-/**
- * 🔐 Is the person at the keyboard allowed to change an existing portal?
- *
- * Called only when a portal is ALREADY installed. From that point the wizard can
- * only upgrade the database or destroy it, and neither should be possible for
- * somebody who simply found the address.
- *
- * Deliberately written with a plain database query rather than the portal's own
- * sign-in helpers. This wizard runs WITHOUT the portal's start-up code, on
- * purpose - that is exactly what lets it work when the portal itself is too
- * broken to start. Reaching for those helpers here would mean the wizard could
- * only run when the thing it exists to repair is already working.
- *
- * It reads the session the portal itself writes, so somebody who signed in
- * normally is recognised.
- *
- * @param \mysqli $conn An open connection to the portal's database.
- *
- * @return string An empty string when the person may continue. Otherwise a
- *                sentence explaining, in plain words, why not.
- */
-function installElevatedAdminCheck(\mysqli $conn): string
-{
-    $userId = (int) ($_SESSION['user_id'] ?? 0);
-
-    if ($userId <= 0) {
-        return 'There is already a portal installed on this database, so this '
-             . 'wizard can only be used to upgrade it or to wipe it and start '
-             . 'again. Both are serious, so you have to be signed in first. '
-             . 'Please sign in to the portal as a global administrator, then '
-             . 'come back to this page. Nothing has been changed.';
-    }
-
-    try {
-        $stmt = $conn->prepare(
-            'SELECT isRootAdmin, isActive FROM tblUsers WHERE userID = ? LIMIT 1'
-        );
-        if ($stmt === false) {
-            return 'This portal\'s list of users could not be read, so there is no '
-                 . 'way to confirm you are allowed to do this. Nothing has been '
-                 . 'changed.';
-        }
-        $stmt->bind_param('i', $userId);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-    } catch (\mysqli_sql_exception $e) {
-        return 'This portal\'s list of users could not be read, so there is no way '
-             . 'to confirm you are allowed to do this. Nothing has been changed.';
-    }
-
-    if ($row === null) {
-        return 'The account you are signed in with no longer exists on this '
-             . 'portal. Nothing has been changed.';
-    }
-    if ((string) ($row['isActive'] ?? '0') !== '1') {
-        return 'The account you are signed in with has been switched off, so it '
-             . 'cannot make changes of this kind. Nothing has been changed.';
-    }
-    if ((string) ($row['isRootAdmin'] ?? '0') !== '1') {
-        return 'You are signed in, but this needs an UMBRELLA administrator - the '
-             . 'person who looks after the whole installation, rather than one '
-             . 'organisation within it. Upgrading or wiping the database affects '
-             . 'everybody using this portal, which is why it is kept to that one '
-             . 'role. Nothing has been changed.';
-    }
-
-    return '';
-}
-
-/**
- * 🧳 The tables in a database that are NOT this portal's, among those the
- * wipe would remove (every table whose name begins with "tbl").
- *
- * "This portal's" means: a table the install script makes. Names are
- * compared without regard to capitals, because some database servers store
- * every table name in small letters.
- *
- * WHAT IT CANNOT DO: recognise a table an OLDER release of the portal made
- * and a later one removed. Such a table is called "not the portal's", and
- * the database is refused: the safe mistake. It also says nothing about
- * tables whose names do not begin with "tbl": the wipe never touches those.
- *
- * @param \mysqli $conn An open connection, with the database chosen.
- *
- * @return list<string>|null Their names (empty when everything is the
- *                           portal's); null when it could not be worked out,
- *                           which the caller must treat as a refusal.
- */
-function installTablesNotOurs(\mysqli $conn): ?array
-{
-    $script = @file_get_contents(INSTALL_SQL . DIRECTORY_SEPARATOR . 'full_schema.sql');
-    if (is_string($script) === false
-        || (int) preg_match_all('/CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+`?(tbl[A-Za-z0-9_]+)`?/i', $script, $made) < 1
-    ) {
-        return null;
-    }
-    $ours = array_flip(array_map('strtolower', $made[1]));
-
-    try {
-        $result = $conn->query("SHOW TABLES LIKE 'tbl%'");
-        if ($result === false) {
-            return null;
-        }
-        $notOurs = [];
-        while (($row = $result->fetch_array(MYSQLI_NUM)) !== null) {
-            $name = (string) $row[0];
-            if (isset($ours[strtolower($name)]) === false) {
-                $notOurs[] = $name;
-            }
-        }
-        $result->free();
-
-        return $notOurs;
-    } catch (\mysqli_sql_exception) {
-        return null;
     }
 }
 
@@ -3959,18 +3819,17 @@ header('X-Robots-Tag: noindex, nofollow');
 <?php elseif ($installPage === 'existing'): ?>
             <!-- STEP 2.5: Existing-data choice -->
             <?php
-            $stateInfo  = is_array($_SESSION['install_db_state'] ?? null) === true ? $_SESSION['install_db_state'] : ['state' => DB_STATE_PARTIAL];
-            $stateCode  = (string) ($stateInfo['state'] ?? DB_STATE_PARTIAL);
-            $tableCount = (int) ($stateInfo['table_count'] ?? 0);
-            $installedV = $stateInfo['installed_version'] ?? null;
-            $canContinue = ($stateCode !== DB_STATE_FRESH_REQUIRED);
-            $isUpgrade  = ($stateCode === DB_STATE_INSTALLED_UPGRADE);
-            $isPartial  = ($stateCode === DB_STATE_PARTIAL);
-            $isForce    = ($stateCode === DB_STATE_FRESH_REQUIRED);
-            // 🔄 Already installed, and already at exactly this version. There
-            //    is nothing to upgrade, so the only reasons to be here are to go
-            //    back to the portal or to start again from nothing.
-            $isCurrent  = ($stateCode === DB_STATE_INSTALLED_CURRENT);
+            // What the database held when it was last looked at: see
+            // installDescribeDatabase() in db_state.php for the kinds.
+            $stateInfo   = is_array($_SESSION['install_db_state'] ?? null) === true ? $_SESSION['install_db_state'] : [];
+            $kind        = (string) ($stateInfo['kind'] ?? '');
+            $tableCount  = (int) ($stateInfo['table_count'] ?? 0);
+            $esc         = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+            $installedV  = $esc($stateInfo['installed_version'] ?? '');
+            $isFinished  = str_starts_with($kind, 'finished-');
+            $canContinue = ($kind === 'unfinished');
+            $canWipe     = ($kind === 'unfinished' || $kind === 'foreign' || $isFinished === true);
+            $notOurs     = is_array($stateInfo['notOurs'] ?? null) === true ? array_values($stateInfo['notOurs']) : [];
             $policyArr  = (array) (require INSTALL_ROOT
                 . DIRECTORY_SEPARATOR . '_install'
                 . DIRECTORY_SEPARATOR . 'upgrade-policy.php');
@@ -3978,56 +3837,28 @@ header('X-Robots-Tag: noindex, nofollow');
                 ? (is_string($_SERVER['HTTP_HOST'] ?? null) === true ? $_SERVER['HTTP_HOST'] : 'DROP')
                 : 'DROP';
             // 🪪 Which database this page is about, and 👥 how many accounts
-            //    it held when the database step looked: -1 when they could
-            //    not be counted (no table of people, in a database built
-            //    only part of the way).
+            //    it held when it was looked at: -1 when they could not be
+            //    counted (no table of people, in a database built only part
+            //    of the way).
             $existingDb       = is_array($_SESSION['install_db'] ?? null) === true ? $_SESSION['install_db'] : [];
             $existingAccounts = is_int($stateInfo['accounts'] ?? null) === true ? $stateInfo['accounts'] : -1;
+            $existingAdmins   = is_int($stateInfo['administrators'] ?? null) === true ? $stateInfo['administrators'] : -1;
+            $count = static fn (int $n, string $one, string $many): string => $n === 1 ? '1 ' . $one : $n . ' ' . $many;
             ?>
-            <h2 class="h5 mb-3"><?php echo $isCurrent === true
-                ? 'This portal is already installed and up to date'
+            <h2 class="h5 mb-3"><?php echo $isFinished === true
+                ? 'This database holds a finished portal'
                 : 'This database is not empty'; ?></h2>
 
             <?php
             // 🛢️ Same database version panel as step 3 — shown here too, because
-            //    an upgrade onto an unsupported database is worth knowing about
-            //    before you commit to it, not after.
+            //    an unsupported database is worth knowing about before you
+            //    commit to it, not after.
             require INSTALL_ROOT
                 . DIRECTORY_SEPARATOR . '_install'
                 . DIRECTORY_SEPARATOR . 'db_server_banner.php';
             ?>
 
-            <?php if ($isCurrent === true): ?>
-                <div class="alert alert-success">
-                    <strong>Everything is already up to date.</strong>
-                    This portal is installed at version
-                    <code><?php echo htmlspecialchars((string) $installedV, ENT_QUOTES, 'UTF-8'); ?></code>,
-                    which is the same version as the files on the server. There is
-                    nothing to upgrade.
-                </div>
-                <p>
-                    You have two choices. Most people want the first one.
-                </p>
-                <ul>
-                    <li>
-                        <strong>Go back to the portal.</strong> Nothing is changed.
-                        This is almost certainly what you want.
-                    </li>
-                    <li>
-                        <strong>Wipe everything and install again from nothing.</strong>
-                        This is for starting over on a test installation, or before
-                        handing a portal to somebody else. It cannot be undone.
-                    </li>
-                </ul>
-            <?php elseif ($isUpgrade === true): ?>
-                <div class="alert alert-info">
-                    <strong>This portal is already installed</strong> at version
-                    <code><?php echo htmlspecialchars((string) $installedV, ENT_QUOTES, 'UTF-8'); ?></code>.
-                    The code on disk is at
-                    <code><?php echo htmlspecialchars(INSTALL_VERSION, ENT_QUOTES, 'UTF-8'); ?></code>
-                    — an upgrade is needed.
-                </div>
-            <?php elseif ($isPartial === true && $installedV === null): ?>
+            <?php if ($kind === 'unfinished'): ?>
                 <?php
                 // ✍️ "No finished installation is RECORDED", never "none was
                 //    ever finished". The installer cannot tell an install
@@ -4041,26 +3872,62 @@ header('X-Robots-Tag: noindex, nofollow');
                     <strong>This database already holds <?php echo $tableCount; ?> of the portal&rsquo;s tables, and no finished installation is recorded in it.</strong>
                     That is what this installer leaves behind when it is interrupted part way: for example when it was left open so long that it forgot where it was. It is also what a working portal looks like if it was installed before the portal began to record its version. The number of accounts below helps to tell which this is: an interrupted installation holds none, or only the administrator it had just made. You can carry on with what is there, or wipe it and start again.
                 </div>
-            <?php elseif ($isPartial === true): ?>
+            <?php elseif ($kind === 'finished-older' || $kind === 'finished-same'): ?>
+                <?php $waiting = (int) ($stateInfo['waiting'] ?? 0); ?>
                 <div class="alert alert-warning" id="install-existing-finished">
-                    <strong>This database already holds a portal,</strong> installed at version
-                    <code><?php echo htmlspecialchars((string) $installedV, ENT_QUOTES, 'UTF-8'); ?></code>, with <?php echo $tableCount; ?> tables.
-                    These files have not been set up to use it yet. You can carry on with what is there, which keeps everything in it, or wipe it and start again.
+                    This database holds a portal installed at version <code><?php echo $installedV; ?></code>, with <?php echo $count($tableCount, 'table', 'tables'); ?>,
+                    <?php echo $existingAccounts < 0 ? 'accounts that could not be counted' : $count($existingAccounts, 'account', 'accounts'); ?> and
+                    <?php echo $existingAdmins < 0 ? 'global administrators that could not be counted' : $count($existingAdmins, 'global administrator', 'global administrators'); ?>.
+                    <?php if ($waiting > 0): ?>
+                        <?php echo $waiting; ?> database upgrades in these files have not been applied to it.
+                    <?php endif; ?>
+                    These files are not connected to it yet.
+                    <strong>If you want to keep it, do not wipe it.</strong>
+                    Copy the folder <code>_auth_keys</code> from the old copy of the portal (it holds <code>auth_creds.php</code> and <code>enc.key</code>) into this copy, then open the portal&rsquo;s address.
+                    Sign in as its global administrator and open Admin, then the Upgrade page; it takes a safety copy of the database before it changes anything.
+                    If you want to start again instead, you can wipe it below.
                 </div>
-            <?php elseif ($isForce === true): ?>
-                <div class="alert alert-danger">
-                    <strong>In-place upgrade not available.</strong>
-                    The installed version
-                    (<code><?php echo htmlspecialchars((string) $installedV, ENT_QUOTES, 'UTF-8'); ?></code>)
-                    is older than the upgrade policy's
-                    <code>fresh_required_below</code> threshold. You must drop
-                    and rebuild to install this version. Any data you wish to
-                    preserve should be backed up first.
+            <?php elseif ($kind === 'finished-newer'): ?>
+                <?php $unknown = (int) ($stateInfo['unknownApplied'] ?? 0); ?>
+                <div class="alert alert-warning" id="install-existing-newer">
+                    <?php if ($unknown > 0): ?>
+                        This database holds a portal that has been upgraded further than these files: <?php echo $unknown; ?> database upgrades are recorded in it that these files do not have<?php if (version_compare((string) ($stateInfo['installed_version'] ?? ''), INSTALL_VERSION, '>') === true): ?>, and it records version <code><?php echo $installedV; ?></code> while these files are <code><?php echo $esc(INSTALL_VERSION); ?></code><?php endif; ?>.
+                    <?php else: ?>
+                        This database holds a portal that has been upgraded further than these files: it records version <code><?php echo $installedV; ?></code> while these files are <code><?php echo $esc(INSTALL_VERSION); ?></code>.
+                    <?php endif; ?>
+                    These files cannot run it. Upload the package it was last upgraded with, or a newer one, and try again. Or wipe it below and start again.
+                </div>
+            <?php elseif ($kind === 'finished-unclear'): ?>
+                <div class="alert alert-warning" id="install-existing-unclear">
+                    This database records a finished portal (version <code><?php echo $installedV; ?></code>), but
+                    <?php echo in_array('tblUsers', (array) ($stateInfo['notes'] ?? []), true) === true
+                        ? 'the table of accounts (<code>tblUsers</code>)'
+                        : 'the list of upgrades already applied (<code>tblMigrations</code>)'; ?>
+                    is missing or cannot be read, so it cannot be carried on with. You can wipe it below, or use a new, empty database.
+                </div>
+            <?php elseif ($kind === 'foreign'): ?>
+                <div class="alert alert-warning" id="install-existing-foreign">
+                    <?php echo $count($tableCount, 'table here has a name', 'tables here have names'); ?> beginning with <code>tbl</code>,
+                    and <?php echo count($notOurs); ?> of them <?php echo count($notOurs) === 1 ? 'is' : 'are'; ?> not this portal&rsquo;s:
+                    <?php echo implode(', ', array_map(static fn (mixed $name): string => '<code>' . $esc($name) . '</code>', array_slice($notOurs, 0, 20))); ?><?php if (count($notOurs) > 20): ?> and <?php echo count($notOurs) - 20; ?> more<?php endif; ?>.
+                    They may belong to another program.
+                    <?php if ((int) ($stateInfo['ours'] ?? 0) === 0): ?>None of them is this portal&rsquo;s.<?php endif; ?>
+                    <strong>Wiping deletes them too.</strong>
+                </div>
+            <?php else: ?>
+                <div class="alert alert-warning" id="install-existing-look-again">
+                    <?php if ($kind === 'blocked'): ?>
+                        This database now holds something the installer will not remove: <?php echo $esc(installBlockersInWords((array) ($stateInfo['blockers'] ?? []))); ?>. So the installer will not build into it or wipe it. Give the portal a database of its own.
+                    <?php elseif ($kind === 'empty'): ?>
+                        This database is empty now. Go back and type the database details again, and the installer will carry on from there.
+                    <?php else: ?>
+                        The installer could not work out what this database holds, so it will not build into it or wipe it. Go back and type the database details again.
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
 
             <p id="install-existing-accounts">
-                This page is about the database <code><?php echo htmlspecialchars((string) ($existingDb['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code> on <code><?php echo htmlspecialchars((string) ($existingDb['host'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code>.
+                This page is about the database <code><?php echo $esc($existingDb['name'] ?? ''); ?></code> on <code><?php echo $esc($existingDb['host'] ?? ''); ?></code>.
                 <?php if ($existingAccounts > 0): ?>
                     <strong>It holds <?php echo $existingAccounts === 1 ? '1 account' : (int) $existingAccounts . ' accounts'; ?>:</strong> people who can sign in to a portal. Wiping it removes <?php echo $existingAccounts === 1 ? 'that account' : 'every one of them'; ?>, with everything else in it.
                 <?php elseif ($existingAccounts === 0): ?>
@@ -4070,49 +3937,55 @@ header('X-Robots-Tag: noindex, nofollow');
                 <?php endif; ?>
             </p>
 
+            <?php if ($canWipe === false): ?>
+                <div class="d-flex justify-content-between">
+                    <a href="?step=2" class="btn btn-outline-secondary">&larr; Back</a>
+                </div>
+            <?php else: ?>
             <form method="post">
                 <?php echo installTokenField(); ?>
                 <?php echo installDatabaseField(); ?>
                 <input type="hidden" name="action" value="install_action">
                 <input type="hidden" name="step"   value="2.5">
 
+                <?php if ($canContinue === true): ?>
                 <div class="install-card mb-3" style="padding:1rem;border:1px solid var(--bs-border-color);border-radius:.5rem;">
                     <div class="form-check">
                         <input class="form-check-input" type="radio"
                                name="install_action_choice" id="choice_continue"
-                               value="continue"
-                               <?php echo $canContinue === false ? 'disabled' : 'checked'; ?>>
+                               value="continue" checked>
                         <label class="form-check-label" for="choice_continue">
                             <strong>Carry on with what is there</strong>
-                            <?php if ($isUpgrade === true): ?>
-                                <span class="badge bg-info text-dark ms-1">Upgrade</span>
-                            <?php elseif ($isPartial === true): ?>
-                                <span class="badge bg-success text-dark ms-1">Recommended</span>
-                            <?php endif; ?>
+                            <span class="badge bg-success text-dark ms-1">Recommended</span>
                             <span class="d-block text-muted small mt-1">
                                 Any table that is missing is built, and any that is out of date is brought up to date. Nothing in the database is removed.
                             </span>
                         </label>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <div class="install-card mb-3" style="padding:1rem;border:1px solid var(--bs-border-color);border-radius:.5rem;">
                     <div class="form-check">
                         <input class="form-check-input" type="radio"
                                name="install_action_choice" id="choice_drop"
-                               value="drop"
-                               <?php echo $isForce === true ? 'checked' : ''; ?>>
+                               value="drop">
                         <label class="form-check-label" for="choice_drop">
                             <strong>Wipe it and start again from nothing</strong>
                             <span class="badge bg-danger ms-1">Cannot be undone</span>
-                            <span class="d-block text-muted small mt-1">
-                                Every table of the portal is deleted from this database (every table whose name begins with <code>tbl</code>), with everything in it, and so is every file people have uploaded. Backups already in the <code>_backups</code> folder are kept. <strong>To confirm, type the text shown below.</strong>
-                            </span>
                         </label>
+                        <div class="text-muted small mt-1" id="install-existing-wipe-says">
+                            <strong>Wiping deletes, from the database <code><?php echo $esc($existingDb['name'] ?? ''); ?></code> on <code><?php echo $esc($existingDb['host'] ?? ''); ?></code>:</strong>
+                            every table whose name begins with <code>tbl</code> (<?php echo $count($tableCount, 'table', 'tables'); ?>) and everything in them, including
+                            <?php echo $existingAccounts < 0 ? 'any accounts' : ($existingAccounts === 0 ? 'no accounts' : $count($existingAccounts, 'account', 'accounts')); ?><?php if ($kind === 'foreign'): ?>, and the <?php echo $count(count($notOurs), 'table that is', 'tables that are'); ?> not this portal&rsquo;s, named above<?php endif; ?>;
+                            and every file in this copy&rsquo;s <code>_uploads</code> folder.
+                            <strong>Kept:</strong> tables whose names do not begin with <code>tbl</code>, and backups in the <code>_backups</code> folder.
+                            It cannot be undone. If you might need anything in it, make a backup in your hosting panel first.
+                        </div>
                         <div class="mt-2">
                             <label class="form-label small" for="drop_confirm">
                                 To wipe, type
-                                <code><?php echo htmlspecialchars($confirmExpected, ENT_QUOTES, 'UTF-8'); ?></code> here:
+                                <code><?php echo $esc($confirmExpected); ?></code> here:
                             </label>
                             <input type="text" class="form-control form-control-sm"
                                    id="drop_confirm" name="drop_confirm" autocomplete="off">
@@ -4125,6 +3998,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <button type="submit" class="btn btn-primary">Continue &rarr;</button>
                 </div>
             </form>
+            <?php endif; ?>
 
 <?php elseif ($installPage === 'tables'): ?>
             <!-- STEP 3: build the tables -->

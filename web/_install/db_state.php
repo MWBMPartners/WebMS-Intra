@@ -5,17 +5,12 @@
  * WebMS Intra — Database State Detection 🔍
  * -----------------------------------------------------------------------------
  * Bootstrap-free helper. Given a working mysqli connection (database
- * already selected), report what the installer is looking at — empty
- * DB, partial install, current install, or upgrade-needed install.
- *
- * The installer uses this in step 2 (after DB credentials validate)
- * to route the user appropriately:
- *
- *   STATE_EMPTY              → step 3 (fresh schema install)
- *   STATE_PARTIAL            → step 2.5 (continue vs drop-and-rebuild)
- *   STATE_INSTALLED_CURRENT  → render "already installed" page
- *   STATE_INSTALLED_UPGRADE  → step 2.5 with upgrade messaging
- *   STATE_FRESH_REQUIRED     → step 2.5 with continue option DISABLED
+ * already selected), report what the installer is looking at: empty, an
+ * unfinished installation, a finished portal (older, the same or newer than
+ * these files), another program's tables, or something the installer must
+ * not touch. installDescribeDatabase(), at the foot of this file, is the one
+ * judge of that (#1187); the installer asks it in step 2 and again in step 3
+ * just before it wipes or carries on.
  *
  * It also keeps THE CHOICE made for a database that is not empty ("carry on"
  * or "wipe"), tied to the one database it was made for: see
@@ -42,6 +37,10 @@ const DB_STATE_FRESH_REQUIRED    = 'fresh_required';
 
 /**
  * Probe a live mysqli connection and classify the database state.
+ *
+ * Nothing in the installer calls this any more: its three lock-file states
+ * are unreachable, because the installer refuses to run while the lock file
+ * exists (#1187). Ask installDescribeDatabase() instead.
  *
  * @param mysqli  $db              Live, database-selected connection.
  * @param string  $codeVersion     Current code version (from version.php).
@@ -296,4 +295,278 @@ function installChoiceHeld(): string
     }
 
     return $kept['choice'];
+}
+
+// ---------------------------------------------------------------------------
+// 🔎 What a database holds (#1187): THE ONE judge
+// ---------------------------------------------------------------------------
+
+/**
+ * Look at a database and say which of these it is:
+ *
+ *   empty             no table whose name begins with "tbl"
+ *   unreadable        it could not be looked at, so nothing may be done to it
+ *   blocked           wiping it would touch something that is not the
+ *                     portal's, or would leave something behind (a view, or a
+ *                     link from another table into one the wipe removes)
+ *   foreign           it holds "tbl" tables the install script does not make
+ *   unfinished        only the portal's tables, and no version recorded
+ *   finished-unclear  a version is recorded, but the list of upgrades or the
+ *                     table of accounts is missing or cannot be read
+ *   finished-newer    a finished portal that has been upgraded further than
+ *                     these files
+ *   finished-older    a finished portal with upgrades still to apply
+ *   finished-same     a finished portal that needs no upgrade
+ *
+ * OLDER, SAME OR NEWER IS DECIDED BY THE LIST OF UPGRADES ALREADY APPLIED
+ * (`tblMigrations`, against the numbered files in `$sqlDir`), and the recorded
+ * version is only a second signal. The version cannot decide it: it is set
+ * once, when a release is built (D-024), so `main` and a branch with 149 more
+ * upgrades both answer 1.4.1. REJECTED: comparing versions alone, which would
+ * call a portal from `main` "the same" as these files.
+ *
+ * WHAT IT CANNOT DO
+ *   - Know whose a table really is. "This portal's" means a table the install
+ *     script makes, by name. Measured when this was written (#1187): no
+ *     numbered migration has ever dropped or renamed a table, and every table
+ *     the last release makes is still in the install script, so today a "tbl"
+ *     table it does not know is not an old release's leftover. If a migration
+ *     ever removes a table, that table will be called somebody else's.
+ *   - See a link into the portal's tables from a database this database user
+ *     may not look at: `information_schema` shows only what the user may see.
+ *   - Tell an upgrade file that was renamed or withdrawn from one that is
+ *     newer than these files: both are "recorded, and not among the files".
+ *   - Say anything about tables whose names do not begin with "tbl", except a
+ *     link from one of them. The wipe never touches those.
+ *
+ * It needs none of the installer's constants, so that
+ * tools/installer-selftest.php can call it on databases of its own.
+ *
+ * @param mysqli $db          Live connection, with the database chosen.
+ * @param string $sqlDir      The folder holding full_schema.sql and the numbered upgrade files.
+ * @param string $codeVersion The version of the files (version.php).
+ *
+ * @return array{kind: string, installed_version: ?string, table_count: int,
+ *               ours: int, notOurs: list<string>, blockers: list<string>,
+ *               waiting: int, unknownApplied: int, has_settings: bool,
+ *               notes: list<string>} For 'finished-unclear', `notes` names the
+ *         table that was missing or could not be read.
+ */
+function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion): array
+{
+    $found = [
+        'kind' => 'unreadable', 'installed_version' => null, 'table_count' => 0,
+        'ours' => 0, 'notOurs' => [], 'blockers' => [], 'waiting' => 0,
+        'unknownApplied' => 0, 'has_settings' => false, 'notes' => [],
+    ];
+
+    // 1. Everything named tbl…, with whether it is a table or a view.
+    $rows = [];
+    try {
+        $rs = $db->query("SHOW FULL TABLES LIKE 'tbl%'");
+        if (($rs instanceof mysqli_result) === false) {
+            return $found;
+        }
+        while (is_array($row = $rs->fetch_row()) === true) {
+            $rows[] = [(string) $row[0], strtoupper((string) ($row[1] ?? ''))];
+        }
+        $rs->free();
+    } catch (\mysqli_sql_exception) {
+        return $found;
+    }
+    $found['table_count'] = count($rows);
+
+    // 2. None at all.
+    if ($rows === []) {
+        $found['kind'] = 'empty';
+
+        return $found;
+    }
+
+    // 3. Which of them the install script makes. Capitals are ignored,
+    //    because some database servers store every table name in small letters.
+    $script = @file_get_contents($sqlDir . DIRECTORY_SEPARATOR . 'full_schema.sql');
+    if (is_string($script) === false
+        || (int) preg_match_all('/CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+`?(tbl[A-Za-z0-9_]+)`?/i', $script, $made) < 1
+    ) {
+        return $found;
+    }
+    $scriptMakes = array_flip(array_map('strtolower', $made[1]));
+    $present     = [];
+    foreach ($rows as [$name, $type]) {
+        if ($type === 'VIEW') {
+            // The wipe lists a view and cannot remove it, and the install
+            // script makes none, so it is never the portal's.
+            $found['blockers'][] = 'view:' . $name;
+        } elseif (isset($scriptMakes[strtolower($name)]) === true) {
+            $found['ours']++;
+            $present[strtolower($name)] = true;
+        } else {
+            $found['notOurs'][] = $name;
+        }
+    }
+    sort($found['notOurs'], SORT_STRING);
+    $found['has_settings'] = isset($present['tblsettings']);
+
+    // 4. A table the wipe would NOT remove, pointing into one it would.
+    try {
+        $rs = $db->query(
+            'SELECT DISTINCT `TABLE_SCHEMA`, `TABLE_NAME`, `REFERENCED_TABLE_NAME` '
+            . 'FROM `information_schema`.`KEY_COLUMN_USAGE` '
+            . "WHERE `REFERENCED_TABLE_SCHEMA` = DATABASE() AND `REFERENCED_TABLE_NAME` LIKE 'tbl%' "
+            . "AND NOT (`TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` LIKE 'tbl%')"
+        );
+        if (($rs instanceof mysqli_result) === false) {
+            return $found;
+        }
+        while (is_array($row = $rs->fetch_row()) === true) {
+            $found['blockers'][] = 'link:' . $row[0] . '.' . $row[1] . '>' . $row[2];
+        }
+        $rs->free();
+    } catch (\mysqli_sql_exception) {
+        return $found;
+    }
+    sort($found['blockers'], SORT_STRING);
+    if ($found['blockers'] !== []) {
+        $found['kind'] = 'blocked';
+
+        return $found;
+    }
+
+    // 5. Somebody else's tables, among or instead of the portal's.
+    if ($found['notOurs'] !== []) {
+        $found['kind'] = 'foreign';
+
+        return $found;
+    }
+
+    // 6. Was an installation ever recorded as finished? (The same read
+    //    detectDbState() makes.)
+    if ($found['has_settings'] === true) {
+        try {
+            $rs  = $db->query(
+                'SELECT `settingValue` FROM `tblSettings` '
+                . "WHERE `settingKey` = 'portal.installed_version' "
+                . 'AND (`siteID` IS NULL OR `siteID` = 1) '
+                . 'ORDER BY `siteID` DESC LIMIT 1'
+            );
+            $row = $rs instanceof mysqli_result ? $rs->fetch_assoc() : null;
+            if (is_array($row) === true && is_string($row['settingValue']) === true && trim($row['settingValue']) !== '') {
+                $found['installed_version'] = trim($row['settingValue']);
+            }
+        } catch (\mysqli_sql_exception $e) {
+            $found['notes'][] = 'Could not read portal.installed_version: ' . $e->getMessage();
+        }
+    }
+    if ($found['installed_version'] === null) {
+        $found['kind'] = 'unfinished';
+
+        return $found;
+    }
+
+    // 7. A finished portal. Without its list of upgrades or its table of
+    //    accounts, nothing more can be said about it.
+    $found['kind'] = 'finished-unclear';
+    if (isset($present['tblmigrations']) === false) {
+        $found['notes'][] = 'tblMigrations';
+
+        return $found;
+    }
+    $applied = [];
+    try {
+        $rs = $db->query('SELECT `filename` FROM `tblMigrations`');
+        if (($rs instanceof mysqli_result) === false) {
+            $found['notes'][] = 'tblMigrations';
+
+            return $found;
+        }
+        while (is_array($row = $rs->fetch_row()) === true) {
+            $applied[(string) $row[0]] = true;
+        }
+        $rs->free();
+    } catch (\mysqli_sql_exception) {
+        $found['notes'][] = 'tblMigrations';
+
+        return $found;
+    }
+    if (isset($present['tblusers']) === false) {
+        $found['notes'][] = 'tblUsers';
+
+        return $found;
+    }
+
+    // 8 and 9. Further on than these files, behind them, or level.
+    $paths = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
+    if (is_array($paths) === false || $paths === []) {
+        // No upgrade files to compare with: these files cannot say anything.
+        $found['kind'] = 'unreadable';
+
+        return $found;
+    }
+    $files                   = array_fill_keys(array_map('basename', $paths), true);
+    $found['waiting']        = count(array_diff_key($files, $applied));
+    $found['unknownApplied'] = count(array_diff_key($applied, $files));
+    $version                 = $found['installed_version'];
+    if ($found['unknownApplied'] > 0 || version_compare($version, $codeVersion, '>') === true) {
+        $found['kind'] = 'finished-newer';
+    } elseif ($found['waiting'] > 0 || version_compare($version, $codeVersion, '<') === true) {
+        $found['kind'] = 'finished-older';
+    } else {
+        $found['kind'] = 'finished-same';
+    }
+
+    return $found;
+}
+
+/**
+ * 🔁 Does a choice made on a page still fit what the database holds now?
+ *
+ * "Carry on" stands only while the database is an unfinished installation.
+ * "Wipe" stands only while the database is the same kind as the page said, is
+ * a kind that may be wiped at all, and holds the same tables that are not the
+ * portal's (the ones the page named).
+ *
+ * @param string              $choice 'continue' or 'drop'.
+ * @param array<string,mixed> $drawn  What installDescribeDatabase() answered when the page was drawn.
+ * @param array<string,mixed> $now    What it answers now.
+ */
+function installChoiceStillStands(string $choice, array $drawn, array $now): bool
+{
+    $kind = (string) ($now['kind'] ?? '');
+    if ($choice === 'continue') {
+        return $kind === 'unfinished';
+    }
+    if ($choice !== 'drop' || in_array($kind, ['', 'unreadable', 'blocked', 'empty'], true) === true
+        || $kind !== ($drawn['kind'] ?? null)
+    ) {
+        return false;
+    }
+    $names = static function (mixed $list): array {
+        $names = array_map(static fn (mixed $name): string => strtolower((string) $name), is_array($list) === true ? $list : []);
+        sort($names, SORT_STRING);
+
+        return $names;
+    };
+
+    return $names($now['notOurs'] ?? []) === $names($drawn['notOurs'] ?? []);
+}
+
+/**
+ * 🗣️ The things that stop a wipe, in words, from the `blockers` of
+ * installDescribeDatabase(). Plain text: whoever prints it escapes it.
+ *
+ * @param list<string> $blockers
+ */
+function installBlockersInWords(array $blockers): string
+{
+    $words = [];
+    foreach ($blockers as $blocker) {
+        if (str_starts_with($blocker, 'view:') === true) {
+            $words[] = 'a view called ' . substr($blocker, 5);
+        } elseif (str_starts_with($blocker, 'link:') === true && ($at = strrpos($blocker, '>')) !== false) {
+            $words[] = 'a link from the table ' . substr($blocker, 5, $at - 5) . ' to the portal\'s table ' . substr($blocker, $at + 1);
+        }
+    }
+
+    return implode('; ', $words);
 }

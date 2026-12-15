@@ -233,12 +233,27 @@ database that is already there is changed.
     mid 2026 looks the same.
   - Your choice is for **this database only**. If you go back and type database details again, the installer
     asks again.
-- **"This database is not empty, and not everything in it is this portal's"**: the database also holds another
-  program's tables. The portal needs a database of its own. Create a new, empty one in the hosting panel and type
-  its name.
-- **"There is already a portal installed on this database"**: the database holds a finished portal. Sign in to
-  that portal as its global administrator first, in the same browser, then come back. (The message says
-  "umbrella administrator". It means the same.)
+- **"This database holds a finished portal"**: a portal was installed into this database before. The page shows
+  its version, how many tables, accounts and global administrators it has, and whether any database upgrades are
+  waiting. "Carry on" is not offered.
+  - **To keep it, do not wipe it.** Copy the folder `_auth_keys` from the old copy of the portal into this copy (it
+    holds `auth_creds.php` and `enc.key`), then open the portal's address. Sign in as its global administrator and
+    open Admin, then the Upgrade page. That page takes a safety copy of the database before it changes anything.
+  - To start again instead, choose **"Wipe it and start again from nothing"**. No sign-in is asked for.
+- **"… upgraded further than these files"**: the finished portal in the database has had database upgrades that the
+  files you uploaded do not have. These files cannot run it. Upload the package it was last upgraded with, or a
+  newer one, and try again. Or wipe it.
+- **"… not this portal's"**: the database holds tables whose names begin with `tbl` and that this portal does not
+  make. The page names them; they may belong to another program. You can give the portal a new, empty database
+  (usually the right answer) or wipe this one, **which deletes those tables too**. If the database holds a view
+  named that way, or a table of another program that is linked to one of the portal's tables, the installer
+  refuses it altogether and says which: use a new, empty database.
+
+**Wiping deletes** every table in that database whose name begins with `tbl`, with everything in them, and every file
+in this copy's `_uploads` folder. **Kept:** tables whose names do not begin with `tbl`, and backups in the `_backups`
+folder. It cannot be undone. If you might need anything in it, make a backup in your hosting panel first. If the
+database changes between your choosing to wipe it and pressing "Build the tables", nothing is deleted and the
+installer asks again.
 
 ## 7. Build the tables (stage 4)
 
