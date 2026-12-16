@@ -23,6 +23,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 - The public folder inside the installation zip is now called public_html, as hosting companies usually call it,
   and the installation guide starts with a picture of which folders are public and which are private.
+- "Reason for cancelling or postponing" now appears only when the event is being cancelled or postponed. Some
+  other boxes that only apply to one choice (repeat options, recurring task details and the like) now appear
+  only for that choice.
 - Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
 - Saving a worship presentation no longer unties it from its event when that event has since been removed
   from the calendar or came from another calendar.

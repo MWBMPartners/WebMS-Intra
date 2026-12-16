@@ -426,7 +426,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-md-3 d-flex align-items-end">
                 <button class="btn btn-primary w-100" type="submit"><i class="fa-solid fa-plus me-1"></i>Add channel</button>
             </div>
-            <div class="col-12">
+            <div class="col-12" data-portal-show-when="platform=custom" data-portal-show-when-filled>
                 <label class="form-label small text-muted">Custom embed HTML (only when platform = custom)</label>
                 <textarea class="form-control font-monospace small" name="embedHtmlOverride" rows="2" placeholder="<iframe …></iframe>"></textarea>
             </div>

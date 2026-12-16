@@ -1426,14 +1426,14 @@ $showReading = static function (?string $reading): string {
                     </div>
                     <div class="form-text">Tick nothing to keep the same weekday as the starting date.</div>
                 </div>
-                <div class="col-md-6 col-lg-4">
+                <div class="col-md-6 col-lg-4" data-portal-show-when="repeatFrequency=monthly,quarterly,yearly">
                     <label class="form-label" for="repeatMonthlyMode">Monthly and quarterly</label>
                     <select class="form-select" id="repeatMonthlyMode" name="repeatMonthlyMode">
                         <option value="day" <?php echo $formMonthlyMode !== 'weekday' ? 'selected' : ''; ?>>The same date each month</option>
                         <option value="weekday" <?php echo $formMonthlyMode === 'weekday' ? 'selected' : ''; ?>>The same weekday of the month</option>
                     </select>
                 </div>
-                <div class="col-md-6 col-lg-3">
+                <div class="col-md-6 col-lg-3" data-portal-show-when="repeatFrequency=monthly,quarterly,yearly; repeatMonthlyMode=weekday">
                     <label class="form-label" for="repeatWeekOfMonth">Which week</label>
                     <select class="form-select" id="repeatWeekOfMonth" name="repeatWeekOfMonth">
                         <option value="">—</option>

@@ -10,6 +10,12 @@
 - `docs/INSTALL.md` rewritten for the layout, with a diagram at the top.
 - The SFTP deploy's own folder name is not changed.
 
+### Fields that only apply to one choice are shown only for that choice
+
+- New `data-portal-show-when` attribute, read by `assets/js/portal-actions.js`. Fields stay in the form while hidden, so what is sent and stored is unchanged; with JavaScript off they are all shown.
+- Used for the cancellation reason on Manage Events (and on a series' bulk edit), the repeat options on Create Event and on a series' pattern page, an event resource's URL or note, a livestream channel's custom embed code, the CueRCode credentials, the venue booking generator's pattern fields and a task's recurrence fields.
+- Test: `tools/conditional-fields-selftest.mjs` (real headless browser).
+
 ### Calendar: registration switch and small gaps
 
 - Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.

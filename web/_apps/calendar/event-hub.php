@@ -402,11 +402,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                                             <label class="form-label small">Title</label>
                                                             <input type="text" name="title" maxlength="255" value="<?php echo htmlspecialchars((string) $res['title'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control form-control-sm" required>
                                                         </div>
-                                                        <div class="col-12">
+                                                        <div class="col-12" data-portal-show-when="resourceType=link">
                                                             <label class="form-label small">URL (if type = Link)</label>
                                                             <input type="url" name="url" maxlength="2048" value="<?php echo htmlspecialchars((string) ($res['url'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" class="form-control form-control-sm">
                                                         </div>
-                                                        <div class="col-12">
+                                                        <div class="col-12" data-portal-show-when="resourceType=note">
                                                             <label class="form-label small">Note (if type = Note, Markdown)</label>
                                                             <textarea name="body" rows="3" maxlength="10000" class="form-control form-control-sm"><?php echo htmlspecialchars((string) ($res['body'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
                                                         </div>
