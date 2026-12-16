@@ -1670,6 +1670,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: 'The year planner prints on the paper asked for, in a browser'
+        id: year_planner_print_browser
+        if: always()
+        run: node tools/year-planner-print-selftest.mjs
+
       - name: 'The form token really reaches every carrier, in a browser (#768)'
         id: csrf_carriers_browser
         if: always()

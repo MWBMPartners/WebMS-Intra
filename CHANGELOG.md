@@ -3,6 +3,13 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: the year planner can be printed and downloaded as a PDF
+
+- New page `/calendar/year-planner`, for signed-in members of the organisation only (owner, 16 December 2026): one, two, three, four or six sheets on A4, A3, A2 or A1, landscape or portrait, as a dompdf PDF or a page to print. Without dompdf the PDF address answers with the print page and says so.
+- "Only events everyone can see" asks the calendar's visibility rule as a signed-out visitor; a copy holding members-only events says so in its footer. Route added by migration 309.
+- The year view's grid fits twelve months on a 1280px screen, and an invalid `.print-landscape @page` rule is gone from the print stylesheet.
+- Tests: `tools/year-planner-selftest.php` renders all 40 paper/spread/orientation combinations with dompdf and checks page counts and margins, and drives the page over HTTP; `tools/year-planner-print-selftest.mjs` prints it in a real browser.
+
 ### Calendar: cancelled dates shown, multi-day events, suggestions for members until a robot check exists
 
 - Month, week, day, year and list views show cancelled and postponed events, struck through and labelled. `calendar/rsvp` refuses new answers to a cancelled event.

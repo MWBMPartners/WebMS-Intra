@@ -12119,6 +12119,10 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('307_local_transcription_progra
 -- ── from 309_calendar_pages.sql ─────────────────────────────────────────────
 -- The route seeds above already leave out the removed overrides handler. This
 -- is the record. (308 belongs to another piece of work.)
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('calendar/year-planner', 'calendar/year-planner.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = 1;
+
 INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 

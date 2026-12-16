@@ -21,6 +21,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Members can print or download the year planner: the whole year on one sheet or spread over
+  several, on A4, A3, A2 or A1, with a copy for a public noticeboard that leaves out members-only
+  events. It is on the calendar's Year view, under "Print or PDF".
 - Cancelled and postponed events now stay on the calendar, crossed through and marked, instead of disappearing. A cancelled event takes no new RSVPs.
 - An event over several days shows its last day and both times on its page and in the list, and draws sensibly in the month, week and day views.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can suggest an event. Visitors are told so. Once one is set up, the form is open to the public again.

@@ -25391,3 +25391,19 @@ refuses a two-digit year; the later steps are unchanged and see an ISO date. Suc
 - `tblEventOccurrenceOverrides` was written by a page and read by nothing. A form whose Save works and whose effect is nil looks finished; the table is kept and the form is gone (migration 309).
 - A robot-check provider protects the sign-in form as well as public forms. A self-test that names a provider to open the suggestion form must name it only for that request, or every later sign-in in the test fails with a 200.
 - `I18n::formatClockTime()` is fixed at "7:00 PM" and does not read `display.timeFormat`. `I18n::eventSpanWords()` reads the setting.
+
+## The year planner on paper
+
+`Portal\Core\YearPlanner` builds one markup that dompdf and a browser both draw; `_apps/calendar/year-planner.php` is
+the only caller and holds the members-only rule. Four things were found by rendering and measuring, not by reading:
+
+- **dompdf adds a cell's padding and border on top of its width** (about 1mm a column), and ignores `<col>` widths. The
+  `.yp-num` / `.yp-day` widths are 1.05mm short of their share for that reason.
+- **dompdf will not make a column narrower than its longest unbroken line**, so lines are cut in PHP to a deliberately
+  generous character width. Too generous a count pushes December off a twelve-month sheet, silently: the PDF still has
+  one page. `tools/year-planner-selftest.php` therefore measures the right-hand and bottom extent of what is drawn,
+  not only the page count.
+- **The table needs its own small font size and line height**, or every line box keeps the body's 12pt strut and rows 30
+  and 31 fall onto a second page.
+- **`@page { size: A1 }` is not CSS a browser knows** (A2 neither); Chromium prints on its default paper. The size is
+  written in millimetres, and `tools/year-planner-print-selftest.mjs` checks the paper as well as the page count.

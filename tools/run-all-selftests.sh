@@ -250,6 +250,7 @@ page-head|tools/page-head-selftest.php|selftest_pagehead|SELFTEST_WEB_PORT=9674
 care-case-person|tools/care-case-person-selftest.php|selftest_carecase|SELFTEST_WEB_PORT=9162
 page-rule|tools/page-rule-selftest.php|selftest_pagerule|SELFTEST_WEB_PORT=9163
 api-description-access|tools/api-description-access-selftest.php|selftest_apidesc|SELFTEST_WEB_PORT=9131
+year-planner|tools/year-planner-selftest.php|selftest_yearplanner|SELFTEST_WEB_PORT=9141
 geo-token|tools/geo-token-selftest.php|selftest_geotoken|SELFTEST_WEB_PORT=9664
 privacy-page|tools/privacy-page-selftest.php|selftest_privpage|SELFTEST_WEB_PORT=9165
 erasure-notice|tools/erasure-notice-selftest.php|selftest_erasurenotice|SELFTEST_WEB_PORT=9166
@@ -329,6 +330,7 @@ scheduled-jobs-gate|python3 -I tools/scheduled-jobs-gate-selftest.py
 document-write-check|python3 -I tools/document-write-check-selftest.py
 clock-writes-check|python3 -I tools/wall-clock-writes-selftest.py
 csrf-carriers|node tools/csrf-carriers-selftest.mjs
+year-planner-print-browser|node tools/year-planner-print-selftest.mjs
 geo-lookup-csrf|node tools/geo-lookup-csrf-selftest.mjs
 installer-country-script|node tools/installer-country-script-selftest.mjs
 public-door-script|node tools/public-door-script-selftest.mjs

@@ -107,6 +107,26 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         anti-robot check at Admin, Captcha.
     </p>
 
+    <h3 class="h6 mt-4" id="printing-the-year-planner">Printing the year planner</h3>
+    <p>
+        If you are a member and signed in, the Year view has a <strong>Print or PDF</strong> button.
+        It opens a page where you choose:
+    </p>
+    <ul>
+        <li>how many sheets the year goes on: the whole year on <strong>one sheet</strong>, or spread over two, three, four or six;</li>
+        <li>the paper size, <strong>A4, A3, A2 or A1</strong>, and which way round it is. One sheet always holds the whole year; bigger paper shows more of each event's name;</li>
+        <li>which month to start from, which categories to include, and whether to show times, the colour key, month themes and cancelled events.</li>
+    </ul>
+    <p>
+        Tick <strong>Only events everyone can see</strong> for a copy to put on a public noticeboard.
+        A copy that includes members-only events says so along the bottom.
+    </p>
+    <p>
+        <strong>Download the PDF</strong> gives you a file to e-mail or take to a print shop.
+        <strong>Open a page to print</strong> gives you the same planner to print from your browser.
+        If the server cannot make PDFs, you get the page to print and can choose "Save as PDF" in the print window.
+    </p>
+
     <h2 class="h4 mb-3"><i class="fa-solid fa-compass me-2"></i>Date navigation</h2>
     <p>Every view except List has three navigation controls:</p>
     <ul>

@@ -2478,9 +2478,10 @@ a:focus > .app-card {
 .portal-cal-yearplan-grid {
     display: grid;
     grid-template-columns: repeat(24, minmax(0, 1fr));
-    /* 24 cols = 12 months × (day-num + content). Min-width keeps cells legible
-       on small screens; container scrolls horizontally beyond that. */
-    min-width: 1800px;
+    /* 24 cols = 12 months × (day-num + content). The minimum fits all twelve
+       months on an ordinary 1280px laptop (it was 1800px, which hid September
+       to December behind a scrollbar); narrower screens still scroll. */
+    min-width: 1100px;
     gap: 0;
     background: var(--portal-border);
 }

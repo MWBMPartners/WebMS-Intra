@@ -11,7 +11,11 @@
 -- page that says where to edit the date, and THE TABLE STAYS with any rows an
 -- installation holds.
 --
--- SAFE TO RUN TWICE. Deleting a row that is already gone changes nothing.
+-- It also adds one address: `calendar/year-planner`, the printed and PDF year
+-- planner, for signed-in members only (isProtected = 1).
+--
+-- SAFE TO RUN TWICE. Deleting a row that is already gone changes nothing, and
+-- the added address is written with ON DUPLICATE KEY UPDATE.
 --
 -- @package    Portal\Database
 -- @author     MWBM Partners Ltd (t/a MWservices)
@@ -21,6 +25,10 @@
 -- =============================================================================
 
 DELETE FROM `tblRoutes` WHERE `routeKey` = 'calendar/event/overrides/save';
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('calendar/year-planner', 'calendar/year-planner.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = 1;
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

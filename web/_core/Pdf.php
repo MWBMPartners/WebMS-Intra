@@ -117,20 +117,12 @@ class Pdf
                 . '</style>';
         }
 
-        // 🖨️ Render the PDF using dompdf
-        $opts = new \Dompdf\Options();
-        $opts->set('isRemoteEnabled', false); // 🛡️ SSRF prevention
-        $dompdf = new \Dompdf\Dompdf($opts);
-        $dompdf->loadHtml($html);
-        $dompdf->setPaper('A4', 'portrait');
-        $dompdf->render();
-
-        // 💾 Write it out. The rendering is held in a variable on purpose
+        // 💾 Render, then write. The rendering is held in a variable on purpose
         //    (see writeOrWhyNot()'s header for why) and an empty or missing
         //    one is never a valid PDF - `strlen()` on null would throw under
         //    `strict_types` rather than say what was wrong.
-        $bytes = $dompdf->output();
-        if (is_string($bytes) === false || $bytes === '') {
+        $bytes = self::renderBytes($html);
+        if ($bytes === false) {
             Logger::errorPlatform(
                 'dompdf',
                 'Error',
@@ -156,6 +148,38 @@ class Pdf
         }
 
         return $filePath;
+    }
+
+    /**
+     * Render HTML to the bytes of a PDF, without writing a file anywhere.
+     *
+     * For a PDF that is sent straight to the browser and never stored (the
+     * calendar's year planner), so no file is left behind for the part-file
+     * sweep or an erasure to know about. `create()` renders through this too.
+     *
+     * @param string $html        The HTML content to render.
+     * @param string $paper       A paper name dompdf knows, such as A4 or A1.
+     * @param string $orientation `portrait` or `landscape`.
+     *
+     * @return string|false The PDF, or false when dompdf is not installed or
+     *                      produced nothing. It can also throw, as dompdf can.
+     */
+    public static function renderBytes(string $html, string $paper = 'A4', string $orientation = 'portrait'): string|false
+    {
+        if (self::loadDompdf() === false) {
+            return false;
+        }
+
+        $opts = new \Dompdf\Options();
+        $opts->set('isRemoteEnabled', false); // 🛡️ SSRF prevention
+        $dompdf = new \Dompdf\Dompdf($opts);
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper($paper, $orientation);
+        $dompdf->render();
+
+        $bytes = $dompdf->output();
+
+        return is_string($bytes) === true && $bytes !== '' ? $bytes : false;
     }
 
     /**

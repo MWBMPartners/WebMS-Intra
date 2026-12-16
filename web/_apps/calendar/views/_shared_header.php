@@ -189,6 +189,23 @@ $viewMeta = [
                 </a>
             <?php endforeach; ?>
         </div>
+        <?php
+        // 🖨️ The printed and PDF year planner is for members of this
+        // organisation only. The page refuses anybody else itself; this only
+        // keeps the button from being offered to somebody it would refuse.
+        $plannerViewer = (int) ($_SESSION['user_id'] ?? 0);
+        if ($view === 'year' && \Portal\Core\Auth::check() === true
+            && $plannerViewer > 0 && Site::isOwnOrganisation($plannerViewer, Site::id(), $mysqli) === true):
+            $plannerQuery = ['year' => $cursor->format('Y')];
+            if (preg_match('/^[1-9]\d*$/', (string) $filterCategory) === 1) {
+                $plannerQuery['category'] = (string) $filterCategory;
+            }
+        ?>
+            <a href="<?php echo htmlspecialchars(Site::url('calendar/year-planner') . '?' . http_build_query($plannerQuery), ENT_QUOTES, 'UTF-8'); ?>"
+               class="btn btn-sm btn-outline-primary" data-year-planner-link>
+                <i class="fa-solid fa-print me-1"></i>Print or PDF
+            </a>
+        <?php endif; ?>
     </div>
 
     <!-- Filters row -->
