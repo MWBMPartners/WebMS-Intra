@@ -5600,6 +5600,8 @@ person would notice (not every line: for example only the title's `maxlength` is
 1. With a host, the board starts with no posters (`posters: null`): no example posters, no `localStorage` copy.
 2. While the board is loading, Add and Edit do nothing. A failed load leaves Add working: an add cannot touch any other notice.
 3. Saving the form calls `host.savePoster(p)` and closes only on `ok`; the stored notice replaces the temporary one.
+   While the answer is out, `openAdd` and `openEdit` are refused: the answer is applied to the form on screen, and a
+   form opened meanwhile would otherwise be sent as a change to the notice being saved, replacing it.
 4. Removing asks `window.confirm` first and calls `host.removePoster(p)`.
 5. The form shows a refusal in a `role="alert"` line and disables Save while a request is running.
 6. A text poster's padding is `8%`, not `8cqw`: with `cqw` on the container's own element the unit resolved against the

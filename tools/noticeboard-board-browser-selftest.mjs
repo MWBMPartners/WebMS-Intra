@@ -102,7 +102,7 @@ function pageHtml(host) {
 const fake = {};
 function reset(posters = []) {
     Object.assign(fake, {
-        token: 'tok0', n: 0, nextId: 101, posters, list: 'ok', save: 'ok',
+        token: 'tok0', n: 0, nextId: 101, posters, list: 'ok', save: 'ok', saveDelay: 0,
         uploadDelay: 0, saves: [], uploads: [], bundle: null,
     });
 }
@@ -135,6 +135,7 @@ async function api(request, answer, pathname) {
         const sent = JSON.parse(body);
         fake.saves.push(sent);
         if (fake.save === 'hang') { return; }
+        await sleep(fake.saveDelay);
         if (request.headers['x-csrf-token'] !== fake.token) { json(answer, 403, { status: 'error', message: 'CSRF check failed' }); return; }
         const meta = rotate();
         if (fake.save === '422') { json(answer, 422, { status: 'error', message: 'The title is too long: at most 255 characters.', meta }); return; }
@@ -520,8 +521,17 @@ async function main() {
             await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root a')).filter(function (a) { return /^(Privacy|Contact)$/.test(a.textContent.trim()); }).map(function (a) { return a.textContent.trim() + ' ' + a.getAttribute('href'); });`),
             ['Privacy /privacy', 'Contact mailto:office@example.test']);
         check('J4 there is no Terms of use link that goes nowhere', (await b.evaluate(TEXT)).includes('Terms of use'), false);
-        check('J5 the page asks Google for no fonts', await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('link')).filter(function (l) { return /googleapis|gstatic/.test(l.href); }).length;`), 0);
-        check('J6 the stylesheet asks Google for no fonts either', (await readFile(path.join(PUBLIC, 'assets', 'noticeboard', 'noticeboard.css'), 'utf8')).includes("@import url('https://fonts.googleapis"), false);
+        // An outside stylesheet can arrive as a <link> or as an @import, and the
+        // @import can sit in the template's own <style> as well as in the file.
+        const outsideImport = /@import\s*(?:url\(\s*)?['"]?\s*(?:https?:)?\/\//i;
+        const templateLine = (await readFile(BUNDLE_FILE, 'utf8')).match(/^  var TEMPLATE = (".*");$/m);
+        check('J5 neither the template nor the page asks for an outside stylesheet or font', [
+            templateLine !== null && outsideImport.test(JSON.parse(templateLine[1])) === false,
+            templateLine !== null && /googleapis|gstatic/.test(JSON.parse(templateLine[1])) === false,
+            await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('link')).filter(function (l) { return /googleapis|gstatic/.test(l.href); }).length;`),
+            outsideImport.test(await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('style')).map(function (e) { return e.textContent; }).join('\\n');`)),
+        ], [true, true, 0, false]);
+        check('J6 the stylesheet file imports nothing from outside either', outsideImport.test(await readFile(path.join(PUBLIC, 'assets', 'noticeboard', 'noticeboard.css'), 'utf8')), false);
         await size(390, 844);
         await sleep(500);
         const gap = await b.evaluate(`
@@ -547,6 +557,83 @@ async function main() {
             }
         }
         await size(1280);
+
+        console.log('K. A save still on its way cannot be answered into a different form');
+        // Every case: the answer is held for 2.5s, and something else is tried meanwhile.
+        const TITLE = 'return (document.querySelector(\'input[placeholder="Event name"]\') || {}).value;';
+        const ready = async (posters) => {
+            reset(posters);
+            fake.saveDelay = 2500;
+            await b.open(url);
+            await b.waitFor(posters.length > 0 ? `return document.body.innerText.indexOf('Choir') > -1;` : 'return document.body.innerText.indexOf("Loading the noticeboard") === -1;', 'the board');
+            await sleep(400);
+        };
+        const inFlight = () => b.waitFor('return document.body.innerText.indexOf("Saving…") > -1;', 'the save to be on its way');
+        const answered = async () => { await b.waitFor('return document.body.innerText.indexOf("Saving…") === -1;', 'the answer'); fake.saveDelay = 0; await sleep(300); };
+
+        // K1: Add during the save of a new notice.
+        await ready([]);
+        await b.openAddDrawer();
+        await b.type('Event name', 'Alpha');
+        await b.pin();
+        await inFlight();
+        await b.clickButton('+ Add notice');
+        await sleep(400);
+        check('K1a pressing Add while a notice is saving is refused, with the reason', (await b.evaluate(TEXT)).includes('Wait for the notice to finish saving'), true);
+        // If Add had opened a blank form, the next notice would be typed into it now, before the answer.
+        const openedBlank = (await b.evaluate(TITLE)) === '';
+        if (openedBlank === true) { await b.type('Event name', 'Beta'); }
+        await answered();
+        if (openedBlank === false) {
+            await b.clickButton('+ Add notice');
+            await sleep(400);
+            await b.type('Event name', 'Beta');
+        }
+        await b.pin();
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="p102"]\') || !!document.querySelector(\'[data-card-id="p101"]\') && document.body.innerText.indexOf("Beta") > -1;', 'the second save');
+        await sleep(500);
+        check('K1b the next notice is sent as a new notice, not as a change to the first', fake.saves.map((x) => [x.poster.title, /^p\d+$/.test(x.poster.id), x.poster.revision]), [['Alpha', false, undefined], ['Beta', false, undefined]]);
+
+        // K2: opening another notice for editing during the save of an edit.
+        await ready([real({ title: 'Choir' }), real({ id: 'p9', title: 'Gamma', revision: 5 })]);
+        const edit = async (title) => b.evaluate(`
+            var btn = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) {
+                return e.textContent.trim() === 'Edit' && e.children.length === 0 && e.parentElement.textContent.indexOf(${JSON.stringify(title)}) > -1;
+            })[0];
+            if (!btn) { throw new Error('no Edit beside ' + ${JSON.stringify(title)}); }
+            btn.click(); return 1;`);
+        await b.clickButton('Manage');
+        await b.waitFor('return /on the board \\(/i.test(document.body.innerText);', 'the Manage list');
+        await edit('Choir');
+        await sleep(400);
+        check('K2a premise: the first notice is open for editing', await b.evaluate(TITLE), 'Choir');
+        await b.type('Event name', 'Choir practice');
+        await b.clickButton('Save changes');
+        await inFlight();
+        await edit('Gamma');
+        await sleep(400);
+        check('K2b opening another notice while one is saving is refused', [await b.evaluate(TITLE), (await b.evaluate(TEXT)).includes('Wait for the notice to finish saving')], ['Choir practice', true]);
+        await answered();
+        await edit('Gamma');
+        await sleep(400);
+        check('K2c once the answer is in, it opens', await b.evaluate(TITLE), 'Gamma');
+        check('K2d and only the first notice was changed', fake.saves.map((x) => [x.poster.id, x.poster.title]), [['p7', 'Choir practice']]);
+
+        // K3: carrying on typing during the save, then pressing Add before the answer.
+        await ready([]);
+        await b.openAddDrawer();
+        await b.type('Event name', 'Alpha');
+        await b.pin();
+        await inFlight();
+        await b.type('Event name', 'Alpha, with cake');
+        await b.clickButton('+ Add notice');
+        await sleep(400);
+        check('K3a what is typed while the notice is saving is not thrown away by Add', await b.evaluate(TITLE), 'Alpha, with cake');
+        await answered();
+        check('K3b after the answer the form is a change to the notice just stored', [await b.evaluate(TITLE), (await b.evaluate(TEXT)).includes('Save changes')], ['Alpha, with cake', true]);
+        await b.clickButton('Save changes');
+        await b.waitFor('return document.body.innerText.indexOf("Changes saved") > -1;', 'the second save');
+        check('K3c saving it sends a change to that notice at its new revision', fake.saves.map((x) => [x.poster.id.replace(/^new\d+$/, 'new'), x.poster.title, x.poster.revision]), [['new', 'Alpha', undefined], ['p101', 'Alpha, with cake', 1]]);
     } finally {
         await stop();
     }
