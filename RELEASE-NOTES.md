@@ -21,6 +21,13 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- E-mails about an expense claim now go to each person separately, so nobody sees anybody else's e-mail address.
+- Expense e-mails for the treasurer go to whichever role the organisation has given the treasury to, not always
+  the Treasurer role.
+- If nobody has approved or rejected an expense claim after 48 hours, the people who can decide it are reminded
+  by e-mail, and again every 48 hours. The time can be changed, or set to 0 to stop the reminders, on Settings.
+- The Export button for expense claims no longer puts a security code in the web address.
+- The Expenses guide no longer says a claim cannot be edited after it is submitted, and explains who is e-mailed.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

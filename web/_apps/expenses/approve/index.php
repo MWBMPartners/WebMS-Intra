@@ -170,10 +170,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     //    which stopped being true for the first of those.
     if (ExpenseRules::mayExportClaims() === true):
     ?>
-        <a href="<?php echo htmlspecialchars(Router::url('expenses/api/export'), ENT_QUOTES, 'UTF-8'); ?>?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
-           class="btn btn-outline-success" title="Export the claims you may see as a CSV file">
-            <i class="fa-solid fa-file-csv me-1"></i> Export
-        </a>
+        <?php // A form, not a link, so the form token is never part of an address (#1222). ?>
+        <form method="post" action="<?php echo htmlspecialchars(Router::url('expenses/api/export'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" id="expenses-export">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+            <button type="submit" class="btn btn-outline-success" title="Export the claims you may see as a CSV file">
+                <i class="fa-solid fa-file-csv me-1"></i> Export
+            </button>
+        </form>
     <?php endif; ?>
 </div>
 

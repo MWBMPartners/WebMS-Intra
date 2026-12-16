@@ -730,9 +730,12 @@ echo "G. Who is told about a claim, and each stage's own PDF (F10, F12)\n";
 $setting('expenses.emailNotifications', 'true');
 $setting('mail.defaultFromAddress', 'portal@selftest.invalid');
 $setting('expenses.requireTreasuryApproval', 'false');
+// One message goes to each person (#1222), so "who was told" is every send-log
+// line with this subject. The lines are joined by " | ": a comma inside ONE
+// line would mean two people shared a To: line.
 $sentTo = static function (string $subjectLike) use ($q): string {
-    $rows = $q('SELECT `toRecipients` FROM `tblEmailLog` WHERE `subject` LIKE ? ORDER BY `emailLogID` DESC LIMIT 1', [$subjectLike]);
-    return $rows === [] ? '(no message)' : (string) $rows[0]['toRecipients'];
+    $rows = $q('SELECT `toRecipients` FROM `tblEmailLog` WHERE `subject` LIKE ? ORDER BY `emailLogID`', [$subjectLike]);
+    return $rows === [] ? '(no message)' : implode(' | ', array_column($rows, 'toRecipients'));
 };
 $has = static fn (string $list, array $who): bool => str_contains($list, $who['email']);
 $submitTo = static function (int $dept, string $title) use ($signInAs, $member, $send, $landing, $val): array {
@@ -743,6 +746,7 @@ $submitTo = static function (int $dept, string $title) use ($signInAs, $member, 
 [$told, $said] = $submitTo($deptId, 'Told claim ' . $tag);
 $to = $sentTo('%New Expense Claim #' . $told . ' %');
 check('G a new claim goes to the department lead and the treasurer, not the claimant', [$has($to, $lead), $has($to, $treasurer), $has($to, $member)], [true, true, false]);
+check('G ...in one message each, so neither sees the other\'s address', [str_contains($to, ','), count(explode(' | ', $to)) >= 2], [false, true]);
 check('G ...and a department with an approver gets no "no approver" sentence', str_contains($said, 'no approver yet'), false);
 $q('INSERT INTO `tblDepts` (`siteID`, `deptName`, `isActive`) VALUES (?, ?, 1)', [$siteId, 'Orphan ' . $tag]);
 $orphan = (int) $val('SELECT MAX(deptID) FROM tblDepts');
@@ -897,7 +901,80 @@ check('I07 in the UK it has', strpos($mgGB['body'], 'giving/hmrc-export') !== fa
 $q('INSERT INTO `tblGivingEntry` (`siteID`, `categoryID`, `donorID`, `amountPence`, `currency`, `donatedAt`, `method`) SELECT ' . (int) $siteId . ', MIN(`categoryID`), ' . (int) $iUser['id'] . ", 2500, 'GBP', '" . $today . "', 'cash' FROM `tblGivingCategory`");
 $stGB = $http('GET', '/giving/statements?from=' . $ago('-1 year') . '&to=' . $today, [], []);
 check('I08 the statements list says the figure is the eligible amount', strpos($stGB['body'], 'Gift Aid eligible:') !== false, true);
-check('I09 none of the eight unread settings is in a fresh database', (int) $val("SELECT COUNT(*) FROM `tblSettings` WHERE `settingKey` IN ('expenses.allowMultipleApprovers','expenses.autoGeneratePDF','expenses.showInlineLogsInDashboard','expenses.reminder.throttleHours','expenses.email.fromAddress','expenses.email.fromName','expenses.email.replyTo','expenses.replyToEmail')") === 0, true);
+check('I09 none of the seven unread settings is in a fresh database', (int) $val("SELECT COUNT(*) FROM `tblSettings` WHERE `settingKey` IN ('expenses.allowMultipleApprovers','expenses.autoGeneratePDF','expenses.showInlineLogsInDashboard','expenses.email.fromAddress','expenses.email.fromName','expenses.email.replyTo','expenses.replyToEmail')") === 0, true);
+
+
+// ── K. Treasurer e-mails follow the capability; approvers are reminded (#1222) ─
+echo "\nK. Who the treasurer e-mails go to, and the reminder about an undecided claim\n";
+$q('DELETE FROM `tblEmailLog`');
+$q("DELETE ur FROM `tblUserRoles` ur JOIN `tblRoles` r ON r.`roleID` = ur.`roleID` WHERE r.`roleKey` = 'treasurer'");
+$oldTreas = $makePerson('koldtreasurer', false);
+$giveRole($oldTreas, 'treasurer');
+$bursar = $makePerson('kbursar', false);
+$q("INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`) VALUES (?, 'bursar', 'Bursar')", [$siteId]);
+$giveRole($bursar, 'bursar');
+$setting('expenses.requireTreasuryApproval', 'false');
+[$kOne] = $submitTo($deptId, 'Shipped claim ' . $tag);
+$to = $sentTo('%New Expense Claim #' . $kOne . ' %');
+check('K01 with nothing chosen, the Treasurer role is told and the Bursar is not', [$has($to, $oldTreas), $has($to, $bursar)], [true, false]);
+// The organisation gives the treasury to the Bursar role: the stored choice the Roles page writes.
+$q("INSERT INTO `tblCapabilityMap` (`siteID`, `capabilityKey`, `decidedAtUtc`) VALUES (?, 'expenses.treasury', UTC_TIMESTAMP())", [$siteId]);
+$q("INSERT INTO `tblCapabilityMapRole` (`mapID`, `siteID`, `roleKey`) SELECT `mapID`, `siteID`, 'bursar' FROM `tblCapabilityMap` WHERE `siteID` = ? AND `capabilityKey` = 'expenses.treasury'", [$siteId]);
+[$kTwo] = $submitTo($deptId, 'Pointed claim ' . $tag);
+$to = $sentTo('%New Expense Claim #' . $kTwo . ' %');
+check('K02 once the organisation points the treasury at the Bursar, the Bursar is told and the Treasurer role is not', [$has($to, $bursar), $has($to, $oldTreas)], [true, false]);
+$setting('expenses.requireTreasuryApproval', 'true');
+$kBig = $makeClaim($member, '900.00');
+$decide($lead, $kBig);
+$to = $sentTo('%#' . $kBig . ' needs a treasurer%');
+check('K03 ...and it is the Bursar who is asked to approve a large claim', [$has($to, $bursar), $has($to, $oldTreas), $has($to, $member)], [true, false, false]);
+// A role of the same name in ANOTHER organisation gets nothing.
+$q("INSERT INTO `tblSites` (`siteName`, `siteKey`) VALUES (?, ?)", ['Other ' . $tag, 'k' . substr($tag, 0, 10)]);
+$kSite = (int) $val('SELECT MAX(siteID) FROM tblSites');
+$away = $makePerson('kaway', false);
+$q('INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`) VALUES (?, ?, 1)', [$kSite, $away['id']]);
+$q("INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`) VALUES (?, 'bursar', 'Bursar')", [$kSite]);
+$q("INSERT INTO `tblUserRoles` (`userID`, `roleID`, `siteID`) SELECT ?, `roleID`, `siteID` FROM `tblRoles` WHERE `siteID` = ? AND `roleKey` = 'bursar'", [$away['id'], $kSite]);
+[$kThree] = $submitTo($deptId, 'Scoped claim ' . $tag);
+check('K04 ...and nobody holding that role in another organisation', $has($sentTo('%New Expense Claim #' . $kThree . ' %'), $away), false);
+
+// The reminder, through the real scheduled job.
+$cronKey = 'k' . bin2hex(random_bytes(12));
+$setting('user_reminders.cron_token', $cronKey);
+$run = static fn (): array => $http('GET', '/cron/user-reminders?key=' . $cronKey, [], [], false);
+$remindersFor = static fn (int $id): string => $sentTo('Reminder: Expense Claim #' . $id . ' is waiting%');
+$q("UPDATE `tblExpenseClaims` SET `status` = 'Withdrawn' WHERE `status` = 'Pending'");
+$wait = $makeClaim($member, '15.00');
+$young = $makeClaim($member, '16.00');
+$decided = $makeClaim($member, '17.00');
+$closed = $makeClaim($member, '18.00', 'Approved');
+$q("INSERT INTO `tblExpenseClaimApprovals` (`claimID`, `userID`, `decision`, `approverRole`) VALUES (?, ?, 'Approved', 'dept_lead')", [$decided, $lead['id']]);
+$q('UPDATE `tblExpenseClaims` SET `createdAt` = NOW() - INTERVAL 5 DAY, `updatedAt` = NOW() - INTERVAL 5 DAY WHERE `claimID` IN (?, ?, ?)', [$wait, $decided, $closed]);
+check('K05 the setting is in a fresh database, at 48 hours', $val("SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = 'expenses.reminder.throttleHours' AND `siteID` IS NULL"), '48');
+$setting('expenses.emailNotifications', 'false');
+$run();
+check('K06 with expense e-mails off, nothing is sent and nothing is marked as reminded', [$remindersFor($wait), $val('SELECT COALESCE(`approverReminderAt`, "never") FROM `tblExpenseClaims` WHERE `claimID` = ?', [$wait])], ['(no message)', 'never']);
+$setting('expenses.emailNotifications', 'true');
+$setting('expenses.reminder.throttleHours', '0');
+$run();
+check('K07 at 0 hours the reminder is off', $remindersFor($wait), '(no message)');
+$setting('expenses.reminder.throttleHours', '48');
+$stamp = $val('SELECT `updatedAt` FROM `tblExpenseClaims` WHERE `claimID` = ?', [$wait]);
+$run();
+$to = $remindersFor($wait);
+check('K08 a claim waiting five days is reminded about, to its approver only', [$has($to, $lead), $has($to, $member), $has($to, $bursar), count(explode(' | ', $to))], [true, false, false, 1]);
+check('K09 a claim made just now is not', $remindersFor($young), '(no message)');
+check('K10 a claim somebody has already approved in part is not', $remindersFor($decided), '(no message)');
+check('K11 a claim that is no longer waiting is not', $remindersFor($closed), '(no message)');
+check('K12 the reminder does not make the claim look changed', $val('SELECT `updatedAt` FROM `tblExpenseClaims` WHERE `claimID` = ?', [$wait]), $stamp);
+$run();
+check('K13 a second run straight away sends nothing more', count(explode(' | ', $remindersFor($wait))), 1);
+$q('UPDATE `tblExpenseClaims` SET `approverReminderAt` = NOW() - INTERVAL 47 HOUR WHERE `claimID` = ?', [$wait]);
+$run();
+check('K14 nor does one 47 hours later', count(explode(' | ', $remindersFor($wait))), 1);
+$q('UPDATE `tblExpenseClaims` SET `approverReminderAt` = NOW() - INTERVAL 49 HOUR WHERE `claimID` = ?', [$wait]);
+$run();
+check('K15 one 49 hours later does', count(explode(' | ', $remindersFor($wait))), 2);
 
 
 echo "\n{$passed} passed, {$failed} failed.\n";

@@ -127,7 +127,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-warning d-flex gap-2" role="alert">
         <i class="fa-solid fa-triangle-exclamation mt-1"></i>
         <div>
-            <strong>Important:</strong> Once submitted, a claim cannot be edited. Double-check all amounts and descriptions before submitting. If you need to make a correction, contact your approver.
+            <strong>Important:</strong> Double-check the amounts, the descriptions and your receipts before you submit. You can <a href="#changing">change a claim</a> only until somebody approves or rejects it, and a receipt cannot be added or removed afterwards.
         </div>
     </div>
 </div>
@@ -188,8 +188,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="alert alert-light border">
         <strong>A large claim needs a treasurer too.</strong> Where your organisation has set an amount above which a claim
         needs the treasury's approval (Admin, Settings), such a claim is approved only when its department has approved it
-        <em>and</em> somebody holding the Treasurer role has. A claim in a different currency from the organisation's counts
+        <em>and</em> a treasurer has: somebody holding the Treasurer role, or whichever role your organisation has given
+        the treasury to instead (Admin, Roles). A claim in a different currency from the organisation's counts
         as a large one, because the two amounts cannot be compared.
+    </p>
+
+    <?php // #1222: who is e-mailed, from ExpenseMailer and cron/user-reminders. Change the three together. ?>
+    <p id="expense-emails">
+        <strong>E-mails about a claim.</strong> They are sent only where your organisation has switched expense e-mails
+        on, and each person gets their own copy, so nobody sees anybody else's address. A new claim goes to the
+        department's approvers (to the administrators if it has none) and to the treasurers. The claimant is told when
+        it is approved, not approved or paid. If nobody has approved or rejected a claim after a while (48 hours unless
+        your organisation has set another time), the people who can decide it are reminded, and reminded again after
+        the same time again. That reminder also needs the portal's scheduled reminders job to be running.
     </p>
 
     <?php // #545: said here, in the claimant's own guide, because the person it surprises is an approver or treasurer making a claim of their own. ?>
