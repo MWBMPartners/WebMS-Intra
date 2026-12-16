@@ -358,6 +358,7 @@ passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs
 page-headers-browser|node tools/page-headers-wrap-selftest.mjs
 conditional-fields-browser|node tools/conditional-fields-selftest.mjs
+data-list-fits-browser|node tools/data-list-fits-selftest.mjs
 package|bash tools/package/package-selftest.sh
 pilot-draft|bash tools/package/pilot-draft-selftest.sh'
 

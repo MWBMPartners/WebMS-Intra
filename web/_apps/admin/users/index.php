@@ -422,7 +422,7 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                     <span class="badge bg-primary ms-1" title="Admin">Admin</span>
                 <?php endif; ?>
             </div>
-            <div class="col-12 col-md-3">
+            <div class="col-12 col-md-3 text-break">
                 <span class="d-md-none fw-semibold">Email: </span>
                 <small><?php echo htmlspecialchars($user['emailAddress'], ENT_QUOTES, 'UTF-8'); ?></small>
                 <?php if ($user['localUsername'] !== null): ?>

@@ -740,7 +740,7 @@ if ($scriptExists === true && $scriptReadsSettings === false):
                     </div>
                 <?php endif; ?>
             </div>
-            <div class="col-md-2 d-flex align-items-end">
+            <div class="col-md-2 d-flex flex-wrap align-items-end">
                 <div class="form-check me-3">
                     <input type="checkbox" class="form-check-input" id="osEnabled" name="enabled" value="1" <?php echo $enabled === true ? 'checked' : ''; ?><?php echo $readOnlyAttr; ?>>
                     <label class="form-check-label" for="osEnabled">Enabled</label>

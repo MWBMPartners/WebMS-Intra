@@ -163,7 +163,8 @@ $csrf = Auth::csrfToken();
             $anonContactName  = (string) ($req['submitterName']  ?? '');
             $anonContactEmail = (string) ($req['submitterEmail'] ?? '');
             ?>
-            <div class="portal-data-row">
+            <?php // `flex-md-wrap gap-md-0`: the Partner control below the columns takes a line of its own. ?>
+            <div class="portal-data-row flex-md-wrap gap-md-0">
                 <div class="col-12 col-md-4">
                     <strong>
                         <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $req['requestID']; ?>">

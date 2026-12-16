@@ -1724,6 +1724,16 @@ jobs:
         if: always()
         run: node tools/page-headers-wrap-selftest.mjs
 
+      # 📋 The list component's last column (usually the buttons) was cut off
+      #    at every desktop width. Lists and the other shapes found cut off are
+      #    drawn in a real browser at 390, 768, 1024 and 1440px with the real
+      #    portal.css. Needs a browser, PHP and the internet (Bootstrap comes
+      #    from its CDN); it REFUSES rather than skipping without them.
+      - name: 'Lists are not cut off on the right, in a real browser'
+        id: data_list_fits_browser
+        if: always()
+        run: node tools/data-list-fits-selftest.mjs
+
       # 📌 The noticeboard in a real browser: adding, changing and removing one
       #    notice against a stand-in API, a failed load, a refused save and the
       #    size of a text poster. The board is a generated bundle with marked

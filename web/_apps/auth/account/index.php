@@ -946,7 +946,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                         <?php foreach ($linkedAccounts as $la): ?>
                             <div class="portal-data-row align-items-center">
-                                <div class="col">
+                                <div class="col text-break">
                                     <i class="<?php echo htmlspecialchars(providerIcon($la['provider']), ENT_QUOTES, 'UTF-8'); ?> me-2"></i>
                                     <strong><?php echo htmlspecialchars(providerLabel($la['provider']), ENT_QUOTES, 'UTF-8'); ?></strong>
                                     <?php if (($la['providerEmail'] ?? '') !== ''): ?>

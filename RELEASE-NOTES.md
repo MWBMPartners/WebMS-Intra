@@ -26,6 +26,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - "Reason for cancelling or postponing" now appears only when the event is being cancelled or postponed. Some
   other boxes that only apply to one choice (repeat options, recurring task details and the like) now appear
   only for that choice.
+- The sections on the Settings page open and close again when you tap their headings.
+- Lists no longer cut off their last column (usually the buttons) on a computer screen, for example on Admin,
+  Migrations and on Settings. Several other places where long names, e-mail addresses, rows of buttons or tables
+  were cut off or made a page scroll sideways are fixed as well.
 - Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
 - Saving a worship presentation no longer unties it from its event when that event has since been removed
   from the calendar or came from another calendar.

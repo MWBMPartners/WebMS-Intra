@@ -181,7 +181,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <br><small class="text-muted"><?php echo htmlspecialchars((string) $org['notes'], ENT_QUOTES, 'UTF-8'); ?></small>
                     <?php endif; ?>
                 </div>
-                <div class="col-3 small text-muted">
+                <div class="col-3 small text-muted text-break">
                     <?php echo htmlspecialchars((string) ($org['contactName'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($org['contactEmail'] !== null && (string) $org['contactEmail'] !== ''): ?>
                         <br><?php echo htmlspecialchars((string) $org['contactEmail'], ENT_QUOTES, 'UTF-8'); ?>

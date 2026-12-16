@@ -830,7 +830,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         </span>
                                     <?php endif; ?>
                                 </div>
-                                <div class="col-12 col-md-4">
+                                <div class="col-12 col-md-4 text-break">
                                     <span class="d-md-none fw-semibold">Value: </span>
                                     <?php if ($row['stateHidden'] === true): ?>
                                         <span class="small text-secondary">Not shown. A global administrator looks after this one.</span>

@@ -16,6 +16,15 @@
 - Used for the cancellation reason on Manage Events (and on a series' bulk edit), the repeat options on Create Event and on a series' pattern page, an event resource's URL or note, a livestream channel's custom embed code, the CueRCode credentials, the venue booking generator's pattern fields and a task's recurrence fields.
 - Test: `tools/conditional-fields-selftest.mjs` (real headless browser).
 
+### Layout: lists and other shapes that were cut off
+
+- `portal-data-list`: from 768px the row's 16px gap came on top of `col-md-N` widths that already add up to 100% and could not shrink, so `overflow: hidden` on the list cut off the last column at every desktop width. Cells may now shrink (never below their longest word; code and e-mail links may break), and the list scrolls sideways rather than clipping if a row still cannot fit.
+- Below 768px, cells sized with a bare `col-N` take the full width of the stacked row.
+- Also in `portal.css`: badges may wrap at spaces, `.form-select.w-auto` is capped at its space, a `.table` directly in a card can be scrolled to, and rows of buttons and button groups wrap on small screens.
+- Page fixes for long values: users, settings, error log, asset organisations, account sign-in methods, worship presenter's display address, the DBS record form, off-site backup, and the prayer requests Partner control.
+- Settings sections would not close: a `noscript ~ .accordion .collapse { display: block }` rule in `portal.css` applied with scripts on. Removed; the page's own `<noscript><style>` still opens them without scripts.
+- New browser test `tools/data-list-fits-selftest.mjs` (390, 768, 1024, 1440px, and an accordion opened and closed at 390px).
+
 ### Calendar: registration switch and small gaps
 
 - Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.

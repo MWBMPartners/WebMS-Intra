@@ -843,6 +843,66 @@ textarea:focus-visible,
     }
 }
 
+/* 📱 A cell sized with a bare `col-3` or `col-6` keeps that FRACTION of the row
+   once the row has stacked into a column below 768px, so a name got a quarter
+   of a phone to itself and ran out of its cell (on /assets/orgs, out of the
+   page). Stacked, every cell is as wide as the row. */
+@media (max-width: 767.98px) {
+    .portal-data-row > [class*="col-"]:not(.col-auto) {
+        width: auto;
+        overflow-wrap: break-word;
+    }
+}
+
+/* The wide half of a main-and-aside row may shrink to fit beside its aside. */
+.portal-data-row-main {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+/* 📐 Three Bootstrap defaults that cut things off or widen a page once the
+   words in them are real ones rather than sample ones. All are guarded by
+   tools/data-list-fits-selftest.mjs.
+   A badge is `nowrap`: a long role, team or tag name was cut off by its card
+   or ran off a phone. It may wrap at its spaces. `:where()` keeps this weaker than the
+   aside-badge rule below and than a badge's own `text-nowrap`. */
+:where(.portal-main) .badge {
+    white-space: normal;
+}
+/* A `w-auto` drop-down is as wide as its longest option: one long member's
+   name in the list made the page scroll sideways. */
+.form-select.w-auto {
+    min-width: 0;
+    max-width: 100%;
+}
+/* A row of joined-up filter buttons (six on /admin/decision-cards) is wider
+   than a phone. */
+@media (max-width: 575.98px) {
+    .portal-main .btn-group:not(.btn-group-vertical) {
+        flex-wrap: wrap;
+    }
+}
+/* A plain table inside a card is clipped by the card's rounded corners when
+   it is wider than the card. Let the reader scroll to the rest of it. */
+:where(.card, .card-body):has(> .table) {
+    overflow-x: auto;
+}
+/* A row of buttons beside each other wraps instead of running off a phone or
+   a tablet. `flex-nowrap` on the row still wins. */
+/* On a phone a button group beside a page's title is left to the page-header
+   rule above (#848), which decides which header shapes may wrap; its test
+   fails if this rule starts deciding that too. */
+@media (max-width: 767.98px) {
+    .portal-main .d-flex:not(.flex-column):not(.justify-content-between > *):has(> .btn ~ .btn, > .btn ~ form > .btn, > form ~ form > .btn) {
+        flex-wrap: wrap;
+    }
+}
+@media (min-width: 768px) and (max-width: 991.98px) {
+    .portal-main .d-flex:not(.flex-column):has(> .btn ~ .btn, > .btn ~ form > .btn, > form ~ form > .btn) {
+        flex-wrap: wrap;
+    }
+}
+
 /* A badge in a list row may wrap at its SPACES, at every width (#852 item 4).
    Bootstrap makes a badge `white-space: nowrap`, so above the phone widths a
    long name in a narrow column — /attendance's service type in a col-md-3
@@ -952,12 +1012,34 @@ textarea:focus-visible,
     }
 }
 
-/* Desktop: flex row layout */
+/* Desktop: flex row layout.
+   THE CELLS MUST BE ALLOWED TO SHRINK. Pages size them with Bootstrap's
+   `col-md-N`, whose widths add up to 100% and which Bootstrap marks
+   `flex: 0 0 auto` (never shrink). The 16px `gap` between cells comes on top
+   of that 100%, so a four-column row was 48px wider than its list, and the
+   list cut the last column off at EVERY desktop width ("ACT", "Already app").
+   With `flex-shrink: 1` the cells give up the gaps between them, each in
+   proportion to its width, so the header and the rows still line up.
+   `min-width: min-content` stops a cell being squeezed below its longest
+   word, so a money figure or a one-word label is never split to make room.
+   What may break is what has no word breaks of its own: code (file names,
+   setting keys) and e-mail links. A plain-text value of that kind needs
+   Bootstrap's `text-break` on its cell.
+   Guarded by tools/data-list-fits-selftest.mjs (a real browser). */
 @media (min-width: 768px) {
     .portal-data-row {
         display: flex;
         gap: var(--portal-spacing-md);
         align-items: center;
+    }
+
+    .portal-data-row > [class*="col-"] {
+        flex-shrink: 1;
+        min-width: min-content;
+    }
+
+    .portal-data-row > [class*="col-"] :is(code, a[href^="mailto:"]) {
+        overflow-wrap: anywhere;
     }
 
     .portal-data-cell::before {
@@ -1344,12 +1426,13 @@ textarea:focus-visible,
     }
 }
 
-/* Accordion/collapse: show all sections when JS is unavailable
-   (Bootstrap's .collapse hides content via JS; override with noscript) */
-noscript + .accordion .collapse,
-noscript ~ .accordion .collapse {
-    display: block;
-}
+/* NEVER write a rule of the shape `noscript ~ .accordion .collapse` to open
+   sections when scripts are off. There used to be one here. A <noscript>
+   element is in the page whether scripts run or not, so it matched with
+   scripts ON and beat Bootstrap's `.collapse:not(.show)`: every section on
+   /settings stood open and tapping a heading closed nothing. A page that wants
+   its sections open without scripts puts a <style> INSIDE its own <noscript>,
+   as settings/index.php does. Guarded by tools/data-list-fits-selftest.mjs. */
 
 /* Noscript banner styling (inline styles on the element handle the base,
    this adds dark-mode support) */
@@ -1704,7 +1787,11 @@ body.d-flex.min-vh-100 > .card h1 {
     .portal-data-list:has(.portal-data-row) {
         border: 1px solid var(--portal-border);
         border-radius: var(--portal-radius-lg);
-        overflow: hidden;
+        /* `auto` sideways, NEVER `hidden`: it clips to the rounded border just
+           the same, but a row that still cannot fit (a column of unbreakable
+           words) can be scrolled to instead of being cut off unreachable. */
+        overflow-x: auto;
+        overflow-y: hidden;
         box-shadow: var(--portal-shadow-xs);
     }
     .portal-data-header {
