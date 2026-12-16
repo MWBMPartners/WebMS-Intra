@@ -1260,7 +1260,7 @@ $gapSave  = post($adminJar, '/admin/sites', '/admin/sites/save', array_merge(arr
 $gapSaid  = flashAfter($adminJar, '/admin/sites');
 $gapRow   = [zoneOfOrg(1), (string) one('SELECT siteName FROM tblSites WHERE siteID = 1')['siteName']];
 $oldRowId = (int) one("SELECT settingID FROM tblSettings WHERE settingKey = 'site.timezone' AND siteID IS NULL")['settingID'];
-$gapList  = req($adminJar, 'GET', '/settings')['body'];
+$gapList  = req($adminJar, 'GET', '/settings?topic=advanced')['body'];
 post($adminJar, '/settings', '/settings/save', ['settingID' => $oldRowId, 'settingKey' => 'site.timezone', 'settingValue' => 'Asia/Tokyo']);
 $gapRefusal = flashAfter($adminJar, '/settings');
 $gapSetting = (string) one("SELECT settingValue FROM tblSettings WHERE settingKey = 'site.timezone' AND siteID IS NULL")['settingValue'];
@@ -2125,7 +2125,7 @@ ok(
 
 // ---- the general Settings page -----------------------------------------------------
 $markRow  = one("SELECT settingID, settingValue FROM tblSettings WHERE settingKey = 'site.timezoneKeptAt' AND siteID IS NULL");
-$settings = req($adminJar, 'GET', '/settings')['body'];
+$settings = req($adminJar, 'GET', '/settings?topic=advanced')['body'];
 $change   = post($adminJar, '/settings', '/settings/save', ['settingID' => (int) $markRow['settingID'], 'settingKey' => 'site.timezoneKeptAt', 'settingValue' => 'nowhere']);
 $saidOne  = flashAfter($adminJar, '/settings');
 $add      = post($adminJar, '/settings', '/settings/save', ['settingID' => 0, 'settingKey' => 'site.timezone', 'settingValue' => EVENT_ZONE]);

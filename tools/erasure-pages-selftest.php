@@ -2374,18 +2374,18 @@ $idOf = static fn (?int $site, string $key): int => (int) (one(
     'SELECT settingID FROM tblSettings WHERE settingKey = ? AND siteID ' . ($site === null ? 'IS NULL' : '= ' . $site), 's', [$key]
 )['settingID'] ?? 0);
 $settingsPress = static function (string $jar, string $path, array $post): string {
-    $page = req($jar, 'GET', '/settings');
+    $page = req($jar, 'GET', '/settings?topic=advanced');
     req($jar, 'POST', $path, ['csrf_token' => token($page['body'])] + $post);
     // This page's coloured box carries a close button, so its opening tag is
     // not the one message() looks for.
-    $after = req($jar, 'GET', '/settings')['body'];
+    $after = req($jar, 'GET', '/settings?topic=advanced')['body'];
 
     return preg_match('/<div class="alert alert-(\w+) alert-dismissible fade show">(.*?)<\/div>/s', $after, $m) === 1
         ? '[' . $m[1] . '] ' . text($m[2]) : '(no message shown)';
 };
 $rowsBefore   = [$givingRows(ORG_A), $givingRows(ORG_B)];
 $wideBefore   = array_column(q("SELECT settingKey, settingValue FROM tblSettings WHERE siteID IS NULL AND settingKey LIKE 'giving.retention.%' ORDER BY settingKey"), 'settingValue', 'settingKey');
-$listPage     = req($jar['adm'], 'GET', '/settings');
+$listPage     = req($jar['adm'], 'GET', '/settings?topic=advanced');
 $saidEdit     = $settingsPress($jar['adm'], '/settings/save', ['settingID' => $idOf(ORG_A, 'giving.retention.hold'), 'settingKey' => 'giving.retention.hold', 'settingValue' => 'false']);
 $saidYears    = $settingsPress($jar['adm'], '/settings/save', ['settingID' => $idOf(ORG_A, 'giving.retention.years'), 'settingKey' => 'giving.retention.years', 'settingValue' => '1']);
 $saidAdd      = $settingsPress($jar['adm'], '/settings/save', ['settingID' => 0, 'settingKey' => 'Giving.Retention.somethingNew', 'settingValue' => 'true']);

@@ -93,6 +93,31 @@ final class SettingSchema
     }
 
     /**
+     * The choices a control offers for this key, or null when the key is
+     * typed into a box. Each choice is [stored value, words shown].
+     *
+     * @return list<array{0: string, 1: string}>|null
+     */
+    public static function choicesFor(string $key): ?array
+    {
+        $spec = self::spec($key);
+        if ($spec === null) {
+            return null;
+        }
+        if ($spec['t'] === 'bool') {
+            return [[(string) $spec['spell'][0], 'Yes'], [(string) $spec['spell'][1], 'No']];
+        }
+        if ($spec['t'] === 'enum') {
+            $choices = ($spec['empty'] ?? false) === true ? [['', 'Not chosen']] : [];
+            foreach ($spec['values'] as $value => $label) {
+                $choices[] = [(string) $value, (string) $label];
+            }
+            return $choices;
+        }
+        return null;
+    }
+
+    /**
      * Is this value acceptable for this key?
      *
      * `value` is what should be stored (trimmed for everything but free text

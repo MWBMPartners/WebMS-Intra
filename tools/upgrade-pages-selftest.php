@@ -1229,7 +1229,7 @@ Brs::$writer->query("DELETE FROM tblSettings WHERE settingKey = 'portal.installe
 $versionRows = static fn (): array => Brs::$writer->query("SELECT settingID, siteID, settingValue FROM tblSettings WHERE settingKey = 'portal.installed_version' ORDER BY settingID")->fetch_all(MYSQLI_ASSOC);
 $rowsBefore  = $versionRows();
 $rowId       = (int) ($rowsBefore[0]['settingID'] ?? 0);
-$settings    = ups_request($jar['root'], 'GET', '/settings');
+$settings    = ups_request($jar['root'], 'GET', '/settings?topic=advanced');
 brs_check(
     count($rowsBefore) === 1 && $settings['status'] === 200 && str_contains($settings['body'], '>Recorded by the Upgrade page</a>') === true
     && preg_match('/data-key="portal\.installed_version"/', $settings['body']) !== 1,
@@ -1238,9 +1238,9 @@ brs_check(
 );
 /** One form sent to the Settings pages by the global administrator, with a fresh token; and what the page says afterwards. */
 $sendToSettings = static function (string $path, array $fields) use ($jar): array {
-    $token  = ups_token(ups_request($jar['root'], 'GET', '/settings')['body']);
+    $token  = ups_token(ups_request($jar['root'], 'GET', '/settings?topic=advanced')['body']);
     $answer = ups_request($jar['root'], 'POST', $path, ['csrf_token' => $token] + $fields);
-    return ['status' => $token === '' ? 0 : $answer['status'], 'said' => ups_text(ups_request($jar['root'], 'GET', '/settings')['body'])];
+    return ['status' => $token === '' ? 0 : $answer['status'], 'said' => ups_text(ups_request($jar['root'], 'GET', '/settings?topic=advanced')['body'])];
 };
 $refusedInWords = static fn (array $answer): bool => $answer['status'] === 302
     && str_contains($answer['said'], 'It cannot be added, changed or deleted here.') === true

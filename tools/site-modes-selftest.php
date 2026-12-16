@@ -1170,14 +1170,14 @@ q("DELETE FROM tblSettings WHERE siteID = ? AND settingKey LIKE 'multisite.%'", 
 // ---- the general settings editor's lock -------------------------------------
 $modeRow = one("SELECT settingID FROM tblSettings WHERE settingKey = 'multisite.detectionMode' AND siteID IS NULL");
 $answer  = post($jarG, '/settings', '/settings/save', ['settingID' => (int) $modeRow['settingID'], 'settingKey' => 'multisite.detectionMode', 'settingValue' => 'path']);
-ok('S34 the general settings editor refuses to change how organisations are told apart, even for a global administrator', storedWay() === 'on/session' && str_contains(req($jarG, 'GET', '/settings')['body'], 'How organisations are told apart') === true, 'stored: ' . storedWay() . '; the save answered ' . said($answer));
+ok('S34 the general settings editor refuses to change how organisations are told apart, even for a global administrator', storedWay() === 'on/session' && str_contains(req($jarG, 'GET', '/settings?topic=advanced')['body'], 'How organisations are told apart') === true, 'stored: ' . storedWay() . '; the save answered ' . said($answer));
 $answer = post($jarG, '/settings', '/settings/save', ['settingKey' => 'multisite.enabled', 'settingValue' => 'false']);
 ok('S35 nor may either setting be added there as one organisation\'s own row', one("SELECT settingID FROM tblSettings WHERE settingKey LIKE 'multisite.%' AND siteID IS NOT NULL") === null, 'the save answered ' . said($answer));
 $wrong = [];
 foreach (['multisite.enabled', 'multisite.detectionMode'] as $key) {
     $row    = one('SELECT settingID, settingValue, defaultValue FROM tblSettings WHERE settingKey = ? AND siteID IS NULL', 's', [$key]);
     $answer = post($jarG, '/settings', '/settings', ['action' => 'delete', 'settingID' => (int) $row['settingID']]);
-    $shown  = req($jarG, 'GET', '/settings')['body'];
+    $shown  = req($jarG, 'GET', '/settings?topic=advanced')['body'];
     if (one('SELECT settingID FROM tblSettings WHERE settingID = ?', 'i', [(int) $row['settingID']]) === null) {
         $wrong[] = $key . ' WAS DELETED (' . said($answer) . ')';
         // Put it back at once, under its own number, so the rest of the run and the clean-up see the row they expect.
@@ -1192,7 +1192,7 @@ post($jarG, '/settings', '/settings', ['action' => 'delete', 'settingID' => (int
 ok('S67 the general settings editor refuses to DELETE either of them too, even for a global administrator, and says where they are changed; an ordinary setting is still deleted (control)',
     $wrong === [] && storedWay() === 'on/session' && one("SELECT settingID FROM tblSettings WHERE settingKey = 'selftest.modes.deleteme'") === null && logged(G, 'SettingsDeleteRefused') === 2,
     implode('; ', $wrong) . ' stored: ' . storedWay() . '; ordinary setting ' . (one("SELECT settingID FROM tblSettings WHERE settingKey = 'selftest.modes.deleteme'") === null ? 'deleted' : 'NOT deleted') . '; refusals logged: ' . logged(G, 'SettingsDeleteRefused'));
-$rowsShown = explode('<div class="portal-data-row portal-setting-row"', req($jarG, 'GET', '/settings')['body']);
+$rowsShown = explode('<div class="portal-data-row portal-setting-row"', req($jarG, 'GET', '/settings?topic=advanced')['body']);
 $locked    = 0;
 $withEdit  = 0;
 $wrong     = [];

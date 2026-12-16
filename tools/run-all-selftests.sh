@@ -293,6 +293,8 @@ public-website-tick|tools/public-website-tick-selftest.php|selftest_pwtick|SELFT
 public-door|tools/public-door-selftest.php|selftest_pubdoor|SELFTEST_WEB_PORT=9497
 htaccess-apache|tools/htaccess-apache-selftest.php|-|HTACCESS_SELFTEST_PORT=9499
 settings-locks|tools/settings-locks-selftest.php|selftest_locks|SELFTEST_WEB_PORT=9836
+settings-schema|tools/settings-schema-selftest.php|selftest_settingsschema|
+settings-topics|tools/settings-topics-selftest.php|selftest_settingstopics|web:settings-topics SELFTEST_WEB_PORT=9947
 settings-row-rule-sql|tools/settings-row-rule-sql-selftest.php|selftest_rowrule|
 position-refusal|tools/position-refusal-selftest.php|selftest_position|SELFTEST_WEB_PORT=9030
 currency|tools/currency-selftest.php|selftest_currency|SELFTEST_WEB_PORT=9966

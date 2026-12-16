@@ -12348,3 +12348,11 @@ WHERE NOT EXISTS (
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('332_privacy_contact_page.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 334_settings_topic_pages.sql (#1240) ──────────────────────────────
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('settings/topic-save', 'settings/topic-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('334_settings_topic_pages.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

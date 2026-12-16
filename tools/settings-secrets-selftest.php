@@ -682,7 +682,7 @@ function trySignIn(string $who, string $password, string $ip = '', array $more =
 /** The Settings page, as one signed-in person sees it. */
 function settingsPage(string $jar): array
 {
-    return req($jar, 'GET', '/settings');
+    return req($jar, 'GET', '/settings?topic=advanced');
 }
 
 /** One setting's own row in the Settings page (from its name to the next row), or '' when it is not there. */

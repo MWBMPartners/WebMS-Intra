@@ -114,6 +114,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
         header('Location: ' . Site::url('settings'));
         exit();
     }
+    // 🧭 Deleting belongs to the Advanced view (#1240): come back to it.
+    $_SESSION['settings_last_view'] = 'advanced';
     // -------------------------------------------------------------------------
     // 🚧 THE REFUSALS THAT MATCH THE SAVE HANDLER
     // -------------------------------------------------------------------------
@@ -625,6 +627,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
 }
 
 // -----------------------------------------------------------------------------
+// 🧭 Topic pages or Advanced? (#1240)
+// -----------------------------------------------------------------------------
+// The plain-English topic pages are what /settings shows. Everything below
+// this block is the Advanced view: every stored setting, one row each. It is
+// shown for ?topic=advanced, for the ?find= links other pages make, and once
+// after a save or delete that was made from it.
+$lastView = (string) ($_SESSION['settings_last_view'] ?? '');
+unset($_SESSION['settings_last_view']);
+$askedTopic = is_string($_GET['topic'] ?? null) === true ? $_GET['topic'] : '';
+$isAdvancedView = $askedTopic === 'advanced'
+    || isset($_GET['find']) === true
+    || ($lastView === 'advanced' && $askedTopic === '' && isset($_GET['q']) === false);
+if ($isAdvancedView === false) {
+    require __DIR__ . DIRECTORY_SEPARATOR . '_topics.php';
+    return;
+}
+
+// -----------------------------------------------------------------------------
 // 📋 Fetch settings list
 // -----------------------------------------------------------------------------
 // 🌐 Multi-site: show settings for this site (siteID = current) plus global defaults (siteID IS NULL)
@@ -711,8 +731,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 //    page is translated.)
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Settings</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Settings <small class="text-body-secondary fs-5">Advanced</small></h1>
     <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars(Site::url('settings?topic=church'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>All topics</a>
         <span class="badge bg-secondary align-self-center"><?php echo $settingsCount; ?> settings</span>
         <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addModal">
             <i class="fa-solid fa-plus me-1"></i> Add Setting
@@ -835,6 +856,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     $settingAbout = SettingLabels::description((string) $row['settingKey']);
                                     ?>
                                     <span class="fw-semibold text-break" data-setting-name="1"><?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php if (\Portal\Core\SettingSchema::isUnused((string) $row['settingKey']) === true): ?>
+                                        <span class="badge text-bg-secondary ms-1">Has no effect at present</span>
+                                    <?php endif; ?>
                                     <?php if ($isSensitive === true): ?>
                                         <span class="badge bg-warning text-dark ms-1" title="A secret: never shown on this page">
                                             <i class="fa-solid fa-lock" aria-hidden="true"></i>
@@ -1060,6 +1084,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                             data-key="<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>"
                                             data-value="<?php echo htmlspecialchars($row['shownValue'], ENT_QUOTES, 'UTF-8'); ?>"
                                             data-sensitive="<?php echo $isSensitive === true ? '1' : '0'; ?>"
+                                            data-choices="<?php echo htmlspecialchars((string) json_encode($isSensitive === true ? null : \Portal\Core\SettingSchema::choicesFor((string) $row['settingKey'])), ENT_QUOTES, 'UTF-8'); ?>"
                                             data-name="<?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>"
                                             data-about="<?php echo htmlspecialchars($settingAbout, ENT_QUOTES, 'UTF-8'); ?>"
                                             aria-label="Edit <?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">
@@ -1114,6 +1139,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="mb-3">
                         <label class="form-label" for="edit-settingValue">Value</label>
                         <textarea class="form-control" name="settingValue" id="edit-settingValue" rows="4"></textarea>
+                        <?php // Shown instead of the box for an on/off or a choice. It only fills the box in; the box is what is sent. ?>
+                        <select class="form-select d-none" id="edit-settingChoice" aria-label="Value"></select>
                         <div class="form-text portal-sensitive-only d-none">
                             <i class="fa-solid fa-lock me-1"></i> This is a secret. It is stored encrypted and is never shown,
                             so this box starts empty. Type a new value to replace the stored one, or leave the box empty to keep it.
@@ -1200,6 +1227,37 @@ editModal.addEventListener('show.bs.modal', function (event) {
     editModal.querySelectorAll('.portal-sensitive-only').forEach(function (part) {
         part.classList.toggle('d-none', !isSecret);
     });
+
+    // 🎛️ An on/off setting or a choice gets a list to pick from (#1240). The
+    //    stored value stays selected, even when it is not one of the choices.
+    var box    = document.getElementById('edit-settingValue');
+    var choice = document.getElementById('edit-settingChoice');
+    var choices = null;
+    try { choices = JSON.parse(button.getAttribute('data-choices') || 'null'); } catch (e) { choices = null; }
+    var hasChoices = !isSecret && Array.isArray(choices);
+    box.classList.toggle('d-none', hasChoices);
+    choice.classList.toggle('d-none', !hasChoices);
+    choice.textContent = '';
+    if (hasChoices) {
+        var found = false;
+        choices.forEach(function (pair) {
+            var option = document.createElement('option');
+            option.value = pair[0];
+            option.textContent = pair[1];
+            if (pair[0] === box.value) { option.selected = true; found = true; }
+            choice.appendChild(option);
+        });
+        if (!found) {
+            var odd = document.createElement('option');
+            odd.value = box.value;
+            odd.textContent = 'Current value isn\'t one of the choices: ' + (box.value === '' ? '(empty)' : box.value);
+            odd.selected = true;
+            choice.insertBefore(odd, choice.firstChild);
+        }
+    }
+});
+document.getElementById('edit-settingChoice').addEventListener('change', function () {
+    document.getElementById('edit-settingValue').value = this.value;
 });
 
 // 🔍 Search/filter settings
@@ -1230,7 +1288,14 @@ searchInput.addEventListener('input', function () {
             if (query !== '') {
                 var collapse = group.querySelector('.accordion-collapse');
                 if (collapse !== null) {
-                    collapse.classList.add('show');
+                    // Through Bootstrap, so the heading's own open/closed
+                    // state follows. Adding the class by hand left a phone
+                    // needing two taps to close the group again.
+                    if (window.bootstrap && window.bootstrap.Collapse) {
+                        window.bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
+                    } else {
+                        collapse.classList.add('show');
+                    }
                 }
             }
         }

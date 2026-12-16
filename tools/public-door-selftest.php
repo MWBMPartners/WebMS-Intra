@@ -3114,10 +3114,10 @@ $hKeys = ['portal.headers.strict_transport_security', 'portal.headers.permission
     'portal.headers.referrer_policy', 'portal.headers.x_frame_options', 'branding.hidePoweredBy', 'product.name'];
 $hAdd = static function (string $key) use ($http, $tokenOn, $people): string {
     $jar   = $people['root']['jar'];
-    $token = $tokenOn($http('GET', '/settings', ['jar' => $jar])['body']);
+    $token = $tokenOn($http('GET', '/settings?topic=advanced', ['jar' => $jar])['body']);
     $http('POST', '/settings/save', ['jar' => $jar, 'post' => ['csrf_token' => $token, 'settingID' => '0', 'settingKey' => $key,
         'settingValue' => 'selftest-882']]);
-    $page = $http('GET', '/settings', ['jar' => $jar])['body'];
+    $page = $http('GET', '/settings?topic=advanced', ['jar' => $jar])['body'];
     return preg_match('#<div class="alert alert-[a-z]+[^"]*"[^>]*>(.*?)</div>#s', $page, $m) === 1
         ? trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) : '';
 };

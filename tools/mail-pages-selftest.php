@@ -1411,7 +1411,7 @@ ok('typing it in again stores it encrypted again', $answer['status'] === 302 && 
 // S597 (#597) that page never shows a secret in any form: it used to offer a
 // global administrator an "eye" with the ENCRYPTED text behind it, and showed
 // dots to everybody else. This holds in place what it can and cannot give away.
-$page    = req($rootJar, 'GET', '/settings', null, ip(1));
+$page    = req($rootJar, 'GET', '/settings?topic=advanced', null, ip(1));
 $rowHtml = preg_match('#data-setting-key="mail\.smtp\.password">(.*?)<div class="portal-data-row#s', $page['body'], $m) === 1 ? $m[1] : '';
 ok(
     'the general Settings page shows that row as a locked secret that is set; to a global administrator too, neither the password nor the encrypted text is anywhere on the page',
@@ -1419,7 +1419,7 @@ ok(
         && str_contains($page['body'], htmlspecialchars($cipher, ENT_QUOTES, 'UTF-8')) === false && str_contains($rowHtml, 'data-value=""') === true && passwordIn($page['body'], $mailPassword) === '',
     'HTTP ' . $page['status'] . '; row ' . ($rowHtml === '' ? 'not found' : 'found') . '; ' . passwordIn($page['body'], $mailPassword)
 );
-$page    = req($orgJar, 'GET', '/settings', null, ip(2));
+$page    = req($orgJar, 'GET', '/settings?topic=advanced', null, ip(2));
 $rowHtml = preg_match('#data-setting-key="mail\.smtp\.password">(.*?)<div class="portal-data-row#s', $page['body'], $m) === 1 ? $m[1] : '';
 ok(
     'to an administrator of one organisation the general Settings page says only that it is not shown: not whether it is set, and neither the password nor the encrypted text',

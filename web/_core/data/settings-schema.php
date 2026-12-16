@@ -575,8 +575,6 @@ $keys = [
     'zoom.webhookSecret' => $sec,
 
     'activityLog.cleanedThrough' => $txt(100),
-    'activityLog.retentionDays'  => $int(0, 36500, 'days'),
-    'consent.retentionDays'      => $int(0, 36500, 'days'),
 ];
 
 // ── Families: a key not named above takes the first family it matches. ──

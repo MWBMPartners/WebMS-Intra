@@ -1193,6 +1193,18 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_settings_labelled.py
 
+      # Every seeded setting says what kind of value it holds, and every file
+      # that writes a setting checks the value or says why it need not (#1240).
+      - name: 'Every setting has a type (hard gate, #1240)'
+        id: settings_typed
+        if: always()
+        run: python3 tools/audit-checks/check_settings_typed.py
+
+      - name: 'Settings writers check what they store (hard gate, #1240)'
+        id: settings_writers_validated
+        if: always()
+        run: python3 tools/audit-checks/check_settings_writers_validated.py
+
       # Never store `session_id()` or the whole `$_SESSION` in a record (#622).
       - name: 'No record stores a session identifier or a whole session (hard gate, #646)'
         id: session_id_not_stored

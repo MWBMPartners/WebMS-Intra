@@ -708,7 +708,7 @@ check('E8 and the wording returns to the version without a receipt',
     str_contains($decode($offAgain['privacy']), $offWords) && $sayReceipt($offAgain['privacy']) === false);
 // The general editor refuses the key (the page above is its one editor).
 $signIn('global');
-$csrf = $tokenOn($http('GET', '/settings')['body']);
+$csrf = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $before = $stored();
 $http('POST', '/settings/save', ['csrf_token' => $csrf, 'settingKey' => 'giving.retention.taxReceipts', 'settingValue' => 'true', 'siteScope' => 'site']);
 check('E9 the general settings editor does not write the key', $stored() === $before);

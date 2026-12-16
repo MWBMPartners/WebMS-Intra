@@ -3943,19 +3943,19 @@ $scnPwEditorPage = static function () use ($db, $siteOne, $signIn, $http, $fresh
     };
     $out = [];
     $signIn('root');
-    $page = $http('GET', '/settings')['body'];
+    $page = $http('GET', '/settings?topic=advanced')['body'];
     $out['installation\'s global administrator'] = [$beside($page, 'public.frame.permitted'), $beside($page, 'public.events.copiedRule'), $beside($page, 'public.website.address')];
     $signIn('siteroot');
-    $page = $http('GET', '/settings')['body'];
+    $page = $http('GET', '/settings?topic=advanced')['body'];
     $out['organisation\'s global administrator'] = [$beside($page, 'public.frame.permitted'), $beside($page, 'public.website.address')];
     $signIn('orgadmin');
-    $page = $http('GET', '/settings')['body'];
+    $page = $http('GET', '/settings?topic=advanced')['body'];
     $out['ordinary administrator'] = [$beside($page, 'public.frame.permitted'), $beside($page, 'public.website.address')];
 
     $signIn('root');
     $id = (int) ($db->query("SELECT `settingID` FROM `tblSettings` WHERE `settingKey` = 'public.frame.permitted' AND `siteID` IS NULL")->fetch_assoc()['settingID'] ?? 0);
     $http('POST', '/settings/save', ['csrf_token' => $freshToken(), 'settingID' => (string) $id, 'settingKey' => 'public.frame.permitted', 'settingValue' => 'no']);
-    $out['the refusal on screen'] = str_contains($http('GET', '/settings')['body'], 'This setting is changed only at Admin, Public website, which checks every value and records every change. Nothing was changed.');
+    $out['the refusal on screen'] = str_contains($http('GET', '/settings?topic=advanced')['body'], 'This setting is changed only at Admin, Public website, which checks every value and records every change. Nothing was changed.');
     $http('POST', '/settings', ['csrf_token' => $freshToken(), 'action' => 'delete', 'settingID' => (string) $id]);
     $db->query("DELETE FROM `tblSettings` WHERE `settingKey` = 'public.website.address' AND `siteID` = {$siteOne}");
     $http('POST', '/settings/save', ['csrf_token' => $freshToken(), 'settingID' => '0', 'settingKey' => 'public.website.address', 'settingValue' => 'https://www.pwt-added.example.org']);
