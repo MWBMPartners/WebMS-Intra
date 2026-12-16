@@ -2080,10 +2080,6 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('auth.allowGoogleLogin', 'false', 0, 'false')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('auth.passkeySupport', 'false', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
 -- ─── Auth — rate limiting ────────────────────────────────────────────────────
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
 VALUES ('auth.rateLimit.maxAttempts', '25', 0, '25')
@@ -12137,6 +12133,11 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
 -- ── from 310_sign_in_address_limit.sql (people sweep P8) ────────────────────
 -- The seed row above carries the new shipped value (25). This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('310_sign_in_address_limit.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 311_remove_unread_passkey_setting.sql (people sweep P10) ───────────
+-- `auth.passkeySupport` is no longer seeded. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('311_remove_unread_passkey_setting.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

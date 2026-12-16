@@ -46,6 +46,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
   longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
+- When you invite somebody, the list of roles shows their names (Member, Staff, Volunteer) rather than internal words.
 - If an announcement cannot be saved, what you typed is still there. The announcement list no longer shows formatting marks such as **.
 - More people can share one Wi-Fi: it now takes 25 wrong passwords from the same place (not 5) before sign-in is paused there. The sign-in messages are in plainer words.
 - The directory's privacy choices are now the two that really exist: only you and administrators, or all members. You can copy your account telephone number into the directory with one button.

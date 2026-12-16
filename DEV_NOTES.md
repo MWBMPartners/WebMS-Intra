@@ -6,6 +6,11 @@
 ---
 
 
+### Small items (people sweep P10)
+
+Invitation role options are labelled from `tblRoles.roleName`. Migration 311 deletes `auth.passkeySupport`, which nothing read. An `otpauth://` link on the two-step set-up page was NOT added: check A2d of `tools/two-step-selftest.php` deliberately keeps the key out of every link on that page (#613).
+
+
 ### Announcement excerpts and drafts (people sweep P9)
 
 `Markdown::excerpt()` renders and then takes the text, for the announcements list and the dashboard card. A refused `announcements/save` puts the typed title and body in `$_SESSION['announcement_draft']`, taken once by `announcements/manage`. Tests: A4-A6 of `tools/flash-selftest.php`.

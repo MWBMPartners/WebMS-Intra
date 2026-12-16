@@ -355,6 +355,9 @@ $seed = static function (string $email, string $role, int $creator) use ($db, $s
 $admin = $make('admin', 1);
 $signIn('admin');
 
+$form = $http('GET', '/invites/new')['body'];
+check('the role list names the roles, not their keys', preg_match('#<option value="user"[^>]*>\s*Member\s*</option>#', $form) === 1 && preg_match('#<option value="staff"[^>]*>\s*staff\s*</option>#', $form) !== 1);
+
 head('A. With no way to send e-mail, the link is shown once');
 $page = $issue('newperson@idv.invalid', 'user');
 $found = preg_match('#/auth/invite\?token=([a-f0-9]{64})#', $page, $m) === 1;

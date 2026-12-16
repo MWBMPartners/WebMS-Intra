@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- **Small items (people sweep P10).** Role names on the invitation form; the unread `auth.passkeySupport` setting is removed (migration 311).
 - **Announcements polish (people sweep P9).** Excerpts come from the rendered text (`Markdown::excerpt()`); a refused save keeps the typed title and body for one redraw.
 - **Shared Wi-Fi and plainer sign-in words (people sweep P8).** The per-address limit ships as 25 (migration 310, only while still 5); the per-name limit stays 10.
 - **Directory privacy choices (people sweep P7).** "Team-mates" and "Public (no login)" are no longer offered (they never did what they said); empty details draw no heading.
