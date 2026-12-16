@@ -456,65 +456,102 @@ if (\Portal\Core\App::isAdmin() === true) {
     }
 }
 
-// Per-step completion tracked in tblSettings — each step key flips to '1'
-// when the admin clicks "Mark done" via the JS handler below.
-$firstRunSteps = [
-    'site_branding' => [
-        'label' => 'Configure site name + branding',
-        'href'  => Site::url('admin/settings'),
-        // 'Portal' is what the install script writes and 'WebMS Intra' the
-        // product's own name; neither is an organisation's name.
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['site_branding'] ?? '0') === '1'
-                || in_array((string) ($SETTINGS['site']['name'] ?? ''), ['', 'Portal', 'WebMS Intra'], true) === false,
-    ],
-    'email_delivery' => [
+// The steps. Each one is ticked from what is really true of the portal, so
+// there is no "Mark done" button: a button let a step be ticked that had never
+// been done, and left a step unticked that had.
+//
+// The questions that cost a query or a look at the disk are asked only while
+// the checklist is being shown at all.
+$firstRunSteps = [];
+if ($showFirstRun === true) {
+    // The organisation's OWN name (tblSites). 'Portal' is what a new
+    // installation calls it until somebody gives it a name.
+    $orgName = trim((string) (Site::branding('name') ?? ''));
+    $firstRunSteps['organisation_name'] = [
+        'label' => 'Name your organisation',
+        'href'  => Site::url('admin/sites'),
+        'done'  => in_array($orgName, ['', 'Portal'], true) === false,
+    ];
+    $firstRunSteps['email_delivery'] = [
         'label' => 'Set up e-mail (Microsoft 365, Google or an SMTP mailbox)',
         'href'  => Site::url('admin/integrations/email'),
-        // Done ONLY when a route is really set up. The stored "done" mark the
-        // other steps accept is not read for this one: with it set, the step
-        // was ticked while password-reset e-mails went nowhere.
+        // Done ONLY when a route is really set up. A stored "done" mark is not
+        // read for this one: with it set, the step was ticked while
+        // password-reset e-mails went nowhere.
         // WHAT IT CANNOT SHOW: that a message arrives. The e-mail page's
         // "Send test" is for that.
         'done'  => $mailCanSend,
-    ],
-    'test_backup' => [
+    ];
+    // The Privacy page names the data controller from these two settings.
+    // BOTH are asked for: with only one, people are told either who holds
+    // their details or where to write about them, and not the other.
+    $firstRunSteps['data_controller'] = [
+        'label' => 'Name who is responsible for personal data',
+        'href'  => Site::url('settings'),
+        'done'  => trim((string) ($SETTINGS['privacy']['controllerName'] ?? '')) !== ''
+                && trim((string) ($SETTINGS['privacy']['contactEmail'] ?? '')) !== '',
+    ];
+    // Offered to a global administrator only: the page it leads to answers
+    // "page not found" to anybody else.
+    if (\Portal\Core\App::isRootAdmin() === true) {
+        $firstRunSteps['scheduled_jobs'] = [
+            'label' => 'Set up the scheduled jobs',
+            'href'  => Site::url('admin/scheduled-jobs'),
+            'done'  => \Portal\Core\ScheduledJobTokens::areSetUp($mysqli),
+        ];
+    }
+    // Asked of the same list the Backups page shows. An unfinished folder is
+    // listed there too and is not a backup, hence `complete`.
+    $hasBackup = false;
+    foreach ((new \Portal\Core\DbBackup($mysqli))->listSnapshots() as $snapshot) {
+        if ($snapshot['complete'] === true) {
+            $hasBackup = true;
+            break;
+        }
+    }
+    $firstRunSteps['test_backup'] = [
         'label' => 'Run a test backup',
         'href'  => Site::url('admin/maintenance/backup'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['test_backup'] ?? '0') === '1',
-    ],
-    'retention_cron' => [
-        'label' => 'Configure retention cron',
-        'href'  => Site::url('admin/maintenance/retention'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['retention_cron'] ?? '0') === '1',
-    ],
-    'invite_users' => [
-        'label' => 'Invite your first volunteers',
-        'href'  => Site::url('admin/users'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['invite_users'] ?? '0') === '1',
-    ],
-    'first_announcement' => [
+        'done'  => $hasBackup,
+    ];
+    // Done once an invitation has been made here, or somebody other than the
+    // installing administrator has a working account.
+    $invited = false;
+    try {
+        $invStmt = $mysqli->prepare(
+            'SELECT (EXISTS (SELECT 1 FROM `tblInvitation` WHERE `siteID` = ?)) AS `anyInvite`, '
+            . '(SELECT COUNT(*) FROM `tblUsers` WHERE `isActive` = 1) AS `activeAccounts`'
+        );
+        $invStmt->bind_param('i', $siteId);
+        $invStmt->execute();
+        $invRow = $invStmt->get_result()->fetch_assoc();
+        $invStmt->close();
+        $invited = (int) ($invRow['anyInvite'] ?? 0) === 1 || (int) ($invRow['activeAccounts'] ?? 0) > 1;
+    } catch (\Throwable $e) {
+        // Not ticked is the honest answer when it could not be asked.
+    }
+    $firstRunSteps['invite_users'] = [
+        'label' => 'Invite your first people',
+        'href'  => Site::url('invites/new'),
+        'done'  => $invited,
+    ];
+    $firstRunSteps['first_announcement'] = [
         'label' => 'Post your first announcement',
         'href'  => Site::url('announcements'),
         'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['first_announcement'] ?? '0') === '1'
                 || count($pinnedAnnouncements) > 0,
-    ],
-];
-if (count(array_filter($firstRunSteps, static fn (array $step): bool => $step['done'] === false)) === 0) {
-    $showFirstRun = false;
+    ];
+    if (count(array_filter($firstRunSteps, static fn (array $step): bool => $step['done'] === false)) === 0) {
+        $showFirstRun = false;
+    }
 }
-// "Mark done" is drawn only for the steps a person has to tell the portal
-// about, and only for a global administrator, who is the one the handler
-// takes it from (the mark is portal-wide, like Dismiss).
-$firstRunManual = \Portal\Core\App::isRootAdmin() === true
-    ? ['test_backup', 'retention_cron', 'invite_users']
-    : [];
 ?>
 <?php if ($showFirstRun === true): ?>
 <div class="card border-primary mb-4 portal-first-run">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start mb-2">
             <div>
-                <h2 class="h5 mb-1"><i class="fa-solid fa-wand-magic-sparkles me-1 text-primary"></i> Welcome to <?php echo htmlspecialchars((string) ($SETTINGS['site']['name'] ?? 'your portal'), ENT_QUOTES, 'UTF-8'); ?></h2>
+                <h2 class="h5 mb-1"><i class="fa-solid fa-wand-magic-sparkles me-1 text-primary"></i> Welcome to <?php echo htmlspecialchars((string) (Site::branding('name') ?? 'your portal'), ENT_QUOTES, 'UTF-8'); ?></h2>
                 <p class="text-muted small mb-0">A short setup checklist — work through these to make your portal ready for users.</p>
             </div>
             <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/settings/dismiss-first-run'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
@@ -523,7 +560,7 @@ $firstRunManual = \Portal\Core\App::isRootAdmin() === true
             </form>
         </div>
         <ul class="list-unstyled mb-0">
-            <?php foreach ($firstRunSteps as $key => $step): ?>
+            <?php foreach ($firstRunSteps as $step): ?>
                 <li class="py-1">
                     <?php if ($step['done']): ?>
                         <i class="fa-solid fa-check-circle text-success me-1"></i>
@@ -531,13 +568,6 @@ $firstRunManual = \Portal\Core\App::isRootAdmin() === true
                     <?php else: ?>
                         <i class="fa-regular fa-circle text-muted me-1"></i>
                         <a href="<?php echo htmlspecialchars($step['href'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8'); ?></a>
-                        <?php if (in_array($key, $firstRunManual, true) === true): ?>
-                            <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/settings/dismiss-first-run'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline ms-1">
-                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(\Portal\Core\Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
-                                <input type="hidden" name="step" value="<?php echo htmlspecialchars($key, ENT_QUOTES, 'UTF-8'); ?>">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Mark done</button>
-                            </form>
-                        <?php endif; ?>
                     <?php endif; ?>
                 </li>
             <?php endforeach; ?>

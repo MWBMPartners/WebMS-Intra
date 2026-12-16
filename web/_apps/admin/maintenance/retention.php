@@ -1276,9 +1276,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body">
         <h2 class="h6 mb-2"><i class="fa-solid fa-clock me-1"></i>Cron-style execution</h2>
         <p class="small mb-2">
-            For scheduled execution (every night, say), set
-            <code>maintenance.cronToken</code> in Settings to a long random string, then have your
-            cron / scheduled task hit:
+            For scheduled execution (every night, say), set it up from
+            <?php if (App::isRootAdmin() === true): ?>
+                <a href="<?php echo htmlspecialchars(Site::url('admin/scheduled-jobs'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Scheduled jobs</a>,
+            <?php else: ?>
+                Admin, Scheduled jobs (a global administrator&rsquo;s page),
+            <?php endif; ?>
+            which makes the token (<code>maintenance.cronToken</code>) and gives you the line to paste into your
+            hosting panel. The line calls:
         </p>
         <pre class="small mb-0"><code>curl -s "https://&lt;your-portal&gt;/cron/retention-sweep?token=&lt;TOKEN&gt;"</code></pre>
         <p class="small text-muted mb-0 mt-2">

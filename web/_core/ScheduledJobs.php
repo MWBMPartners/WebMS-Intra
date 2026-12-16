@@ -407,6 +407,40 @@ final class ScheduledJobs
         ],
     ];
 
+    /**
+     * 📞 HOW EACH JOB IS CALLED, for the Admin → Scheduled jobs page.
+     *
+     *   param  the name the job's own page reads its token from. The five
+     *          maintenance jobs take `?token=`; the other ten take `?key=`.
+     *          Getting this wrong gives a scheduler line that is refused.
+     *   cron   the schedule in the ready-to-paste scheduler line. Each is the
+     *          cadence docs/INSTALL.md gives for that job (the once-a-day ones
+     *          at different quiet hours, so they do not all start together).
+     *   every  the same thing in words, for the page.
+     *
+     * `tools/scheduled-jobs-page-selftest.php` calls every job with a token
+     * made on the page and this `param`, so a wrong name here fails there.
+     *
+     * @var array<string, array{param: string, cron: string, every: string}>
+     */
+    public const CALLING = [
+        'cron/mail-queue'         => ['param' => 'token', 'cron' => '*/5 * * * *',  'every' => 'every 5 minutes'],
+        'cron/event-reminders'    => ['param' => 'key',   'cron' => '*/15 * * * *', 'every' => 'every 15 minutes'],
+        'cron/import-feeds'       => ['param' => 'key',   'cron' => '*/15 * * * *', 'every' => 'every 15 minutes'],
+        'cron/giving-statements'  => ['param' => 'key',   'cron' => '0 6 * * 1',    'every' => 'at least once a week'],
+        'cron/retention-sweep'    => ['param' => 'token', 'cron' => '0 3 * * *',    'every' => 'once a night'],
+        'cron/backup-run'         => ['param' => 'token', 'cron' => '30 2 * * *',   'every' => 'once a day'],
+        'cron/backup-check'       => ['param' => 'token', 'cron' => '30 4 * * *',   'every' => 'once a day'],
+        'cron/health'             => ['param' => 'token', 'cron' => '0 * * * *',    'every' => 'every hour'],
+        'cron/user-reminders'     => ['param' => 'key',   'cron' => '*/15 * * * *', 'every' => 'every 15 minutes'],
+        'cron/asset-reminders'    => ['param' => 'key',   'cron' => '*/30 * * * *', 'every' => 'every 15 to 60 minutes'],
+        'cron/venue-reminders'    => ['param' => 'key',   'cron' => '*/30 * * * *', 'every' => 'every 30 to 60 minutes'],
+        'cron/discipleship-sweep' => ['param' => 'key',   'cron' => '15 3 * * *',   'every' => 'once a day'],
+        'cron/push-golive'        => ['param' => 'key',   'cron' => '*/5 * * * *',  'every' => 'every 5 minutes'],
+        'cron/webhook-retry'      => ['param' => 'key',   'cron' => '*/10 * * * *', 'every' => 'every 5 to 15 minutes'],
+        'cron/workflow-timeouts'  => ['param' => 'key',   'cron' => '20 * * * *',   'every' => 'every hour'],
+    ];
+
     /** Answered by state(): this job has never written a record (D-071). */
     public const NOT_KNOWN = 'not-known';
 
@@ -792,8 +826,8 @@ final class ScheduledJobs
         return count($parts) === 0 ? (string) $last : implode(', ', $parts) . ' and ' . $last;
     }
 
-    /** A number of seconds as a person would say it. */
-    private static function lengthInWords(int $seconds): string
+    /** A number of seconds as a person would say it. Public for the Scheduled jobs page. */
+    public static function lengthInWords(int $seconds): string
     {
         if ($seconds < 3600) {
             return intdiv($seconds, 60) . ' minutes';

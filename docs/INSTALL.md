@@ -373,23 +373,31 @@ or by typing its address.
    sending e-mail that could not be sent at once, the nightly clear-out of personal details past their keeping
    period, the daily backup. Hosting panels call the page for this "Cron jobs" or "Scheduled tasks".
 
-   First give each job its token, a password that only the scheduler knows. Make up a long random value: at least
-   32 letters and digits only, for example from a password manager's generator with symbols switched OFF (a symbol such
-   as `%`, `&`, `#` or `+` breaks the scheduler line or the address, and the job is then refused). In Admin, Settings, find the setting
-   named in the table below (for most jobs `maintenance.cronToken`), press the pencil button on its line, paste the
-   value and press "Save Changes". **Keep a copy somewhere safe and private: the page never shows a saved token
-   again.** A job whose token is empty refuses every call.
+   The portal does the fiddly part for you:
 
-   Then add one line per job in the hosting panel, with the token at the end of the address, for example:
+   - First check that the portal's own address is right (step 4): the lines it gives you are built from it.
+   - Open **Admin, then Scheduled jobs** (`/admin/scheduled-jobs`; a global administrator only, which the
+     administrator made by the installer is). Each job is listed with what stops if it does not run, whether its
+     token is set and when it last ran. A **token** is a long random password that only the scheduler knows; a job
+     refuses every call until its token is made.
+   - Have your hosting panel open in another tab, and press **Make all missing tokens**. The next page shows one
+     ready-to-paste line per job, for example:
 
-       */5 * * * *  curl -fsS "https://portal.example.org/cron/mail-queue?token=YOUR_TOKEN" > /dev/null
+         */5 * * * * curl -fsS "https://portal.example.org/cron/mail-queue?token=0f3a…" > /dev/null
 
-   Replace `YOUR_TOKEN` with your own value. Use the address and the `?token=` or `?key=` shown in the table, and
-   call each job at least as often as its second column says. If the panel asks for an address rather than a
-   command, give it the address alone. Some older release notes show the token sent as an "Authorization: Bearer"
-   header instead. The portal now also reads that header on hosting where PHP runs inside the Apache web server (tested), but
-   not every host passes it on, so use the form above. The token is part of the address, so it can appear
-   in the web server's access log, which only your hosting account can read.
+   - **Copy the lines then and there. The portal shows a token once and never again.** Add each line as its own
+     scheduled job in the hosting panel. If the panel asks for the timing and the command separately, the timing is
+     the first five parts and the command is everything from `curl` onwards. If it asks for an address rather than a
+     command, give it the address between the quotation marks.
+   - Come back to Scheduled jobs a quarter of an hour later: "Last run" should say the mail queue has run.
+
+   If a line is lost, or a token may have been seen by somebody else, open "Replace this token" on that job's row,
+   tick "I will update my scheduler" and press "Replace token". The old token stops working at once, and five jobs
+   share one token (`maintenance.cronToken`), so replace their lines together.
+
+   The token is part of the address, so it can appear in the web server's access log, which only your hosting
+   account can read. Some older release notes show the token sent as an "Authorization: Bearer" header instead. The
+   mail queue job also reads that header, but not every host passes it on, so use the lines as given.
 
    **The `/cron/mail-queue` job also sends text messages that were held because the person was inside their
    Sabbath quiet hours. Without it, a held text is never sent** — its record is corrected to "not sent" instead.
@@ -397,8 +405,7 @@ or by typing its address.
    **Every job, how often to call it, and when it counts as stopped.** Once a job has run, Admin, Check this
    portal reports it as not having run when it has been quiet for longer than the last column, so call each one
    at least as often as the second column says. Each address takes its token as shown: the value of the setting
-   named, set in Admin, Settings or on that app's own settings page. A job whose token is empty refuses every
-   call.
+   named, which Admin, Scheduled jobs makes for you. A job whose token is empty refuses every call.
 
    Two of these jobs may be left out while the app they serve is not in use: `/cron/discipleship-sweep`
    (Discipleship Pathways) and `/cron/giving-statements` (Giving). **While that app is switched off for every

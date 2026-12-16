@@ -6,8 +6,8 @@
  * -----------------------------------------------------------------------------
  * REAL MySQL and PHP's built-in web server. The sign-in page shows the logo of
  * the product that was installed, or the organisation's own where it chose
- * one, and the dashboard's set-up checklist ticks what is really done and can
- * be told about the steps the portal cannot see.
+ * one, and the dashboard's set-up checklist ticks what is really done. (The
+ * other steps are driven by tools/scheduled-jobs-page-selftest.php.)
  *
  * WHAT IT CANNOT PROVE: what the installer writes for the organisation's name
  * (that step belongs to the installer work), or how the logo looks.
@@ -337,11 +337,13 @@ $keys = ['site.name', 'portal.industry', 'portal.first_run.dismissed', 'portal.f
 $marks = implode(',', array_fill(0, count($keys), '?'));
 $saved = rows($db, "SELECT `settingKey`, `settingValue`, `defaultValue`, `isSensitive` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ('" . implode("','", $keys) . "')");
 $logoBefore = one($db, 'SELECT `logoPath` FROM `tblSites` WHERE `siteID` = ?', 'i', [$site]);
+$nameBefore = (string) (rows($db, 'SELECT `siteName` FROM `tblSites` WHERE `siteID` = ?', 'i', [$site])[0]['siteName'] ?? '');
 $clear = static function () use ($db, $keys): void {
     run($db, "DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ('" . implode("','", $keys) . "')");
 };
-register_shutdown_function(static function () use ($db, $clear, $saved, $logoBefore, $site): void {
+register_shutdown_function(static function () use ($db, $clear, $saved, $logoBefore, $nameBefore, $site): void {
     $clear();
+    run($db, 'UPDATE `tblSites` SET `siteName` = ? WHERE `siteID` = ?', 'si', [$nameBefore, $site]);
     foreach ($saved as $r) {
         run($db, 'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, ?, ?)', 'sssi', [$r['settingKey'], $r['settingValue'], $r['defaultValue'], (int) $r['isSensitive']]);
     }
@@ -353,6 +355,7 @@ $set = static function (string $key, string $value) use ($db): void {
 };
 $clear();
 $set('site.name', 'Portal');
+run($db, "UPDATE `tblSites` SET `siteName` = 'Portal' WHERE `siteID` = ?", 'i', [$site]);
 $set('portal.industry', 'church');
 run($db, "UPDATE `tblSites` SET `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = ?", 'i', [$site]);
 
@@ -371,17 +374,17 @@ $struck = static function (string $body, string $label): bool {
 };
 $dash = $http('GET', '/dashboard')['body'];
 check('B1 the checklist is shown', str_contains($dash, 'portal-first-run'));
-check('B2 the name step is not ticked while the name is the install script\'s own', $struck($dash, 'Configure site name + branding') === false);
-check('B3 the backup step offers Mark done', str_contains($dash, 'name="step" value="test_backup"'));
+check('B2 the name step is not ticked while the organisation is called Portal', $struck($dash, 'Name your organisation') === false);
+check('B3 no step offers Mark done: each one ticks itself', str_contains($dash, 'name="step"') === false && str_contains($dash, 'Mark done') === false);
 $http('POST', '/admin/settings/dismiss-first-run', ['csrf_token' => $tokenOn($dash), 'step' => 'test_backup']);
 $dash = $http('GET', '/dashboard')['body'];
-check('B4 and pressing it ticks that step', $struck($dash, 'Run a test backup'));
-check('B5 without dismissing the whole list', str_contains($dash, 'portal-first-run'));
+check('B4 an old Mark done press ticks nothing', $struck($dash, 'Run a test backup') === false);
+check('B5 and does not dismiss the whole list', str_contains($dash, 'portal-first-run'));
 $http('POST', '/admin/settings/dismiss-first-run', ['csrf_token' => $tokenOn($dash), 'step' => 'evil']);
 check('B6 a step that is not on the list writes nothing', one($db, "SELECT COUNT(*) FROM `tblSettings` WHERE `settingKey` IN ('portal.first_run.steps.evil', 'portal.first_run.dismissed') AND `settingValue` = '1'") == 0);
-$set('site.name', 'Grace Church');
+run($db, "UPDATE `tblSites` SET `siteName` = 'Grace Church' WHERE `siteID` = ?", 'i', [$site]);
 $dash = $http('GET', '/dashboard')['body'];
-check('B7 the name step is ticked once the organisation has a name', $struck($dash, 'Configure site name + branding'));
+check('B7 the name step is ticked once the organisation has a name', $struck($dash, 'Name your organisation'));
 $http('POST', '/admin/settings/dismiss-first-run', ['csrf_token' => $tokenOn($dash)]);
 check('B8 Dismiss still takes the list away', str_contains($http('GET', '/dashboard')['body'], 'portal-first-run') === false);
 

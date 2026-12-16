@@ -93,18 +93,16 @@ if (App::isRootAdmin() === false) {
     exit();
 }
 
-// 📌 The same handler marks ONE step done, for the steps the portal cannot see
-//    for itself. The posted word chooses from this list and nothing else, so
-//    it cannot name any other setting.
-$settingKey = 'portal.first_run.dismissed';
+// 📌 This handler dismisses the whole checklist and does nothing else. It used
+//    also to mark one step done, for steps the portal could not see for itself;
+//    every step now ticks itself. A post naming a step (from a page opened
+//    before the upgrade) is sent back untouched, so that pressing an old "Mark
+//    done" button cannot dismiss the list for everybody.
 if (array_key_exists('step', $_POST) === true) {
-    $step = is_string($_POST['step']) === true ? $_POST['step'] : '';
-    if (in_array($step, ['test_backup', 'retention_cron', 'invite_users'], true) === false) {
-        header('Location: ' . Site::url(''));
-        exit();
-    }
-    $settingKey = 'portal.first_run.steps.' . $step;
+    header('Location: ' . Site::url(''));
+    exit();
 }
+$settingKey = 'portal.first_run.dismissed';
 
 $db = App::db();
 try {
