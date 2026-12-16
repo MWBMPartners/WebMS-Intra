@@ -25496,3 +25496,9 @@ the only caller and holds the members-only rule. Four things were found by rende
   and 31 fall onto a second page.
 - **`@page { size: A1 }` is not CSS a browser knows** (A2 neither); Chromium prints on its default paper. The size is
   written in millimetres, and `tools/year-planner-print-selftest.mjs` checks the paper as well as the page count.
+### Who may change a service plan
+`Capabilities::SERVICE_PLANS_EDIT` is asked by new, save, item-save and share, and by `worship/plan-link.php` for
+`pair` only, because pairing writes `tblServicePlan.eventID` and coordinating a presentation's event must not reach a
+run sheet. The live controls stay administrator-only. The app ships switched off, and the router answers 403 for every
+address of an app that is off: a test of this gate must switch the app on first or every refusal passes for the wrong
+reason (the first run of `tools/service-plans-access-selftest.php` did exactly that).

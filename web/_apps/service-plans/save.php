@@ -11,10 +11,20 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
+// 🛡️ Only an administrator, or somebody the organisation has given the
+// "Edit and publish service plans" permission, may change a service plan.
+// Asked before the form token is looked at and before anything is read from
+// the request, so a refused request writes nothing and spends nothing.
+if (App::isAdmin() === false && App::can(Capabilities::SERVICE_PLANS_EDIT) === false) {
+    Router::renderError(403);
+    exit();
+}
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400);
     exit('Bad request');

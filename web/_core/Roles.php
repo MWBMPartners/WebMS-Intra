@@ -262,6 +262,16 @@ final class Roles
             'description' => 'Holds "See the attendance totals": opens the attendance reports page and the '
                 . 'attendance spreadsheet download',
         ],
+        // 📋 ADDED 16 December 2026, by migration 315. The role the permission
+        //    `serviceplans.edit` ships pointing at. Granted to NOBODY: out of
+        //    the box only an organisation's administrators change or publish
+        //    service plans. LAST on purpose — `check_role_keys.py` and
+        //    `tools/roles-selftest.php` compare the order.
+        'service_plan_editor' => [
+            'label'       => 'Service Plan Editor',
+            'description' => 'Holds "Edit and publish service plans": creates and changes the run sheet for a '
+                . 'service, and can put it on the public web',
+        ],
     ];
 
     // =========================================================================

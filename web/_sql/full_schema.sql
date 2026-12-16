@@ -12150,6 +12150,28 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('311_remove_unread_passkey_sett
 INSERT INTO `tblMigrations` (`filename`) VALUES ('312_admin_two_step_setting.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 315_service_plan_editor_permission.sql ──────────────────────────────
+-- Who may change or publish a service plan is a permission
+-- (`serviceplans.edit`), shipped pointing at this new standard role, which
+-- nobody holds until an organisation grants it. See the migration.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'service_plan_editor', 'Service Plan Editor',
+       'Holds "Edit and publish service plans": creates and changes the run sheet for a service, and can put it on the public web',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'service_plan_editor'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'service_plan_editor' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('315_service_plan_editor_permission.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────
 -- WHY THESE ARE HERE AND NOT BESIDE tblEvents. `tblEvents` is declared near the
 -- top of this file; `tblVenues` and `tblVenueRooms` are declared about seven

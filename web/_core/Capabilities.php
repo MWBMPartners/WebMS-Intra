@@ -314,6 +314,18 @@ final class Capabilities
     public const VISITORS_FOLLOW_UP = 'visitors.followup';
 
     /**
+     * Who, beside administrators, may create, change and publish a SERVICE
+     * PLAN (the run sheet for a service, `tblServicePlan`, and its sections).
+     * Until this existed every handler checked only that somebody was signed
+     * in, so any member could rewrite any plan and put it on the public web
+     * with presenters' names on it. Ships pointing at `service_plan_editor`,
+     * which migration 315 seeds and grants to NOBODY, so out of the box only
+     * administrators edit plans. The worship presentations (`tblServicePlans`,
+     * plural) have their own rule and are not opened by this.
+     */
+    public const SERVICE_PLANS_EDIT = 'serviceplans.edit';
+
+    /**
      * Every field an entry in either list MUST declare, in the order the
      * entries are written.
      *
@@ -1119,6 +1131,32 @@ final class Capabilities
                 'web/_apps/visitors/my-follow-ups.php',
                 // The menu entry and the dashboard card both ask this one.
                 'web/_core/AppRegistry.php',
+            ],
+        ],
+
+        // 📋 Service plans: the run sheet for a service. `worship/plan.php` and
+        //    `worship/plan-link.php` ask it too, because LINKING a worship
+        //    presentation to a run sheet writes the run sheet's event.
+        self::SERVICE_PLANS_EDIT => [
+            'label' => 'Edit and publish service plans',
+            'opens' => 'Creating a service plan, changing its title, date, status and sections, choosing '
+                . 'who presents each section, linking it to a worship presentation, and putting it on the '
+                . 'public web. Every member can still read and print service plans.',
+            'standard' => ['service_plan_editor'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'emptyMeans' => 'No role will change service plans. Administrators of this organisation '
+                . 'will still be able to, because the gate lets an administrator in as well, and every '
+                . 'member can still read and print them.',
+            'askedAt' => [
+                'web/_apps/service-plans/index.php',
+                'web/_apps/service-plans/new.php',
+                'web/_apps/service-plans/edit.php',
+                'web/_apps/service-plans/save.php',
+                'web/_apps/service-plans/item-save.php',
+                'web/_apps/service-plans/share.php',
+                'web/_apps/worship/plan.php',
+                'web/_apps/worship/plan-link.php',
             ],
         ],
     ];

@@ -243,6 +243,8 @@ LATER_STANDARD_ROLES = {
     "website_setup": "262_public_website_setup.sql",
     # #529 / D-106: the role the permission `attendance.reports` ships at.
     "attendance_coordinator": "271_attendance_reports_permission.sql",
+    # The role the permission `serviceplans.edit` ships at.
+    "service_plan_editor": "315_service_plan_editor_permission.sql",
 }
 
 

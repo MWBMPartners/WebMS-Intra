@@ -57,6 +57,7 @@
 - **One place prints the message a form leaves (people sweep P3).** `templates/flash.php`, included by `header.php`; a saved directory entry and an invitation with no usable address now say so too.
 - **Invitations that can be used (people sweep P2).** The message follows `Mailer::lastOutcome()`, an unsent link is shown once on /invites, an existing account signs in to accept, and the invitation pages answer refusals in the portal's own page.
 - **The last administrator cannot be removed (people sweep P1).** `AccountGuard::whyWouldLeaveNoAdministrator()` is asked inside the transaction by User management, the users API, Offboarding and an organisation's users page.
+- **Service plans can be changed only by administrators or holders of a new permission, `serviceplans.edit`** (migration 315 adds the role it ships with, held by nobody). Before this every create, edit, delete and publish handler checked only that somebody was signed in.
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
 - **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.

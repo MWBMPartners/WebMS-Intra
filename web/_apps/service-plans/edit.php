@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Markdown;
 use Portal\Core\PortalAddress;
 use Portal\Core\Router;
@@ -40,6 +41,67 @@ if ($stmt !== false) {
 if ($plan === null) {
     http_response_code(404);
     exit('Plan not found');
+}
+
+// 🛡️ Somebody who may not change service plans gets a read-only view of this
+// plan and nothing below: no forms, no share panel, no list of members to
+// choose a presenter from, and no internal notes. The handlers these forms
+// post to ask the same question themselves.
+$canEditPlans = App::isAdmin() === true || App::can(Capabilities::SERVICE_PLANS_EDIT) === true;
+if ($canEditPlans === false) {
+    $readItems = [];
+    $stmt = $db->prepare(
+        'SELECT i.title, i.presenterText, i.durationMin, u.fullName AS presenterName '
+        . 'FROM tblServicePlanItem i LEFT JOIN tblUsers u ON u.userID = i.presenterID '
+        . 'WHERE i.planID = ? ORDER BY i.position, i.itemID'
+    );
+    if ($stmt !== false) {
+        $stmt->bind_param('i', $id);
+        $stmt->execute();
+        $rs = $stmt->get_result();
+        while ($r = $rs->fetch_assoc()) {
+            $readItems[] = $r;
+        }
+        $stmt->close();
+    }
+    $pageTitle   = (string) $plan['title'];
+    $pageSection = 'service-plans';
+    $breadcrumbs = ['Dashboard' => Site::url(''), 'Service Plans' => Site::url('service-plans'), (string) $plan['title'] => ''];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    ?>
+    <h1 class="mb-1"><?php echo htmlspecialchars((string) $plan['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
+    <p class="text-secondary">
+        <?php echo htmlspecialchars(date('l j F Y', strtotime((string) $plan['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>
+        &middot; status: <strong><?php echo htmlspecialchars((string) $plan['status'], ENT_QUOTES, 'UTF-8'); ?></strong>
+    </p>
+    <div class="alert alert-info small">You can read this service plan. Changing or publishing it is for administrators and the people they have given that job to.</div>
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">Sections</h2>
+            <?php if (count($readItems) === 0): ?>
+                <p class="text-muted mb-0">No sections yet.</p>
+            <?php endif; ?>
+            <?php foreach ($readItems as $idx => $it):
+                $who = trim((string) ($it['presenterName'] ?? '')) !== '' ? (string) $it['presenterName'] : (string) ($it['presenterText'] ?? '');
+            ?>
+                <div class="border-bottom py-2">
+                    <strong><?php echo $idx + 1; ?>.</strong>
+                    <?php echo htmlspecialchars((string) ($it['title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php if ($who !== ''): ?>
+                        <span class="text-muted">&middot; <?php echo htmlspecialchars($who, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <?php endif; ?>
+                    <?php if ((int) ($it['durationMin'] ?? 0) > 0): ?>
+                        <span class="text-muted">&middot; <?php echo (int) $it['durationMin']; ?> min</span>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <a href="<?php echo htmlspecialchars(Site::url('service-plans/print'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>&version=congregation" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-print me-1"></i>Print</a>
+    <a href="<?php echo htmlspecialchars(Site::url('service-plans'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Back</a>
+    <?php
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    return;
 }
 
 // -----------------------------------------------------------------------------

@@ -29,6 +29,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Asset;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Router;
 use Portal\Core\ServicePlanLink;
 use Portal\Core\Site;
@@ -104,10 +105,14 @@ if ($isNew === true && App::isAdmin() === false) {
 // -----------------------------------------------------------------------------
 $runSheetLink       = null;
 $runSheetCandidates = [];
+// Linking writes the service plan too, so the control is drawn only for
+// somebody worship/plan-link.php would accept.
+$canLinkRunSheet = $canWrite === true
+    && (App::isAdmin() === true || App::can(Capabilities::SERVICE_PLANS_EDIT) === true);
 if ($isNew !== true && AppRegistry::isEnabled('service-plans') === true) {
     try {
         $runSheetLink = ServicePlanLink::runSheetForWorshipPlan((int) $plan['planID'], $siteId);
-        if ($runSheetLink === null && $canWrite === true) {
+        if ($runSheetLink === null && $canLinkRunSheet === true) {
             $runSheetCandidates = ServicePlanLink::candidatesForWorshipPlan(
                 $siteId,
                 $plan['eventID'] !== null ? (int) $plan['eventID'] : null
@@ -220,7 +225,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                     </div>
                 </div>
-            <?php elseif ($canWrite === true): ?>
+            <?php elseif ($canLinkRunSheet === true): ?>
                 <?php if (count($runSheetCandidates) > 0): ?>
                     <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/link'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
