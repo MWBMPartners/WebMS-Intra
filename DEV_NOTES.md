@@ -25374,3 +25374,9 @@ has are not proof (files have been renamed and deleted). `Maintenance::recordVer
 because the request's settings may predate a newer package's record; test A6 makes that moment with a trigger. The read
 and the write are still two statements. Not seen: a newer package whose newest file has the same number and the same
 version. Test: section A of `tools/upgrade-pages-selftest.php`.
+
+### The calendar import's date order
+`strtotime()` reads `03/04/2027` month first. Step 0 of `$fmtClockRaw` in `calendar/manage/import.php` rewrites a leading
+`d/m/yyyy` (or `.` or `-`) to `yyyy-mm-dd` in the order chosen on the upload form (`$dateOrder`, bound by reference) and
+refuses a two-digit year; the later steps are unchanged and see an ISO date. Such cells no longer reach the loose
+`strtotime()` step, so K07's skipped-hour cells for that step are written with the month in words.

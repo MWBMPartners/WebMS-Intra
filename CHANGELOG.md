@@ -3,6 +3,8 @@
 
 ## [Unreleased] (alpha)
 
+- **The calendar file import reads dates the right way round:** a day-first/month-first choice (default from the
+  organisation's country), each date shown in words on the preview, per-row reasons printed, two-digit years refused.
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
 - **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.
