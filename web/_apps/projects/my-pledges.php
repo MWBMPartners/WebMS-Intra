@@ -40,7 +40,7 @@ $csrf = Auth::csrfToken();
 
 $rows = [];
 $stmt = $db->prepare(
-    'SELECT p.pledgeID, p.amountPence, p.pledgedAt, p.fulfilledAt, p.message, '
+    'SELECT p.pledgeID, p.amountPence, p.pledgedAt, p.fulfilledAt, p.`cancelledAt`, p.message, '
     . '       pr.title, pr.slug, COALESCE(NULLIF(p.`currency`, \'\'), pr.`currency`) AS `currency` '
     . 'FROM tblProjectPledge p INNER JOIN tblProject pr ON pr.projectID = p.projectID '
     . 'WHERE p.donorID = ? ORDER BY p.pledgedAt DESC LIMIT 200'
@@ -79,6 +79,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-2 small">
                         <?php if ($r['fulfilledAt'] !== null): ?>
                             <span class="badge bg-success">Fulfilled</span>
+                        <?php elseif ($r['cancelledAt'] !== null): ?>
+                            <span class="badge bg-secondary">Cancelled</span>
                         <?php else: ?>
                             <span class="badge bg-warning">Pending</span>
                             <?php if ($paymentsEnabled === true && $cur === $paymentsCurrency): ?>

@@ -622,6 +622,57 @@ check('D ...and the change history says what was deleted', [count($hist) > 0, st
 check('D ...without the free-text notes', str_contains($all, 'private words'), false);
 check('D ...and the activity line names the amount', str_contains($val("SELECT activityDescription FROM tblActivityLogs WHERE activityDescription LIKE ? ORDER BY 1 DESC LIMIT 1", ['Deleted entry #' . $entry . ':%']), '21'), true);
 
+// =============================================================================
+echo "E. Project pledges (F6)\n";
+// =============================================================================
+$mkProject = static function (string $slug, ?string $ends) use ($q, $siteId, $admin): int {
+    $q("INSERT INTO `tblProject` (`siteID`, `slug`, `title`, `targetAmountPence`, `status`, `isPublic`, `createdByID`, `currency`, `endsAt`) VALUES (?, ?, ?, 100000, 'active', 1, ?, 'GBP', ?)", [$siteId, $slug, 'Roof ' . $slug, $admin['id'], $ends]);
+    return (int) $q('SELECT MAX(`projectID`) AS n FROM `tblProject`')[0]['n'];
+};
+$pid   = $mkProject('roof-' . $tag, null);
+$oldId = $mkProject('old-' . $tag, $ago('-3 days'));
+$pledges = static fn (): string => $val('SELECT COUNT(*) FROM tblProjectPledge');
+$slugOf = 'roof-' . $tag;
+
+$asVisitor();
+$page = $http('GET', '/projects/view?slug=' . $slugOf);
+check('E with no captcha set up, a visitor is asked to sign in', [$page['status'], str_contains($page['body'], 'data-sign-in-to-pledge'), str_contains($page['body'], 'name="amount"')], [200, true, false]);
+$n = $pledges();
+$r = $http('POST', '/projects/pledge', ['csrf_token' => $tokenOn($http('GET', '/login')['body']), 'slug' => $slugOf, 'amount' => '25.00', 'donorName' => 'Spam Bot', 'message' => 'buy pills']);
+check('E ...and a visitor who posts anyway pledges nothing, and is told why', [$pledges(), str_contains($landing($r), 'Please sign in to pledge')], [$n, true]);
+
+$signInAs($member);
+$page = $http('GET', '/projects/view?slug=' . $slugOf);
+check('E a member gets the form, with Anonymous ticked and who can see the list said', [preg_match('/name="isAnonymous" value="1" checked/', $page['body']), str_contains($page['body'], 'This list can be seen by anyone')], [1, true]);
+$send('/projects/pledge', ['slug' => $slugOf, 'amount' => '25.00', 'message' => 'rude words ' . $tag]);
+$pl = (int) $val('SELECT COALESCE(MAX(pledgeID), 0) FROM tblProjectPledge WHERE projectID = ?', [$pid]);
+check('E a member can pledge', $pl > 0, true);
+
+$page = $http('GET', '/projects/view?slug=old-' . $tag);
+check('E an appeal past its end date shows no form', [str_contains($page['body'], 'data-pledges-closed'), str_contains($page['body'], 'name="amount"')], [true, false]);
+$n = $pledges();
+$send('/projects/pledge', ['slug' => 'old-' . $tag, 'amount' => '25.00']);
+check('E ...and takes no pledge', $pledges(), $n);
+
+$r = $send('/projects/fulfil', ['pledgeID' => (string) $pl, 'action' => 'cancel']);
+check('E a member cannot cancel a pledge', [$r['status'], $val('SELECT COUNT(*) FROM tblProjectPledge WHERE pledgeID = ? AND cancelledAt IS NULL', [$pl])], [403, '1']);
+$signInAs($admin);
+$send('/projects/fulfil', ['pledgeID' => (string) $pl, 'action' => 'cancel']);
+check('E an administrator can, and the row is kept and marked', $val('SELECT CONCAT(cancelledByID, "|", cancelledAt IS NOT NULL) FROM tblProjectPledge WHERE pledgeID = ?', [$pl]), $admin['id'] . '|1');
+check('E ...it is logged', $val("SELECT COUNT(*) FROM tblActivityLogs WHERE activityDescription = ?", ['Cancelled pledge #' . $pl]), '1');
+$page = $http('GET', '/projects/contributors?slug=' . $slugOf);
+check('E ...gone from the public list, message and all', [$page['status'], str_contains($page['body'], 'rude words ' . $tag)], [200, false]);
+$page = $http('GET', '/projects/view?slug=' . $slugOf);
+check('E ...and out of the totals', [str_contains($page['body'], '0 pledges'), str_contains($page['body'], 'pending')], [true, false]);
+$signInAs($admin);
+$send('/projects/fulfil', ['pledgeID' => (string) $pl]);
+check('E a cancelled pledge cannot be marked paid', $val('SELECT COUNT(*) FROM tblProjectPledge WHERE pledgeID = ? AND fulfilledAt IS NULL', [$pl]), '1');
+
+$signInAs($admin);
+$n = $val('SELECT COUNT(*) FROM tblProject');
+$r = $send('/projects/manage-save', ['title' => 'Backwards ' . $tag, 'targetAmount' => '100.00', 'status' => 'active', 'startedAt' => $today, 'endsAt' => $ago('-10 days')]);
+check('E an end date before the start date is refused', [$val('SELECT COUNT(*) FROM tblProject'), str_contains($landing($r), 'end date is before the start date')], [$n, true]);
+
 /*@@SECTIONS@@*/
 
 echo "\n{$passed} passed, {$failed} failed.\n";

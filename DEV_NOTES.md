@@ -25576,3 +25576,8 @@ donor, checked under a lock on the donor's account row.
 ### P4: recording a gift
 
 `Giving::donorFromTyped()` is the one place a typed donor becomes a member or a free-text name. A name two members share is refused; the list on the page offers `Name [#123]`, and a name no member has needs the "not a member" box. `Giving::whyGiftDayRefused()` judges the date before the database sees it. An edit and a deletion are one locked transaction with a change-history row built by `Giving::entryForAudit()`: numbers, codes and dates only, because an erasure does not reach the change history of a gift, so the donor's typed name, notes and reference must not be copied there. Also in this commit: the exception P2 needed in `check_no_new_role_gates.py` (`ExpenseRules::holdsTreasurerRole()`), which was missed when P2 was committed.
+
+
+### P5: project pledges
+
+A visitor may pledge only while a captcha provider is set up (`Projects::visitorsMayPledge()`); `Captcha::verify()` answers yes when nothing is configured, so it could not be the refusal. An unpaid pledge can be cancelled (migration 320: `cancelledAt`, `cancelledByID`); the row is kept and every total, list, the checkout and `fulfilPledge()` leave it out. `cancelledByID` is an actor column: in `LINK_COLUMNS`, `ACTOR_COLUMNS`, the catalogue and `AccountMerge`.

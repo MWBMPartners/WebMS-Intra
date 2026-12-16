@@ -1508,7 +1508,7 @@ class GdprEraser
         'uploadedByUserID', 'approverID', 'reviewedByID', 'startedByID',
         'submittedByUserID', 'createdByID', 'updatedByID',
         'parentUserID', 'counterpartyUserID', 'recordedByID',
-        'approvedByID', 'assignedByID',
+        'approvedByID', 'assignedByID', 'cancelledByID',
         'addedByID', 'markedByID', 'openedByID', 'closedByID',
         'moderatedByID', 'moderatorID', 'presenterID', 'scannedByID',
         'bookedByID', 'requestedByID', 'revokedByID',
@@ -1579,6 +1579,8 @@ class GdprEraser
      * @var string[]
      */
     public const ACTOR_COLUMNS = [
+        // The administrator who cancelled somebody else's project pledge.
+        'cancelledByID',
         // Being GIVEN a record to work on, or being the person a request is
         // aimed at, is not the record being about you. These two were classed
         // as "about the person" until 11 October 2026; see LINK_COLUMNS.

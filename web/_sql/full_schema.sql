@@ -5115,11 +5115,14 @@ CREATE TABLE IF NOT EXISTS `tblProjectPledge` (
     `givingEntryID` INT         DEFAULT NULL,
     `isAnonymous`  TINYINT(1)   NOT NULL DEFAULT 0,
     `message`      VARCHAR(500) DEFAULT NULL,
+    `cancelledAt`  DATETIME     DEFAULT NULL COMMENT 'When an administrator cancelled this pledge. NULL means it stands. A cancelled pledge is kept, and left out of totals and lists.',
+    `cancelledByID` INT         DEFAULT NULL COMMENT 'The administrator who cancelled it.',
     PRIMARY KEY (`pledgeID`),
     KEY `idx_pp_project` (`projectID`),
     KEY `idx_pp_donor`   (`donorID`),
     CONSTRAINT `fk_pp_project` FOREIGN KEY (`projectID`) REFERENCES `tblProject`(`projectID`) ON DELETE CASCADE,
-    CONSTRAINT `fk_pp_donor`   FOREIGN KEY (`donorID`)   REFERENCES `tblUsers`(`userID`)     ON DELETE SET NULL
+    CONSTRAINT `fk_pp_donor`   FOREIGN KEY (`donorID`)   REFERENCES `tblUsers`(`userID`)     ON DELETE SET NULL,
+    CONSTRAINT `fk_pp_cancelled_by` FOREIGN KEY (`cancelledByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE IF NOT EXISTS `tblProjectUpdate` (
@@ -12170,6 +12173,11 @@ UPDATE `tblRoles` r
    AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('315_service_plan_editor_permission.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 320_project_pledge_cancel.sql (money sweep P5) ─────────────────────
+-- The two columns and their key are in tblProjectPledge above. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('320_project_pledge_cancel.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

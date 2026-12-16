@@ -1085,7 +1085,7 @@ return [
     'tblProjectPledge' => [
         'decision' => 'erase',
         'reason'   => 'Holds information about the person themselves',
-        'columns'  => ['donorID', 'donorName', 'donorEmail'],
+        'columns'  => ['donorID', 'donorName', 'donorEmail', 'cancelledByID'],
     ],
     'tblPushSubscriptions' => [
         'decision' => 'erase',

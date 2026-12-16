@@ -46,7 +46,9 @@ $target    = max(1, (int) $project['targetAmountPence']);
 $pct       = min(100, (int) round(($raised / $target) * 100));
 $cur       = (string) ($project['currency'] ?? '');
 $sym       = \Portal\Core\Currency::prefix($cur);
-$canPledge = (string) $project['status'] === 'active';
+$ended     = Projects::hasEnded($project['endsAt'] !== null ? (string) $project['endsAt'] : null);
+$canPledge = (string) $project['status'] === 'active' && $ended === false;
+$signInToPledge = Auth::check() === false && Projects::visitorsMayPledge() === false;
 
 $updates = [];
 $stmt = $db->prepare(
@@ -67,7 +69,7 @@ if ($stmt !== false) {
 }
 
 $pledgeCount = 0;
-$stmt = $db->prepare('SELECT COUNT(*) FROM tblProjectPledge WHERE projectID = ?');
+$stmt = $db->prepare('SELECT COUNT(*) FROM tblProjectPledge WHERE projectID = ? AND `cancelledAt` IS NULL');
 if ($stmt !== false) {
     $stmt->bind_param('i', $projectId);
     $stmt->execute();
@@ -145,7 +147,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
         </div></div>
 
-        <?php if ($canPledge === true): ?>
+        <?php if ((string) $project['status'] === 'active' && $ended === true): ?>
+            <div class="alert alert-secondary" data-pledges-closed>This appeal ended on <?php echo htmlspecialchars(\Portal\Core\I18n::formatClockDateTime((string) $project['endsAt'] . ' 00:00:00', 'j F Y'), ENT_QUOTES, 'UTF-8'); ?> and is no longer taking pledges.</div>
+        <?php elseif ($canPledge === true && $signInToPledge === true): ?>
+            <div class="card" data-sign-in-to-pledge><div class="card-body">
+                <h5>Make a pledge</h5>
+                <p class="mb-0"><a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>">Sign in</a> to pledge to this project.</p>
+            </div></div>
+        <?php elseif ($canPledge === true): ?>
             <div class="card"><div class="card-body">
                 <h5>Make a pledge</h5>
                 <form method="post" action="<?php echo htmlspecialchars(Site::url('projects/pledge'), ENT_QUOTES, 'UTF-8'); ?>">
@@ -170,8 +179,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <textarea class="form-control" name="message" rows="2" maxlength="500"></textarea>
                     </div>
                     <div class="form-check mb-2">
-                        <input type="checkbox" class="form-check-input" id="anon" name="isAnonymous" value="1">
+                        <input type="checkbox" class="form-check-input" id="anon" name="isAnonymous" value="1" checked>
                         <label class="form-check-label small" for="anon">Show me as Anonymous in the contributors list</label>
+                        <div class="form-text small">This list can be seen by anyone, with your amount and message. Untick the box to show your name.</div>
                     </div>
                     <?php if (Auth::check() === false): ?>
                         <?php echo Captcha::scriptTag() . Captcha::widget(); ?>

@@ -75,6 +75,12 @@ if ($title === '' || is_string($targetPence) === true || $targetPence < 100) {
 $startOrNull = $started !== '' && strtotime($started) !== false ? $started : null;
 $endOrNull   = $ends    !== '' && strtotime($ends) !== false    ? $ends    : null;
 $coverOrNull = $cover !== '' ? $cover : null;
+if ($startOrNull !== null && $endOrNull !== null && strcmp($endOrNull, $startOrNull) < 0) {
+    $_SESSION['flash_msg']  = 'The end date is before the start date. Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('projects/manage'));
+    exit();
+}
 
 $slugForRedirect = '';
 if ($id > 0) {

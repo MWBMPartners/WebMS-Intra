@@ -118,7 +118,7 @@ if ($purpose === 'pledge') {
             //    for an older pledge that recorded none.
             'SELECT p.donorID, p.amountPence, COALESCE(NULLIF(p.`currency`, \'\'), pr.`currency`) AS `currency`, pr.title '
             . 'FROM tblProjectPledge p INNER JOIN tblProject pr ON pr.projectID = p.projectID '
-            . 'WHERE p.pledgeID = ? AND pr.siteID = ? AND p.fulfilledAt IS NULL LIMIT 1'
+            . 'WHERE p.pledgeID = ? AND pr.siteID = ? AND p.fulfilledAt IS NULL AND p.`cancelledAt` IS NULL LIMIT 1'
         );
         if ($stmt !== false) {
             $stmt->bind_param('ii', $pledgeId, $siteId);

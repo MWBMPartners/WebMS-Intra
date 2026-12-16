@@ -260,7 +260,7 @@ final class AccountMerge
             'tblPathwayProgress.markedByID', 'tblPathwayProgress.revokedByID', 'tblPathways.createdByID',
             'tblPhoto.moderatedByID', 'tblPhotoAlbum.createdByID',
             'tblPledgeCampaigns.createdByID', 'tblPrayerRequests.moderatorID', 'tblProject.createdByID',
-            'tblProjectUpdate.postedByID', 'tblPublicHosts.approvedByID', 'tblReadingPlan.createdByID',
+            'tblProjectPledge.cancelledByID', 'tblProjectUpdate.postedByID', 'tblPublicHosts.approvedByID', 'tblReadingPlan.createdByID',
             'tblRecording.presenterID', 'tblRecording.uploadedByID', 'tblRecordingPlay.userID',
             'tblReportDefinitions.updatedByID', 'tblResourceBooking.approvedByID', 'tblRotaSlot.createdByID',
             'tblServicePlan.preparedByID', 'tblServicePlanMessages.createdByID', 'tblServicePlanState.updatedByID',
