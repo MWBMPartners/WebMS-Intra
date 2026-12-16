@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: the pages that existed are now easy to find
+
+- "Suggestions waiting (N)" on Manage Events and `/admin`, and an Event suggestions entry on the Admin menu (`EventSuggestions::waitingCount()`).
+- Manage Events: coming events first by real start time, name search, a Past events switch, and links to the series page, each event's coordinators and each date's series.
+- A Subscribe menu on the calendar. `calendar/export?all=1&mine=1` downloads the events the signed-in person can see; `?all=1` without it is unchanged and stays public-only for everybody.
+- `/account/calendar-feed` is linked from the account page, builds its address with `PortalAddress`, no longer says there is no feed beside a new one, and draws its QR picture into the page so the secret is not put in a picture's address.
+- Tests: `tools/calendar-pages-selftest.php` over HTTP as visitor, member, non-member and administrator.
+
 ### Calendar: phone layouts
 
 - Under 576px the month view draws dots and lists the selected day's events (the page's own `date`, no script); week, Mon-Fri and Sat-Sun draw a day-by-day list; the year view draws a month-by-month list; the view switcher becomes a labelled drop-down. `views/_phone_list.php` is the shared list.

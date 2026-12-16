@@ -25620,3 +25620,10 @@ already-redacted event rows as the grid. Nothing is fetched differently. An elem
 `data-layout-phone="show"` and one it should hide carries `data-layout-phone="hide"`; `tools/layout-audit.mjs`
 compares both with what the browser really drew. The month view's selected day is the page's `date`, so tapping a
 day is an ordinary link and needs no script.
+
+## Downloading "the events I can see"
+
+`calendar/export?all=1` is a public subscription address and must give the same answer to everybody, so it stays
+in `EventVisibility`'s anonymous mode whoever opens it. A member's own download is asked for by name with
+`&mine=1`, uses session mode and is sent `private, no-store`. Do not merge the two: a calendar app, a shared cache
+or a copied link would otherwise carry members-only events depending on who was signed in.

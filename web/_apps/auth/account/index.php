@@ -1288,6 +1288,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <p class="text-muted small">
             More choices, including push notifications, are on the
             <a href="<?php echo htmlspecialchars(Site::url('account/notifications'), ENT_QUOTES, 'UTF-8'); ?>">Notification preferences</a>
+            <span class="mx-1" aria-hidden="true">&middot;</span>
+            <a href="<?php echo htmlspecialchars(Site::url('account/calendar-feed'), ENT_QUOTES, 'UTF-8'); ?>">Calendar feed</a>
             page.
         </p>
         <form method="post" action="<?php echo htmlspecialchars(Site::url('account/save'), ENT_QUOTES, 'UTF-8'); ?>">

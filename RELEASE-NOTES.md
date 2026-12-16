@@ -21,6 +21,11 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Suggested events waiting for a decision are now counted on Manage Events and the Admin page, with an
+  entry on the Admin menu. Manage Events lists coming events first, can be searched by name, keeps past
+  events behind a switch, and links to series and coordinators.
+- The calendar has a Subscribe button: members get their own calendar feed and a download of the events
+  they can see, visitors get the public events.
 - On a phone the calendar reads properly: the month shows a dot on each busy day with that day's events
   listed underneath, the week is a day-by-day list, the year is a month-by-month list, and the view buttons
   are one labelled menu.

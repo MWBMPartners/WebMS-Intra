@@ -335,6 +335,12 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                             </a>
                         </li>
                         <?php endif; ?>
+                        <?php // Suggested events: this whole menu is for administrators, which is who the moderation page admits. ?>
+                        <li>
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-inbox me-1"></i> Event suggestions
+                            </a>
+                        </li>
                         <?php // Outside calendars (#619): shown to whoever the page itself lets in, asked through FeedAdmin::menuEntryShown(). ?>
                         <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
                         <li>

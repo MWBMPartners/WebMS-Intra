@@ -204,6 +204,11 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $events = [];
 if ($editEvent === null) {
     $filterStatus = trim($_GET['status'] ?? '');
+    // Coming events first, soonest at the top: this Sunday used to be pages
+    // away, behind everything already booked for next year. Events that are
+    // over are behind the "Past events" switch.
+    $showPast   = ($_GET['past'] ?? '') === '1';
+    $filterName = mb_substr(trim(is_string($_GET['q'] ?? '') === true ? (string) ($_GET['q'] ?? '') : ''), 0, 80);
     $page    = max(1, (int) ($_GET['page'] ?? 1));
     $perPage = 25;
     $offset  = ($page - 1) * $perPage;
@@ -220,6 +225,18 @@ if ($editEvent === null) {
         $params[]     = $filterStatus;
         $types       .= 's';
     }
+
+    if ($filterName !== '') {
+        $conditions[] = 'e.eventName LIKE ?';
+        $params[]     = '%' . addcslashes($filterName, '%_\\') . '%';
+        $types       .= 's';
+    }
+    // "Over" is asked on each event's own clock (#804), by its end where it
+    // has one, so a service under way is still in the coming list.
+    $nowOnClock   = Events::nowOnItsOwnClock($mysqli, 'e', $siteId);
+    $conditions[] = 'COALESCE(e.endDateTime, e.startDateTime) ' . ($showPast === true ? '<' : '>=') . ' ' . $nowOnClock['sql'];
+    $params       = array_merge($params, $nowOnClock['params']);
+    $types       .= $nowOnClock['types'];
 
     $where = 'WHERE ' . implode(' AND ', $conditions);
 
@@ -245,16 +262,18 @@ if ($editEvent === null) {
 
     // Imported events are read-only (#514 D5); $where already carries "e.externalFeedID IS NULL"
     // from $conditions above, so this list never offers one to edit or delete.
-    $sql = 'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.status, '
+    $orderDir  = $showPast === true ? 'DESC' : 'ASC';
+    $realStart = Events::startAsUtcMoment($mysqli, 'e', $siteId);
+    $sql = 'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.status, e.seriesID, '
          . 'e.isPublic, e.isFeatured, c.categoryName, t.typeName, s.seriesName '
          . 'FROM tblEvents e '
          . 'LEFT JOIN tblEventCategories c ON c.categoryID = e.categoryID '
          . 'LEFT JOIN tblEventTypes t ON t.typeID = e.typeID '
          . 'LEFT JOIN tblEventSeries s ON s.seriesID = e.seriesID '
-         . $where . ' ORDER BY e.startDateTime DESC LIMIT ? OFFSET ?';
+         . $where . ' ORDER BY ' . $realStart['sql'] . ' ' . $orderDir . ', e.startDateTime ' . $orderDir . ', e.eventID ' . $orderDir . ' LIMIT ? OFFSET ?';
 
-    $fetchTypes  = $types . 'ii';
-    $fetchParams = array_merge($params, [$perPage, $offset]);
+    $fetchTypes  = $types . $realStart['types'] . 'ii';
+    $fetchParams = array_merge($params, $realStart['params'], [$perPage, $offset]);
 
     $stmt = $mysqli->prepare($sql);
     if ($stmt !== false) {
@@ -397,6 +416,13 @@ try {
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-list-check me-2"></i>Manage Events</h1>
     <div class="d-flex gap-2 flex-wrap">
+        <?php $suggestionsWaiting = \Portal\Core\EventSuggestions::waitingCount($mysqli, $siteId); ?>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn <?php echo $suggestionsWaiting > 0 ? 'btn-warning' : 'btn-outline-secondary'; ?>">
+            <i class="fa-solid fa-inbox me-1"></i> <?php if ($suggestionsWaiting > 0): ?><span data-suggestions-waiting>Suggestions waiting (<?php echo $suggestionsWaiting; ?>)</span><?php else: ?>Suggestions<?php endif; ?>
+        </a>
+        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/series'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
+            <i class="fa-solid fa-layer-group me-1"></i> Series
+        </a>
         <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/types'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
             <i class="fa-solid fa-tags me-1"></i> Categories &amp; Types
         </a>
@@ -458,7 +484,12 @@ try {
 <!-- 🔍 Filters -->
 <form method="get" action="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-4">
     <div class="col-12 col-md-4">
-        <select name="status" class="form-select form-select-sm">
+        <input type="search" name="q" class="form-control form-control-sm" maxlength="80"
+               placeholder="Search by name" aria-label="Search events by name"
+               value="<?php echo htmlspecialchars($filterName ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+    </div>
+    <div class="col-12 col-md-3">
+        <select name="status" class="form-select form-select-sm" aria-label="Status">
             <option value="">All Statuses</option>
             <option value="draft" <?php echo ($filterStatus ?? '') === 'draft' ? 'selected' : ''; ?>>Draft</option>
             <option value="published" <?php echo ($filterStatus ?? '') === 'published' ? 'selected' : ''; ?>>Published</option>
@@ -466,7 +497,13 @@ try {
             <option value="postponed" <?php echo ($filterStatus ?? '') === 'postponed' ? 'selected' : ''; ?>>Postponed</option>
         </select>
     </div>
-    <div class="col-12 col-md-4">
+    <div class="col-12 col-md-3 d-flex align-items-center">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="past" value="1" id="managePast" <?php echo ($showPast ?? false) === true ? 'checked' : ''; ?>>
+            <label class="form-check-label small" for="managePast">Past events</label>
+        </div>
+    </div>
+    <div class="col-12 col-md-2">
         <button type="submit" class="btn btn-sm btn-outline-primary w-100">
             <i class="fa-solid fa-filter me-1"></i> Filter
         </button>
@@ -485,7 +522,7 @@ try {
 
     <?php if (count($events) === 0): ?>
         <div class="portal-data-row">
-            <div class="col-12 text-center text-muted py-3">No events found.</div>
+            <div class="col-12 text-center text-muted py-3"><?php echo ($showPast ?? false) === true ? 'No past events found.' : 'No coming events found. Switch on "Past events" to see events that are over.'; ?></div>
         </div>
     <?php endif; ?>
 
@@ -536,6 +573,16 @@ try {
                    class="btn btn-sm btn-outline-primary me-1" title="Edit">
                     <i class="fa-solid fa-pen"></i>
                 </a>
+                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/coordinators') . '?eventID=' . (int) $ev['eventID'], ENT_QUOTES, 'UTF-8'); ?>"
+                   class="btn btn-sm btn-outline-secondary me-1" title="Coordinators" aria-label="Coordinators">
+                    <i class="fa-solid fa-user-group"></i>
+                </a>
+                <?php if ($ev['seriesID'] !== null): ?>
+                    <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/series-edit') . '?seriesID=' . (int) $ev['seriesID'], ENT_QUOTES, 'UTF-8'); ?>"
+                       class="btn btn-sm btn-outline-secondary me-1" title="All dates in this series" aria-label="All dates in this series">
+                        <i class="fa-solid fa-layer-group"></i>
+                    </a>
+                <?php endif; ?>
                 <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="eventID" value="<?php echo (int) $ev['eventID']; ?>">
@@ -554,7 +601,7 @@ try {
     <nav aria-label="Event list pagination" class="mt-4">
         <ul class="pagination justify-content-center">
             <?php
-            $baseUrl = Site::url('calendar/manage') . '?' . http_build_query(array_filter(['status' => $filterStatus ?? '']));
+            $baseUrl = Site::url('calendar/manage') . '?' . http_build_query(array_filter(['status' => $filterStatus ?? '', 'q' => $filterName ?? '', 'past' => ($showPast ?? false) === true ? '1' : '']));
             $sep = '&';
             ?>
             <li class="page-item <?php echo ($page <= 1) ? 'disabled' : ''; ?>">

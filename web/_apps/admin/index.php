@@ -1141,6 +1141,17 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                     <span class="small">Decision Cards</span>
                 </a>
             </div>
+            <?php // 📥 Suggested events wait for an administrator, so the number waiting is on the way in. ?>
+            <?php $suggestionsWaiting = \Portal\Core\EventSuggestions::waitingCount($mysqli, Site::id()); ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-inbox fa-lg"></i>
+                    <span class="small">Event suggestions</span>
+                    <?php if ($suggestionsWaiting > 0): ?>
+                        <span class="badge bg-warning text-dark" data-suggestions-waiting>Suggestions waiting (<?php echo $suggestionsWaiting; ?>)</span>
+                    <?php endif; ?>
+                </a>
+            </div>
             <?php // 📅 Outside calendars (#619): the same question as the Admin menu and as the page itself, FeedAdmin::menuEntryShown(). ?>
             <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
             <div class="col-6 col-md-4 col-lg-2" data-outside-calendars-tile="1">

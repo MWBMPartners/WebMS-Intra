@@ -557,6 +557,32 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-calendar-days me-2"></i>Calendar</h1>
     <div class="d-flex gap-2">
+        <div class="dropdown" data-calendar-subscribe>
+            <button class="btn btn-outline-primary dropdown-toggle" type="button"
+                    data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                <i class="fa-solid fa-rss me-1"></i> Subscribe
+            </button>
+            <div class="dropdown-menu dropdown-menu-end">
+                <?php if ($viewerId > 0): ?>
+                    <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('account/calendar-feed'), ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-link fa-fw me-2"></i>Add to my calendar app
+                    </a>
+                    <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('calendar/export') . '?all=1&mine=1', ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-download fa-fw me-2"></i>Download events I can see (.ics)
+                    </a>
+                <?php else: ?>
+                    <div class="px-3 py-2" style="max-width: 20rem;">
+                        <label class="form-label small mb-1" for="cal-public-feed">Public events. Copy this address into your calendar app as a subscription:</label>
+                        <input class="form-control form-control-sm" id="cal-public-feed" type="text" readonly
+                               value="<?php echo htmlspecialchars(\Portal\Core\PortalAddress::forPage('calendar/export?all=1'), ENT_QUOTES, 'UTF-8'); ?>"
+                               data-portal-select-on-click>
+                    </div>
+                    <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('calendar/export') . '?all=1', ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-download fa-fw me-2"></i>Download public events (.ics)
+                    </a>
+                <?php endif; ?>
+            </div>
+        </div>
         <?php if (App::isAdmin() === true): ?>
             <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
                 <i class="fa-solid fa-list-check me-1"></i> Manage Events

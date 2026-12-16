@@ -13,6 +13,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Ical;
+use Portal\Core\PortalAddress;
+use Portal\Core\Qr;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -53,7 +55,10 @@ $pageSection = 'auth';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Account' => Site::url('account'), 'Calendar feed' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
-$host = $_SERVER['HTTP_HOST'] ?? 'portal';
+// The address to copy comes from the one place that knows the portal's
+// address. It used to be "https://" plus the request's host name, which is
+// wrong on a portal served over plain http or behind a different name.
+$feedUrl = $newToken !== null ? PortalAddress::forPage('calendar.ics?token=' . $newToken) : '';
 ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-calendar-arrow-down me-2"></i>Calendar feed</h1>
@@ -64,7 +69,7 @@ $host = $_SERVER['HTTP_HOST'] ?? 'portal';
         <strong>Your feed URL (save this — it won't be shown again):</strong>
         <div class="mt-2">
             <code style="word-break:break-all;">
-                https://<?php echo htmlspecialchars($host, ENT_QUOTES, 'UTF-8'); ?>/calendar.ics?token=<?php echo htmlspecialchars($newToken, ENT_QUOTES, 'UTF-8'); ?>
+                <?php echo htmlspecialchars($feedUrl, ENT_QUOTES, 'UTF-8'); ?>
             </code>
         </div>
         <div class="row g-3 mt-2">
@@ -74,11 +79,9 @@ $host = $_SERVER['HTTP_HOST'] ?? 'portal';
                 </p>
             </div>
             <div class="col-md-4 text-center">
-                <?php
-                $feedUrl = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'portal') . '/calendar.ics?token=' . $newToken;
-                ?>
+                <?php // Drawn into the page, never fetched: an address for the picture would carry the secret into server logs (#623). ?>
                 <p class="small text-muted mb-1">Scan on a phone:</p>
-                <object data="<?php echo htmlspecialchars(Site::url('qr'), ENT_QUOTES, 'UTF-8'); ?>?content=<?php echo urlencode($feedUrl); ?>&size=160" type="image/svg+xml" style="max-width:160px"></object>
+                <img src="<?php echo htmlspecialchars(Qr::dataUri($feedUrl), ENT_QUOTES, 'UTF-8'); ?>" alt="QR code of your calendar feed address" style="max-width:160px">
             </div>
         </div>
     </div>
@@ -87,7 +90,9 @@ $host = $_SERVER['HTTP_HOST'] ?? 'portal';
 <div class="card">
     <div class="card-body">
         <h2 class="h5">Your feed</h2>
-        <?php if ($hasToken === true && $newToken === null): ?>
+        <?php if ($newToken !== null): ?>
+            <p>Your feed URL is active. It is shown above, this once.</p>
+        <?php elseif ($hasToken === true): ?>
             <p>You have a feed URL active. If you've lost it, regenerate (this will invalidate the old one).</p>
         <?php else: ?>
             <p>You don't have an active feed URL.</p>

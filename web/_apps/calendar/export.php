@@ -318,9 +318,21 @@ if ($eventId > 0) {
     //    only at its public level. The fragment goes after the literal
     //    conditions (see the series branch above for why), and the canSeeFull
     //    expression through sprintf()'s `%s` (see the single-event branch).
-    [$exportMode, $exportViewer] = [EventVisibility::MODE_ANONYMOUS, 0];
-    $visibility = EventVisibility::where('e', EventVisibility::MODE_ANONYMOUS, 0, $today);
-    $fullDetail = EventVisibility::fullDetailSelect('e', EventVisibility::MODE_ANONYMOUS, 0, $today, 'canSeeFull');
+    //
+    // ONE exception, asked for by name: `?all=1&mine=1` from a signed-in
+    // person is "download the events I can see", from the calendar's own
+    // Subscribe menu, and uses the session rule. Without `mine=1` the answer
+    // stays the same for everybody, so the public address cannot start
+    // carrying members-only events because of who happened to open it.
+    $exportMine = ($_GET['mine'] ?? '') === '1' && $viewerId > 0;
+    [$exportMode, $exportViewer] = $exportMine === true
+        ? [EventVisibility::MODE_SESSION, $viewerId]
+        : [EventVisibility::MODE_ANONYMOUS, 0];
+    if ($exportMine === true) {
+        header('Cache-Control: private, no-store');
+    }
+    $visibility = EventVisibility::where('e', $exportMode, $exportViewer, $today);
+    $fullDetail = EventVisibility::fullDetailSelect('e', $exportMode, $exportViewer, $today, 'canSeeFull');
     // 🕰️ "Upcoming" on EACH EVENT'S OWN CLOCK (#804). This was
     //    `e.startDateTime >= NOW()`, the DATABASE SERVER's clock in its own
     //    session zone, so a subscriber's calendar app lost an event hours
