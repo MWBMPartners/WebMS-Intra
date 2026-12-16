@@ -23,6 +23,9 @@
  *     by a save that does not send it, and drawn only while the organisation
  *     has a logo of its own. (What the browser does when the picture fails to
  *     load is script, and this test does not run script.)
+ *  H. The copyright line in the footer (#1225): the organisation's name while
+ *     no copyright name has been typed (empty, or the word the install script
+ *     used to store), following a rename; a typed one is always kept.
  *
  * The harness is the one tools/last-admin-selftest.php uses.
  *
@@ -350,7 +353,7 @@ register_shutdown_function(static function () use ($db, $wipe, $setting, $settin
 $wipe();
 $setting('multisite.enabled', 'false');
 $setting('site.name', 'Before The Test');
-run($db, "UPDATE `tblSites` SET `siteName` = 'Before The Test', `timezone` = 'Europe/London', `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
+run($db, "UPDATE `tblSites` SET `siteName` = 'Before The Test', `timezone` = 'Europe/London', `logoPath` = '/assets/images/logo.svg', `headerLogoOnly` = 0 WHERE `siteID` = 1");
 
 $password = 'Ol' . bin2hex(random_bytes(8)) . '!9x';
 run($db, "INSERT INTO `tblUsers` (`userID`, `fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, 'Selftest ada', 'ada@ol.invalid', 1, 1, 1, NOW())", 'i', [OL_ADA]);
@@ -510,6 +513,48 @@ check('G8 an uploaded logo whose file has gone shows the name', str_contains($br
 run($db, "UPDATE `tblSites` SET `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
 $save(1, ['headerBrand' => 'both']);
 check('G9 "Logo and name" puts it back', $choice() === 0);
+
+head('H. Whose name is in the copyright line');
+$foot = static function () use ($http): string {
+    preg_match('#<footer class="portal-footer">.*?</footer>#s', $http('GET', '/admin/sites')['body'], $m);
+
+    return preg_replace('/\s+/', ' ', strip_tags(html_entity_decode($m[0] ?? '', ENT_QUOTES, 'UTF-8'))) ?? '';
+};
+$holds = static function (?string $value) use ($db): void {
+    run($db, 'UPDATE `tblSites` SET `copyrightOrg` = ? WHERE `siteID` = 1', 's', [$value]);
+};
+$schema = (string) file_get_contents($repo . $sep . 'web' . $sep . '_sql' . $sep . 'full_schema.sql');
+check('H0 the install script seeds no copyright name for the first organisation', str_contains($schema, "SELECT 1, 'Portal', 'default', NULL, 'UTC'"));
+$holds(null);
+check('H1 with none stored the footer names the organisation', str_contains($foot(), 'St Selftest Church.'), $foot());
+$holds('Organisation');
+check('H2 with the old placeholder stored it names the organisation', str_contains($foot(), 'St Selftest Church.') && str_contains($foot(), 'Organisation.') === false, $foot());
+$holds('');
+check('H3 with an empty one it names the organisation, not the publisher', str_contains($foot(), 'St Selftest Church.') && str_contains($foot(), 'MWBM') === false, $foot());
+$holds(null);
+$save(1, ['siteName' => 'St Renamed Church', 'copyrightOrg' => '']);
+check('H4 a rename is followed', str_contains($foot(), 'St Renamed Church.'), $foot());
+$save(1, ['copyrightOrg' => 'Renamed Trustees Ltd']);
+check('H5 a typed copyright name is shown', str_contains($foot(), 'Renamed Trustees Ltd.'), $foot());
+$save(1, ['siteName' => 'St Selftest Church']);
+check('H6 and kept through a rename', str_contains($foot(), 'Renamed Trustees Ltd.'), $foot());
+$migration = (string) file_get_contents($repo . $sep . 'web' . $sep . '_sql' . $sep . '330_copyright_placeholder.sql');
+$runMigration = static function () use ($db, $migration): void {
+    $db->multi_query($migration);
+    do {
+        $r = $db->store_result();
+        if ($r instanceof mysqli_result) {
+            $r->free();
+        }
+    } while ($db->more_results() && $db->next_result());
+};
+$runMigration();
+check('H7 the upgrade leaves a typed name alone', $row(1)['copyrightOrg'] === 'Renamed Trustees Ltd');
+$holds('Organisation');
+$runMigration();
+$once = $row(1)['copyrightOrg'];
+$runMigration();
+check('H8 the upgrade empties the placeholder, and is safe to run twice', $once === null && $row(1)['copyrightOrg'] === null);
 
 head('F. Two organisations');
 run($db, "INSERT INTO `tblSites` (`siteName`, `siteKey`, `timezone`, `isActive`) VALUES ('Selftest second organisation', 'ol-other', 'Europe/London', 1)");

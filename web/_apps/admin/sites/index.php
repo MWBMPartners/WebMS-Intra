@@ -172,7 +172,9 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
     $sKey       = htmlspecialchars($site['siteKey'], ENT_QUOTES, 'UTF-8');
     $sHost      = htmlspecialchars($site['hostPattern'] ?? '—', ENT_QUOTES, 'UTF-8');
     $sColor     = htmlspecialchars($site['primaryColor'] ?? '#0d6efd', ENT_QUOTES, 'UTF-8');
-    $sCopyright = htmlspecialchars($site['copyrightOrg'] ?? '—', ENT_QUOTES, 'UTF-8');
+    $sCopyright = Site::isCopyrightPlaceholder((string) ($site['copyrightOrg'] ?? '')) === true
+        ? 'The organisation\'s name'
+        : htmlspecialchars((string) $site['copyrightOrg'], ENT_QUOTES, 'UTF-8');
     // 🕰️ The zone exactly as stored, and whether it is a zone name (#604).
     //    Site::timezone() answers UTC for stored text that is not one, so the
     //    card says so instead of showing text the portal is not using.
@@ -332,7 +334,8 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                 </div>
                 <div class="mb-3">
                     <label for="formCopyrightOrg" class="form-label">Copyright Organisation</label>
-                    <input type="text" class="form-control" id="formCopyrightOrg" name="copyrightOrg" maxlength="255">
+                    <input type="text" class="form-control" id="formCopyrightOrg" name="copyrightOrg" maxlength="255" aria-describedby="formCopyrightOrgHelp">
+                    <div class="form-text" id="formCopyrightOrgHelp">The name in the copyright line at the foot of every page. Leave this empty to use the organisation's name, including after you rename it.</div>
                 </div>
                 <div class="mb-3">
                     <label for="formTimezone" class="form-label">Time zone</label>

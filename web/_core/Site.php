@@ -455,6 +455,42 @@ class Site
         return $logo !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($logo) !== null;
     }
 
+    /** What the install script used to store as the first organisation's copyright name. Nobody typed it. */
+    public const COPYRIGHT_PLACEHOLDER = 'Organisation';
+
+    /**
+     * Whose name goes in the "(c)" line at the foot of every page (#1225).
+     *
+     * The ONE place that decides it. A copyright name an administrator typed
+     * at Admin, Organisations is always used. An empty one, or the word the
+     * install script used to store there ("Organisation"), means the
+     * organisation's own name, read now, so a rename is followed.
+     *
+     * The setting `site.copyrightOrg` is deliberately not asked: it is seeded
+     * with the software publisher's name, and it used to put that name on a
+     * customer's pages whenever their copyright box was empty.
+     */
+    public static function copyrightHolder(): string
+    {
+        $site  = self::$currentSite ?? [];
+        $typed = trim((string) ($site['copyrightOrg'] ?? ''));
+        if ($typed !== '' && self::isCopyrightPlaceholder($typed) === false) {
+            return $typed;
+        }
+        foreach ([$site['siteName'] ?? '', App::settings('site.name') ?? ''] as $name) {
+            if (is_string($name) === true && trim($name) !== '') {
+                return trim($name);
+            }
+        }
+
+        return self::productName();
+    }
+
+    public static function isCopyrightPlaceholder(string $stored): bool
+    {
+        return trim($stored) === '' || trim($stored) === self::COPYRIGHT_PLACEHOLDER;
+    }
+
     /**
      * The logo of the product this installation chose, as a path under
      * /assets/ (a file the web server answers itself, so it carries no

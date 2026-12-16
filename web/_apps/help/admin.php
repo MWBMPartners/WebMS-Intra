@@ -201,7 +201,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
         <div class="list-group-item d-flex flex-column flex-sm-row gap-1 gap-sm-2">
             <code class="text-nowrap">site.copyrightOrg</code>
-            <span class="text-secondary">-- Organisation name shown in the footer copyright notice.</span>
+            <span class="text-secondary">-- No longer used. The footer copyright name is set at Admin, Organisations, and is the organisation's name when left empty.</span>
         </div>
         <div class="list-group-item d-flex flex-column flex-sm-row gap-1 gap-sm-2">
             <code class="text-nowrap">expenses.enabled</code>
@@ -259,7 +259,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1"><i class="fa-solid fa-copyright"></i></span>
             <div>
                 <strong>Copyright organisation</strong>
-                <p class="mb-0 small text-secondary">Name shown in the footer copyright line. Defaults to "MWBM Partners Ltd" if blank.</p>
+                <p class="mb-0 small text-secondary">Name shown in the footer copyright line. Leave it blank to show the organisation's name.</p>
             </div>
         </div>
     </div>

@@ -1968,7 +1968,7 @@ COMMENT='Recurring tasks and reminders';
 --    when the migrations were consolidated into this file — restored
 --    here. Idempotent: re-runs skip via `WHERE NOT EXISTS`.
 INSERT INTO `tblSites` (`siteID`, `siteName`, `siteKey`, `copyrightOrg`, `timezone`)
-SELECT 1, 'Portal', 'default', 'Organisation', 'UTC'
+SELECT 1, 'Portal', 'default', NULL, 'UTC'
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tblSites` WHERE `siteID` = 1);
 
@@ -12325,3 +12325,8 @@ INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('324_organisation_logo_r
 -- The column is inline in CREATE TABLE `tblSites` above; an existing database
 -- gets it from the migration, which the installer replays.
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('329_header_logo_only.sql');
+
+-- ── from 330_copyright_placeholder.sql (#1225) ──────────────────────────────
+-- Nothing to do on a new database: organisation 1 is seeded above with no
+-- copyright name, which means "the organisation's name".
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('330_copyright_placeholder.sql');
