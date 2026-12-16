@@ -2420,7 +2420,7 @@ ok('THE GENERAL SETTINGS EDITOR REFUSES every change to a giving-records setting
     implode(' | ', [$saidEdit, $saidYears, $saidAdd, $saidDelete, $saidRootEdit, $saidRootOwn, $saidRootDel, $saidCeiling]));
 ok('...and the list offers no Edit or Delete button for those rows, only a link to the page where they are changed',
     $listPage['status'] === 200 && str_contains($listPage['body'], 'data-setting-key="giving.retention.hold"') === true
-    && str_contains($listPage['body'], 'data-key="giving.retention.') === false && str_contains($listPage['body'], 'Delete setting: giving.retention.') === false
+    && str_contains($listPage['body'], 'data-key="giving.retention.') === false && str_contains($listPage['body'], '&quot; (giving.retention.') === false
     && str_contains($listPage['body'], 'href="' . ADDR_A . '/admin/settings/giving-records">Changed at Admin, Giving records</a>') === true,
     'HTTP ' . $listPage['status']);
 
