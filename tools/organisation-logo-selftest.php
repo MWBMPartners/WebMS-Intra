@@ -575,7 +575,9 @@ $login = $signedOut('/login')['body'];
 check('I1 the sign-in page has the built-in logo for each theme',
     preg_match('#<img src="(/assets/images/[^"]*)logo\.svg" alt="[^"]+" class="portal-logo portal-logo-light mb-2"[^>]*><img src="\1logo-dark\.svg" alt="[^"]+" class="portal-logo portal-logo-dark mb-2"#', $login) === 1, substr($login, (int) strpos($login, '<img'), 500));
 $html = $brand();
-check('I2 and so has the top of every page', str_contains($html, 'portal-logo-light') && str_contains($html, 'logo-dark.svg') && str_contains($html, 'portal-logo-dark'), $html);
+check('I2 the top of every page, with the name, shows the square emblem and not the wordmark', substr_count($html, '<img') === 1
+    && preg_match('#<img src="/assets/images/[^"]*icon\.svg" alt="" width="28" height="28">#', $html) === 1
+    && str_contains($html, 'logo.svg') === false && str_contains($html, 'logo-dark.svg') === false, $html);
 $css = (string) file_get_contents($repo . $sep . 'web' . $sep . 'public_html' . $sep . 'assets' . $sep . 'css' . $sep . 'portal.css');
 check('I3 the stylesheet picks between them by the theme in force', str_contains($css, '.portal-logo-dark { display: none !important; }')
     && str_contains($css, '[data-bs-theme="dark"] .portal-logo-light { display: none !important; }')
@@ -592,6 +594,10 @@ $lightName = $nameOf((string) $row(1)['logoPath']);
 $login = $signedOut('/login')['body'];
 check('I5 an uploaded logo with no dark one is shown once, on the light backing', $lightName !== ''
     && substr_count($login, 'brand/logo?f=') === 1 && str_contains($login, 'portal-logo-backing') && str_contains($login, 'logo-dark.svg') === false);
+$html = $brand();
+check('I5b beside the name, an uploaded logo keeps its own shape', str_contains($html, 'brand/logo?f=' . $lightName) && str_contains($html, 'portal-navbar-logo-own')
+    && str_contains($html, 'width="28"') === false
+    && preg_match('#img\.portal-navbar-logo-own \{\s*height: 1\.75rem;\s*width: auto;\s*max-width: 6rem;\s*object-fit: contain;#', $css) === 1, $html);
 $held = $stored();
 $page = $save(1, ['logoDarkFile' => $fixture('evil-dark.svg', $svg), 'copyrightOrg' => 'Must Not Land']);
 check('I6 an SVG as the dark logo is refused and nothing is saved', str_contains($page, 'The logo for dark backgrounds: ')

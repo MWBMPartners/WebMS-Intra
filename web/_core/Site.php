@@ -562,6 +562,30 @@ class Site
         return $img($logo['light'], 'portal-logo-light') . $img($logo['dark'], 'portal-logo-dark');
     }
 
+    /** Is the current organisation showing a logo of its own, rather than the product's? */
+    public static function hasOwnLogo(): bool
+    {
+        $stored = (string) ((self::$currentSite ?? [])['logoPath'] ?? '');
+
+        return $stored !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($stored) !== null;
+    }
+
+    /**
+     * The square emblem that ships beside the product's logo, for places too
+     * small for the wordmark. Drawn to suit a light and a dark page alike, so
+     * it has no dark copy.
+     */
+    public static function brandIconPath(): string
+    {
+        $icon = dirname(self::brandLogoPath()) . '/icon.svg';
+        if (defined('PORTAL_WEBROOT') === true
+            && is_file(PORTAL_WEBROOT . str_replace('/', DIRECTORY_SEPARATOR, $icon)) === true) {
+            return $icon;
+        }
+
+        return '/assets/images/icon.svg';
+    }
+
     /**
      * The logo of the product this installation chose, as a path under
      * /assets/ (a file the web server answers itself, so it carries no

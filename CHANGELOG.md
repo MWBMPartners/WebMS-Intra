@@ -28,6 +28,7 @@
 ### The right logo in dark mode
 
 - Every built-in logo has a copy with light lettering (`logo-dark.svg`, the same drawing with only its ink and grey colours changed). `Site::logoImages()` prints the logo for the top bar and the sign-in page, and the stylesheet shows the one that fits the theme in force, following the theme switch and the system setting without a reload. E-mails and PDFs keep the ordinary logo.
+- Beside the organisation's name, the top bar shows the product's square emblem instead of squeezing its wide wordmark into 28 pixels; an uploaded logo keeps its own shape.
 - An organisation can upload an optional "Logo for dark backgrounds" (`tblSites.logoDarkPath`, migration 331). Without one, its logo is shown on a light backing in dark mode.
 
 ### The footer's copyright line names the organisation (#1225)

@@ -100,10 +100,11 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
         ?>
         <a class="navbar-brand d-flex align-items-center gap-2<?php echo ($navLogoOnly === true) ? ' portal-navbar-brand-logo-only' : ''; ?>" href="<?php echo htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8'); ?>" title="<?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?>">
             <?php if ($navLogoOnly === true): ?>
-            <?php $navFallback = Site::brandLogoPath(); ?>
-            <?php echo Site::logoImages($navSiteName, ' data-fallback-src="' . htmlspecialchars($navFallback, ENT_QUOTES, 'UTF-8') . '" data-fallback-dark-src="' . htmlspecialchars((string) Site::darkSiblingOf($navFallback), ENT_QUOTES, 'UTF-8') . '"'); ?>
+            <?php echo Site::logoImages($navSiteName, ' data-fallback-src="' . htmlspecialchars(Site::brandIconPath(), ENT_QUOTES, 'UTF-8') . '"'); ?>
+            <?php elseif (Site::hasOwnLogo() === true): ?>
+            <?php echo Site::logoImages('', '', 'portal-navbar-logo-own'); ?>
             <?php else: ?>
-            <?php echo Site::logoImages('', ' width="28" height="28"'); ?>
+            <img src="<?php echo htmlspecialchars(Site::brandIconPath(), ENT_QUOTES, 'UTF-8'); ?>" alt="" width="28" height="28">
             <?php endif; ?>
             <span class="portal-navbar-name<?php echo ($navShowSiteSwitcher === true) ? ' portal-navbar-name-beside-switcher' : ''; ?>"<?php echo ($navLogoOnly === true) ? ' hidden' : ''; ?>><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
         </a>
@@ -122,16 +123,13 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 if (done) { return; }
                 done = true;
                 brand.classList.remove('portal-navbar-brand-logo-only');
-                var each = brand.querySelectorAll('img');
-                for (var i = 0; i < each.length; i++) {
-                    var isDark = each[i] === dark;
-                    var to = each[i].getAttribute(isDark ? 'data-fallback-dark-src' : 'data-fallback-src');
-                    if (isDark && !to) { darkFailed(); continue; }
-                    each[i].alt = '';
-                    each[i].width = 28;
-                    each[i].height = 28;
-                    each[i].src = to;
-                }
+                // The product's square emblem, which suits both themes.
+                if (dark) { dark.remove(); dark = null; }
+                img.className = '';
+                img.alt = '';
+                img.width = 28;
+                img.height = 28;
+                img.src = img.getAttribute('data-fallback-src');
                 brand.querySelector('.portal-navbar-name').hidden = false;
             }
             // Only the dark-background picture is unusable: the ordinary one

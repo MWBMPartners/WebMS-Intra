@@ -30,6 +30,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Lists no longer cut off their last column (usually the buttons) on a computer screen, for example on Admin,
   Migrations and on Settings. Several other places where long names, e-mail addresses, rows of buttons or tables
   were cut off or made a page scroll sideways are fixed as well.
+- The small logo beside your organisation's name at the top of each page is no longer squashed: the built-in logos show their square emblem there, and your own logo keeps its shape.
 - In dark mode the logo can be read: the built-in logos switch to a version with light lettering by themselves. You can upload a light version of your own logo at Admin, Organisations, Edit ("Logo for dark backgrounds"); without one, your logo is shown on a light patch in dark mode.
 - The copyright line at the foot of each page now shows your organisation's name. It used to say "Organisation". A different copyright name typed at Admin, Organisations is still used.
 - At the top of every page you can now show your logo on its own, without your organisation's name beside it. Choose it at Admin, Organisations, Edit: "At the top of every page, show". If no logo is uploaded, or it cannot be loaded, the name is shown as before.

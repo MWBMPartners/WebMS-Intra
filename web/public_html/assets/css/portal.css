@@ -374,6 +374,15 @@ textarea:focus-visible,
     border-radius: var(--portal-radius-sm);
 }
 
+/* An organisation's own logo beside its name: the old 28px height, and as wide
+   as its own shape needs, up to a limit that leaves room for the name. */
+.portal-navbar .navbar-brand img.portal-navbar-logo-own {
+    height: 1.75rem;
+    width: auto;
+    max-width: 6rem;
+    object-fit: contain;
+}
+
 /* "Logo only" (Admin, Organisations). The brand loses its padding and the logo
    takes that room instead, so the bar stays the height it always was. A wide
    logo is scaled down to fit, never cropped or stretched. */
