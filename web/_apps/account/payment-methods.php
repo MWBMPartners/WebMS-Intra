@@ -58,7 +58,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="portal-data-list">
             <?php foreach ($methods as $m): ?>
                 <div class="row py-2 border-bottom align-items-center">
-                    <div class="col-md-3"><span class="badge bg-secondary"><?php echo htmlspecialchars((string) $m['provider'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                    <div class="col-md-3"><span class="badge bg-secondary"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $m['provider']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                     <div class="col-md-5"><?php echo htmlspecialchars((string) ($m['label'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ((int) $m['isDefault'] === 1): ?><span class="badge bg-success ms-1">default</span><?php endif; ?>
                     </div>

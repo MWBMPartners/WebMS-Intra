@@ -135,7 +135,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <h1 class="mb-2"><?php echo htmlspecialchars((string) $rec['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
 <p class="text-secondary mb-4">
-    <span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $rec['kind'], ENT_QUOTES, 'UTF-8'); ?></span>
+    <span class="badge bg-light text-dark"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $rec['kind']), ENT_QUOTES, 'UTF-8'); ?></span>
     <?php if ($presenter !== ''): ?>· <?php echo htmlspecialchars($presenter, ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
     <?php if ($rec['recordedAt'] !== null): ?>· <?php echo htmlspecialchars(date('l, j F Y', (int) strtotime((string) $rec['recordedAt'])), ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
     <?php if ($rec['durationSeconds'] !== null): ?>· <?php echo htmlspecialchars(Recordings::formatDuration((int) $rec['durationSeconds']), ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>

@@ -80,7 +80,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     &middot; Expires <?php echo htmlspecialchars(date('j M Y', strtotime((string) $r['expiresAt'])), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="portal-data-row-aside">
-                    <span class="badge bg-secondary"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="badge bg-secondary"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                 </div>
             </div>
         <?php endforeach; ?>

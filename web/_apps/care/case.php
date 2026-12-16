@@ -111,7 +111,7 @@ $csrf = Auth::csrfToken();
 </div>
 
 <h1 class="mb-1"><?php echo htmlspecialchars((string) $case['personName'], ENT_QUOTES, 'UTF-8'); ?></h1>
-<p class="text-muted"><?php echo htmlspecialchars((string) $case['category'], ENT_QUOTES, 'UTF-8'); ?> &middot; opened <?php echo htmlspecialchars(date('j M Y', strtotime((string) $case['openedAt'])), ENT_QUOTES, 'UTF-8'); ?> &middot; status: <strong><?php echo htmlspecialchars((string) $case['status'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
+<p class="text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $case['category']), ENT_QUOTES, 'UTF-8'); ?> &middot; opened <?php echo htmlspecialchars(date('j M Y', strtotime((string) $case['openedAt'])), ENT_QUOTES, 'UTF-8'); ?> &middot; status: <strong><?php echo htmlspecialchars((string) $case['status'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
 <p><?php echo htmlspecialchars((string) $case['summary'], ENT_QUOTES, 'UTF-8'); ?></p>
 
 <div class="card mb-3">
@@ -156,7 +156,7 @@ $csrf = Auth::csrfToken();
                     <p class="mb-1 small text-muted">
                         <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $v['visitedAt'])), ENT_QUOTES, 'UTF-8'); ?>
                         &middot; <strong><?php echo htmlspecialchars((string) ($v['visitorName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></strong>
-                        &middot; <?php echo htmlspecialchars((string) $v['kind'], ENT_QUOTES, 'UTF-8'); ?>
+                        &middot; <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $v['kind']), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($v['followUpAt'] !== null): ?>
                             &middot; <span class="badge bg-info text-dark">Follow up: <?php echo htmlspecialchars(date('j M', strtotime((string) $v['followUpAt'])), ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>

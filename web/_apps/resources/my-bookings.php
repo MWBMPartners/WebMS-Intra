@@ -118,7 +118,7 @@ $csrf = Auth::csrfToken();
                             → <?php echo htmlspecialchars(I18n::formatClockDateTime((string) $r['endAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         </div>
                         <div class="col-md-3 small text-muted"><?php echo htmlspecialchars((string) ($r['purpose'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-1"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-1"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2 text-end">
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('resources/action'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">

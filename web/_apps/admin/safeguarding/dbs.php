@@ -93,7 +93,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card-body small">
             <strong>Settings</strong> — gate coordinator role on valid DBS:
             <span class="badge <?php echo $requireForCoords === '1' ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $requireForCoords === '1' ? 'ENFORCED' : 'Not enforced'; ?></span>
-            <span class="text-muted">(toggle <code>safeguarding.dbs_required_for_coordinators</code> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings</a>)</span><br>
+            <span class="text-muted">(toggle <?php echo \Portal\Core\SettingLabels::mention('safeguarding.dbs_required_for_coordinators'); ?> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings</a>)</span><br>
             Renewal warning: <strong><?php echo $warningDays; ?> days</strong>
         </div>
     </div>

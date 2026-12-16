@@ -222,7 +222,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-row-main">
                     <strong><?php echo htmlspecialchars((string) $c['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong>
                     <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars((string) $c['decision'], ENT_QUOTES, 'UTF-8'); ?></span>
-                    <span class="badge <?php echo $badge; ?> ms-1"><?php echo htmlspecialchars(ucfirst((string) $c['status']), ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="badge <?php echo $badge; ?> ms-1"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                     <div class="small text-muted">
                         <?php if (!empty($c['email'])): ?>
                             <?php echo htmlspecialchars((string) $c['email'], ENT_QUOTES, 'UTF-8'); ?> &middot;

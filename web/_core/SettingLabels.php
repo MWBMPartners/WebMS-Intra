@@ -59,4 +59,19 @@ final class SettingLabels
     {
         return self::data()['groups'][$group][1] ?? '';
     }
+
+    /**
+     * HTML for naming a setting inside a sentence on an administrator's page:
+     * its plain-English name, with the key small and muted after it for whoever
+     * is talking to support. Already escaped.
+     */
+    public static function mention(string $key): string
+    {
+        $esc = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $name = self::name($key);
+        if ($name === $key) {
+            return '<code class="text-break">' . $esc($key) . '</code>';
+        }
+        return '&ldquo;' . $esc($name) . '&rdquo; <code class="small text-secondary text-break">' . $esc($key) . '</code>';
+    }
 }

@@ -81,7 +81,7 @@ $newsletterRoute = strtolower(trim((string) Settings::get('newsletter.provider',
             effect and your newsletters go out through the portal&rsquo;s own e-mail
             settings instead. Nothing is lost and nothing is failing &mdash; but if you
             meant to use an outside service, it is not in use. Set
-            <code>newsletter.provider</code> back to <code>internal</code> to stop this
+            <?php echo \Portal\Core\SettingLabels::mention('newsletter.provider'); ?> back to <code>internal</code> to stop this
             message.
         </div>
     </div>
@@ -122,7 +122,7 @@ $newsletterRoute = strtolower(trim((string) Settings::get('newsletter.provider',
                                 <div class="small text-muted"><?php echo htmlspecialchars((string) $r['subject'], ENT_QUOTES, 'UTF-8'); ?></div>
                             <?php endif; ?>
                         </div>
-                        <div class="col-md-2"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2 small text-muted">
                             <?php if ($r['sentAt'] !== null): ?>
                                 Sent <?php echo htmlspecialchars(date('j M, H:i', (int) strtotime((string) $r['sentAt'])), ENT_QUOTES, 'UTF-8'); ?>

@@ -81,7 +81,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-2 small">
                             <?php echo htmlspecialchars(date('D j M Y', strtotime((string) $p['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>
                         </div>
-                        <div class="col-md-2"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars((string) $p['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $p['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2 small text-muted"><?php echo (int) $p['itemCount']; ?> items</div>
                         <div class="col-md-3 text-end">
                             <a href="<?php echo htmlspecialchars(Site::url('service-plans/edit'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $p['planID']; ?>" class="btn btn-outline-primary btn-sm"><?php echo $canEditPlans === true ? 'Edit' : 'View'; ?></a>

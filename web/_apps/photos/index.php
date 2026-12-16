@@ -77,7 +77,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="card-body">
                         <h5><a href="<?php echo htmlspecialchars(Site::url('photos/album'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $a['albumID']; ?>" class="text-decoration-none"><?php echo htmlspecialchars((string) $a['name'], ENT_QUOTES, 'UTF-8'); ?></a></h5>
                         <p class="small text-muted mb-0">
-                            <span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $a['visibility'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="badge bg-light text-dark"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $a['visibility']), ENT_QUOTES, 'UTF-8'); ?></span>
                         </p>
                     </div>
                 </div>

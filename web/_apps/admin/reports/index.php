@@ -266,7 +266,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         ?>
                         <div class="mb-2">
                             <div class="d-flex justify-content-between small">
-                                <span><?php echo htmlspecialchars($es['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                <span><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value($es['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                                 <span><?php echo (int) $es['cnt']; ?> (<?php echo $pct; ?>%)</span>
                             </div>
                             <div class="progress" style="height:8px;">

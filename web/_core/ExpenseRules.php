@@ -299,7 +299,7 @@ final class ExpenseRules
             ? 'Nobody can give that approval at the moment: the only person with the Treasurer role is the person making this claim, and nobody may approve their own claim.'
             : 'Nobody can give that approval at the moment: nobody has the Treasurer role.';
 
-        return $missing . ' An administrator can give somebody else the Treasurer role, or switch off the rule that large claims need a treasurer\'s approval (the setting expenses.requireTreasuryApproval).';
+        return $missing . ' An administrator can give somebody else the Treasurer role, or switch off the rule that large claims need a treasurer\'s approval (Settings, Expense claims, "Large claims need a treasurer").';
     }
 
     /**

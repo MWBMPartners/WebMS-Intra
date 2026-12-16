@@ -255,7 +255,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <label class="form-label" for="frequency">Frequency (recurring only)</label>
                         <select class="form-select" id="frequency" name="frequency">
                             <?php foreach (Venues::FREQUENCIES as $f): ?>
-                                <option value="<?php echo $esc($f); ?>" <?php echo $params['frequency'] === $f ? 'selected' : ''; ?>><?php echo ucfirst($esc($f)); ?></option>
+                                <option value="<?php echo $esc($f); ?>" <?php echo $params['frequency'] === $f ? 'selected' : ''; ?>><?php echo $esc(\Portal\Core\PlainLabels::value((string) $f)); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

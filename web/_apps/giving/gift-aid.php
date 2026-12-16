@@ -105,7 +105,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-1 border-bottom small">
                         <div class="col-md-3">
                             <?php $cls = match ((string) $m['status']) { 'active' => 'success', 'lapsed' => 'warning', default => 'secondary' }; ?>
-                            <span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $m['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $m['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                         </div>
                         <div class="col-md-3"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $m['validFrom'])), ENT_QUOTES, 'UTF-8'); ?>
                             → <?php echo $m['validTo'] !== null ? htmlspecialchars(date('d/m/Y', (int) strtotime((string) $m['validTo'])), ENT_QUOTES, 'UTF-8') : 'ongoing'; ?>
@@ -172,7 +172,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php foreach ($all as $a): ?>
                     <div class="row py-1 border-bottom small">
                         <div class="col-md-4"><strong><?php echo htmlspecialchars((string) $a['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
-                        <div class="col-md-2"><span class="badge bg-secondary"><?php echo htmlspecialchars((string) $a['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-secondary"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $a['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-4 text-muted"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $a['validFrom'])), ENT_QUOTES, 'UTF-8'); ?>
                             → <?php echo $a['validTo'] !== null ? htmlspecialchars(date('d/m/Y', (int) strtotime((string) $a['validTo'])), ENT_QUOTES, 'UTF-8') : 'ongoing'; ?>
                         </div>

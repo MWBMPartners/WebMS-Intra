@@ -63,7 +63,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <h1 class="mb-3"><?php echo htmlspecialchars((string) $album['name'], ENT_QUOTES, 'UTF-8'); ?>
-    <span class="badge bg-light text-dark ms-2"><?php echo htmlspecialchars((string) $album['visibility'], ENT_QUOTES, 'UTF-8'); ?></span>
+    <span class="badge bg-light text-dark ms-2"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $album['visibility']), ENT_QUOTES, 'UTF-8'); ?></span>
 </h1>
 <?php if (($album['description'] ?? '') !== ''): ?>
     <p class="text-secondary"><?php echo htmlspecialchars((string) $album['description'], ENT_QUOTES, 'UTF-8'); ?></p>

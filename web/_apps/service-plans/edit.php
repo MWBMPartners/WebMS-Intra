@@ -73,7 +73,7 @@ if ($canEditPlans === false) {
     <h1 class="mb-1"><?php echo htmlspecialchars((string) $plan['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
     <p class="text-secondary">
         <?php echo htmlspecialchars(date('l j F Y', strtotime((string) $plan['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>
-        &middot; status: <strong><?php echo htmlspecialchars((string) $plan['status'], ENT_QUOTES, 'UTF-8'); ?></strong>
+        &middot; status: <strong><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $plan['status']), ENT_QUOTES, 'UTF-8'); ?></strong>
     </p>
     <div class="alert alert-info small">You can read this service plan. Changing or publishing it is for administrators and the people they have given that job to.</div>
     <div class="card mb-3">
@@ -218,7 +218,7 @@ $sectionTypes = [
         <h1 class="mb-1"><?php echo htmlspecialchars((string) $plan['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-secondary mb-0">
             <?php echo htmlspecialchars(date('l j F Y', strtotime((string) $plan['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>
-            &middot; status: <strong><?php echo htmlspecialchars((string) $plan['status'], ENT_QUOTES, 'UTF-8'); ?></strong>
+            &middot; status: <strong><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $plan['status']), ENT_QUOTES, 'UTF-8'); ?></strong>
         </p>
     </div>
     <div>
@@ -254,7 +254,7 @@ $sectionTypes = [
                 <label class="form-label small">Status</label>
                 <select name="status" class="form-select form-select-sm">
                     <?php foreach (['draft','published','archived'] as $s): ?>
-                        <option value="<?php echo $s; ?>" <?php echo $plan['status'] === $s ? 'selected' : ''; ?>><?php echo $s; ?></option>
+                        <option value="<?php echo $s; ?>" <?php echo $plan['status'] === $s ? 'selected' : ''; ?>><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $s), ENT_QUOTES, 'UTF-8'); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>

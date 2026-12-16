@@ -137,8 +137,8 @@ $csrf = Auth::csrfToken();
                 ?>
                     <div class="row py-2 border-bottom align-items-center">
                         <div class="col-md-3"><a href="<?php echo htmlspecialchars(Site::url('care/case'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $c['caseID']; ?>"><strong><?php echo htmlspecialchars((string) $c['personName'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
-                        <div class="col-md-2"><span class="badge bg-<?php echo $statusClass; ?>"><?php echo htmlspecialchars((string) $c['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
-                        <div class="col-md-2"><span class="text-muted small"><?php echo htmlspecialchars((string) $c['category'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-<?php echo $statusClass; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="text-muted small"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['category']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 small"><?php echo htmlspecialchars((string) $c['summary'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 small text-muted">
                             <?php echo $c['lastVisit'] !== null ? 'Last contact: ' . htmlspecialchars(date('j M', strtotime((string) $c['lastVisit'])), ENT_QUOTES, 'UTF-8') : 'No contact yet'; ?>

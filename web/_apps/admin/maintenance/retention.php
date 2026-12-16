@@ -884,7 +884,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-md-6">
         <div class="card shadow-sm">
             <div class="card-body">
-                <h2 class="h6"><i class="fa-solid fa-list-check me-1"></i>Activity Logs (<code>tblActivityLogs</code>)</h2>
+                <h2 class="h6"><i class="fa-solid fa-list-check me-1"></i>Activity Logs</h2>
                 <?php /* 📜 #932: either figure may be "never" (0). Said in words, never as
                          "0 days", which would read as "deleted at once" — the opposite. */ ?>
                 <p class="text-muted small mb-2" data-activity-log-in-force="<?php echo (int) $activityDays; ?>">
@@ -893,7 +893,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php else: ?>
                         Kept for <strong><?php echo (int) $activityDays; ?> days</strong> for your organisation
                     <?php endif; ?>
-                    (setting: <code>audit.retentionDays</code>, set
+                    (setting: <?php echo \Portal\Core\SettingLabels::mention('audit.retentionDays'); ?>, set
                     <a href="#activity-log-retention">below</a>).
                     Each organisation uses its own figure, held to what this installation allows:
                     <?php if ($activityInstallationDays === ActivityLogRetention::NEVER): ?>
@@ -918,10 +918,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-md-6">
         <div class="card shadow-sm">
             <div class="card-body">
-                <h2 class="h6"><i class="fa-solid fa-triangle-exclamation me-1"></i>Error Log (<code>tblErrors</code>)</h2>
+                <h2 class="h6"><i class="fa-solid fa-triangle-exclamation me-1"></i>Error Log</h2>
                 <p class="text-muted small mb-2">
                     Kept for <strong><?php echo $errorDays; ?> days</strong> for your organisation
-                    (setting: <code>errors.retentionDays</code>).
+                    (setting: <?php echo \Portal\Core\SettingLabels::mention('errors.retentionDays'); ?>).
                     Each organisation uses its own figure, held to the
                     <strong><?php echo $errorInstallationDays; ?> days</strong> this installation
                     allows. Faults recorded with no organisation follow the installation's figure.
@@ -1083,7 +1083,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12" id="geocode-cache-retention">
         <div class="card shadow-sm border-primary" data-geocode-retention-card="1">
             <div class="card-body" data-geocode-cache-in-force="<?php echo (int) $gcrSiteDays; ?>">
-                <h2 class="h6"><i class="fa-solid fa-map-location-dot me-1"></i>How long remembered map answers are kept (<code>tblGeocodeCache</code>)</h2>
+                <h2 class="h6"><i class="fa-solid fa-map-location-dot me-1"></i>How long remembered map answers are kept</h2>
                 <p class="small text-muted" data-geocode-card-words="1"><?php echo htmlspecialchars($gcrExplained, ENT_QUOTES, 'UTF-8'); ?></p>
                 <p class="mb-2">Answers that would be deleted now:
                     <strong data-geocode-cache-due="<?php echo (int) $preview['geocodeCache']; ?>"><?php echo $preview['geocodeCache'] >= 0 ? number_format($preview['geocodeCache']) : 'could not be counted'; ?></strong></p>
@@ -1122,7 +1122,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12">
         <div class="card shadow-sm border-warning">
             <div class="card-body">
-                <h2 class="h6"><i class="fa-solid fa-child-reaching me-1"></i>Event Registrations (<code>tblEventRegistrations</code>)</h2>
+                <h2 class="h6"><i class="fa-solid fa-child-reaching me-1"></i>Event Registrations</h2>
                 <p class="text-muted small mb-2">
                     <?php // 🧒 #816: asked of the one reader the clear-out uses, so this
                           //    card and the job cannot disagree about this organisation's period. ?>
@@ -1130,7 +1130,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php $regRuns = \Portal\Core\RegistrationRetention::clearOutRunsForSite(\Portal\Core\Site::id()); ?>
                     <?php if ($regRuns === false): ?>
                         <strong data-registration-clear-out-off="1">The clear-out is switched off for your organisation, so none are deleted</strong>
-                        (setting: <code>events.registrationRetentionRun</code>). When it is on, they are
+                        (setting: <?php echo \Portal\Core\SettingLabels::mention('events.registrationRetentionRun'); ?>). When it is on, they are
                     <?php endif; ?>
                     <?php echo $regDays === 0 ? '<strong>kept indefinitely</strong> for your organisation' : '<strong>kept for ' . $regDays . ' days</strong> after the event for your organisation'; ?>
                     (set at
@@ -1155,7 +1155,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-body">
-                <h2 class="h6"><i class="fa-solid fa-door-open me-1"></i>Anonymous check-in detail (<code>tblAnonymousCheckins</code>)</h2>
+                <h2 class="h6"><i class="fa-solid fa-door-open me-1"></i>Anonymous check-in detail</h2>
                 <p class="text-muted small mb-2">
                     <?php /* 🚧 #685 — ASKED OF THE READER THE SWEEP ITSELF USES, not of the
                              merged settings array. `readRetentionDays()` holds an organisation
@@ -1196,7 +1196,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     );
                     ?>
                     Kept for <strong><?php echo (int) \Portal\Core\AnonymousCheckins::readRetentionDays(Site::id()); ?> days</strong>
-                    for your organisation (setting: <code>attend.detailRetentionDays</code>,
+                    for your organisation (setting: <?php echo \Portal\Core\SettingLabels::mention('attend.detailRetentionDays'); ?>,
                     held to what this installation allows).
                     Each organisation uses its own setting.
                     <?php if ($acForEverAllowed === true) { ?>
@@ -1233,7 +1233,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-body">
-                <h2 class="h6"><i class="fa-solid fa-receipt me-1"></i>Giving records that kept an erased donor's name (<code>tblGivingKeptDonors</code>)</h2>
+                <h2 class="h6"><i class="fa-solid fa-receipt me-1"></i>Giving records that kept an erased donor's name</h2>
                 <p class="text-muted small mb-2">
                     Each organisation sets how long, at
                     <a href="<?php echo htmlspecialchars(Site::url('admin/settings/giving-records'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Settings, Giving records</a>.
@@ -1282,7 +1282,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php else: ?>
                 Admin, Scheduled jobs (a global administrator&rsquo;s page),
             <?php endif; ?>
-            which makes the token (<code>maintenance.cronToken</code>) and gives you the line to paste into your
+            which makes the token (<?php echo \Portal\Core\SettingLabels::mention('maintenance.cronToken'); ?>) and gives you the line to paste into your
             hosting panel. The line calls:
         </p>
         <pre class="small mb-0"><code>curl -s "https://&lt;your-portal&gt;/cron/retention-sweep?token=&lt;TOKEN&gt;"</code></pre>

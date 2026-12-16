@@ -132,7 +132,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <strong><?php echo htmlspecialchars((string) $en['name'], ENT_QUOTES, 'UTF-8'); ?></strong>
                         </a>
                         <span class="badge bg-<?php echo $sColor; ?> ms-1">
-                            <?php echo htmlspecialchars(ucfirst((string) $en['status']), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $en['status']), ENT_QUOTES, 'UTF-8'); ?>
                         </span>
                         <?php if (empty($en['description']) === false): ?>
                             <div class="small text-muted"><?php echo htmlspecialchars((string) $en['description'], ENT_QUOTES, 'UTF-8'); ?></div>

@@ -129,7 +129,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($albums as $a): ?>
                 <div class="row py-2 border-bottom align-items-center">
                     <div class="col-md-4"><strong><?php echo htmlspecialchars((string) $a['name'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
-                    <div class="col-md-3"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $a['visibility'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                    <div class="col-md-3"><span class="badge bg-light text-dark"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $a['visibility']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                     <div class="col-md-3 small text-muted"><?php echo (int) $a['photoCount']; ?> photo<?php echo (int) $a['photoCount'] === 1 ? '' : 's'; ?></div>
                     <div class="col-md-2 text-end">
                         <form method="post" class="d-inline">

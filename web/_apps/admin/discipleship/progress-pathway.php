@@ -184,7 +184,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <strong><?php echo htmlspecialchars((string) $m['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong>
                         </a>
                         <span class="badge bg-<?php echo $sColor; ?> ms-1">
-                            <?php echo htmlspecialchars(ucfirst((string) $m['status']), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $m['status']), ENT_QUOTES, 'UTF-8'); ?>
                         </span>
                         <div class="progress mt-2" style="height:8px;max-width:16rem;">
                             <div class="progress-bar bg-<?php echo $sColor; ?>" role="progressbar" style="width:<?php echo $pct; ?>%;"

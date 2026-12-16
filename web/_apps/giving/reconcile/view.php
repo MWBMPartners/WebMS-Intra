@@ -408,7 +408,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                             <input type="hidden" name="action" value="match-entry">
                                             <input type="hidden" name="txnID" value="<?php echo $txnId; ?>">
                                             <input type="hidden" name="entryID" value="<?php echo (int) $sug['id']; ?>">
-                                            <span class="flex-grow-1"><?php echo htmlspecialchars((string) $sug['donor'], ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars((string) $sug['method'], ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars(date('d/m', (int) strtotime((string) $sug['date'])), ENT_QUOTES, 'UTF-8'); ?></span>
+                                            <span class="flex-grow-1"><?php echo htmlspecialchars((string) $sug['donor'], ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $sug['method']), ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars(date('d/m', (int) strtotime((string) $sug['date'])), ENT_QUOTES, 'UTF-8'); ?></span>
                                             <button type="submit" class="btn btn-outline-success btn-sm">Match</button>
                                         </form>
                                     <?php endif; ?>
@@ -541,7 +541,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 ?>
                     <div class="portal-data-row">
                         <div class="col-12 col-md-2"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $e['donatedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-12 col-md-4"><?php echo htmlspecialchars($donor, ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars((string) $e['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-12 col-md-4"><?php echo htmlspecialchars($donor, ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $e['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-2 text-md-end"><?php echo htmlspecialchars(Giving::formatAmount((int) $e['amountPence'], $currency), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-4"><span class="badge <?php echo $badge['class']; ?>"><?php echo htmlspecialchars($badge['label'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                     </div>

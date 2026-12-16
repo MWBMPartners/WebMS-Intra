@@ -244,7 +244,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <strong><?php echo $agreedTotal !== null ? htmlspecialchars(\Portal\Core\Currency::formatMajor($agreedTotal, (string) $s['currency']), ENT_QUOTES, 'UTF-8') : '—'; ?></strong>
                 </div>
                 <div class="col-12 col-md-1 text-md-center">
-                    <span class="badge bg-<?php echo $statusClass((string) $s['status']); ?>"><?php echo htmlspecialchars((string) $s['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="badge bg-<?php echo $statusClass((string) $s['status']); ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $s['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                 </div>
                 <div class="col-12 col-md-2 text-md-end">
                     <a href="<?php echo htmlspecialchars(Site::url('giving/count/session'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $s['countSessionID']; ?>" class="btn btn-sm btn-outline-primary">

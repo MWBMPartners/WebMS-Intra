@@ -164,7 +164,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <strong><?php echo htmlspecialchars((string) $r['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
                             </a>
                             <div class="small text-muted">
-                                <span class="badge bg-light text-dark me-1"><?php echo htmlspecialchars((string) $r['kind'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                <span class="badge bg-light text-dark me-1"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['kind']), ENT_QUOTES, 'UTF-8'); ?></span>
                                 <?php if ($presenter !== ''): ?>· <?php echo htmlspecialchars($presenter, ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                                 <?php if (($r['scripture'] ?? '') !== ''): ?>· <?php echo htmlspecialchars((string) $r['scripture'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                             </div>

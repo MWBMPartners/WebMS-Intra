@@ -347,7 +347,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="portal-data-row align-items-center">
                             <div class="col-2"><?php echo htmlspecialchars((string) $p['paidDate'], ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-2 text-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix($invoiceCurrency), ENT_QUOTES, 'UTF-8'), number_format(((int) $p['amountPence']) / 100, 2); ?></div>
-                            <div class="col-2 small"><?php echo htmlspecialchars((string) $p['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                            <div class="col-2 small"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $p['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-2 small text-muted"><?php echo htmlspecialchars((string) ($p['reference'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-2 small text-muted"><?php echo htmlspecialchars($recorderNames[(int) $p['recordedByID']] ?? ('User #' . (int) $p['recordedByID']), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-2 text-end">
@@ -403,7 +403,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                 </form>
             <?php else: ?>
-                <p class="text-muted small mb-0">This invoice is <?php echo htmlspecialchars((string) $invoice['status'], ENT_QUOTES, 'UTF-8'); ?> — payments cannot be recorded against it.</p>
+                <p class="text-muted small mb-0">This invoice is <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $invoice['status']), ENT_QUOTES, 'UTF-8'); ?> — payments cannot be recorded against it.</p>
             <?php endif; ?>
         </div>
     </div>
@@ -416,7 +416,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <h2 class="h5">Status</h2>
             <p>
                 Current status:
-                <span class="badge bg-secondary"><?php echo htmlspecialchars((string) $invoice['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <span class="badge bg-secondary"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $invoice['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                 <span class="text-muted small ms-2">The paid/part-paid status is calculated automatically from recorded payments.</span>
             </p>
             <div class="d-flex flex-wrap gap-2">

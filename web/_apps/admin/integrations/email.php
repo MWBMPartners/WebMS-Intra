@@ -916,7 +916,7 @@ mail_queue_page_draw($mysqli, [
         <p class="small text-muted">
             Comma-separated email addresses receive automated alerts when the Logger writes a Critical or Fatal error.
             Rate-limited per fingerprint (default 30-minute cooldown).
-            Edit at <code>portal.alerts.recipients</code> + <code>portal.alerts.severities</code> + <code>portal.alerts.cooldown_minutes</code> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">/admin/settings</a>.
+            Edit at <?php echo \Portal\Core\SettingLabels::mention('portal.alerts.recipients'); ?> + <?php echo \Portal\Core\SettingLabels::mention('portal.alerts.severities'); ?> + <?php echo \Portal\Core\SettingLabels::mention('portal.alerts.cooldown_minutes'); ?> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">/admin/settings</a>.
         </p>
         <p class="small mb-0">Current: <code><?php echo htmlspecialchars((string) ($settings['portal']['alerts']['recipients'] ?? '(empty — alerts disabled)'), ENT_QUOTES, 'UTF-8'); ?></code></p>
     </div>

@@ -41,6 +41,12 @@
 - A per-organisation choice on Admin, Organisations: "Logo and name" (default) or "Logo only" (`tblSites.headerLogoOnly`, migration 329). Logo only puts the organisation's name in the picture's alt text; with no logo of its own, or a picture that fails to load, the name shows as before.
 - Tests: section G of `tools/organisation-logo-selftest.php`.
 
+### Plain English instead of internal names
+
+- `Portal\Core\PlainLabels` words stored machine values (statuses, kinds, methods), activity event types and table names for display only; stored values and form field values are unchanged.
+- Messages that named a setting by its key use `SettingLabels::mention()`: the name, with the key muted beside it.
+- Two pinned test expectations follow the new wording (the Retention page card and its error-log heading).
+
 ### Settings page: plain-English names
 
 - Every seeded setting and group has a name and a one-sentence description in `web/_core/data/settings-labels.php`, read through `Portal\Core\SettingLabels`. A key with no entry shows as the raw key.

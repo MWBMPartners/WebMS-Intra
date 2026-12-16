@@ -241,7 +241,7 @@ if ($newsletterStatus === 'sending') {
         Sending in progress — <?php echo (int) $newsletter['sentCount']; ?> sent so far,
         <?php echo (int) $pendingRecipients; ?> still pending. Each click of
         "Continue sending" dispatches another batch (rate-limited per
-        <code>newsletter.batchPerHour</code>).
+        <?php echo \Portal\Core\SettingLabels::mention('newsletter.batchPerHour'); ?>).
     </p>
     <form method="post" action="<?php echo htmlspecialchars(Site::url('newsletter/send'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">

@@ -90,7 +90,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php if (!empty($r['grade'])): ?>
                         <span class="badge bg-secondary ms-1">Grade <?php echo htmlspecialchars((string) $r['grade'], ENT_QUOTES, 'UTF-8'); ?></span>
                     <?php endif; ?>
-                    <span class="badge <?php echo $statusClass; ?> ms-1"><?php echo htmlspecialchars(ucfirst((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="badge <?php echo $statusClass; ?> ms-1"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                     <div class="small text-muted">
                         <?php if (!empty($r['parentEmail'])): ?>
                             <?php echo htmlspecialchars((string) $r['parentEmail'], ENT_QUOTES, 'UTF-8'); ?> &middot;

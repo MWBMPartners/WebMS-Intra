@@ -104,7 +104,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="alert alert-secondary small">
     <i class="fa-solid fa-circle-info me-1"></i>
     <strong>Engine-wired workflowKeys:</strong> <code>announcement_publish</code>
-    (gated by the <code>workflows.announcements.enabled</code> per-site
+    (gated by the <?php echo \Portal\Core\SettingLabels::mention('workflows.announcements.enabled'); ?> per-site
     setting — final approval flips the announcement's Published flag).
     Any other workflow key you create here runs as a pure sign-off trail
     (steps, decisions, and history are recorded, but nothing else in the

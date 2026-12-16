@@ -447,7 +447,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-1 border-bottom small">
                         <div class="col-md-4"><a href="<?php echo htmlspecialchars(Site::url('recordings/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $t['recordingID']; ?>"><?php echo htmlspecialchars((string) $t['title'], ENT_QUOTES, 'UTF-8'); ?></a></div>
                         <div class="col-md-2"><span class="badge bg-<?php echo htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(Transcription::statusWords((string) $t['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
-                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) $t['provider'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $t['provider']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 text-muted"><?php echo $t['durationSec'] !== null ? htmlspecialchars((string) round(((int) $t['durationSec']) / 60, 1), ENT_QUOTES, 'UTF-8') . ' min' : '&mdash;'; ?></div>
                         <div class="col-md-2 text-end text-muted"><?php echo htmlspecialchars(\Portal\Core\ProviderSpend::spendWords($t['costCurrency'] === null ? null : (string) $t['costCurrency'], $t['costMillionths'] === null ? null : (int) $t['costMillionths']), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>

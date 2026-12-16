@@ -396,7 +396,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="portal-data-row">
                             <div class="col-12 col-md-2"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $g['donatedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-12 col-md-4"><?php echo htmlspecialchars((string) $g['donor'], ENT_QUOTES, 'UTF-8'); ?></div>
-                            <div class="col-12 col-md-3 text-muted"><?php echo htmlspecialchars((string) $g['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                            <div class="col-12 col-md-3 text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $g['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-12 col-md-3 text-md-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $g['amountPence'], (string) ($g['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                         </div>
                     <?php endforeach; ?>

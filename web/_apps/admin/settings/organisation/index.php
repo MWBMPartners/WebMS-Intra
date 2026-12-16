@@ -635,7 +635,7 @@ if ($noticeInherited === '') {
                                  says only what Portal\Core\PasskeyAddress really does in that state. */ ?>
                         <?php if ($passkeyName !== ''): ?>
                             Passkeys are tied to the name <code><?php echo $e($passkeyName); ?></code>, set for them
-                            separately (the <code>auth.webauthn.rpID</code> setting). They work only on the portal's
+                            separately (the <?php echo \Portal\Core\SettingLabels::mention('auth.webauthn.rpID'); ?> setting). They work only on the portal's
                             own address, and only while that address is <code><?php echo $e($passkeyName); ?></code>
                             or a name under it: before changing it to a name outside that, change the passkey setting
                             too, and members will have to add their passkeys again.

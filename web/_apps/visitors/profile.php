@@ -99,7 +99,7 @@ $csrf = Auth::csrfToken();
 <h1 class="mb-1"><?php echo htmlspecialchars((string) $v['fullName'], ENT_QUOTES, 'UTF-8'); ?></h1>
 <p class="text-muted">
     First visited <?php echo htmlspecialchars(date('j M Y', strtotime((string) $v['firstVisitedAt'])), ENT_QUOTES, 'UTF-8'); ?>
-    &middot; source: <?php echo htmlspecialchars((string) $v['source'], ENT_QUOTES, 'UTF-8'); ?>
+    &middot; source: <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $v['source']), ENT_QUOTES, 'UTF-8'); ?>
 </p>
 
 <?php if (is_string($visitorFlash) === true && $visitorFlash !== ''): ?>
@@ -128,7 +128,7 @@ $csrf = Auth::csrfToken();
                         <label class="form-label small">Status</label>
                         <select name="status" class="form-select form-select-sm">
                             <?php foreach (['new','in-touch','converted','lost'] as $s): ?>
-                                <option value="<?php echo $s; ?>" <?php echo $v['status'] === $s ? 'selected' : ''; ?>><?php echo $s; ?></option>
+                                <option value="<?php echo $s; ?>" <?php echo $v['status'] === $s ? 'selected' : ''; ?>><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $s), ENT_QUOTES, 'UTF-8'); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -189,7 +189,7 @@ $csrf = Auth::csrfToken();
                 <p class="mb-1 small text-muted">
                     <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $c['contactedAt'])), ENT_QUOTES, 'UTF-8'); ?>
                     &middot; <strong><?php echo htmlspecialchars((string) ($c['byName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></strong>
-                    &middot; <?php echo htmlspecialchars((string) $c['method'], ENT_QUOTES, 'UTF-8'); ?>
+                    &middot; <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['method']), ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($c['nextContactAt'] !== null): ?>
                         &middot; <span class="badge bg-info text-dark">Next: <?php echo htmlspecialchars(date('j M', strtotime((string) $c['nextContactAt'])), ENT_QUOTES, 'UTF-8'); ?></span>
                     <?php endif; ?>

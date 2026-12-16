@@ -136,7 +136,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($tables as $tbl): ?>
                 <option value="<?php echo htmlspecialchars($tbl, ENT_QUOTES, 'UTF-8'); ?>"
                         <?php echo ($filterTable === $tbl ? 'selected' : ''); ?>>
-                    <?php echo htmlspecialchars($tbl, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\PlainLabels::table((string) $tbl), ENT_QUOTES, 'UTF-8'); ?>
                 </option>
             <?php endforeach; ?>
         </select>
@@ -192,7 +192,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php echo htmlspecialchars($entry['userName'] ?? 'System', ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-2 small">
-                    <code><?php echo htmlspecialchars($entry['tableName'], ENT_QUOTES, 'UTF-8'); ?></code>
+                    <span title="<?php echo htmlspecialchars($entry['tableName'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::table((string) $entry['tableName']), ENT_QUOTES, 'UTF-8'); ?></span>
                     <span class="text-muted">#<?php echo (int) $entry['recordID']; ?></span>
                 </div>
                 <div class="col-1">

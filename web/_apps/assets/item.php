@@ -1546,7 +1546,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                                         <label class="form-label small">Status</label>
                                         <select class="form-select form-select-sm" name="status">
                                             <?php foreach (AssetRegister::MAINTENANCE_STATUSES as $ms): ?>
-                                                <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo (string) $m['status'] === $ms ? ' selected' : ''; ?>><?php echo htmlspecialchars(ucwords($ms), ENT_QUOTES, 'UTF-8'); ?></option>
+                                                <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo (string) $m['status'] === $ms ? ' selected' : ''; ?>><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $ms), ENT_QUOTES, 'UTF-8'); ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
@@ -1603,7 +1603,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                     <label class="form-label small" for="status">Status</label>
                     <select class="form-select form-select-sm" id="status" name="status">
                         <?php foreach (AssetRegister::MAINTENANCE_STATUSES as $ms): ?>
-                            <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $ms === 'completed' ? ' selected' : ''; ?>><?php echo htmlspecialchars(ucwords($ms), ENT_QUOTES, 'UTF-8'); ?></option>
+                            <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $ms === 'completed' ? ' selected' : ''; ?>><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $ms), ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -2387,7 +2387,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                     <li class="mb-1">
                         <span class="text-muted"><?php echo htmlspecialchars((string) $row['createdAt'], ENT_QUOTES, 'UTF-8'); ?></span>
                         — <?php echo htmlspecialchars(ucwords(str_replace('-', ' ', (string) $row['entityType'])), ENT_QUOTES, 'UTF-8'); ?>
-                        <?php echo htmlspecialchars((string) $row['action'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $row['action']), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($row['fullName'] !== null): ?>
                             by <?php echo htmlspecialchars((string) $row['fullName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php elseif ((string) $row['actorType'] !== 'user'): ?>

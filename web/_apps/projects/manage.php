@@ -229,7 +229,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ?>
                 <div class="row py-2 border-bottom align-items-center small">
                     <div class="col-md-4"><a href="<?php echo htmlspecialchars(Site::url('projects/manage'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo urlencode((string) $r['slug']); ?>"><strong><?php echo htmlspecialchars((string) $r['title'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
-                    <div class="col-md-2"><span class="badge bg-secondary"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                    <div class="col-md-2"><span class="badge bg-secondary"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                     <div class="col-md-3">
                         <div class="progress" style="height:6px;"><div class="progress-bar bg-success" style="width: <?php echo $pct; ?>%;"></div></div>
                         <small class="text-muted"><?php echo $pct; ?>% · <?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $r['raised'], (string) $r['currency']), ENT_QUOTES, 'UTF-8'); ?> of <?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $target, (string) $r['currency']), ENT_QUOTES, 'UTF-8'); ?></small>

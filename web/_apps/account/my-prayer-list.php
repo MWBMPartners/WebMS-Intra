@@ -149,7 +149,7 @@ $csrf = Auth::csrfToken();
                 </div>
                 <div class="portal-data-row-aside">
                     <span class="badge <?php echo $statusBadge; ?>">
-                        <?php echo htmlspecialchars(ucfirst((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?>
                     </span>
                 </div>
             </div>

@@ -185,7 +185,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-2 text-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $inv['currency']), ENT_QUOTES, 'UTF-8'), number_format(((int) $inv['paidPence']) / 100, 2); ?></div>
                 <div class="col-1">
                     <span class="badge bg-<?php echo $statusBadge[(string) $inv['status']] ?? 'secondary'; ?>">
-                        <?php echo htmlspecialchars((string) $inv['status'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $inv['status']), ENT_QUOTES, 'UTF-8'); ?>
                     </span>
                 </div>
                 <div class="col-1 text-end">

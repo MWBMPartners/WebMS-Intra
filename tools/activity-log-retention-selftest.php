@@ -764,7 +764,7 @@ $scnErrorsYear = static function () use ($db, $put, $signIn, $page, $http, $cron
         $left[] = (int) $row['errorID'];
     }
     $put(AL_ERRS, null, '365');
-    return preg_match('#Error Log \(<code>tblErrors</code>\)</h2>\s*<p class="text-muted small mb-2">\s*Kept for <strong>365 days</strong>#', $body) === 1
+    return preg_match('#Error Log</h2>\s*<p class="text-muted small mb-2">\s*Kept for <strong>365 days</strong>#', $body) === 1
         && $left === [$new];
 };
 

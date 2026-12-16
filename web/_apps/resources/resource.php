@@ -91,7 +91,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <h1 class="mb-1"><?php echo htmlspecialchars((string) $r['name'], ENT_QUOTES, 'UTF-8'); ?></h1>
 <p class="text-muted">
-    <?php echo htmlspecialchars(ucfirst((string) $r['category']), ENT_QUOTES, 'UTF-8'); ?>
+    <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['category']), ENT_QUOTES, 'UTF-8'); ?>
     <?php if ($r['location'] !== null): ?> &middot; <?php echo htmlspecialchars((string) $r['location'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
     <?php if ($r['capacity'] !== null): ?> &middot; capacity <?php echo (int) $r['capacity']; ?><?php endif; ?>
 </p>
