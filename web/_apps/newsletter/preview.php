@@ -45,6 +45,12 @@ $body = Newsletter::renderHtml($id, $siteId);
 $body = str_replace('{{UNSUB_URL}}', '#preview-unsubscribe', $body);
 
 header('Content-Type: text/html; charset=utf-8');
+// 🔒 This page draws its own <head>, so the portal-wide policy is not sent
+//    here. The body is a newsletter an organisation's administrator wrote, and
+//    it is shown to whoever previews it (a global administrator, say), so no
+//    script may run here, including a "javascript:" link (default-src 'none'
+//    covers it). Only inline styling and pictures are needed.
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'self'");
 ?>
 <!doctype html>
 <html lang="en">
