@@ -41,6 +41,12 @@
 - A per-organisation choice on Admin, Organisations: "Logo and name" (default) or "Logo only" (`tblSites.headerLogoOnly`, migration 329). Logo only puts the organisation's name in the picture's alt text; with no logo of its own, or a picture that fails to load, the name shows as before.
 - Tests: section G of `tools/organisation-logo-selftest.php`.
 
+### Settings page: plain-English names
+
+- Every seeded setting and group has a name and a one-sentence description in `web/_core/data/settings-labels.php`, read through `Portal\Core\SettingLabels`. A key with no entry shows as the raw key.
+- The list and the edit box show the name and description, with the key underneath; search covers all three. Locks, row rules and secret handling are unchanged.
+- New hard gate `tools/audit-checks/check_settings_labelled.py`: fails when a seeded key has no name, and when a name is left behind after its key is removed.
+
 ### Calendar: registration switch and small gaps
 
 - Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.

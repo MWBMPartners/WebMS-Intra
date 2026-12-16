@@ -1186,6 +1186,13 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_role_keys.py
 
+      # Every seeded setting has a plain-English name and description for the
+      # Settings page, and no name is left behind after its setting goes.
+      - name: 'Every setting has a plain-English name (hard gate)'
+        id: settings_labelled
+        if: always()
+        run: python3 tools/audit-checks/check_settings_labelled.py
+
       # Never store `session_id()` or the whole `$_SESSION` in a record (#622).
       - name: 'No record stores a session identifier or a whole session (hard gate, #646)'
         id: session_id_not_stored
