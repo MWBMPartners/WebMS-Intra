@@ -449,6 +449,11 @@ jobs:
           SFTP_PASSWORD_LIVE: ${{ secrets.SFTP_PASSWORD_LIVE }}
           SFTP_PASSWORD_BETA: ${{ secrets.SFTP_PASSWORD_BETA }}
           SFTP_PASSWORD_ALPHA: ${{ secrets.SFTP_PASSWORD_ALPHA }}
+          # 🔐 Optional: the server's own "known_hosts" line(s), as printed by
+          #    `ssh-keyscan -p <port> <host>` run from somewhere you trust.
+          #    With it a key sign-in refuses a server that is not the one
+          #    named; without it the run says so and carries on as before.
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
         run: |
           # shellcheck disable=SC2154  # the DEPLOY_ names come from the plan file read below
           set -euo pipefail
@@ -488,8 +493,23 @@ jobs:
           LFTP_CMDS="$RUNNER_TEMP/lftp_cmds.txt"
           run_lftp() {
             if [[ "$DEPLOY_SIGNIN" == 'key' ]]; then
+              # 🔐 StrictHostKeyChecking=no accepts ANY server, so anybody who can
+              #    sit between the runner and the host could take the deploy key's
+              #    session and the whole upload. A runner is new every time, so
+              #    "accept the first sight" (accept-new) protects nothing either:
+              #    only a pinned host key does. Pinned when SFTP_KNOWN_HOSTS is set.
+              if [[ -n "${SFTP_KNOWN_HOSTS:-}" ]]; then
+                ( umask 077; mkdir -p ~/.ssh; printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$HOME/.ssh/deploy_known_hosts" )
+                HOSTCHECK="-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/deploy_known_hosts"
+              else
+                HOSTCHECK="-o StrictHostKeyChecking=no"
+                if [[ -z "${WARNED_HOSTKEY:-}" ]]; then
+                  echo "::warning::The server's identity is not being checked. Save its host key as the secret SFTP_KNOWN_HOSTS (output of ssh-keyscan) to switch checking on."
+                  WARNED_HOSTKEY=1
+                fi
+              fi
               ( umask 077; printf '%s\n' \
-                "set sftp:connect-program \"ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p $DEPLOY_PORT\"" \
+                "set sftp:connect-program \"ssh $HOSTCHECK -i $HOME/.ssh/deploy_key -p $DEPLOY_PORT\"" \
                 "open -u $DEPLOY_USER, sftp://$DEPLOY_HOST:$DEPLOY_PORT" \
                 "$1" "bye" > "$LFTP_CMDS" )
               lftp -f "$LFTP_CMDS"
