@@ -7,6 +7,32 @@ command line is needed. It comes inside every package as `INSTALL.md`.
 - **Upgrading a portal that is already installed:** go to "Upgrading to a newer package", further down. Do not run
   the installer again.
 
+## Where the files go
+
+The zip holds one folder that the public may reach, `public_html`, and several that nobody may reach from the
+web. They all go **side by side in one folder for the site**:
+
+    portal.example.org/            a folder for this site. NOT served to anybody
+    |
+    |-- public_html/               PUBLIC.  Point the domain HERE, and nowhere else
+    |
+    |-- _apps/                     PRIVATE  )
+    |-- _core/                     PRIVATE  )
+    |-- _install/                  PRIVATE  )  beside public_html, never inside it.
+    |-- _lang/                     PRIVATE  )  The portal reads these itself.
+    |-- _libraries/                PRIVATE  )  A browser must never be able to.
+    |-- _sql/                      PRIVATE  )
+    |-- _vendor/                   PRIVATE  )
+    |
+    |-- _auth_keys/                PRIVATE. Not in the zip: the installer makes it (your
+    |                                       database login and key file). So are _uploads
+    |                                       and _backups.
+    |
+    `-- VERSION.txt, CHANGELOG.md, RELEASE-NOTES.md, INSTALL.md     for you to read
+
+So: **extract the zip into the folder that holds the domain's `public_html`**, and the zip's `public_html` becomes
+the domain's public folder. Do not extract the zip *into* `public_html`. Step 1 says how.
+
 Addresses in this guide that contain `portal.example.org` are examples. Use your own.
 
 **The installer's own numbers are not this guide's.** The installer shows a row of seven numbers at the top of its
@@ -52,33 +78,43 @@ You also need, from your hosting company's control panel:
 
 ## 1. Put the files in place
 
-1. In the file manager, make a new folder for the portal, for example `portal`. Make it beside the folders your
-   websites are served from, not inside one of them: whatever is inside a website's folder can be asked for
-   through that website.
-2. Open that folder and upload the zip into it.
-3. Select the zip and choose **Extract** (some panels say "Unzip" or "Extract here"). Extract it into the folder it
-   is in.
+The folder for the site is the one that will hold `public_html` and the private folders, as in the picture at the
+top. This guide calls it `portal`. On many hosts it is named after the address, for example
+`/home/yourname/portal.example.org/`.
+
+1. In the file manager, open the folder for the site, or make a new one for the portal. It must not be inside a
+   folder that any website is served from: whatever is inside a website's folder can be asked for through that
+   website.
+2. **Look whether it already has a folder called `public_html` with anything in it.** If it does, stop: extracting
+   mixes the portal's files into what is there and replaces files of the same name, such as `index.php` and
+   `.htaccess`. Move what is there somewhere safe first, hidden files included, or use a new folder. Never do a
+   first installation on top of a website you want to keep.
+3. Upload the zip into the folder for the site and choose **Extract** (some panels say "Unzip" or "Extract here").
+   Extract it into the folder it is in.
 4. Delete the zip from the hosting account. It is no longer needed there.
 
 You then have:
 
     portal/
         _apps/  _core/  _install/  _lang/  _libraries/  _sql/  _vendor/     private: never reachable from the web
-        admin_html/                                                          the web folder
-        VERSION.txt   CHANGELOG.md   INSTALL.md
+        public_html/                                                         public: the web folder
+        VERSION.txt   CHANGELOG.md   RELEASE-NOTES.md   INSTALL.md
 
 Some file managers put what they extract into one more folder, named after the zip. That is harmless, but
-remember it: **the folder that holds `_core` and `admin_html` is the one this guide calls `portal`**, whatever it
+remember it: **the folder that holds `_core` and `public_html` is the one this guide calls `portal`**, whatever it
 is really called and wherever it is.
 
-**Point the website's address at the web folder, `portal/admin_html`, and at nothing else.** Hosting panels call
-this setting the "web directory", the "document root" or the "site folder".
+**Point the website's address at the web folder, `portal/public_html`, and at nothing else.** Hosting panels call
+this setting the "web directory", the "document root" or the "site folder". **Check it; do not assume it.** Some
+hosts serve a new address from the folder named after the address itself, without any `public_html` on the end
+(DreamHost does this by default). On those, change the web directory from `/home/yourname/portal.example.org` to
+`/home/yourname/portal.example.org/public_html`.
 
 **Never point an address at the folder that holds `_core`** (here, `portal`). Everything private would then be in
 reach of a browser. Step 2 says how to tell that this has happened.
 
 Check that one file arrived, because it is the one a file manager most often hides or drops:
-`portal/admin_html/.htaccess`. Without it no page of the portal works except the first.
+`portal/public_html/.htaccess`. Without it no page of the portal works except the first.
 
 A package does not bring a file named `.channel`. That file holds one word saying which copy of the portal this
 is (`live` for the real one), and it belongs to the installation: the installer writes it when it finishes
@@ -95,28 +131,28 @@ programs for it.
 - If the panel has no Extract at all: unpack the zip on your own computer and upload what is inside it into
   `portal` by FTP. That is about 1,800 files and takes a while. Tell the FTP program to show hidden files first
   (in FileZilla: the "Server" menu, "Force showing hidden files"), and check afterwards that
-  `portal/admin_html/.htaccess` arrived.
+  `portal/public_html/.htaccess` arrived.
 
-**The panel fixes the folder of your main address** (usually to `public_html`), and you cannot choose another.
-The simplest answer is to give the portal an address of its own, such as `portal.example.org`: panels let you
-choose the folder for an added address (a "subdomain"). If the portal has to be at the main address:
+**The panel fixes the folder of your main address** to a `public_html` in your account's home folder, and you
+cannot choose another. The simplest answer is to give the portal an address of its own, such as
+`portal.example.org`: panels let you choose the folder for an added address (a "subdomain"). If the portal has to
+be at the main address:
 
-1. Unpack the package into the folder that **holds** `public_html` (your account's home folder), so that `_core`
-   and `admin_html` sit beside `public_html`.
-2. Make sure `public_html` holds nothing you need; move anything of yours out of it.
-3. Open `admin_html`, select everything in it (hidden files too, so that `.htaccess` is among them), copy it all
-   into `public_html`, and then delete `admin_html`.
+1. Look inside `public_html`, with hidden files showing. **It must hold nothing you need**: move anything of yours
+   out of it first. If other websites of yours are served from folders inside it, do not use this way; use an
+   address of its own.
+2. Unpack the package into the folder that **holds** `public_html` (your account's home folder). The zip's
+   `public_html` lands in the one that is already there, and the private folders land beside it.
 
-From then on, where this guide says `portal`, read your home folder, and where it says `admin_html`, read
-`public_html`. At every upgrade, do the same copy again: see "If your portal's web folder has another name".
+From then on, where this guide says `portal`, read your home folder.
 
 **The panel only allows web folders inside `public_html`.** Ask the hosting company first: many will point an
 added address at a folder outside `public_html` if asked. If they will not, the portal's private folders have to
 sit inside a folder the web can reach, kept private only by a small rules file in each of them. Some web servers
 obey those files and some do not, so **test before you install**:
 
-1. Unpack the package into a folder inside `public_html`, for example `public_html/portal`, and point the
-   portal's address at `public_html/portal/admin_html`.
+1. Unpack the package into a new folder inside your account's `public_html`, for example `public_html/portal`, and
+   point the portal's address at the portal's own web folder inside that: `public_html/portal/public_html`.
 2. In a browser, open your **main** website's address followed by `/portal/_core/version.php`.
 3. It must answer **Forbidden** (error 403). If you see a blank page, or anything else, this web server does not
    obey the rules files. Delete `public_html/portal` and do not install the portal on this hosting: once
@@ -124,8 +160,8 @@ obey those files and some do not, so **test before you install**:
 4. If it answers Forbidden, carry on from step 2 of this guide. When the installation is finished, test once more:
    your main address followed by `/portal/_auth_keys/enc.key` must answer Forbidden too.
 
-This is second best. The files `VERSION.txt`, `CHANGELOG.md` and `INSTALL.md` can be read through the main
-address in this layout; they hold nothing private, but they say which version you run.
+This is second best. The files `VERSION.txt`, `CHANGELOG.md`, `RELEASE-NOTES.md` and `INSTALL.md` can be read through
+the main address in this layout; they hold nothing private, but they say which version you run.
 
 ## 2. Open the address
 
@@ -133,12 +169,12 @@ Open the portal's **plain address** in a browser, with nothing after it: `https:
 installer starts by itself and asks for a code (step 3).
 
 **If you see anything else, the website is pointing at the wrong folder.** Go back to step 1 and change the web
-directory to `portal/admin_html`. The signs are:
+directory to `portal/public_html`. The signs are:
 
-- **a list of folders** (`_apps`, `_core`, `admin_html` …), or **"Forbidden"**, or **"Not found"**. This is the
+- **a list of folders** (`_apps`, `_core`, `public_html` …), or **"Forbidden"**, or **"Not found"**. This is the
   usual sign. It comes from the web server, not from the portal, so it says nothing about what to do;
 - a page headed **"The website is pointing at the wrong folder"**: you opened the folder `_install` itself;
-- a page headed **"The installer will not run at this address"**: the address has `admin_html` in it. Do not add
+- a page headed **"The installer will not run at this address"**: the address has `public_html` in it. Do not add
   the web folder's name to the address to get round a folder list. An installation made that way would leave the
   database login and the key file where anybody could ask for them.
 
@@ -185,17 +221,18 @@ that needs attention says what to do: put it right in the hosting panel, then pr
 The last line says **which copy of the portal this is**. For a real installation it should say "This is the live
 portal".
 
-**If the line says the package is a beta or alpha copy, stop and ask for the live package.** A test copy lets only
+**If the line says this is a beta or alpha copy, stop and ask for the live package.** A test copy lets only
 administrators in: every member you invite would be turned away with "Forbidden", and most of the scheduled jobs
 in step 11 would never run.
 
-- It also says this is **ASSUMED**, because nothing on the server says which copy this is yet. That is as it
-  should be at this step. The line goes on to say what the package is (the live portal, or a beta or alpha test
-  copy) and that the installer will write that word into the file `.channel` when the installation finishes.
-  There is nothing for you to create.
-- If it says ASSUMED and tells **you** to create the file `.channel`, the files you uploaded did not come from a
-  package (there is no `VERSION.txt` beside `_core`). The installation will work; create the file as the line
-  says.
+- The line also says how that was worked out. At this step there is no file named `.channel` yet, so it says it
+  goes by the name of the web folder (`public_html`), or says ASSUMED if your web folder has another name. Either
+  is as it should be. It goes on to say what the package is (the live portal, or a beta or alpha test copy) and
+  that the installer will write that word into the file `.channel` when the installation finishes. There is
+  nothing for you to create.
+- If it says nothing about a package and tells **you** to create the file `.channel`, the files you uploaded did
+  not come from a package (there is no `VERSION.txt` beside `_core`). The installation will work; create the file
+  as the line says.
 - If it says there is a file named `.channel` **but it was not used**, the file's first line is not a word the
   portal knows. Open the file and put one word on its first line, alone: `live` for the real portal; `beta`,
   `alpha` or `dev` for a test copy.
@@ -508,8 +545,8 @@ upgrades are listed as waiting, run them before anybody uses the portal: open Ad
 The notes do not always say which it will be, so plan for the first: choose a quiet time, and do the steps from
 "Unpack" to "Open the Upgrade page" in one sitting.
 
-These steps are for a portal whose web folder is called `admin_html`, as a package makes it. **If yours has
-another name** (a portal first put in place by FTP usually has `public_html`), read "If your portal's web folder
+These steps are for a portal whose web folder is called `public_html`, as a package makes it. **If yours has
+another name** (`httpdocs`, say, or `admin_html` from a package made before 16 December 2026), read "If your portal's web folder
 has another name" below before you unpack: there is one more thing to do.
 
 ### Before you unpack anything
@@ -541,7 +578,7 @@ has another name" below before you unpack: there is one more thing to do.
    `_uploads` folder as well (your organisation's logo is in `_uploads/brand/`; it is not in a database backup, so
    it has to be copied when the portal moves to another server). **Keep the zip of the version you are running now**, too: the way back, at the end
    of this guide, needs it.
-3. **Look at the web folder's rules file, `portal/admin_html/.htaccess`.** Unpacking replaces it with the
+3. **Look at the web folder's rules file, `portal/public_html/.htaccess`.** Unpacking replaces it with the
    package's own. Some hosting panels write lines of their own into that file, most often the lines that choose
    the PHP version. Open the file with View. The portal's own part begins with a line saying "Portal Front
    Controller" and ends with the line `</IfModule>` that follows "Header always unset Server". If there are
@@ -550,7 +587,7 @@ has another name" below before you unpack: there is one more thing to do.
 
 ### Unpack the new package over the old one
 
-4. In the file manager, open the folder that holds `_core` and `admin_html` (the one this guide calls `portal`)
+4. In the file manager, open the folder that holds `_core` and `public_html` (the one this guide calls `portal`)
    and upload the new zip into it.
 5. Select the zip and choose **Extract**, into that same folder. When the file manager asks whether to
    **replace** or **overwrite** the files that are already there, say yes to all.
@@ -562,13 +599,13 @@ has another name" below before you unpack: there is one more thing to do.
 Do not delete anything else first, and never delete or empty `_auth_keys`, `_uploads` or `_backups`.
 
 What unpacking replaces: the portal's own files (`_apps`, `_core`, `_install`, `_lang`, `_libraries`, `_sql`,
-`_vendor`, `admin_html`) and the three files beside them (`VERSION.txt`, `CHANGELOG.md`, `INSTALL.md`). That
-includes the web folder's rules file, `admin_html/.htaccess` (step 3). What it cannot touch, because no package
+`_vendor`, `public_html`) and the files beside them (`VERSION.txt`, `CHANGELOG.md`, `RELEASE-NOTES.md`,
+`INSTALL.md`). That includes the web folder's rules file, `public_html/.htaccess` (step 3). What it cannot touch, because no package
 holds them: `_auth_keys`, `_uploads`, `_backups`, the file `.channel`, anything of your own that you put inside
-`admin_html`, and everything in the database.
+`public_html`, and everything in the database.
 
 8. **Only if you copied lines at step 3:** put them back. Either choose the PHP version again in the hosting
-   panel, which then writes its lines again by itself, or open `portal/admin_html/.htaccess` and paste them
+   panel, which then writes its lines again by itself, or open `portal/public_html/.htaccess` and paste them
    where they were (before the portal's part, or after it) and save. Do this straight away: without the panel's
    PHP line the website may run an older PHP, and every page then answers with an error.
 
@@ -580,29 +617,29 @@ goes up by itself on the first request after that file has arrived in `_sql`.
 
 ### If your portal's web folder has another name
 
-A package's web folder is called `admin_html`. A portal that was first put in place by FTP, or by a hosting
-company, usually has one called `public_html`, beside `_core`. Unpacked over such a portal, a package upgrades
-everything **except** the web folder: a new folder `admin_html` appears beside yours, and the folder your
-website really uses is left as it was. Straight after step 7, before you open the Upgrade page:
+A package's web folder is called `public_html`. If the folder your website is served from is called something else
+(`httpdocs`, say, or `admin_html` from an older package), a package unpacked over it upgrades everything **except**
+the web folder: a new folder `public_html` appears beside yours, and the folder your website really uses is left
+as it was. Straight after step 7, before you open the Upgrade page:
 
-1. Open the new folder `admin_html`. With "show hidden files" switched on, select everything in it, including
+1. Open the new folder `public_html`. With "show hidden files" switched on, select everything in it, including
    `.htaccess`.
-2. **Copy** it all into your own web folder (for example `public_html`), and say yes when asked whether to
-   replace what is there. (Step 3 above applies to your web folder's `.htaccess`: this replaces it.)
-3. Delete the folder `admin_html`. Nothing uses it.
+2. **Copy** it all into your own web folder, and say yes when asked whether to replace what is there. (Step 3 above
+   applies to your web folder's `.htaccess`: this replaces it.)
+3. Delete the new folder `public_html`. Nothing uses it.
 
-Keep your web folder's name. If it is `public_html`, `public_html_beta` or `public_html_dev` and there is no
-`.channel` file, that name is what tells the portal which copy it is.
+Keep your web folder's name. If it is `public_html_beta` or `public_html_dev` and there is no `.channel` file, that
+name is what tells the portal which copy it is.
 
-**If your file manager will not copy a folder over one that already exists**, turn it round and make
-`admin_html` the web folder:
+**If your file manager will not copy a folder over one that already exists**, turn it round and make the new
+`public_html` the web folder:
 
-1. If your old web folder is called `public_html_beta` or `public_html_dev`, first create a plain text file named
-   `.channel` beside `_core`, holding the one word `beta` or `dev`. Without it the portal would take itself for
-   the live one, and a test copy would be open to anybody.
-2. Copy anything of your own from the old web folder into `admin_html` (for example a folder named
-   `.well-known`, or a file some service asked you to put there to show the website is yours).
-3. In the hosting panel, change the website's web directory to `portal/admin_html`.
+1. If there is no file named `.channel` beside `_core` and this is a test copy, first create it: a plain text file
+   holding the one word `beta`, `alpha` or `dev`. Without it a web folder called `public_html` is taken for the live
+   portal, and a test copy would be open to anybody.
+2. Copy anything of your own from the old web folder into `public_html` (for example a folder named `.well-known`,
+   or a file some service asked you to put there to show the website is yours).
+3. In the hosting panel, change the website's web directory to `portal/public_html`.
 4. When the portal works at its address, delete the old web folder.
 
 If your web folder is not beside `_core` at all, stop and ask whoever supports your portal.
@@ -665,16 +702,17 @@ Unpacking changes nothing in `_auth_keys`, `_uploads` or `_backups`, so there is
 had, with the database as it was when you backed it up. Take care with step 2 of it: it deletes folders, and it
 must be these eight and no others.
 
-1. **Copy out anything of your own that is inside `admin_html`**, because the next step deletes that folder
-   whole. Look for a folder named `.well-known` (hosting panels and security certificates put files there), for
+1. **Copy out anything of your own that is inside `public_html`**, because the next step deletes that folder
+   whole. If other websites of yours are served from folders inside it, stop and ask whoever supports your portal
+   before you delete anything. Look for a folder named `.well-known` (hosting panels and security certificates put files there), for
    any file a service asked you to put there to show the website is yours, and for lines your hosting panel
-   added to `admin_html/.htaccess` (step 3 of the upgrade). Download them to your own computer.
+   added to `public_html/.htaccess` (step 3 of the upgrade). Download them to your own computer.
 2. In the file manager, inside `portal`, delete these eight folders, which every package brings whole: `_apps`,
-   `_core`, `_install`, `_lang`, `_libraries`, `_sql`, `_vendor` and `admin_html`. **Do not delete `_auth_keys`,
+   `_core`, `_install`, `_lang`, `_libraries`, `_sql`, `_vendor` and `public_html`. **Do not delete `_auth_keys`,
    `_uploads` or `_backups`**, nor the file `.channel`. They are yours, no package holds them, and nothing can
    bring them back.
 3. Upload the **previous** package into `portal` and extract it there, as in steps 4 to 8 of the upgrade. Put
-   back into `admin_html` what you copied out at step 1.
+   back into `public_html` what you copied out at step 1.
 4. Put back the database backup you made at step 2 of the upgrade. **Empty the database first, then import.**
    In phpMyAdmin: open the database, tick "Check all" under the list of tables, choose "Drop" in the list
    beside it, untick "Enable foreign key checks" on the page that asks you to confirm, and confirm. Then choose

@@ -250,6 +250,12 @@ CHANNEL_WORDS = ("live", "beta", "alpha")
 # STAFF_WEB_FOLDER (read from build.sh).
 REPO_WEB_FOLDER = "public_html"
 
+# What the web folder MUST be called in a package (owner, 16 December 2026,
+# D-244). Its own copy ON PURPOSE, not read from build.sh: the name in build.sh
+# decides what is built, and this decides what may pass. If it were read from
+# there, a change to that one line would check itself and pass.
+REQUIRED_WEB_FOLDER = "public_html"
+
 # What the build removes from git's list. This is deliberately written out a
 # second time (build.sh has its own copy): if the two ever disagree, G1 fails,
 # which is the point of a second wall.
@@ -1336,7 +1342,16 @@ def guard_top_level(pkg: Package, report: Report) -> None:
     guard = "G3 top-level names"
     allowed = set(CODE_FOLDERS) | {pkg.web_folder} | set(ROOT_FILES)
     present = {entry.name for entry in pkg.root.iterdir()}
-    problems = [
+    problems = []
+    # The list above takes the web folder's name from build.sh, so on its own
+    # it would accept whatever that line said. This holds it to the one name a
+    # package may use (D-244).
+    if pkg.web_folder != REQUIRED_WEB_FOLDER:
+        problems.append(
+            f"{pkg.web_folder!r} — the web folder in a package must be called {REQUIRED_WEB_FOLDER} (D-244), and "
+            "STAFF_WEB_FOLDER in build.sh says otherwise"
+        )
+    problems += [
         f"{name!r} — not one of the names a package has at its top. If the deny list also names it above, it "
         "must simply go; otherwise decide whether it ships, and if so add it to CODE_FOLDERS or ROOT_FILES"
         for name in sorted(present - allowed)

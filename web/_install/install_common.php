@@ -426,6 +426,54 @@ function installChannelFileWords(array $report): string
 }
 
 /**
+ * 🧪 The words for a TEST package (beta or alpha) that has no `.channel` file.
+ *
+ * WHY THIS EXISTS (D-244). A package's web folder is called `public_html`, and
+ * `Channel` takes a web folder of exactly that name, with no `.channel` file,
+ * for the live portal. So before the finish has written the file, the answer
+ * `Channel` gives is "the live portal" whichever package was unpacked, and the
+ * checks page told somebody installing a beta copy "This is the live portal".
+ *
+ * It changes only what is SAID. The channel itself is untouched, and the
+ * sentence says what that means meanwhile: until the file exists, these files
+ * behave as the live portal. It changes nothing when the server's setting or a
+ * file decided, when a `.channel` file is there, when the package says it is
+ * live (or says nothing), or when the answer is already a test copy.
+ *
+ * @param array{copy: string, how: string, assumed: bool, advice: list<string>} $words    What installChannelWords() answered.
+ * @param array{channel: string, source: string}                                $decision What Channel::decide() answered.
+ * @param string $root     The folder that holds `_core`.
+ * @param bool   $finished True on the last page, after the finish has tried to write the file.
+ *
+ * @return array{copy: string, how: string, assumed: bool, advice: list<string>}
+ */
+function installChannelWordsForTestPackage(array $words, array $decision, string $root, bool $finished): array
+{
+    $word = installPackageChannelWord($root);
+    if ($word === '' || $decision['channel'] !== 'prod'
+        || in_array($decision['source'], [Channel::SOURCE_FOLDER, Channel::SOURCE_ASSUMED], true) === false
+    ) {
+        return $words;
+    }
+    $says = Channel::decideFrom(null, $word, null)['channel'];
+    $file = Channel::filePath($root);
+    clearstatcache(true, $file);
+    if ($says === 'prod' || file_exists($file) === true || is_link($file) === true) {
+        return $words;
+    }
+
+    $words['copy'] = 'a ' . $word . ' copy (a test copy, not the live portal)';
+    $words['how']  = $finished === true
+        ? 'That is what this package says, but there is still no file named ' . Channel::FILE_NAME . ' beside the _core folder, '
+            . 'so for now this portal BEHAVES as the live portal: the staff-only sign-in that protects a test copy is off, '
+            . 'and anybody who has its address can reach it.'
+        : 'That is what this package says. There is no file named ' . Channel::FILE_NAME . ' beside the _core folder yet; '
+            . 'until the installation finishes and writes it, these files behave as the live portal.';
+
+    return $words;
+}
+
+/**
  * 📄 Is there a `.channel` file that the decision did NOT come from?
  *
  * True when the file is there and the channel was worked out from the web

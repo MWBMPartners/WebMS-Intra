@@ -652,6 +652,10 @@ if ($installPackageWord !== '' && file_exists(\Portal\Core\Channel::filePath(INS
 ) {
     $installChannelWords['advice'] = [installChannelFileWords(['state' => 'will-write', 'word' => $installPackageWord])];
 }
+// 🧪 And a beta or alpha package is not called the live portal meanwhile
+//    (D-244: the package's web folder is named public_html, which Channel
+//    reads as live until the .channel file exists).
+$installChannelWords = installChannelWordsForTestPackage($installChannelWords, $installChannel, INSTALL_ROOT, false);
 
 // ---------------------------------------------------------------------------
 // Determine current step
@@ -2570,6 +2574,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 basename(INSTALL_WEB_FOLDER),
                 installChannelFileIgnored(INSTALL_ROOT, $installChannel['source'])
             );
+            // If the file could not be written, a test package is still not called the live portal.
+            $installChannelWords = installChannelWordsForTestPackage($installChannelWords, $installChannel, INSTALL_ROOT, true);
 
             $finishReport['keyWasThere'] = $keyWasThere;
             $finishReport['folders']     = $folders;

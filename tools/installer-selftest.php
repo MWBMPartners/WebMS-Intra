@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 193; // 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 198; // 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -1144,6 +1144,25 @@ ok('S18 the finish writes the installation\'s own .channel from the package\'s w
     $wrongChannel === [] && $asFolder['state'] === 'kept' && is_dir($child . $sep . 'unit-channel-folder' . $sep . '.channel') === true
     && $locked === ['state' => 'not-written', 'word' => 'beta'] && file_exists($unitRoot . $sep . '.channel') === false,
     implode(' | ', $wrongChannel) . ' folder: ' . json_encode($asFolder) . ' locked: ' . json_encode($locked));
+// A test package in a folder named public_html (D-244): what is said before the finish, after a finish that could not
+// write the file, and in the cases where nothing may change.
+$unitRoot = $child . $sep . 'unit-channel-test-package';
+mkdir($unitRoot, 0700, true);
+file_put_contents($unitRoot . $sep . 'VERSION.txt', $packageSays('beta'));
+$folderLive = ['channel' => 'prod', 'source' => 'folder'];
+$liveWords  = installChannelWords('prod', 'folder', 'public_html');
+$before     = installChannelWordsForTestPackage($liveWords, $folderLive, $unitRoot, false);
+$afterFail  = installChannelWordsForTestPackage($liveWords, $folderLive, $unitRoot, true);
+$bySetting  = installChannelWordsForTestPackage($liveWords, ['channel' => 'prod', 'source' => 'environment'], $unitRoot, false);
+file_put_contents($unitRoot . $sep . '.channel', "production\n");
+$fileThere  = installChannelWordsForTestPackage($liveWords, $folderLive, $unitRoot, false);
+unlink($unitRoot . $sep . '.channel');
+file_put_contents($unitRoot . $sep . 'VERSION.txt', $packageSays('live'));
+$livePackage = installChannelWordsForTestPackage($liveWords, $folderLive, $unitRoot, false);
+ok('S21 a beta package with no .channel file is called a beta copy, before the finish and after a finish that could not write the file (which also says it is behaving as the live portal and is open); a live package, a .channel file that is there, and the server\'s setting change nothing',
+    $before['copy'] === 'a beta copy (a test copy, not the live portal)' && str_contains($before['how'], 'until the installation finishes') === true
+    && $afterFail['copy'] === $before['copy'] && str_contains($afterFail['how'], 'BEHAVES as the live portal') === true && str_contains($afterFail['how'], 'anybody who has its address can reach it') === true
+    && $bySetting === $liveWords && $fileThere === $liveWords && $livePackage === $liveWords, json_encode([$before, $afterFail]));
 $fileWords = array_map(static fn (string $state): string => installChannelFileWords(['state' => $state, 'word' => 'beta']), ['will-write' => 'will-write', 'written' => 'written', 'not-written' => 'not-written', 'no-word' => 'no-word', 'kept' => 'kept']);
 ok('S19 and the pages say what was done, in words: "will write" before the finish, "has just written the word beta … Unpacking a newer package never replaces that file" after it, what to do when it could not be written, that nothing was written when the files do not say, and nothing more for a file that was already there; a live package is called the live portal',
     str_contains($fileWords['will-write'], 'This package says it is a beta copy (a test copy, not the live portal). When the installation finishes, the installer writes the word beta into the file .channel, beside the _core folder') === true
@@ -1328,6 +1347,39 @@ ok('A15 reached through the web folder\'s own name on that misdirected website (
     $let === [] && $answeredAsInstaller === [], implode(' | ', array_slice($let, 0, 3)) . ' | other spellings: ' . implode(' | ', array_map(static fn (string $s, array $a): string => $s . ' ' . said($a), array_keys($spellings), $spellings)));
 ok('A16 and that wrote nothing either: still no _auth_keys folder, no code, no database', is_dir($authB) === false && databaseExists($databases['b']) === false, names($rootB));
 stopServer('wrong');
+
+// The web folder a PACKAGE has is named public_html (D-244), which Channel reads as live while there is no .channel
+// file. Both things that hang off the folder's name are driven with that name: the refusal, and the checks' words.
+$rootP = makeCopy('p', 'public_html');
+startServer('wrong', $rootP);
+$throughP = req('', 'GET', '/public_html/', null, [], 'wrong');
+ok('A18 in a package\'s own layout, reached as /public_html/ on a misdirected website, the installer refuses, names public_html, offers no form and writes nothing',
+    $throughP['status'] === 403 && str_contains($throughP['body'], '<h1>The installer will not run at this address</h1>') === true && str_contains($throughP['body'], '<code>public_html</code>') === true
+    && str_contains($throughP['body'], '<form') === false && is_dir($rootP . $sep . '_auth_keys') === false, said($throughP));
+stopServer('wrong');
+startServer('main', $rootP, 'public_html');
+$visitorP = jar('package');
+req($visitorP, 'GET', '/');
+giveCode($visitorP, $rootP);
+$rowP = static function (string $word) use ($visitorP, $rootP, $sep): string {
+    file_put_contents($rootP . $sep . 'VERSION.txt', "Product: A product\nVersion: 1.2.3\nChannel: {$word}\nCommit: 0123abc\nBuilt: 2026-12-16T00:00:00Z\n");
+    $body = req($visitorP, 'GET', '/?step=1')['body'];
+
+    return preg_match('/<li class="install-check" data-check="channel">(.*?)<\/li>/s', $body, $m) === 1
+        ? trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'))) : '(no such row)';
+};
+foreach (['beta' => 'A19', 'alpha' => 'A20'] as $testWord => $number) {
+    $said = $rowP($testWord);
+    ok($number . ' in that layout with a ' . $testWord . ' package and no .channel file yet, the checks say it is a ' . $testWord . ' copy, never "This is the live portal", and that the installer will write the word',
+        str_contains($said, 'This is a ' . $testWord . ' copy (a test copy, not the live portal). That is what this package says.') === true
+        && str_contains($said, 'This is the live portal') === false
+        && str_contains($said, 'the installer writes the word ' . $testWord . ' into the file .channel') === true, $said);
+}
+$said = $rowP('live');
+ok('A21 and with a live package in that layout they say it is the live portal, from the folder\'s name, and that the installer will write the word live',
+    str_contains($said, 'This is the live portal. That was worked out from the name of the web folder (public_html).') === true
+    && str_contains($said, 'the installer writes the word live into the file .channel') === true, $said);
+stopServer('main');
 
 startServer('main', $rootA, 'httpdocs');
 $first = req('', 'GET', '/');
@@ -1528,8 +1580,11 @@ file_put_contents($rootA . $sep . '.channel', "alpha\n");
 $ownFile  = req($owner, 'GET', '/?step=1');
 gone($rootA . $sep . '.channel');
 gone($rootA . $sep . 'VERSION.txt');
-ok('I39 with a package\'s VERSION.txt saying beta and no .channel file yet, the row is still ASSUMED (nothing says yet) but no longer tells the reader to create the file: it says the installer will write the word beta when it finishes; nothing is written before the finish; and with a .channel file of the person\'s own there, the row goes by that file and promises nothing',
-    str_contains($row($promised, 'channel'), 'This is the live portal. That is ASSUMED: nothing on this server says which copy this is.') === true
+ok('I39 with a package\'s VERSION.txt saying beta and no .channel file yet, the row says it is a beta copy and never "This is the live portal", says that the files behave as live until the finish, is still marked Assumed (nothing on the server says yet), and no longer tells the reader to create the file: it says the installer will write the word beta when it finishes; nothing is written before the finish; and with a .channel file of the person\'s own there, the row goes by that file and promises nothing',
+    str_contains($row($promised, 'channel'), 'Assumed') === true
+    && str_contains($row($promised, 'channel'), 'This is a beta copy (a test copy, not the live portal). That is what this package says.') === true
+    && str_contains($row($promised, 'channel'), 'until the installation finishes and writes it, these files behave as the live portal') === true
+    && str_contains($row($promised, 'channel'), 'This is the live portal') === false
     && str_contains($row($promised, 'channel'), 'When the installation finishes, the installer writes the word beta into the file .channel, beside the _core folder') === true
     && str_contains($row($promised, 'channel'), 'create a plain text file') === false
     && str_contains($row($ownFile, 'channel'), 'This is a alpha copy (a test copy, not the live portal). The file .channel, beside the _core folder, says so.') === true

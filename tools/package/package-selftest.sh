@@ -1247,6 +1247,29 @@ if wanted C13; then
     fresh C13c; printf '# Installing\n\nPoint your address at the web folder.\n' > "$CASE/INSTALL.md"
     folder_case C13c "a guide that never names the web folder this package has" "FAIL — G10 the installation guide: INSTALL.md never mentions $WEB_FOLDER"
 fi
+if wanted C27; then
+    # THE WEB FOLDER'S NAME (D-244): public_html, and nothing else. Two ways it
+    # could go wrong. First: a package whose folder was renamed, read by the
+    # real checker.
+    need_pass_build; fresh C27; mv "$CASE/$WEB_FOLDER" "$CASE/httpdocs"
+    run C27 python3 "$CHECKER" "$CASE" "${CHECK_ARGS[@]}"
+    check "C27 a package whose web folder is called httpdocs: refused" rc_is C27 1
+    check "C27 … by the top-level guard, which names it" test -n "$(guard_lines C27 "G3" | grep -F "'httpdocs'")"
+    check "C27 … and says public_html is missing" test -n "$(guard_lines C27 "G3" | grep -F "public_html — expected, and missing")"
+    check "C27 … and the run reached its end" has C27 "the run reached its end."
+    # Second, the one that matters: the line in build.sh is changed, so the
+    # build and the checker's reading of build.sh AGREE with each other. In a
+    # copy of the scripts. Only the checker's own copy of the name can refuse.
+    for OTHER_NAME in admin_html httpdocs; do
+        ID="C27-$OTHER_NAME"
+        fresh "$ID"; mv "$CASE/$WEB_FOLDER" "$CASE/$OTHER_NAME"
+        make_repo "repo-$ID" && sed "s/^STAFF_WEB_FOLDER=.*/STAFF_WEB_FOLDER=\"$OTHER_NAME\"/" "$TOOLS_FROM/package/build.sh" > "$SCRATCH/repo-$ID/tools/package/build.sh"
+        run "$ID" python3 "$SCRATCH/repo-$ID/tools/package/check-package.py" "$CASE" "${CHECK_ARGS[@]}"
+        check "C27 build.sh changed to $OTHER_NAME, and a package made to match: refused" rc_is "$ID" 1
+        check "C27 … because the web folder must be called public_html" test -n "$(guard_lines "$ID" "G3" | grep -F "'$OTHER_NAME' — the web folder in a package must be called public_html (D-244)")"
+        check "C27 … and the run reached its end" has "$ID" "the run reached its end."
+    done
+fi
 if wanted C14; then
     # THE ONE LIST. In a COPY of the scripts, one more name is put on the list
     # in tools/audit-checks/check_no_hardcoded_domains.py and nothing else is

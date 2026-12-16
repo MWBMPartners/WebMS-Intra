@@ -3,6 +3,13 @@
 
 ## [Unreleased] (alpha)
 
+### The installation zip's web folder is called `public_html` (D-244)
+
+- `tools/package/build.sh` no longer renames `web/public_html` to `admin_html`. `check-package.py` holds its own copy of the required name, so a change to `build.sh` alone cannot alter it; self-test case C27.
+- A folder named `public_html` with no `.channel` file is read as the live portal, so the installer's checks page now takes the words for a beta or alpha package from the package's `VERSION.txt`, and says the files behave as live until the finish writes `.channel`. The channel decision itself is unchanged. Tests: A18 to A21, S21 and I39 of `tools/installer-selftest.php`.
+- `docs/INSTALL.md` rewritten for the layout, with a diagram at the top.
+- The SFTP deploy's own folder name is not changed.
+
 ### Calendar: registration switch and small gaps
 
 - Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.

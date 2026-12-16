@@ -1607,7 +1607,7 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     `.channel` file never stops an install. Test: `tools/installer-
     selftest.php`.
 
-    **The installation package and upgrades (#499).**
+    **The installation package and upgrades (#499).** The package's web folder is named `public_html` (D-244).
     `tools/package/build.sh` makes the package from git, `check-package.py`
     guards it, and `docs/INSTALL.md` (shipped as `INSTALL.md`) is the
     customer's guide to installing AND upgrading. **The portal is closed for
