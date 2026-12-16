@@ -538,6 +538,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         }
         if ($claim['status'] === 'Pending' && $needsTreasurer === true && $treasurerApproved === false): ?>
             <p class="alert alert-info" id="needs-treasurer-note">This claim is above the amount your organisation has set, so a treasurer must approve it as well as its department.</p>
+            <?php $noTreasurer = ExpenseRules::whyNoTreasurerCanApprove($mysqli, $siteId, (int) $claim['userID']); ?>
+            <?php if ($noTreasurer !== ''): ?>
+                <p class="alert alert-warning" id="no-treasurer-note"><?php echo htmlspecialchars($noTreasurer, ENT_QUOTES, 'UTF-8'); ?></p>
+            <?php endif; ?>
         <?php endif; ?>
         <?php if (count($approvals) === 0): ?>
             <p class="text-muted mb-0">

@@ -25605,3 +25605,10 @@ A full refund (from the Payments page, a Stripe `charge.refunded` with `refunded
   form and the HMRC CSV link, and `gad-save` refuses a posted acceptance. It changes no stored gift or claim,
   the export address itself still answers a treasurer, and the "left out of the claim file" note still shows.
 - Migration 322 deletes eight `expenses.*` settings nothing read. `site.replyToEmail` is a different key and is read.
+
+### Money sweep, after the independent check
+
+- A `lapsed` declaration still covers its past gifts, so a treasurer can withdraw one found invalid later.
+  `validTo` keeps the day it really ended. `end` still acts on active rows only.
+- `ExpenseRules::whyNoTreasurerCanApprove()` words why an over-threshold claim cannot be finished (no holder
+  of the role, or only the claimant). It asks `holdsTreasurerRole()` per person, as the handler does.

@@ -65,6 +65,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Duty Roster: a duty can now be edited, and Manage Rota says whether a duty was added or saved, or why it was not.
 - Duty Roster: deleting a role type no longer deletes its duties. A role type that any duty uses can be retired instead, and brought back later.
 - Only administrators, and people an administrator has given the new Service Plan Editor role, can create, change or publish a service plan. Before this, any signed-in member could rewrite any service plan and put it on the public web. Members can still read and print them. After upgrading, run the database upgrade so the new role appears.
+- A treasurer can withdraw a Gift Aid declaration that has already ended if it was never valid, and a claim that needs a treasurer says so when nobody is able to approve it.
 - Gift Aid is offered only to organisations in the United Kingdom, the statements list now says "Gift Aid eligible", and eight Expenses settings that did nothing are gone.
 - When an online gift is refunded in full it no longer counts towards statements, Gift Aid claims or giving totals, and a project pledge it paid shows as unpaid again. A part refund is logged for the treasurer to check.
 - Expense e-mails reach the right people: treasurers hear of new claims, administrators are told when a department has no approver, approvers hear of a rejection or a changed claim. The form an approver saw is no longer overwritten by the decision.

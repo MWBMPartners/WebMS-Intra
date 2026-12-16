@@ -92,7 +92,7 @@ $reach = $isTreasurer === true
     : ExpenseRules::reachSql($deptReach, 'EC.deptID');
 $orgCurrency = \Portal\Core\Currency::ofSite();
 $stmt  = $mysqli->prepare(
-    'SELECT EC.claimID, EC.deptID, EC.claimTitle, U.fullName, D.deptName, EC.totalAmount, EC.`currency`, EC.createdAt '
+    'SELECT EC.claimID, EC.`userID`, EC.deptID, EC.claimTitle, U.fullName, D.deptName, EC.totalAmount, EC.`currency`, EC.createdAt '
     . 'FROM tblExpenseClaims EC '
     . 'JOIN tblUsers U ON U.userID = EC.userID '
     . 'JOIN tblDepts D ON D.deptID = EC.deptID '
@@ -215,6 +215,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <span class="d-md-none fw-semibold">Title: </span><?php echo htmlspecialchars($c['claimTitle'], ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($c['needsTreasurer'] === true): ?>
                         <small class="d-block text-muted" data-needs-treasurer>Needs a treasurer's approval as well</small>
+                        <?php $noTreasurer = ExpenseRules::whyNoTreasurerCanApprove($mysqli, $siteId, (int) $c['userID']); ?>
+                        <?php if ($noTreasurer !== ''): ?>
+                            <small class="d-block text-danger" data-no-treasurer><?php echo htmlspecialchars($noTreasurer, ENT_QUOTES, 'UTF-8'); ?></small>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </div>
                 <div class="col-12 col-md-2">

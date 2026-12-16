@@ -267,6 +267,42 @@ final class ExpenseRules
     }
 
     /**
+     * For a claim that waits for a treasurer: why nobody can give that
+     * approval, in words for the page, or '' when somebody can. Each
+     * candidate is asked through holdsTreasurerRole(), so this cannot
+     * disagree with the approval handler about who counts.
+     */
+    public static function whyNoTreasurerCanApprove(mysqli $db, int $siteId, int $claimantId): string
+    {
+        $stmt = $db->prepare(
+            'SELECT `U`.`userID` FROM `tblUsers` `U` '
+            . 'JOIN `tblUserSites` `US` ON `US`.`userID` = `U`.`userID` AND `US`.`siteID` = ? AND `US`.`isActive` = 1 '
+            . 'WHERE `U`.`isActive` = 1'
+        );
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $ids = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'userID');
+        $stmt->close();
+
+        $claimantHolds = false;
+        foreach ($ids as $id) {
+            if (self::holdsTreasurerRole($db, (int) $id, $siteId) === false) {
+                continue;
+            }
+            if ((int) $id !== $claimantId) {
+                return '';
+            }
+            $claimantHolds = true;
+        }
+
+        $missing = $claimantHolds === true
+            ? 'Nobody can give that approval at the moment: the only person with the Treasurer role is the person making this claim, and nobody may approve their own claim.'
+            : 'Nobody can give that approval at the moment: nobody has the Treasurer role.';
+
+        return $missing . ' An administrator can give somebody else the Treasurer role, or switch off the rule that large claims need a treasurer\'s approval (the setting expenses.requireTreasuryApproval).';
+    }
+
+    /**
      * Is there anybody OTHER than the claimant who approves for this
      * department in this organisation? The same three flags, and the same
      * active-account and active-membership tests, as the list the approvers'

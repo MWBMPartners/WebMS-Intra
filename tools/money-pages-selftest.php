@@ -825,6 +825,50 @@ $refundNotice('pi_pledge_' . $tag, true, $secret);
 check('H a pledge paid online and refunded is unpaid again', $val('SELECT fulfilledAt IS NULL FROM tblProjectPledge WHERE pledgeID = ?', [$paidPledge]), '1');
 
 
+// ── J. Two fixes from the independent check ─────────────────────────────────
+echo "\nJ. Withdrawing an ended declaration, and a claim nobody can approve\n";
+$setting('org.address.countryCode', 'GB');
+$jDonor = $makePerson('jdonor', false);
+$jTreas = $makePerson('jtreasurer', false);
+$giveRole($jTreas, 'treasurer');
+$q("INSERT INTO `tblGiftAidDeclaration` (`siteID`, `donorID`, `status`, `validFrom`, `validTo`, `address`, `postcode`) VALUES (?, ?, 'lapsed', ?, ?, '9 Ended Road', 'CB9 9ZZ')", [$siteId, $jDonor['id'], $ago('-2 years'), $ago('-1 month')]);
+$jDecl = (int) $db->insert_id;
+$q("INSERT INTO `tblGivingEntry` (`siteID`, `categoryID`, `donorID`, `amountPence`, `currency`, `donatedAt`, `method`) SELECT ?, MIN(`categoryID`), ?, 98765, 'GBP', ?, 'cash' FROM `tblGivingCategory`", [$siteId, $jDonor['id'], $ago('-6 months')]);
+$signInAs($jTreas);
+$jExport = '/giving/hmrc-export?from=' . $ago('-1 year') . '&to=' . $today;
+check('J01 an ended declaration\'s past gift is in the claim file (premise)', str_contains($http('GET', $jExport)['body'], '987.65'), true);
+$jPage = $http('GET', '/giving/gift-aid')['body'];
+check('J02 the treasurer is offered "It was never valid" on the ended row', preg_match('/value="withdraw">\s*<input type="hidden" name="declarationID" value="' . $jDecl . '"/', $jPage), 1);
+check('J03 ...and not "Donor has stopped it"', preg_match('/value="end">\s*<input type="hidden" name="declarationID" value="' . $jDecl . '"/', $jPage), 0);
+$signInAs($jDonor);
+$send('/giving/gad-save', ['action' => 'withdraw', 'declarationID' => (string) $jDecl]);
+check('J04 somebody who is not a treasurer cannot withdraw it', $val('SELECT `status` FROM `tblGiftAidDeclaration` WHERE `declarationID` = ?', [$jDecl]), 'lapsed');
+$signInAs($jTreas);
+$send('/giving/gad-save', ['action' => 'end', 'declarationID' => (string) $jDecl]);
+check('J05 "end" does nothing to a row that has already ended', $val('SELECT CONCAT(`status`, " ", `validTo`) FROM `tblGiftAidDeclaration` WHERE `declarationID` = ?', [$jDecl]), 'lapsed ' . $ago('-1 month'));
+$send('/giving/gad-save', ['action' => 'withdraw', 'declarationID' => (string) $jDecl]);
+check('J06 the treasurer withdraws it, keeping the day it ended', $val('SELECT CONCAT(`status`, " ", `validTo`) FROM `tblGiftAidDeclaration` WHERE `declarationID` = ?', [$jDecl]), 'withdrawn ' . $ago('-1 month'));
+check('J07 its gift has left the claim file', str_contains($http('GET', $jExport)['body'], '987.65'), false);
+
+$jNote = static function (int $claimId) use ($http): string {
+    $body = html_entity_decode($http('GET', '/expenses/view?id=' . $claimId)['body'], ENT_QUOTES, 'UTF-8');
+    return preg_match('/id="no-treasurer-note">([^<]*)</', $body, $m) === 1 ? $m[1] : '(none)';
+};
+$setting('expenses.requireTreasuryApproval', 'true');
+$jClaim = $makeClaim($member, '900.00');
+$signInAs($admin);
+check('J08 (premise) the claim waits for a treasurer', str_contains($http('GET', '/expenses/view?id=' . $jClaim)['body'], 'needs-treasurer-note'), true);
+check('J08 with another treasurer in place, nothing is said', $jNote($jClaim), '(none)');
+$q("DELETE ur FROM `tblUserRoles` ur JOIN `tblRoles` r ON r.`roleID` = ur.`roleID` WHERE r.`roleKey` = 'treasurer'");
+$said = $jNote($jClaim);
+check('J09 with no treasurer, the claim page says so', str_contains($said, 'nobody has the Treasurer role'), true);
+check('J10 ...and what an administrator can do', str_contains($said, 'give somebody else the Treasurer role') && str_contains($said, 'switch off the rule'), true);
+check('J11 ...and so does the approvals page', str_contains($http('GET', '/expenses/approve')['body'], 'data-no-treasurer'), true);
+$jOwn = $makeClaim($jTreas, '900.00');
+$giveRole($jTreas, 'treasurer');
+check('J12 when the only treasurer is the claimant, the claim page says that', str_contains($jNote($jOwn), 'the only person with the Treasurer role is the person making this claim'), true);
+check('J13 ...while a claim by somebody else can be approved, and says nothing', $jNote($jClaim), '(none)');
+
 // ── I. Gift Aid is offered only in the UK; unread settings are gone (P9) ────
 echo "\nI. Gift Aid by country, and the statement label\n";
 $iUser = $makePerson('igiver', false);

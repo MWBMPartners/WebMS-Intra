@@ -177,8 +177,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             → <?php echo $a['validTo'] !== null ? htmlspecialchars(date('d/m/Y', (int) strtotime((string) $a['validTo'])), ENT_QUOTES, 'UTF-8') : 'ongoing'; ?>
                         </div>
                         <div class="col-md-2 text-end">
-                            <?php if ((string) $a['status'] === 'active'): ?>
-                                <?php foreach (['end' => ['Donor has stopped it', 'End this declaration today? Gifts made while it was in force can still be claimed.'], 'withdraw' => ['It was never valid', 'Withdraw this declaration as never valid? NO gift will be claimed under it, including past ones.']] as $act => [$label, $ask]): ?>
+                            <?php if (in_array((string) $a['status'], ['active', 'lapsed'], true) === true): ?>
+                                <?php
+                                $choices = ['withdraw' => ['It was never valid', 'Withdraw this declaration as never valid? NO gift will be claimed under it, including past ones.']];
+                                if ((string) $a['status'] === 'active') {
+                                    $choices = ['end' => ['Donor has stopped it', 'End this declaration today? Gifts made while it was in force can still be claimed.']] + $choices;
+                                }
+                                ?>
+                                <?php foreach ($choices as $act => [$label, $ask]): ?>
                                     <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/gad-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="action" value="<?php echo $act; ?>">

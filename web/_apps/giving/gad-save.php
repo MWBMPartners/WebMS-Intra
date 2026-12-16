@@ -126,10 +126,14 @@ if ($action === 'accept') {
     $id     = (int) ($_POST['declarationID'] ?? 0);
     $today  = date('Y-m-d');
     $status = $action === 'end' ? 'lapsed' : 'withdrawn';
-    $stmt = $db->prepare('UPDATE tblGiftAidDeclaration SET status = ?, validTo = ? WHERE declarationID = ? AND siteID = ? AND status = "active"');
+    // A declaration already ended still covers its past gifts, so one found
+    // to be invalid afterwards must still be withdrawable. `validTo` is set
+    // first (MySQL assigns left to right) and keeps the day it really ended.
+    $from = $action === 'end' ? "`status` = 'active'" : "`status` IN ('active', 'lapsed')";
+    $stmt = $db->prepare("UPDATE `tblGiftAidDeclaration` SET `validTo` = IF(`status` = 'active', ?, `validTo`), `status` = ? WHERE `declarationID` = ? AND `siteID` = ? AND " . $from);
     $ended = false;
     if ($stmt !== false) {
-        $stmt->bind_param('ssii', $status, $today, $id, $siteId);
+        $stmt->bind_param('ssii', $today, $status, $id, $siteId);
         $stmt->execute();
         $ended = $stmt->affected_rows === 1;
         $stmt->close();
