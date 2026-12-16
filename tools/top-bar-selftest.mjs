@@ -541,7 +541,12 @@ async function main() {
               so on a GitHub runner they never applied (#1171). Say there IS a mouse. The
               premise check just after the first page loads proves it took effect. */
         '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-    ], { stdio: 'ignore' });
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    // The listener also keeps the pipe drained, so the browser cannot block on it.
+    let said = '';
+    edge.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
+
 
     /* ⚠️ Wait for the browser to EXIT before removing its profile: removing it
           at once raced its cache writer and threw ENOTEMPTY after every check
@@ -557,15 +562,14 @@ async function main() {
     };
 
     try {
-        /* ⚠️ Read the port the browser CHOSE (`--remote-debugging-port=0`
-              writes it to DevToolsActivePort). Naming one risks a collision,
-              which looks exactly like the browser failing to start. */
+        /* ⚠️ Read the address the browser CHOSE (`--remote-debugging-port=0`
+              makes it print the address on its standard error). Naming a port
+              risks a collision, which looks exactly like the browser failing
+              to start. */
         let wsUrl = null;
         for (let i = 0; i < 200 && wsUrl === null; i += 1) {
-            try {
-                const port = (await readFile(path.join(work, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl;
-            } catch { await new Promise((r) => setTimeout(r, 100)); }
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)\s/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await new Promise((r) => setTimeout(r, 100)); }
         }
         if (wsUrl === null) { throw new Error(`the browser at ${browserPath} never opened its debugging port`); }
 
@@ -575,11 +579,15 @@ async function main() {
             socket.addEventListener('error', () => reject(new Error('could not attach to the browser')));
         });
         let id = 0;
-        const waiting = new Map();
+        const replies = new EventTarget();
         const events = [];
         socket.addEventListener('message', (e) => {
             const m = JSON.parse(e.data);
-            if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } else if (m.method) { events.push(m); }
+            // An answer is handed to whoever is listening for its number. Nothing
+            // is looked up by a name from the message and then called.
+            if (Number.isInteger(m.id) === true) {
+                replies.dispatchEvent(new CustomEvent(`reply:${m.id}`, { detail: m }));
+            } else if (m.method) { events.push(m); }
         });
         let session = null;
         // ⏱️ Every command to the browser has a deadline. Without one, a
@@ -589,11 +597,13 @@ async function main() {
         const send = (method, params = {}, inSession = true) => new Promise((resolve, reject) => {
             id += 1;
             const mine = id;
+            const name = `reply:${mine}`;
+            const answered = (event) => { clearTimeout(timer); resolve(event.detail); };
             const timer = setTimeout(() => {
-                waiting.delete(mine);
+                replies.removeEventListener(name, answered);
                 reject(new Error(`the browser did not answer ${method} within 60 seconds`));
             }, 60000);
-            waiting.set(mine, (m) => { clearTimeout(timer); resolve(m); });
+            replies.addEventListener(name, answered, { once: true });
             socket.send(JSON.stringify({ id: mine, method, params, ...(inSession && session ? { sessionId: session } : {}) }));
         });
         const { targetId } = (await send('Target.createTarget', { url: 'about:blank' }, false)).result;

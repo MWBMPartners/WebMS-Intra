@@ -154,7 +154,12 @@ async function main() {
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
     const edge = spawn(browserPath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-        '--no-first-run', '--no-default-browser-check', '--disable-gpu'], { stdio: 'ignore' });
+        '--no-first-run', '--no-default-browser-check', '--disable-gpu'], { stdio: ['ignore', 'ignore', 'pipe'] });    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    // The listener also keeps the pipe drained, so the browser cannot block on it.
+    let said = '';
+    edge.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
+
     /* Wait for the browser to EXIT before removing its profile (csrf-carriers'
        ENOTEMPTY lesson), and say so rather than throw when tidying fails. */
     const stop = async () => {
@@ -169,13 +174,10 @@ async function main() {
     };
 
     try {
-        /* Read the port the browser CHOSE (DevToolsActivePort), never name one. */
         let wsUrl = null;
         for (let i = 0; i < 200 && wsUrl === null; i += 1) {
-            try {
-                const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
-            } catch { await new Promise((r) => setTimeout(r, 100)); }
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)\s/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await new Promise((r) => setTimeout(r, 100)); }
         }
         if (wsUrl === null) { throw new Error('the browser never opened its debugging port within 20s'); }
         const socket = new WebSocket(wsUrl);
@@ -185,18 +187,22 @@ async function main() {
         });
         let next = 1;
         let session = null;
-        const waiting = new Map();
+        const replies = new EventTarget();
         socket.addEventListener('message', (event) => {
             const msg = JSON.parse(event.data);
-            const resolver = waiting.get(msg.id);
-            if (resolver !== undefined) { waiting.delete(msg.id); resolver(msg); }
+            // An answer is handed to whoever is listening for its number. Nothing
+            // is looked up by a name from the message and then called.
+            if (Number.isInteger(msg.id) === true) { replies.dispatchEvent(new CustomEvent(`reply:${msg.id}`, { detail: msg })); }
         });
         const send = (method, params = {}, inSession = true) => new Promise((resolve, reject) => {
             const id = next;
             next += 1;
             const frame = { id, method, params };
             if (inSession === true && session !== null) { frame.sessionId = session; }
-            waiting.set(id, (msg) => (msg.error !== undefined ? reject(new Error(`${method}: ${msg.error.message}`)) : resolve(msg.result)));
+            replies.addEventListener(`reply:${id}`, (event) => {
+                const msg = event.detail;
+                if (msg.error !== undefined) { reject(new Error(`${method}: ${msg.error.message}`)); } else { resolve(msg.result); }
+            }, { once: true });
             socket.send(JSON.stringify(frame));
         });
         const target = await send('Target.createTarget', { url: 'about:blank' }, false);
@@ -222,6 +228,12 @@ async function main() {
             }
             throw new Error(`${url} never finished loading`);
         };
+        /* A value written into code that the browser will run. JSON.stringify alone
+           leaves <, >, / and the two Unicode line separators as they are, so those are
+           escaped too; inside a JSON string the escapes read back as the same text. */
+        const CODE_ESCAPES = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+        const codeValue = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (ch) => CODE_ESCAPES[ch]);
+
         /* Run an async snippet on the page; an exception comes back as {error}. */
         const run = async (body) => {
             const r = await send('Runtime.evaluate', {
@@ -235,7 +247,7 @@ async function main() {
         const make = (rpId, rpName = 'Portal') => run(`
             const c = await navigator.credentials.create({ publicKey: {
                 challenge: crypto.getRandomValues(new Uint8Array(32)),
-                rp: { ${rpId === undefined ? '' : `id: ${JSON.stringify(rpId)}, `}name: ${JSON.stringify(rpName)} },
+                rp: { ${rpId === undefined ? '' : `id: ${codeValue(rpId)}, `}name: ${codeValue(rpName)} },
                 user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'member@example.org', displayName: 'Member' },
                 pubKeyCredParams: [{ type: 'public-key', alg: -7 }], timeout: 5000, attestation: 'none' } });
             const client = JSON.parse(new TextDecoder().decode(c.response.clientDataJSON));
@@ -243,11 +255,11 @@ async function main() {
             return { ok: true, id: c.id, origin: client.origin, rpIdHash: ${hexOf} };`);
         /* Use the passkey with this credential id (so no chooser can appear). */
         const use = (rpId, credId) => run(`
-            const raw = Uint8Array.from(atob(${JSON.stringify(credId)}.replace(/-/g, '+').replace(/_/g, '/')
-                + '='.repeat((4 - ${JSON.stringify(credId)}.length % 4) % 4)), (ch) => ch.charCodeAt(0));
+            const raw = Uint8Array.from(atob(${codeValue(credId)}.replace(/-/g, '+').replace(/_/g, '/')
+                + '='.repeat((4 - ${codeValue(credId)}.length % 4) % 4)), (ch) => ch.charCodeAt(0));
             const c = await navigator.credentials.get({ publicKey: {
                 challenge: crypto.getRandomValues(new Uint8Array(32)),
-                ${rpId === undefined ? '' : `rpId: ${JSON.stringify(rpId)}, `}
+                ${rpId === undefined ? '' : `rpId: ${codeValue(rpId)}, `}
                 allowCredentials: [{ type: 'public-key', id: raw }], timeout: 5000 } });
             const client = JSON.parse(new TextDecoder().decode(c.response.clientDataJSON));
             const b = new Uint8Array(c.response.authenticatorData).slice(0, 32);

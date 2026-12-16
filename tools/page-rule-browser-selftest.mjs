@@ -35,7 +35,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -81,15 +81,18 @@ function check(name, ok, detail = '') {
 }
 
 class Cdp {
-    constructor(socket) { this.socket = socket; this.id = 0; this.waiting = new Map(); this.session = undefined;
-        socket.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id !== undefined && this.waiting.has(m.id)) { this.waiting.get(m.id)(m); this.waiting.delete(m.id); } });
+    constructor(socket) { this.socket = socket; this.id = 0; this.replies = new EventTarget(); this.session = undefined;
+        socket.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (Number.isInteger(m.id) === true) { this.replies.dispatchEvent(new CustomEvent(`reply:${m.id}`, { detail: m })); } });
     }
     send(method, params = {}, useSession = true) {
         const id = (this.id += 1);
         const body = { id, method, params };
         if (useSession === true && this.session !== undefined) { body.sessionId = this.session; }
         return new Promise((resolve, reject) => {
-            this.waiting.set(id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
+            this.replies.addEventListener(`reply:${id}`, (event) => {
+                const m = event.detail;
+                if (m.error) { reject(new Error(`${method}: ${m.error.message}`)); } else { resolve(m.result); }
+            }, { once: true });
             this.socket.send(JSON.stringify(body));
         });
     }
@@ -119,7 +122,12 @@ async function main() {
     const work = await mkdtemp(path.join(tmpdir(), 'page-rule-browser-'));
     const profile = path.join(work, 'profile');
     const edge = spawn(browserPath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-        '--no-first-run', '--no-default-browser-check', '--disable-gpu'], { stdio: 'ignore' });
+        '--no-first-run', '--no-default-browser-check', '--disable-gpu'], { stdio: ['ignore', 'ignore', 'pipe'] });    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    // The listener also keeps the pipe drained, so the browser cannot block on it.
+    let said = '';
+    edge.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
+
     const stop = async () => {
         const ended = new Promise((resolve) => { edge.once('exit', resolve); setTimeout(resolve, 5000); });
         try { edge.kill('SIGTERM'); } catch { /* already gone */ }
@@ -131,12 +139,9 @@ async function main() {
     };
     try {
         let wsUrl = null;
-        for (let i = 0; i < 200; i += 1) {
-            try {
-                const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
-                break;
-            } catch { await new Promise((r) => setTimeout(r, 100)); }
+        for (let i = 0; i < 200 && wsUrl === null; i += 1) {
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)\s/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await new Promise((r) => setTimeout(r, 100)); }
         }
         if (wsUrl === null) { throw new Error('the browser never opened its debugging port'); }
         const socket = new WebSocket(wsUrl);

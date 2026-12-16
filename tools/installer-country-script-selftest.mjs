@@ -88,8 +88,8 @@
  * The DevTools client below is a copy of the small one in
  * `tools/csrf-carriers-selftest.mjs` (there is no shared module), and it keeps
  * that file's four measured lessons: `fileURLToPath`, never
- * `new URL(...).pathname`; read the port the browser CHOSE from
- * `DevToolsActivePort`; wait for the browser to EXIT before removing its
+ * `new URL(...).pathname`; read the address the browser CHOSE from the
+ * "DevTools listening on" line it prints; wait for the browser to EXIT before removing its
  * profile; and node serves the fixture, so nothing but node, PHP and a browser
  * is needed.
  *
@@ -198,7 +198,7 @@ class Browser {
     constructor(ws) {
         this.ws = ws;
         this.next = 1;
-        this.waiting = new Map();
+        this.replies = new EventTarget();
         this.session = null;
         this.requests = [];
         this.inflight = new Set();
@@ -227,10 +227,10 @@ class Browser {
             } else if (msg.method === 'Target.targetCreated' && p.targetInfo?.type === 'page' && p.targetInfo?.targetId !== this.ownTarget) {
                 this.requests.push(`new window ${p.targetInfo?.url ?? '?'}`);
             }
-            const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) {
-                this.waiting.delete(msg.id);
-                resolver(msg);
+            // An answer is handed to whoever is listening for its number. Nothing
+            // is looked up by a name from the message and then called.
+            if (Number.isInteger(msg.id) === true) {
+                this.replies.dispatchEvent(new CustomEvent(`reply:${msg.id}`, { detail: msg }));
             }
         });
     }
@@ -243,20 +243,18 @@ class Browser {
             frame.sessionId = this.session;
         }
         return new Promise((resolve, reject) => {
-            this.waiting.set(id, (msg) => {
-                if (msg.error !== undefined) {
-                    reject(new Error(`${method}: ${msg.error.message}`));
-                    return;
-                }
-                resolve(msg.result);
-            });
-            this.ws.send(JSON.stringify(frame));
-            setTimeout(() => {
-                if (this.waiting.has(id) === true) {
-                    this.waiting.delete(id);
-                    reject(new Error(`${method}: no answer within 20s`));
-                }
+            const name = `reply:${id}`;
+            const answered = (event) => {
+                clearTimeout(timer);
+                const msg = event.detail;
+                if (msg.error !== undefined) { reject(new Error(`${method}: ${msg.error.message}`)); } else { resolve(msg.result); }
+            };
+            const timer = setTimeout(() => {
+                this.replies.removeEventListener(name, answered);
+                reject(new Error(`${method}: no answer within 20s`));
             }, 20000);
+            this.replies.addEventListener(name, answered, { once: true });
+            this.ws.send(JSON.stringify(frame));
         });
     }
 
@@ -344,7 +342,12 @@ setTimeout(function () {
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
     const edge = spawn(browserPath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-        '--no-first-run', '--no-default-browser-check', '--disable-gpu'], { stdio: 'ignore' });
+        '--no-first-run', '--no-default-browser-check', '--disable-gpu'], { stdio: ['ignore', 'ignore', 'pipe'] });    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    // The listener also keeps the pipe drained, so the browser cannot block on it.
+    let said = '';
+    edge.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
+
     const extraStops = [];
     const stop = async () => {
         for (const extra of extraStops) { try { await extra(); } catch { /* already gone */ } }
@@ -359,16 +362,12 @@ setTimeout(function () {
     };
 
     try {
-        const portFile = path.join(profile, 'DevToolsActivePort');
         let wsUrl = null;
-        for (let i = 0; i < 200; i += 1) {
-            try {
-                const chosen = (await readFile(portFile, 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
-                break;
-            } catch { await new Promise((r) => setTimeout(r, 100)); }
+        for (let i = 0; i < 200 && wsUrl === null; i += 1) {
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)\s/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await new Promise((r) => setTimeout(r, 100)); }
         }
-        if (wsUrl === null) { throw new Error(`the browser never opened its debugging port (${portFile})`); }
+        if (wsUrl === null) { throw new Error(`the browser never opened its debugging port (${browserPath})`); }
         const socket = new WebSocket(wsUrl);
         await new Promise((resolve, reject) => {
             socket.addEventListener('open', resolve);
