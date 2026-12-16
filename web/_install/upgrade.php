@@ -268,7 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     //    the portal is closed and before any snapshot. No button is drawn in
     //    this state, but hiding a button stops nobody: this is the refusal.
     if (Maintenance::databaseIsAhead() === true) {
-        $_SESSION['flash_msg']  = 'Nothing was run and nothing was recorded: the database is ahead of these files. See the box above.';
+        $_SESSION['flash_msg']  = 'Nothing was run and nothing was recorded: the database is ahead of these files. See the box below.';
         $_SESSION['flash_type'] = 'warning';
         header('Location: ' . Site::url('admin/upgrade'));
         exit();
@@ -669,7 +669,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     unset($_SESSION['flash_msg'], $_SESSION['flash_type'], $_SESSION['upgrade_may_go_on']);
     ?>
     <?php if (Maintenance::databaseIsAhead() === true): ?>
-        <?php // ⏩ #1192: in place of both buttons, and above the message that says "See the box above". ?>
+        <?php // ⏩ #1192: in place of both buttons, which the message at the top of the page calls "the box below". ?>
         <div class="alert alert-danger" id="upgrade-ahead"><?php echo htmlspecialchars(Maintenance::upgradeNotice(false), ENT_QUOTES, 'UTF-8'); ?></div>
     <?php endif; ?>
     <?php if ($flashMsg !== ''): ?>
