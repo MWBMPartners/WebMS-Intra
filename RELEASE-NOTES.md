@@ -21,6 +21,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The Event suggestions page shows only the result of an approval or a rejection. A message left by another
+  page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.
 - Online registration for an event can now be switched on, with opening and closing times, on the event
   form. The event page shows a Register button while it is open, and a closed form says why.

@@ -210,7 +210,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 151;
+const EXPECTED_CHECKS = 152;
 
 function refuse(string $why): never
 {
@@ -354,7 +354,7 @@ const ORDINARY_KEYS = [
     // Written by the Upgrade page itself (part K).
     'portal.maintenance.active', 'portal.maintenance.message', 'portal.installed_version',
     // Switched on for part L.
-    'visitors.enabled', 'visitors.public_capture_enabled', 'chat.enabled', 'monitoring.enabled',
+    'visitors.enabled', 'visitors.public_capture_enabled', 'visitors.public_capture_needs_robot_check', 'chat.enabled', 'monitoring.enabled',
 ];
 /** The name of the migration part K makes "not yet run", so that the Upgrade page has something to do. */
 const MIGRATION_214 = '214_secret_setting_marks.sql';
@@ -2363,8 +2363,9 @@ ok(
     $leftoverSaid . ' | ' . $tickOne['said'] . ' | ' . $tickTwo['said']
 );
 
-// --- 3. The two forms that have no place for a bot check: the visitor form and live chat.
-// They answered only "Verification failed", which blames the visitor.
+// --- 3. The visitor form and live chat. Both answered only "Verification failed", which blames
+// the visitor. Live chat has no place for a bot check; the visitor form draws one since
+// December 2026, and is closed while none is set up unless a setting opens it.
 store('visitors.enabled', '1', 0); // the app itself is off on a fresh install, and its public form with it
 store('visitors.public_capture_enabled', '1', 0);
 store('chat.enabled', 'true', 0);
@@ -2401,7 +2402,7 @@ $saysNothingOfKeys = static fn (string $text): bool => stripos($text, 'enc.key')
 $botKeys($scrambledSite, $scrambledSecret);
 $closedVisit = $visit('closed', ip(220));
 ok(
-    'Keys unreadable, the visitor form (it has no place for a bot check): opening it says in plain words that it cannot be sent now and to try later or get in touch another way; it draws no form; it says nothing about keys',
+    'Keys unreadable, the visitor form: opening it says in plain words that it cannot be sent now and to try later or get in touch another way; it draws no form; it says nothing about keys',
     $closedVisit['status'] === 200 && str_contains($closedVisit['page'], 'This form' . $closedWords) === true && str_contains($closedVisit['page'], '<form') === false
         && $saysNothingOfKeys($closedVisit['page']) === true,
     'HTTP ' . $closedVisit['status']
@@ -2417,22 +2418,31 @@ ok(
     $closedChat['status'] === 503 && $closedChat['message'] === 'Your message' . $closedWords && $closedChat['stored'] === 0,
     'HTTP ' . $closedChat['status'] . ': ' . $closedChat['message']
 );
-// With a bot check that WORKS, the visitor form has never been sendable: it draws no challenge. Reported, not judged.
+// With a bot check that WORKS the form draws its challenge. This request answers no challenge. Reported, not judged.
 $botKeys(seal($siteKeyJ), seal($S['bot']));
 $workingVisit = $visit('working', ip(221));
 note('with a WORKING bot check the visitor form ' . ($workingVisit['stored'] === 1 ? 'stores the visitor' : 'stores nothing and answers "'
     . (preg_match('#<div class="flash flash-\w+">(.*?)</div>#s', $workingVisit['sent'], $flashed) === 1 ? html_entity_decode($flashed[1], ENT_QUOTES, 'UTF-8') : '(no message)')
-    . '": it has no place for the challenge. That is older than this change and is not changed by it'));
+    . '": this test posts without answering the challenge'));
 $botKeys('', '');
+store('visitors.public_capture_needs_robot_check', '1', 0);
+$needsVisit = $visit('needs-check', ip(223));
+ok(
+    'With no bot check set up, the visitor form is closed as it ships: it says it cannot be sent at the moment, draws no form, and sending it all the same stores nothing',
+    str_contains($needsVisit['page'], 'This form cannot be sent at the moment.') === true && str_contains($needsVisit['page'], '<form') === false && $needsVisit['stored'] === 0,
+    'HTTP ' . $needsVisit['status'] . '; visitor stored: ' . $needsVisit['stored']
+);
+store('visitors.public_capture_needs_robot_check', '0', 0);
 $openVisit = $visit('open', ip(222));
 $openChat  = $chatSend('open');
 ok(
-    'With no bot check set up, both work as they always did: the visitor form is drawn and stores the visitor, and the chat message is stored',
+    'With no bot check set up, and the visitor form set not to need one, both work as they always did: the visitor form is drawn and stores the visitor, and the chat message is stored',
     str_contains($openVisit['page'], '<form') === true && $openVisit['stored'] === 1 && $openChat['status'] === 200 && $openChat['stored'] === 1,
     'visitor stored: ' . $openVisit['stored'] . '; chat HTTP ' . $openChat['status'] . ' ' . $openChat['message']
 );
 store('visitors.enabled', '0', 0);
 store('visitors.public_capture_enabled', '0', 0);
+store('visitors.public_capture_needs_robot_check', '1', 0);
 store('chat.enabled', 'false', 0);
 
 // --- 4. An error on a scheduled job's address is recorded WITHOUT the job's token.

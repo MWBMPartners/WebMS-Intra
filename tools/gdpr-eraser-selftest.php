@@ -1231,6 +1231,12 @@ function ge_insert(string $table, array $people, array $fixed = [], int $other =
                 $row[$name] = $people[$name] ?? $other;
             } elseif (isset($reviewable[$name]) === true && $col['nullable'] === 'YES') {
                 $row[$name] = null;
+            } elseif ($table === 'tblGivingEntry' && $name === 'refundedAt') {
+                // A made-up gift is an ordinary one. A date in this column means
+                // the payment was refunded, which takes the gift out of the tax
+                // claim file and the statement list, so filling it like any other
+                // optional column would leave those checks nothing to find.
+                $row[$name] = null;
             } elseif ($fillOptional === false && $col['nullable'] === 'YES') {
                 $row[$name] = null;
             } else {

@@ -93,7 +93,7 @@ class Browser {
         ws.addEventListener('message', (event) => {
             const msg = JSON.parse(event.data);
             const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) { this.waiting.delete(msg.id); resolver(msg); }
+            if (typeof resolver === 'function') { this.waiting.delete(msg.id); resolver(msg); }
         });
     }
 
@@ -194,7 +194,7 @@ async function main() {
         for (let i = 0; i < 200 && wsUrl === null; i += 1) {
             try {
                 const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
+                wsUrl = (await (await fetch(`http://127.0.0.1:${Number.parseInt(chosen, 10)}/json/version`)).json()).webSocketDebuggerUrl;
             } catch { await wait(100); }
         }
         if (wsUrl === null) { throw new Error('the browser never opened its debugging port'); }

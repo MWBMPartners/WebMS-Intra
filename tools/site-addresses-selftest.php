@@ -1325,7 +1325,8 @@ if ($only === []) {
     function run(base, signedIn) {
         const asked = [];
         const tag = base === null ? null : { getAttribute: () => base };
-        const body = { getAttribute: () => (signedIn ? '1' : '0') };
+        // setAttribute/removeAttribute: the tour script marks the body while it waits for its answer.
+        const body = { getAttribute: () => (signedIn ? '1' : '0'), setAttribute() {}, removeAttribute() {} };
         const document = { readyState: 'complete', documentElement: { setAttribute() {} }, body,
             querySelector: (s) => (s === 'meta[name="portal-base"]' ? tag : null), querySelectorAll: () => [], addEventListener() {}, getElementById: () => null };
         const window = { matchMedia: null, addEventListener() {} };

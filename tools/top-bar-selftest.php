@@ -539,6 +539,22 @@ function topBarAccount(mysqli $db, int $port, string $label, bool $admin): ?stri
         $stmt->close();
     }
     $sites->free();
+    // 🎟️ The Apps menu offers Visitors and Kids check-in only to somebody who
+    //    may open them (December 2026). The ordinary member is given those two
+    //    roles, in every organisation, so their bar stays as crowded as the
+    //    30-app premise needs. Neither role makes them an administrator.
+    if ($admin === false) {
+        foreach (['visitor_coordinator' => 'Visitor Coordinator', 'kids_team' => 'Kids Team'] as $roleKey => $roleName) {
+            $stmt = $db->prepare('INSERT IGNORE INTO `tblRoles` (`siteID`, `roleKey`, `roleName`) SELECT `siteID`, ?, ? FROM `tblSites`');
+            $stmt->bind_param('ss', $roleKey, $roleName);
+            $stmt->execute();
+            $stmt->close();
+            $stmt = $db->prepare('INSERT INTO `tblUserRoles` (`userID`, `roleID`, `siteID`) SELECT ?, `roleID`, `siteID` FROM `tblRoles` WHERE `roleKey` = ?');
+            $stmt->bind_param('is', $userId, $roleKey);
+            $stmt->execute();
+            $stmt->close();
+        }
+    }
 
     $jar = tempnam(sys_get_temp_dir(), 'tbs-');
     [, , $form] = topBarCall($port, $jar, '/login');

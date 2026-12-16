@@ -41,8 +41,9 @@
  *     (layout-audit.mjs's five plus 1200). A fault only at, say, 1100 would pass.
  *   * The "Install app" prompt as a browser really shows it. The browser only
  *     fires `beforeinstallprompt` after its own engagement rules, so the test
- *     fires the event itself; what it proves is the layout once the prompt is
- *     up, not when a browser decides to offer it.
+ *     fires the event itself; what it proves is that the prompt stays back
+ *     while the cookie banner is up and appears afterwards, not when a
+ *     browser decides to offer it.
  *   * Text sizes other than the default, and languages other than English.
  *   * Which links the bar holds, or whether each one is the RIGHT link: it
  *     counts the Apps menu's entries only as a premise. The permission tests
@@ -254,13 +255,24 @@ const NOTICES = `(async () => {
   ev.prompt = () => {};
   ev.userChoice = Promise.resolve({ outcome: 'dismissed' });
   window.dispatchEvent(ev);
-  await new Promise(r => setTimeout(r, 200));
   const prompt = document.getElementById('portal-install-prompt');
   const shown = el => el !== null && getComputedStyle(el).display !== 'none';
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  // The two share the bottom of the screen, so the prompt waits its turn
+  // (December 2026): it must not appear at all while the banner is up. Watched
+  // for longer than the script's own half-second retry.
+  let together = false;
+  for (let i = 0; i < 6; i++) { await wait(200); if (shown(prompt)) together = true; }
+  // Then take the banner away, as answering it does, and close the welcome
+  // tour if it takes its turn first. The prompt must now appear.
+  banner.remove();
+  for (let i = 0; i < 40 && !shown(prompt); i++) {
+    const skip = document.querySelector('.portal-tour-overlay [data-tour-skip]');
+    if (skip !== null) skip.click();
+    await wait(200);
+  }
   if (!shown(prompt)) return { noPrompt: true };
-  const a = banner.getBoundingClientRect(), b = prompt.getBoundingClientRect();
-  const apart = b.bottom <= a.top || a.bottom <= b.top || b.right <= a.left || a.right <= b.left;
-  return { apart, banner: [Math.round(a.top), Math.round(a.bottom)], prompt: [Math.round(b.top), Math.round(b.bottom)] };
+  return { apart: !together };
 })()`;
 
 // What the Apps menu and its button say right now, and where they are.
@@ -693,6 +705,9 @@ async function main() {
                     open.coveredCount === 0, `${open.coveredCount} entr(ies) covered, e.g. ${open.covered.join('; ')}`);
 
                 if (page === PAGES[0]) {
+                    // Nobody is offered the install prompt in the session that first
+                    // meets the portal, so this browser is marked as having been before.
+                    await evaluate("localStorage.setItem('portal-pwa-first-seen', '1'); sessionStorage.removeItem('portal-pwa-first-session'); 1");
                     await load(page, width);   // a fresh page: the open menu would sit in the way
                     const notices = await evaluate(NOTICES);
                     if (notices.noBanner === true) {
@@ -703,7 +718,7 @@ async function main() {
                             '#portal-install-prompt stayed hidden after beforeinstallprompt');
                     } else {
                         check(`${page} @${width}: the cookie banner and the install prompt do not overlap`,
-                            notices.apart === true, `banner ${notices.banner.join('-')}, prompt ${notices.prompt.join('-')} (top-bottom)`);
+                            notices.apart === true, 'the install prompt was showing while the cookie banner was still up');
                     }
                 }
             }

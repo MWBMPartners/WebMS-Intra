@@ -565,6 +565,17 @@ function pressSave(int $userId, string $password, string $phone = '01000 000000'
     if ($tok === '') {
         return ['status' => -2, 'flash' => 'no form token on /admin/users', 'type' => ''];
     }
+    // The administrator ticks are sent as the real form sends them: ticked when
+    // the account holds them. A global administrator's post with the boxes
+    // missing means "take these away", which the page refuses on one's own
+    // account, so leaving them out would test that refusal and not the password.
+    $flags  = one('SELECT isAdmin, isRootAdmin FROM tblUsers WHERE userID = ?', 'i', [$userId]);
+    $ticks  = [];
+    foreach (['isAdmin', 'isRootAdmin'] as $tick) {
+        if ((int) ($flags[$tick] ?? 0) === 1) {
+            $ticks[$tick] = '1';
+        }
+    }
     $answer = req($adminJar, 'POST', '/admin/users/save', [
         'csrf_token'   => $tok,
         'action'       => 'update',
@@ -574,7 +585,7 @@ function pressSave(int $userId, string $password, string $phone = '01000 000000'
         'phoneNumber'  => $phone,
         'isActive'     => '1',
         'password'     => $password,
-    ]);
+    ] + $ticks);
     $after = req($adminJar, 'GET', '/admin/users');
     $flash = '';
     $type  = '';

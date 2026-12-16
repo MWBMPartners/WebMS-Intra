@@ -19,6 +19,12 @@ declare(strict_types=1);
  * page that reads it AFTER the header finds nothing, and this copy is the one
  * shown. Either way it is shown once.
  *
+ * A page that must show ONLY its own result sets `$portalLeaveSharedFlash` to
+ * true before it includes header.php. Nothing is printed or unset then, so the
+ * message is still waiting for the page it was meant for. The event
+ * suggestions page does this: a message another page left would read there as
+ * the outcome of an approval or a rejection.
+ *
  * Pages that draw their own <head> do not come through here. That includes
  * the sign-in page, on purpose: it must not print a message another person
  * left waiting in the same browser (#900).
@@ -31,7 +37,7 @@ declare(strict_types=1);
  * @copyright All Rights Reserved
  */
 
-if (isset($_SESSION['flash_msg']) === true) {
+if (isset($_SESSION['flash_msg']) === true && ($portalLeaveSharedFlash ?? false) !== true) {
     $portalFlashText = is_string($_SESSION['flash_msg']) === true ? trim($_SESSION['flash_msg']) : '';
     $portalFlashType = is_string($_SESSION['flash_type'] ?? null) === true ? $_SESSION['flash_type'] : 'info';
     if ($portalFlashType === 'error') {

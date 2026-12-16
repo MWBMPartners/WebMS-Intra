@@ -279,12 +279,20 @@
         fetchAndStart: fetchActive,
     };
 
-    function fetchActive() {
-        fetch(window.Portal.url('api/tours/active'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    // The ONE place the tour is asked for. Resolves to the tour, or null when
+    // there is none; a failed request rejects, for the caller to handle.
+    function askActive() {
+        return fetch(window.Portal.url('api/tours/active'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (json) {
                 // ApiResponse wraps payload as { success, data }.
-                var tour = json && json.data ? json.data : null;
+                return json && json.data ? json.data : null;
+            });
+    }
+
+    function fetchActive() {
+        askActive()
+            .then(function (tour) {
                 if (tour !== null) {
                     startTour(tour);
                 }
@@ -323,10 +331,8 @@
 
     function autoStart() {
         setPending(true);
-        fetch(window.Portal.url('api/tours/active'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (json) {
-                var tour = json && json.data ? json.data : null;
+        askActive()
+            .then(function (tour) {
                 if (tour !== null) {
                     startWhenFree(tour);
                 } else {
