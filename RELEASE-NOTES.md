@@ -65,6 +65,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Duty Roster: a duty can now be edited, and Manage Rota says whether a duty was added or saved, or why it was not.
 - Duty Roster: deleting a role type no longer deletes its duties. A role type that any duty uses can be retired instead, and brought back later.
 - Only administrators, and people an administrator has given the new Service Plan Editor role, can create, change or publish a service plan. Before this, any signed-in member could rewrite any service plan and put it on the public web. Members can still read and print them. After upgrading, run the database upgrade so the new role appears.
+- An expense claim can no longer be deleted through the portal's API. The same request now withdraws it, keeping the claim, its receipts and any approvals already given.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.
 - Putting older files over a newer database no longer lets the Upgrade page record the older version; it says plainly that the database is ahead.
 

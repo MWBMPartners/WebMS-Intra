@@ -25536,3 +25536,15 @@ My volunteering read event teams only, so a member with rota duties was told the
 ### Who sees a service plan's internal notes
 
 `service-plans/print` defaulted to the leader copy for any signed-in member. `Portal\Core\ServicePlanAccess` is the one rule for the notes and for the confidence monitor. Driven by section F of `tools/service-plans-access-selftest.php`.
+## Money sweep, 16 December 2026
+
+Findings from driving the money pages against the brief. One subsection per package. The pages are tested over real
+HTTP by `tools/money-pages-selftest.php`.
+
+### An expense claim is never deleted through the API (P1)
+
+`api/expenses/delete` used to hard-delete a Pending claim, and a claim stays Pending after the first of several
+approvals, so an approved-once claim could vanish with its approvals (ON DELETE CASCADE), leaving its receipts and PDF
+on disk with nothing pointing at them and no erasure able to reach them. It now does what the Withdraw button does:
+claimant only, in a session, Pending only, asked again under the row lock, status `Withdrawn`, nothing deleted. An
+administrator or an API key gets 409. Do not bring back a delete for claims; "gone" is Withdrawn or Rejected.
