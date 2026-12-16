@@ -204,6 +204,98 @@ final class ExpenseRules
     }
 
     // =========================================================================
+    // 💷 A LARGE CLAIM NEEDS A TREASURER AS WELL (the brief; money sweep F2)
+    // =========================================================================
+    //
+    // The brief asks for a claim above a configurable value to need the
+    // department AND the treasury. Both settings had been seeded since
+    // migration 010 and shown on Admin, Settings, and NOTHING read either, so
+    // a 600 claim was fully approved by one administrator. These are the one
+    // place both the handler and the pages ask.
+
+    /** The `approverRole` of an approval given by a treasurer with no other authority over the claim. */
+    public const ROLE_TREASURY = 'treasury';
+
+    /** Added to the `approverRole` of an approver who is also a treasurer, so one row records both. */
+    public const ROLE_TREASURY_SUFFIX = '+treasury';
+
+    /**
+     * Does a claim of this size need a treasurer's approval as well?
+     *
+     * The threshold is in the organisation's currency (D-139) and "above" is
+     * strictly above. A claim in another currency cannot be compared with it,
+     * and a threshold or total that cannot be read cannot be compared at all:
+     * both answer YES, because the other answer releases money unchecked.
+     *
+     * @param array<string, mixed> $settings    The merged settings (`$SETTINGS`).
+     * @param string               $total       The claim's stored total, as decimal text.
+     * @param string               $claimCode   The claim's own currency, or ''.
+     * @param string               $orgCode     The organisation's currency, or ''.
+     */
+    public static function needsTreasurerApproval(array $settings, string $total, string $claimCode, string $orgCode): bool
+    {
+        $on = strtolower(trim((string) ($settings['expenses']['requireTreasuryApproval'] ?? 'true')));
+        if (in_array($on, ['true', '1'], true) === false) {
+            return false;
+        }
+        if (strtoupper(trim($claimCode)) !== strtoupper(trim($orgCode))) {
+            return true;
+        }
+        $threshold = Currency::parseAmount((string) ($settings['expenses']['approvalThreshold'] ?? '500.00'), $orgCode);
+        $amount    = Currency::parseAmount(trim($total), $orgCode);
+        if (is_int($threshold) === false || is_int($amount) === false) {
+            return true;
+        }
+
+        return $amount > $threshold;
+    }
+
+    /**
+     * Does this person HOLD a role the organisation has given the treasury
+     * side of expenses to? Deliberately not `App::can()`: that also answers
+     * yes for a global administrator, and an administrator's approval must
+     * not count as the treasurer's unless they really are one.
+     */
+    public static function holdsTreasurerRole(mysqli $db, int $userId, int $siteId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        $keys = Capabilities::roleKeysInForce($db, $siteId, Capabilities::EXPENSES_TREASURY);
+
+        return $keys !== [] && Roles::hasAnyOf($db, $userId, $siteId, $keys);
+    }
+
+    /** Was this stored approval a treasurer's? */
+    public static function isTreasuryRole(?string $approverRole): bool
+    {
+        $role = (string) $approverRole;
+
+        return $role === self::ROLE_TREASURY || str_ends_with($role, self::ROLE_TREASURY_SUFFIX);
+    }
+
+    /** A stored `approverRole` in words, for a page or the PDF. */
+    public static function approverRoleWords(?string $approverRole): string
+    {
+        $role = (string) ($approverRole ?? 'approver');
+        $also = '';
+        if ($role !== self::ROLE_TREASURY && str_ends_with($role, self::ROLE_TREASURY_SUFFIX) === true) {
+            $role = substr($role, 0, -strlen(self::ROLE_TREASURY_SUFFIX));
+            $also = ' and Treasurer';
+        }
+        $labels = [
+            'admin'              => 'Admin',
+            'dept_lead'          => 'Dept Lead',
+            'mandatory_approver' => 'Mandatory Approver',
+            'dept_approver'      => 'Dept Approver',
+            'approver'           => 'Approver',
+            self::ROLE_TREASURY  => 'Treasurer',
+        ];
+
+        return ($labels[$role] ?? ucfirst(str_replace('_', ' ', $role))) . $also;
+    }
+
+    // =========================================================================
     // ✏️ WHETHER A CLAIM MAY STILL BE CHANGED (#651)
     // =========================================================================
     //

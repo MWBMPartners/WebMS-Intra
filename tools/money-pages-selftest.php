@@ -436,6 +436,72 @@ foreach (['Approved', 'Reimbursed', 'Rejected'] as $done) {
     check("A a claim that is {$done} is refused and kept", [$r['status'], $statusOf($c)], [409, $done]);
 }
 
+// =============================================================================
+echo "B. A claim above the threshold needs a treasurer as well as its department (F2)\n";
+// =============================================================================
+$decide = static function (array $who, int $id, string $decision = 'Approved') use ($signInAs, $send, $landing): string {
+    $signInAs($who);
+    return $landing($send('/expenses/approve/save', ['claimID' => (string) $id, 'decision' => $decision]));
+};
+$big = $makeClaim($member, '600.00');
+$said = $decide($lead, $big);
+check('B the department lead approving a 600 claim leaves it Pending', $statusOf($big), 'Pending');
+check('B ...and is told it waits for a treasurer', str_contains($said, 'waiting for a treasurer'), true);
+$decide($admin, $big);
+check('B an administrator who is not a treasurer does not finish it either', $statusOf($big), 'Pending');
+$signInAs($treasurer);
+$list = $http('GET', '/expenses/approve')['body'];
+check('B the treasurer is offered it on the approvals page', str_contains($list, 'data-claim-link="' . $big . '"'), true);
+check('B ...marked as needing a treasurer', str_contains($list, 'data-needs-treasurer'), true);
+check('B the claim page says what is still needed', str_contains($http('GET', '/expenses/view?id=' . $big)['body'], 'needs-treasurer-note'), true);
+$decide($treasurer, $big);
+check('B the treasurer approving it finishes it', $statusOf($big), 'Approved');
+check('B ...recorded as a treasurer\'s approval', $val('SELECT approverRole FROM tblExpenseClaimApprovals WHERE claimID = ? AND userID = ?', [$big, $treasurer['id']]), 'treasury');
+
+$first = $makeClaim($member, '600.00');
+$decide($treasurer, $first);
+check('B a treasurer approving FIRST does not stand in for the department', $statusOf($first), 'Pending');
+$decide($lead, $first);
+check('B ...and the department then finishes it', $statusOf($first), 'Approved');
+
+$own = $makeClaim($treasurer, '600.00');
+$said = $decide($treasurer, $own);
+check('B a treasurer cannot approve their own claim', [$statusOf($own), $val('SELECT COUNT(*) FROM tblExpenseClaimApprovals WHERE claimID = ?', [$own])], ['Pending', '0']);
+
+$no = $makeClaim($member, '600.00');
+$decide($treasurer, $no, 'Rejected');
+check('B a treasurer may reject a claim that waits for one', $statusOf($no), 'Rejected');
+
+$small = $makeClaim($member, '500.00');
+$signInAs($treasurer);
+check('B a claim AT the threshold is not offered to a treasurer with no department', str_contains($http('GET', '/expenses/approve')['body'], 'data-claim-link="' . $small . '"'), false);
+$decide($treasurer, $small);
+check('B ...and they cannot decide it by hand', [$statusOf($small), $val('SELECT COUNT(*) FROM tblExpenseClaimApprovals WHERE claimID = ?', [$small])], ['Pending', '0']);
+$decide($lead, $small);
+check('B ...while the department alone finishes it, as before', $statusOf($small), 'Approved');
+
+$foreign = $makeClaim($member, '20.00', 'Pending', 'USD');
+$decide($lead, $foreign);
+check('B a claim in another currency waits for a treasurer', $statusOf($foreign), 'Pending');
+
+$q('INSERT INTO tblUserDepts (userID, deptID, siteID, isDeptLead) VALUES (?, ?, ?, 0)', [$member['id'], $deptId, $siteId]);
+$both = $makePerson('leadtreasurer', false);
+$giveRole($both, 'treasurer');
+$q('INSERT INTO tblUserDepts (userID, deptID, siteID, isApprover) VALUES (?, ?, ?, 1)', [$both['id'], $deptId, $siteId]);
+$q('UPDATE tblUserDepts SET isDeptLead = 0, isApprover = 1 WHERE userID = ? AND deptID = ?', [$lead['id'], $deptId]);
+$mix = $makeClaim($member, '600.00');
+$decide($both, $mix);
+check('B somebody who is both a department approver and a treasurer finishes it in one', $statusOf($mix), 'Approved');
+check('B ...recorded as both', $val('SELECT approverRole FROM tblExpenseClaimApprovals WHERE claimID = ?', [$mix]), 'dept_approver+treasury');
+$q('UPDATE tblUserDepts SET isDeptLead = 1, isApprover = 0 WHERE userID = ? AND deptID = ?', [$lead['id'], $deptId]);
+$q('DELETE FROM tblUserDepts WHERE userID IN (?, ?) AND deptID = ?', [$member['id'], $both['id'], $deptId]);
+
+$setting('expenses.requireTreasuryApproval', 'false');
+$off = $makeClaim($member, '600.00');
+$decide($lead, $off);
+check('B with the setting off, the department alone finishes a large claim', $statusOf($off), 'Approved');
+$setting('expenses.requireTreasuryApproval', 'true');
+
 /*@@SECTIONS@@*/
 
 echo "\n{$passed} passed, {$failed} failed.\n";

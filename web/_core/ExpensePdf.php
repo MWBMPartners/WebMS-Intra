@@ -310,13 +310,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
      */
     private static function formatRole(string $role): string
     {
-        $labels = [
-            'admin'              => 'Admin',
-            'dept_lead'          => 'Dept Lead',
-            'mandatory_approver' => 'Mandatory Approver',
-            'dept_approver'      => 'Dept Approver',
-            'approver'           => 'Approver',
-        ];
-        return $labels[$role] ?? ucfirst(str_replace('_', ' ', $role));
+        // One place words an approver's role, treasurer included.
+        return ExpenseRules::approverRoleWords($role);
     }
 }

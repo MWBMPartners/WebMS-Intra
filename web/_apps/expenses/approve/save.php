@@ -103,9 +103,14 @@ $approverDepts = null;
 //    has no place here: an administrator, or somebody holding a flag in at
 //    least one department of this organisation, gets past; nobody else does,
 //    before any claim is looked up.
+// 💷 A treasurer is the one other way in (F2): a claim above the threshold
+//    waits for one, whatever its department. What they may decide is settled
+//    once the claim is known; for any other claim they get the same answer as
+//    for a claim that does not exist.
+$isTreasurer = ExpenseRules::holdsTreasurerRole($mysqli, $userId, $siteId);
 if ($isAdmin === false) {
     $approverDepts = Departments::approverDepts($mysqli, $userId, $siteId);
-    if (count($approverDepts) === 0) {
+    if (count($approverDepts) === 0 && $isTreasurer === false) {
         $_SESSION['flash_msg']  = 'Access denied — only an administrator, or a lead or approver of a department, can decide expense claims.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Router::url('expenses/approve'));
@@ -271,6 +276,11 @@ if ($isAdmin === true) {
         $approverDepts = Departments::approverDepts($mysqli, $userId, $siteId);
     }
     $deptFlags = $approverDepts[(int) $claim['deptID']] ?? null;
+    if ($deptFlags === null && $isTreasurer === true) {
+        // Provisional: whether this claim really waits for a treasurer is
+        // decided under the row lock below, on the total as it is then.
+        $approverRole = ExpenseRules::ROLE_TREASURY;
+    }
     // 🙈 A claim of a department this person does not approve for is answered
     //    EXACTLY as a claim that is missing or already decided — the same
     //    message, the same redirect — never a bare "Forbidden", which told a
@@ -279,13 +289,15 @@ if ($isAdmin === true) {
     //    page). The database work is the same too: the department read happened
     //    above, before the claim was looked up, for everybody who is not an
     //    administrator.
-    if ($deptFlags === null) {
+    if ($deptFlags === null && $approverRole === null) {
         $_SESSION['flash_msg']  = 'Claim not found or not in Pending status.';
         $_SESSION['flash_type'] = 'warning';
         header('Location: ' . Router::url('expenses/approve'));
         exit();
     }
-    if ($deptFlags['isDeptLead'] === true) {
+    if ($deptFlags === null) {
+        // The treasurer set above; no department role to add.
+    } elseif ($deptFlags['isDeptLead'] === true) {
         $approverRole = 'dept_lead';
     } elseif ($deptFlags['isMandatoryApprover'] === true) {
         $approverRole = 'mandatory_approver';
@@ -302,7 +314,7 @@ try {
     // 0. 🔒 Re-fetch claim with row lock to prevent concurrent approval race condition
     $lockedClaim = null;
     $lockStmt = $mysqli->prepare(
-        'SELECT claimID, status FROM tblExpenseClaims '
+        'SELECT claimID, status, totalAmount, `currency` FROM tblExpenseClaims '
         . 'WHERE claimID = ? AND siteID = ? FOR UPDATE'
     );
     if ($lockStmt !== false) {
@@ -324,6 +336,27 @@ try {
         exit();
     }
 
+    // 💷 Does this claim also wait for a treasurer? Asked HERE, on the total
+    //    read under the lock: the claimant may change the total until the
+    //    first decision is recorded, so the figure read earlier may be stale.
+    $needsTreasurer = ExpenseRules::needsTreasurerApproval(
+        $SETTINGS,
+        (string) $lockedClaim['totalAmount'],
+        (string) ($lockedClaim['currency'] ?? ''),
+        \Portal\Core\Currency::ofSite()
+    );
+    if ($approverRole === ExpenseRules::ROLE_TREASURY) {
+        if ($needsTreasurer === false) {
+            $mysqli->rollback();
+            $_SESSION['flash_msg']  = 'Claim not found or not in Pending status.';
+            $_SESSION['flash_type'] = 'warning';
+            header('Location: ' . Router::url('expenses/approve'));
+            exit();
+        }
+    } elseif ($needsTreasurer === true && $isTreasurer === true) {
+        $approverRole = (string) $approverRole . ExpenseRules::ROLE_TREASURY_SUFFIX;
+    }
+
     // 1. 📋 Insert approval record with role context
     $stmt = $mysqli->prepare(
         'INSERT INTO tblExpenseClaimApprovals (claimID, userID, decision, comments, approverRole) '
@@ -338,6 +371,7 @@ try {
 
     // 2. 🔍 Multi-approver decision logic
     $finalDecision = null;
+    $waitingForTreasurer = false;
 
     // 🚫 Any rejection immediately rejects the claim
     if ($decision === 'Rejected') {
@@ -368,8 +402,10 @@ try {
 
         // 📋 Get all approvals that have been given for this claim
         $existingApprovals = [];
+        $departmentApproved = false;
+        $treasurerApproved  = false;
         $stmt = $mysqli->prepare(
-            'SELECT userID, decision FROM tblExpenseClaimApprovals WHERE claimID = ?'
+            'SELECT userID, decision, approverRole FROM tblExpenseClaimApprovals WHERE claimID = ?'
         );
         if ($stmt !== false) {
             $stmt->bind_param('i', $claimID);
@@ -377,6 +413,14 @@ try {
             $result = $stmt->get_result();
             while ($r = $result->fetch_assoc()) {
                 $existingApprovals[(int) $r['userID']] = $r['decision'];
+                if ($r['decision'] === 'Approved') {
+                    if ($r['approverRole'] !== ExpenseRules::ROLE_TREASURY) {
+                        $departmentApproved = true;
+                    }
+                    if (ExpenseRules::isTreasuryRole($r['approverRole']) === true) {
+                        $treasurerApproved = true;
+                    }
+                }
             }
             $stmt->close();
         }
@@ -393,13 +437,19 @@ try {
             }
         }
 
-        // 📊 If no mandatory approvers are configured, a single approval is enough
+        // 📊 If no mandatory approvers are configured, a single approval is
+        //    enough — from the department's side. A treasurer's approval
+        //    given ONLY as treasurer is not that approval.
         if (count($mandatoryApprovers) === 0) {
-            $allMandatoryMet = true;
+            $allMandatoryMet = $departmentApproved;
         }
 
         if ($allMandatoryMet === true) {
-            $finalDecision = 'Approved';
+            if ($needsTreasurer === true && $treasurerApproved === false) {
+                $waitingForTreasurer = true;
+            } else {
+                $finalDecision = 'Approved';
+            }
         }
     }
 
@@ -437,6 +487,8 @@ try {
             'approverName' => $approverName,
             'comments'     => $comment,
         ]);
+    } elseif ($waitingForTreasurer === true) {
+        ExpenseMailer::notify($claimID, 'needs_treasurer');
     }
 
     // 7. ✅ Redirect with flash message
@@ -446,6 +498,9 @@ try {
     } elseif ($finalDecision === 'Approved') {
         $_SESSION['flash_msg']  = 'Claim #' . $claimID . ' has been fully approved.';
         $_SESSION['flash_type'] = 'success';
+    } elseif ($waitingForTreasurer === true) {
+        $_SESSION['flash_msg']  = 'Your approval for claim #' . $claimID . ' has been recorded. This claim is above the amount your organisation has set, so it is now waiting for a treasurer to approve it as well.';
+        $_SESSION['flash_type'] = 'info';
     } else {
         $_SESSION['flash_msg']  = 'Your approval for claim #' . $claimID . ' has been recorded. Awaiting remaining approvers.';
         $_SESSION['flash_type'] = 'info';

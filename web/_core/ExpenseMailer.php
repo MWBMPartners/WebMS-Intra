@@ -38,7 +38,7 @@ class ExpenseMailer
      * 📧 Send notification for a workflow event.
      *
      * @param int    $claimID  The expense claim ID
-     * @param string $event    One of: submitted, approved, rejected, withdrawn, reimbursed
+     * @param string $event    One of: submitted, needs_treasurer, approved, rejected, withdrawn, reimbursed
      * @param array  $extra    Optional extra data (e.g. approver name, comments)
      */
     public static function notify(int $claimID, string $event, array $extra = []): void
@@ -117,6 +117,20 @@ class ExpenseMailer
                 $body       = self::buildHtml(
                     'New Expense Claim Submitted',
                     '<p>A new expense claim has been submitted and requires your review.</p>'
+                    . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
+                    . self::linkHtml('expenses/approve', 'Review Claims', $siteId)
+                );
+                break;
+
+            case 'needs_treasurer':
+                // 📧 The department has approved a claim that is above the
+                //    organisation's threshold, so it now waits for a
+                //    treasurer. Never the claimant: nobody decides their own.
+                $recipients = array_diff(self::getTreasuryEmails($siteId), [(string) $claim['claimantEmail']]);
+                $subject    = '[' . $siteName . '] Expense Claim #' . $claimID . ' needs a treasurer\'s approval';
+                $body       = self::buildHtml(
+                    'An expense claim needs a treasurer\'s approval',
+                    '<p>This expense claim has been approved for its department and is above the amount your organisation has set, so it is waiting for a treasurer to approve it as well.</p>'
                     . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
                     . self::linkHtml('expenses/approve', 'Review Claims', $siteId)
                 );

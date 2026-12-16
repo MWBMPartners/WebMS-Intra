@@ -185,6 +185,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     </div>
 
+    <p class="alert alert-light border">
+        <strong>A large claim needs a treasurer too.</strong> Where your organisation has set an amount above which a claim
+        needs the treasury's approval (Admin, Settings), such a claim is approved only when its department has approved it
+        <em>and</em> somebody holding the Treasurer role has. A claim in a different currency from the organisation's counts
+        as a large one, because the two amounts cannot be compared.
+    </p>
+
     <?php // #545: said here, in the claimant's own guide, because the person it surprises is an approver or treasurer making a claim of their own. ?>
     <p class="mb-0">
         <strong>Nobody decides or pays their own claim.</strong> If you are an approver, a treasurer or an administrator,

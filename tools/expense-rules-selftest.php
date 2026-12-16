@@ -505,7 +505,7 @@ check(
 //       has become and decide whether it is right — do not widen the pattern.
 $noAuthority = "if (\$isAdmin === false) {\n"
     . "    \$approverDepts = Departments::approverDepts(\$mysqli, \$userId, \$siteId);\n"
-    . "    if (count(\$approverDepts) === 0) {\n"
+    . "    if (count(\$approverDepts) === 0 && \$isTreasurer === false) {\n"
     . "        \$_SESSION['flash_msg']  = 'Access denied — only an administrator, or a lead or approver of a department, can decide expense claims.';\n"
     . "        \$_SESSION['flash_type'] = 'danger';\n"
     . "        header('Location: ' . Router::url('expenses/approve'));\n"
@@ -647,7 +647,7 @@ foreach (['approve', 'treasury', 'withdraw'] as $handler) {
 
 
 check(
-    'the refusal for somebody with no authority at all is the whole block, word for word — administrator or a department flag, and NOT the Approver role (#915)',
+    'the refusal for somebody with no authority at all is the whole block, word for word — administrator, a department flag or a treasurer (a large claim waits for one), and NOT the Approver role (#915)',
     str_contains($rawApprove, $noAuthority) === true
 );
 check(
@@ -985,7 +985,9 @@ check(
 );
 check(
     'the approvals list asks the DECIDING reach, in its one query',
-    str_contains($listTight, "\$reach=ExpenseRules::reachSql(ExpenseRules::reachToDecide(\$mysqli,\$currentUserId,\$siteId),'EC.deptID');") === true
+    str_contains($listTight, "\$deptReach=ExpenseRules::reachToDecide(\$mysqli,\$currentUserId,\$siteId);") === true
+        && str_contains($listTight, ":ExpenseRules::reachSql(\$deptReach,'EC.deptID');") === true
+        && str_contains($listTight, "if(\$isTreasurer===true&&\$row['needsTreasurer']===false&&ExpenseRules::reachCovers(\$deptReach,(int)\$row['deptID'])===false){continue;}") === true
         && str_contains($listTight, "EC.userID <> ? AND \".\$reach['sql'].'") === true
         && str_contains($listTight, "\$stmt->bind_param('ii'.\$reach['types'],\$siteId,\$currentUserId,...\$reach['params']);") === true
         && str_contains($approveList, 'FROM tblUserDepts') === false,
@@ -998,7 +1000,7 @@ check(
 );
 check(
     'the claim page offers "Go to Approvals" only to somebody who may DECIDE this claim — the approvals list\'s own reach, not the Approver role',
-    str_contains($claimTight, "\$mayDecide=ExpenseRules::reachCovers(ExpenseRules::reachToDecide(\$mysqli,\$currentUserId,\$siteId),(int)\$claim['deptID']);") === true
+    str_contains($claimTight, "\$mayDecide=ExpenseRules::reachCovers(ExpenseRules::reachToDecide(\$mysqli,\$currentUserId,\$siteId),(int)\$claim['deptID'])||(\$needsTreasurer===true&&ExpenseRules::holdsTreasurerRole(\$mysqli,\$currentUserId,\$siteId)===true);") === true
 );
 
 // -----------------------------------------------------------------------------

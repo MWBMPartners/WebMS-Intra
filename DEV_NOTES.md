@@ -25548,3 +25548,15 @@ approvals, so an approved-once claim could vanish with its approvals (ON DELETE 
 on disk with nothing pointing at them and no erasure able to reach them. It now does what the Withdraw button does:
 claimant only, in a session, Pending only, asked again under the row lock, status `Withdrawn`, nothing deleted. An
 administrator or an API key gets 409. Do not bring back a delete for claims; "gone" is Withdrawn or Rejected.
+
+### A large claim needs a treasurer as well as its department (P2)
+
+`expenses.approvalThreshold` and `expenses.requireTreasuryApproval` were seeded in migration 010 and read by nothing.
+`ExpenseRules::needsTreasurerApproval()` is the one place that decides, asked by the approvals list, the claim page and
+the decision handler (there on the total read under the row lock, because the claimant may still change it until the
+first decision). Above means strictly above; another currency than the organisation's, or a figure that cannot be read,
+counts as above. "A treasurer" is somebody HOLDING a role the organisation gave `expenses.treasury` to
+(`holdsTreasurerRole()`), never a global administrator's fall-open answer. Their row is stored with `approverRole`
+`treasury`, or with `+treasury` appended when they also approve for the department; a bare `treasury` row never counts
+as the department's approval. An organisation where nobody but the claimant holds the role must give it to somebody
+before such a claim can be approved.
