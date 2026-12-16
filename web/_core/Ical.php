@@ -85,7 +85,21 @@ class Ical
         //     ("Z") timestamps and clients misrepresent local-time events.
         //     We emit STANDARD + DAYLIGHT for the next year using PHP's
         //     DateTimeZone transitions so DST is correctly modelled.
-        $lines = array_merge($lines, self::vtimezoneBlock($timezone));
+        //     One block for the calendar's zone and one for every other zone a
+        //     timed event is on (#1219): RFC 5545 §3.2.19 requires each TZID
+        //     in the file to be defined in it, and an event in Tokyo in a
+        //     London organisation's file used to name a zone the file never
+        //     described.
+        $zones = [$timezone => true];
+        foreach ($events as $e) {
+            $named = trim((string) ($e['timezone'] ?? ''));
+            if (($e['allDay'] ?? false) !== true && Site::phpCanOpenZone($named) === true) {
+                $zones[$named] = true;
+            }
+        }
+        foreach (array_keys($zones) as $zoneName) {
+            $lines = array_merge($lines, self::vtimezoneBlock((string) $zoneName));
+        }
 
         foreach ($events as $e) {
             $lines[] = 'BEGIN:VEVENT';
@@ -174,8 +188,11 @@ class Ical
         if (count($transitions) < 2) {
             $lines[] = 'BEGIN:STANDARD';
             $lines[] = 'DTSTART:19700101T000000';
-            $lines[] = 'TZOFFSETFROM:+0000';
-            $lines[] = 'TZOFFSETTO:+0000';
+            // A zone whose clocks do not change still has an offset: this was
+            // written as nought, which put a Tokyo event nine hours out.
+            $fixed = self::offsetToHHMM($zone->getOffset(new \DateTimeImmutable('@' . $now)));
+            $lines[] = 'TZOFFSETFROM:' . $fixed;
+            $lines[] = 'TZOFFSETTO:' . $fixed;
             $lines[] = 'END:STANDARD';
             $lines[] = 'END:VTIMEZONE';
             return $lines;

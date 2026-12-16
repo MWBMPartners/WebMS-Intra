@@ -1268,6 +1268,20 @@ foreach ($tree as $path => $info) {
 if ($copied < 100) {
     refuse("the copy of web/ holds only {$copied} files");
 }
+// A visitor may only suggest an event while the anti-robot check is set up AND
+// switched on, and nothing here may call out to a real provider. So the copy
+// this test runs accepts one made-up answer to the check without asking anyone.
+$captchaCopy = $child . $sep . 'web' . $sep . '_core' . $sep . 'Captcha.php';
+$captchaFrom = "        \$json = self::postVerify(self::TURNSTILE_VERIFY_URL";
+$captchaText = (string) file_get_contents($captchaCopy);
+if (substr_count($captchaText, $captchaFrom) !== 1) {
+    refuse('could not stand in for the anti-robot check in the copy of Captcha.php');
+}
+file_put_contents($captchaCopy, str_replace(
+    $captchaFrom,
+    "        if (\$token === 'selftest-passes') {\n            return true;\n        }\n" . $captchaFrom,
+    $captchaText
+));
 mkdir($child . $sep . 'web' . $sep . '_auth_keys', 0700);
 mkdir($child . $sep . 'sessions', 0700);
 // Mel's photo, in the scratch copy's uploads folder: the erasure must delete the FILE.
@@ -4883,10 +4897,10 @@ if ($in['status'] !== 302 || str_contains($in['location'], 'login') === true) {
 // ── N1. The real form and the real approval ───────────────────────────────────
 $veraJar  = $child . $sep . 'jar-vera.txt';
 // A visitor may only suggest an event while an anti-robot provider is set up
-// (owner, 16 December 2026). Named for this one post, with the check itself
-// switched off, and taken away again straight after: a provider also guards
+// (owner, 16 December 2026). Named for this one post (the copy of Captcha.php
+// answers for it), and taken away again straight after: a provider also guards
 // the sign-in form, which the rest of this test uses.
-$robotKeys = ['auth.turnstile.siteKey' => 'selftest-site-key', 'auth.turnstile.secretKey' => 'selftest-secret-key', 'calendar.publicSubmit.requireCaptcha' => 'false'];
+$robotKeys = ['auth.turnstile.siteKey' => 'selftest-site-key', 'auth.turnstile.secretKey' => 'selftest-secret-key', 'calendar.publicSubmit.requireCaptcha' => 'true'];
 $robotWas  = [];
 foreach ($robotKeys as $key => $value) {
     $robotWas[$key] = one('SELECT settingValue FROM tblSettings WHERE settingKey = ? AND siteID IS NULL', 's', [$key]);
@@ -4899,6 +4913,7 @@ foreach ($robotKeys as $key => $value) {
 $form     = req($veraJar, 'GET', '/calendar/submit');
 $sent     = req($veraJar, 'POST', '/calendar/submit-save', [
     'csrf_token'     => token($form['body']),
+    'cf-turnstile-response' => 'selftest-passes',
     'eventName'      => 'P964 bring and share lunch',
     'startDateTime'  => '2031-06-14T12:30',
     'endDateTime'    => '2031-06-14T14:00',

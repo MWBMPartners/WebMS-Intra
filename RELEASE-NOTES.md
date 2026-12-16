@@ -21,6 +21,17 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Visitors can suggest an event only while the anti-robot check is both set up and switched on. Switching it off returns suggestions to members only.
+- The printable year planner sends the same kind of browser security rules as the rest of the portal, and a very full day whose event names are in capitals no longer pushes the last months off the sheet.
+- Importing events from a spreadsheet stores each date the way the preview read it (day first or month first), even if the page was changed in another tab before pressing Confirm.
+- Calendar files (.ics) describe the time zone of every event in them, so an event held in another country shows at the right time.
+- On phones and touch screens, buttons and menu links are at least 44 pixels tall, so they are easier to tap.
+- On the noticeboard, a picture that is still uploading when you open a different notice is no longer added
+  to that other notice. You are told, and can choose the picture again on the right one.
+- In Manage Events, an all-day event stays in the list of coming events until the end of its last day.
+- An event that is over no longer takes online registrations.
+- The names of who said they were going are not shown, or read, for a cancelled event.
+- Admin, Public website has a Copy button beside each piece of code to paste into your website.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

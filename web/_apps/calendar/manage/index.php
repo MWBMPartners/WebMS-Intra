@@ -241,10 +241,12 @@ if ($editEvent === null) {
         $params[]     = '%' . addcslashes($filterName, '%_\\') . '%';
         $types       .= 's';
     }
-    // "Over" is asked on each event's own clock (#804), by its end where it
-    // has one, so a service under way is still in the coming list.
+    // "Over" is asked on each event's own clock (#804), and by the same rule
+    // as the event's own page (Events::isOver()): a timed event by its end, so
+    // a service under way is still in the coming list; an all-day event, or
+    // one with no end, only once its last day has passed.
     $nowOnClock   = Events::nowOnItsOwnClock($mysqli, 'e', $siteId);
-    $conditions[] = 'COALESCE(e.endDateTime, e.startDateTime) ' . ($showPast === true ? '<' : '>=') . ' ' . $nowOnClock['sql'];
+    $conditions[] = Events::lastReadingNotOverSql('e') . ' ' . ($showPast === true ? '<' : '>=') . ' ' . $nowOnClock['sql'];
     $params       = array_merge($params, $nowOnClock['params']);
     $types       .= $nowOnClock['types'];
 

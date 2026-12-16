@@ -498,6 +498,32 @@ $a = req($anon, 'POST', '/calendar/event/register/save', ['csrf_token' => $t, 's
 ok('C08b and a registration a visitor posts by hand is refused', $t !== '' && $a['status'] === 403 && $has($a, 'data-registration-refusal="members-only"') === true, said($a));
 ok('C08c and nothing is stored', $regRows(942101) === $before);
 
+// #1219: a provider that is set up but switched off for suggestions protects
+// nothing, so the suggestion form goes back to members only.
+$robotRows = [];
+foreach (['auth.turnstile.siteKey', 'auth.turnstile.secretKey', 'calendar.publicSubmit.requireCaptcha'] as $key) {
+    $robotRows[$key] = q('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', [$key]);
+}
+$robotSet = static function (string $key, string $value): void {
+    q('DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', [$key]);
+    q('INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, \'\', 0)', 'ss', [$key, $value]);
+};
+$robotSet('auth.turnstile.siteKey', 'selftest-site-key');
+$robotSet('auth.turnstile.secretKey', 'selftest-secret-key');
+$robotSet('calendar.publicSubmit.requireCaptcha', 'true');
+$a = req('', 'GET', '/calendar/submit');
+ok('C08d with a robot check set up and switched on, a visitor gets the suggestion form', $a['status'] === 200 && $has($a, 'name="eventName"') === true && $has($a, 'data-suggest-members-only') === false, said($a));
+$robotSet('calendar.publicSubmit.requireCaptcha', 'false');
+$a = req('', 'GET', '/calendar/submit');
+ok('C08e with the robot check switched off, a visitor is told suggestions are for members', $a['status'] === 200 && $has($a, 'data-suggest-members-only') === true && $has($a, 'name="eventName"') === false, said($a));
+foreach ($robotRows as $key => $rows) {
+    if ($rows === []) {
+        q('DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', [$key]);
+    } else {
+        $robotSet($key, (string) $rows[0]['settingValue']);
+    }
+}
+
 $a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942102));
 ok('C09 the members-only event with registration off says so to a member', $a['status'] === 404 && $has($a, 'data-registration-refusal="off"') === true, said($a));
 $save(942102, ['registrationFields' => '1', 'registrationEnabled' => '1']);
@@ -562,11 +588,80 @@ q("UPDATE `tblSites` SET `timezone` = 'Europe/London' WHERE `siteID` = 1");
 $a = req('', 'GET', '/calendar/export?id=942101');
 q('UPDATE `tblSites` SET `timezone` = ? WHERE `siteID` = 1', 's', [$siteZone]);
 ok('C28 the calendar file gives the autumn change at 02:00 on the old clock', $a['status'] === 200 && preg_match('/BEGIN:STANDARD\r\nDTSTART:\d{8}T020000\r\nTZOFFSETFROM:\+0100/', $a['body']) === 1, said($a));
+// An event on another clock than the organisation's: the file must describe
+// that clock too, and Tokyo's (which never changes) is nine hours ahead.
+$zoneWas = (string) q('SELECT `timezone` AS `v` FROM `tblEvents` WHERE `eventID` = 942101')[0]['v'];
+q("UPDATE `tblEvents` SET `timezone` = 'Asia/Tokyo' WHERE `eventID` = 942101");
+q("UPDATE `tblSites` SET `timezone` = 'Europe/London' WHERE `siteID` = 1");
+$a = req('', 'GET', '/calendar/export?id=942101');
+q('UPDATE `tblSites` SET `timezone` = ? WHERE `siteID` = 1', 's', [$siteZone]);
+q('UPDATE `tblEvents` SET `timezone` = ? WHERE `eventID` = 942101', 's', [$zoneWas]);
+ok('C28a the calendar file describes the event\'s own zone as well as the organisation\'s', $a['status'] === 200 && str_contains($a['body'], "TZID:Asia/Tokyo\r\n") === true && str_contains($a['body'], "TZID:Europe/London\r\n") === true && str_contains($a['body'], 'DTSTART;TZID=Asia/Tokyo:20271031T100000') === true, said($a));
+ok('C28b a zone whose clocks never change is given its real offset', preg_match('/TZID:Asia\/Tokyo\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:\+0900\r\nTZOFFSETTO:\+0900/', $a['body']) === 1, said($a));
 $t = $token($jars['orgadm'], '/calendar/manage');
 req($jars['orgadm'], 'POST', '/calendar/manage/save', ['csrf_token' => $t, 'action' => 'create', 'eventName' => 'Echidna early walk', 'startDateTime' => '2027-03-28T01:30', 'timezone' => 'Europe/London']);
 $a = req($jars['orgadm'], 'GET', '/calendar/manage');
 ok('C29 a start the clocks skip is saved, with a warning', $has($a, 'does not exist in Europe/London') === true, said($a));
 q("DELETE FROM `tblEvents` WHERE `eventName` = 'Echidna early walk'");
+head('D. When an event is over, on its own clock');
+// Kiritimati (UTC+14) and Etc/GMT+12 (UTC-12) are 26 hours apart, so a rule that
+// read the server's clock, or the organisation's, gets at least one of each pair wrong.
+$there = static fn (string $zone, string $change, string $format): string => (new DateTimeImmutable('now', new DateTimeZone($zone)))->modify($change)->format($format);
+$west  = 'Etc/GMT+12';
+$east  = 'Pacific/Kiritimati';
+$clock = 'Y-m-d H:i:s';
+foreach ([
+    [942111, 'Axolotl today no end', $there($west, 'now', 'Y-m-d 00:00:00'), null, 1, $west],
+    [942112, 'Badger today midnight end', $there($west, 'now', 'Y-m-d 00:00:00'), $there($west, 'now', 'Y-m-d 00:00:00'), 1, $west],
+    [942113, 'Civet yesterday all day', $there($east, '-1 day', 'Y-m-d 00:00:00'), $there($east, '-1 day', 'Y-m-d 00:00:00'), 1, $east],
+    [942114, 'Dingo ended at midnight', $there($east, '-2 days', 'Y-m-d 00:00:00'), $there($east, 'now', 'Y-m-d 00:00:00'), 1, $east],
+    [942115, 'Ermine last day today', $there($west, '-2 days', 'Y-m-d 00:00:00'), $there($west, 'now', 'Y-m-d 23:59:59'), 1, $west],
+    [942116, 'Ferret just finished', $there($east, '-3 hours', $clock), $there($east, '-1 hour', $clock), 0, $east],
+    [942117, 'Gecko still going', $there($west, '-1 hour', $clock), $there($west, '+2 hours', $clock), 0, $west],
+] as [$eventId, $name, $start, $end, $allDay, $zone]) {
+    q('INSERT INTO `tblEvents` (`eventID`, `siteID`, `eventName`, `eventSlug`, `startDateTime`, `endDateTime`, `isAllDay`, `timezone`, `status`, `isPublic`, `registrationEnabled`) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, 1, 1)', 'issssiss', [$eventId, $name, $slugOf($eventId), $start, $end, $allDay, $zone, 'published']);
+}
+$listed = static function (string $name, bool $past) use ($jars, $has): bool {
+    $a = req($jars['orgadm'], 'GET', '/calendar/manage?q=' . urlencode($name) . ($past === true ? '&past=1' : ''));
+
+    return $a['status'] === 200 && $has($a, '<strong>' . $name . '</strong>') === true;
+};
+foreach ([
+    ['D01 an all-day event with no end is coming all through its day', 'Axolotl today no end', false],
+    ['D02 an all-day event stored as ending at its own midnight is coming all through its day', 'Badger today midnight end', false],
+    ['D03 an all-day event is past the day after', 'Civet yesterday all day', true],
+    ['D04 an event of several days whose end is exactly midnight is past once that midnight has gone', 'Dingo ended at midnight', true],
+    ['D05 an event of several days is coming on its last day', 'Ermine last day today', false],
+    ['D06 a timed event that finished an hour ago on its own clock is past', 'Ferret just finished', true],
+    ['D07 a timed event still going on its own clock is coming', 'Gecko still going', false],
+] as [$label, $name, $past]) {
+    ok($label, $listed($name, $past) === true && $listed($name, !$past) === false);
+}
+
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942117));
+ok('D08 an event still going on its own clock has its registration form', $a['status'] === 200 && $has($a, 'name="medicalNotes"') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942111));
+ok('D09 so does an all-day event on its own day', $a['status'] === 200 && $has($a, 'name="medicalNotes"') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942116));
+ok('D10 an event that has ended on its own clock has no registration form, and the page says it has closed', $a['status'] === 403 && $has($a, 'data-registration-refusal="closed"') === true && $has($a, 'name="medicalNotes"') === false, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942113));
+ok('D11 nor has an all-day event the day after', $a['status'] === 403 && $has($a, 'data-registration-refusal="closed"') === true, said($a));
+foreach ([[942116, 'D12', 'a timed event that has ended'], [942113, 'D13', 'an all-day event that is over']] as [$overId, $code, $what]) {
+    $before = $regRows($overId);
+    $t = $token($jars['member'], '/calendar/event/register?slug=' . $slugOf(942117));
+    $a = req($jars['member'], 'POST', '/calendar/event/register/save', ['csrf_token' => $t, 'slug' => $slugOf($overId), 'fullName' => 'Selftest Latecomer', 'registeredFor' => 'me']);
+    ok($code . ' a registration posted for ' . $what . ' is refused and nothing is stored', $t !== '' && $a['status'] === 403 && $has($a, 'data-registration-refusal="closed"') === true && $regRows($overId) === $before, said($a));
+}
+
+head('D. A cancelled event');
+$t = $token($jars['member'], '/calendar/event?slug=' . $slugOf(942117));
+req($jars['member'], 'POST', '/calendar/rsvp', ['csrf_token' => $t, 'eventID' => '942117', 'slug' => $slugOf(942117), 'response' => 'going']);
+$a = req($jars['orgadm'], 'GET', '/calendar/event?slug=' . $slugOf(942117));
+ok('D14 premise: before it is cancelled an administrator sees who is going', $a['status'] === 200 && $has($a, 'data-rsvp-names') === true && $has($a, 'Selftest CalendarPages member') === true, said($a));
+q("UPDATE `tblEvents` SET `status` = 'cancelled' WHERE `eventID` = 942117");
+$a = req($jars['orgadm'], 'GET', '/calendar/event?slug=' . $slugOf(942117));
+ok('D15 once it is cancelled the names are not shown', $a['status'] === 200 && $has($a, 'This event has been cancelled') === true && $has($a, 'data-rsvp-names') === false && $has($a, 'Who has answered') === false, said($a));
+
 q('DELETE FROM `tblEventRegistrations` WHERE `eventID` BETWEEN 942101 AND 942199');
 q('DELETE FROM `tblEventRSVPs` WHERE `eventID` BETWEEN 942101 AND 942199');
 

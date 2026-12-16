@@ -101,9 +101,13 @@ final class EventSuggestions
      *
      * @param int $userId The signed-in person's number, or 0 for a visitor.
      */
-    public static function mayUseForm(\mysqli $db, int $siteId, int $userId): bool
+    public static function mayUseForm(\mysqli $db, int $siteId, int $userId, bool $checkWillRun = true): bool
     {
-        if (Captcha::activeProvider() !== '') {
+        // `$checkWillRun` is false where the form has its own "ask for the
+        // anti-robot check" switch and an administrator has turned it off
+        // (#1219). A provider that is set up but not asked for protects
+        // nothing, so that is the same as having none: members only.
+        if ($checkWillRun === true && Captcha::activeProvider() !== '') {
             return true;
         }
 

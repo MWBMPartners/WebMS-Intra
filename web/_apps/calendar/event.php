@@ -529,8 +529,11 @@ if ($canSeeFull === true && $event['status'] === 'published' && $eventIsOver ===
 }
 
 // 👥 Who answered, by name: administrators only. Members see the counts.
+//    Never for a cancelled event: nobody is going to it. The names are not
+//    even read, rather than relying only on the RSVP card further down being
+//    left out for a cancelled event.
 $rsvpNames = ['going' => [], 'maybe' => [], 'not_going' => []];
-if ($canSeeFull === true && App::isAdmin() === true) {
+if ($canSeeFull === true && $rsvpEnabled === true && App::isAdmin() === true) {
     $nameStmt = $mysqli->prepare(
         'SELECT r.`response`, r.`status`, r.`guestCount`, u.`fullName` FROM `tblEventRSVPs` r '
         . 'JOIN `tblUsers` u ON u.`userID` = r.`userID` '

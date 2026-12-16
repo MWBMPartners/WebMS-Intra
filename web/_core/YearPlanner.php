@@ -464,7 +464,7 @@ final class YearPlanner
                 $yearLine = $months > 6 ? '<span class="yp-year">' . $y . '</span>' : '';
                 $theme = $options['themes'] === true ? trim((string) ($themes[$y . '-' . $m] ?? '')) : '';
                 $out  .= '<th colspan="2">' . $esc($name) . $yearLine
-                    . ($theme !== '' ? '<span class="yp-theme">' . $esc(mb_strimwidth($theme, 0, $l['chars'] + 6, "\u{2026}", 'UTF-8')) . '</span>' : '')
+                    . ($theme !== '' ? '<span class="yp-theme">' . $esc(self::cut($theme, $l['chars'] + 6)) . '</span>' : '')
                     . '</th>';
             }
             $out .= '</tr></thead><tbody>';
@@ -532,7 +532,7 @@ final class YearPlanner
             $suffix = ' +' . ($count - 1);
 
             return [array_merge($lines[0], [
-                'text' => mb_strimwidth($lines[0]['text'], 0, max(3, $chars - mb_strlen($suffix)), "\u{2026}", 'UTF-8') . $suffix,
+                'text' => self::cut($lines[0]['text'], max(3, $chars - mb_strlen($suffix))) . $suffix,
                 'more' => false,
             ])];
         }
@@ -540,7 +540,7 @@ final class YearPlanner
         $out = [];
         for ($i = 0; $i < $keep; $i++) {
             $out[] = array_merge($lines[$i], [
-                'text' => mb_strimwidth($lines[$i]['text'], 0, $chars, "\u{2026}", 'UTF-8'),
+                'text' => self::cut($lines[$i]['text'], $chars),
                 'more' => false,
             ]);
         }
@@ -564,7 +564,7 @@ final class YearPlanner
     public static function cellLines(array $lines, array $l): array
     {
         $needsMore = count($lines) > 1
-            || (count($lines) === 1 && mb_strlen($lines[0]['text']) > (int) $l['chars']);
+            || (count($lines) === 1 && self::width($lines[0]['text']) > (float) $l['chars']);
         if ((int) $l['tightLines'] < 2 || $needsMore === false) {
             return array_map(
                 static fn (array $one): array => $one + ['tight' => false],
@@ -575,15 +575,15 @@ final class YearPlanner
         $chars = (int) $l['tightChars'];
         if (count($lines) === 1) {
             $text  = $lines[0]['text'];
-            $first = mb_substr($text, 0, $chars);
-            $space = mb_strlen($text) > $chars ? mb_strrpos($first, ' ') : false;
-            if ($space !== false && $space >= $chars / 2) {
+            $first = self::prefix($text, (float) $chars);
+            $space = $first !== $text ? mb_strrpos($first, ' ') : false;
+            if ($space !== false && $space >= mb_strlen($first) / 2) {
                 $first = mb_substr($text, 0, $space);
             }
             $rest = trim(mb_substr($text, mb_strlen($first)));
             $out  = [array_merge($lines[0], ['text' => $first, 'more' => false, 'tight' => true])];
             if ($rest !== '') {
-                $out[] = array_merge($lines[0], ['text' => mb_strimwidth($rest, 0, $chars, "\u{2026}", 'UTF-8'), 'more' => false, 'tight' => true]);
+                $out[] = array_merge($lines[0], ['text' => self::cut($rest, $chars), 'more' => false, 'tight' => true]);
             }
 
             return $out;
@@ -595,13 +595,71 @@ final class YearPlanner
         foreach ($shown as $index => $one) {
             $suffix = $index === 1 && $left > 0 ? ' +' . $left : '';
             $out[]  = array_merge($one, [
-                'text'  => mb_strimwidth($one['text'], 0, max(3, $chars - mb_strlen($suffix)), "\u{2026}", 'UTF-8') . $suffix,
+                'text'  => self::cut($one['text'], max(3, $chars - mb_strlen($suffix))) . $suffix,
                 'more'  => false,
                 'tight' => true,
             ]);
         }
 
         return $out;
+    }
+
+    /**
+     * How much of a line a piece of text takes, counted in ordinary letters.
+     *
+     * Counting characters alone was not enough (#1219): "WOMEN'S MINISTRY" or a
+     * name full of Ms is far wider than the same number of small letters, and a
+     * line wider than its column widens the column, which pushed December off
+     * the sheet. So capitals count for more and the widest letters for more
+     * again. Nothing counts for less than one, so ordinary names are cut
+     * exactly where they always were.
+     */
+    private static function width(string $text): float
+    {
+        $width = 0.0;
+        foreach (mb_str_split($text, 1, 'UTF-8') as $char) {
+            $width += self::charWidth($char);
+        }
+
+        return $width;
+    }
+
+    private static function charWidth(string $char): float
+    {
+        if (preg_match('/[MWmw@%\x{2014}\x{2026}]/u', $char) === 1) {
+            return 1.65;
+        }
+        if (preg_match('/\p{Lu}/u', $char) === 1) {
+            return 1.25;
+        }
+
+        return mb_strwidth($char, 'UTF-8') > 1 ? 2.0 : 1.0;
+    }
+
+    /** The longest start of the text that fits in $room ordinary letters. */
+    private static function prefix(string $text, float $room): string
+    {
+        $out  = '';
+        $used = 0.0;
+        foreach (mb_str_split($text, 1, 'UTF-8') as $char) {
+            $used += self::charWidth($char);
+            if ($used > $room) {
+                break;
+            }
+            $out .= $char;
+        }
+
+        return $out;
+    }
+
+    /** The text as it is where it fits, otherwise cut short with an ellipsis. */
+    private static function cut(string $text, int $chars): string
+    {
+        if (self::width($text) <= (float) $chars) {
+            return $text;
+        }
+
+        return rtrim(self::prefix($text, (float) $chars - 1.0)) . "\u{2026}";
     }
 
     /**
