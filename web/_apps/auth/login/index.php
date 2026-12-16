@@ -288,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- 🏷️ Site branding -->
     <div class="text-center mb-3">
-        <img src="/assets/images/logo.svg" alt="Logo" style="height:48px;" class="mb-2">
+        <img src="<?php echo htmlspecialchars(Site::branding('logo') ?? '/assets/images/logo.svg', ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars(Site::branding('name') ?? (string) ($SETTINGS['site']['name'] ?? 'Portal'), ENT_QUOTES, 'UTF-8'); ?>" style="height:48px;" class="mb-2">
         <h1 class="h4 mb-0"><?php echo htmlspecialchars(t('auth.sign_in_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-muted small mb-0"><?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></p>
     </div>

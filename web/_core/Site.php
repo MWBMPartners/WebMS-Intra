@@ -378,7 +378,15 @@ class Site
             return $site['siteName'];
         }
         if ($key === 'logo') {
-            return $site['logoPath'];
+            // An organisation that has chosen no logo of its own is shown the
+            // logo of the product it installed (a church sees the ChurchMS
+            // mark), not the generic picture the column defaults to.
+            $logo = (string) ($site['logoPath'] ?? '');
+            if ($logo !== '' && $logo !== self::DEFAULT_LOGO_PATH) {
+                return $logo;
+            }
+
+            return self::brandLogoPath();
         }
         if ($key === 'favicon') {
             // 🧯 `?? null` is here for tidiness, NOT as protection against the
@@ -409,6 +417,27 @@ class Site
         }
 
         return null;
+    }
+
+    /**
+     * The logo of the product this installation chose, as a path under
+     * /assets/ (a file the web server answers itself, so it carries no
+     * organisation's part). The generic logo when that file is not there.
+     */
+    private static function brandLogoPath(): string
+    {
+        $industry = (string) (App::settings('portal.industry') ?? '');
+        $presets  = (array) (require PORTAL_CORE . DIRECTORY_SEPARATOR . 'brand-defaults.php');
+        $preset   = $presets[$industry] ?? $presets[''] ?? [];
+        $folder   = (string) ($preset['assetFolder'] ?? 'webms-intra');
+        $relative = 'images' . DIRECTORY_SEPARATOR . 'brandkit' . DIRECTORY_SEPARATOR . 'assets'
+            . DIRECTORY_SEPARATOR . $folder . DIRECTORY_SEPARATOR . 'logo.svg';
+        if (defined('PORTAL_WEBROOT') === false
+            || is_file(PORTAL_WEBROOT . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . $relative) === false) {
+            return self::DEFAULT_LOGO_PATH;
+        }
+
+        return '/assets/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative);
     }
 
     /* ====================================================================== */

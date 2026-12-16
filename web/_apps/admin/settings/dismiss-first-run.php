@@ -93,14 +93,28 @@ if (App::isRootAdmin() === false) {
     exit();
 }
 
+// 📌 The same handler marks ONE step done, for the steps the portal cannot see
+//    for itself. The posted word chooses from this list and nothing else, so
+//    it cannot name any other setting.
+$settingKey = 'portal.first_run.dismissed';
+if (array_key_exists('step', $_POST) === true) {
+    $step = is_string($_POST['step']) === true ? $_POST['step'] : '';
+    if (in_array($step, ['test_backup', 'retention_cron', 'invite_users'], true) === false) {
+        header('Location: ' . Site::url(''));
+        exit();
+    }
+    $settingKey = 'portal.first_run.steps.' . $step;
+}
+
 $db = App::db();
 try {
     $stmt = $db->prepare(
-        "INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) "
-        . "VALUES (NULL, 'portal.first_run.dismissed', '1', '0', 0) "
-        . "ON DUPLICATE KEY UPDATE settingValue = '1'"
+        "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
+        . "VALUES (NULL, ?, '1', '0', 0) "
+        . "ON DUPLICATE KEY UPDATE `settingValue` = '1'"
     );
     if ($stmt !== false) {
+        $stmt->bind_param('s', $settingKey);
         $stmt->execute();
         $stmt->close();
     }

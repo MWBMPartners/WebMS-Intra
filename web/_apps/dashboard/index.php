@@ -448,17 +448,11 @@ if (\Portal\Core\App::isAdmin() === true) {
     $dismissed = (string) ($SETTINGS['portal']['first_run']['dismissed'] ?? '0');
     if ($dismissed !== '1') {
         $mailCanSend = \Portal\Core\Mailer::canSend();
-        // Signal 1: site name still at default
-        $siteNameDefault = (string) ($SETTINGS['site']['name'] ?? '') === ''
-                        || (string) ($SETTINGS['site']['name'] ?? '') === 'WebMS Intra';
-        // Signal 2: no mail route is set up
-        $noEmailFrom = $mailCanSend === false;
-        // Signal 3: no announcements posted yet
-        $noAnnouncements = count($pinnedAnnouncements) === 0;
-        $signals = (int) $siteNameDefault + (int) $noEmailFrom + (int) $noAnnouncements;
-        if ($signals >= 2) {
-            $showFirstRun = true;
-        }
+        // Shown until it is dismissed or every step below is done. It used to
+        // appear only while two of three "still new" signals were true, so
+        // setting up e-mail and posting one announcement took the list away
+        // with the backup and the clear-out job still untouched.
+        $showFirstRun = true;
     }
 }
 
@@ -468,9 +462,10 @@ $firstRunSteps = [
     'site_branding' => [
         'label' => 'Configure site name + branding',
         'href'  => Site::url('admin/settings'),
+        // 'Portal' is what the install script writes and 'WebMS Intra' the
+        // product's own name; neither is an organisation's name.
         'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['site_branding'] ?? '0') === '1'
-                || (string) ($SETTINGS['site']['name'] ?? '') !== ''
-                && (string) ($SETTINGS['site']['name'] ?? '') !== 'WebMS Intra',
+                || in_array((string) ($SETTINGS['site']['name'] ?? ''), ['', 'Portal', 'WebMS Intra'], true) === false,
     ],
     'email_delivery' => [
         'label' => 'Set up e-mail (Microsoft 365, Google or an SMTP mailbox)',
@@ -504,6 +499,15 @@ $firstRunSteps = [
                 || count($pinnedAnnouncements) > 0,
     ],
 ];
+if (count(array_filter($firstRunSteps, static fn (array $step): bool => $step['done'] === false)) === 0) {
+    $showFirstRun = false;
+}
+// "Mark done" is drawn only for the steps a person has to tell the portal
+// about, and only for a global administrator, who is the one the handler
+// takes it from (the mark is portal-wide, like Dismiss).
+$firstRunManual = \Portal\Core\App::isRootAdmin() === true
+    ? ['test_backup', 'retention_cron', 'invite_users']
+    : [];
 ?>
 <?php if ($showFirstRun === true): ?>
 <div class="card border-primary mb-4 portal-first-run">
@@ -527,6 +531,13 @@ $firstRunSteps = [
                     <?php else: ?>
                         <i class="fa-regular fa-circle text-muted me-1"></i>
                         <a href="<?php echo htmlspecialchars($step['href'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8'); ?></a>
+                        <?php if (in_array($key, $firstRunManual, true) === true): ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/settings/dismiss-first-run'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline ms-1">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(\Portal\Core\Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="step" value="<?php echo htmlspecialchars($key, ENT_QUOTES, 'UTF-8'); ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Mark done</button>
+                            </form>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </li>
             <?php endforeach; ?>

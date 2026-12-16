@@ -6,6 +6,11 @@
 ---
 
 
+### Logo and set-up checklist (people sweep P6)
+
+`Site::branding('logo')` falls back to the brand kit's `logo.svg` for the installed product, so nav and the sign-in page agree. `admin/settings/dismiss-first-run` also takes `step=<name>` from a fixed list of three. Asking for the organisation's name in the installer is left to the installer work (D-236). Test: `tools/first-pages-selftest.php`.
+
+
 ### One pop-up at a time (people sweep P5)
 
 The tour sets `data-portal-tour-pending` on the body from the moment it asks the server until it has decided, and `pwa-install.js` waits for that, the tour overlay and the cookie notice. "First visit" is the browser session in which the device first loaded the portal. Test (real browser): `tools/first-visit-overlays-selftest.mjs`.
