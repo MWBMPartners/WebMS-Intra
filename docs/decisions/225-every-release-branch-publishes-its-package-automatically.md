@@ -1,7 +1,8 @@
 # D-225 · Every release branch publishes its package to GitHub Releases automatically
 
 **Date:** 2026-12-04  
-**Status:** in force
+**Status:** in force, in part superseded  
+**Superseded in part by:** D-242 (the PHP 8.6 previews only)
 
 **Question:** the owner asked whether `alpha`, `beta`, `release-candidate` and `main` could each build a downloadable zip of what goes onto a host (for a new installation and for an upgrade) and publish it as a GitHub release, named by the application's version number, the first three as pre-releases, every release with user-friendly notes; and that this be a standing rule any assistant can read.
 

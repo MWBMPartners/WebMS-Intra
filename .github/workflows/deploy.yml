@@ -286,7 +286,7 @@ jobs:
       # supported) and then 8.5 (the recommended version), both BLOCKING and
       # strict, so deprecation output fails them too (owner decision 18 November 2026: the blocking lint also fails on deprecation output). setup-php is pinned
       # by COMMIT, like package.yml, because this job holds deploy secrets.
-      # PHP 8.6 is a preview that never blocks.
+      # PHP 8.6 follows, blocking too since 16 December 2026 (D-242).
       - name: Set up PHP 8.4
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
@@ -309,26 +309,15 @@ jobs:
           echo "::group::PHP 8.5 lint"
           python3 -I tools/audit-checks/check_php_lint_clean.py --root web --expect-series 8.5
           echo "::endgroup::"
-      # PHP 8.6 preview: never blocks the deploy (flip under issue I1, and bump
-      # the pinned setup-php commit here and in package.yml together).
-      - name: Set up PHP 8.6 (preview)
-        id: php86_setup
-        continue-on-error: true
+      # PHP 8.6: a failure stops the deploy (D-242). When bumping the pinned
+      # setup-php commit, bump it here and in package.yml together.
+      - name: Set up PHP 8.6
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.6'
           coverage: none
-      - name: Lint PHP on 8.6, strictly (preview, does not block yet)
-        id: php86_lint
-        if: steps.php86_setup.outcome == 'success'
-        continue-on-error: true
+      - name: Lint PHP on 8.6, strictly
         run: python3 -I tools/audit-checks/check_php_lint_clean.py --root web --expect-series 8.6
-      - name: Say plainly when PHP 8.6 was not checked
-        if: always() && (steps.php86_setup.outcome != 'success' || steps.php86_lint.outcome != 'success')
-        env:
-          SETUP_OUTCOME: ${{ steps.php86_setup.outcome }}
-          LINT_OUTCOME: ${{ steps.php86_lint.outcome }}
-        run: echo "::warning::PHP 8.6 was NOT shown clean (setup ${SETUP_OUTCOME}, lint ${LINT_OUTCOME}). The deploy is not blocked by this yet."
 
       # Skip the upload when nothing in web/ changed. A manual run always deploys.
       - name: Detect deployable changes

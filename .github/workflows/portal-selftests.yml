@@ -2050,42 +2050,45 @@ jobs:
           exit 0
 
   # ===========================================================================
-  # 🔮 PHP 8.6 PREVIEW: the WHOLE self-test suite on PHP 8.6 (18 November 2026)
+  # 🔮 The WHOLE self-test suite on PHP 8.6
   # ===========================================================================
-  # An independent job: it touches no other job, so no existing check name
-  # changes. It NEVER blocks (job-level continue-on-error): setup-php's '8.6'
-  # is a nightly until a setup-php release marks 8.6 stable. Deprecation lines
-  # the suite prints are surfaced as warnings so they are seen. Flip to
-  # blocking under issue I1. Like the rest of this file it runs only once a
-  # pull request exists (#754). Values go through `env:`, never `${{ }}` inside
-  # a script (GitHub's 21,000-character ceiling on such a value, #745).
+  # An independent job: it touches no other job, so no other check name
+  # changes. It BLOCKS since 16 December 2026 (D-242): 8.6.0 is released and
+  # setup-php installs it as stable, so a red suite, or a PHP 8.6 that cannot
+  # be set up, turns this job red. Deprecation lines the suite prints are still
+  # surfaced as warnings so they are seen. Like the rest of this file it runs
+  # only once a pull request exists (#754). Values go through `env:`, never
+  # `${{ }}` inside a script (GitHub's 21,000-character ceiling on such a
+  # value, #745).
   php86_suite:
-    name: 'Whole self-test suite on PHP 8.6 (preview, does not block)'
+    name: 'Whole self-test suite on PHP 8.6'
     runs-on: ubuntu-latest
-    continue-on-error: true
     # 150, not 90: the whole suite needs about 90 minutes on its own (14
     # December 2026: one run took 86, the next was cut off at 90 with the
-    # last suites still to run). It is advisory, so a long limit costs
-    # nothing but waiting.
+    # last suites still to run).
     timeout-minutes: 150
 
     steps:
-      - name: Checkout
+      # The whole history, as the `package` job checks out. The suite includes
+      # the package self-test, which clones this checkout with `--shared` and
+      # then clones that clone to reach scratch commits no branch points at.
+      # From a shallow checkout (the default, depth 1) git does not share, the
+      # scratch commits are not copied, and the self-test fails with "is not a
+      # commit in this repository" (16 December 2026).
+      - name: Checkout with full history
         uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Setup PHP 8.6 (preview)
+      - name: Setup PHP 8.6
         id: php86_setup
-        continue-on-error: true
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.6'
           # The union of the extensions the other jobs in this file ask for.
           extensions: mysqli, openssl, sodium, curl, mbstring, intl, gd, dom, fileinfo
           coverage: none
-
-      - name: Say plainly when PHP 8.6 could not be set up
-        if: steps.php86_setup.outcome != 'success'
-        run: echo "::warning::PHP 8.6 could not be set up, so the whole suite was NOT run on 8.6. This does not block."
 
       - name: Install qrencode (so the QR self-test can prove its reader)
         if: steps.php86_setup.outcome == 'success'

@@ -280,7 +280,7 @@ appended with its real date and a note that it was added later.
 | [D-222](222-the-pilot-zip-is-built-as-the-live-channel.md) | 2026-11-17 | D-222 · The pilot zip is built as the live channel | in force |
 | [D-223](223-remove-is-hidden-on-a-one-organisation-portal.md) | 2026-11-17 | D-223 · "Remove" on the organisation users page is hidden on a one-organisation portal | in force |
 | [D-224](224-the-pilot-zip-is-kept-as-a-draft-github-release.md) | 2026-11-17 | D-224 · The pilot zip is also kept as a DRAFT GitHub release | in force |
-| [D-225](225-every-release-branch-publishes-its-package-automatically.md) | 2026-12-04 | D-225 · Every release branch publishes its package to GitHub Releases automatically | in force |
+| [D-225](225-every-release-branch-publishes-its-package-automatically.md) | 2026-12-04 | D-225 · Every release branch publishes its package to GitHub Releases automatically | in force; in part superseded by D-242 |
 | [D-226](226-the-work-is-merged-into-alpha-before-the-codex-review.md) | 2026-12-04 | D-226 · The work is merged into `alpha` once the missing deploy secrets are in place, ahead of the Codex review | in force, in part superseded |
 | [D-227](227-old-releases-are-all-kept.md) | 2026-12-04 | D-227 · Old releases are all kept | in force |
 | [D-228](228-alpha-pre-releases-may-be-published-before-the-codex-review.md) | 2026-12-04 | D-228 · `alpha` pre-releases may be published before the Codex review | in force |
@@ -297,7 +297,9 @@ appended with its real date and a note that it was added later.
 | [D-239](239-the-year-planner-pdf-is-for-members-and-can-be-one-large-sheet.md) | 2026-12-16 | D-239 · The year planner PDF is for members only, on several sheets or on one large sheet | in force |
 | [D-240](240-event-suggestions-are-members-only-until-a-robot-check-is-set-up.md) | 2026-12-16 | D-240 · Event suggestions are members only until an anti-robot check is set up | in force |
 | [D-241](241-requiring-two-step-sign-in-for-administrators-is-a-setting-off-at-first.md) | 2026-12-16 | D-241 · Requiring two-step sign-in for administrators is a setting, off at first | in force |
+| [D-242](242-php-8-6-checks-are-mandatory-now-that-8-6-0-is-released.md) | 2026-12-16 | D-242 · PHP 8.6 checks are mandatory now that 8.6.0 is released | in force |
+| [D-243](243-coordinator-event-editing-comes-after-the-pilot.md) | 2026-12-16 | D-243 · Coordinator event editing comes after the pilot, and whether a change waits depends on who made the event | in force |
 
-*241 decisions. This index is checked against the folder by
+*243 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
