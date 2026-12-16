@@ -1957,6 +1957,35 @@ class Auth
     }
 
     /**
+     * The page that asks "Sign out?" with one button. See logout().
+     *
+     * Self-contained on purpose: it must draw when an organisation could not
+     * be worked out, during maintenance, and for somebody who is not a member
+     * of the organisation the address belongs to, so it uses no template.
+     */
+    private static function drawSignOutButton(): never
+    {
+        $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+        header('Cache-Control: no-store, private');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
+            . "form-action 'self'; frame-ancestors 'none'");
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<meta name="robots" content="noindex, nofollow"><title>Sign out</title>'
+            . '<style>body{font-family:system-ui,sans-serif;text-align:center;padding:4rem 1rem;}'
+            . 'button{padding:.625rem 1.5rem;border:0;border-radius:.375rem;background:#374151;color:#fff;font-size:1rem;cursor:pointer;}'
+            . 'p{margin-top:1.5rem;}</style></head><body>'
+            . '<h1>Sign out?</h1>'
+            . '<form method="post" action="' . $esc(Site::url('logout')) . '">'
+            . '<input type="hidden" name="csrf_token" value="' . $esc(self::csrfToken()) . '">'
+            . '<button type="submit">Sign out</button></form>'
+            . '<p><a href="' . $esc(Site::url('')) . '">Stay signed in</a></p>'
+            . '</body></html>';
+        exit();
+    }
+
+    /**
      * Check a form token WITHOUT spending it — for a read-only GET download only.
      *
      * WHY THIS EXISTS. `verifyCsrf()` above replaces the token every time it
@@ -4894,6 +4923,26 @@ class Auth
     public static function logout(): void
     {
         self::ensureSession();
+
+        // 🛡️ Signing a person out is something only they may start. It used to
+        //    happen on any visit to /logout, so another website could sign a
+        //    member out with a link or a picture. Now it needs a POST carrying
+        //    the form token (the menu's "Sign out" is such a form).
+        //
+        //    NOBODY IS EVER STUCK SIGNED IN. A visit without the token (an old
+        //    link, a bookmark, a "Sign out" link on a refusal page, or a form
+        //    whose token went stale in a tab left open) gets a page with one
+        //    button, drawn with the token as it is NOW, and pressing it works.
+        //    A browser with nobody signed in needs no token: there is nothing
+        //    to protect, and a half-finished two-step sign-in must be
+        //    abandonable.
+        if (isset($_SESSION['user_id']) === true) {
+            $posted = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+            $token  = is_string($_POST['csrf_token'] ?? null) === true ? $_POST['csrf_token'] : '';
+            if ($posted === false || self::verifyCsrf($token) === false) {
+                self::drawSignOutButton();
+            }
+        }
 
         // 📝 Log before destroying the session (need user_id for the log)
         if (isset($_SESSION['user_id']) === true) {

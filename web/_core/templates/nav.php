@@ -535,9 +535,13 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                         </li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-right-from-bracket me-1"></i> <?php echo htmlspecialchars(t('nav.sign_out'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
+                            <?php // A form, not a link: signing out needs the form token (Auth::logout()). Portal.writeCsrf() keeps the hidden field fresh. ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>" class="m-0">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(\Portal\Core\Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <button type="submit" class="dropdown-item" data-sign-out>
+                                    <i class="fa-solid fa-right-from-bracket me-1"></i> <?php echo htmlspecialchars(t('nav.sign_out'), ENT_QUOTES, 'UTF-8'); ?>
+                                </button>
+                            </form>
                         </li>
                     </ul>
                 </div>

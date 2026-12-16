@@ -160,7 +160,11 @@ ALLOWED: dict[str, str] = {
     # columns with a plain statement, which the check does see. (The entry for
     # _apps/auth/account/delete-confirm.php went the same day: "Delete my
     # account" no longer writes to any account table, it files a request.)
-    "_core/GdprEraser.php": "the erasure engine: it empties only the account named on an erasure request that the account's own holder filed while signed in. The request must also have been confirmed, in one of three ways: by the holder from a link sent to their address, by the holder typing a phrase on 'Delete my account', or by an administrator of the request's organisation, whose account number and claim to have checked the person's identity are written to the audit trail. admin/erasure/process.php runs a request only for the organisation it was filed at",
+    # There was an entry for "_core/GdprEraser.php" until the erasure engine
+    # began asking AccountGuard whether a request is for the last
+    # administrator. A file that names AccountGuard is never reported by this
+    # check, so the entry could no longer match anything. That is a real loss
+    # of cover for that one file: a new write there will not be flagged here.
     "_core/Auth.php": "sign-in: updates the signed-in person's own record, links and devices, and adds a new single-sign-on account to the organisation where they signed in. SINCE #728 it is also the ONE place a password is hashed and stored, for callers that have decided reach themselves \u2014 the helper-only shape, as Roles.php and UserGroups.php are: Auth::setPassword() deliberately does NOT decide WHO may set a password, because each caller has its own rule (an administrator's gate in admin/users/save.php, which runs AccountGuard::check(); a reset link's validity; the person's own current password; the installer, which has no accounts yet). _apps/auth/account/change-password.php used to be on this list in its own right and no longer writes the table at all \u2014 this check caught that entry going stale the moment #728 converted it, which is the both-ways half working",
     "_core/I18n.php": "own language choice",
     # Added 9 November 2026 (#667): the one writer of a member's notification

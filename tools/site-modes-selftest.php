@@ -659,6 +659,20 @@ function post(string $jar, string $formPage, string $to, array $fields, array $o
 }
 
 /** "status location" of an answer, for failure messages. */
+/**
+ * Sign out the way a person does: /logout answers a one-button form while
+ * somebody is signed in, and pressing it posts the form token.
+ */
+function signOut(string $jar, string $path, array $o = []): array
+{
+    $ask = req($jar, 'GET', $path, null, $o);
+    if (preg_match('/name="csrf_token" value="([^"]+)"/', $ask['body'], $m) !== 1) {
+        return $ask;
+    }
+
+    return req($jar, 'POST', $path, ['csrf_token' => $m[1]], $o);
+}
+
 function said(array $answer): string
 {
     return $answer['status'] . ($answer['location'] === '' ? '' : ' -> ' . $answer['location']);
@@ -1035,7 +1049,7 @@ $chooser = req($jarN, 'GET', '/site/choose');
 ok('S24 its chooser is an empty state that says what to do: ask an administrator, or sign out', $chooser['status'] === 200 && str_contains($chooser['body'], 'has not been added to any organisation') === true
     && str_contains($chooser['body'], 'Ask an administrator') === true && str_contains($chooser['body'], 'name="site_id"') === false && str_contains($chooser['body'], 'href="/logout"') === true
     && preg_match_all('#<h1[\s>]#', $chooser['body']) === 1, said($chooser) . ' ' . shape($chooser));
-$answer = req($jarN, 'GET', '/logout');
+$answer = signOut($jarN, '/logout');
 ok('S25 it can still sign out', $answer['status'] !== 403 && orgSeen($jarN) === 1, said($answer) . '; afterwards in ' . orgSeen($jarN));
 
 $jarU1 = signIn('u1');
@@ -1420,7 +1434,7 @@ $page = req($nobody, 'GET', '/login', null, $atB);
 ok('GH12 control: a signed-out visitor still gets B\'s sign-in page', $page['status'] === 200, said($page));
 $page = req('', 'GET', '/site/choose', null, $qAtB);
 ok('GH13 the refused person can open the chooser, which lists their own organisation only', $page['status'] === 200 && str_contains($page['body'], NAME_A) === true && bWords($page['body']) === '', said($page));
-$answer = req('', 'GET', '/logout', null, $qAtB);
+$answer = signOut('', '/logout', $qAtB);
 $after  = req('', 'GET', '/account', null, $qAtB);
 ok('GH14 and can sign out: the sign-out page answers, and the same cookie is then signed out', $answer['status'] === 200 && $after['status'] === 302 && str_contains($after['location'], 'login') === true, said($answer) . '; afterwards ' . said($after));
 
@@ -1520,7 +1534,7 @@ $page = req($nobody, 'GET', $pb . '/login');
 ok('GP13 control: a signed-out visitor still gets B\'s sign-in page', $page['status'] === 200, said($page));
 $page = req($jarQP, 'GET', $pb . '/site/choose');
 ok('GP14 the refused person can open the chooser, which lists their own organisation only', $page['status'] === 200 && str_contains($page['body'], 'href="' . $pa . '/"') === true && bWords($page['body']) === '', said($page));
-$answer = req($jarQP, 'GET', $pb . '/logout');
+$answer = signOut($jarQP, $pb . '/logout');
 $after  = req($jarQP, 'GET', $pa . '/account');
 ok('GP15 and can sign out: the sign-out page answers, and they are then signed out', $answer['status'] === 200 && $after['status'] === 302 && str_contains($after['location'], 'login') === true, said($answer) . '; afterwards ' . said($after));
 

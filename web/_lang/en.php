@@ -78,8 +78,8 @@ return [
     'auth.sign_in_with_passkey'     => 'Sign in with Passkey',
     'auth.or'                       => 'or',
     'auth.or_use_passkey'           => 'or use a passkey',
-    'auth.terms_notice_heading'     => 'Authorised use only.',
-    'auth.terms_notice'             => ':site_name is a private intranet for staff and volunteers. All sign-ins, page views, and actions are logged and retained for audit purposes. By signing in you acknowledge that you are an authorised user and consent to monitoring of your activity.',
+    'auth.terms_notice_heading'     => 'Welcome.',
+    'auth.terms_notice'             => ':site_name is for our members and the people who help run things, so please sign in only with your own account. To keep everyone\'s information safe, the portal keeps a record of sign-ins and of what is done here.',
     'auth.password_reset_success'   => 'Your password has been updated. Please sign in.',
     // #922: shown once on the sign-in page after a session is ended because its sign-in is no longer current.
     'auth.signed_out_not_current'   => 'You were signed out because your sign-in is no longer current: since you signed in, your password was reset, changed or set by an administrator, or the portal\'s database was restored from a backup. Please sign in again. After a restore, an account\'s password, passkeys and Microsoft or Google links are as they were when that backup was taken.',

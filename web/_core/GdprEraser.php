@@ -2253,6 +2253,25 @@ class GdprEraser
             return ['changed' => false, 'steps' => 1, 'failed' => 1, 'handWorkOnly' => []];
         }
 
+        // 🔐 The only administrator. Asked here as well as when the request was
+        //    filed, because the other administrator may have left since, and
+        //    asked before anything is changed: the walk below switches the
+        //    account off and clears its rights, and after that there would be
+        //    nobody to press the button that puts it right.
+        try {
+            $lastAdministrator = self::whyLastAdministrator($userId, $db);
+            if ($lastAdministrator !== null) {
+                self::asOneStep($db, static fn (): string => self::refuseLastAdministrator($db, $requestId));
+            }
+        } catch (\Throwable $e) {
+            throw self::stopped($db, $requestId, $e);
+        }
+        if ($lastAdministrator !== null) {
+            self::putBackToPendingReview($db, $requestId);
+
+            return ['changed' => false, 'steps' => 1, 'failed' => 1, 'handWorkOnly' => []];
+        }
+
         $notReviewedYet = ErasureReview::whyNotReadyToClose($db, $requestId, $userId);
         if ($notReviewedYet !== '') {
             try {
@@ -2637,6 +2656,22 @@ class GdprEraser
      * 🔀 The one line a run writes when its account was merged away (#1064
      *    round 5). Account numbers only; nothing is changed.
      */
+    private static function refuseLastAdministrator(\mysqli $db, int $requestId): string
+    {
+        self::logAudit(
+            $db,
+            $requestId,
+            'failed',
+            'tblUsers',
+            null,
+            'refused before anything was changed: this account is the only switched-on administrator of the portal, or '
+            . 'of an organisation it administers, and erasing it would leave nobody who can open Admin. Make somebody '
+            . 'else an administrator first (Admin, Users, or the organisation\'s own Users page), then run the request again.'
+        );
+
+        return self::STEP_FAILED;
+    }
+
     private static function refuseMergedAway(\mysqli $db, int $requestId, int $survivor): string
     {
         self::logAudit(
@@ -3524,6 +3559,13 @@ class GdprEraser
     {
         $db = App::db();
 
+        // 🔐 The backstop for every page that files a request. The pages ask
+        //    first, so that they can show the reason.
+        $lastAdministrator = self::whyLastAdministrator($userId, $db);
+        if ($lastAdministrator !== null) {
+            throw new \RuntimeException($lastAdministrator);
+        }
+
         $stmt = $db->prepare('SELECT fullName, emailAddress FROM tblUsers WHERE userID = ? LIMIT 1');
         if ($stmt === false) {
             throw new \RuntimeException('the account could not be read: ' . $db->error);
@@ -3611,6 +3653,68 @@ class GdprEraser
         }
 
         return ['requestID' => $requestId, 'email' => $email, 'mailed' => $mailed, 'confirmed' => false];
+    }
+
+    /**
+     * 🔐 Why this account may not be erased because nobody would be left to
+     *    administer the portal or one of its organisations; null when it may.
+     *
+     * The rule itself is AccountGuard::whyWouldLeaveNoAdministrator(), the one
+     * the pages that switch an account off already ask. What is described to it
+     * is what an erasure does to an account: switched off, both portal-wide
+     * flags cleared, every membership gone.
+     *
+     * AN ORDINARY MEMBER IS ANSWERED BEFORE THAT RULE IS ASKED. Erasure is a
+     * legal right, so somebody who holds no administrator flag anywhere must
+     * not be able to meet this refusal, whatever else is true of the portal.
+     *
+     * Asked when a request is filed AND again when it is run: the other
+     * administrator may have left in between. An account that is already
+     * switched off (offboarded, or half erased by an earlier run) is not an
+     * administrator anybody is relying on, and is not refused.
+     *
+     * @return string|null The sentence to show, or null to go ahead.
+     */
+    public static function whyLastAdministrator(int $userId, ?\mysqli $db = null): ?string
+    {
+        // A page that only files a request passes no connection of its own.
+        $db ??= App::db();
+        $stmt = $db->prepare(
+            'SELECT 1 FROM `tblUsers` `u` WHERE `u`.`userID` = ? AND `u`.`isActive` = 1 AND (`u`.`isAdmin` = 1 OR `u`.`isRootAdmin` = 1 '
+            . 'OR EXISTS (SELECT 1 FROM `tblUserSites` `us` WHERE `us`.`userID` = `u`.`userID` AND `us`.`isActive` = 1 '
+            . 'AND (`us`.`isSiteAdmin` = 1 OR `us`.`isSiteRootAdmin` = 1)))'
+        );
+        if ($stmt === false) {
+            throw new \RuntimeException('it could not be read whether the account is an administrator\'s: ' . $db->error);
+        }
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $holdsAdministratorRights = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        if ($holdsAdministratorRights === false) {
+            return null;
+        }
+
+        // Loaded by name as well as by the autoloader: this class is also
+        // loaded on its own (tests, one-off scripts) where there is none.
+        if (class_exists(AccountGuard::class) === false) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'AccountGuard.php';
+        }
+
+        $why = AccountGuard::whyWouldLeaveNoAdministrator(
+            $db,
+            $userId,
+            ['isActive' => 0, 'isAdmin' => 0, 'isRootAdmin' => 0, 'allMembershipsOff' => true]
+        );
+        if ($why === null) {
+            return null;
+        }
+
+        return 'Nothing was done. This is the only switched-on administrator of the portal, or of an organisation it '
+            . 'administers, so erasing the account would leave nobody who can open Admin. Appoint another administrator '
+            . 'first: on Admin, Users, press Edit beside the person and tick Admin (or Root Admin for the whole portal); '
+            . 'for one organisation of several, use that organisation\'s Users page under Admin, Organisations. '
+            . 'Then ask for the erasure again.';
     }
 
     /**

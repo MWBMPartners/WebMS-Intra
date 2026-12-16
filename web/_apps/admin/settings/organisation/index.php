@@ -527,6 +527,52 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
+<?php
+// 📜 The notice on the sign-in page. Filled from THIS ORGANISATION'S OWN ROW and
+//    never from the merged settings, for the reason the support e-mail box
+//    gives (#674, #677): a Save that touched nothing must not turn the
+//    installation's words into this organisation's own.
+$noticeOwn = (static function (): string {
+    $stmt = App::db()->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ? LIMIT 1');
+    if ($stmt === false) {
+        return '';
+    }
+    $key  = 'portal.signin.notice';
+    $site = Site::id();
+    $stmt->bind_param('si', $key, $site);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    return $row === null ? '' : (string) $row['settingValue'];
+})();
+$noticeInherited = trim((string) (InstallationSettings::layer()['portal']['signin']['notice'] ?? ''));
+if ($noticeInherited === '') {
+    $noticeInherited = t('auth.terms_notice', ['site_name' => $SETTINGS['site']['name'] ?? 'This portal']);
+}
+?>
+<div class="card mb-4" id="sign-in-notice">
+    <div class="card-body">
+        <h2 class="h5"><i class="fa-solid fa-note-sticky me-2"></i>Notice on the sign-in page</h2>
+        <form method="post" action="<?php echo $e(Site::url('admin/settings/organisation/save')); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+            <input type="hidden" name="form" value="sign-in-notice">
+            <label for="signInNotice" class="form-label">Your own words</label>
+            <textarea class="form-control" id="signInNotice" name="signInNotice" rows="3" maxlength="1000"
+                      aria-describedby="signInNoticeHelp"><?php echo $e($noticeOwn); ?></textarea>
+            <div id="signInNoticeHelp" class="form-text">
+                Shown under the sign-in form, to anybody who opens this organisation's sign-in page. Plain text, up to
+                1,000 characters. Leave it empty to show:
+                <span class="d-block fst-italic mt-1"><?php echo $e($noticeInherited); ?></span>
+                The portal keeps a record of sign-ins and changes, so if you write your own it is good to still say so.
+            </div>
+            <div class="mt-3">
+                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i>Save notice</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- 🌐 Web addresses (#500). One column on a phone, two from a large screen up;
      the long example addresses may break across lines (text-break) so nothing
      runs off the side of a narrow screen. -->

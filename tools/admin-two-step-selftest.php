@@ -384,6 +384,9 @@ run($db, "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `de
 check('B7 a row belonging to one organisation does not switch it off', $toSetup($http('GET', '/dashboard')));
 run($db, 'DELETE FROM `tblSettings` WHERE `siteID` IS NOT NULL AND `settingKey` = ?', 's', [$key]);
 $out = $http('GET', '/logout');
+if (preg_match('/name="csrf_token" value="([^"]+)"/', $out['body'], $signOutToken) === 1) {
+    $out = $http('POST', '/logout', ['csrf_token' => $signOutToken[1]]);
+}
 check('B8 signing out works', $toSetup($out) === false && ($out['status'] === 302 || $out['status'] === 303 || $out['status'] === 200), 'HTTP ' . $out['status']);
 check('B9 and they really are signed out', $toSetup($http('GET', '/dashboard')) === false);
 $signIn('member');

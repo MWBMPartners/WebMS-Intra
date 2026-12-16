@@ -438,6 +438,45 @@ if ($installationCardWasSent() === true) {
 }
 
 // -----------------------------------------------------------------------------
+// 📜 The "Notice on the sign-in page" form. This organisation's own words, saved
+//    the way the support e-mail address is (#677): its own row, and an EMPTY box
+//    removes the row so the organisation follows the installation again. It is
+//    plain text and is escaped where it is printed (auth/login/index.php).
+//    Touched only when the box ARRIVED. Handled here and stops.
+// -----------------------------------------------------------------------------
+if (($_POST['form'] ?? '') === 'sign-in-notice') {
+    $noticeKey = 'portal.signin.notice';
+    $notice    = $_POST['signInNotice'] ?? null;
+    if (is_string($notice) === false || mb_check_encoding($notice, 'UTF-8') === false) {
+        $reject('Nothing was saved. Type the notice in the box, or leave it empty.');
+    }
+    // A browser sends a new line as CR LF and counts it as one character.
+    $notice = trim(str_replace("\r\n", "\n", $notice));
+    if (mb_strlen($notice) > 1000) {
+        $reject('Nothing was saved. The notice is longer than 1,000 characters.');
+    }
+    if ($notice === '') {
+        $drop = $db->prepare('DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ?');
+        if ($drop !== false) {
+            $drop->bind_param('si', $noticeKey, $siteId);
+            $drop->execute();
+            $drop->close();
+        }
+    } else {
+        $upsert($db, $noticeKey, $notice, $siteId);
+    }
+    Logger::activity(
+        'SignInNoticeSaved',
+        'The sign-in page notice was ' . ($notice === '' ? 'cleared' : 'changed') . '.',
+        isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null
+    );
+    $_SESSION['flash_msg']  = $notice === '' ? 'Saved. The sign-in page shows the usual notice.' : 'Saved. The sign-in page shows your notice.';
+    $_SESSION['flash_type'] = 'success';
+    header('Location: ' . $redirect . '#sign-in-notice', true, 302);
+    exit();
+}
+
+// -----------------------------------------------------------------------------
 // 🌐 The "Web addresses" form (#500). See the file header: it is handled
 //    here and stops, so that none of the postal-address code below runs.
 // -----------------------------------------------------------------------------
