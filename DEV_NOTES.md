@@ -6,6 +6,11 @@
 ---
 
 
+### What the menu may offer (people sweep P4)
+
+`AppRegistry::mayOpen()` is the one test nav.php and the dashboard cards ask before drawing an app link. It decides drawing only; pages keep their gates. `tools/app-offers-selftest.php` switches every app on (except Pastoral Care) and opens everything a member is offered, which is how Newsletter, Offboarding and Payments were found.
+
+
 ### The flash message has one printer (people sweep P3)
 
 `web/_core/templates/flash.php` is included by `header.php` straight after the top bar and prints and unsets `$_SESSION['flash_msg']`. Pages that read it themselves before including the header are unaffected. Pages with their own `<head>` (the sign-in page among them, deliberately: #900) do not print it. The per-page copies can be deleted later. Test: `tools/flash-selftest.php`.

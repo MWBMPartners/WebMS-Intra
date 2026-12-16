@@ -14,6 +14,7 @@ use Portal\Core\Auth;
 use Portal\Core\GeoLocation;
 use Portal\Core\Markdown;
 use Portal\Core\OutsideServices;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📍 #456 Chunk B — coords display (gated + coarsened, see the `$can`
@@ -51,8 +52,8 @@ if ($stmt !== false) {
     $stmt->close();
 }
 if ($u === null) {
-    http_response_code(404);
-    exit('Not found');
+    Router::renderError(404);
+    exit();
 }
 
 // ⚠️ Pre-existing quirk, inherited verbatim (#456 Chunk B does NOT fix
@@ -67,9 +68,12 @@ $can = static function (string $level) use ($viewer, $id, $isAdmin): bool {
     return $level === 'members' || $level === 'public';
 };
 
+// The same answer as a number nobody has, in the portal's own page: a hidden
+// profile must not be tellable from a missing one. It used to answer a bare
+// "Profile is private." with a 403, which said that the person exists.
 if ($can($u['visibilityName']) === false) {
-    http_response_code(403);
-    exit('Profile is private.');
+    Router::renderError(404);
+    exit();
 }
 
 // 📍 #456 Chunk B — coords are gated STRICTER than the address text:

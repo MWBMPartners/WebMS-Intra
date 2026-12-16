@@ -261,6 +261,7 @@ event-place-map|tools/event-place-map-selftest.php|selftest_eventplace|
 invite-roles|tools/invite-roles-selftest.php|selftest_inviteroles|SELFTEST_WEB_PORT=9164
 invite-delivery|tools/invite-delivery-selftest.php|selftest_invitedelivery|SELFTEST_WEB_PORT=9972
 flash|tools/flash-selftest.php|selftest_flash|SELFTEST_WEB_PORT=9973
+app-offers|tools/app-offers-selftest.php|selftest_appoffers|SELFTEST_WEB_PORT=9974
 last-admin|tools/last-admin-selftest.php|selftest_lastadmin|SELFTEST_WEB_PORT=9971
 consent-retention|tools/consent-retention-selftest.php|selftest_consent|
 site-modes|tools/site-modes-selftest.php|selftest_sitemodes|web:site-modes SELFTEST_WEB_PORT=9461

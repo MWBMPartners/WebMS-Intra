@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- **The menu and the dashboard offer only apps a person can open (people sweep P4).** One rule, `AppRegistry::mayOpen()`; a private directory profile answers as a missing one.
 - **One place prints the message a form leaves (people sweep P3).** `templates/flash.php`, included by `header.php`; a saved directory entry and an invitation with no usable address now say so too.
 - **Invitations that can be used (people sweep P2).** The message follows `Mailer::lastOutcome()`, an unsent link is shown once on /invites, an existing account signs in to accept, and the invitation pages answer refusals in the portal's own page.
 - **The last administrator cannot be removed (people sweep P1).** `AccountGuard::whyWouldLeaveNoAdministrator()` is asked inside the transaction by User management, the users API, Offboarding and an organisation's users page.

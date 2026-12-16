@@ -200,21 +200,10 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                             continue;
                         }
 
-                        // 🛡️ Nor a link to an administrator's page, for
-                        //    somebody who is not one (#569). The same guard is
-                        //    in _apps/dashboard/index.php, which builds its
-                        //    cards the same way — change both together. The
-                        //    full reasoning, and the one thing it cannot
-                        //    cover, is written there.
-                        if (str_starts_with($appRoute, 'admin/') === true && App::isAdmin() !== true) {
-                            continue;
-                        }
-
-                        // 🛡️ Nor the Visitors app, for somebody who may not open it (#1151): its pages
-                        //    now refuse them, so a link would only lead to a refusal. The nav menu and
-                        //    the dashboard cards ask the same test; change both together.
-                        if ($appKey === 'visitors' && App::isAdmin() !== true
-                            && App::can(\Portal\Core\Capabilities::VISITORS_FOLLOW_UP) !== true) {
+                        // 🛡️ Nor a link to a page this person would be refused
+                        //    (#569, #1151). One rule, shared with the dashboard
+                        //    cards: AppRegistry::mayOpen().
+                        if (AppRegistry::mayOpen((string) $appKey, $appRoute) === false) {
                             continue;
                         }
 

@@ -356,15 +356,10 @@ foreach ($SETTINGS as $key => $arr) {
     //    `admin/`, so this would still offer it to everybody. That is why
     //    migration 225 deliberately leaves `care.enabled` switched off
     //    rather than turning it on with the other finished apps.
-    if (str_starts_with($appRoute, 'admin/') === true && App::isAdmin() !== true) {
-        continue;
-    }
-
-    // 🛡️ Nor the Visitors app, for somebody who may not open it (#1151): its pages
-    //    now refuse them, so a link would only lead to a refusal. The nav menu and
-    //    the dashboard cards ask the same test; change both together.
-    if ($key === 'visitors' && App::isAdmin() !== true
-        && App::can(\Portal\Core\Capabilities::VISITORS_FOLLOW_UP) !== true) {
+    // One rule, shared with the top bar: AppRegistry::mayOpen(). It holds the
+    // admin/ test described above, the Visitors test (#1151), Invitations and
+    // Children's Ministry.
+    if (AppRegistry::mayOpen((string) $key, $appRoute) === false) {
         continue;
     }
 
