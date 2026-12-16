@@ -673,6 +673,36 @@ $n = $val('SELECT COUNT(*) FROM tblProject');
 $r = $send('/projects/manage-save', ['title' => 'Backwards ' . $tag, 'targetAmount' => '100.00', 'status' => 'active', 'startedAt' => $today, 'endsAt' => $ago('-10 days')]);
 check('E an end date before the start date is refused', [$val('SELECT COUNT(*) FROM tblProject'), str_contains($landing($r), 'end date is before the start date')], [$n, true]);
 
+// =============================================================================
+echo "F. Submitting a claim from a phone (F9, F14)\n";
+// =============================================================================
+$signInAs($member);
+$token  = $freshToken();
+$fields = ['csrf_token' => $token, 'deptID' => (string) $deptId, 'claimTitle' => 'Phone claim ' . $tag, 'itemDesc' => ['Taxi'], 'itemQty' => ['1'], 'itemUnit' => ['8.50']];
+$count  = static fn (): string => $val('SELECT COUNT(*) FROM tblExpenseClaims WHERE claimTitle = ?', ['Phone claim ' . $tag]);
+$http('POST', '/expenses/submit/save', $fields);
+check('F a claim is submitted', $count(), '1');
+$phoneId = $val('SELECT claimID FROM tblExpenseClaims WHERE claimTitle = ?', ['Phone claim ' . $tag]);
+$r = $http('POST', '/expenses/submit/save', $fields);
+check('F a second press of the same form says it was already submitted, and makes no second claim', [$count(), str_contains($landing($r), 'Your claim #' . $phoneId . ' was already submitted')], ['1', true]);
+$stale = ['csrf_token' => 'stale', 'claimTitle' => 'Kept typing ' . $tag] + $fields;
+$r    = $http('POST', '/expenses/submit/save', $stale, ['Sec-Fetch-Site: same-origin']);
+$said = $landing($r);
+check('F a stale form from this site says it had expired and keeps the typing', [str_contains($said, 'This form had expired'), str_contains($said, 'Kept typing ' . $tag)], [true, true]);
+$r    = $http('POST', '/expenses/submit/save', ['claimTitle' => 'Planted ' . $tag] + $stale, ['Sec-Fetch-Site: cross-site']);
+$said = $landing($r);
+check('F ...but a post from another website keeps nothing', [str_contains($said, 'Invalid CSRF token.'), str_contains($said, 'Planted ' . $tag)], [true, false]);
+$page = $http('GET', '/expenses/submit')['body'];
+check('F the form has the jump button, the tap wording and the one-press script', [str_contains($page, 'id="new-claim-jump"'), str_contains($page, 'Tap to choose files or take a photo'), str_contains($page, 'claimSubmit.disabled = true')], [true, true, true]);
+check('F amounts ask a phone for the number pad', str_contains($page, 'inputmode="decimal" name="itemUnit[]"'), true);
+
+$q("UPDATE `tblExpenseClaims` SET `status` = 'Reimbursed' WHERE `claimID` = ?", [(int) $phoneId]);
+$q('INSERT INTO `tblExpenseClaimPayments` (`claimID`, `payReference`, `paidByID`) VALUES (?, ?, ?)', [(int) $phoneId, 'BACS-' . $tag, $treasurer['id']]);
+$q("INSERT INTO `tblExpenseClaimFiles` (`claimID`, `fileLabel`, `storedFilename`, `fileSize`) VALUES (?, 'tiny.pdf', 'tiny.pdf', 312), (?, 'photo.jpg', 'photo.jpg', 4928307)", [(int) $phoneId, (int) $phoneId]);
+$page = $http('GET', '/expenses/view?id=' . $phoneId)['body'];
+check('F a payment with no amount of its own shows the claim total', preg_match('/Amount: <\/span>\s*[^<]*8\.50/', $page), 1);
+check('F file sizes read as bytes and MB', [str_contains($page, '312 bytes'), str_contains($page, '4.7 MB')], [true, true]);
+
 /*@@SECTIONS@@*/
 
 echo "\n{$passed} passed, {$failed} failed.\n";

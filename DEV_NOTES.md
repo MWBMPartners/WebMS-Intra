@@ -25581,3 +25581,8 @@ donor, checked under a lock on the donor's account row.
 ### P5: project pledges
 
 A visitor may pledge only while a captcha provider is set up (`Projects::visitorsMayPledge()`); `Captcha::verify()` answers yes when nothing is configured, so it could not be the refusal. An unpaid pledge can be cancelled (migration 320: `cancelledAt`, `cancelledByID`); the row is kept and every total, list, the checkout and `fulfilPledge()` leave it out. `cancelledByID` is an actor column: in `LINK_COLUMNS`, `ACTOR_COLUMNS`, the catalogue and `AccountMerge`.
+
+
+### P6: the claim form on a phone
+
+A second press of Submit is recognised by the hash of the form token the saved claim was posted with, kept in the session. Typing is kept after a stale token only when the browser sends `Sec-Fetch-Site: same-origin`; any other refused token still keeps nothing (#870's rule). Measured once by hand in headless Edge at 390px (no control off screen, 44px remove button, two quick presses send once); that browser run is not a committed test.

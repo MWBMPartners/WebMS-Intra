@@ -501,7 +501,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-2">
                         <span class="d-md-none fw-semibold">Size: </span>
-                        <small><?php echo $f['fileSize'] !== null ? number_format((int) $f['fileSize'] / 1024, 1) . ' KB' : '—'; ?></small>
+                        <small><?php
+                            // Bytes, KB or MB, whichever a person would say: a phone photo is not "4,812.3 KB".
+                            $fileBytes = $f['fileSize'] !== null ? (int) $f['fileSize'] : null;
+                            echo match (true) {
+                                $fileBytes === null     => '—',
+                                $fileBytes < 1024       => $fileBytes . ($fileBytes === 1 ? ' byte' : ' bytes'),
+                                $fileBytes < 1048576    => (string) max(1, (int) round($fileBytes / 1024)) . ' KB',
+                                default                 => number_format($fileBytes / 1048576, 1) . ' MB',
+                            };
+                            ?></small>
                     </div>
                     <div class="col-12 col-md-3">
                         <span class="d-md-none fw-semibold">Uploaded: </span>
@@ -602,7 +611,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-2 text-md-end">
                         <span class="d-md-none fw-semibold">Amount: </span>
-                        <?php echo $p['payAmount'] !== null ? $claimMoney($p['payAmount']) : '—'; ?>
+                        <?php
+                        // A payment recorded with no amount of its own paid the whole claim.
+                        // Said only where it is the ONE payment: with several, nobody knows the split.
+                        if ($p['payAmount'] !== null) {
+                            echo $claimMoney($p['payAmount']);
+                        } else {
+                            echo count($payments) === 1 ? $claimMoney($claim['totalAmount']) : '—';
+                        }
+                        ?>
                     </div>
                     <div class="col-12 col-md-2">
                         <span class="d-md-none fw-semibold">Paid By: </span>

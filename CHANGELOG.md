@@ -64,6 +64,7 @@
 - Rota duties: Manage Rota gained Edit; slot-save validates the date and times as text, checks the role and person belong to the organisation and shows every outcome. Reassigning a duty cancels a waiting swap request and makes the reminder due again.
 - Rota role types: Delete is refused while any duty uses the role (it used to cascade to every duty, past and future, and their swap requests); Retire and Bring back added.
 - **Service plans can be changed only by administrators or holders of a new permission, `serviceplans.edit`** (migration 315 adds the role it ships with, held by nobody). Before this every create, edit, delete and publish handler checked only that somebody was signed in.
+- - Expenses: one-press submit, clearer words for a stale or repeated form, phone-friendly inputs, readable file sizes, payment amount falls back to the claim total (money sweep P6).
 - - Projects: visitor pledging needs a captcha provider; anonymous by default; administrators can cancel an unpaid pledge (migration 320); no pledges after `endsAt`; end before start refused (money sweep P5).
 - - Giving: a typed donor is matched by member number or a unique name; gift dates are validated; gifts can be edited; edits and deletions write a change-history row (money sweep P4).
 - **Gift Aid cover follows the declaration** (money sweep P3): four years back for new declarations; a stopped (`lapsed`) declaration keeps covering earlier gifts; members can stop or replace their own.
