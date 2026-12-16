@@ -137,6 +137,16 @@ if ((string) ($user['isRootAdmin'] ?? '0') === '1') {
     exit();
 }
 
+// 🔐 And the same for the only administrator of the portal or of an
+//    organisation, root or not: the reason, and how to appoint another first.
+$lastAdministrator = GdprEraser::whyLastAdministrator($userId);
+if ($lastAdministrator !== null) {
+    $_SESSION['flash_msg']  = $lastAdministrator;
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Router::url('account/delete'), true, 302);
+    exit();
+}
+
 // 📨 File the request: the same function and the same kind of request as
 //    "Request data erasure". The `true` says it is already confirmed, which
 //    is only right because this page has just checked the typed phrase a few

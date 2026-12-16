@@ -47,6 +47,14 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - If you connect the installer to a portal you already have and the key file you uploaded is another copy's, the
   installer says so before and after it finishes.
 - The installer checks again that a database is still empty before it builds into it or makes an administrator in it.
+- A request to erase the only administrator of the portal (or of an organisation) is refused until somebody
+  else has been made an administrator, so nobody can lock everybody out of Admin that way. Members' own
+  erasure requests are not affected.
+- A waiting invitation has a "Send again" button. It makes a new link, and the old link stops working.
+- Signing out is now a button that the portal checks, so another website cannot sign you out. A page or
+  link that is out of date shows a "Sign out" button to press once more.
+- Each organisation can write its own notice for the sign-in page (Admin, Settings, Organisation), and the
+  usual notice is worded more warmly.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

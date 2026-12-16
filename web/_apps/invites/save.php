@@ -33,6 +33,8 @@ use Portal\Core\Roles;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . '_deliver.php';
+
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
@@ -108,7 +110,6 @@ if (count($emails) === 0) {
 }
 
 $expiresAt = date('Y-m-d H:i:s', strtotime('+' . $days . ' days'));
-$portalName = (string) (App::settings()['site']['name'] ?? 'the portal');
 
 // 🔗 No address, no invitations (see the file header). Asked once, before
 //    anything is stored, so a refusal leaves nothing behind. The form page
@@ -130,7 +131,6 @@ $sent        = 0;
 $waiting     = 0;
 $toHandOver  = [];   // [['email' => ..., 'url' => ...]], for ONE showing
 $alreadyHere = [];
-$inviterName = trim((string) (App::user()['fullName'] ?? ''));
 $singleOrg   = AccountGuard::isSingleOrganisation();
 foreach (array_unique($emails) as $email) {
     // 👤 Somebody who already has an account IN THIS ORGANISATION needs a role
@@ -189,37 +189,13 @@ foreach (array_unique($emails) as $email) {
         continue;
     }
 
-    // Send invite email via Mailer + templates/email/invite.html.php (#243).
+    // Send the invitation e-mail (templates/email/invite.html.php, #243). The
+    // same function "Send again" uses (invites/resend.php).
     $link    = PortalAddress::absolute('auth/invite?token=' . $plaintext, $siteId);
-    $outcome = '';
-    if (class_exists('Portal\\Core\\Mailer') === true) {
-        try {
-            \Portal\Core\Mailer::sendTemplated(
-                $email,
-                'You\'re invited to ' . $portalName,
-                'invite',
-                [
-                    'inviterName' => $inviterName,
-                    'portalName'  => $portalName,
-                    'inviteUrl'   => $link,
-                    'expiresAt'   => 'in ' . $days . ($days === 1 ? ' day' : ' days'),
-                    'message'     => $message,
-                ],
-                [],
-                // ⏳ Use-by (#592): the moment the invitation itself runs
-                //    out, as a moment in UTC. An invitation kept in the mail
-                //    queue and sent after that would carry a dead link.
-                //    ($expiresAt above is the same moment on PHP's own clock.)
-                ['expiresAt' => gmdate('Y-m-d H:i:s', (int) strtotime($expiresAt))]
-            );
-        } catch (\Throwable $ignored) {
-            // The invitation row exists; what became of the e-mail is read below.
-        }
-        $outcome = \Portal\Core\Mailer::lastOutcome();
-    }
-    if ($outcome === \Portal\Core\Mailer::OUTCOME_SENT) {
+    $outcome = invite_deliver($email, $link, $days, $expiresAt, $message);
+    if ($outcome === 'sent') {
         $sent++;
-    } elseif ($outcome === \Portal\Core\Mailer::OUTCOME_QUEUED || $outcome === \Portal\Core\Mailer::OUTCOME_HELD) {
+    } elseif ($outcome === 'waiting') {
         $waiting++;
     } else {
         $toHandOver[] = ['email' => $email, 'url' => $link];

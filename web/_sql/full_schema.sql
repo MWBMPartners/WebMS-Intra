@@ -4165,6 +4165,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('invites/new',     'invites/new.php',          1),
     ('invites/save',    'invites/save.php',         1),
     ('invites/revoke',  'invites/revoke.php',       1),
+    ('invites/resend',  'invites/resend.php',       1),
     ('auth/invite',     'invites/accept.php',       0)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
@@ -12184,6 +12185,17 @@ WHERE NOT EXISTS (
 );
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('328_expense_approver_reminder.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 326_invite_resend_and_sign_in_notice.sql ───────────────────────────
+-- The route is in the invitations' own block above. The notice is seeded EMPTY:
+-- empty means "show the portal's usual sentence", and an organisation that
+-- writes its own gets its own row. A value already there is never touched.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'portal.signin.notice', '', '', 0)
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('326_invite_resend_and_sign_in_notice.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

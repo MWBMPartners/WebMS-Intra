@@ -150,6 +150,12 @@ if ($inviteMessage !== ''): ?>
                         </div>
                         <div class="col-md-2 text-end">
                             <?php if ($label === 'Pending'): ?>
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url('invites/resend'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="invitationID" value="<?php echo (int) $r['invitationID']; ?>">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm mb-1"
+                                            data-confirm="Send this invitation again? A new link is made, and the link sent before will stop working.">Send again</button>
+                                </form>
                                 <form method="post" action="<?php echo htmlspecialchars(Site::url('invites/revoke'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="invitationID" value="<?php echo (int) $r['invitationID']; ?>">

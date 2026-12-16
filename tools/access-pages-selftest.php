@@ -306,7 +306,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 557; // 551 until #954's round 2 added three (a claim PDF and a receipt each served as a plain file and then swapped for a link in the same running server, with its premise); 527 until #954 added part L5 (twenty-four: who may open a claim's generated PDF, the newest version under the newest stage's name, a Range request, every refusal compared with a made-up claim, D-130's record and the refusal's absent one, the claim page's links, and three file and four number tricks); 521 until #918 and #1014 added six (three Q11b, one per person who downloads the attendance spreadsheet, and H1-H3 on the venues year schedule message); 509 until #867's round 4 added twelve (each kind of list, spreadsheet, API answer and preview showing exactly ONE claim and showing NONE, and the change form of a claim that can no longer be changed); 488 until #867's round 3 added twenty-one (the other organisation's people tried on a claim in EVERY status — ten in place of four — the API list's scope words, the claimant's own looks, the spreadsheet's second refusal, and D-130's lists, change form and reports); 474 until #867's round 2 added fourteen (the other organisation's administrator and treasurer at their own address, a label in another script, and D-130's activity records); 433 until #867 added part L4 (forty-one: who may open a receipt, the refusals compared with a made-up one, the database work, a receipt of another claim, the generated PDF, five stored-path and eight request tricks, the header, and the links); 427 until #529 round 3 added six (a second delete, the list's count, a page delete by an administrator, and an API key both ways); 416 until #529 round 2 added D-114's eight and three coverage pins; 408 until #529 round 1 added D-109's five and a flagged outsider's three; 369 until #529 added part Q (thirty-nine); 361 until #648's round 1 added eight more to L3 (the rest of the existence-leak class); 348 until #648 added part L3 (fifteen) and took two treasurer/lead refusals out of L2 (D-040); 334 until #792 added the api/translation row (two checks); 336 until #834 added part P (twelve)
+const EXPECTED_CHECKS = 564; // 557 until signing out became a form (two) and the sign-in page notice got its own checks (five); 554 until the expense export became a POST (three); 551 until #954's round 2 added three (a claim PDF and a receipt each served as a plain file and then swapped for a link in the same running server, with its premise); 527 until #954 added part L5 (twenty-four: who may open a claim's generated PDF, the newest version under the newest stage's name, a Range request, every refusal compared with a made-up claim, D-130's record and the refusal's absent one, the claim page's links, and three file and four number tricks); 521 until #918 and #1014 added six (three Q11b, one per person who downloads the attendance spreadsheet, and H1-H3 on the venues year schedule message); 509 until #867's round 4 added twelve (each kind of list, spreadsheet, API answer and preview showing exactly ONE claim and showing NONE, and the change form of a claim that can no longer be changed); 488 until #867's round 3 added twenty-one (the other organisation's people tried on a claim in EVERY status — ten in place of four — the API list's scope words, the claimant's own looks, the spreadsheet's second refusal, and D-130's lists, change form and reports); 474 until #867's round 2 added fourteen (the other organisation's administrator and treasurer at their own address, a label in another script, and D-130's activity records); 433 until #867 added part L4 (forty-one: who may open a receipt, the refusals compared with a made-up one, the database work, a receipt of another claim, the generated PDF, five stored-path and eight request tricks, the header, and the links); 427 until #529 round 3 added six (a second delete, the list's count, a page delete by an administrator, and an API key both ways); 416 until #529 round 2 added D-114's eight and three coverage pins; 408 until #529 round 1 added D-109's five and a flagged outsider's three; 369 until #529 added part Q (thirty-nine); 361 until #648's round 1 added eight more to L3 (the rest of the existence-leak class); 348 until #648 added part L3 (fifteen) and took two treasurer/lead refusals out of L2 (D-040); 334 until #792 added the api/translation row (two checks); 336 until #834 added part P (twelve)
 
 function refuse(string $why): never
 {
@@ -2097,7 +2097,14 @@ $tok    = token(req($open[0], 'GET', ADDR_A . '/login')['body']);
 $in     = req($open[0], 'POST', ADDR_A . '/login', ['csrf_token' => $tok, 'username' => 'selftest-access-px', 'password' => $password]);
 $answer = req($open[0], 'GET', $account);
 ok('the person signs in again in the same browser, and is in (the ended session left a working form token behind)', $in['status'] === 302 && str_contains($in['location'], 'login') === false && $answer['status'] === 200, 'sign-in: HTTP ' . $in['status'] . ' ' . $in['location'] . '; page: HTTP ' . $answer['status']);
-req($open[0], 'GET', ADDR_A . '/logout');
+$signOutToken = token(req($open[0], 'GET', ADDR_A . '/logout')['body']);
+$answer = req($open[0], 'GET', $account);
+ok('opening /logout on its own signs nobody out: it asks, with a button', $answer['status'] === 200, 'HTTP ' . $answer['status'] . ' ' . $answer['location']);
+req($open[0], 'POST', ADDR_A . '/logout', ['csrf_token' => 'stale']);
+$answer = req($open[0], 'GET', $account);
+ok('nor does a post with a stale form token: the person is shown the button again', $answer['status'] === 200, 'HTTP ' . $answer['status'] . ' ' . $answer['location']);
+$signOutToken = token(req($open[0], 'GET', ADDR_A . '/logout')['body']);
+req($open[0], 'POST', ADDR_A . '/logout', ['csrf_token' => $signOutToken]);
 $answer = req($open[0], 'GET', $account);
 ok('control: signing out still works', $sentToSignIn($answer) === true, 'HTTP ' . $answer['status'] . ' ' . $answer['location']);
 siteSetting(ORG_A, 'calendar.publicSubmit.allowAnonymous', 'true');
@@ -4618,6 +4625,25 @@ $answer = post($jar['adm'], $orgPage, $orgSave, ['form' => 'web-addresses', 'por
 ok('an ordinary administrator who SENDS the portal address anyway is refused, and nothing is saved', $answer['status'] === 302 && $settingAt('site.url', null) === 'https://installation.invalid' && $settingAt('portal.support.email', ORG_A) === 'a-support@selftest.invalid', 'HTTP ' . $answer['status'] . ' | site.url: ' . $settingAt('site.url', null) . ' | A support: ' . $settingAt('portal.support.email', ORG_A));
 $answer = post($jar['gadm'], $orgPage, $orgSave, ['form' => 'web-addresses', 'portalAddress' => 'https://chosen.invalid', 'supportEmail' => 'g@selftest.invalid']);
 ok('a GLOBAL administrator may change the portal\'s web address, and it is stored installation-wide', $answer['status'] === 302 && $settingAt('site.url', null) === 'https://chosen.invalid', 'HTTP ' . $answer['status'] . ' | site.url: ' . $settingAt('site.url', null));
+
+// --- the sign-in page's notice is the organisation's own --------------------
+$answer = post($jar['adm'], $orgPage, $orgSave, ['form' => 'sign-in-notice', 'signInNotice' => 'Hello from A <b>friends</b>']);
+ok('an organisation\'s administrator may write their own notice for the sign-in page, stored against that organisation alone', $answer['status'] === 302
+    && $settingAt('portal.signin.notice', ORG_A) === 'Hello from A <b>friends</b>' && $settingAt('portal.signin.notice', ORG_B) === '(no row)',
+    'HTTP ' . $answer['status'] . ' | A: ' . $settingAt('portal.signin.notice', ORG_A));
+$loginPath = substr($orgPage, 0, (int) strpos($orgPage, '/admin/')) . '/login';
+$anonJar   = tempnam(sys_get_temp_dir(), 'ap-anon-');
+$page      = req($anonJar, 'GET', $loginPath)['body'];
+ok('a visitor sees that notice on the organisation\'s sign-in page, as plain text with its markup escaped', str_contains($page, 'Hello from A &lt;b&gt;friends&lt;/b&gt;') === true
+    && str_contains($page, '<b>friends</b>') === false);
+$answer = post($jar['adm'], $orgPage, $orgSave, ['form' => 'sign-in-notice']);
+ok('a post with no notice box in it changes nothing', $settingAt('portal.signin.notice', ORG_A) === 'Hello from A <b>friends</b>');
+$answer = post($jar['adm'], $orgPage, $orgSave, ['form' => 'sign-in-notice', 'signInNotice' => '']);
+ok('emptying the box removes the organisation\'s own row', $settingAt('portal.signin.notice', ORG_A) === '(no row)');
+$page = req($anonJar, 'GET', $loginPath)['body'];
+ok('…and the sign-in page shows the portal\'s usual sentence again', str_contains($page, 'Hello from A') === false
+    && str_contains($page, 'keeps a record of sign-ins') === true);
+@unlink($anonJar);
 
 // Put the four installation-wide rows back EXACTLY as they were found, values
 // and all — see the note where they were read. A key that had no row keeps

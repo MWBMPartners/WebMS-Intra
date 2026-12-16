@@ -465,5 +465,40 @@ foreach (['/invites', '/invites/new'] as $path) {
     check("E2 a member opening {$path} gets the portal's Access denied page", $p['status'] === 403 && str_contains($p['body'], 'portal-error-page'));
 }
 
+head('F. Send again');
+$signIn(null);
+$oldToken = $seed('again@idv.invalid', 'user', $admin);
+$againId  = one($db, "SELECT `invitationID` FROM `tblInvitation` WHERE `email` = 'again@idv.invalid'");
+$oldHash  = hash('sha256', $oldToken);
+$signIn('other');
+$p = $http('POST', '/invites/resend', ['csrf_token' => $tokenOn($http('GET', '/account/my-data')['body']), 'invitationID' => (string) $againId]);
+check('F1 a member cannot send an invitation again', $p['status'] === 403
+    && one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ?', 's', [$oldHash]) === 1, (string) $p['status']);
+$signIn('admin');
+$p = $http('POST', '/invites/resend', ['csrf_token' => 'stale', 'invitationID' => (string) $againId]);
+check('F2 without a valid form token nothing changes', one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ?', 's', [$oldHash]) === 1);
+$http('GET', '/invites/resend');
+check('F3 opening the address (GET) changes nothing', one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ?', 's', [$oldHash]) === 1);
+$list = $http('GET', '/invites')['body'];
+check('F4 the list offers "Send again" on a waiting invitation', str_contains($list, 'invites/resend') && str_contains($list, 'Send again'));
+$p = $http('POST', '/invites/resend', ['csrf_token' => $tokenOn($list), 'invitationID' => (string) $againId]);
+$page = html_entity_decode($http('GET', '/invites')['body'], ENT_QUOTES, 'UTF-8');
+$found = preg_match('#/auth/invite\?token=([a-f0-9]{64})#', $page, $m) === 1;
+$newToken = $found ? $m[1] : '';
+check('F5 with no way to send e-mail, the new link is shown once, as for a new invitation', $found && $newToken !== $oldToken
+    && str_contains($page, 'data-invite-links-once') && str_contains($http('GET', '/invites')['body'], $newToken) === false);
+check('F6 it is the same invitation with a new link, not a second one', one($db, "SELECT COUNT(*) FROM `tblInvitation` WHERE `email` = 'again@idv.invalid'") === 1
+    && one($db, 'SELECT `invitationID` FROM `tblInvitation` WHERE `tokenHash` = ?', 's', [hash('sha256', $newToken)]) === $againId);
+$signIn(null);
+$p = $http('GET', '/auth/invite?token=' . $oldToken);
+check('F7 the old link no longer works', $p['status'] === 410, (string) $p['status']);
+$p = $http('GET', '/auth/invite?token=' . $newToken);
+check('F8 the new link does', $p['status'] === 200, (string) $p['status']);
+run($db, 'UPDATE `tblInvitation` SET `acceptedAt` = NOW() WHERE `invitationID` = ?', 'i', [$againId]);
+$signIn('admin');
+$http('POST', '/invites/resend', ['csrf_token' => $tokenOn($http('GET', '/invites/new')['body']), 'invitationID' => (string) $againId]);
+check('F9 an invitation that has been accepted is not sent again', one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ?', 's', [hash('sha256', $newToken)]) === 1
+    && preg_match('#/auth/invite\?token=[a-f0-9]{64}#', $http('GET', '/invites')['body']) !== 1);
+
 echo "\n" . ($failed === 0 ? 'PASS' : 'FAIL') . " — {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);
