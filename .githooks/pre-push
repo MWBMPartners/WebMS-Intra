@@ -76,6 +76,15 @@ set -uo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "${REPO_ROOT}" || exit 1
 
+# Git sets GIT_DIR (and friends) for a hook, always so when pushing from a
+# linked worktree. Everything run below inherits them, and a self-test that
+# does `git init` or `git commit` in its own temp folder then does it to THIS
+# repository instead: on 16 December 2026 that set core.bare = true here and
+# left four test branches behind. Cleared, git finds the repository from the
+# folder it is run in, which is what every command below wants.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 FAILED=0
 ZERO_SHA="0000000000000000000000000000000000000000"
 
