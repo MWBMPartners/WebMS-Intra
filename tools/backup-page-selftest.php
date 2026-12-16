@@ -475,8 +475,12 @@ file_put_contents($child . '/web/_auth_keys/auth_creds.php', "<?php\n// Written 
     'db_pass' => brs_env('SELFTEST_DB_PASS', ''), 'db_name' => brs_env('SELFTEST_DB_NAME', ''), 'db_port' => (int) brs_env('SELFTEST_DB_PORT', '3306'),
 ], true) . ";\n");
 file_put_contents($child . '/web/_auth_keys/enc.key', bin2hex(random_bytes(32)));
-// One made-up migration that does nothing, so the upgrade page has something waiting (section F).
-file_put_contents($child . '/web/_sql/' . BPS_MIGRATION, "-- Written by tools/backup-page-selftest.php for one run. Does nothing.\nSELECT 1;\n");
+// The made-up migration that gives the upgrade page something waiting is written
+// at the start of section F, NOT here. A portal with an upgrade file nobody has
+// recorded is, for everybody but a global administrator, closed with "Portal is
+// being upgraded" (503, since #1189), so writing it here closed the portal to the
+// member for every section before F and section D3's "both are still signed in"
+// could never be true. Nothing before F reads it.
 
 // The router: imitates web/public_html/.htaccess and marks every answer.
 $router = <<<'ROUTER'
@@ -931,6 +935,8 @@ if (brs_check($count === 1, 'the fault is planted in the scratch copy of the cla
 rename($backups . '/' . $good, $child . '/set-aside-good');
 
 echo "\nF. The upgrade page\n";
+// One made-up migration that does nothing, so the upgrade page has something waiting.
+file_put_contents($child . '/web/_sql/' . BPS_MIGRATION, "-- Written by tools/backup-page-selftest.php for one run. Does nothing.\nSELECT 1;\n");
 brs_addByteRows();
 // A press with a wrong form token: refused, and SAID to be.
 bps_request($jar['root'], 'GET', '/admin/upgrade');
