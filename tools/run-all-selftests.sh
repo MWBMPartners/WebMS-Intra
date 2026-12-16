@@ -274,6 +274,7 @@ scheduled-jobs-page|tools/scheduled-jobs-page-selftest.php|selftest_scheduledjob
 directory-choices|tools/directory-choices-selftest.php|selftest_directorychoices|SELFTEST_WEB_PORT=9976
 admin-two-step|tools/admin-two-step-selftest.php|selftest_admintwostep|SELFTEST_WEB_PORT=9977
 last-admin|tools/last-admin-selftest.php|selftest_lastadmin|SELFTEST_WEB_PORT=9971
+organisation-logo|tools/organisation-logo-selftest.php|selftest_orglogo|SELFTEST_WEB_PORT=9978
 consent-retention|tools/consent-retention-selftest.php|selftest_consent|
 site-modes|tools/site-modes-selftest.php|selftest_sitemodes|web:site-modes SELFTEST_WEB_PORT=9461
 channel|tools/channel-selftest.php|selftest_channel|web:channel SELFTEST_WEB_PORT=9590
