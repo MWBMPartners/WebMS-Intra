@@ -6,6 +6,11 @@
 ---
 
 
+### One pop-up at a time (people sweep P5)
+
+The tour sets `data-portal-tour-pending` on the body from the moment it asks the server until it has decided, and `pwa-install.js` waits for that, the tour overlay and the cookie notice. "First visit" is the browser session in which the device first loaded the portal. Test (real browser): `tools/first-visit-overlays-selftest.mjs`.
+
+
 ### What the menu may offer (people sweep P4)
 
 `AppRegistry::mayOpen()` is the one test nav.php and the dashboard cards ask before drawing an app link. It decides drawing only; pages keep their gates. `tools/app-offers-selftest.php` switches every app on (except Pastoral Care) and opens everything a member is offered, which is how Newsletter, Offboarding and Payments were found.

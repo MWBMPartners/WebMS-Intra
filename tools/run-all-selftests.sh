@@ -335,6 +335,7 @@ document-write-check|python3 -I tools/document-write-check-selftest.py
 clock-writes-check|python3 -I tools/wall-clock-writes-selftest.py
 csrf-carriers|node tools/csrf-carriers-selftest.mjs
 year-planner-print-browser|node tools/year-planner-print-selftest.mjs
+first-visit-overlays|node tools/first-visit-overlays-selftest.mjs
 geo-lookup-csrf|node tools/geo-lookup-csrf-selftest.mjs
 installer-country-script|node tools/installer-country-script-selftest.mjs
 public-door-script|node tools/public-door-script-selftest.mjs

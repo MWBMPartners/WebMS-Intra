@@ -1680,6 +1680,11 @@ jobs:
         if: always()
         run: node tools/csrf-carriers-selftest.mjs
 
+      - name: 'One pop-up at a time on a phone, and the tour only on the dashboard'
+        id: first_visit_overlays_browser
+        if: always()
+        run: node tools/first-visit-overlays-selftest.mjs
+
 
       # 🎨 D-091: the colours worked out from an organisation's own colour are
       #    really the ones a browser applies — the style block outweighs
@@ -2311,6 +2316,7 @@ jobs:
             echo "- One place writes the form token, and writes every carrier: ${{ steps.one_csrf_writer.outcome }} (hard gate, #768)"
             echo "- A day is not always 86,400 seconds: ${{ steps.clock_change_arithmetic.outcome }} (hard gate, #549)"
             echo "- The form token really reaches every carrier, in a browser: ${{ steps.csrf_carriers_browser.outcome }} (#768)"
+            echo "- One pop-up at a time on a phone: ${{ steps.first_visit_overlays_browser.outcome }}"
             echo "- Brand colours read in a real browser: ${{ steps.brand_colour_browser.outcome }} (D-091)"
             echo "- Every audit check's own self-test passes: ${AUDIT_SELFTESTS_OUTCOME} (hard gate, #919)"
             echo "- The installer country suggestion script is as pinned: ${{ steps.installer_country_pinned.outcome }} (hard gate, #942)"

@@ -292,13 +292,57 @@
             .catch(function () { /* silent — tours are non-critical */ });
     }
 
+    // 🚦 While this is '1' the install prompt (pwa-install.js) waits: one
+    //    thing at a time on a phone's screen.
+    function setPending(on) {
+        if (on === true) {
+            document.body.setAttribute('data-portal-tour-pending', '1');
+        } else {
+            document.body.removeAttribute('data-portal-tour-pending');
+        }
+    }
+
+    // The welcome tour describes the dashboard, so it starts there and nowhere
+    // else, and only once the cookie notice has been answered. It used to
+    // open on whichever page a new member landed on, on top of the cookie
+    // notice, and on a phone the two covered the page between them.
+    function startWhenFree(tour) {
+        if (tour.tourKey === 'welcome') {
+            if (document.querySelector('.portal-dashboard-hero') === null) {
+                setPending(false);
+                return;
+            }
+            if (document.getElementById('portal-cookie-banner') !== null) {
+                window.setTimeout(function () { startWhenFree(tour); }, 500);
+                return;
+            }
+        }
+        startTour(tour);
+        setPending(false);
+    }
+
+    function autoStart() {
+        setPending(true);
+        fetch(window.Portal.url('api/tours/active'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (json) {
+                var tour = json && json.data ? json.data : null;
+                if (tour !== null) {
+                    startWhenFree(tour);
+                } else {
+                    setPending(false);
+                }
+            })
+            .catch(function () { setPending(false); });
+    }
+
     // Auto-trigger on authenticated pages (body carries the marker set by
     // header.php). Skip on the login screen and public pages.
     function init() {
         if (document.body.getAttribute('data-portal-authenticated') !== '1') {
             return;
         }
-        fetchActive();
+        autoStart();
     }
 
     if (document.readyState === 'loading') {
