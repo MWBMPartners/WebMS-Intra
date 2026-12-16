@@ -39,6 +39,12 @@ tools/audit-checks/check_release_notes.py checks the shape.
   notice asks first, and a form that cannot be saved keeps what was typed and says why.
 - A removed notice's picture is kept for 30 days, and an uploaded picture that was never pinned for 24 hours.
 - Text-only posters are readable on a large screen; the lettering used to shrink to a few pixels.
+- A one-off notice stays on the board for the whole of its day, and comes off the board, the foyer screen and the
+  public website the day after.
+- The foyer screen writes dates in words and shows the name, date and place under a picture. Making a new foyer
+  link asks first, because it stops every screen using the old one.
+- The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
+  longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.
 - Putting older files over a newer database no longer lets the Upgrade page record the older version; it says plainly that the database is ahead.

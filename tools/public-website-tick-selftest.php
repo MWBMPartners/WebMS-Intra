@@ -2317,6 +2317,11 @@ $qOther   = $poster('PWT Q other organisation', $siteTwo, ['showOnWebsite' => '1
 // Both days count (D-078): a poster whose first or last day IS today is on.
 $qFromTdy  = $poster('PWT Q from today', $siteOne, ['showOnWebsite' => '1', 'websiteFrom' => $tdy]);
 $qUntilTdy = $poster('PWT Q until today', $siteOne, ['showOnWebsite' => '1', 'websiteUntil' => $tdy]);
+// A one-off notice is on for the whole of its own day and off afterwards,
+// ticked or not; a weekly one has no such day (finding 16).
+$qDayTdy  = $poster('PWT Q once today', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => $tdy]);
+$qDayGone = $poster('PWT Q once passed', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => '2000-01-01']);
+$qWeekly  = $poster('PWT Q weekly old date', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'weekly', 'eventDate' => '2000-01-01']);
 $scnPosterRule = static function () use ($child, $sep, $siteOne, $tdy): mixed {
     $probe = $child . $sep . 'q-poster-rule.php';
     file_put_contents($probe, '<?php declare(strict_types=1);'
@@ -2334,8 +2339,8 @@ $scnPosterRule = static function () use ($child, $sep, $siteOne, $tdy): mixed {
 // The organisation is the CALLER's `siteID = ?` (the rule does not carry it);
 // the other organisation's ticked poster checks that the caller's filter is
 // applied alongside the rule, not that the rule itself filters.
-check('Q2 the ONE poster rule lets through only ticked, undeleted posters inside their dates, BOTH days counting (and the caller\'s organisation filter keeps the other organisation\'s out)',
-    $scnPosterRule(), ['PWT Q from today', 'PWT Q on', 'PWT Q until today']);
+check('Q2 the ONE poster rule lets through only ticked, undeleted posters inside their dates, BOTH days counting, and no one-off notice whose day has passed (and the caller\'s organisation filter keeps the other organisation\'s out)',
+    $scnPosterRule(), ['PWT Q from today', 'PWT Q on', 'PWT Q once today', 'PWT Q until today', 'PWT Q weekly old date']);
 
 $scnPosterPage = static function () use ($signIn, $http, $tokenOn, $posterRow, $qOff, $db): array {
     $signIn('orgadmin');
@@ -2448,8 +2453,10 @@ $foyerSet = static function (string $permitted, ?string $ownOne) use ($db, $site
 };
 $foyerWorld = static function () use ($db, $poster, $siteOne, $siteTwo): void {
     $db->query("DELETE FROM `tblNoticeboardPosters` WHERE `title` LIKE 'PWT S %'");
-    $poster('PWT S on', $siteOne, ['showOnWebsite' => '1']);
+    $poster('PWT S on', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => '2099-11-08', 'eventTime' => '10:45']);
     $poster('PWT S off', $siteOne);
+    // Never on the screen, whichever tier: a one-off whose day has gone.
+    $poster('PWT S passed', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => '2000-01-01']);
     $poster('PWT S deleted', $siteOne, ['showOnWebsite' => '1', 'isDeleted' => '1']);
     $poster('PWT S two on', $siteTwo, ['showOnWebsite' => '1']);
     $poster('PWT S two off', $siteTwo);
@@ -2550,20 +2557,24 @@ $scnFoyerHeaders = static function () use ($http, $foyerToken, $siteOne): array 
         'posters allowed'  => str_contains($csp, "img-src 'self' https: data:") && str_contains($csp, "media-src 'self' https:")
             && str_contains($csp, 'frame-src https://www.canva.com') && str_contains($csp, "connect-src 'self'"),
         'robots meta'      => str_contains($r['body'], '<meta name="robots" content="noindex, nofollow">'),
+        'date in words'    => str_contains($r['body'], 'Sun 8 Nov, 10:45am'),
     ];
 };
 check('S5 the screen tells the browser to send no referrer (the secret is in its address), not to index or store it, and to run only its own script',
-    $scnFoyerHeaders(), ['no referrer' => true, 'not indexed' => true, 'not stored' => true, 'script by nonce' => true, 'nothing else' => true, 'posters allowed' => true, 'robots meta' => true]);
+    $scnFoyerHeaders(), ['no referrer' => true, 'not indexed' => true, 'not stored' => true, 'script by nonce' => true, 'nothing else' => true, 'posters allowed' => true, 'robots meta' => true, 'date in words' => true]);
 
 $scnFoyerReplace = static function () use ($foyerPost, $foyerToken, $foyerShows, $siteOne, $logged, $people): array {
     $old = (string) $foyerToken($siteOne);
+    // Without the second step's "yes" nothing may change (finding 19).
     $foyerPost('orgadmin', ['action' => 'replace']);
+    $unasked = (string) $foyerToken($siteOne);
+    $foyerPost('orgadmin', ['action' => 'replace', 'confirmed' => '1']);
     $new = (string) $foyerToken($siteOne);
-    return ['changed' => $old !== $new, 'old link' => $foyerShows($old), 'new link' => $foyerShows($new),
+    return ['kept without the second step' => $old === $unasked, 'changed' => $old !== $new, 'old link' => $foyerShows($old), 'new link' => $foyerShows($new),
         'recorded' => $logged('NoticeboardFoyerLinkReplaced', (int) $people['orgadmin']['id'], 'organisation ' . $siteOne) > 0];
 };
-check('S6 making a new link stops the old one at once (404) while the new one works, and it is recorded',
-    $scnFoyerReplace(), ['changed' => true, 'old link' => 404, 'new link' => ['PWT S on'], 'recorded' => true]);
+check('S6 making a new link needs a second step, then stops the old one at once (404) while the new one works, and it is recorded',
+    $scnFoyerReplace(), ['kept without the second step' => true, 'changed' => true, 'old link' => 404, 'new link' => ['PWT S on'], 'recorded' => true]);
 
 // S7: one organisation's link shows that organisation's posters and no other's.
 $scnFoyerTwo = static function () use ($db, $foyerWorld, $foyerSet, $foyerShows, $foyerToken, $siteOne, $siteTwo): array {

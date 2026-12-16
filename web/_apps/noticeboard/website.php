@@ -46,6 +46,8 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\I18n;
+use Portal\Core\NoticeboardPosters;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Site;
 
@@ -139,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // =============================================================================
 $posters = [];
 $stmt = $mysqli->prepare(
-    'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `showOnWebsite`, `websiteFrom`, `websiteUntil` '
+    'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil` '
     . 'FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 $stmt->bind_param('i', $siteId);
@@ -163,7 +165,6 @@ while ($r = $qr->fetch_assoc()) {
 }
 $q->close();
 
-$weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 $pageTitle   = 'Noticeboard: public website';
 $pageSection = 'noticeboard';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Noticeboard' => Site::url('noticeboard'), 'Public website' => ''];
@@ -174,7 +175,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="text-muted">
         A poster is on your organisation's public website only while <strong>Show on the public website</strong> is
         ticked and today is between its optional first and last day (both days count; an empty date means no limit;
-        the dates follow your organisation's calendar). Every poster starts off the website, including new ones.
+        the dates follow your organisation's calendar). A one-off notice also comes off the website once its own day
+        has passed. Every poster starts off the website, including new ones.
         <?php if ($mayEdit === false): ?>
             You can see each poster's setting here; only an administrator of this organisation, or somebody given
             &ldquo;Choose what appears on the public website&rdquo; on the Roles page, can change it.
@@ -193,10 +195,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($posters as $p): ?>
                 <?php
                 $pid  = (int) $p['posterID'];
-                $when = $p['scheduleType'] === 'weekly'
-                    ? 'Every ' . ($weekdays[(int) ($p['weekday'] ?? 0)] ?? '')
-                    : ((string) ($p['eventDate'] ?? '') !== '' ? (string) $p['eventDate'] : 'No date');
+                $when = NoticeboardPosters::whenWords($p);
+                $when = $when !== '' ? $when : 'No date';
                 $on   = (int) $p['showOnWebsite'] === 1;
+                $passed = $p['scheduleType'] === 'once' && (string) ($p['eventDate'] ?? '') !== '' && (string) $p['eventDate'] < $today;
                 ?>
                 <div class="portal-data-row" id="poster-<?php echo $pid; ?>">
                     <div class="portal-data-row-main">
@@ -205,6 +207,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="small mt-1" data-poster-state="<?php echo $pid; ?>">
                             <?php if (isset($onToday[$pid]) === true): ?>
                                 <span class="badge text-bg-success">On the public website today</span>
+                            <?php elseif ($on === true && $passed === true): ?>
+                                <span class="badge text-bg-secondary">Ticked, but its date has passed</span>
                             <?php elseif ($on === true): ?>
                                 <span class="badge text-bg-secondary">Ticked, but not today (outside its dates)</span>
                             <?php else: ?>
@@ -240,7 +244,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 $from  = (string) ($p['websiteFrom'] ?? '');
                                 $until = (string) ($p['websiteUntil'] ?? '');
                                 if ($from !== '' || $until !== '') {
-                                    echo $esc(' (from ' . ($from !== '' ? $from : 'no limit') . ' until ' . ($until !== '' ? $until : 'no limit') . ')');
+                                    $day = static fn (string $d): string => $d !== '' ? I18n::formatClockDateTime($d . ' 00:00', 'j M Y') : 'no limit';
+                                    echo $esc(' (from ' . $day($from) . ' until ' . $day($until) . ')');
                                 }
                                 ?>
                             </div>

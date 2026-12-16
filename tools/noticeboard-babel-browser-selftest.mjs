@@ -103,6 +103,8 @@ async function hostFromRealPage() {
     return hit[1]
         .replace(/<\?php echo json_encode\(\$csrf\); \?>/g, '"tok0"')
         .replace(/<\?php echo json_encode\(\(string\)[\s\S]*?\?>/g, '"Test Church"')
+        .replace(/<\?php echo json_encode\(Site::url\('privacy'\)[\s\S]*?\?>/g, '"/privacy"')
+        .replace(/<\?php\s+\$supportEmail[\s\S]*?\?>/g, '"mailto:office@example.test"')
         .replace(/<\?php echo \$isAdmin === true \? 'true' : 'false'; \?>/g, 'true')
         .replace(/<\?php echo Router::urlForScript\('([^']+)'\); \?>/g, '/$1')
         .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');

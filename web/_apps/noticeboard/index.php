@@ -57,7 +57,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     isAdmin: <?php echo $isAdmin === true ? 'true' : 'false'; ?>,
     csrf: <?php echo json_encode($csrf); ?>,
     // 🏷️ The board's heading is the organisation's own name, not a demo title.
-    props: { boardTitle: <?php echo json_encode((string) (Site::branding('name') ?? 'Community Noticeboard'), JSON_HEX_TAG | JSON_HEX_AMP); ?> },
+    props: {
+        boardTitle: <?php echo json_encode((string) (Site::branding('name') ?? 'Community Noticeboard'), JSON_HEX_TAG | JSON_HEX_AMP); ?>,
+        // The board's footer. Privacy is the portal's own page; Contact is the
+        // support address, and is left out where none has been set.
+        privacyUrl: <?php echo json_encode(Site::url('privacy'), JSON_HEX_TAG | JSON_HEX_AMP); ?>,
+        contactUrl: <?php
+            $supportEmail = trim((string) (App::settings('portal.support.email') ?? ''));
+            echo json_encode(filter_var($supportEmail, FILTER_VALIDATE_EMAIL) !== false ? 'mailto:' . $supportEmail : '', JSON_HEX_TAG | JSON_HEX_AMP);
+        ?>
+    },
 
     // ⏱️ How long one request may take before the person is told it did not
     //    answer. Exposed only so the browser test can shorten it; nothing else

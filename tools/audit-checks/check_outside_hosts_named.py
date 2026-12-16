@@ -217,14 +217,11 @@ WHOLE_FILES: dict[str, str] = {
         "administrator may follow.",
     "public_html/assets/noticeboard/noticeboard.noeval.js":
         "Generated from dc-runtime, which is not in this repository. Its unpkg.com React addresses are never "
-        "reached (the page loads its own React copy first). Its Google Fonts STYLESHEET is refused by the page "
-        "rule, but its two <link rel=\"preconnect\"> tags ARE acted on: measured in headless Edge (#808 round 8), "
-        "the browser looks up and connects to fonts.googleapis.com and fonts.gstatic.com. So those two hosts "
-        "are NAMED (OutsideServices::NAMED['fontConnection']) and on the privacy pages, and rule E finds them "
-        "in this file. Its QR fallback is guarded by check_no_outside_qr_service.py.",
+        "reached (the page loads its own React copy first). Its Google Fonts links and preconnects were taken "
+        "out by hand (#1093). Its QR fallback is guarded by check_no_outside_qr_service.py.",
     "public_html/assets/noticeboard/noticeboard.css":
-        "Generated with the noticeboard bundle. Its Google Fonts import is refused by the page rule, which "
-        "allows fonts and styles from no Google host; fonts-selfhost.css supplies the faces.",
+        "Generated with the noticeboard bundle. Its Google Fonts import was taken out by hand (#1093); "
+        "fonts-selfhost.css supplies the faces.",
     "public_html/assets/vendor/react/react-dom-18.3.1.production.min.js":
         "A copied library; its addresses are its own error-message links and namespace names.",
     "public_html/assets/vendor/swagger-ui/swagger-ui-bundle-5.17.14.js":
@@ -340,12 +337,6 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'dashboard.hcaptcha.com': {
         '_apps/admin/captcha/index.php': 1,
-    },
-    'fonts.googleapis.com': {
-        '_core/OutsideServices.php': 1,
-    },
-    'fonts.gstatic.com': {
-        '_core/OutsideServices.php': 1,
     },
     'fcm.googleapis.com': {
         '_core/OutsideServices.php': 1,
@@ -1083,9 +1074,8 @@ def self_test() -> int:
     run("S51 an address written as one large number (https://3325256711/) fails",
         append("_core/templates/footer.php", '<img src="https://3325256711/pixel.gif">\n'),
         new + " 3325256711")
-    run("S52 a disclosed host named only inside a WHOLE_FILES file still counts as named",
-        replace("public_html/assets/noticeboard/noticeboard.noeval.js", "fonts.gstatic.com", "fonts.example.invalid"),
-        "fonts.gstatic.com is listed")
+    # S52 (a disclosed host named only inside a WHOLE_FILES file) went with #1093: its one live
+    # case was the noticeboard bundle's Google Fonts connection, and there is none now.
     run("S49 a version number after // in page text is NOT read as an address",
         append("_core/templates/footer.php", '<p>see //1.2.3.4 notes</p>\n'), None)
     run("S53 a hexadecimal address (https://0xc6336407/) fails",

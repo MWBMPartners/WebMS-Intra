@@ -68,6 +68,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'replace') {
         $had = NoticeboardFoyer::tokenFor($mysqli, $siteId) !== null;
+        // Replacing a link switches off every screen using it, so it needs the
+        // second step's "yes". Asked here too, not only by hiding the button.
+        if ($had === true && ($_POST['confirmed'] ?? '') !== '1') {
+            header('Location: ' . $self . '?confirm=new-link');
+            exit();
+        }
         NoticeboardFoyer::replaceToken($mysqli, $siteId);
         Logger::activity($had === true ? 'NoticeboardFoyerLinkReplaced' : 'NoticeboardFoyerLinkMade',
             'The noticeboard foyer screen link for organisation ' . $siteId . ' was ' . ($had === true ? 'replaced; the old link no longer works.' : 'made.'),
@@ -120,11 +126,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <p class="mb-2"><code id="foyer-link" class="text-break"><?php echo $esc($link); ?></code></p>
                 <img src="<?php echo $esc(Qr::dataUri($link)); ?>" alt="QR code for the foyer screen link" width="180" height="180" class="mb-2">
             <?php endif; ?>
-            <form method="post" action="<?php echo $esc($self); ?>" class="mt-2">
-                <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
-                <input type="hidden" name="action" value="replace">
-                <button type="submit" class="btn btn-outline-primary btn-sm"><?php echo $token === null ? 'Make a link' : 'Make a new link (the old one stops working)'; ?></button>
-            </form>
+            <?php if ($token !== null && ($_GET['confirm'] ?? '') !== 'new-link'): ?>
+                <p class="mt-2 mb-0"><a class="btn btn-outline-primary btn-sm" href="<?php echo $esc($self . '?confirm=new-link'); ?>">Make a new link</a></p>
+            <?php else: ?>
+                <?php if ($token !== null): ?>
+                    <div class="alert alert-warning mt-2 mb-2" id="foyer-confirm">
+                        Every screen using the old link will stop showing posters until it is given the new one.
+                        <strong>Make a new link?</strong>
+                    </div>
+                <?php endif; ?>
+                <form method="post" action="<?php echo $esc($self); ?>" class="mt-2">
+                    <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
+                    <input type="hidden" name="action" value="replace">
+                    <?php if ($token !== null): ?><input type="hidden" name="confirmed" value="1"><?php endif; ?>
+                    <button type="submit" class="btn btn-outline-primary btn-sm"><?php echo $token === null ? 'Make a link' : 'Yes, make a new link'; ?></button>
+                    <?php if ($token !== null): ?><a class="btn btn-link btn-sm" href="<?php echo $esc($self); ?>">Keep the current link</a><?php endif; ?>
+                </form>
+            <?php endif; ?>
         </div>
     </div>
 

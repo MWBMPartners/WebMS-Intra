@@ -5594,7 +5594,8 @@ source component itself so a regeneration doesn't silently revert it.
 
 `dc-runtime` and the Claude Design source are not in this repository, so these edits were made in the generated bundle
 (approved as a marked exception). **A regeneration reverts all of them** unless they are carried into the source first
-(#1106). The note on line 1 of the file lists them; `tools/noticeboard-board-browser-selftest.mjs` fails if they go.
+(#1106). The note on line 1 of the file lists them; `tools/noticeboard-board-browser-selftest.mjs` checks the ones a
+person would notice (not every line: for example only the title's `maxlength` is read).
 
 1. With a host, the board starts with no posters (`posters: null`): no example posters, no `localStorage` copy.
 2. While the board is loading, Add and Edit do nothing. A failed load leaves Add working: an add cannot touch any other notice.
@@ -5604,6 +5605,13 @@ source component itself so a regeneration doesn't silently revert it.
 6. A text poster's padding is `8%`, not `8cqw`: with `cqw` on the container's own element the unit resolved against the
    page width, so the lettering shrank to about 4px on a wide screen.
 7. A failed upload is reported in the form's error line rather than an `alert()`.
+8. `isPast()`: a one-off notice is past only after 23:59:59 on its date, whatever its time.
+9. The fixed layers use z-index 1030 to 1050: above the portal's top bar (1020), below a Bootstrap modal (1055).
+10. The file picker's `accept` lists only what `api/upload.php` takes, and the line under it says where pictures are kept.
+11. Footer: Privacy and Contact are bound to `props.privacyUrl` / `props.contactUrl`; "Terms of use" is gone.
+12. No Google Fonts links in the template (and no `@import` in `noticeboard.css`, which is also generated); #1093.
+13. 26px under the filter chips: the corkboard's frame is a 17px shadow drawn outside the board.
+14. `maxlength` on title, sub-label, location and link, matching `NoticeboardPosters::judge()`.
 
 The host side is `_apps/noticeboard/index.php` (one request at a time, uploads included, because each spends the form
 token). Field rules and the shape of a notice live once, in `_core/NoticeboardPosters.php`.
@@ -5628,7 +5636,7 @@ Extensions are per-page — the underlying `default-src / img-src / frame-src` r
 
 ### Typography (#361 — self-hosted)
 
-The generated bundle template still injects a `fonts.googleapis.com` stylesheet (Bricolage Grotesque / Instrument Serif / IBM Plex Mono / IBM Plex Sans) and the generated `noticeboard.css` still carries the matching `@import url(https://fonts.googleapis.com/...)`. The portal CSP does not allowlist Google Fonts (self-hosting stance, PR #356), so both of those remain **dead under CSP** — every request they'd make is blocked. They're left in place rather than hand-edited, per the "generated — do not edit" rule above; harmless once the fonts are self-hosted (below), since a broken/blocked `@import` just does nothing.
+(Superseded by hand-edit 12 above: both Google Fonts requests are removed.) The generated bundle template used to inject a `fonts.googleapis.com` stylesheet (Bricolage Grotesque / Instrument Serif / IBM Plex Mono / IBM Plex Sans) and the generated `noticeboard.css` still carries the matching `@import url(https://fonts.googleapis.com/...)`. The portal CSP does not allowlist Google Fonts (self-hosting stance, PR #356), so both of those remain **dead under CSP** — every request they'd make is blocked. They're left in place rather than hand-edited, per the "generated — do not edit" rule above; harmless once the fonts are self-hosted (below), since a broken/blocked `@import` just does nothing.
 
 As of #361, all four families are **self-hosted** instead of falling back to `system-ui`:
 

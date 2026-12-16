@@ -22,6 +22,16 @@
 - **The calendar file import reads dates the right way round:** a day-first/month-first choice (default from the
   organisation's country), each date shown in words on the preview, per-row reasons printed, two-digit years refused.
 
+### Noticeboard: past notices, the foyer screen and smaller faults
+
+- `PublicWebsite::posterWhere()` and the foyer's "every poster" list leave out a one-off notice whose date has passed
+  (D-078); the board treats a one-off as past only after the end of its day.
+- Foyer: dates in words (`NoticeboardPosters::whenWords()`), a caption under picture slides, a favicon; replacing the
+  link needs a confirmed second step, enforced in the handler.
+- Board: fixed layers above the portal's top bar; upload wording, file types and field lengths match the server; the
+  size refusal is in MB; footer links are real; Google Fonts requests removed (#1093); more room under the filter chips.
+- Help page corrected to match the board.
+
 ### The noticeboard saves one notice at a time (#1162)
 
 - `POST /api/noticeboard/save` (and `POST /api/v1/noticeboard`) takes `{"poster": {...}}` to add or change one notice and

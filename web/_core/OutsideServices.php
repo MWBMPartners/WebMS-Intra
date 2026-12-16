@@ -356,19 +356,6 @@ final class OutsideServices
             'why'       => 'So that your browser can use a copy of the code it may already have, which makes pages faster.',
             'hosts'     => ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com'],
         ],
-        'fontConnection' => [
-            'name'      => 'A connection to Google\'s font service, on the noticeboard',
-            'companies' => 'Google (Google Fonts)',
-            'from'      => 'browser',
-            'when'      => 'When you open the noticeboard. Its script tells your browser to get ready to fetch fonts '
-                         . 'from Google, so the browser looks up Google\'s font servers and opens a connection to '
-                         . 'them. The portal tells your browser not to fetch the fonts themselves, and gives the '
-                         . 'noticeboard its own copy of them instead.',
-            'sends'     => 'Your internet address and the time. Nothing is asked for over the connection.',
-            'why'       => 'The noticeboard\'s script was written to use Google\'s fonts; the portal supplies its own '
-                         . 'copy instead, but the script still opens the connection.',
-            'hosts'     => ['fonts.googleapis.com', 'fonts.gstatic.com'],
-        ],
         'robotCheck' => [
             'name'      => 'The check that you are not a robot',
             'companies' => 'Whichever one this portal has been set up with: Cloudflare (Turnstile), Google (reCAPTCHA) '

@@ -72,6 +72,8 @@ async function hostFromRealPage() {
     return hit[1]
         .replace(/<\?php echo json_encode\(\$csrf\); \?>/g, '"tok0"')
         .replace(/<\?php echo json_encode\(\(string\)[\s\S]*?\?>/g, '"Test Church"')
+        .replace(/<\?php echo json_encode\(Site::url\('privacy'\)[\s\S]*?\?>/g, '"/privacy"')
+        .replace(/<\?php\s+\$supportEmail[\s\S]*?\?>/g, '"mailto:office@example.test"')
         .replace(/<\?php echo \$isAdmin === true \? 'true' : 'false'; \?>/g, 'true')
         .replace(/<\?php echo Router::urlForScript\('([^']+)'\); \?>/g, '/$1')
         .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
@@ -502,6 +504,49 @@ async function main() {
         check('I2 nothing was sent', fake.saves, []);
         check('I3 nothing was kept in this browser instead', await b.evaluate(`return localStorage.getItem('pinboard.posters.v1');`), null);
         fake.bundle = null;
+
+        console.log('J. The end of a day, the top bar, the form, the footer and the chips');
+        const day = (offset) => b.evaluate(`var d = new Date(); d.setDate(d.getDate() + (${offset})); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');`);
+        reset([
+            real({ schedule: 'once', weekday: null, date: await day(0), time: '00:00' }),
+            real({ id: 'p8', title: 'Yesterday', category: 'Music', schedule: 'once', weekday: null, date: await day(-1), time: '23:59' }),
+            real({ id: 'p9', title: 'Choir', category: 'Music' }),
+        ]);
+        await b.open(url);
+        await b.waitFor(`return document.body.innerText.indexOf('Choir') > -1;`, 'the notices');
+        check('J1 a one-off notice is still up on its own day, after its time has passed', await b.evaluate('return !!document.querySelector(\'[data-card-id="p7"]\');'), true);
+        check('J2 and down the day after', await b.evaluate('return !!document.querySelector(\'[data-card-id="p8"]\');'), false);
+        check('J3 the footer links go to the portal\'s privacy page and support address',
+            await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root a')).filter(function (a) { return /^(Privacy|Contact)$/.test(a.textContent.trim()); }).map(function (a) { return a.textContent.trim() + ' ' + a.getAttribute('href'); });`),
+            ['Privacy /privacy', 'Contact mailto:office@example.test']);
+        check('J4 there is no Terms of use link that goes nowhere', (await b.evaluate(TEXT)).includes('Terms of use'), false);
+        check('J5 the page asks Google for no fonts', await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('link')).filter(function (l) { return /googleapis|gstatic/.test(l.href); }).length;`), 0);
+        check('J6 the stylesheet asks Google for no fonts either', (await readFile(path.join(PUBLIC, 'assets', 'noticeboard', 'noticeboard.css'), 'utf8')).includes("@import url('https://fonts.googleapis"), false);
+        await size(390, 844);
+        await sleep(500);
+        const gap = await b.evaluate(`
+            var chip = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) { return /^All$/i.test(e.textContent.trim()) && e.textContent.trim().length < 12 && e.getBoundingClientRect().top < 400; }).pop();
+            var cork = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) { return /17px/.test(e.style.boxShadow); })[0];
+            return Math.round(cork.getBoundingClientRect().top - 17 - chip.getBoundingClientRect().bottom);`);
+        check(`J7 at 390 the corkboard frame starts below the filter chips (gap ${gap}px)`, gap >= 0, true);
+        for (const [width, height] of [[1440, 900], [390, 844]]) {
+            await size(width, height);
+            await b.open(url);
+            await b.waitFor(`return document.body.innerText.indexOf('Choir') > -1;`, 'the notices');
+            // The portal's own top bar: fixed at the top at z-index 1020 (portal.css).
+            await b.evaluate(`var bar = document.createElement('div'); bar.id = 'fixture-bar'; bar.style.cssText = 'position:fixed;top:0;left:0;right:0;height:64px;z-index:1020;'; document.body.appendChild(bar); return 1;`);
+            await b.openAddDrawer();
+            await sleep(700);
+            check(`J8 ${width}px: the top of the drawer is above the portal's top bar`, await b.evaluate(`
+                var e = document.elementFromPoint(window.innerWidth - 40, 26); return e !== null && e.id !== 'fixture-bar';`), true);
+            if (width === 1440) {
+                check('J9 the file picker offers only what the portal accepts', await b.evaluate(`return document.querySelector('input[type=file]').accept;`), 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm');
+                text = await b.evaluate(TEXT);
+                check('J10 the form says where an uploaded picture is kept', [text.includes('Uploaded pictures are stored on this portal.'), text.includes('saved in this browser')], [true, false]);
+                check('J11 the title box stops at the length the portal accepts', await b.evaluate(`return document.querySelector('input[placeholder="Event name"]').maxLength;`), 255);
+            }
+        }
+        await size(1280);
     } finally {
         await stop();
     }

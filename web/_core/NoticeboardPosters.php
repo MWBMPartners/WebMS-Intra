@@ -262,4 +262,30 @@ final class NoticeboardPosters
             'overlay'    => empty($p['overlay']) === false ? 1 : 0,
         ]];
     }
+
+    /**
+     * When a notice happens, in words: "Sun 8 Nov, 10:45am", "Every Sunday,
+     * 10:45am", or an empty string when it has neither a day nor a time.
+     *
+     * The stored date and time are readings on a clock, so they are formatted
+     * as text through I18n and never turned into a moment (#777).
+     *
+     * @param array<string,mixed> $row scheduleType, eventDate, weekday, eventTime
+     */
+    public static function whenWords(array $row): string
+    {
+        $time  = substr((string) ($row['eventTime'] ?? ''), 0, 5);
+        $clock = preg_match('/^\d{2}:\d{2}$/', $time) === 1
+            ? I18n::formatClockDateTime('2000-01-01 ' . $time, 'g:ia') : '';
+        $day = '';
+        if (($row['scheduleType'] ?? '') === 'weekly') {
+            $names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            $name  = ($row['weekday'] ?? null) !== null ? ($names[(int) $row['weekday']] ?? '') : '';
+            $day   = $name !== '' ? 'Every ' . $name : '';
+        } elseif ((string) ($row['eventDate'] ?? '') !== '') {
+            $day = I18n::formatClockDateTime((string) $row['eventDate'] . ' 00:00', 'D j M');
+        }
+
+        return $day !== '' && $clock !== '' ? $day . ', ' . $clock : $day . $clock;
+    }
 }

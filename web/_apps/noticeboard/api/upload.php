@@ -132,7 +132,7 @@ if ($maxBytes <= 0) {
     $maxBytes = 15728640;
 }
 if ($fileSize > $maxBytes) {
-    ApiResponse::error('File exceeds maximum size of ' . $maxBytes . ' bytes', 400);
+    ApiResponse::error('That file is too big: the limit is ' . round($maxBytes / 1048576, 1) . ' MB', 400);
 }
 
 $binary = file_get_contents($file['tmp_name']);

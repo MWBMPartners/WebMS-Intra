@@ -72,6 +72,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\NoticeboardFoyer;
+use Portal\Core\NoticeboardPosters;
 
 header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex, nofollow');
@@ -95,7 +96,6 @@ header("Content-Security-Policy: default-src 'none'; script-src 'nonce-" . $nonc
     . "img-src 'self' https: data:; media-src 'self' https:; frame-src https://www.canva.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
 
 $esc      = static fn (?string $v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-$weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // Only addresses a poster's own save already accepted (http(s) absolute or
 // root-relative) are drawn; anything else is left out rather than trusted.
 $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) === 1 ? $u : '';
@@ -108,6 +108,7 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="no-referrer">
     <title>Noticeboard</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/images/icon.svg">
     <style>
         html, body { margin: 0; height: 100%; background: #0f1115; color: #e8eaf0; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
         .slide { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; text-align: center; padding: 4vh 4vw; box-sizing: border-box; }
@@ -117,6 +118,7 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
         .slide h1 { font-size: 5vh; margin: 2vh 0 1vh; }
         .slide .kicker { font-size: 2.6vh; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
         .slide .when { font-size: 3vh; margin-top: 1vh; }
+        .slide .caption { font-size: 2.8vh; margin-top: 1.5vh; padding: 1vh 2vw; max-width: 100%; border-radius: 1vh; background: rgba(255, 255, 255, .1); }
         .empty { display: flex; height: 100%; align-items: center; justify-content: center; font-size: 3vh; }
     </style>
 </head>
@@ -126,13 +128,11 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
 <?php else: ?>
     <?php foreach ($posters as $i => $p): ?>
         <?php
-        $when = $p['scheduleType'] === 'weekly'
-            ? 'Every ' . ($weekdays[(int) ($p['weekday'] ?? 0)] ?? '')
-            : (string) ($p['eventDate'] ?? '');
-        $time = (string) ($p['eventTime'] ?? '');
-        if ($time !== '') {
-            $when .= ($when !== '' ? ', ' : '') . substr($time, 0, 5);
-        }
+        $when = NoticeboardPosters::whenWords($p);
+        // A picture or video says nothing about when or where unless the artwork
+        // happens to, so it gets the same words in a bar underneath.
+        $caption = implode('  ·  ', array_filter([(string) $p['title'], $when, (string) ($p['location'] ?? '')],
+            static fn (string $s): bool => $s !== ''));
         $media = $safe((string) ($p['mediaUrl'] ?? ''));
         $canva = preg_match('#^https://www\.canva\.com/#i', (string) ($p['canvaUrl'] ?? '')) === 1 ? (string) $p['canvaUrl'] : '';
         ?>
@@ -143,6 +143,7 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
                 <video src="<?php echo $esc($media); ?>" autoplay muted loop playsinline></video>
             <?php elseif ($p['mediaType'] === 'image' && $media !== ''): ?>
                 <img src="<?php echo $esc($media); ?>" alt="<?php echo $esc((string) $p['title']); ?>">
+                <div class="caption"><?php echo $esc($caption); ?></div>
             <?php else: ?>
                 <?php if ((string) ($p['kicker'] ?? '') !== ''): ?><div class="kicker"><?php echo $esc((string) $p['kicker']); ?></div><?php endif; ?>
                 <h1><?php echo $esc((string) $p['title']); ?></h1>
