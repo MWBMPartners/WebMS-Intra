@@ -25560,3 +25560,14 @@ counts as above. "A treasurer" is somebody HOLDING a role the organisation gave 
 `treasury`, or with `+treasury` appended when they also approve for the department; a bare `treasury` row never counts
 as the department's approval. An organisation where nobody but the claimant holds the role must give it to somebody
 before such a claim can be approved.
+
+### What a Gift Aid declaration covers (P3)
+
+The declaration's own words cover gifts "made today, in the past four years, and in the future", so one made on the
+Gift Aid page is stored with `validFrom` four years back. Declarations already stored keep their date: nothing is
+back-dated after the fact. `Giving::declarationCoversSql()` is the one rule for the statement, its preview and the claim
+file: `active` covers; `lapsed` WITH an end date covers up to that day (the donor stopped it, or replaced it with a new
+address); `withdrawn` covers nothing (it means "never valid", and for a row withdrawn before this change nobody can tell
+why it was withdrawn, so nothing is claimed under it); `lapsed` with no end date covers nothing. A treasurer therefore
+has two buttons, "Donor has stopped it" and "It was never valid", which differ by money. One active declaration per
+donor, checked under a lock on the donor's account row.

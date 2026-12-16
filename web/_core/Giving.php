@@ -204,9 +204,9 @@ class Giving
      *   - the gift is in POUNDS (GIFT_AID_CURRENCY): the claim file holds
      *     pounds only, so a gift in any other currency, or with none
      *     recorded, is never counted as eligible;
-     *   - an active declaration of the donor's covers the gift's date, asked
-     *     with EXISTS (never a JOIN), so two overlapping declarations can
-     *     never count one gift twice.
+     *   - a declaration of the donor's covers the gift's date
+     *     (declarationCoversSql()), asked with EXISTS (never a JOIN), so two
+     *     overlapping declarations can never count one gift twice.
      * The claim file's own reader, hmrcRows(), keeps one row per gift by
      * choosing a single declaration (it needs that declaration's address),
      * and filters to pounds in buildHmrcCsv(); the two agree on which gifts.
@@ -216,8 +216,34 @@ class Giving
     private static function giftAidEligibleSql(string $e): string
     {
         return '(' . $e . '.`currency` = \'' . self::GIFT_AID_CURRENCY . '\' AND EXISTS (SELECT 1 FROM `tblGiftAidDeclaration` `gd` '
-            . 'WHERE `gd`.`siteID` = ' . $e . '.`siteID` AND `gd`.`donorID` = ' . $e . '.`donorID` AND `gd`.`status` = \'active\' '
-            . 'AND `gd`.`validFrom` <= ' . $e . '.`donatedAt` AND (`gd`.`validTo` IS NULL OR `gd`.`validTo` >= ' . $e . '.`donatedAt`)))';
+            . 'WHERE `gd`.`siteID` = ' . $e . '.`siteID` AND `gd`.`donorID` = ' . $e . '.`donorID` '
+            . 'AND ' . self::declarationCoversSql('gd', $e . '.`donatedAt`') . '))';
+    }
+
+    /**
+     * 📜 "Does the declaration aliased `$d` cover a gift made on `$date`?", as
+     * SQL: the ONE rule for the statement, the preview and the claim file.
+     *
+     * A declaration covers from `validFrom` (four years before it was made,
+     * for one made on the Gift Aid page since December 2026: that is what its
+     * own words say) to `validTo`. Which ones count depends on HOW it ended:
+     *   - `active`: it has not ended;
+     *   - `lapsed`, with an end date: the donor stopped it, or replaced it
+     *     with one carrying a new address. Stopping ends cover from then on;
+     *     it does not undo the cover of gifts made while it stood;
+     *   - `withdrawn`: it was never valid. It covers nothing. This is also
+     *     what every declaration withdrawn BEFORE that change says, and for
+     *     those nobody can tell why it was withdrawn, so nothing is claimed.
+     * A `lapsed` row with no end date says nothing about where its cover
+     * stopped, so it covers nothing either.
+     */
+    private static function declarationCoversSql(string $d, string $date): string
+    {
+        $t = '`' . $d . '`.';
+
+        return '(' . $t . "`status` = 'active' OR (" . $t . "`status` = 'lapsed' AND " . $t . '`validTo` IS NOT NULL)) '
+            . 'AND ' . $t . '`validFrom` <= ' . $date
+            . ' AND (' . $t . '`validTo` IS NULL OR ' . $t . '`validTo` >= ' . $date . ')';
     }
 
     /**
@@ -375,9 +401,7 @@ class Giving
             . 'INNER JOIN `tblGiftAidDeclaration` `d` ON `d`.`declarationID` = ('
             . '    SELECT `d2`.`declarationID` FROM `tblGiftAidDeclaration` `d2` '
             . '    WHERE `d2`.`donorID` = `e`.`donorID` AND `d2`.`siteID` = `e`.`siteID` '
-            . "      AND `d2`.`status` = 'active' "
-            . '      AND `d2`.`validFrom` <= `e`.`donatedAt` '
-            . '      AND (`d2`.`validTo` IS NULL OR `d2`.`validTo` >= `e`.`donatedAt`) '
+            . '      AND ' . self::declarationCoversSql('d2', '`e`.`donatedAt`') . ' '
             . '    ORDER BY `d2`.`validFrom` DESC, `d2`.`declarationID` DESC LIMIT 1) '
             // The kept name is used only for a donor whose account has
             // really been emptied. A kept row beside a LIVE member (an

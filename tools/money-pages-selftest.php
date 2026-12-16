@@ -381,7 +381,7 @@ register_shutdown_function(static function () use (&$people, $visitor): void {
 });
 
 foreach (['expenses', 'giving', 'projects'] as $app) {
-    $setting('apps.' . $app . '.enabled', 'true');
+    $setting($app . '.enabled', '1');
 }
 $setting('org.currency', 'GBP');
 $setting('org.country', 'GB');
@@ -501,6 +501,72 @@ $off = $makeClaim($member, '600.00');
 $decide($lead, $off);
 check('B with the setting off, the department alone finishes a large claim', $statusOf($off), 'Approved');
 $setting('expenses.requireTreasuryApproval', 'true');
+
+// =============================================================================
+echo "C. Gift Aid covers what the declaration says it covers (F3)\n";
+// =============================================================================
+$q('INSERT INTO tblGivingCategory (siteID, `name`, isActive) VALUES (?, ?, 1)', [$siteId, 'cat ' . $tag]);
+$catId = (int) $db->insert_id;
+$gift = static function (array $who, string $day, int $pence) use ($q, $db, $siteId, $catId): int {
+    $q("INSERT INTO tblGivingEntry (siteID, donorID, categoryID, amountPence, `currency`, donatedAt) VALUES (?, ?, ?, ?, 'GBP', ?)", [$siteId, $who['id'], $catId, $pence, $day]);
+    return (int) $db->insert_id;
+};
+$today   = date('Y-m-d');
+$ago     = static fn (string $by): string => (new DateTimeImmutable($today))->modify($by)->format('Y-m-d');
+$giver   = $makePerson('giver', false, 'Gina Giver ' . $tag);
+$gift($giver, $ago('-9 months'), 5000);
+$gift($giver, $ago('-5 years'), 7777);
+$csv = static function () use ($signInAs, $treasurer, $http, $ago, $today): string {
+    $signInAs($treasurer);
+    return $http('GET', '/giving/hmrc-export?from=' . $ago('-6 years') . '&to=' . $ago('+1 year') . '&format=csv')['body'];
+};
+check('C with no declaration nothing is claimed (premise)', str_contains($csv(), '50.00'), false);
+$signInAs($giver);
+$send('/giving/gad-save', ['action' => 'accept', 'address' => '1 Old Road', 'postcode' => 'CB1 1AA']);
+check('C a declaration made today is stored as covering from four years ago', $val('SELECT validFrom FROM tblGiftAidDeclaration WHERE donorID = ?', [$giver['id']]), $ago('-4 years'));
+$file = $csv();
+check('C a gift made nine months before it is in the claim file', str_contains($file, '50.00'), true);
+check('C a gift made five years before it is not', str_contains($file, '77.77'), false);
+$signInAs($giver);
+$said = $landing($send('/giving/gad-save', ['action' => 'accept', 'address' => '1 Old Road', 'postcode' => 'CB1 1AA']));
+check('C a second declaration while one is in force is refused', $val('SELECT COUNT(*) FROM tblGiftAidDeclaration WHERE donorID = ?', [$giver['id']]), '1');
+$send('/giving/gad-save', ['action' => 'accept', 'replace' => '1', 'address' => '2 New Road', 'postcode' => 'CB2 2BB']);
+check('C a new address ends the old declaration and makes a new one', $q('SELECT status, address FROM tblGiftAidDeclaration WHERE donorID = ? ORDER BY declarationID', [$giver['id']]), [['status' => 'lapsed', 'address' => '1 Old Road'], ['status' => 'active', 'address' => '2 New Road']]);
+$decl = (int) $val("SELECT declarationID FROM tblGiftAidDeclaration WHERE donorID = ? AND status = 'active'", [$giver['id']]);
+$stranger = $makePerson('stranger', false);
+$signInAs($stranger);
+$send('/giving/gad-save', ['action' => 'cancel', 'declarationID' => (string) $decl]);
+check('C another member cannot stop it', $val('SELECT status FROM tblGiftAidDeclaration WHERE declarationID = ?', [$decl]), 'active');
+$send('/giving/gad-save', ['action' => 'withdraw', 'declarationID' => (string) $decl]);
+check('C ...nor withdraw it', $val('SELECT status FROM tblGiftAidDeclaration WHERE declarationID = ?', [$decl]), 'active');
+$signInAs($giver);
+$send('/giving/gad-save', ['action' => 'cancel', 'declarationID' => (string) $decl]);
+check('C the donor can stop their own', $val('SELECT status FROM tblGiftAidDeclaration WHERE declarationID = ?', [$decl]), 'lapsed');
+// Move the end of both into the past, so "after it ended" has a date to use.
+$q('UPDATE tblGiftAidDeclaration SET validTo = ? WHERE donorID = ?', [$ago('-1 month'), $giver['id']]);
+$gift($giver, $ago('-3 days'), 3333);
+$file = $csv();
+check('C a gift made while the declaration stood is still claimed after it was stopped', str_contains($file, '50.00'), true);
+check('C a gift made after it was stopped is not', str_contains($file, '33.33'), false);
+$signInAs($giver);
+$mine = $http('GET', '/giving/my-statement?from=' . $ago('-6 years') . '&to=' . $today)['body'];
+$stmtCsvSays = $val("SELECT COALESCE(SUM(e.amountPence), 0) FROM tblGivingEntry e WHERE e.donorID = ? AND EXISTS (SELECT 1 FROM tblGiftAidDeclaration d WHERE d.donorID = e.donorID AND d.status = 'lapsed' AND d.validFrom <= e.donatedAt AND d.validTo >= e.donatedAt)", [$giver['id']]);
+check('C (premise) exactly the 50.00 gift is covered', $stmtCsvSays, '5000');
+// The statement's own words, built by the portal's class in a child process of the scratch copy.
+$q('UPDATE tblGiftAidDeclaration SET status = ? WHERE donorID = ?', ['withdrawn', $giver['id']]);
+check('C a declaration withdrawn as never valid claims nothing, past gifts included', str_contains($csv(), '50.00'), false);
+$q('UPDATE tblGiftAidDeclaration SET status = ?, validTo = NULL WHERE donorID = ?', ['lapsed', $giver['id']]);
+check('C a stopped declaration with no end date claims nothing', str_contains($csv(), '50.00'), false);
+$q("UPDATE tblGiftAidDeclaration SET status = 'active', validTo = NULL WHERE declarationID = ?", [$decl]);
+$signInAs($treasurer);
+$send('/giving/gad-save', ['action' => 'end', 'declarationID' => (string) $decl]);
+check('C a treasurer can record that the donor stopped it', $val('SELECT CONCAT(status, " ", validTo) FROM tblGiftAidDeclaration WHERE declarationID = ?', [$decl]), 'lapsed ' . $today);
+$q("UPDATE tblGiftAidDeclaration SET status = 'active', validTo = NULL WHERE declarationID = ?", [$decl]);
+$signInAs($treasurer);
+$preview = $http('GET', '/giving/statements?from=' . $ago('-6 years') . '&to=' . $today)['body'];
+check('C the statements preview shows the same eligible total as the claim file (50.00 + 33.33)', str_contains($preview, '83.33'), true);
+$file = $csv();
+check('C ...and the claim file holds both', [str_contains($file, '50.00'), str_contains($file, '33.33'), str_contains($file, '77.77')], [true, true, false]);
 
 /*@@SECTIONS@@*/
 
