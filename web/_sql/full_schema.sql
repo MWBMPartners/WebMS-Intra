@@ -12280,3 +12280,16 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('317_worship_address.sql');
+
+-- =============================================================================
+-- 323: Admin, Scheduled jobs
+-- =============================================================================
+-- The page where a global administrator makes each scheduled job's token and
+-- is given the lines to paste into the hosting panel. Safe to run twice.
+-- =============================================================================
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/scheduled-jobs',      'admin/scheduled-jobs/index.php', 1),
+    ('admin/scheduled-jobs/save', 'admin/scheduled-jobs/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('323_scheduled_jobs_page_route.sql');

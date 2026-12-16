@@ -68,7 +68,7 @@ endif;
             <div class="accordion-body">
                 <p>Make the portal feel like yours.</p>
                 <ul>
-                    <li><a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">/admin/settings</a> → set <code>site.name</code> to your congregation's name.</li>
+                    <li><a href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Organisations</a> → Edit → set the organisation's name. Then in <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Settings</a> set <code>site.name</code> to the same name: that is the one on the sign-in page.</li>
                     <?php /* Said "adjust branding.primaryColor" until 27 October 2026. There is
                              no such setting: the only branding.* one is branding.hidePoweredBy,
                              and a colour belongs to an app, not to the portal as a whole. */ ?>
@@ -139,7 +139,7 @@ endif;
     <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#step5">
-                5. Retention cron
+                5. Scheduled jobs, including the retention clear-out
             </button>
         </h2>
         <div id="step5" class="accordion-collapse collapse" data-bs-parent="#adminFirstSteps">
@@ -150,10 +150,12 @@ endif;
                       //    that organisation's own period, within the installation's. ?>
                 <p>Without the retention sweeper, activity logs and error logs grow without limit. It deletes old rows nightly, after the period set for each. Activity-log rows whose period is &ldquo;Never delete&rdquo; are not cleared: for an organisation, that is so only where the installation has chosen &ldquo;Never delete&rdquo; and the organisation has not chosen a number of days of its own. Each organisation's administrator sets its own activity-log period, within the installation's, on <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Maintenance, Retention</a>.</p>
                 <ol>
-                    <li>Choose a long random token and save it as <code>maintenance.cronToken</code> in Settings. It is a portal-wide setting, so a global administrator has to do this. The <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>">retention page</a> shows what the sweep will remove.</li>
-                    <li>Add this to DreamHost's cron scheduler (or your shared-hosting equivalent), replacing YOUR-PORTAL with your portal's address:
+                    <li>Open <a href="<?php echo htmlspecialchars(Site::url('admin/scheduled-jobs'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Scheduled jobs</a>. Only a global administrator can, because one scheduler serves every organisation. The <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>">retention page</a> shows what the sweep will remove.</li>
+                    <li>Press <strong>Make all missing tokens</strong>. A token is a long random password that only your scheduler knows. The portal shows you each one once, with a ready-to-paste line for every job, so have your hosting panel open.</li>
+                    <li>Add the lines to your hosting company's scheduler (usually called &ldquo;Cron jobs&rdquo;). The one for the sweep looks like this, with your portal's address and your own token in it:
                         <pre class="bg-body-tertiary p-2 rounded"><code>0 3 * * * curl -fsS "https://YOUR-PORTAL/cron/retention-sweep?token=YOUR_TOKEN" &gt; /dev/null</code></pre>
                     </li>
+                    <li>Come back to Scheduled jobs a little later. Each job shows when it last ran.</li>
                 </ol>
             </div>
         </div>
@@ -173,7 +175,7 @@ endif;
                     <li>Click "Run snapshot now".</li>
                     <li>Confirm a snapshot directory appears under <code>web/_backups/</code>.</li>
                 </ol>
-                <p>Also wire the backup freshness check to cron (similar to retention) — see <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup-check'), ENT_QUOTES, 'UTF-8'); ?>">/admin/maintenance/backup-check</a>.</p>
+                <p>The daily backup and the backup freshness check are two of the scheduled jobs from step 5: they use the same token and their lines are on the same page. More about the check: <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup-check'), ENT_QUOTES, 'UTF-8'); ?>">/admin/maintenance/backup-check</a>.</p>
                 <p><strong>Print this for the 3am drawer:</strong>
                 <a href="<?php echo htmlspecialchars(Site::url('help/disaster-recovery'), ENT_QUOTES, 'UTF-8'); ?>">/help/disaster-recovery</a> — quick reference + link to the full command-by-command runbook.</p>
             </div>

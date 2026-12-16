@@ -817,6 +817,9 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
         ['show' => App::isRootAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-envelope', 'title' => 'E-mail',
          'blurb' => 'How the portal sends e-mail, the waiting queue and the certificate check.',
          'path' => 'admin/integrations/email', 'link' => 'Open the e-mail page', 'marker' => 'email'],
+        ['show' => App::isRootAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-clock', 'title' => 'Scheduled jobs',
+         'blurb' => 'Reminders, backups and waiting e-mail need a timer. Make the tokens and get the lines for your hosting panel.',
+         'path' => 'admin/scheduled-jobs', 'link' => 'Open Scheduled jobs', 'marker' => 'scheduled-jobs'],
         // 🧭 #1136: pages an administrator needs and no menu or card led to. Each `show` is
         //    that page's OWN gate, read again from the page: erasure requests,
         //    health and offboarding admit any administrator (offboarding only while its

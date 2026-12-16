@@ -37,6 +37,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
   by e-mail, and again every 48 hours. The time can be changed, or set to 0 to stop the reminders, on Settings.
 - The Export button for expense claims no longer puts a security code in the web address.
 - The Expenses guide no longer says a claim cannot be edited after it is submitted, and explains who is e-mailed.
+- New page, Admin, Scheduled jobs (global administrators): make the tokens for reminders, backups and the other
+  timed jobs with one press, and get the lines to paste into your hosting panel. The dashboard's set-up checklist
+  now ticks itself, including a step for the scheduled jobs.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

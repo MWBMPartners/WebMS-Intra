@@ -1330,7 +1330,8 @@ $scheduleBadge    = $scheduleFrequency === 'off'
             <strong>This only happens if your hosting company&rsquo;s scheduler is calling the portal.</strong>
             Set it to call <code>/cron/backup-run?token=&lt;your token&gt;</code> <strong>once a day</strong>,
             whatever you choose below &mdash; how often a backup is actually taken is decided here, not by
-            how often the scheduler calls. Your token is on the Settings page.
+            how often the scheduler calls. The token, and the line to paste into your hosting panel, are made on
+            <a class="alert-link" href="<?php echo htmlspecialchars(Site::url('admin/scheduled-jobs'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Scheduled jobs</a>.
         </div>
 
         <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>
