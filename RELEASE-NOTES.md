@@ -21,6 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Security: a Google sign-in is no longer matched to a member by e-mail address when Google itself says that address is not verified.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.
 - Putting older files over a newer database no longer lets the Upgrade page record the older version; it says plainly that the database is ahead.
 

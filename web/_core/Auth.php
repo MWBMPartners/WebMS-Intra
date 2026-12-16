@@ -2966,6 +2966,22 @@ class Auth
             self::oauthError(SsoSignInProblem::NO_IDENTITY, 'Google');
         }
 
+        // 🔒 An address Google itself says it has NOT verified must never be
+        //    used to find or link an account: below, a matching address signs
+        //    the person in AS that member, so anybody who could make Google
+        //    sign a token for somebody else's address would take their
+        //    account. Google writes the claim as a boolean (older tokens: the
+        //    text "true"/"false"). Only an explicit "no" is refused, because a
+        //    token that does not carry the claim at all is not evidence of
+        //    anything, and the token's signature has already been checked, so
+        //    only Google could have left it out. Same words as a missing
+        //    address: the address Google gave cannot be used.
+        $verifiedClaim = $payload['email_verified'] ?? true;
+        if ($verifiedClaim === false || $verifiedClaim === 'false' || $verifiedClaim === 0 || $verifiedClaim === '0') {
+            Logger::errorPlatform('Auth', 'Error', 'EMAIL_NOT_VERIFIED', 'Google ID token says the e-mail address is not verified', '');
+            self::oauthError(SsoSignInProblem::NO_IDENTITY, 'Google');
+        }
+
         // 🏢 Enforce hosted domain restriction if configured
         $requiredHd = $SETTINGS['auth']['google']['hostedDomain'] ?? '';
         if ($requiredHd !== '') {
