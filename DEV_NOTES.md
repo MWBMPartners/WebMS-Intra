@@ -6,6 +6,11 @@
 ---
 
 
+### The per-address sign-in limit (people sweep P8)
+
+`auth.rateLimit.maxAttempts` ships as 25. Migration 310 changes the row only while it holds 5. The pages that borrow the sign-in tally as their first check (public forms, the anonymous prayer form, forgot-password) inherit the new number.
+
+
 ### Directory privacy choices (people sweep P7)
 
 Stored `team` has always been shown to nobody and `public` to members only, so the page offers two values and no data is migrated. A save writes `private` or `members`. Real sharing with team-mates needs a definition of a team first. Test: `tools/directory-choices-selftest.php`.

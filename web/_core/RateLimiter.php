@@ -9,7 +9,7 @@
  * requests that exceed the configured threshold.
  *
  * Configuration via tblSettings:
- *   auth.rateLimit.maxAttempts   = 5   (max failures before lockout)
+ *   auth.rateLimit.maxAttempts   = 25  (max failures from one address before lockout)
  *   auth.rateLimit.windowMinutes = 15  (time window for counting failures)
  *   portal.trustedProxies        = ''  (the machines, or ranges of machines,
  *                                       allowed to tell us a visitor's real
@@ -42,7 +42,10 @@ namespace Portal\Core;
 class RateLimiter
 {
     /** @var int Default maximum failed attempts (per IP) before lockout */
-    private const DEFAULT_MAX_ATTEMPTS = 5;
+    // 25, not 5: a church hall or an office is ONE address to the portal, so
+    // five mistyped passwords between everybody on its Wi-Fi shut all of them
+    // out. The limit on tries at ONE name (10) is what protects an account.
+    private const DEFAULT_MAX_ATTEMPTS = 25;
 
     /** @var int Default maximum failed attempts (per username, across all IPs) — higher
      *           threshold than per-IP because legit users can fail across devices.

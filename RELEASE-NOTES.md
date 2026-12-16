@@ -46,6 +46,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
   longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
+- More people can share one Wi-Fi: it now takes 25 wrong passwords from the same place (not 5) before sign-in is paused there. The sign-in messages are in plainer words.
 - The directory's privacy choices are now the two that really exist: only you and administrators, or all members. You can copy your account telephone number into the directory with one button.
 - The sign-in page shows your own logo (or the logo of the product you installed), and the set-up checklist on the dashboard stays until it is finished or dismissed, with a Mark done button for the steps the portal cannot see.
 - On a phone, a new member is no longer met by three pop-ups at once. The welcome tour opens on the dashboard only, after the cookie notice has been answered, and the offer to install the app waits for a later visit.

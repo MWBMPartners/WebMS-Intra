@@ -622,7 +622,7 @@ function newJar(): string
     return $state['child'] . DIRECTORY_SEPARATOR . 'jar-' . bin2hex(random_bytes(6)) . '.txt';
 }
 
-/** What the page tells the person: "danger: Invalid credentials." (the first message box), or '' when there is none. */
+/** What the page tells the person: "danger: That sign-in name or password is not right." (the first message box), or '' when there is none. */
 function said(array $answer): string
 {
     if (preg_match('#<div class="alert alert-(\w+)[^"]*"[^>]*>(.*?)</div>#s', $answer['body'], $m) !== 1) {
@@ -652,7 +652,7 @@ function signedIn(array $answer): bool
     return $answer['status'] === 302 && $answer['location'] === '/';
 }
 
-/** "HTTP 200, danger: Invalid credentials." — for a failed check's detail line. */
+/** "HTTP 200, danger: That sign-in name or password is not right." — for a failed check's detail line. */
 function describe(array $answer): string
 {
     return 'HTTP ' . $answer['status'] . ($answer['location'] === '' ? '' : ' to ' . $answer['location']) . (said($answer) === '' ? '' : ', ' . said($answer));
@@ -759,7 +759,7 @@ function burst(array $ports, string $ip, string $name, int $count): array
         $mine = preg_match('/^X-Sign-In-Limits-Selftest:\s*' . $state['token'] . '\s*$/mi', $raw) === 1;
         if ($mine === true && str_contains($raw, 'Too many failed attempts') === true) {
             $tally['blocked']++;
-        } elseif ($mine === true && str_contains($raw, 'Invalid credentials.') === true) {
+        } elseif ($mine === true && str_contains($raw, 'That sign-in name or password is not right.') === true) {
             $tally['invalid']++;
         } else {
             $tally['other']++;
@@ -1179,7 +1179,7 @@ $first = tryPassword(ip(11), login('alpha'), 'wrong-' . bin2hex(random_bytes(4))
 //    attempts" instead, and the refusal below then blamed the made-up address.
 ok(
     'the very first sign-in try from a fresh address is checked, not refused as "Too many failed attempts"',
-    str_contains(said($first), 'Too many failed attempts') === false && said($first) === 'danger: Invalid credentials.',
+    str_contains(said($first), 'Too many failed attempts') === false && said($first) === 'danger: That sign-in name or password is not right.',
     describe($first)
 );
 if (records(ip(11), 'LoginFailed') < 1) {
@@ -1271,7 +1271,7 @@ ok(
     'a lock genuinely HELD by another try (this test holds it): refused as before, "Too many failed attempts … 1 minute(s)", a "LoginBlocked" record and NO error record',
     $heldGot === 1
         && signedIn($busy) === false
-        && said($busy) === 'danger: Too many failed attempts. Please try again in 1 minute(s).'
+        && said($busy) === 'danger: Too many failed attempts. Please try again in 1 minute.'
         && records($heldIp, 'LoginBlocked') === 1
         && records($heldIp, 'LoginUnavailable') === 0
         && (int) one('SELECT COUNT(*) AS n FROM tblErrors WHERE errorID > ?', 'i', [$errMark])['n'] === 0,
@@ -1282,10 +1282,10 @@ ok(
 head('A. One record per refused try');
 // =============================================================================
 $rows = q("SELECT activityDescription FROM tblActivityLogs WHERE visitorIP = ? AND activityType = 'LoginFailed'", 's', [ip(11)]);
-ok('a wrong password for a real name is answered "Invalid credentials" and writes exactly ONE failure record', said($first) === 'danger: Invalid credentials.' && count($rows) === 1, describe($first) . '; records: ' . count($rows));
+ok('a wrong password for a real name is answered "Invalid credentials" and writes exactly ONE failure record', said($first) === 'danger: That sign-in name or password is not right.' && count($rows) === 1, describe($first) . '; records: ' . count($rows));
 ok('that one record names the person (the limit for one name depends on it)', count($rows) === 1 && str_contains((string) $rows[0]['activityDescription'], login('alpha')) === true, implode(' | ', array_column($rows, 'activityDescription')));
 $answer = tryPassword(ip(12), 'sil-nobody-here', 'wrong-' . bin2hex(random_bytes(4)));
-ok('a made-up name gets the same words and also writes exactly one', said($answer) === 'danger: Invalid credentials.' && records(ip(12), 'LoginFailed') === 1, describe($answer) . '; records: ' . records(ip(12), 'LoginFailed'));
+ok('a made-up name gets the same words and also writes exactly one', said($answer) === 'danger: That sign-in name or password is not right.' && records(ip(12), 'LoginFailed') === 1, describe($answer) . '; records: ' . records(ip(12), 'LoginFailed'));
 $answer = tryPassword(ip(13), login('alpha'), '');
 ok('an empty password is refused by the page itself and still writes one, as before', str_contains(said($answer), 'Please enter') === true && records(ip(13), 'LoginFailed') === 1, describe($answer) . '; records: ' . records(ip(13), 'LoginFailed'));
 $jar    = newJar();
@@ -1303,11 +1303,11 @@ for ($i = 1; $i <= 4; $i++) {
 $answer = tryPassword($at, login('bravo'), $password);
 ok('after FOUR wrong passwords there are four records and the right password still signs in', records($at, 'LoginFailed') === 4 && signedIn($answer) === true, 'records: ' . records($at, 'LoginFailed') . '; ' . describe($answer));
 $answer = tryPassword($at, login('bravo'), 'wrong-5');
-ok('the FIFTH wrong password is still checked ("Invalid credentials") and makes five records', said($answer) === 'danger: Invalid credentials.' && records($at, 'LoginFailed') === 5, describe($answer) . '; records: ' . records($at, 'LoginFailed'));
+ok('the FIFTH wrong password is still checked ("Invalid credentials") and makes five records', said($answer) === 'danger: That sign-in name or password is not right.' && records($at, 'LoginFailed') === 5, describe($answer) . '; records: ' . records($at, 'LoginFailed'));
 ageFailures($at, 0);
 $answer = tryPassword($at, login('bravo'), $password);
 ok('now the RIGHT password is refused: the address is blocked', signedIn($answer) === false && str_starts_with(said($answer), 'danger: Too many failed attempts') === true, describe($answer));
-ok('the screen says to try again in 15 minutes', said($answer) === 'danger: Too many failed attempts. Please try again in 15 minute(s).', said($answer));
+ok('the screen says to try again in 15 minutes', said($answer) === 'danger: Too many failed attempts. Please try again in 15 minutes.', said($answer));
 // One minute back, so that a failure record wrongly written by a try below
 // would be NEWER than these five and could not hide in the same second.
 ageFailures($at, 1);
@@ -1321,7 +1321,7 @@ $after = (string) one("SELECT MAX(timestamp) AS t FROM tblActivityLogs WHERE vis
 ok('so the newest failure is still the fifth one: the end of the block did not move', $after === $newest, "before {$newest}, after {$after}");
 ageFailures($at, 10);
 $answer = tryPassword($at, login('bravo'), $password);
-ok('ten minutes on, the right password is still refused and the screen says 5 minutes are left', said($answer) === 'danger: Too many failed attempts. Please try again in 5 minute(s).', describe($answer));
+ok('ten minutes on, the right password is still refused and the screen says 5 minutes are left', said($answer) === 'danger: Too many failed attempts. Please try again in 5 minutes.', describe($answer));
 ageFailures($at, 14);
 $answer = tryPassword($at, login('bravo'), $password);
 ok('fourteen minutes after the fifth failure the address is still blocked', signedIn($answer) === false && str_starts_with(said($answer), 'danger: Too many failed attempts') === true, describe($answer));
@@ -1346,7 +1346,7 @@ for ($go = 1; $go <= 8 && $lastSecond === ''; $go++) {
 }
 ok(
     'in the LAST SECOND of the block the screen says 1 minute, never "0 minute(s)"',
-    $lastSecond === 'danger: Too many failed attempts. Please try again in 1 minute(s).',
+    $lastSecond === 'danger: Too many failed attempts. Please try again in 1 minute.',
     $lastSecond === '' ? 'no try landed inside the last second in 8 goes, so this could not be checked: run again on a quieter machine' : $lastSecond
 );
 ageFailures($at, 16);
@@ -1398,7 +1398,7 @@ ageFailures($at, 16);
 $answer = tryPassword($at, login('charlie'), $newPassword);
 ok('once the block has ended, the NEW password signs in', signedIn($answer) === true, describe($answer));
 $answer = tryPassword(ip(32), login('charlie'), $password);
-ok('and the old password no longer does', signedIn($answer) === false && said($answer) === 'danger: Invalid credentials.', describe($answer));
+ok('and the old password no longer does', signedIn($answer) === false && said($answer) === 'danger: That sign-in name or password is not right.', describe($answer));
 
 // =============================================================================
 head('D. The same through Google, with the Microsoft settings EMPTY');
@@ -1652,7 +1652,7 @@ $browser = newJar();
 $checked = 0;
 foreach (['golf', 'hotel', 'india', 'juliet'] as $who) {
     for ($i = 1; $i <= 5; $i++) {
-        $checked += said(tryPassword($at, login($who), 'guess-' . $i, $browser)) === 'danger: Invalid credentials.' ? 1 : 0;
+        $checked += said(tryPassword($at, login($who), 'guess-' . $i, $browser)) === 'danger: That sign-in name or password is not right.' ? 1 : 0;
     }
 }
 ok('20 guesses at four accounts from ONE browser: only the first five were checked against a password', $checked === 5 && records($at, 'LoginFailed') === 5, 'answered "Invalid credentials": ' . $checked . '; failure records: ' . records($at, 'LoginFailed'));
@@ -1687,7 +1687,7 @@ ok('"Forgot password" for a SWITCHED-OFF account is answered exactly like an add
 $links = (int) one('SELECT COUNT(*) AS n FROM tblPasswordResets WHERE userID = ?', 'i', [PEOPLE['kilo']])['n'];
 ok('and no e-mail is sent and no link is stored for the switched-off account', $mail === [] && $links === 0, 'stand-in: ' . paths($mail) . '; links stored: ' . $links);
 $answer = tryPassword(ip(103), login('kilo'), $password);
-ok('a switched-off account cannot sign in with its RIGHT password, and is told the same as for a wrong one', signedIn($answer) === false && said($answer) === 'danger: Invalid credentials.' && records(ip(103), 'LoginFailed') === 1, describe($answer) . '; records: ' . records(ip(103), 'LoginFailed'));
+ok('a switched-off account cannot sign in with its RIGHT password, and is told the same as for a wrong one', signedIn($answer) === false && said($answer) === 'danger: That sign-in name or password is not right.' && records(ip(103), 'LoginFailed') === 1, describe($answer) . '; records: ' . records(ip(103), 'LoginFailed'));
 // A LIST sent where text is expected. These used to stop the page with an error 500.
 $jar    = newJar();
 $form   = req($jar, 'GET', '/login', null, ip(104));
@@ -1786,7 +1786,7 @@ ok(
         && records(ip(123), 'LoginBlocked') === 1 && records(ip(123), 'LoginFailed') === 0 && records(ip(124), 'LoginBlocked') === 1 && records(ip(124), 'LoginFailed') === 0,
     'checked: ' . checkedFrom(ip(121)) . ' + ' . checkedFrom(ip(122)) . '; by name: ' . describe($byName) . '; by address: ' . describe($byMail)
 );
-ok('a block on a name SAYS so, and how long is left: "Too many failed attempts", 15 minutes', said($byName) === 'danger: Too many failed attempts. Please try again in 15 minute(s).' && said($byMail) === said($byName), said($byName) . ' / ' . said($byMail));
+ok('a block on a name SAYS so, and how long is left: "Too many failed attempts", 15 minutes', said($byName) === 'danger: Too many failed attempts. Please try again in 15 minutes.' && said($byMail) === said($byName), said($byName) . ' / ' . said($byMail));
 // A made-up name, typed three ways. It must be counted as ONE name and treated exactly like a real one.
 for ($i = 1; $i <= 5; $i++) {
     tryPassword(ip(125), 'SIL-NOBODY-ZULU', 'wrong-' . $i);

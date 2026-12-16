@@ -2086,7 +2086,7 @@ ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 -- ─── Auth — rate limiting ────────────────────────────────────────────────────
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('auth.rateLimit.maxAttempts', '5', 0, '5')
+VALUES ('auth.rateLimit.maxAttempts', '25', 0, '25')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -12132,6 +12132,11 @@ VALUES ('calendar/year-planner', 'calendar/year-planner.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = 1;
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 310_sign_in_address_limit.sql (people sweep P8) ────────────────────
+-- The seed row above carries the new shipped value (25). This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('310_sign_in_address_limit.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

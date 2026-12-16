@@ -100,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // 0, and "try again in 0 minute(s)" was shown to somebody who had
         // just been refused (#580).
         $remaining      = max(1, RateLimiter::lockoutRemaining());
-        $errorMsg       = t('auth.too_many_attempts', ['minutes' => $remaining]);
+        $errorMsg       = t((int) $remaining === 1 ? 'auth.too_many_attempts_one' : 'auth.too_many_attempts', ['minutes' => $remaining]);
         $addressBlocked = true;
     }
 
@@ -184,7 +184,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (Auth::localSignInUnavailable() === true) {
             $errorMsg = t('auth.signin_unavailable');
         } elseif ($waitMinutes > 0) {
-            $errorMsg = t('auth.too_many_attempts', ['minutes' => $waitMinutes]);
+            $errorMsg = t((int) $waitMinutes === 1 ? 'auth.too_many_attempts_one' : 'auth.too_many_attempts', ['minutes' => $waitMinutes]);
         } else {
             $errorMsg = t('auth.invalid_credentials');
         }

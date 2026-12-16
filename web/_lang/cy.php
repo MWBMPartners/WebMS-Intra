@@ -65,6 +65,7 @@ return [
     'auth.enter_credentials'        => 'Nodwch eich enw defnyddiwr neu e-bost a chyfrinair.',
     'auth.invalid_credentials'      => 'Manylion annilys.',
     'auth.too_many_attempts'        => 'Gormod o ymgeisiau aflwyddiannus. Ceisiwch eto mewn :minutes munud.',
+    'auth.too_many_attempts_one'    => 'Gormod o ymgeisiau aflwyddiannus. Ceisiwch eto mewn 1 munud.',
     'auth.new_password'             => 'Cyfrinair Newydd',
     'auth.confirm_password'         => 'Cadarnhau Cyfrinair',
     'auth.reset_password'           => 'Ailosod Cyfrinair',
