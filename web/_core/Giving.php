@@ -376,6 +376,17 @@ class Giving
      *
      * @return list<array<string, mixed>>
      */
+    /**
+     * The ONE clause that says a gift still counts: it was not refunded.
+     * Every statement, the Gift Aid claim file and every total asks it, so a
+     * refunded payment cannot be left in one figure and out of another.
+     * `$alias` is fixed text from the calling query, or '' for none.
+     */
+    public static function countsSql(string $alias): string
+    {
+        return ($alias === '' ? '' : '`' . $alias . '`.') . '`refundedAt` IS NULL';
+    }
+
     private static function hmrcRows(int $siteId, string $fromDate, string $toDate): array
     {
         $db = App::db();
@@ -409,7 +420,7 @@ class Giving
             // still on their account, and is read from there.
             . 'LEFT JOIN `tblGivingKeptDonors` `k` ON `k`.`siteID` = `e`.`siteID` AND `k`.`donorID` = `e`.`donorID` AND `k`.`clearedAt` IS NULL '
             . '    AND ' . GdprEraser::emptiedAccountSql('u') . ' '
-            . 'WHERE `e`.`siteID` = ? AND `e`.`donatedAt` BETWEEN ? AND ? '
+            . 'WHERE `e`.`siteID` = ? AND ' . self::countsSql('e') . ' AND `e`.`donatedAt` BETWEEN ? AND ? '
             . 'ORDER BY ' . $claimName . ', `e`.`donatedAt`'
         );
         if ($stmt !== false) {
@@ -595,7 +606,7 @@ class Giving
             . '       c.name AS categoryName, '
             . '       ' . self::giftAidEligibleSql('e') . ' AS giftAidEligible '
             . 'FROM tblGivingEntry e INNER JOIN tblGivingCategory c ON c.categoryID = e.categoryID '
-            . 'WHERE e.siteID = ? AND e.donorID = ? AND e.donatedAt BETWEEN ? AND ? '
+            . 'WHERE e.siteID = ? AND ' . self::countsSql('e') . ' AND e.donorID = ? AND e.donatedAt BETWEEN ? AND ? '
             . 'ORDER BY e.donatedAt, e.entryID'
         );
         if ($stmt !== false) {
@@ -961,7 +972,7 @@ class Giving
             . 'FROM tblGivingEntry e '
             . 'INNER JOIN tblUsers u ON u.userID = e.donorID '
             . 'LEFT JOIN tblUserSites us ON us.userID = e.donorID AND us.siteID = e.siteID AND us.isActive = 1 '
-            . 'WHERE e.siteID = ? AND e.donorID IS NOT NULL AND e.donatedAt BETWEEN ? AND ? '
+            . 'WHERE e.siteID = ? AND ' . self::countsSql('e') . ' AND e.donorID IS NOT NULL AND e.donatedAt BETWEEN ? AND ? '
             . '  AND NOT ' . self::erasedDonorSql('e.siteID', 'e.donorID') . ' '
             . 'GROUP BY e.donorID, u.fullName, u.emailAddress, u.notifyPrefs, e.currency '
             . 'HAVING SUM(e.amountPence) > 0 '
@@ -1097,7 +1108,7 @@ class Giving
         $totals = [];
         $stmt = $db->prepare(
             'SELECT COUNT(*) AS `n`, COALESCE(SUM(`amountPence`), 0) AS `pence`, `currency` FROM `tblGivingEntry` '
-            . 'WHERE `siteID` = ? AND `donorID` IS NULL AND `donatedAt` BETWEEN ? AND ? GROUP BY `currency`'
+            . 'WHERE `siteID` = ? AND ' . self::countsSql('') . ' AND `donorID` IS NULL AND `donatedAt` BETWEEN ? AND ? GROUP BY `currency`'
         );
         if ($stmt !== false) {
             $stmt->bind_param('iss', $siteId, $from, $to);

@@ -78,7 +78,7 @@ $byCategory = [];
 $stmt = $db->prepare(
     'SELECT c.categoryID, c.name, COUNT(e.entryID) AS n, COALESCE(SUM(e.amountPence), 0) AS total, e.`currency` AS `currency` '
     . 'FROM tblGivingCategory c LEFT JOIN tblGivingEntry e '
-    . '    ON e.categoryID = c.categoryID AND e.donatedAt BETWEEN ? AND ? '
+    . '    ON e.categoryID = c.categoryID AND e.`refundedAt` IS NULL AND e.donatedAt BETWEEN ? AND ? '
     . 'WHERE c.siteID = ? GROUP BY c.categoryID, e.`currency` ORDER BY total DESC'
 );
 if ($stmt !== false) {
@@ -95,7 +95,7 @@ $byCategory = $foldByCurrency($byCategory, 'categoryID');
 $byMonth = [];
 $stmt = $db->prepare(
     'SELECT DATE_FORMAT(donatedAt, "%Y-%m") AS ym, COUNT(*) AS n, SUM(amountPence) AS total, `currency` '
-    . 'FROM tblGivingEntry WHERE siteID = ? AND donatedAt BETWEEN ? AND ? '
+    . 'FROM tblGivingEntry WHERE siteID = ? AND `refundedAt` IS NULL AND donatedAt BETWEEN ? AND ? '
     . 'GROUP BY ym, `currency` ORDER BY ym DESC'
 );
 if ($stmt !== false) {
@@ -114,7 +114,7 @@ $stmt = $db->prepare(
     'SELECT COALESCE(u.fullName, e.donorName, "Anonymous") AS donor, '
     . '       COUNT(e.entryID) AS n, SUM(e.amountPence) AS total, e.`currency` AS `currency` '
     . 'FROM tblGivingEntry e LEFT JOIN tblUsers u ON u.userID = e.donorID '
-    . 'WHERE e.siteID = ? AND e.donatedAt BETWEEN ? AND ? '
+    . 'WHERE e.siteID = ? AND e.`refundedAt` IS NULL AND e.donatedAt BETWEEN ? AND ? '
     // 💷 NO LIMIT here (#966 round 3): a LIMIT on donor-and-currency rows could
     //    cut one of a donor's currencies off while keeping another. The top 50
     //    donors are chosen below, AFTER their currencies are folded together.

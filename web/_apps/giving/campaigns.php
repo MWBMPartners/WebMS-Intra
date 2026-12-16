@@ -68,7 +68,7 @@ $stmt = $db->prepare(
     //    currency, so only gifts in that currency count towards it; others
     //    are shown beside it and never added in.
     'SELECT campaignID, `currency`, COALESCE(SUM(amountPence), 0) AS raised '
-    . 'FROM tblGivingEntry WHERE siteID = ? AND campaignID IS NOT NULL GROUP BY campaignID, `currency`'
+    . 'FROM tblGivingEntry WHERE siteID = ? AND `refundedAt` IS NULL AND campaignID IS NOT NULL GROUP BY campaignID, `currency`'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $siteId);

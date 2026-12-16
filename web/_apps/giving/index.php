@@ -32,7 +32,7 @@ $stmt = $db->prepare(
     'SELECT e.entryID, e.donatedAt, e.amountPence, e.currency, e.method, e.reference, e.notes, '
     . '       c.name AS categoryName '
     . 'FROM tblGivingEntry e INNER JOIN tblGivingCategory c ON c.categoryID = e.categoryID '
-    . 'WHERE e.siteID = ? AND e.donorID = ? ORDER BY e.donatedAt DESC, e.entryID DESC LIMIT 200'
+    . 'WHERE e.siteID = ? AND ' . \Portal\Core\Giving::countsSql('e') . ' AND e.donorID = ? ORDER BY e.donatedAt DESC, e.entryID DESC LIMIT 200'
 );
 if ($stmt !== false) {
     $stmt->bind_param('ii', $siteId, $userId);

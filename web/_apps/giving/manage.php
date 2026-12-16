@@ -49,7 +49,7 @@ $hmrcLeftOut = Giving::hmrcLeftOutCount($siteId, $from, $to);
 $catId = (int)    ($_GET['cat']  ?? 0);
 $donorQ = trim((string) ($_GET['donor'] ?? ''));
 
-$sql = 'SELECT e.entryID, e.donatedAt, e.amountPence, e.currency, e.method, e.reference, '
+$sql = 'SELECT e.entryID, e.donatedAt, e.amountPence, e.currency, e.method, e.reference, e.`refundedAt`, '
     . '       e.donorID, e.donorName, c.name AS categoryName, u.fullName AS donorFullName, '
     . '       pc.name AS campaignName '
     . 'FROM tblGivingEntry e '
@@ -332,6 +332,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-3"><?php echo htmlspecialchars($donor, ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-md-2">
                         <?php echo htmlspecialchars((string) $e['categoryName'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php if ($e['refundedAt'] !== null): ?>
+                            <span class="badge text-bg-warning" data-entry-refunded="<?php echo (int) $e['entryID']; ?>" title="The payment was refunded. Not counted in totals, statements or the Gift Aid claim.">Refunded</span>
+                        <?php endif; ?>
                         <?php if ((string) ($e['campaignName'] ?? '') !== ''): ?>
                             <span class="badge text-bg-info"><?php echo htmlspecialchars((string) $e['campaignName'], ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>

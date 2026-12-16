@@ -274,8 +274,83 @@ class Payments
                 $u->execute();
                 $u->close();
             }
+            // Both providers' refund calls above ask for the whole amount.
+            self::reverseFanOut($paymentId);
         }
         return $ok;
+    }
+
+    /**
+     * Undo what a succeeded payment put into other records, once it has been
+     * refunded IN FULL: the gift it recorded is marked refunded (kept, and
+     * left out of statements, the Gift Aid claim file and totals), and a
+     * project pledge it paid is unpaid again. Safe to run twice: a provider
+     * repeats its notices, and the admin's own refund is followed by one.
+     */
+    private static function reverseFanOut(int $paymentId): void
+    {
+        $db   = App::db();
+        $stmt = $db->prepare('SELECT `siteID`, `userID`, `purpose`, `purposeRef` FROM `tblPayment` WHERE `paymentID` = ? LIMIT 1');
+        $stmt->bind_param('i', $paymentId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($row === null) {
+            return;
+        }
+        $siteId  = (int) $row['siteID'];
+        $changed = 0;
+        if ((string) $row['purpose'] === 'giving' && $row['userID'] !== null) {
+            // The reference is what markPaymentSucceeded() wrote. Method and
+            // donor are asked too, because a reference can also be typed.
+            $userId    = (int) $row['userID'];
+            $reference = 'payment:' . $paymentId;
+            $u = $db->prepare(
+                'UPDATE `tblGivingEntry` SET `refundedAt` = NOW() '
+                . 'WHERE `siteID` = ? AND `donorID` = ? AND `method` = \'card\' AND `reference` = ? AND `refundedAt` IS NULL'
+            );
+            $u->bind_param('iis', $siteId, $userId, $reference);
+            $u->execute();
+            $changed = $u->affected_rows;
+            $u->close();
+        } elseif ((string) $row['purpose'] === 'pledge' && (int) $row['purposeRef'] > 0) {
+            $pledgeId = (int) $row['purposeRef'];
+            $u = $db->prepare(
+                'UPDATE `tblProjectPledge` `p` INNER JOIN `tblProject` `pr` ON `pr`.`projectID` = `p`.`projectID` '
+                . 'SET `p`.`fulfilledAt` = NULL '
+                . 'WHERE `p`.`pledgeID` = ? AND `pr`.`siteID` = ? AND `p`.`fulfilledAt` IS NOT NULL AND `p`.`givingEntryID` IS NULL'
+            );
+            $u->bind_param('ii', $pledgeId, $siteId);
+            $u->execute();
+            $changed = $u->affected_rows;
+            $u->close();
+        }
+        if ($changed > 0) {
+            Logger::activity('PaymentRefundReversed', 'Payment #' . $paymentId . ' was refunded and what it had recorded was reversed');
+        }
+    }
+
+    /**
+     * The payments a provider's refund notice is about. A notice for the whole
+     * amount reverses them; one for part of it, or one whose amount cannot be
+     * read, changes no gift and is logged for a treasurer to look at.
+     */
+    private static function afterRefundNotice(string $provider, string $providerRef, ?bool $inFull, ?int $refundedPence): void
+    {
+        $db   = App::db();
+        $stmt = $db->prepare('SELECT `paymentID`, `amountPence` FROM `tblPayment` WHERE `provider` = ? AND `providerRef` = ? AND `status` = \'refunded\'');
+        $stmt->bind_param('ss', $provider, $providerRef);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        foreach ($rows as $row) {
+            $whole = $inFull ?? ($refundedPence !== null && $refundedPence >= (int) $row['amountPence']);
+            if ($whole === true) {
+                self::reverseFanOut((int) $row['paymentID']);
+            } else {
+                Logger::activity('PaymentPartRefund', 'Payment #' . (int) $row['paymentID'] . ' was refunded in part, or by an amount that could not be read: check the gift or pledge it paid for by hand');
+            }
+        }
     }
 
     /**
@@ -464,6 +539,8 @@ class Payments
                     $u->execute();
                     $u->close();
                 }
+                // Stripe's charge says `refunded: true` only when ALL of it went back.
+                self::afterRefundNotice('stripe', $intentId, ($object['refunded'] ?? null) === true, null);
             }
         }
     }
@@ -1056,6 +1133,9 @@ class Payments
                     $u->execute();
                     $u->close();
                 }
+                $value = $resource['amount']['value'] ?? null;
+                $pence = is_string($value) === true ? Currency::parseAmount($value, (string) ($resource['amount']['currency_code'] ?? '')) : null;
+                self::afterRefundNotice('paypal', $captureId, null, is_int($pence) === true ? $pence : null);
             }
         }
         // Everything else: no-op (already recorded in tblWebhookEvent for audit).

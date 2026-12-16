@@ -219,7 +219,8 @@ final class ReportRegistry
             'alias'      => 'g',
             'appSlug'    => 'giving',
             'siteExpr'   => 'g.siteID',
-            'fixedWhere' => [],
+            // A refunded gift is not giving (money sweep P8).
+            'fixedWhere' => ['g.refundedAt IS NULL'],
             'joins'      => [
                 'category' => 'LEFT JOIN tblGivingCategory gcat ON gcat.categoryID = g.categoryID',
             ],

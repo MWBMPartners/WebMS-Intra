@@ -772,6 +772,58 @@ $signInAs($member);
 $dl = $http('GET', '/expenses/claim-pdf?claim=' . $told);
 check('G the claim page\'s link serves the newest version', [$dl['status'], hash('sha256', $dl['body'])], [200, is_file($rejected) ? hash_file('sha256', $rejected) : '']);
 
+// =============================================================================
+echo "H. A refunded online gift is no longer counted (F7)\n";
+// =============================================================================
+$secret = 'whsec_selftest_' . $tag;
+$setting('payments.enabled', '1');
+$setting('payments.stripe.webhookSecret', $secret);
+$payer = $makePerson('payer', false);
+$mkPaid = static function (string $intent, int $pence, string $purpose, string $ref) use ($q, $val, $siteId, $payer): int {
+    $q("INSERT INTO `tblPayment` (`siteID`, `userID`, `provider`, `providerRef`, `amountPence`, `currency`, `status`, `purpose`, `purposeRef`) VALUES (?, ?, 'stripe', ?, ?, 'GBP', 'succeeded', ?, ?)", [$siteId, $payer['id'], $intent, $pence, $purpose, $ref]);
+    return (int) $val('SELECT MAX(paymentID) FROM tblPayment');
+};
+$refundNotice = static function (string $intent, bool $full, string $with) use ($http, $port): array {
+    $body = (string) json_encode(['id' => 'evt_' . bin2hex(random_bytes(6)), 'type' => 'charge.refunded', 'data' => ['object' => ['payment_intent' => $intent, 'refunded' => $full]]]);
+    $t    = time();
+    $ch   = curl_init('http://127.0.0.1:' . $port . '/payments/webhook?provider=stripe');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Stripe-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, $with)]]);
+    $out = (string) curl_exec($ch);
+    return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), $out];
+};
+$p1 = $mkPaid('pi_full_' . $tag, 3131, 'giving', (string) $catId);
+$q("INSERT INTO `tblGivingEntry` (`siteID`, `donorID`, `categoryID`, `amountPence`, `currency`, `donatedAt`, `method`, `reference`) VALUES (?, ?, ?, 3131, 'GBP', CURDATE(), 'card', ?)", [$siteId, $payer['id'], $catId, 'payment:' . $p1]);
+$g1 = (int) $val('SELECT MAX(entryID) FROM tblGivingEntry');
+$p2 = $mkPaid('pi_part_' . $tag, 4242, 'giving', (string) $catId);
+$q("INSERT INTO `tblGivingEntry` (`siteID`, `donorID`, `categoryID`, `amountPence`, `currency`, `donatedAt`, `method`, `reference`) VALUES (?, ?, ?, 4242, 'GBP', CURDATE(), 'card', ?)", [$siteId, $payer['id'], $catId, 'payment:' . $p2]);
+$g2 = (int) $val('SELECT MAX(entryID) FROM tblGivingEntry');
+$q("INSERT INTO `tblGiftAidDeclaration` (`siteID`, `donorID`, `validFrom`, `status`) VALUES (?, ?, '2000-01-01', 'active')", [$siteId, $payer['id']]);
+$refunded = static fn (int $id): string => $val('SELECT refundedAt IS NOT NULL FROM tblGivingEntry WHERE entryID = ?', [$id]);
+[$code] = $refundNotice('pi_full_' . $tag, true, 'not-the-secret');
+check('H a notice with the wrong signature changes nothing', [$code, $refunded($g1)], [401, '0']);
+[$code] = $refundNotice('pi_full_' . $tag, true, $secret);
+check('H a full refund marks the gift refunded', [$code, $refunded($g1)], [200, '1']);
+$refundNotice('pi_part_' . $tag, false, $secret);
+check('H a part refund leaves the gift counted', $refunded($g2), '0');
+check('H ...and is logged for a treasurer to check', $val("SELECT COUNT(*) FROM tblActivityLogs WHERE activityDescription LIKE ?", ['Payment #' . $p2 . ' was refunded in part%']), '1');
+$signInAs($treasurer);
+$csv = $http('GET', '/giving/hmrc-export?from=' . $ago('-1 month') . '&to=' . $ago('+1 day') . '&format=csv')['body'];
+check('H the Gift Aid claim file leaves the refunded gift out and keeps the other', [str_contains($csv, '31.31'), str_contains($csv, '42.42')], [false, true]);
+$page = $http('GET', '/giving/reports?from=' . $ago('-1 month') . '&to=' . $today)['body'];
+check('H the treasurer\'s reports leave it out of the donor\'s total', [str_contains($page, '73.73'), str_contains($page, '42.42')], [false, true]);
+$page = $http('GET', '/giving/manage')['body'];
+check('H the gift is still listed, marked Refunded', str_contains($page, 'data-entry-refunded="' . $g1 . '"'), true);
+$signInAs($payer);
+$page = $http('GET', '/giving')['body'];
+check('H the giver\'s own page does not show it as giving', [str_contains($page, '31.31'), str_contains($page, '42.42')], [false, true]);
+
+$q("INSERT INTO `tblProjectPledge` (`projectID`, `donorID`, `amountPence`, `currency`, `fulfilledAt`) VALUES (?, ?, 5000, 'GBP', NOW())", [$pid, $payer['id']]);
+$paidPledge = (int) $val('SELECT MAX(pledgeID) FROM tblProjectPledge');
+$mkPaid('pi_pledge_' . $tag, 5000, 'pledge', (string) $paidPledge);
+$refundNotice('pi_pledge_' . $tag, true, $secret);
+check('H a pledge paid online and refunded is unpaid again', $val('SELECT fulfilledAt IS NULL FROM tblProjectPledge WHERE pledgeID = ?', [$paidPledge]), '1');
+
 /*@@SECTIONS@@*/
 
 echo "\n{$passed} passed, {$failed} failed.\n";

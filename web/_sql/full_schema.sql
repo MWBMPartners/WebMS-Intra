@@ -4900,6 +4900,7 @@ CREATE TABLE IF NOT EXISTS `tblGivingEntry` (
     `recordedByID` INT          DEFAULT NULL,
     `campaignID`   INT          DEFAULT NULL COMMENT 'Pledge campaign this gift counts toward -- 151 (#299)',
     `pledgeID`     INT          DEFAULT NULL COMMENT 'Specific pledge this gift fulfils; implies campaignID -- 151 (#299)',
+    `refundedAt`   DATETIME     DEFAULT NULL COMMENT 'When the online payment behind this gift was refunded in full. A refunded gift is kept, and left out of statements, the Gift Aid claim file and totals.',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`entryID`),
@@ -12178,6 +12179,11 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('315_service_plan_editor_permis
 -- ── from 320_project_pledge_cancel.sql (money sweep P5) ─────────────────────
 -- The two columns and their key are in tblProjectPledge above. This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('320_project_pledge_cancel.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 321_giving_entry_refunded.sql (money sweep P8) ─────────────────────
+-- The column is in tblGivingEntry above. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('321_giving_entry_refunded.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────
