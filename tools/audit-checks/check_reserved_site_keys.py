@@ -166,10 +166,11 @@ ALLOWED_WRITERS = {
 # ---------------------------------------------------------------------------
 COLUMN_ONLY_WRITERS = {
     "web/_install/index.php": (
-        {"timezone"},
-        "the installer's finish sets the FIRST organisation's time zone, asked "
-        "for on the Web addresses page (#942, D-133), on a database it has just "
-        "built; it never writes a key or an address",
+        {"timezone", "siteName"},
+        "the installer sets the FIRST organisation's time zone, asked for on the "
+        "Web addresses page (#942, D-133), and its name, asked for with the first "
+        "administrator, each on a database it has just built; it never writes a "
+        "key or an address",
     ),
 }
 

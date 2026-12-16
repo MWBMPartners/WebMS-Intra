@@ -41,6 +41,12 @@ tools/audit-checks/check_release_notes.py checks the shape.
   timed jobs with one press, and get the lines to paste into your hosting panel. The dashboard's set-up checklist
   now ticks itself, including a step for the scheduled jobs.
 - You can now upload your organisation's logo in Admin, Organisations (PNG, JPEG or WebP, up to 2 MB); it shows on the sign-in page and across the portal. If you have one organisation, changing its name there also changes your portal's name, so you only type it once.
+- The installer asks for your organisation's name when you make the first administrator account, and its last page
+  repeats the name, country, currency and time zone you chose. A portal you connect to or carry on with keeps the
+  name it already has.
+- If you connect the installer to a portal you already have and the key file you uploaded is another copy's, the
+  installer says so before and after it finishes.
+- The installer checks again that a database is still empty before it builds into it or makes an administrator in it.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

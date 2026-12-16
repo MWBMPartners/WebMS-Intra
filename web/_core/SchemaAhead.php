@@ -36,11 +36,17 @@ namespace Portal\Core;
 final class SchemaAhead
 {
     /**
-     * Is the database ahead of the files? True when the recorded version is
-     * newer than the files' version, or when the recorded newest upgrade file
-     * has a higher leading NUMBER than the files' newest. Numbers and never
-     * names: two different names with one number prove nothing, and "1000_"
-     * sorts before "999_" as text. An empty value never proves anything.
+     * Is the database ahead of the files? When both the recorded newest upgrade
+     * file and the files' newest have a leading NUMBER, and the numbers differ,
+     * they decide: higher is ahead, and LOWER IS NOT, whatever version is
+     * recorded (#1193). A database that has not had these files' newest upgrade
+     * needs that upgrade, and calling it "ahead" would refuse to run it. With
+     * the same number, or either one unknown, a recorded version newer than the
+     * files' version is what says ahead.
+     *
+     * Numbers and never names: two different names with one number prove
+     * nothing, and "1000_" sorts before "999_" as text. An empty value never
+     * proves anything.
      *
      * @param string      $recordedVersion portal.installed_version, or ''.
      * @param string      $recordedMark    portal.schema_newest, or ''.
@@ -49,14 +55,12 @@ final class SchemaAhead
      */
     public static function isAhead(string $recordedVersion, string $recordedMark, string $filesVersion, ?string $filesNewest): bool
     {
-        if ($recordedVersion !== '' && $filesVersion !== '' && version_compare($recordedVersion, $filesVersion, '>') === true) {
-            return true;
-        }
         if (preg_match('/^(\d+)_/', $recordedMark, $recorded) === 1
             && preg_match('/^(\d+)_/', (string) $filesNewest, $files) === 1
+            && (int) $recorded[1] !== (int) $files[1]
         ) {
             return (int) $recorded[1] > (int) $files[1];
         }
-        return false;
+        return $recordedVersion !== '' && $filesVersion !== '' && version_compare($recordedVersion, $filesVersion, '>') === true;
     }
 }
