@@ -686,6 +686,17 @@ class Auth
             self::oauthError('Unable to determine user identity from token.');
         }
 
+        // 🔒 An address Google itself says it has NOT verified must never be
+        //    used to find or link an account: below, a matching address signs
+        //    the person in AS that member. Only an explicit "no" is refused; a
+        //    token without the claim is not evidence, and its signature has
+        //    already been checked.
+        $verifiedClaim = $payload['email_verified'] ?? true;
+        if ($verifiedClaim === false || $verifiedClaim === 'false' || $verifiedClaim === 0 || $verifiedClaim === '0') {
+            Logger::errorPlatform('Auth', 'Error', 'EMAIL_NOT_VERIFIED', 'Google ID token says the e-mail address is not verified', '');
+            self::oauthError('Unable to determine user identity from token.');
+        }
+
         // 🏢 Enforce hosted domain restriction if configured
         $requiredHd = $SETTINGS['auth']['google']['hostedDomain'] ?? '';
         if ($requiredHd !== '') {
