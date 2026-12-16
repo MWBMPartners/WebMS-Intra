@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Countries;
+use Portal\Core\OrganisationLogo;
 use Portal\Core\ReservedKeys;
 use Portal\Core\Site;
 
@@ -66,6 +67,26 @@ try {
 $flashMsg  = $_SESSION['flash_msg'] ?? '';
 $flashType = $_SESSION['flash_type'] ?? 'info';
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+
+// 📝 What was typed into a save that was refused (see save.php). Shown once:
+//    the box opens again by itself, filled in, with the reason inside it.
+$keptForm = $_SESSION['sites_form_kept'] ?? null;
+unset($_SESSION['sites_form_kept']);
+if (is_array($keptForm) === false || $flashType !== 'danger') {
+    $keptForm = null;
+}
+
+// 🖼️ Each organisation's logo as an address a browser can load, for the
+//    preview in the box. An uploaded logo is stored as a file name.
+$logoPreviews = [];
+foreach ($sites as $previewSite) {
+    $storedLogo = (string) ($previewSite['logoPath'] ?? '');
+    $logoPreviews[(int) $previewSite['siteID']] = [
+        'url'   => $storedLogo === Site::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($storedLogo),
+        'isSet' => $storedLogo !== '' && $storedLogo !== Site::DEFAULT_LOGO_PATH,
+    ];
+}
+$oneOrganisation = Site::nameIsAlsoPortalName(1);
 
 // 🎨 Page setup
 // #973: "Organisations", the name every sentence in the portal sends people to
@@ -238,7 +259,7 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
 <!-- 📝 New / Edit organisation box (the "New Site" / "Edit Site" box until #973) -->
 <div class="modal fade" id="siteModal" tabindex="-1" aria-labelledby="siteModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-fullscreen-sm-down">
-        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/sites/save'), ENT_QUOTES, 'UTF-8'); ?>" class="modal-content">
+        <form method="post" enctype="multipart/form-data" action="<?php echo htmlspecialchars(Site::url('admin/sites/save'), ENT_QUOTES, 'UTF-8'); ?>" class="modal-content">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="siteID" id="formSiteID" value="">
 
@@ -250,9 +271,18 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
             </div>
 
             <div class="modal-body">
+                <?php if ($keptForm !== null): ?>
+                <div class="alert alert-danger" role="alert" id="formRefusal">
+                    <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
+                    What you typed is still here. If you had chosen a logo file, choose it again.
+                </div>
+                <?php endif; ?>
                 <div class="mb-3">
                     <label for="formSiteName" class="form-label">Organisation name <span class="text-danger">*</span></label>
                     <input type="text" class="form-control" id="formSiteName" name="siteName" required maxlength="255">
+                    <?php if ($oneOrganisation === true): ?>
+                    <div class="form-text d-none" id="formSiteNameAlso">This is also your portal's name, for example on the sign-in page and in e-mails. Changing it here changes both, so you only type it once.</div>
+                    <?php endif; ?>
                 </div>
                 <div class="mb-3">
                     <label for="formSiteKey" class="form-label">Organisation key <span class="text-danger">*</span></label>
@@ -268,24 +298,24 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                         <code>https://</code> and no <code>/</code>. Example: <code>cambridge.portal.example.org</code>. No two
                         organisations may share one.</div>
                 </div>
-                <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <label for="formLogoPath" class="form-label">Logo Path</label>
-                        <input type="text" class="form-control" id="formLogoPath" name="logoPath" maxlength="500"
-                               value="/assets/images/logo.svg">
+                <div class="mb-3">
+                    <label for="formLogoFile" class="form-label">Logo</label>
+                    <div class="mb-2 d-none" id="formLogoPreviewWrap">
+                        <img id="formLogoPreview" alt="The logo in use now" class="border rounded p-1 bg-white" style="max-height:64px;max-width:100%;">
                     </div>
-                    <div class="col-md-6 mb-3">
-                        <label for="formPrimaryColor" class="form-label">Primary Colour</label>
-                        <input type="color" class="form-control form-control-color" id="formPrimaryColor"
-                               name="primaryColor" value="#5e6ad2" aria-describedby="formPrimaryColorHelp">
-                        <div class="form-text" id="formPrimaryColorHelp">Any colour works in light and dark mode: the portal picks white or dark words to go on it, and, where the colour itself is used for words or links, uses a darker or lighter shade of it if that is what it takes for them to be read. (Not adjusted: the coloured times on calendar events, and most marks drawn on the colour, such as the tick in a ticked box.)</div>
+                    <input type="file" class="form-control" id="formLogoFile" name="logoFile"
+                           accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="formLogoFileHelp">
+                    <div class="form-text" id="formLogoFileHelp">A PNG, JPEG or WebP picture, 2 MB at most. It is shown on the sign-in page and at the top of every page. Leave this empty to keep the logo as it is.</div>
+                    <div class="form-check mt-2 d-none" id="formStandardLogoWrap">
+                        <input class="form-check-input" type="checkbox" id="formStandardLogo" name="useStandardLogo" value="1">
+                        <label class="form-check-label" for="formStandardLogo">Use the standard logo</label>
                     </div>
                 </div>
                 <div class="mb-3">
-                    <label for="formFaviconPath" class="form-label">Favicon Path</label>
-                    <input type="text" class="form-control" id="formFaviconPath" name="faviconPath" maxlength="500"
-                           placeholder="/assets/images/favicon.ico">
-                    <div class="form-text">URL or path to the favicon. Leave blank to use the default.</div>
+                    <label for="formPrimaryColor" class="form-label">Primary Colour</label>
+                    <input type="color" class="form-control form-control-color" id="formPrimaryColor"
+                           name="primaryColor" value="#5e6ad2" aria-describedby="formPrimaryColorHelp">
+                    <div class="form-text" id="formPrimaryColorHelp">Any colour works in light and dark mode: the portal picks white or dark words to go on it, and, where the colour itself is used for words or links, uses a darker or lighter shade of it if that is what it takes for them to be read. (Not adjusted: the coloured times on calendar events, and most marks drawn on the colour, such as the tick in a ticked box.)</div>
                 </div>
                 <div class="mb-3">
                     <label for="formCopyrightOrg" class="form-label">Copyright Organisation</label>
@@ -313,10 +343,19 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                         ?>
                     </select>
                 </div>
-                <div class="form-check">
+                <div class="form-check mb-3">
                     <input class="form-check-input" type="checkbox" id="formIsActive" name="isActive" value="1" checked>
                     <label class="form-check-label" for="formIsActive">Active</label>
                 </div>
+                <details>
+                    <summary>Advanced</summary>
+                    <div class="mt-2">
+                        <label for="formFaviconPath" class="form-label">Favicon Path</label>
+                        <input type="text" class="form-control" id="formFaviconPath" name="faviconPath" maxlength="500"
+                               placeholder="/assets/images/favicon.ico">
+                        <div class="form-text">The small icon a browser shows on the tab. A URL or path to it. Leave blank to use the default.</div>
+                    </div>
+                </details>
             </div>
 
             <div class="modal-footer">
@@ -356,12 +395,27 @@ function suggestedZone() {
     return '';
 }
 
+// 🖼️ Each organisation's current logo, for the preview. Filled by PHP, because
+//    an uploaded logo's address is worked out on the server.
+var logoPreviews = <?php echo json_encode((object) $logoPreviews, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+function showLogoFor(siteID) {
+    var info = logoPreviews[siteID] || { url: null, isSet: false };
+    var img = document.getElementById('formLogoPreview');
+    if (info.url) { img.setAttribute('src', info.url); } else { img.removeAttribute('src'); }
+    document.getElementById('formLogoPreviewWrap').classList.toggle('d-none', !info.url);
+    document.getElementById('formStandardLogoWrap').classList.toggle('d-none', !info.isSet);
+    document.getElementById('formLogoFile').value = '';
+    document.getElementById('formStandardLogo').checked = false;
+    var also = document.getElementById('formSiteNameAlso');
+    if (also) { also.classList.toggle('d-none', String(siteID) !== '1'); }
+}
+
 function resetSiteForm() {
     document.getElementById('formSiteID').value = '';
     document.getElementById('formSiteName').value = '';
     document.getElementById('formSiteKey').value = '';
     document.getElementById('formHostPattern').value = '';
-    document.getElementById('formLogoPath').value = '/assets/images/logo.svg';
+    showLogoFor('');
     document.getElementById('formFaviconPath').value = '';
     document.getElementById('formPrimaryColor').value = '#5e6ad2';
     document.getElementById('formCopyrightOrg').value = '';
@@ -378,7 +432,7 @@ function editSite(site) {
     document.getElementById('formSiteName').value = site.siteName || '';
     document.getElementById('formSiteKey').value = site.siteKey || '';
     document.getElementById('formHostPattern').value = site.hostPattern || '';
-    document.getElementById('formLogoPath').value = site.logoPath || '/assets/images/logo.svg';
+    showLogoFor(site.siteID || '');
     document.getElementById('formFaviconPath').value = site.faviconPath || '';
     document.getElementById('formPrimaryColor').value = site.primaryColor || '#5e6ad2';
     document.getElementById('formCopyrightOrg').value = site.copyrightOrg || '';
@@ -421,6 +475,21 @@ document.getElementById('siteModal').addEventListener('show.bs.modal', function 
         editSite(site);
     }
 });
+<?php if ($keptForm !== null): ?>
+// 📝 A save was refused: open the box again with what was typed. Bootstrap is
+//    loaded by the footer, below this script, so this waits for it.
+document.addEventListener('DOMContentLoaded', function () {
+    var kept = <?php echo json_encode($keptForm, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
+    if (kept.siteID === '' || kept.siteID === '0') { kept.siteID = ''; }
+    editSite(kept);
+    if (kept.siteID === '') {
+        document.getElementById('modalTitleText').textContent = 'New organisation';
+    }
+    if (window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(document.getElementById('siteModal')).show();
+    }
+});
+<?php endif; ?>
 </script>
 
 <?php

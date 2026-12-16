@@ -21,6 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- You can now upload your organisation's logo in Admin, Organisations (PNG, JPEG or WebP, up to 2 MB); it shows on the sign-in page and across the portal. If you have one organisation, changing its name there also changes your portal's name, so you only type it once.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

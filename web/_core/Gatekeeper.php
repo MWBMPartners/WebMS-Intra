@@ -149,6 +149,8 @@ class Gatekeeper
         'reset-password',
         'reset-password/save',
         'cron/mail-queue',
+        // The organisation's uploaded logo, which the sign-in page above shows.
+        'brand/logo',
     ];
 
     /**

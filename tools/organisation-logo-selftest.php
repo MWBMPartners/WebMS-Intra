@@ -1,0 +1,508 @@
+<?php
+// Path: tools/organisation-logo-selftest.php
+/**
+ * -----------------------------------------------------------------------------
+ * An organisation's logo, and its name typed once 🖼️🧪
+ * -----------------------------------------------------------------------------
+ * REAL MySQL and PHP's built-in web server, driving Admin, Organisations, the
+ * sign-in page and the public address `brand/logo`.
+ *
+ *  A. A PNG uploaded there is stored, shown on the sign-in page to somebody
+ *     who is not signed in, and served to them byte for byte.
+ *  B. An SVG, a text file named .png and a file over 2 MB are refused with the
+ *     reason, nothing is stored, and what was typed comes back.
+ *  C. A made-up name, a file lying in the folder that no organisation names,
+ *     and a path are all "not found".
+ *  D. A save that does not touch the logo keeps it (an uploaded one and a path
+ *     typed before uploads existed); "Use the standard logo" clears it.
+ *  E. One organisation: a changed name is written to `site.name` too, and a
+ *     save that does not change the name leaves `site.name` alone.
+ *  F. Two organisations: a changed name leaves `site.name` alone, and each
+ *     organisation's logo works signed out at that organisation's address.
+ *
+ * The harness is the one tools/last-admin-selftest.php uses.
+ *
+ * Usage:  SELFTEST_DB_NAME=selftest_x SELFTEST_DB_PORT=… [SELFTEST_DB_PASS=…] \
+ *         [SELFTEST_WEB_PORT=9978] php tools/organisation-logo-selftest.php
+ *         The database must already hold web/_sql/full_schema.sql. It changes
+ *         organisation 1, `site.name` and the two multisite settings, and puts
+ *         them back. Its made-up person is number 971801.
+ * Exit:   0 only when every check ran and passed; 1 on a failure; 2 refused.
+ *
+ * @package   Portal\Tools
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @version   1.0.0
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+const OL_ADA = 971801; // a global administrator
+
+$sep    = DIRECTORY_SEPARATOR;
+$repo   = dirname(__DIR__);
+$passed = 0;
+$failed = 0;
+$state  = ['proc' => null, 'child' => null];
+
+function refuse(string $why): never
+{
+    echo "REFUSED: {$why}.\nA skipped test reads exactly like a passing one, so this refuses.\n";
+    exit(2);
+}
+
+function check(string $name, bool $ok, string $detail = ''): bool
+{
+    global $passed, $failed;
+    if ($ok === true) {
+        $passed++;
+        echo "  ✓ {$name}\n";
+
+        return true;
+    }
+    $failed++;
+    echo "  ✗ {$name}\n";
+    if ($detail !== '') {
+        echo '      ' . substr($detail, 0, 400) . "\n";
+    }
+
+    return false;
+}
+
+function head(string $text): void
+{
+    echo "\n{$text}\n";
+}
+
+$dbName = (string) getenv('SELFTEST_DB_NAME');
+if (preg_match('/^selftest_[A-Za-z0-9_]+$/', $dbName) !== 1) {
+    refuse("set SELFTEST_DB_NAME to a database whose name starts with selftest_ (got '{$dbName}')");
+}
+foreach (['curl_init', 'proc_open'] as $needed) {
+    if (function_exists($needed) === false) {
+        refuse("PHP's {$needed}() is missing");
+    }
+}
+$dbHost = getenv('SELFTEST_DB_HOST') !== false ? (string) getenv('SELFTEST_DB_HOST') : '127.0.0.1';
+$dbUser = getenv('SELFTEST_DB_USER') !== false ? (string) getenv('SELFTEST_DB_USER') : 'root';
+$dbPass = getenv('SELFTEST_DB_PASS') !== false ? (string) getenv('SELFTEST_DB_PASS') : '';
+$dbPort = getenv('SELFTEST_DB_PORT') !== false ? (int) getenv('SELFTEST_DB_PORT') : 3306;
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$db = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
+$db->set_charset('utf8mb4');
+if ((int) $db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")->fetch_row()[0] < 100) {
+    refuse('load web/_sql/full_schema.sql first');
+}
+
+/** @param list<mixed> $params @return list<array<string,mixed>> */
+function rows(mysqli $db, string $sql, string $types = '', array $params = []): array
+{
+    $stmt = $db->prepare($sql);
+    if ($types !== '') {
+        $stmt->bind_param($types, ...$params);
+    }
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $out    = $result === false ? [] : $result->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    return $out;
+}
+
+/** @param list<mixed> $params */
+function run(mysqli $db, string $sql, string $types = '', array $params = []): int
+{
+    $stmt = $db->prepare($sql);
+    if ($types !== '') {
+        $stmt->bind_param($types, ...$params);
+    }
+    $stmt->execute();
+    $n = $stmt->affected_rows;
+    $stmt->close();
+
+    return $n;
+}
+
+function one(mysqli $db, string $sql, string $types = '', array $params = []): int
+{
+    $r = rows($db, $sql, $types, $params);
+
+    return $r === [] ? 0 : (int) array_values($r[0])[0];
+}
+
+spl_autoload_register(static function (string $class) use ($repo, $sep): void {
+    if (str_starts_with($class, 'Portal\\Core\\') === false) {
+        return;
+    }
+    $file = $repo . $sep . 'web' . $sep . '_core' . $sep . substr($class, strlen('Portal\\Core\\')) . '.php';
+    if (is_file($file) === true) {
+        require_once $file;
+    }
+});
+
+// =============================================================================
+// 🏗️ A copy of web/, so a planted fault never touches the repository
+// =============================================================================
+$child = sys_get_temp_dir() . $sep . 'organisation-logo-' . bin2hex(random_bytes(6));
+$state['child'] = $child;
+register_shutdown_function(static function () use (&$state): void {
+    if (is_resource($state['proc']) === true) {
+        proc_terminate($state['proc']);
+        proc_close($state['proc']);
+    }
+    if ($state['child'] !== null && is_file($state['child'] . DIRECTORY_SEPARATOR . 'organisation-logo.marker') === true) {
+        $it = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($state['child'], FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $entry) {
+            $entry->isDir() === true ? @rmdir($entry->getPathname()) : @unlink($entry->getPathname());
+        }
+        @rmdir($state['child']);
+    }
+});
+mkdir($child, 0700, true);
+file_put_contents($child . $sep . 'organisation-logo.marker', 'made by tools/organisation-logo-selftest.php');
+$copied = 0;
+$walk = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($repo . $sep . 'web', FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::SELF_FIRST
+);
+foreach ($walk as $entry) {
+    $relative = substr($entry->getPathname(), strlen($repo . $sep . 'web'));
+    if (str_starts_with($relative, $sep . '_auth_keys') === true) {
+        continue;
+    }
+    $to = $child . $sep . 'web' . $relative;
+    if ($entry->isDir() === true) {
+        @mkdir($to, 0700, true);
+        continue;
+    }
+    copy($entry->getPathname(), $to);
+    $copied++;
+}
+if ($copied < 100) {
+    refuse("the copy of web/ holds only {$copied} files");
+}
+@mkdir($child . $sep . 'web' . $sep . '_auth_keys', 0700);
+mkdir($child . $sep . 'sessions', 0700);
+file_put_contents(
+    $child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'auth_creds.php',
+    "<?php\nreturn " . var_export(['db_host' => $dbHost, 'db_user' => $dbUser, 'db_pass' => $dbPass, 'db_name' => $dbName, 'db_port' => $dbPort], true) . ";\n"
+);
+file_put_contents($child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'enc.key', bin2hex(random_bytes(32)));
+file_put_contents($child . $sep . 'router.php', <<<'ROUTER'
+<?php
+// Written by tools/organisation-logo-selftest.php for ONE run. Test only.
+declare(strict_types=1);
+$root = (string) realpath(__DIR__ . '/web/public_html');
+$uri  = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+if (preg_match('#(^|/)\.(?!well-known)#', $uri) === 1) { http_response_code(403); exit('403'); }
+if (preg_match('#\.(php\d?|phtml|phar)$#i', $uri) === 1 && in_array($uri, ['/index.php', '/api-docs/index.php', '/error.php'], true) === false) { http_response_code(404); exit('404'); }
+$target = $root . '/index.php';
+$real   = ($uri === '/' || preg_match('#^/assets/?$#', $uri) === 1) ? false : realpath($root . $uri);
+if ($real !== false && str_starts_with($real, $root . DIRECTORY_SEPARATOR) === true && is_file($real) === true) {
+    if (strtolower(pathinfo($real, PATHINFO_EXTENSION)) === 'php') { $target = $real; } else { readfile($real); return true; }
+}
+$_SERVER['SCRIPT_NAME']     = substr($target, strlen($root));
+$_SERVER['PHP_SELF']        = $_SERVER['SCRIPT_NAME'];
+$_SERVER['SCRIPT_FILENAME'] = $target;
+chdir(dirname($target));
+require $target;
+return true;
+ROUTER);
+
+$port = getenv('SELFTEST_WEB_PORT') !== false ? (int) getenv('SELFTEST_WEB_PORT') : 9978;
+$probe = @fsockopen('127.0.0.1', $port, $errNo, $errText, 0.5);
+if (is_resource($probe) === true) {
+    fclose($probe);
+    refuse("something already answers on port {$port}");
+}
+$jar = $child . $sep . 'cookies.txt';
+$env = getenv();
+unset($env['PHP_CLI_SERVER_WORKERS']);
+$env['PORTAL_ENV'] = 'prod';
+$state['proc'] = proc_open(
+    [PHP_BINARY, '-d', 'session.save_path=' . $child . $sep . 'sessions', '-d', 'error_log=' . $child . $sep . 'php-errors.log',
+        '-d', 'log_errors=1', '-d', 'display_errors=0', '-d', 'max_execution_time=120',
+        '-d', 'upload_max_filesize=8M', '-d', 'post_max_size=10M', '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0',
+        '-S', '127.0.0.1:' . $port, '-t', $child . $sep . 'web' . $sep . 'public_html', $child . $sep . 'router.php'],
+    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $child . $sep . 'server.log', 'a'], 2 => ['file', $child . $sep . 'server.log', 'a']],
+    $pipes,
+    $child,
+    $env
+);
+if (is_resource($state['proc']) === false) {
+    refuse('could not start PHP\'s web server');
+}
+
+/** One request: status, Location and body. Redirects are NOT followed. */
+$http = static function (string $method, string $path, array $post = []) use ($port, $jar): array {
+    $handle = curl_init('http://127.0.0.1:' . $port . $path);
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 90, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
+        CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
+    ]);
+    if ($method === 'POST') {
+        curl_setopt($handle, CURLOPT_POST, true);
+        // With a file in it the form is sent as multipart, the way a browser sends it.
+        $hasFile = array_filter($post, static fn ($v): bool => $v instanceof CURLFile) !== [];
+        curl_setopt($handle, CURLOPT_POSTFIELDS, $hasFile === true ? $post : http_build_query($post));
+    }
+    $raw = curl_exec($handle);
+    if ($raw === false) {
+        return ['status' => 0, 'location' => '', 'body' => 'no answer: ' . curl_error($handle)];
+    }
+    $headSize = (int) curl_getinfo($handle, CURLINFO_HEADER_SIZE);
+
+    return [
+        'status'   => (int) curl_getinfo($handle, CURLINFO_HTTP_CODE),
+        'location' => preg_match('/^Location:\s*(\S+)\s*$/mi', substr((string) $raw, 0, $headSize), $mm) === 1 ? $mm[1] : '',
+        'headers'  => substr((string) $raw, 0, $headSize),
+        'body'     => substr((string) $raw, $headSize),
+    ];
+};
+$tokenOn = static function (string $html): string {
+    if (preg_match('/name="csrf_token"\s+value="([^"]+)"/', $html, $mm) === 1
+        || preg_match('/<meta\s+name="csrf-token"\s+content="([^"]+)"/i', $html, $mm) === 1) {
+        return html_entity_decode($mm[1], ENT_QUOTES, 'UTF-8');
+    }
+
+    return '';
+};
+$answered = false;
+for ($i = 0; $i < 80; $i++) {
+    if ($http('GET', '/login')['status'] > 0) {
+        $answered = true;
+        break;
+    }
+    usleep(250000);
+}
+if ($answered === false) {
+    refuse('the test server never answered');
+}
+
+$site = \Portal\Core\Site::preDetect($db);
+if (\Portal\Core\Site::detectionFailed() === true) {
+    refuse('Site::preDetect() failed');
+}
+
+
+// =============================================================================
+// 🧹 Setup and clean-up
+// =============================================================================
+$siteBefore = rows($db, 'SELECT * FROM `tblSites` WHERE `siteID` = 1')[0] ?? null;
+if ($siteBefore === null) {
+    refuse('there is no organisation 1');
+}
+$settingKeys = ['site.name', 'multisite.enabled', 'multisite.detectionMode'];
+$settingsBefore = [];
+foreach ($settingKeys as $key) {
+    $settingsBefore[$key] = rows($db, 'SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', [$key])[0]['settingValue'] ?? null;
+}
+$setting = static function (string $key, ?string $value) use ($db): void {
+    if ($value === null) {
+        run($db, 'DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', [$key]);
+
+        return;
+    }
+    run($db, 'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, ?, 0) '
+        . 'ON DUPLICATE KEY UPDATE `settingValue` = ?', 'ssss', [$key, $value, $value, $value]);
+};
+$portalName = static function () use ($db): string {
+    return (string) (rows($db, "SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = 'site.name' AND `siteID` IS NULL")[0]['settingValue'] ?? '');
+};
+$otherSite = 0;
+$wipe = static function () use ($db): void {
+    $db->query('SET FOREIGN_KEY_CHECKS = 0');
+    try {
+        foreach (rows($db, "SELECT c.`TABLE_NAME` AS `t` FROM `information_schema`.`COLUMNS` c JOIN `information_schema`.`TABLES` t "
+            . "ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME` AND t.`TABLE_TYPE` = 'BASE TABLE' "
+            . "WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'userID'") as $row) {
+            run($db, 'DELETE FROM `' . $row['t'] . '` WHERE `userID` = ' . OL_ADA);
+        }
+        run($db, "DELETE FROM `tblLocalAccounts` WHERE `username` = 'ol-ada'");
+        run($db, "DELETE FROM `tblSites` WHERE `siteKey` = 'ol-other'");
+    } finally {
+        $db->query('SET FOREIGN_KEY_CHECKS = 1');
+    }
+};
+register_shutdown_function(static function () use ($db, $wipe, $setting, $settingsBefore, $siteBefore): void {
+    try {
+        $wipe();
+        foreach ($settingsBefore as $key => $value) {
+            $setting($key, $value);
+        }
+        run($db, 'UPDATE `tblSites` SET `siteName` = ?, `logoPath` = ?, `copyrightOrg` = ?, `timezone` = ?, `faviconPath` = ?, `primaryColor` = ? WHERE `siteID` = 1',
+            'ssssss', [$siteBefore['siteName'], $siteBefore['logoPath'], $siteBefore['copyrightOrg'], $siteBefore['timezone'], $siteBefore['faviconPath'], $siteBefore['primaryColor']]);
+    } catch (Throwable $e) {
+        echo "  ! the clean-up could not finish ({$e->getMessage()})\n";
+    }
+});
+$wipe();
+$setting('multisite.enabled', 'false');
+$setting('site.name', 'Before The Test');
+run($db, "UPDATE `tblSites` SET `siteName` = 'Before The Test', `timezone` = 'Europe/London', `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
+
+$password = 'Ol' . bin2hex(random_bytes(8)) . '!9x';
+run($db, "INSERT INTO `tblUsers` (`userID`, `fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, 'Selftest ada', 'ada@ol.invalid', 1, 1, 1, NOW())", 'i', [OL_ADA]);
+run($db, 'INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (1, ?, 1, 1, 0)', 'i', [OL_ADA]);
+run($db, "INSERT INTO `tblLocalAccounts` (`userID`, `username`, `passwordHash`, `isVerified`) VALUES (?, 'ol-ada', ?, 1)", 'is', [OL_ADA, password_hash($password, PASSWORD_DEFAULT)]);
+
+$signIn = static function () use ($http, $tokenOn, $jar, $password): void {
+    @unlink($jar);
+    $token = $tokenOn($http('GET', '/login')['body']);
+    $in = $http('POST', '/login', ['csrf_token' => $token, 'username' => 'ol-ada', 'password' => $password]);
+    if ($in['status'] !== 302 && $in['status'] !== 303) {
+        refuse("signing in did not answer a redirect (HTTP {$in['status']})");
+    }
+};
+/** Ask as somebody who is not signed in, without losing the administrator's session. */
+$signedOut = static function (string $path) use ($http, $jar): array {
+    $kept = is_file($jar) === true ? (string) file_get_contents($jar) : null;
+    @unlink($jar);
+    $answer = $http('GET', $path);
+    @unlink($jar);
+    if ($kept !== null) {
+        file_put_contents($jar, $kept);
+    }
+
+    return $answer;
+};
+$row = static function (int $id) use ($db): array {
+    return rows($db, 'SELECT `siteName`, `logoPath`, `copyrightOrg` FROM `tblSites` WHERE `siteID` = ?', 'i', [$id])[0] ?? [];
+};
+/** Post the Edit box for one organisation; returns the Organisations page as it is shown afterwards. */
+$save = static function (int $id, array $fields, ?CURLFile $file = null) use ($http, $tokenOn, $db): string {
+    $now  = rows($db, 'SELECT `siteName`, `siteKey`, `copyrightOrg` FROM `tblSites` WHERE `siteID` = ?', 'i', [$id])[0];
+    $csrf = $tokenOn($http('GET', '/admin/sites')['body']);
+    $post = $fields + ['csrf_token' => $csrf, 'siteID' => (string) $id, 'siteName' => (string) $now['siteName'], 'siteKey' => (string) $now['siteKey'],
+        'hostPattern' => '', 'faviconPath' => '', 'primaryColor' => '#5e6ad2', 'copyrightOrg' => (string) $now['copyrightOrg'],
+        'timezone' => 'Europe/London', 'isActive' => '1'];
+    if ($file !== null) {
+        $post['logoFile'] = $file;
+    }
+    $http('POST', '/admin/sites/save', $post);
+
+    return html_entity_decode($http('GET', '/admin/sites')['body'], ENT_QUOTES, 'UTF-8');
+};
+$folder = $child . $sep . 'web' . $sep . '_uploads' . $sep . 'brand';
+$stored = static function () use ($folder): array {
+    return is_dir($folder) === true ? array_values(array_diff(scandir($folder) ?: [], ['.', '..'])) : [];
+};
+$fixture = static function (string $name, string $bytes) use ($child, $sep): CURLFile {
+    file_put_contents($child . $sep . $name, $bytes);
+
+    // The type claimed here is deliberately the same innocent one every time:
+    // the portal must read the file, not believe the sender.
+    return new CURLFile($child . $sep . $name, 'image/png', $name);
+};
+$png = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+$nameOf = static function (string $logoPath): string {
+    return preg_match('/\Aupload:([a-f0-9]{32}\.(png|jpg|webp))\z/', $logoPath, $m) === 1 ? $m[1] : '';
+};
+
+$signIn();
+
+head('A. An uploaded logo, shown to somebody who is not signed in');
+$page = $http('GET', '/admin/sites')['body'];
+check('A0 the box takes a file, and no longer has a typed Logo Path box', str_contains($page, 'name="logoFile"')
+    && str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'name="logoPath"') === false);
+check('A1 the favicon box is under Advanced', preg_match('#<summary>Advanced</summary>.*?name="faviconPath".*?</details>#s', $page) === 1);
+check('A2 with one organisation the page says the name is also the portal\'s name', str_contains($page, 'you only type it once'));
+$page = $save(1, [], $fixture('our logo.png', $png));
+$name = $nameOf((string) $row(1)['logoPath']);
+check('A3 the organisation now holds an uploaded logo under a random name', $name !== '' && str_contains($page, 'updated successfully'), (string) json_encode($row(1)));
+check('A4 the file is in _uploads/brand, unchanged', $name !== '' && $stored() === [$name] && file_get_contents($folder . $sep . $name) === $png);
+check('A5 the Organisations page has its address for the preview', $name !== '' && str_contains($page, $name));
+$login = $signedOut('/login');
+check('A6 the sign-in page, signed out, shows it', $login['status'] === 200 && $name !== '' && str_contains($login['body'], 'brand/logo?f=' . $name), substr($login['body'], 0, 300));
+$pic = $signedOut('/brand/logo?f=' . $name);
+check('A7 and its address answers signed out with the same bytes', $pic['status'] === 200 && $pic['body'] === $png, $pic['status'] . ' ' . $pic['location']);
+check('A8 as a PNG, with nosniff', preg_match('#^Content-Type:\s*image/png\s*$#mi', $pic['headers']) === 1
+    && preg_match('#^X-Content-Type-Options:\s*nosniff\s*$#mi', $pic['headers']) === 1, $pic['headers']);
+
+head('B. Files that cannot be a logo');
+$svg = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script></svg>';
+$before = $row(1);
+$page = $save(1, ['copyrightOrg' => 'Typed And Kept'], $fixture('evil.svg', $svg));
+check('B1 an SVG is refused with the reason', str_contains($page, 'An SVG file cannot be used as the logo'), substr(strip_tags($page), 0, 400));
+check('B2 nothing was stored or changed', $row(1) === $before && $stored() === [$name]);
+check('B3 and the box comes back with what was typed', str_contains($page, 'id="formRefusal"') && str_contains($page, '"copyrightOrg":"Typed And Kept"'));
+$page = $http('GET', '/admin/sites')['body'];
+check('B4 once only: the next visit does not reopen it', str_contains($page, 'Typed And Kept') === false);
+$page = $save(1, [], $fixture('notes.png', "just some words, not a picture\n"));
+check('B5 a text file called .png is refused', str_contains($page, 'is not a PNG, JPEG or WebP picture') && $row(1) === $before && $stored() === [$name]);
+$page = $save(1, [], $fixture('huge.png', $png . str_repeat("\0", 2097153)));
+check('B6 a file over 2 MB is refused', str_contains($page, 'too big') && $row(1) === $before && $stored() === [$name]);
+$page = $save(1, ['useStandardLogo' => '1'], $fixture('both.png', $png));
+check('B7 a file AND "use the standard logo" is refused', str_contains($page, 'Do one or the other') && $row(1) === $before && $stored() === [$name]);
+$page = $save(1, ['timezone' => 'Nowhere/Nothing'], $fixture('good.png', $png));
+check('B8 a refusal for another reason leaves no orphan file behind', str_contains($page, 'Nothing was saved') && $row(1) === $before && $stored() === [$name]);
+
+head('C. Only a logo an organisation really holds is served');
+check('C1 a made-up name is not found', $signedOut('/brand/logo?f=' . str_repeat('a', 32) . '.png')['status'] === 404);
+$stray = str_repeat('b', 32) . '.png';
+file_put_contents($folder . $sep . $stray, $png);
+check('C2 a file lying in the folder that no organisation names is not found', $signedOut('/brand/logo?f=' . $stray)['status'] === 404);
+unlink($folder . $sep . $stray);
+check('C3 a path is not found', $signedOut('/brand/logo?f=' . rawurlencode('../../_auth_keys/enc.key'))['status'] === 404);
+check('C4 a list instead of a name is not found', $signedOut('/brand/logo?f[]=' . $name)['status'] === 404);
+check('C5 no name at all is not found', $signedOut('/brand/logo')['status'] === 404);
+
+head('D. A save that does not touch the logo keeps it');
+$save(1, ['copyrightOrg' => 'Something Else']);
+check('D1 an unrelated save keeps the uploaded logo', $row(1)['copyrightOrg'] === 'Something Else' && $nameOf((string) $row(1)['logoPath']) === $name);
+$save(1, ['logoPath' => '/assets/images/somebody-else.svg']);
+check('D2 a posted logoPath is not believed', $nameOf((string) $row(1)['logoPath']) === $name);
+run($db, "UPDATE `tblSites` SET `logoPath` = '/assets/images/typed-long-ago.svg' WHERE `siteID` = 1");
+$save(1, ['copyrightOrg' => 'Third']);
+check('D3 an unrelated save keeps a path typed before uploads existed', $row(1)['logoPath'] === '/assets/images/typed-long-ago.svg');
+check('D4 and the sign-in page still shows that path', str_contains($signedOut('/login')['body'], '/assets/images/typed-long-ago.svg'));
+check('D5 a replaced logo is no longer served', $signedOut('/brand/logo?f=' . $name)['status'] === 404);
+$page = $save(1, ['useStandardLogo' => '1']);
+check('D6 "Use the standard logo" puts the standard logo back', $row(1)['logoPath'] === '/assets/images/logo.svg' && str_contains($page, 'updated successfully'));
+run($db, "UPDATE `tblSites` SET `logoPath` = ? WHERE `siteID` = 1", 's', ['upload:' . str_repeat('c', 32) . '.png']);
+$login = $signedOut('/login')['body'];
+check('D7 a stored logo whose file has gone shows the standard logo, not a broken picture', str_contains($login, str_repeat('c', 32)) === false && str_contains($login, '<img src="/assets/'));
+run($db, "UPDATE `tblSites` SET `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
+
+head('E. One organisation: the name is typed once');
+$setting('site.name', 'Set On Purpose');
+$save(1, ['copyrightOrg' => 'Fourth']);
+check('E1 a save that does not change the name leaves the portal\'s name alone', $portalName() === 'Set On Purpose');
+$save(1, ['siteName' => 'St Selftest Church']);
+check('E2 a changed name changes the organisation', $row(1)['siteName'] === 'St Selftest Church');
+check('E3 and the portal\'s name with it', $portalName() === 'St Selftest Church', $portalName());
+check('E4 which the sign-in page then shows', str_contains($signedOut('/login')['body'], 'St Selftest Church'));
+
+head('F. Two organisations');
+run($db, "INSERT INTO `tblSites` (`siteName`, `siteKey`, `timezone`, `isActive`) VALUES ('Selftest second organisation', 'ol-other', 'Europe/London', 1)");
+$otherSite = (int) $db->insert_id;
+run($db, 'INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 1, 1, 0)', 'ii', [$otherSite, OL_ADA]);
+$setting('multisite.enabled', 'true');
+$setting('multisite.detectionMode', 'session');
+$setting('site.name', 'The Whole Installation');
+$signIn();
+$csrf = $tokenOn($http('GET', '/site/choose')['body']);
+$http('POST', '/site/switch', ['csrf_token' => $csrf, 'site_id' => '1']);
+check('F0 the page no longer says the name is also the portal\'s name', str_contains($http('GET', '/admin/sites')['body'], 'you only type it once') === false);
+$save(1, ['siteName' => 'First Of Two']);
+check('F1 a changed name changes the organisation', $row(1)['siteName'] === 'First Of Two');
+check('F2 and leaves the portal\'s name alone', $portalName() === 'The Whole Installation', $portalName());
+$save($otherSite, [], $fixture('second.png', $png));
+$second = $nameOf((string) $row($otherSite)['logoPath']);
+check('F3 the second organisation has a logo of its own', $second !== '');
+check('F4 served signed out (sign-in session way)', $signedOut('/brand/logo?f=' . $second)['status'] === 200);
+$setting('multisite.detectionMode', 'path');
+$login = $signedOut('/ol-other/login');
+check('F5 (address-prefix way) its sign-in page, signed out, shows it at its own address',
+    $second !== '' && str_contains($login['body'], '/ol-other/brand/logo?f=' . $second), $login['status'] . ' ' . $login['location']);
+$pic = $signedOut('/ol-other/brand/logo?f=' . $second);
+check('F6 and that address answers signed out, past the members-only gate', $pic['status'] === 200 && $pic['body'] === $png, $pic['status'] . ' ' . $pic['location']);
+
+echo "\n" . ($failed === 0 ? 'PASS' : 'FAIL') . " — {$passed} passed, {$failed} failed\n";
+exit($failed === 0 ? 0 : 1);

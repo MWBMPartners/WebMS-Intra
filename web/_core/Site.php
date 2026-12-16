@@ -361,6 +361,17 @@ class Site
     }
 
     /**
+     * Is this organisation's name also the portal's name (`site.name`)? Yes
+     * for the one organisation of a one-organisation portal and for nothing
+     * else. Admin → Organisations asks, for the sentence under the name box
+     * and before writing both names at once.
+     */
+    public static function nameIsAlsoPortalName(int $siteId): bool
+    {
+        return $siteId === 1 && AccountGuard::isSingleOrganisation() === true;
+    }
+
+    /**
      * Get a site-specific branding value.
      *
      * @param string $key One of: name, logo, favicon, color, copyright, timezone, key
@@ -382,8 +393,12 @@ class Site
             // logo of the product it installed (a church sees the ChurchMS
             // mark), not the generic picture the column defaults to.
             $logo = (string) ($site['logoPath'] ?? '');
-            if ($logo !== '' && $logo !== self::DEFAULT_LOGO_PATH) {
-                return $logo;
+            // An uploaded logo is stored as a file name, and its address is
+            // worked out here. When the file is not there, the product's
+            // logo is shown rather than a broken picture.
+            $address = OrganisationLogo::addressFor($logo);
+            if ($address !== null && $logo !== self::DEFAULT_LOGO_PATH) {
+                return $address;
             }
 
             return self::brandLogoPath();
