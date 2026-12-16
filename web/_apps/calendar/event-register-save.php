@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\EventSuggestions;
 use Portal\Core\EventVisibility;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
@@ -29,7 +30,18 @@ if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400); exit('Bad request.');
 }
 
-// 🤖 Captcha gate (#348). Skip if no provider configured.
+// 🚪 Members only until an anti-robot check is set up and working: the
+//    suggestion form's rule (D-240), asked here because this handler can be
+//    posted to without the form, and before any field of the registration is
+//    read. The answer is the same whatever event was named.
+if (EventSuggestions::mayUseForm($mysqli, Site::id(), (int) ($_SESSION['user_id'] ?? 0)) === false) {
+    Logger::activity('EventRegistrationRejected', 'Members only until an anti-robot check is set up');
+    $registrationRefusal = 'members-only';
+    require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
+    exit();
+}
+
+// 🤖 Captcha gate (#348).
 if (class_exists(Captcha::class) === true && Captcha::isConfigured() === true) {
     if (Captcha::verify($_POST, 'event-registration') === false) {
         // #933: the event address a failed bot check was for is worth

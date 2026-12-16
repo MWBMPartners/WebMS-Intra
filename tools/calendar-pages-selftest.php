@@ -487,7 +487,16 @@ $a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(9421
 ok('C07 and gets the form', $a['status'] === 200 && $has($a, 'name="medicalNotes"') === true, said($a));
 $before = $regRows(942101);
 $a = $register($jars['member'], 942101);
-ok('C08 and can register', $regRows(942101) === $before + 1, said($a));
+ok('C08 and can register, with no anti-robot check set up', $regRows(942101) === $before + 1, said($a));
+// A visitor, on the same public event, while no anti-robot check is set up (D-240).
+$before = $regRows(942101);
+$anon   = $child . $sep . 'jar-anon.txt';
+$a = req($anon, 'GET', '/calendar/event/register?slug=' . $slugOf(942101));
+ok('C08a a visitor is told registration is for members at the moment, and gets no form', $a['status'] === 403 && $has($a, 'data-registration-refusal="members-only"') === true && $has($a, 'name="medicalNotes"') === false, said($a));
+$t = $token($anon, '/login');
+$a = req($anon, 'POST', '/calendar/event/register/save', ['csrf_token' => $t, 'slug' => $slugOf(942101), 'fullName' => 'Selftest Visitor']);
+ok('C08b and a registration a visitor posts by hand is refused', $t !== '' && $a['status'] === 403 && $has($a, 'data-registration-refusal="members-only"') === true, said($a));
+ok('C08c and nothing is stored', $regRows(942101) === $before);
 
 $a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942102));
 ok('C09 the members-only event with registration off says so to a member', $a['status'] === 404 && $has($a, 'data-registration-refusal="off"') === true, said($a));

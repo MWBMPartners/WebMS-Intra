@@ -21,6 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.
 - Online registration for an event can now be switched on, with opening and closing times, on the event
   form. The event page shows a Register button while it is open, and a closed form says why.
 - Smaller calendar fixes: a finished event no longer takes RSVPs, administrators can see who answered,

@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\EventSuggestions;
 use Portal\Core\EventVisibility;
 use Portal\Core\I18n;
 use Portal\Core\Router;
@@ -129,6 +130,13 @@ if ((int) $event['registrationEnabled'] !== 1) {
     $registrationRefusal = 'not-yet';
 } elseif ($event['registrationClosesAt'] !== null && (string) $event['registrationClosesAt'] < $nowThere) {
     $registrationRefusal = 'closed';
+}
+// Members only until an anti-robot check is set up and working (D-240). The
+// save handler asks again; not drawing the form stops nobody by itself.
+if ($registrationRefusal === null
+    && EventSuggestions::mayUseForm($mysqli, $siteId, (int) ($_SESSION['user_id'] ?? 0)) === false
+) {
+    $registrationRefusal = 'members-only';
 }
 if ($registrationRefusal !== null) {
     require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
