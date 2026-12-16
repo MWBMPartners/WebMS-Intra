@@ -57,11 +57,11 @@ switch ($blockType) {
         $cfg = ['text' => $content];
         break;
     case 'image':
-        $cfg = ['url' => $content];
+        $cfg = ['url' => \Portal\Core\Newsletter::safeBlockUrl($content)];
         break;
     case 'cta':
         $parts = explode('|', $content, 2);
-        $cfg = ['label' => trim($parts[0] ?? 'Read more'), 'url' => trim($parts[1] ?? '#')];
+        $cfg = ['label' => trim($parts[0] ?? 'Read more'), 'url' => \Portal\Core\Newsletter::safeBlockUrl(trim($parts[1] ?? '#'))];
         break;
     case 'announcements':
     case 'prayers':
