@@ -46,6 +46,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
   longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
+- Security: a Google sign-in is no longer matched to a member by e-mail address when Google itself says that address is not verified.
 - Security: a username chosen on an invitation can no longer be another member's e-mail address, which could make that member's own sign-in fail.
 - Security: a newsletter button or picture can no longer be given a script address, and the newsletter preview page now refuses to run scripts.
 - Security: text that members write in prayer requests, notes, biographies, project text and similar places can no longer be made to add hidden behaviour to a link, and a picture written next to a plain web address now stays a picture.
