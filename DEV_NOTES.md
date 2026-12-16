@@ -25508,3 +25508,9 @@ reason (the first run of `tools/service-plans-access-selftest.php` did exactly t
 `tblRotaSlot.roleTypeID` and `tblRotaSwapRequest.slotID` both cascade, so deleting a role type deleted its whole
 history. `rota/role-types.php` locks the role's row, counts its duties and refuses when there are any. The foreign
 key is left as it is: the page is the only writer. Test: `tools/rota-manage-selftest.php`.
+
+### Editing a duty
+
+`rota/slot-save.php` adds and edits in one transaction; an edit locks the duty's row first. A changed person cancels
+pending swap requests and clears `reminderSentAt`; a changed date clears `reminderSentAt` only. Times are clock
+readings and are compared as text; a duty that runs past midnight cannot be entered with an end time.

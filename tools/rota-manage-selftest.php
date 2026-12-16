@@ -419,7 +419,70 @@ $r = $post('/rota/role-types', ['action' => 'delete', 'roleTypeID' => (string) $
 check('C the unused role type is gone', $count("SELECT COUNT(*) FROM tblRotaRoleType WHERE roleTypeID = {$spare}"), 0);
 check('C the page says so', str_contains($r['body'], 'Role type deleted'), true);
 
-//__P3__
+echo "D. Add slot says what happened, and refuses what it cannot store\n";
+$total = static fn (): int => $count("SELECT COUNT(*) FROM tblRotaSlot");
+$swapBefore = static fn (): string => (string) $db->query("SELECT status FROM tblRotaSwapRequest WHERE swapID = {$swapId}")->fetch_row()[0];
+$good = ['roleTypeID' => (string) $used, 'slotDate' => $soon, 'startTime' => '09:30', 'endTime' => '11:00', 'assignedToID' => (string) $bob['id']];
+$refusals = [
+    'the date "tomorrow"'               => [['slotDate' => 'tomorrow'], 'real calendar date'],
+    'the date 31 February'              => [['slotDate' => '2030-02-31'], 'real calendar date'],
+    'a date sent as a list'             => [['slotDate' => ['x']], 'real calendar date'],
+    'a start of 25:00'                  => [['startTime' => '25:00'], 'start time is not a time on a clock'],
+    'an end of 10:75'                   => [['endTime' => '10:75'], 'end time is not a time on a clock'],
+    'an end before the start'           => [['startTime' => '11:00', 'endTime' => '09:00'], 'end time must be after'],
+    'an end equal to the start'         => [['startTime' => '11:00', 'endTime' => '11:00'], 'end time must be after'],
+    'an end with no start'              => [['startTime' => ''], 'needs a start time'],
+    'another organisation\'s role type' => [['roleTypeID' => (string) $foreign], 'one of the role types in the list'],
+    'another organisation\'s person'    => [['assignedToID' => (string) $outsider['id']], 'a person from the list'],
+];
+foreach ($refusals as $label => [$change, $words]) {
+    $before = $total();
+    $r = $post('/rota/slot-save', array_merge($good, $change));
+    check("D {$label}: redirected back", $r['status'], 302);
+    check("D {$label}: said why", str_contains($http('GET', '/rota/manage')['body'], htmlspecialchars($words, ENT_QUOTES)), true);
+    check("D {$label}: nothing written", $total(), $before);
+}
+$post('/rota/role-types', ['action' => 'retire', 'roleTypeID' => (string) $used]);
+$before = $total();
+$post('/rota/slot-save', $good);
+check('D a retired role type cannot be given a new duty', $total(), $before);
+$post('/rota/role-types', ['action' => 'restore', 'roleTypeID' => (string) $used]);
+$before = $total();
+$post('/rota/slot-save', $good);
+check('D a good duty is added (proves the refusals could fail)', $total(), $before + 1);
+check('D ...and the page says so', str_contains($http('GET', '/rota/manage')['body'], 'Duty added.'), true);
+check('D the message is shown once', str_contains($http('GET', '/rota/manage')['body'], 'Duty added.'), false);
+
+echo "E. A duty can be edited\n";
+$db->query("UPDATE tblRotaSlot SET reminderSentAt = NOW() WHERE slotID = {$futureSlot}");
+$slot = static fn (): array => $db->query("SELECT * FROM tblRotaSlot WHERE slotID = {$futureSlot}")->fetch_assoc();
+$edit = ['action' => 'update', 'slotID' => (string) $futureSlot, 'roleTypeID' => (string) $used, 'slotDate' => $soon, 'startTime' => '10:00', 'endTime' => '11:30', 'assignedToID' => (string) $alice['id'], 'notes' => 'Bring keys ' . $tag];
+$page = $http('GET', '/rota/manage?edit=' . $futureSlot);
+check('E the edit form opens for the duty', str_contains($page['body'], 'name="slotID" value="' . $futureSlot . '"'), true);
+$post('/rota/slot-save', $edit);
+$now = $slot();
+check('E times and notes are saved on the same row', [$now['startTime'], $now['endTime'], $now['notes']], ['10:00:00', '11:30:00', 'Bring keys ' . $tag]);
+check('E with the same person, the waiting swap request stays', $swapBefore(), 'pending');
+check('E ...and the reminder already sent stays sent', $now['reminderSentAt'] !== null, true);
+$post('/rota/slot-save', array_merge($edit, ['endTime' => '08:00']));
+check('E a refused edit changes nothing', [$slot()['startTime'], $slot()['endTime']], ['10:00:00', '11:30:00']);
+$post('/rota/slot-save', array_merge($edit, ['assignedToID' => (string) $outsider['id']]));
+check('E it cannot be given to another organisation\'s person', (int) $slot()['assignedToID'], $alice['id']);
+check('E ...and the swap request was not cancelled by the refusal', $swapBefore(), 'pending');
+$post('/rota/slot-save', array_merge($edit, ['assignedToID' => (string) $bob['id']]));
+check('E it can be given to another member', (int) $slot()['assignedToID'], $bob['id']);
+check('E the waiting swap request is cancelled', $swapBefore(), 'cancelled');
+check('E the reminder is due again, for the new person', $slot()['reminderSentAt'], null);
+check('E ...and the page says both', str_contains($http('GET', '/rota/manage')['body'], 'Duty saved. A swap request that was waiting on this duty has been cancelled.'), true);
+$post('/rota/role-types', ['action' => 'retire', 'roleTypeID' => (string) $used]);
+$post('/rota/slot-save', array_merge($edit, ['assignedToID' => (string) $bob['id'], 'notes' => 'Still editable']));
+check('E a duty under a retired role can still be edited', $slot()['notes'], 'Still editable');
+$db->query("INSERT INTO tblRotaSlot (siteID, roleTypeID, slotDate) VALUES ({$otherSite}, {$foreign}, '{$soon}')");
+$foreignSlot = (int) $db->insert_id;
+$post('/rota/slot-save', array_merge($edit, ['slotID' => (string) $foreignSlot, 'notes' => 'planted']));
+check('E another organisation\'s duty cannot be edited from here', $db->query("SELECT notes FROM tblRotaSlot WHERE slotID = {$foreignSlot}")->fetch_row()[0], null);
+$post('/rota/slot-save', ['delete' => (string) $foreignSlot]);
+check('E ...or deleted from here', $count("SELECT COUNT(*) FROM tblRotaSlot WHERE slotID = {$foreignSlot}"), 1);
 
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

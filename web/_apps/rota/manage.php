@@ -81,6 +81,41 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// ✏️ The duty being edited, if `?edit=` names one of this organisation's. Read
+//    on its own rather than out of $slots, which holds twelve weeks only.
+$editing = null;
+$editId  = is_string($_GET['edit'] ?? null) === true ? (int) $_GET['edit'] : 0;
+if ($editId > 0) {
+    $eStmt = $db->prepare(
+        'SELECT `s`.`slotID`, `s`.`roleTypeID`, `s`.`slotDate`, `s`.`startTime`, `s`.`endTime`, `s`.`assignedToID`, `s`.`notes`, '
+        . '       `r`.`name` AS `roleName`, `r`.`isActive` AS `roleActive`, `u`.`fullName` AS `assigneeName` '
+        . 'FROM `tblRotaSlot` `s` JOIN `tblRotaRoleType` `r` ON `r`.`roleTypeID` = `s`.`roleTypeID` '
+        . 'LEFT JOIN `tblUsers` `u` ON `u`.`userID` = `s`.`assignedToID` '
+        . 'WHERE `s`.`slotID` = ? AND `s`.`siteID` = ?'
+    );
+    $eStmt->bind_param('ii', $editId, $siteId);
+    $eStmt->execute();
+    $editing = $eStmt->get_result()->fetch_assoc();
+    $eStmt->close();
+}
+$editRoles = $roleTypes;
+$editUsers = $users;
+if ($editing !== null) {
+    // What the duty already has stays choosable, even a retired role or a
+    // person who has left, or saving an unrelated change would alter it.
+    if ((int) $editing['roleActive'] !== 1) {
+        $editRoles[] = ['roleTypeID' => $editing['roleTypeID'], 'name' => $editing['roleName'] . ' (retired)'];
+    }
+    if ($editing['assignedToID'] !== null
+        && in_array((int) $editing['assignedToID'], array_map(static fn (array $u): int => (int) $u['userID'], $users), true) === false) {
+        $editUsers[] = ['userID' => $editing['assignedToID'], 'fullName' => (string) ($editing['assigneeName'] ?? '')];
+    }
+}
+
+// 💬 What slot-save.php had to say, shown once.
+$rotaFlash = $_SESSION['rota_flash'] ?? null;
+unset($_SESSION['rota_flash']);
+
 $pageTitle   = 'Manage Rota';
 $pageSection = 'rota';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Duty Roster' => Site::url('rota'), 'Manage' => ''];
@@ -100,6 +135,61 @@ $csrf = Auth::csrfToken();
         <a href="<?php echo htmlspecialchars(Site::url('rota'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Roster</a>
     </div>
 </div>
+
+<?php if (is_array($rotaFlash) === true): ?>
+    <div class="alert alert-<?php echo htmlspecialchars((string) $rotaFlash['type'], ENT_QUOTES, 'UTF-8'); ?>" role="status"><?php echo htmlspecialchars((string) $rotaFlash['message'], ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
+
+<?php if ($editing !== null): ?>
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5"><i class="fa-solid fa-pen me-1"></i>Edit duty</h2>
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('rota/slot-save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="action" value="update">
+                <input type="hidden" name="slotID" value="<?php echo (int) $editing['slotID']; ?>">
+                <div class="col-md-3">
+                    <label class="form-label small" for="edit-roleTypeID">Role</label>
+                    <select name="roleTypeID" id="edit-roleTypeID" class="form-select form-select-sm" required>
+                        <?php foreach ($editRoles as $rt): ?>
+                            <option value="<?php echo (int) $rt['roleTypeID']; ?>"<?php echo (int) $rt['roleTypeID'] === (int) $editing['roleTypeID'] ? ' selected' : ''; ?>><?php echo htmlspecialchars((string) $rt['name'], ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small" for="edit-slotDate">Date</label>
+                    <input type="date" name="slotDate" id="edit-slotDate" class="form-control form-control-sm" required value="<?php echo htmlspecialchars((string) $editing['slotDate'], ENT_QUOTES, 'UTF-8'); ?>">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small" for="edit-startTime">Start (optional)</label>
+                    <input type="time" name="startTime" id="edit-startTime" class="form-control form-control-sm" value="<?php echo htmlspecialchars(substr((string) ($editing['startTime'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8'); ?>">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small" for="edit-endTime">End (optional)</label>
+                    <input type="time" name="endTime" id="edit-endTime" class="form-control form-control-sm" value="<?php echo htmlspecialchars(substr((string) ($editing['endTime'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8'); ?>">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="edit-assignedToID">Assign to (optional)</label>
+                    <select name="assignedToID" id="edit-assignedToID" class="form-select form-select-sm">
+                        <option value="">— Unfilled —</option>
+                        <?php foreach ($editUsers as $u): ?>
+                            <option value="<?php echo (int) $u['userID']; ?>"<?php echo $editing['assignedToID'] !== null && (int) $u['userID'] === (int) $editing['assignedToID'] ? ' selected' : ''; ?>><?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small" for="edit-notes">Notes (optional)</label>
+                    <input type="text" name="notes" id="edit-notes" class="form-control form-control-sm" maxlength="500" value="<?php echo htmlspecialchars((string) ($editing['notes'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                </div>
+                <div class="col-12 small text-muted">Giving the duty to somebody else cancels any swap request still waiting on it.</div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-primary btn-sm">Save duty</button>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo htmlspecialchars(Site::url('rota/manage'), ENT_QUOTES, 'UTF-8'); ?>">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+<?php endif; ?>
 
 <?php if (count($roleTypes) === 0): ?>
     <div class="alert alert-info">
@@ -141,6 +231,10 @@ $csrf = Auth::csrfToken();
                     </select>
                 </div>
                 <div class="col-12">
+                    <label class="form-label small">Notes (optional)</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" maxlength="500">
+                </div>
+                <div class="col-12">
                     <button type="submit" class="btn btn-primary btn-sm">Add slot</button>
                 </div>
             </form>
@@ -169,7 +263,8 @@ $csrf = Auth::csrfToken();
                                 <?php echo htmlspecialchars((string) ($s['assigneeName'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                         </div>
-                        <div class="col-md-3 text-end">
+                        <div class="col-md-3 text-md-end">
+                            <a class="btn btn-outline-secondary btn-sm" href="<?php echo htmlspecialchars(Site::url('rota/manage') . '?edit=' . (int) $s['slotID'], ENT_QUOTES, 'UTF-8'); ?>">Edit</a>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('rota/slot-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="delete" value="<?php echo (int) $s['slotID']; ?>">
