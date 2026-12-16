@@ -568,6 +568,60 @@ check('C the statements preview shows the same eligible total as the claim file 
 $file = $csv();
 check('C ...and the claim file holds both', [str_contains($file, '50.00'), str_contains($file, '33.33'), str_contains($file, '77.77')], [true, true, false]);
 
+// =============================================================================
+echo "D. A gift goes to the right person, and a change or deletion leaves a trail (F4, F5, F8)\n";
+// =============================================================================
+$mia1 = $makePerson('mia1', false, 'Mia Same ' . $tag);
+$mia2 = $makePerson('mia2', false, 'Mia Same ' . $tag);
+$record = static function (array $fields) use ($signInAs, $treasurer, $send, $landing, $catId): string {
+    $signInAs($treasurer);
+    return $landing($send('/giving/entry-save', $fields + ['categoryID' => (string) $catId, 'amount' => '12.34', 'donatedAt' => date('Y-m-d'), 'method' => 'cash']));
+};
+$entries = static fn (): string => $val('SELECT COUNT(*) FROM tblGivingEntry');
+$n = $entries();
+$said = $record(['donorName' => 'Mia Same ' . $tag]);
+check('D a name two members share is refused', [$entries(), str_contains($said, 'More than one member has that name')], [$n, true]);
+check('D ...and what was typed is still in the form', str_contains($said, 'value="12.34"'), true);
+$record(['donorName' => 'Mia Same ' . $tag . ' [#' . $mia2['id'] . ']']);
+check('D the second Mia, picked by her number, gets her gift', $val('SELECT donorID FROM tblGivingEntry ORDER BY entryID DESC LIMIT 1'), (string) $mia2['id']);
+$record(['donorName' => $member['name']]);
+check('D a name only one member has is still enough', $val('SELECT donorID FROM tblGivingEntry ORDER BY entryID DESC LIMIT 1'), (string) $member['id']);
+$n = $entries();
+$said = $record(['donorName' => 'Nobody Atall ' . $tag]);
+check('D a name no member has is not recorded without saying so', [$entries(), str_contains($said, 'No member has that name')], [$n, true]);
+$record(['donorName' => 'Nobody Atall ' . $tag, 'nonMember' => '1']);
+check('D ...and is recorded once the treasurer says they are not a member', $val('SELECT CONCAT(COALESCE(donorID, "none"), "|", donorName) FROM tblGivingEntry ORDER BY entryID DESC LIMIT 1'), 'none|Nobody Atall ' . $tag);
+$record(['donorName' => 'Somebody [#99999999]']);
+check('D a number that is no member here is refused', $val('SELECT donorName FROM tblGivingEntry ORDER BY entryID DESC LIMIT 1'), 'Nobody Atall ' . $tag);
+foreach (['2026-02-31' => 'does not exist', 'next monday' => 'does not exist', '1900-01-05' => 'before 1990', date('Y-m-d', strtotime('+2 days')) => 'in the future'] as $day => $words) {
+    $signInAs($treasurer);
+    $n = $entries();
+    $r = $send('/giving/entry-save', ['donorName' => '', 'categoryID' => (string) $catId, 'amount' => '5.00', 'donatedAt' => (string) $day, 'method' => 'cash']);
+    check("D a gift dated {$day} is refused with words, not a 500", [in_array($r['status'], [302, 303], true), $entries(), str_contains($landing($r), $words)], [true, $n, true]);
+}
+
+$record(['donorName' => 'Mia Same ' . $tag . ' [#' . $mia1['id'] . ']', 'notes' => 'private words ' . $tag]);
+$entry = (int) $val('SELECT MAX(entryID) FROM tblGivingEntry');
+$signInAs($treasurer);
+check('D the change link opens the gift in the form', str_contains($http('GET', '/giving/manage?edit=' . $entry)['body'], 'Change entry #' . $entry), true);
+$record(['entryID' => (string) $entry, 'donorName' => 'Mia Same ' . $tag . ' [#' . $mia2['id'] . ']', 'amount' => '21.00', 'notes' => 'private words ' . $tag]);
+check('D a gift can be changed, to another member and amount', $val('SELECT CONCAT(donorID, "|", amountPence) FROM tblGivingEntry WHERE entryID = ?', [$entry]), $mia2['id'] . '|2100');
+$audit = $val("SELECT CONCAT_WS('|', COALESCE(oldValue, ''), COALESCE(newValue, ''), COALESCE(changeSet, '')) FROM tblAuditTrail WHERE tableName = 'tblGivingEntry' AND recordID = ? ORDER BY 1 DESC LIMIT 1", [$entry]);
+check('D ...and the change history holds the old and the new figures', [str_contains($audit, '1234'), str_contains($audit, '2100')], [true, true]);
+$signInAs($member);
+$r = $send('/giving/entry-save', ['entryID' => (string) $entry, 'categoryID' => (string) $catId, 'amount' => '1.00', 'donatedAt' => date('Y-m-d')]);
+check('D an ordinary member cannot change a gift', [$r['status'], $val('SELECT amountPence FROM tblGivingEntry WHERE entryID = ?', [$entry])], [403, '2100']);
+$r = $send('/giving/entry-delete', ['entryID' => (string) $entry]);
+check('D ...nor delete one', [$r['status'], $val('SELECT COUNT(*) FROM tblGivingEntry WHERE entryID = ?', [$entry])], [403, '1']);
+$signInAs($treasurer);
+$send('/giving/entry-delete', ['entryID' => (string) $entry]);
+check('D a treasurer can delete it', $val('SELECT COUNT(*) FROM tblGivingEntry WHERE entryID = ?', [$entry]), '0');
+$hist = $q("SELECT * FROM tblAuditTrail WHERE tableName = 'tblGivingEntry' AND recordID = ?", [$entry]);
+$all  = (string) json_encode($hist);
+check('D ...and the change history says what was deleted', [count($hist) > 0, str_contains($all, '2100'), str_contains($all, (string) $mia2['id'])], [true, true, true]);
+check('D ...without the free-text notes', str_contains($all, 'private words'), false);
+check('D ...and the activity line names the amount', str_contains($val("SELECT activityDescription FROM tblActivityLogs WHERE activityDescription LIKE ? ORDER BY 1 DESC LIMIT 1", ['Deleted entry #' . $entry . ':%']), '21'), true);
+
 /*@@SECTIONS@@*/
 
 echo "\n{$passed} passed, {$failed} failed.\n";

@@ -25571,3 +25571,8 @@ address); `withdrawn` covers nothing (it means "never valid", and for a row with
 why it was withdrawn, so nothing is claimed under it); `lapsed` with no end date covers nothing. A treasurer therefore
 has two buttons, "Donor has stopped it" and "It was never valid", which differ by money. One active declaration per
 donor, checked under a lock on the donor's account row.
+
+
+### P4: recording a gift
+
+`Giving::donorFromTyped()` is the one place a typed donor becomes a member or a free-text name. A name two members share is refused; the list on the page offers `Name [#123]`, and a name no member has needs the "not a member" box. `Giving::whyGiftDayRefused()` judges the date before the database sees it. An edit and a deletion are one locked transaction with a change-history row built by `Giving::entryForAudit()`: numbers, codes and dates only, because an erasure does not reach the change history of a gift, so the donor's typed name, notes and reference must not be copied there. Also in this commit: the exception P2 needed in `check_no_new_role_gates.py` (`ExpenseRules::holdsTreasurerRole()`), which was missed when P2 was committed.

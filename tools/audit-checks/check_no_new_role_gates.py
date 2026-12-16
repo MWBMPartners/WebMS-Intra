@@ -213,6 +213,20 @@ HAS_ROLE_REMAINING: dict[str, dict] = {
 # and `hasAnyOf()` about a set: a file swapping one for the other has changed
 # what it does.
 ROLES_HAS_REMAINING: dict[str, dict] = {
+    "web/_core/ExpenseRules.php": {
+        "calls": [
+            {
+                "line": 266,
+                "method": "hasAnyOf",
+                "why": "`holdsTreasurerRole()` asks the roles the organisation has pointed the "
+                "`expenses.treasury` capability at (the keys come from "
+                "`Capabilities::roleKeysInForce()`, so re-pointing works). It cannot be "
+                "`App::can()`: that also says yes to a global administrator, and an "
+                "administrator's approval must not count as the treasurer's second approval "
+                "on a claim above the threshold unless they really hold the role.",
+            }
+        ]
+    },
     "web/_core/App.php": {
         "calls": [
             {

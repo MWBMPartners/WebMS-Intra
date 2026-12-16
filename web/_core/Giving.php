@@ -771,6 +771,117 @@ class Giving
             && checkdate((int) $part[2], (int) $part[3], (int) $part[1]) === true;
     }
 
+    // ✍️ -------------------------------------------------------------------
+    // A gift a treasurer types in (money sweep, December 2026)
+    // -------------------------------------------------------------------
+
+    /** The earliest day a gift may be recorded against: a year typed wrongly is the usual cause of anything earlier. */
+    public const EARLIEST_GIFT_DAY = '1990-01-01';
+
+    /**
+     * Why a typed gift date cannot be used, in words for the treasurer, or ''.
+     * strtotime() was the old test, and it accepts "2026-02-31" (which the
+     * database then refuses, a 500) and "next monday".
+     */
+    public static function whyGiftDayRefused(mixed $day, string $today): string
+    {
+        if (self::isRealDay($day) === false) {
+            return 'That date does not exist. Choose the day the gift was given.';
+        }
+        if ($day > $today) {
+            return 'That date is in the future. A gift is recorded on or after the day it was given.';
+        }
+        if ($day < self::EARLIEST_GIFT_DAY) {
+            return 'That date is before 1990. Please check the year.';
+        }
+
+        return '';
+    }
+
+    /**
+     * Who a typed "Donor" box means, or why it cannot say.
+     *
+     * A member is chosen by ACCOUNT NUMBER: the list offers "Name [#123]".
+     * A name typed without a number is accepted only while exactly one
+     * member of this organisation has it — the old lookup took the first
+     * account with that name, so two members called the same gave their
+     * gifts, their statements and their Gift Aid to one of them. A name no
+     * member has is recorded as free text only when the treasurer says so,
+     * because otherwise a typing slip silently becomes a gift by nobody.
+     *
+     * @param ?int $keepId On an edit, the gift's existing donor: that number
+     *                     stands without a look-up (the account may have been
+     *                     closed or erased since, and the gift is still theirs).
+     *
+     * @return array{donorId: ?int, name: ?string}|string The donor, or a refusal in words.
+     */
+    public static function donorFromTyped(\mysqli $db, int $siteId, string $typed, bool $nonMember, ?int $keepId = null): array|string
+    {
+        $typed = trim($typed);
+        if ($typed === '') {
+            return ['donorId' => null, 'name' => null];
+        }
+        if (preg_match('/\[#(\d{1,10})\]\z/', $typed, $m) === 1) {
+            $id = (int) $m[1];
+            if ($keepId !== null && $id === $keepId) {
+                return ['donorId' => $id, 'name' => null];
+            }
+            $stmt = $db->prepare(
+                'SELECT `u`.`userID` FROM `tblUsers` `u` '
+                . 'INNER JOIN `tblUserSites` `us` ON `us`.`userID` = `u`.`userID` AND `us`.`siteID` = ? AND `us`.`isActive` = 1 '
+                . 'WHERE `u`.`userID` = ? AND `u`.`isActive` = 1 LIMIT 1'
+            );
+            $stmt->bind_param('ii', $siteId, $id);
+            $stmt->execute();
+            $found = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            return $found !== null
+                ? ['donorId' => $id, 'name' => null]
+                : 'That member was not found in this organisation. Please pick them from the list again.';
+        }
+        $stmt = $db->prepare(
+            'SELECT `u`.`userID` FROM `tblUsers` `u` '
+            . 'INNER JOIN `tblUserSites` `us` ON `us`.`userID` = `u`.`userID` AND `us`.`siteID` = ? AND `us`.`isActive` = 1 '
+            . 'WHERE `u`.`fullName` = ? AND `u`.`isActive` = 1 LIMIT 2'
+        );
+        $stmt->bind_param('is', $siteId, $typed);
+        $stmt->execute();
+        $ids = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'userID');
+        $stmt->close();
+        if (count($ids) > 1 && $nonMember === false) {
+            return 'More than one member has that name. Please pick the right one from the list: each is shown with a number.';
+        }
+        if (count($ids) === 1 && $nonMember === false) {
+            return ['donorId' => (int) $ids[0], 'name' => null];
+        }
+        if ($nonMember === false) {
+            return 'No member has that name. Check the spelling, pick them from the list, or tick "This giver is not a member" to record the gift under the name as typed.';
+        }
+
+        return ['donorId' => null, 'name' => $typed];
+    }
+
+    /**
+     * What the change history keeps of one gift: numbers, codes and dates.
+     * NOT the typed giver's name, the reference or the notes. The change
+     * history is not reached by an erasure or by the giving-records
+     * clear-out, so free text copied into it would outlive both.
+     *
+     * @param array<string, mixed> $row A `tblGivingEntry` row.
+     *
+     * @return array<string, mixed>
+     */
+    public static function entryForAudit(array $row): array
+    {
+        $kept = [];
+        foreach (['donorID', 'categoryID', 'amountPence', 'currency', 'donatedAt', 'method', 'campaignID', 'pledgeID', 'recordedByID'] as $column) {
+            $kept[$column] = $row[$column] ?? null;
+        }
+
+        return $kept;
+    }
+
     /**
      * Canonical `{from}_{to}` key used by filenames, tblGivingStatementLog,
      * and dedupe. Callers MUST validate the dates first (see
