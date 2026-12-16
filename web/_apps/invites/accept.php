@@ -76,6 +76,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (strlen($password) < 12) {
             $flash = 'Password must be at least 12 characters.';
             $flashType = 'danger';
+        } elseif (preg_match('/^[A-Za-z0-9._\-]{1,50}$/D', $username) !== 1) {
+            // 🔒 The rule the box's own pattern states, enforced here: a request
+            //    need not come from the box. Sign-in matches an identifier as a
+            //    username OR an e-mail address, so a username equal to a
+            //    member's address could make that member's own password fail.
+            $flash = 'A username may only use letters, numbers, dots, dashes and underscores (up to 50).';
+            $flashType = 'danger';
         } elseif ($password !== $confirm) {
             $flash = 'Passwords do not match.';
             $flashType = 'danger';
