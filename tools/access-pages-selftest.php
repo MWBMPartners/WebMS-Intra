@@ -1425,7 +1425,9 @@ $record = ADDR_A . '/attendance/record';
 /** How many of A's sessions carry this note. */
 $sessionsNoted = static fn (string $note): int => (int) one('SELECT COUNT(*) AS n FROM tblAttendanceSessions WHERE siteID = ? AND notes = ?', 'is', [ORG_A, $note])['n'];
 $deleted       = static fn (int $id): int => (int) one('SELECT isDeleted FROM tblAttendanceSessions WHERE sessionID = ?', 'i', [$id])['isDeleted'];
-$newSession    = static fn (string $note): array => ['action' => 'create', 'serviceTypeID' => 916601, 'sessionDate' => date('Y-m-d'), 'groups' => ['Adults'], 'counts' => [7], 'notes' => $note];
+// Each control that must be saved gets a time of its own: a second session of
+// one type, date and time is stopped with "already recorded, record anyway?".
+$newSession    = static fn (string $note, string $time = ''): array => ['action' => 'create', 'serviceTypeID' => 916601, 'sessionDate' => date('Y-m-d'), 'sessionTime' => $time, 'groups' => ['Adults'], 'counts' => [7], 'notes' => $note];
 $answer = req($jar['bmem'], 'GET', $record);
 ok('a member of B opens A\'s "record attendance" form: 403', $answer['status'] === 403, 'HTTP ' . $answer['status']);
 $answer = post($jar['bmem'], ADDR_A . '/account', $record . '/save', $newSession('ACCESS-ATT outsider'));
@@ -1434,7 +1436,7 @@ $answer = post($jar['bmem'], ADDR_A . '/account', $record . '/delete', ['session
 ok('…posts A\'s session number to A\'s delete address: 403, and the session is not deleted', $answer['status'] === 403 && $deleted(916611) === 0, 'HTTP ' . $answer['status'] . '; isDeleted: ' . $deleted(916611));
 $answer = req($jar['mem'], 'GET', $record);
 ok('control: a member of A opens the form (200)', $answer['status'] === 200, 'HTTP ' . $answer['status']);
-$answer = post($jar['mem'], $record, $record . '/save', $newSession('ACCESS-ATT member'));
+$answer = post($jar['mem'], $record, $record . '/save', $newSession('ACCESS-ATT member', '06:01'));
 ok('control: …records a head count (any active member may)', $answer['status'] === 302 && $sessionsNoted('ACCESS-ATT member') === 1, 'HTTP ' . $answer['status'] . '; sessions written: ' . $sessionsNoted('ACCESS-ATT member'));
 // D-114 (#529 round 2): a member deletes only a session THEY recorded, so the
 // control deletes the one just recorded. Until then this deleted 916611, a
@@ -1443,7 +1445,7 @@ ok('control: …records a head count (any active member may)', $answer['status']
 $ownSession = (int) (one('SELECT sessionID FROM tblAttendanceSessions WHERE siteID = ? AND notes = ?', 'is', [ORG_A, 'ACCESS-ATT member'])['sessionID'] ?? 0);
 $answer     = post($jar['mem'], $record, $record . '/delete', ['sessionID' => $ownSession]);
 ok('control: …and deletes the session they recorded', $answer['status'] === 302 && $ownSession > 0 && $deleted($ownSession) === 1, 'HTTP ' . $answer['status'] . '; isDeleted: ' . ($ownSession > 0 ? $deleted($ownSession) : 'no such session'));
-$answer = post($jar['gadm'], $record, $record . '/save', $newSession('ACCESS-ATT global'));
+$answer = post($jar['gadm'], $record, $record . '/save', $newSession('ACCESS-ATT global', '06:02'));
 ok('control: a global administrator, a member of no organisation, records one too', $answer['status'] === 302 && $sessionsNoted('ACCESS-ATT global') === 1, 'HTTP ' . $answer['status'] . '; sessions written: ' . $sessionsNoted('ACCESS-ATT global'));
 $answer = post($jar['gadm'], $record, $record . '/delete', ['sessionID' => 916612]);
 ok('control: …and deletes one', $answer['status'] === 302 && $deleted(916612) === 1, 'HTTP ' . $answer['status'] . '; isDeleted: ' . $deleted(916612));
