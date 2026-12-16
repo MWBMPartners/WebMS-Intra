@@ -47,15 +47,6 @@
         return t;
     }
 
-    function escapeHtml(s) {
-        return String(s)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    }
-
     // ctaUrl allowlist — matches server-side LivePrompt::validateCtaUrl.
     function safeCtaUrl(u) {
         if (typeof u !== 'string' || u === '') { return null; }
