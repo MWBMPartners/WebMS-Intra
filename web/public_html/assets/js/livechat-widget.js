@@ -24,8 +24,8 @@
  *     (not '//') / http / https only. javascript: data: vbscript: file:
  *     URLs are dropped client-side as belt-and-braces with the server-side
  *     LivePrompt::validateCtaUrl gate.
- *   • XSS-safe: every viewer-supplied string is set via textContent /
- *     escapeHtml; never innerHTML with untrusted input.
+ *   • XSS-safe: every viewer-supplied string is set via textContent;
+ *     never innerHTML with untrusted input.
  *
  * @see https://github.com/MWBMPartners/WebMS-Intra/issues/313
  * @see https://github.com/MWBMPartners/WebMS-Intra/issues/317

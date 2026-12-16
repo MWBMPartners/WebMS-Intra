@@ -22,7 +22,7 @@
  * either, so this drives the REAL sw.js and the REAL offline page in a real
  * Chromium-family browser over the DevTools protocol, with node's built-in
  * WebSocket — the technique of tools/csrf-carriers-selftest.mjs, whose notes
- * on finding the browser, reading the port it chose and waiting for it to
+ * on finding the browser, reading the address it chose and waiting for it to
  * exit before removing its profile are followed here.
  *
  * WHAT IT PROVES
@@ -144,6 +144,12 @@ const START = html('start', 'START',
     `<script>navigator.serviceWorker.register('/sw.js').then(function(){ window.__registered = true; },`
     + ` function(e){ window.__registered = 'failed: ' + e; });</script>`);
 
+/* A value written into code that the browser will run. JSON.stringify alone
+   leaves <, >, / and the two Unicode line separators as they are, so those are
+   escaped too; inside a JSON string the escapes read back as the same text. */
+const CODE_ESCAPES = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+const codeValue = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (ch) => CODE_ESCAPES[ch]);
+
 /* ── A very small DevTools client ─────────────────────────────────────────
    Its own copy, as every browser test here keeps one (there is no shared
    module under tools/ to import; that is recorded as a finding, not
@@ -152,7 +158,7 @@ class Browser {
     constructor(ws) {
         this.ws = ws;
         this.next = 1;
-        this.waiting = new Map();
+        this.replies = new EventTarget();
         this.session = null;
         this.errors = [];
         ws.addEventListener('message', (event) => {
@@ -162,10 +168,10 @@ class Browser {
                 this.errors.push(`uncaught: ${d.exception?.description ?? d.text ?? 'unknown'}`);
                 return;
             }
-            const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) {
-                this.waiting.delete(msg.id);
-                resolver(msg);
+            // An answer is handed to whoever is listening for its number. Nothing
+            // is looked up by a name from the message and then called.
+            if (Number.isInteger(msg.id) === true) {
+                this.replies.dispatchEvent(new CustomEvent(`reply:${msg.id}`, { detail: msg }));
             }
         });
     }
@@ -178,20 +184,18 @@ class Browser {
             frame.sessionId = this.session;
         }
         return new Promise((resolve, reject) => {
-            this.waiting.set(id, (msg) => {
-                if (msg.error !== undefined) {
-                    reject(new Error(`${method}: ${msg.error.message}`));
-                    return;
-                }
-                resolve(msg.result);
-            });
-            this.ws.send(JSON.stringify(frame));
-            setTimeout(() => {
-                if (this.waiting.has(id) === true) {
-                    this.waiting.delete(id);
-                    reject(new Error(`${method}: no answer within 20s`));
-                }
+            const name = `reply:${id}`;
+            const answered = (event) => {
+                clearTimeout(timer);
+                const msg = event.detail;
+                if (msg.error !== undefined) { reject(new Error(`${method}: ${msg.error.message}`)); } else { resolve(msg.result); }
+            };
+            const timer = setTimeout(() => {
+                this.replies.removeEventListener(name, answered);
+                reject(new Error(`${method}: no answer within 20s`));
             }, 20000);
+            this.replies.addEventListener(name, answered, { once: true });
+            this.ws.send(JSON.stringify(frame));
         });
     }
 
@@ -356,7 +360,12 @@ async function main() {
         '--no-first-run',
         '--no-default-browser-check',
         '--disable-gpu',
-    ], { stdio: 'ignore' });
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    // The listener also keeps the pipe drained, so the browser cannot block on it.
+    let said = '';
+    edge.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
+
 
     /* Wait for the browser to EXIT before removing its profile (removing it
        while its cache writer runs throws ENOTEMPTY after a passing run). */
@@ -372,17 +381,13 @@ async function main() {
     };
 
     try {
-        /* Read the port the browser CHOSE; never name one. */
-        const portFile = path.join(profile, 'DevToolsActivePort');
         let wsUrl = null;
         for (let i = 0; i < 200 && wsUrl === null; i += 1) {
-            try {
-                const chosen = (await readFile(portFile, 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
-            } catch { await sleep(100); }
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)\s/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await sleep(100); }
         }
         if (wsUrl === null) {
-            throw new Error(`the browser never opened its debugging port (${portFile})`);
+            throw new Error(`the browser never opened its debugging port (${browserPath})`);
         }
         const socket = new WebSocket(wsUrl);
         await new Promise((resolve, reject) => {
@@ -398,7 +403,7 @@ async function main() {
 
         const go = (where) => browser.send('Page.navigate', { url: base + where });
         const stored = (where) => browser.evaluate(
-            `var c = await caches.open(${JSON.stringify(cacheName)}); var r = await c.match(${JSON.stringify(where)}); return r !== undefined;`
+            `var c = await caches.open(${codeValue(cacheName)}); var r = await c.match(${codeValue(where)}); return r !== undefined;`
         );
 
         /* ── O. The premise ─────────────────────────────────────────────── */
@@ -407,7 +412,7 @@ async function main() {
         const controlled = await browser.waitFor(
             'return window.__registered === true && navigator.serviceWorker.controller !== null;', 15000);
         const offlineKept = controlled === true ? await browser.waitFor(
-            `var c = await caches.open(${JSON.stringify(cacheName)}); return (await c.match('/offline/')) !== undefined;`, 10000) : false;
+            `var c = await caches.open(${codeValue(cacheName)}); return (await c.match('/offline/')) !== undefined;`, 10000) : false;
         check('O1 premise: sw.js registered, took control of the page, and stored the offline page',
             controlled === true && offlineKept === true,
             `controlling: ${JSON.stringify(controlled)}, offline page stored: ${JSON.stringify(offlineKept)}`);
@@ -422,7 +427,7 @@ async function main() {
         for (const [where, marker] of [['/kept-private', 'PRIVATE-COPY'], ['/kept-private-after', 'PRIVATE-AFTER-COPY'],
             ['/kept-private-two-lines', 'PRIVATE-TWO-COPY']]) {
             await go(where);
-            await browser.waitFor(`var w = (function(){${WHERE}})(); return w.marker === ${JSON.stringify(marker)};`, 10000);
+            await browser.waitFor(`var w = (function(){${WHERE}})(); return w.marker === ${codeValue(marker)};`, 10000);
         }
         const twoLines = await browser.evaluate(`var r = await fetch('/static/ok.css'); await fetch('/static/private.css');
             await fetch('/static/private-after.css'); await fetch('/static/no-store.css');
@@ -432,7 +437,7 @@ async function main() {
            ask about the two that should not — by then a write of either would
            have landed alongside them. */
         const allowedKept = await browser.waitFor(`
-            var c = await caches.open(${JSON.stringify(cacheName)});
+            var c = await caches.open(${codeValue(cacheName)});
             return (await c.match('/kept-allowed')) !== undefined && (await c.match('/static/ok.css')) !== undefined;`, 10000);
         await sleep(500);
         check('P1 premise: a page marked "X-Offline-Copy: allow" IS kept, and so is an ordinary stylesheet '
@@ -457,13 +462,13 @@ async function main() {
         down = true;
         await go('/kept-private');
         const privateOffline = await browser.waitFor(`var w = (function(){${WHERE}})();
-            return w.ready === 'complete' && (w.title === ${JSON.stringify(OFFLINE_TITLE)} || w.marker === 'PRIVATE-COPY') ? w : null;`, 10000);
+            return w.ready === 'complete' && (w.title === ${codeValue(OFFLINE_TITLE)} || w.marker === 'PRIVATE-COPY') ? w : null;`, 10000);
         check('P4 with the server unreachable, the private page is answered by the OFFLINE page, never a stored copy',
             privateOffline !== null && privateOffline.title === OFFLINE_TITLE && privateOffline.marker !== 'PRIVATE-COPY',
             `shown: ${JSON.stringify(privateOffline)}`);
         await go('/kept-allowed');
         const allowedOffline = await browser.waitFor(`var w = (function(){${WHERE}})();
-            return w.ready === 'complete' && (w.title === ${JSON.stringify(OFFLINE_TITLE)} || w.marker === 'ALLOWED-COPY') ? w : null;`, 10000);
+            return w.ready === 'complete' && (w.title === ${codeValue(OFFLINE_TITLE)} || w.marker === 'ALLOWED-COPY') ? w : null;`, 10000);
         check('P5 ... while the page that MAY be kept is shown from its stored copy (the control for P4)',
             allowedOffline !== null && allowedOffline.marker === 'ALLOWED-COPY',
             `shown: ${JSON.stringify(allowedOffline)}`);
@@ -497,7 +502,7 @@ async function main() {
         asked.set('/foyer', 0);
         await go('/foyer');
         const firstLanding = await browser.waitFor(`var w = (function(){${WHERE}})();
-            return w.ready === 'complete' && w.title === ${JSON.stringify(OFFLINE_TITLE)} ? w : null;`, 10000);
+            return w.ready === 'complete' && w.title === ${codeValue(OFFLINE_TITLE)} ? w : null;`, 10000);
         check('R1 premise: with the server unreachable, the foyer address is answered by the offline page, '
             + 'and the address in the bar is still the foyer\'s (so a reload asks for the foyer again)',
             firstLanding !== null && firstLanding.path === '/foyer',
@@ -528,7 +533,7 @@ async function main() {
             await resetLoads();
             await go('/foyer');
             const landed = await browser.waitFor(`var w = (function(){${WHERE}})();
-                return w.ready === 'complete' && w.title === ${JSON.stringify(OFFLINE_TITLE)} ? w : null;`, 10000);
+                return w.ready === 'complete' && w.title === ${codeValue(OFFLINE_TITLE)} ? w : null;`, 10000);
             await sleep(2000);
             const loadsBefore = await loads();
             down = false;
@@ -554,7 +559,7 @@ async function main() {
         await resetLoads();
         await go('/foyer');
         const tLanded = await browser.waitFor(`var w = (function(){${WHERE}})();
-            return w.ready === 'complete' && w.title === ${JSON.stringify(OFFLINE_TITLE)} ? Date.now() : null;`, 10000);
+            return w.ready === 'complete' && w.title === ${codeValue(OFFLINE_TITLE)} ? Date.now() : null;`, 10000);
         const t0 = Date.now();
         let earlyAt = null;
         while (Date.now() - t0 < 49000) {
@@ -577,7 +582,7 @@ async function main() {
         down = true;
         await go('/foyer');
         const dark = await browser.waitFor(`var w = (function(){${WHERE}})();
-            return w.ready === 'complete' && w.title === ${JSON.stringify(OFFLINE_TITLE)}
+            return w.ready === 'complete' && w.title === ${codeValue(OFFLINE_TITLE)}
                 ? { theme: document.documentElement.getAttribute('data-bs-theme'), bg: document.body.style.background } : null;`, 10000);
         await sleep(300);
         check('D1 with the dark theme chosen, the offline page turns dark and throws nothing '

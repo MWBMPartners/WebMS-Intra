@@ -210,7 +210,7 @@ class Browser {
     constructor(ws) {
         this.ws = ws;
         this.next = 1;
-        this.waiting = new Map();
+        this.replies = new EventTarget();
         this.session = null;
         /* Everything the page complains about, collected from the moment the
            target exists. E2 requires this to be empty. */
@@ -227,10 +227,10 @@ class Browser {
                     .map((a) => a.value ?? a.description ?? '?').join(' ')}`);
                 return;
             }
-            const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) {
-                this.waiting.delete(msg.id);
-                resolver(msg);
+            // An answer is handed to whoever is listening for its number. Nothing
+            // is looked up by a name from the message and then called.
+            if (Number.isInteger(msg.id) === true) {
+                this.replies.dispatchEvent(new CustomEvent(`reply:${msg.id}`, { detail: msg }));
             }
         });
     }
@@ -243,20 +243,18 @@ class Browser {
             frame.sessionId = this.session;
         }
         return new Promise((resolve, reject) => {
-            this.waiting.set(id, (msg) => {
-                if (msg.error !== undefined) {
-                    reject(new Error(`${method}: ${msg.error.message}`));
-                    return;
-                }
-                resolve(msg.result);
-            });
-            this.ws.send(JSON.stringify(frame));
-            setTimeout(() => {
-                if (this.waiting.has(id) === true) {
-                    this.waiting.delete(id);
-                    reject(new Error(`${method}: no answer within 20s`));
-                }
+            const name = `reply:${id}`;
+            const answered = (event) => {
+                clearTimeout(timer);
+                const msg = event.detail;
+                if (msg.error !== undefined) { reject(new Error(`${method}: ${msg.error.message}`)); } else { resolve(msg.result); }
+            };
+            const timer = setTimeout(() => {
+                this.replies.removeEventListener(name, answered);
+                reject(new Error(`${method}: no answer within 20s`));
             }, 20000);
+            this.replies.addEventListener(name, answered, { once: true });
+            this.ws.send(JSON.stringify(frame));
         });
     }
 
@@ -374,7 +372,12 @@ async function main() {
         '--no-first-run',
         '--no-default-browser-check',
         '--disable-gpu',
-    ], { stdio: 'ignore' });
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    // The listener also keeps the pipe drained, so the browser cannot block on it.
+    let said = '';
+    edge.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
+
 
     /* ⚠️ WAIT FOR EDGE TO ACTUALLY EXIT BEFORE REMOVING ITS PROFILE.
           Killing it and deleting immediately raced its cache writer and threw
@@ -404,26 +407,21 @@ async function main() {
 
     let browser = null;
     try {
-        /* ⚠️ READ THE PORT THE BROWSER CHOSE, never assume one.
-              `--remote-debugging-port=0` makes it pick a free port and write it
-              to `DevToolsActivePort` in its own profile folder — first line the
-              port, second line the WebSocket path. Naming a port instead risks
+        /* ⚠️ READ THE ADDRESS THE BROWSER CHOSE, never assume one.
+              `--remote-debugging-port=0` makes it pick a free port and print
+              the WebSocket address, port included, on its standard error as
+              "DevTools listening on ws://...". Naming a port instead risks
               colliding with whatever is already listening on this machine, and
               a collision looks identical to the browser failing to start. */
-        const portFile = path.join(profile, 'DevToolsActivePort');
         let wsUrl = null;
-        for (let i = 0; i < 200; i += 1) {
-            try {
-                const chosen = (await readFile(portFile, 'utf8')).split('\n')[0].trim();
-                const info = await fetch(`http://127.0.0.1:${chosen}/json/version`);
-                wsUrl = (await info.json()).webSocketDebuggerUrl;
-                break;
-            } catch { await new Promise((r) => setTimeout(r, 100)); }
+        for (let i = 0; i < 200 && wsUrl === null; i += 1) {
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)\s/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await new Promise((r) => setTimeout(r, 100)); }
         }
         if (wsUrl === null) {
             throw new Error(
-                `the browser never opened its debugging port (no usable ${portFile} ` +
-                `within 20s). Browser: ${browserPath}`
+                `the browser never opened its debugging port (it printed no ` +
+                `"DevTools listening on" line within 20s). Browser: ${browserPath}`
             );
         }
 
