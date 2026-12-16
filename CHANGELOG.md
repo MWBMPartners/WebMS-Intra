@@ -3,6 +3,17 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: registration switch and small gaps
+
+- Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.
+- RSVPs are refused once the event is over (`Events::isOver()`); administrators see the names on the event page.
+- A refused Create Event keeps what was typed; an event number that does not exist says so; All Day turns the pickers into date boxes; a chosen venue fills empty location boxes; a time the clocks skip is pointed out.
+- Day and week views put overlapping events in lanes and open near the first event. Years outside 1900 to 2200 show today.
+- ICS: the clock-back rule's start is written on the clock in force before the change.
+- Year planner: events with no end are read by their start date (the members-only footer could appear on a copy showing none), a cancelled event no longer tints its day, and A4 cells fit fuller names and a second event.
+- The install prompt and tour do not open over calendar pages; New plan on worship plans is shown to administrators only.
+- Tests: registration and the rest over HTTP in `tools/calendar-pages-selftest.php`; new checks in `tools/year-planner-selftest.php`.
+
 ### Calendar: the pages that existed are now easy to find
 
 - "Suggestions waiting (N)" on Manage Events and `/admin`, and an Event suggestions entry on the Admin menu (`EventSuggestions::waitingCount()`).

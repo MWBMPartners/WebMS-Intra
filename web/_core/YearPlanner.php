@@ -189,7 +189,7 @@ final class YearPlanner
      * that is not a day row has a fixed height, and the 31 rows share what is
      * left, so the sheet cannot overflow whatever is on the calendar.
      *
-     * @return array{widthMm: int, heightMm: int, rowMm: float, fontPt: float, lines: int, chars: int, numMm: float, textMm: float, headMm: float}
+     * @return array{widthMm: int, heightMm: int, rowMm: float, fontPt: float, lines: int, chars: int, numMm: float, textMm: float, headMm: float, tightLines: int, tightFontPt: float, tightLinePt: float, tightChars: int}
      */
     public static function layout(string $paper, string $orientation, int $monthsPerSheet): array
     {
@@ -241,6 +241,15 @@ final class YearPlanner
         // push December off the sheet.
         $chars = max(4, (int) floor((($textMm - 2.3) * 72 / 25.4) / ($font * 0.62)));
 
+        // A short row holds one line at full size, which on A4 printed a busy
+        // Sunday as "Morning Worsh... +1". Where two smaller lines still fit
+        // the same row, a day that needs them (a second event, or a name too
+        // long for one line) is set on two lines instead. Below 4.4pt it is
+        // not readable on paper, so such a row keeps its one line.
+        $tightFont  = min($font, ($rowPt - 1.3) / 2.62);
+        $tightLines = $lines === 1 && $tightFont >= 4.4 ? 2 : 1;
+        $tightChars = max(4, (int) floor((($textMm - 2.3) * 72 / 25.4) / ($tightFont * 0.58)));
+
         return [
             'widthMm'  => $width,
             'heightMm' => $height,
@@ -251,6 +260,10 @@ final class YearPlanner
             'numMm'    => round($numMm, 2),
             'textMm'   => round($textMm, 2),
             'headMm'   => round($headMm, 2),
+            'tightLines'  => $tightLines,
+            'tightFontPt' => round($tightFont, 2),
+            'tightLinePt' => round($tightFont * 1.29, 2),
+            'tightChars'  => $tightChars,
         ];
     }
 
@@ -287,8 +300,8 @@ final class YearPlanner
             ? "'published', 'cancelled', 'postponed'"
             : "'published'";
 
-        $types  = $fullDetail['types'] . $isPublic['types'] . 'i' . $visibility['types'] . 'ss';
-        $params = array_merge($fullDetail['params'], $isPublic['params'], [$siteId], $visibility['params'], [$until, $from]);
+        $types  = $fullDetail['types'] . $isPublic['types'] . 'i' . $visibility['types'] . 'sss';
+        $params = array_merge($fullDetail['params'], $isPublic['params'], [$siteId], $visibility['params'], [$until, $from, $from]);
         $categoryWhere = '';
         if ($options['categories'] !== []) {
             $categoryWhere = ' AND `e`.`categoryID` IN (' . implode(', ', array_fill(0, count($options['categories']), '?')) . ')';
@@ -308,7 +321,11 @@ final class YearPlanner
             . "WHERE `e`.`isDeleted` = 0 AND `e`.`status` IN ({$statuses}) AND `e`.`siteID` = ?"
             . $visibility['sql']
             . " AND (`e`.`externalFeedID` IS NULL OR `e`.`importLevel` <> 'hidden')"
-            . ' AND `e`.`startDateTime` < ? AND (`e`.`endDateTime` IS NULL OR `e`.`endDateTime` >= ?)'
+            // An event with no end is on its start day only, so it must start
+            // in the planner's months. Without that, last decade's events
+            // were fetched too, and one members-only event among them put
+            // "Includes members-only events" on a copy that shows none.
+            . ' AND `e`.`startDateTime` < ? AND ((`e`.`endDateTime` IS NULL AND `e`.`startDateTime` >= ?) OR `e`.`endDateTime` >= ?)'
             . $categoryWhere
             . ' ORDER BY `e`.`startDateTime` ASC, `e`.`eventID` ASC';
 
@@ -407,7 +424,11 @@ final class YearPlanner
             . '.yp-theme { display: block; font-weight: normal; font-style: italic; font-size: ' . $small . 'pt; }'
             . '.yp-grid td { height: ' . $l['rowMm'] . 'mm; }'
             . '.yp-num { white-space: nowrap; width: ' . round($l['numMm'] - 1.05, 2) . 'mm; font-size: ' . $font . 'pt; line-height: ' . $line . 'pt; }'
-            . '.yp-day { width: ' . round($l['textMm'] - 1.05, 2) . 'mm; font-size: ' . $font . 'pt; line-height: ' . $line . 'pt; }'
+            // Where days may use two small lines, the cell's own line box must
+            // be the small one, or each small line keeps the full-size height
+            // and the row grows.
+            . '.yp-day { width: ' . round($l['textMm'] - 1.05, 2) . 'mm; font-size: ' . ($l['tightLines'] === 2 ? $l['tightFontPt'] : $font) . 'pt; line-height: ' . ($l['tightLines'] === 2 ? $l['tightLinePt'] : $line) . 'pt; }'
+            . '.yp-line { font-size: ' . $font . 'pt; line-height: ' . $line . 'pt; }'
             . '.yp-line { white-space: nowrap; overflow: hidden; height: ' . $line . 'pt; }'
             . '.yp-off { text-decoration: line-through; }'
             . '.yp-more { font-style: italic; }'
@@ -468,10 +489,13 @@ final class YearPlanner
                         }
                     }
                     $cell = '';
-                    foreach (self::fit($lines, $l['lines'], $l['chars']) as $one) {
+                    foreach (self::cellLines($lines, $l) as $one) {
                         $classes = 'yp-line' . ($one['off'] === true ? ' yp-off' : '') . ($one['more'] === true ? ' yp-more' : '');
-                        $colour  = $one['style'] === 'text' && $one['colour'] !== null ? ' style="color: ' . $one['colour'] . ';"' : '';
-                        $cell   .= '<div class="' . $classes . '"' . $colour . '>' . $esc($one['text']) . '</div>';
+                        $style   = $one['style'] === 'text' && $one['colour'] !== null ? 'color: ' . $one['colour'] . ';' : '';
+                        if ($one['tight'] === true) {
+                            $style .= 'font-size: ' . $l['tightFontPt'] . 'pt; line-height: ' . $l['tightLinePt'] . 'pt; height: ' . $l['tightLinePt'] . 'pt; overflow: visible;';
+                        }
+                        $cell .= '<div class="' . $classes . '"' . ($style !== '' ? ' style="' . $style . '"' : '') . '>' . $esc($one['text']) . '</div>';
                     }
                     $numText = $l['lines'] > 1 ? $d . '<br>' . $initial : $d . ' ' . $initial;
                     $out .= '<td class="yp-num' . $shade . '">' . $numText . '</td>'
@@ -522,6 +546,59 @@ final class YearPlanner
         }
         if ($count > $room) {
             $out[] = ['text' => '+' . ($count - $keep) . ' more', 'off' => false, 'colour' => null, 'style' => 'background', 'more' => true];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The lines of one day's cell, on the layout given: as fit() gives them
+     * at full size, or two smaller lines where the day needs them and the row
+     * has room (see layout()). A single long name takes both lines.
+     *
+     * @param list<array{text: string, off: bool, colour: ?string, style: string}> $lines
+     * @param array<string, mixed>                                                 $l     From layout().
+     *
+     * @return list<array{text: string, off: bool, colour: ?string, style: string, more: bool, tight: bool}>
+     */
+    public static function cellLines(array $lines, array $l): array
+    {
+        $needsMore = count($lines) > 1
+            || (count($lines) === 1 && mb_strlen($lines[0]['text']) > (int) $l['chars']);
+        if ((int) $l['tightLines'] < 2 || $needsMore === false) {
+            return array_map(
+                static fn (array $one): array => $one + ['tight' => false],
+                self::fit($lines, (int) $l['lines'], (int) $l['chars'])
+            );
+        }
+
+        $chars = (int) $l['tightChars'];
+        if (count($lines) === 1) {
+            $text  = $lines[0]['text'];
+            $first = mb_substr($text, 0, $chars);
+            $space = mb_strlen($text) > $chars ? mb_strrpos($first, ' ') : false;
+            if ($space !== false && $space >= $chars / 2) {
+                $first = mb_substr($text, 0, $space);
+            }
+            $rest = trim(mb_substr($text, mb_strlen($first)));
+            $out  = [array_merge($lines[0], ['text' => $first, 'more' => false, 'tight' => true])];
+            if ($rest !== '') {
+                $out[] = array_merge($lines[0], ['text' => mb_strimwidth($rest, 0, $chars, "\u{2026}", 'UTF-8'), 'more' => false, 'tight' => true]);
+            }
+
+            return $out;
+        }
+
+        $shown = array_slice($lines, 0, 2);
+        $left  = count($lines) - 2;
+        $out   = [];
+        foreach ($shown as $index => $one) {
+            $suffix = $index === 1 && $left > 0 ? ' +' . $left : '';
+            $out[]  = array_merge($one, [
+                'text'  => mb_strimwidth($one['text'], 0, max(3, $chars - mb_strlen($suffix)), "\u{2026}", 'UTF-8') . $suffix,
+                'more'  => false,
+                'tight' => true,
+            ]);
         }
 
         return $out;

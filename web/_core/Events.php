@@ -2217,4 +2217,27 @@ class Events
 
         return false;
     }
+
+    /**
+     * Is this event over, on its own clock?
+     *
+     * The stored start and end are readings on the event's clock, so they are
+     * compared as text with what that clock shows now (#777). An all-day
+     * event is over once its last day has passed. An event with no end is
+     * over once its start day has passed: nobody knows when it finishes, and
+     * closing it at its start time would be too soon.
+     */
+    public static function isOver(string $start, ?string $end, bool $allDay, string $timezone): bool
+    {
+        $now = I18n::wallClockNow(Site::zoneFor($timezone));
+        if ($allDay === false && $end !== null && $end >= $start) {
+            return $end < $now;
+        }
+        $span = I18n::wallClockDaySpan($start, $end);
+        if ($span === null) {
+            return false;
+        }
+
+        return $span['last'] < substr($now, 0, 10);
+    }
 }

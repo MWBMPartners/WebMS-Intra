@@ -94,6 +94,11 @@ if ($rawDate !== '') {
         $cursor = null;
     }
 }
+// Events are kept from 1900 to 2200 (D-181), so a year outside that is a
+// mistyped address: show today rather than twelve empty months of 9999.
+if ($cursor !== null && ((int) $cursor->format('Y') < 1900 || (int) $cursor->format('Y') > 2200)) {
+    $cursor = null;
+}
 if ($cursor === null) {
     $cursor = new DateTimeImmutable('today');
 }
@@ -419,9 +424,12 @@ if ($view === 'list') {
     $params[]     = $endStr;
     $types       .= 's';
 
-    $conditions[] = '(e.endDateTime IS NULL OR e.endDateTime >= ?)';
+    // An event with no end is on its start day only, so it must start in the
+    // range: without that, every one from all past years was fetched.
+    $conditions[] = '((e.endDateTime IS NULL AND e.startDateTime >= ?) OR e.endDateTime >= ?)';
     $params[]     = $startStr;
-    $types       .= 's';
+    $params[]     = $startStr;
+    $types       .= 'ss';
 
     $where = 'WHERE ' . implode(' AND ', $conditions);
 

@@ -178,6 +178,13 @@ ok('A12 four events in room for three lines show two and "+2 more"', array_colum
 $one = YearPlanner::fit($lines, 1, 40);
 ok('A13 four events in room for one line show the first and "+3"', array_column($one, 'text') === ['one +3']);
 
+$a4 = YearPlanner::layout('A4', 'landscape', 6);
+$two = YearPlanner::cellLines([
+    ['text' => '10:30 Morning Worship', 'off' => false, 'colour' => null, 'style' => 'background'],
+    ['text' => '18:00 Youth Fellowship Supper', 'off' => false, 'colour' => null, 'style' => 'text'],
+], $a4);
+ok('A14 on A4 over two sheets, a day with two events names both in full', array_column($two, 'text') === ['10:30 Morning Worship', '18:00 Youth Fellowship Supper']);
+
 head('A. Real PDFs: every paper, spread and way round');
 require $dompdfDir . $sep . 'autoload.inc.php';
 
@@ -566,6 +573,16 @@ $a = req($jars['orgadm'], 'GET', $print . '&public=1');
 ok('B "only events everyone can see" leaves it out for an administrator too', $a['status'] === 200 && $has($a, 'Walrus') === false && $has($a, 'Penguin') === false, said($a));
 $a = req($jars['member'], 'GET', $print . '&sent=1&cancelled=1');
 ok('B ticked, a cancelled event is shown crossed out', preg_match('/yp-off[^>]*>[^<]*Giraffe/', $a['body']) === 1, said($a));
+
+// An event with no end is on its start day only. One from years ago used to
+// be fetched for every later planner, and its footer warning came with it.
+$db->query("INSERT INTO `tblEvents` (`siteID`, `eventName`, `eventSlug`, `startDateTime`, `endDateTime`, `timezone`, `status`, `isPublic`) "
+    . "SELECT `siteID`, 'Narwhal members evening', 'narwhal-members-evening', '2015-06-01 19:00:00', NULL, `timezone`, 'published', 0 "
+    . "FROM `tblEvents` WHERE `eventName` LIKE 'Walrus%' LIMIT 1");
+ok('B the made-up old event with no end was added', $db->affected_rows === 1);
+$a = req($jars['member'], 'GET', '/calendar/year-planner?format=print&year=2031');
+ok('B a members-only event with no end, years ago, is not on a later planner and brings no warning', $a['status'] === 200 && $has($a, 'Narwhal') === false && $has($a, 'Includes members-only events.') === false, said($a));
+$db->query("DELETE FROM `tblEvents` WHERE `eventSlug` = 'narwhal-members-evening'");
 
 head('B. The PDF');
 foreach ([['A4', '1'], ['A3', '1'], ['A2', '1'], ['A1', '1'], ['A4', '2'], ['A4', '6']] as [$paper, $sheets]) {

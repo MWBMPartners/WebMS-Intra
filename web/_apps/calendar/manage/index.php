@@ -193,6 +193,16 @@ if (AppRegistry::isEnabled('venues') === true) {
     }
 }
 
+// What was typed into "Create New Event" when the handler last refused it.
+// Shown once, and only to the organisation it was typed for.
+$draftEvent = null;
+if ($editEvent === null && is_array($_SESSION['event_form_draft'] ?? null) === true) {
+    if ((int) ($_SESSION['event_form_draft']['siteId'] ?? 0) === $siteId) {
+        $draftEvent = (array) ($_SESSION['event_form_draft']['fields'] ?? []);
+    }
+    unset($_SESSION['event_form_draft']);
+}
+
 // 📋 Flash message
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
 $flashType = $_SESSION['flash_type'] ?? 'info';
@@ -296,6 +306,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
+<?php endif; ?>
+
+<?php if ($editId > 0 && $editEvent === null && $hiddenEdit === null): ?>
+    <?php // One answer for a number nobody has, another organisation's and an imported event. ?>
+    <div class="alert alert-warning" role="status" data-event-not-found>That event was not found.</div>
 <?php endif; ?>
 
 <?php if ($hiddenEdit !== null): ?>
@@ -463,7 +478,7 @@ try {
 </p>
 
 <!-- ➕ Create event form (collapsible) -->
-<div class="collapse mb-4" id="createEventForm">
+<div class="collapse<?php echo $draftEvent !== null ? ' show' : ''; ?> mb-4" id="createEventForm">
     <div class="card">
         <div class="card-header"><h5 class="mb-0">Create New Event</h5></div>
         <div class="card-body">

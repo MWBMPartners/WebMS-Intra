@@ -35,7 +35,9 @@ use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Extract values for pre-population (edit mode)
-$ev = $editEvent ?? [];
+// For a new event, $draftEvent is what was typed last time, when the handler
+// refused it (manage/index.php), so nothing has to be typed twice.
+$ev = $editEvent ?? ($draftEvent ?? []);
 $isEdit = $editEvent !== null;
 
 // 🏛️ Venue Bookings (#429, #436) — set by manage/index.php's guarded block;
@@ -184,6 +186,45 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
             <label class="form-check-label" for="isAllDay-<?php echo $isEdit ? 'edit' : 'new'; ?>">All Day</label>
         </div>
     </div>
+    <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+    (function () {
+        // "All Day" turns the two date-and-time boxes into date boxes. On
+        // sending they become whole readings again (00:00 and 23:59), which
+        // is what the save handler reads. With scripts off nothing changes.
+        var box = document.getElementById(<?php echo json_encode('isAllDay-' . ($isEdit ? 'edit' : 'new')); ?>);
+        var form = box !== null ? box.closest('form') : null;
+        if (form === null) { return; }
+        var start = form.querySelector('[name="startDateTime"]');
+        var end = form.querySelector('[name="endDateTime"]');
+        var fields = [[start, 'T00:00'], [end, 'T23:59']];
+        var kept = {};
+        function show() {
+            fields.forEach(function (pair) {
+                var el = pair[0], value = el.value;
+                if (box.checked && el.type === 'datetime-local') {
+                    kept[el.name] = value;
+                    el.type = 'date';
+                    el.value = value.slice(0, 10);
+                } else if (!box.checked && el.type === 'date') {
+                    var before = kept[el.name] || '';
+                    el.type = 'datetime-local';
+                    el.value = value === '' ? '' : (before.slice(0, 10) === value ? before : value + pair[1]);
+                }
+            });
+        }
+        box.addEventListener('change', show);
+        form.addEventListener('submit', function () {
+            fields.forEach(function (pair) {
+                var el = pair[0], value = el.value, before = kept[el.name] || '';
+                if (el.type === 'date') {
+                    el.type = 'datetime-local';
+                    el.value = value === '' ? '' : (before.slice(0, 10) === value ? before : value + pair[1]);
+                }
+            });
+        });
+        show();
+    })();
+    </script>
 
     <!-- 📂 Classification -->
     <div class="col-12 mt-4">
@@ -503,6 +544,46 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
         <?php endif; ?>
     </div>
 
+    <!-- 📝 Registration -->
+    <?php
+    // The sign-up form for the event (/calendar/event/register). There was no
+    // way to switch it on from any page. The hidden `registrationFields`
+    // marker tells the handler these boxes were drawn (#677): a post without
+    // it leaves the three stored values alone. Both times are readings on the
+    // event's own clock, re-shaped for the box and never read as moments.
+    $regSuffix = $isEdit ? 'edit' : 'new';
+    $regBox = static fn (string $key): string => isset($ev[$key]) === true && is_string($ev[$key]) === true
+        ? $clockForBox($ev[$key])
+        : '';
+    ?>
+    <div class="col-12 mt-4">
+        <h6 class="text-muted text-uppercase"><i class="fa-solid fa-user-plus me-1"></i> Registration</h6>
+        <hr class="mt-0">
+        <input type="hidden" name="registrationFields" value="1">
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="registrationEnabled" value="1" id="registrationEnabled-<?php echo $regSuffix; ?>"
+                   <?php echo (int) ($ev['registrationEnabled'] ?? 0) === 1 ? 'checked' : ''; ?>>
+            <label class="form-check-label" for="registrationEnabled-<?php echo $regSuffix; ?>">People can register for this event</label>
+        </div>
+        <div class="row g-2">
+            <div class="col-12 col-md-4">
+                <label class="form-label small" for="registrationOpensAt-<?php echo $regSuffix; ?>">Registration opens (optional)</label>
+                <input type="datetime-local" class="form-control" name="registrationOpensAt" id="registrationOpensAt-<?php echo $regSuffix; ?>"
+                       value="<?php echo htmlspecialchars($regBox('registrationOpensAt'), ENT_QUOTES, 'UTF-8'); ?>">
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label small" for="registrationClosesAt-<?php echo $regSuffix; ?>">Registration closes (optional)</label>
+                <input type="datetime-local" class="form-control" name="registrationClosesAt" id="registrationClosesAt-<?php echo $regSuffix; ?>"
+                       value="<?php echo htmlspecialchars($regBox('registrationClosesAt'), ENT_QUOTES, 'UTF-8'); ?>">
+            </div>
+        </div>
+        <p class="small text-secondary mt-2 mb-0">
+            The registration form asks for personal details, including date of birth and medical notes. For a public
+            event anybody can fill it in; otherwise only people who can see the event. Times are in the event's time
+            zone.<?php if ($isEdit === false): ?> If the event repeats, this applies to the first date only.<?php endif; ?>
+        </p>
+    </div>
+
     <!-- 📊 Visibility -->
     <div class="col-12 mt-4">
         <h6 class="text-muted text-uppercase"><i class="fa-solid fa-eye me-1"></i> Visibility</h6>
@@ -680,6 +761,11 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
             <option value="0"><?php echo htmlspecialchars(I18n::t('venues.check.select_placeholder'), ENT_QUOTES, 'UTF-8'); ?></option>
             <?php foreach ($venueOptions as $v): ?>
                 <option value="<?php echo (int) $v['venueID']; ?>"
+                    data-venue-name="<?php echo htmlspecialchars((string) $v['venueName'], ENT_QUOTES, 'UTF-8'); ?>"
+                    data-venue-address="<?php echo htmlspecialchars(implode("\n", array_filter(array_map(
+                        static fn (string $part): string => trim((string) ($v[$part] ?? '')),
+                        ['addressLine1', 'addressLine2', 'city', 'postcode']
+                    ), static fn (string $part): bool => $part !== '')), ENT_QUOTES, 'UTF-8'); ?>"
                     <?php echo ($selectedVenueId === (int) $v['venueID']) ? 'selected' : ''; ?>>
                     <?php echo htmlspecialchars((string) $v['venueName'], ENT_QUOTES, 'UTF-8'); ?>
                 </option>
@@ -858,6 +944,15 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
             // to "whole venue" (a room from the PREVIOUS venue would be
             // meaningless against the new one).
             rebuildRoomOptions(parseInt(select.value, 10) || 0, 0);
+            // Choosing a venue fills in the place, but only into boxes that
+            // are empty: nothing somebody typed is replaced.
+            var chosen = select.options[select.selectedIndex];
+            var nameBox = form.querySelector('[name="locationName"]');
+            var addressBox = form.querySelector('[name="locationAddress"]');
+            if (chosen !== undefined && chosen.dataset.venueName) {
+                if (nameBox !== null && nameBox.value.trim() === '') { nameBox.value = chosen.dataset.venueName; }
+                if (addressBox !== null && addressBox.value.trim() === '') { addressBox.value = chosen.dataset.venueAddress || ''; }
+            }
             scheduleCheck();
         });
         if (roomSelect  !== null) { roomSelect.addEventListener('change', scheduleCheck); }

@@ -335,7 +335,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             </div>
                             <div class="col-5">
                                 <label class="form-label small mb-1">Style</label>
-                                <select name="displayStyle" class="form-select form-select-sm">
+                                <select name="displayStyle" class="form-select form-select-sm" style="min-width: 9rem;">
                                     <option value="background">Background</option>
                                     <option value="text">Text only</option>
                                 </select>
@@ -354,7 +354,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         $catStyle = (string) ($c['displayStyle'] ?? 'background');
                         ?>
                         <div class="portal-data-row align-items-center">
-                            <div class="col-12 col-md-5">
+                            <div class="col-12 col-md-4">
                                 <?php echo ($c['parentID'] !== null) ? '<span class="text-muted ms-3">↳</span> ' : ''; ?>
                                 <?php if ($catColor !== '' && preg_match('/^#[0-9a-fA-F]{3,8}$/', $catColor) === 1): ?>
                                     <?php if ($catStyle === 'text'): ?>
@@ -371,7 +371,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <?php echo htmlspecialchars($c['categoryName'], ENT_QUOTES, 'UTF-8'); ?>
                                 <?php endif; ?>
                             </div>
-                            <div class="col-12 col-md-5">
+                            <div class="col-12 col-md">
                                 <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/types'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-1 align-items-center">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="action" value="update">
@@ -384,7 +384,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                                title="Category colour">
                                     </div>
                                     <div class="col-auto">
-                                        <select name="displayStyle" class="form-select form-select-sm">
+                                        <select name="displayStyle" class="form-select form-select-sm" style="min-width: 9rem;">
                                             <option value="background" <?php echo $catStyle === 'background' ? 'selected' : ''; ?>>Background</option>
                                             <option value="text"       <?php echo $catStyle === 'text'       ? 'selected' : ''; ?>>Text only</option>
                                         </select>
@@ -396,7 +396,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     </div>
                                 </form>
                             </div>
-                            <div class="col-12 col-md-2 text-end">
+                            <div class="col-12 col-md-auto text-end">
                                 <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/types'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="action" value="delete">

@@ -59,6 +59,10 @@
     }
 
     function isDismissed() {
+        // A page can ask not to be interrupted (the calendar does).
+        if (document.querySelector('[data-portal-no-prompts]') !== null) {
+            return true;
+        }
         var raw = readStorage(DISMISS_KEY);
         if (!raw) {
             return false;

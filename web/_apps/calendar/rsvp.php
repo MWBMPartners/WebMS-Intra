@@ -159,7 +159,7 @@ $visibility    = EventVisibility::where('e', EventVisibility::MODE_SESSION, $vie
 //    tools/audit-checks/check_event_visibility.py's own search window — see that script's header
 //    for why the window is a fixed size rather than "wherever the call happens to sit").
 $evStmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.capacity, e.status FROM tblEvents e '
+    'SELECT e.eventID, e.eventName, e.capacity, e.status, e.startDateTime, e.endDateTime, e.isAllDay, e.timezone FROM tblEvents e '
     . 'WHERE e.eventID = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "AND (e.status IN ('published', 'cancelled', 'postponed') OR ? = 1)"
     . $visibility['sql'] . ' LIMIT 1'
@@ -194,6 +194,21 @@ if ($response !== 'cancel' && (string) $event['status'] === 'cancelled') {
 }
 
 // 📋 Handle cancel (delete RSVP)
+// An event that is over takes no new or changed answers; taking your own
+// answer back (above and below) stays possible. The event page hides the
+// buttons; this is what holds for a page left open or a posted form.
+if ($response !== 'cancel' && Events::isOver(
+    (string) $event['startDateTime'],
+    $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null,
+    (int) $event['isAllDay'] === 1,
+    (string) $event['timezone']
+) === true) {
+    $_SESSION['flash_msg']  = 'This event is over, so it is not taking answers.';
+    $_SESSION['flash_type'] = 'warning';
+    header('Location: ' . $redirect);
+    exit();
+}
+
 if ($response === 'cancel') {
     // 🔒 #531 (20 September 2026): lock the event row FIRST, in its own
     //    transaction — the SAME row `Events::promoteFromWaitlist()` locks

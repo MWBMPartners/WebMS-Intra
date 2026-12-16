@@ -88,7 +88,7 @@ $viewerId   = EventVisibility::sessionViewerId();
 $siteId     = Site::id();
 $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, date('Y-m-d'));
 $stmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.registrationEnabled, e.registrationOpensAt, e.registrationClosesAt, e.isPublic '
+    'SELECT e.eventID, e.eventName, e.registrationEnabled, e.registrationOpensAt, e.registrationClosesAt, e.isPublic, e.timezone '
     . 'FROM tblEvents e '
     . 'WHERE e.eventSlug = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "  AND e.status = 'published'"
@@ -104,15 +104,20 @@ if ($event === null) {
     exit();
 }
 
+// The same three questions as event-register.php, on the event's own clock,
+// asked again here because this handler can be posted to without the form.
+$registrationRefusal = null;
+$nowThere = \Portal\Core\I18n::wallClockNow(Site::zoneFor((string) $event['timezone']));
 if ((int) $event['registrationEnabled'] !== 1) {
-    http_response_code(404); exit('Registration not available.');
+    $registrationRefusal = 'off';
+} elseif ($event['registrationOpensAt'] !== null && (string) $event['registrationOpensAt'] > $nowThere) {
+    $registrationRefusal = 'not-yet';
+} elseif ($event['registrationClosesAt'] !== null && (string) $event['registrationClosesAt'] < $nowThere) {
+    $registrationRefusal = 'closed';
 }
-$now = time();
-if (!empty($event['registrationOpensAt']) && strtotime((string) $event['registrationOpensAt']) > $now) {
-    http_response_code(403); exit('Registration not yet open.');
-}
-if (!empty($event['registrationClosesAt']) && strtotime((string) $event['registrationClosesAt']) < $now) {
-    http_response_code(403); exit('Registration has closed.');
+if ($registrationRefusal !== null) {
+    require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
+    exit();
 }
 
 // 🛡️ Clamp + sanitise every field.

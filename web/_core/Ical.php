@@ -185,7 +185,12 @@ class Ical
             $t = $transitions[$i];
             $comp = $t['isdst'] === true ? 'DAYLIGHT' : 'STANDARD';
             $lines[] = 'BEGIN:' . $comp;
-            $lines[] = 'DTSTART:' . gmdate('Ymd\THis', (int) $t['ts']);
+            // RFC 5545 3.6.5: a change's DTSTART is the time on the clock that
+            // was running UNTIL the change, so the offset before it is added.
+            // It was the UTC time, which is only right where that offset is
+            // nought: London's autumn change was written as 01:00 (it is
+            // 02:00) and every zone away from UTC was wrong both times.
+            $lines[] = 'DTSTART:' . gmdate('Ymd\THis', (int) $t['ts'] + (int) $prev['offset']);
             $lines[] = 'TZOFFSETFROM:' . self::offsetToHHMM((int) $prev['offset']);
             $lines[] = 'TZOFFSETTO:'   . self::offsetToHHMM((int) $t['offset']);
             $lines[] = 'TZNAME:' . (string) $t['abbr'];

@@ -446,7 +446,120 @@ ok('B26 searching by name finds the one event', $has($a, '<strong>Walrus members
 $a = req($jars['orgadm'], 'GET', '/calendar/manage?q=' . urlencode('%'));
 ok('B27 a percent sign in the search is a percent sign, not "anything"', $has($a, '<strong>Zebra public picnic</strong>') === false, said($a));
 
-//C3C-TESTS
+// Zebra (942101, public, to come), Walrus (942102, members only, to come).
+$slugOf  = static fn (int $id): string => 'selftest-cp-' . $id;
+$regRows = static fn (int $id): int => (int) (q('SELECT COUNT(*) AS `n` FROM `tblEventRegistrations` WHERE `eventID` = ?', 'i', [$id])[0]['n'] ?? -1);
+$register = static function (string $jar, int $id) use ($token, $slugOf): array {
+    // The token comes from a page that always draws one, so a refusal below
+    // is the registration rule's and not the form token's.
+    $t = $token($jar, '/calendar/event/register?slug=selftest-cp-942101');
+
+    return req($jar, 'POST', '/calendar/event/register/save', ['csrf_token' => $t, 'slug' => $slugOf($id), 'fullName' => 'Selftest Registrant', 'registeredFor' => 'me']);
+};
+$save = static function (int $id, array $extra) use ($token, $jars, $day, $slugOf): array {
+    $row = q('SELECT * FROM `tblEvents` WHERE `eventID` = ?', 'i', [$id])[0];
+    $t   = $token($jars['orgadm'], '/calendar/manage?edit=' . $id);
+
+    return req($jars['orgadm'], 'POST', '/calendar/manage/save', array_merge([
+        'csrf_token' => $t, 'action' => 'update', 'eventID' => (string) $id,
+        'eventName' => (string) $row['eventName'], 'status' => 'published',
+        'startDateTime' => substr(str_replace(' ', 'T', (string) $row['startDateTime']), 0, 16),
+        'endDateTime' => substr(str_replace(' ', 'T', (string) $row['endDateTime']), 0, 16),
+        'timezone' => 'Europe/London',
+    ], (int) $row['isPublic'] === 1 ? ['isPublic' => '1'] : [], $extra));
+};
+
+head('C. Registration is switched on from the event form, and only there');
+$a = req($jars['orgadm'], 'GET', '/calendar/manage?edit=942101');
+ok('C01 the event form has the registration switch', $a['status'] === 200 && $has($a, 'name="registrationEnabled"') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event?slug=' . $slugOf(942101));
+ok('C02 while it is off a member sees no Register button', $a['status'] === 200 && $has($a, 'data-event-register') === false, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942101));
+ok('C03 while it is off the form is a whole page saying so, with a way back', $a['status'] === 404 && $has($a, 'data-registration-refusal="off"') === true && $has($a, 'Back to the event') === true && $has($a, 'name="medicalNotes"') === false, said($a));
+
+$a = $save(942101, ['registrationFields' => '1', 'registrationEnabled' => '1']);
+ok('C04 an administrator switches it on', (int) q('SELECT `registrationEnabled` AS `v` FROM `tblEvents` WHERE `eventID` = 942101')[0]['v'] === 1, said($a));
+$a = $save(942101, []);
+ok('C05 a save that did not carry the registration boxes leaves it on', (int) q('SELECT `registrationEnabled` AS `v` FROM `tblEvents` WHERE `eventID` = 942101')[0]['v'] === 1, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event?slug=' . $slugOf(942101));
+ok('C06 now a plain member sees the Register button', $has($a, 'data-event-register') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942101));
+ok('C07 and gets the form', $a['status'] === 200 && $has($a, 'name="medicalNotes"') === true, said($a));
+$before = $regRows(942101);
+$a = $register($jars['member'], 942101);
+ok('C08 and can register', $regRows(942101) === $before + 1, said($a));
+
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942102));
+ok('C09 the members-only event with registration off says so to a member', $a['status'] === 404 && $has($a, 'data-registration-refusal="off"') === true, said($a));
+$save(942102, ['registrationFields' => '1', 'registrationEnabled' => '1']);
+$a = req($jars['outsider'], 'GET', '/calendar/event/register?slug=' . $slugOf(942102));
+ok('C10 somebody who is not a member gets neither the form nor the event\'s name', $has($a, 'name="medicalNotes"') === false && $has($a, 'Walrus') === false, said($a));
+$a = req('', 'GET', '/calendar/event/register?slug=' . $slugOf(942102));
+ok('C11 a visitor gets neither the form nor the name of a members-only event', $has($a, 'name="medicalNotes"') === false && $has($a, 'Walrus') === false, said($a));
+$before = $regRows(942102);
+$a = $register('' . $jars['outsider'], 942102);
+ok('C12 and a non-member cannot post a registration for it', $regRows(942102) === $before, said($a));
+
+$save(942101, ['registrationFields' => '1', 'registrationEnabled' => '1', 'registrationOpensAt' => $day(5) . 'T09:00']);
+$a = req($jars['member'], 'GET', '/calendar/event/register?slug=' . $slugOf(942101));
+ok('C13 before the opening time the page says when it opens', $a['status'] === 403 && $has($a, 'data-registration-refusal="not-yet"') === true, said($a));
+$before = $regRows(942101);
+q('UPDATE `tblEvents` SET `registrationOpensAt` = NULL WHERE `eventID` = 942101');
+$t = $token($jars['member'], '/calendar/event/register?slug=' . $slugOf(942101));
+q('UPDATE `tblEvents` SET `registrationClosesAt` = ? WHERE `eventID` = 942101', 's', [$day(-2) . ' 09:00:00']);
+$a = req($jars['member'], 'POST', '/calendar/event/register/save', ['csrf_token' => $t, 'slug' => $slugOf(942101), 'fullName' => 'Too late']);
+ok('C14 after the closing time a posted registration is refused and nothing is stored', $a['status'] === 403 && $has($a, 'data-registration-refusal="closed"') === true && $regRows(942101) === $before, said($a));
+$save(942101, ['registrationFields' => '1', 'registrationEnabled' => '1', 'registrationOpensAt' => $day(8) . 'T09:00', 'registrationClosesAt' => $day(6) . 'T09:00']);
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('C15 a closing time before the opening time is refused', $has($a, 'Registration cannot close before it opens.') === true, said($a));
+$t = $token($jars['member'], '/calendar');
+req($jars['member'], 'POST', '/calendar/manage/save', ['csrf_token' => $t, 'action' => 'update', 'eventID' => '942101', 'registrationFields' => '1', 'eventName' => 'x', 'startDateTime' => $day(10) . 'T10:00']);
+ok('C16 a plain member cannot change the switch', (int) q('SELECT `registrationEnabled` AS `v` FROM `tblEvents` WHERE `eventID` = 942101')[0]['v'] === 1);
+
+head('C. A refused new event keeps what was typed');
+$t = $token($jars['orgadm'], '/calendar/manage');
+req($jars['orgadm'], 'POST', '/calendar/manage/save', ['csrf_token' => $t, 'action' => 'create', 'eventName' => 'Quokka fun day', 'description' => 'Bring a rug', 'startDateTime' => $day(12) . 'T15:00', 'endDateTime' => $day(12) . 'T09:00', 'timezone' => 'Europe/London']);
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('C17 the form comes back open with the name and description in it', $has($a, 'value="Quokka fun day"') === true && $has($a, '>Bring a rug</textarea>') === true && $has($a, 'collapse show mb-4" id="createEventForm"') === true, said($a));
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('C18 once only', $has($a, 'Quokka fun day') === false, said($a));
+$a = req($jars['orgadm'], 'GET', '/calendar/manage?edit=99999999');
+ok('C19 an edit address for an event that does not exist says so', $has($a, 'That event was not found.') === true, said($a));
+
+head('C. RSVP');
+$t = $token($jars['member'], '/calendar/event?slug=' . $slugOf(942101));
+req($jars['member'], 'POST', '/calendar/rsvp', ['csrf_token' => $t, 'eventID' => '942101', 'slug' => $slugOf(942101), 'response' => 'maybe']);
+$a = req($jars['member'], 'GET', '/calendar/event?slug=' . $slugOf(942101));
+ok('C20 the answer to an RSVP is shown on the event page', $has($a, 'data-event-flash') === true && $has($a, 'RSVP saved') === true, said($a));
+ok('C21 a plain member is not shown who answered', $has($a, 'data-rsvp-names') === false);
+$a = req($jars['orgadm'], 'GET', '/calendar/event?slug=' . $slugOf(942101));
+ok('C22 an administrator is shown who answered', $has($a, 'data-rsvp-names') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event?slug=' . $slugOf(942104));
+ok('C23 an event that is over shows no RSVP buttons', $a['status'] === 200 && $has($a, 'data-rsvp-over') === true && $has($a, 'value="going"') === false, said($a));
+$t = $token($jars['member'], '/calendar/event?slug=' . $slugOf(942101));
+req($jars['member'], 'POST', '/calendar/rsvp', ['csrf_token' => $t, 'eventID' => '942104', 'slug' => $slugOf(942104), 'response' => 'going']);
+ok('C24 and a posted answer for it is refused', (int) q('SELECT COUNT(*) AS `n` FROM `tblEventRSVPs` WHERE `eventID` = 942104')[0]['n'] === 0);
+
+head('C. Small things');
+$a = req($jars['member'], 'GET', '/calendar?view=year&date=9999');
+ok('C25 the year 9999 shows this year instead', $a['status'] === 200 && $has($a, '9999') === false && $has($a, date('Y')) === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar?view=week');
+ok('C26 the week view says where to open its grid, and asks for no prompts over it', $has($a, 'data-cal-open-at="') === true && $has($a, 'data-portal-no-prompts') === true, said($a));
+$a = req($jars['member'], 'GET', '/account');
+ok('C27 other pages still allow the tour and the install prompt', $a['status'] === 200 && $has($a, 'data-portal-no-prompts') === false, said($a));
+q("UPDATE `tblEvents` SET `startDateTime` = '2027-10-31 10:00:00', `endDateTime` = '2027-10-31 12:00:00' WHERE `eventID` = 942101");
+$siteZone = (string) q('SELECT `timezone` AS `v` FROM `tblSites` WHERE `siteID` = 1')[0]['v'];
+q("UPDATE `tblSites` SET `timezone` = 'Europe/London' WHERE `siteID` = 1");
+$a = req('', 'GET', '/calendar/export?id=942101');
+q('UPDATE `tblSites` SET `timezone` = ? WHERE `siteID` = 1', 's', [$siteZone]);
+ok('C28 the calendar file gives the autumn change at 02:00 on the old clock', $a['status'] === 200 && preg_match('/BEGIN:STANDARD\r\nDTSTART:\d{8}T020000\r\nTZOFFSETFROM:\+0100/', $a['body']) === 1, said($a));
+$t = $token($jars['orgadm'], '/calendar/manage');
+req($jars['orgadm'], 'POST', '/calendar/manage/save', ['csrf_token' => $t, 'action' => 'create', 'eventName' => 'Echidna early walk', 'startDateTime' => '2027-03-28T01:30', 'timezone' => 'Europe/London']);
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('C29 a start the clocks skip is saved, with a warning', $has($a, 'does not exist in Europe/London') === true, said($a));
+q("DELETE FROM `tblEvents` WHERE `eventName` = 'Echidna early walk'");
+q('DELETE FROM `tblEventRegistrations` WHERE `eventID` BETWEEN 942101 AND 942199');
+q('DELETE FROM `tblEventRSVPs` WHERE `eventID` BETWEEN 942101 AND 942199');
 
 stopServer();
 echo "\n{$pass} passed, {$fail} failed\n";

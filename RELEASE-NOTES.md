@@ -21,6 +21,11 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Online registration for an event can now be switched on, with opening and closing times, on the event
+  form. The event page shows a Register button while it is open, and a closed form says why.
+- Smaller calendar fixes: a finished event no longer takes RSVPs, administrators can see who answered,
+  events at the same time sit side by side in the day and week views, and the printed year planner
+  has more room for event names.
 - Suggested events waiting for a decision are now counted on Manage Events and the Admin page, with an
   entry on the Admin menu. Manage Events lists coming events first, can be searched by name, keeps past
   events behind a switch, and links to series and coordinators.

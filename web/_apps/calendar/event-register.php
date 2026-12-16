@@ -20,6 +20,7 @@ declare(strict_types=1);
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\EventVisibility;
+use Portal\Core\I18n;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -102,7 +103,7 @@ $siteId     = Site::id();
 $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, date('Y-m-d'));
 $stmt = $mysqli->prepare(
     'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.registrationEnabled, '
-    . '       e.registrationOpensAt, e.registrationClosesAt, e.isPublic '
+    . '       e.registrationOpensAt, e.registrationClosesAt, e.isPublic, e.timezone '
     . 'FROM tblEvents e '
     . 'WHERE e.eventSlug = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "  AND e.status = 'published'"
@@ -118,15 +119,20 @@ if ($event === null) {
     return;
 }
 
+// The two times are readings on the EVENT's clock, as the event form saves
+// them, so they are compared with that clock's "now" as text (#777).
+$registrationRefusal = null;
+$nowThere = I18n::wallClockNow(Site::zoneFor((string) $event['timezone']));
 if ((int) $event['registrationEnabled'] !== 1) {
-    http_response_code(404); exit('Registration is not open for this event.');
+    $registrationRefusal = 'off';
+} elseif ($event['registrationOpensAt'] !== null && (string) $event['registrationOpensAt'] > $nowThere) {
+    $registrationRefusal = 'not-yet';
+} elseif ($event['registrationClosesAt'] !== null && (string) $event['registrationClosesAt'] < $nowThere) {
+    $registrationRefusal = 'closed';
 }
-$now = time();
-if (!empty($event['registrationOpensAt']) && strtotime((string) $event['registrationOpensAt']) > $now) {
-    http_response_code(403); exit('Registration opens ' . htmlspecialchars(date('j M Y', strtotime((string) $event['registrationOpensAt'])), ENT_QUOTES, 'UTF-8'));
-}
-if (!empty($event['registrationClosesAt']) && strtotime((string) $event['registrationClosesAt']) < $now) {
-    http_response_code(403); exit('Registration has closed.');
+if ($registrationRefusal !== null) {
+    require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
+    return;
 }
 
 $pageTitle = 'Register — ' . (string) $event['eventName'];

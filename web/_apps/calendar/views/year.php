@@ -117,6 +117,10 @@ $months = [
  */
 $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanHex): array {
     foreach ($dayEvents as $ev) {
+        // A cancelled event is not happening, so it must not colour its day.
+        if ((string) ($ev['status'] ?? '') === 'cancelled') {
+            continue;
+        }
         $style = (string) ($ev['categoryDisplayStyle'] ?? 'background');
         if ($style !== 'background') {
             continue;   // text-style events don't tint the cell

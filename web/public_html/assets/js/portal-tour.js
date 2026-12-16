@@ -342,6 +342,11 @@
         if (document.body.getAttribute('data-portal-authenticated') !== '1') {
             return;
         }
+        // A page can ask not to be interrupted (the calendar does). The tour
+        // waits for the next page that does not.
+        if (document.querySelector('[data-portal-no-prompts]') !== null) {
+            return;
+        }
         autoStart();
     }
 

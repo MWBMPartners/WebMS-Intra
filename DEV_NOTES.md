@@ -25627,3 +25627,10 @@ day is an ordinary link and needs no script.
 in `EventVisibility`'s anonymous mode whoever opens it. A member's own download is asked for by name with
 `&mine=1`, uses session mode and is sent `private, no-store`. Do not merge the two: a calendar app, a shared cache
 or a copied link would otherwise carry members-only events depending on who was signed in.
+
+## Registration windows and event clocks
+
+`registrationOpensAt` / `registrationClosesAt` are readings on the event's clock, like its start, and are compared
+with `I18n::wallClockNow(Site::zoneFor(...))`, never with the server's now. The event form sends a hidden
+`registrationFields` marker; `save.php` writes the three columns only when the marker arrived, so a post from a form
+without the section cannot switch registration off (#667, #677).

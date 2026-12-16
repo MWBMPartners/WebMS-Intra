@@ -38,7 +38,8 @@ $rows = [];
 $stmt = $mysqli->prepare(
     'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.endDateTime, '
     . '       e.status, e.locationName, ec.grantedAt, '
-    . '       (SELECT COUNT(*) FROM tblEventRSVPs WHERE eventID = e.eventID AND status = "confirmed") AS rsvpCount '
+    . '       (SELECT COUNT(*) FROM tblEventRSVPs WHERE eventID = e.eventID AND status = "confirmed" AND response = "going") AS goingCount, '
+    . '       (SELECT COUNT(*) FROM tblEventRSVPs WHERE eventID = e.eventID AND response = "maybe") AS maybeCount '
     . 'FROM tblEventCoordinators ec '
     // Imported events are read-only (#514 D5); a coordinator role on an imported event is unreachable
     // (P3 stops any new one being granted), but an old row must not surface the event here either.
@@ -95,7 +96,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php echo htmlspecialchars((string) $r['locationName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
                         &middot; <i class="fa-solid fa-user-check ms-1 me-1"></i>
-                        <?php echo (int) $r['rsvpCount']; ?> confirmed RSVPs
+                        <?php echo (int) $r['goingCount']; ?> going, <?php echo (int) $r['maybeCount']; ?> maybe
                     </div>
                 </div>
                 <div class="portal-data-row-aside text-end">
