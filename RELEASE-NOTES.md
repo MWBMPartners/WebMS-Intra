@@ -30,6 +30,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Lists no longer cut off their last column (usually the buttons) on a computer screen, for example on Admin,
   Migrations and on Settings. Several other places where long names, e-mail addresses, rows of buttons or tables
   were cut off or made a page scroll sideways are fixed as well.
+- At the top of every page you can now show your logo on its own, without your organisation's name beside it. Choose it at Admin, Organisations, Edit: "At the top of every page, show". If no logo is uploaded, or it cannot be loaded, the name is shown as before.
 - Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
 - Saving a worship presentation no longer unties it from its event when that event has since been removed
   from the calendar or came from another calendar.

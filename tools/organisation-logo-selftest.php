@@ -19,6 +19,10 @@
  *     save that does not change the name leaves `site.name` alone.
  *  F. Two organisations: a changed name leaves `site.name` alone, and each
  *     organisation's logo works signed out at that organisation's address.
+ *  G. "Logo only" in the top bar: stored only as one of its two values, kept
+ *     by a save that does not send it, and drawn only while the organisation
+ *     has a logo of its own. (What the browser does when the picture fails to
+ *     load is script, and this test does not run script.)
  *
  * The harness is the one tools/last-admin-selftest.php uses.
  *
@@ -336,6 +340,7 @@ register_shutdown_function(static function () use ($db, $wipe, $setting, $settin
         foreach ($settingsBefore as $key => $value) {
             $setting($key, $value);
         }
+        run($db, 'UPDATE `tblSites` SET `headerLogoOnly` = ? WHERE `siteID` = 1', 'i', [(int) $siteBefore['headerLogoOnly']]);
         run($db, 'UPDATE `tblSites` SET `siteName` = ?, `logoPath` = ?, `copyrightOrg` = ?, `timezone` = ?, `faviconPath` = ?, `primaryColor` = ? WHERE `siteID` = 1',
             'ssssss', [$siteBefore['siteName'], $siteBefore['logoPath'], $siteBefore['copyrightOrg'], $siteBefore['timezone'], $siteBefore['faviconPath'], $siteBefore['primaryColor']]);
     } catch (Throwable $e) {
@@ -478,6 +483,33 @@ $save(1, ['siteName' => 'St Selftest Church']);
 check('E2 a changed name changes the organisation', $row(1)['siteName'] === 'St Selftest Church');
 check('E3 and the portal\'s name with it', $portalName() === 'St Selftest Church', $portalName());
 check('E4 which the sign-in page then shows', str_contains($signedOut('/login')['body'], 'St Selftest Church'));
+
+head('G. Logo only, or logo and name, in the top bar');
+$brand = static function () use ($http): string {
+    preg_match('#<a class="navbar-brand.*?</a>#s', $http('GET', '/admin/sites')['body'], $m);
+
+    return $m[0] ?? '';
+};
+$choice = static fn (): int => one($db, 'SELECT `headerLogoOnly` FROM `tblSites` WHERE `siteID` = 1');
+$box = $http('GET', '/admin/sites')['body'];
+check('G0 the box offers the choice and says what happens without a logo', str_contains($box, 'name="headerBrand"')
+    && str_contains($box, 'If no logo of your own is uploaded'));
+check('G1 logo and name is the default', $choice() === 0 && str_contains($brand(), 'alt=""') && str_contains($brand(), ' hidden>') === false);
+$save(1, ['headerBrand' => 'logo']);
+check('G2 "Logo only" is stored', $choice() === 1);
+check('G3 with no logo of its own the name still shows', $brand() !== '' && str_contains($brand(), 'logo-only') === false && str_contains($brand(), ' hidden>') === false, $brand());
+$save(1, [], $fixture('header.png', $png));
+$html = $brand();
+check('G4 with a logo the bar shows the picture, named by its alt text', str_contains($html, 'portal-navbar-brand-logo-only') && str_contains($html, 'alt="St Selftest Church"'), $html);
+check('G5 and the visible name is hidden, so it is not read twice', preg_match('#<span class="portal-navbar-name[^"]*" hidden>#', $html) === 1, $html);
+check('G6 a save that does not send the choice keeps it', $choice() === 1);
+$page = $save(1, ['headerBrand' => 'name-only', 'copyrightOrg' => 'Must Not Land']);
+check('G7 any other value is refused and nothing is saved', str_contains($page, 'Nothing was saved') && $choice() === 1 && $row(1)['copyrightOrg'] !== 'Must Not Land');
+run($db, "UPDATE `tblSites` SET `logoPath` = ? WHERE `siteID` = 1", 's', ['upload:' . str_repeat('d', 32) . '.png']);
+check('G8 an uploaded logo whose file has gone shows the name', str_contains($brand(), 'logo-only') === false && str_contains($brand(), ' hidden>') === false);
+run($db, "UPDATE `tblSites` SET `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
+$save(1, ['headerBrand' => 'both']);
+check('G9 "Logo and name" puts it back', $choice() === 0);
 
 head('F. Two organisations');
 run($db, "INSERT INTO `tblSites` (`siteName`, `siteKey`, `timezone`, `isActive`) VALUES ('Selftest second organisation', 'ol-other', 'Europe/London', 1)");

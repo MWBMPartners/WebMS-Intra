@@ -56,6 +56,7 @@ $isLoggedIn = Auth::check();
 // 🏷️ Site branding — use Site::branding() for multi-site, fallback to settings
 $navSiteName = Site::branding('name') ?? App::settings('site.name') ?? 'Portal';
 $navSiteLogo = Site::branding('logo') ?? '/assets/images/logo.svg';
+$navLogoOnly = Site::headerShowsLogoOnly();
 
 // 🌐 The organisation switcher: shown when several organisations are on and
 //    the person has two or more. The list is Site::organisationsFor(), the
@@ -98,10 +99,40 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
         //    (A PHP comment on purpose: an HTML one would be sent to every
         //    browser.)
         ?>
-        <a class="navbar-brand d-flex align-items-center gap-2" href="<?php echo htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8'); ?>" title="<?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?>">
+        <a class="navbar-brand d-flex align-items-center gap-2<?php echo ($navLogoOnly === true) ? ' portal-navbar-brand-logo-only' : ''; ?>" href="<?php echo htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8'); ?>" title="<?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?>">
+            <?php if ($navLogoOnly === true): ?>
+            <img src="<?php echo htmlspecialchars($navSiteLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?>" data-fallback-src="<?php echo htmlspecialchars(Site::brandLogoPath(), ENT_QUOTES, 'UTF-8'); ?>">
+            <?php else: ?>
             <img src="<?php echo htmlspecialchars($navSiteLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="" width="28" height="28">
-            <span class="portal-navbar-name<?php echo ($navShowSiteSwitcher === true) ? ' portal-navbar-name-beside-switcher' : ''; ?>"><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
+            <?php endif; ?>
+            <span class="portal-navbar-name<?php echo ($navShowSiteSwitcher === true) ? ' portal-navbar-name-beside-switcher' : ''; ?>"<?php echo ($navLogoOnly === true) ? ' hidden' : ''; ?>><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
         </a>
+        <?php if ($navLogoOnly === true): ?>
+        <script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+        // "Logo only", and the picture does not load: put the bar back to the
+        // standard logo and the name. The name is `hidden` until then, so a
+        // screen reader hears it once, from the picture's alt text.
+        (function () {
+            var brand = document.querySelector('.portal-navbar-brand-logo-only');
+            var img = brand && brand.querySelector('img');
+            if (!img) { return; }
+            var done = false;
+            function showName() {
+                if (done) { return; }
+                done = true;
+                brand.classList.remove('portal-navbar-brand-logo-only');
+                img.alt = '';
+                img.width = 28;
+                img.height = 28;
+                img.src = img.getAttribute('data-fallback-src');
+                brand.querySelector('.portal-navbar-name').hidden = false;
+            }
+            img.addEventListener('error', showName);
+            // It may have failed before this script ran.
+            if (img.complete && img.naturalWidth === 0 && img.decode) { img.decode().catch(showName); }
+        })();
+        </script>
+        <?php endif; ?>
 
         <!-- 📱 Mobile toggle -->
         <button class="navbar-toggler" type="button"

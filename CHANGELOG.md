@@ -25,6 +25,11 @@
 - Settings sections would not close: a `noscript ~ .accordion .collapse { display: block }` rule in `portal.css` applied with scripts on. Removed; the page's own `<noscript><style>` still opens them without scripts.
 - New browser test `tools/data-list-fits-selftest.mjs` (390, 768, 1024, 1440px, and an accordion opened and closed at 390px).
 
+### Logo only, in place of the name, at the top of every page
+
+- A per-organisation choice on Admin, Organisations: "Logo and name" (default) or "Logo only" (`tblSites.headerLogoOnly`, migration 329). Logo only puts the organisation's name in the picture's alt text; with no logo of its own, or a picture that fails to load, the name shows as before.
+- Tests: section G of `tools/organisation-logo-selftest.php`.
+
 ### Calendar: registration switch and small gaps
 
 - Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.

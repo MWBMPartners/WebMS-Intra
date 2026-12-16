@@ -318,11 +318,11 @@ class Site
      */
     private static function loadSiteRow(\mysqli $db): void
     {
-        $stmt = $db->prepare(
-            'SELECT siteID, siteName, siteKey, hostPattern, logoPath, faviconPath, '
-            . 'primaryColor, copyrightOrg, timezone, isActive '
-            . 'FROM tblSites WHERE siteID = ? LIMIT 1'
-        );
+        // `*` and not a list of columns: this runs on every page, including
+        // between new files arriving and "Run the upgrade" being pressed, and
+        // naming a column a waiting migration adds (headerLogoOnly, 329)
+        // would stop every page until it had run.
+        $stmt = $db->prepare('SELECT * FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
         if ($stmt === false) {
             self::$currentSite = null;
             return;
@@ -435,11 +435,32 @@ class Site
     }
 
     /**
+     * Should the top bar show the current organisation's logo WITHOUT its name?
+     *
+     * Only when the organisation chose "Logo only" AND has a logo of its own
+     * that can be addressed now. With none (never set, or the uploaded file
+     * has gone) the answer is no, so the bar never loses the name in favour of
+     * the product's logo, which says nothing about whose portal this is. A
+     * picture that exists and then fails to load is handled in the browser
+     * (nav.php).
+     */
+    public static function headerShowsLogoOnly(): bool
+    {
+        $site = self::$currentSite;
+        if ($site === null || (int) ($site['headerLogoOnly'] ?? 0) !== 1 || trim((string) $site['siteName']) === '') {
+            return false;
+        }
+        $logo = (string) ($site['logoPath'] ?? '');
+
+        return $logo !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($logo) !== null;
+    }
+
+    /**
      * The logo of the product this installation chose, as a path under
      * /assets/ (a file the web server answers itself, so it carries no
      * organisation's part). The generic logo when that file is not there.
      */
-    private static function brandLogoPath(): string
+    public static function brandLogoPath(): string
     {
         $industry = (string) (App::settings('portal.industry') ?? '');
         $presets  = (array) (require PORTAL_CORE . DIRECTORY_SEPARATOR . 'brand-defaults.php');
@@ -1057,9 +1078,8 @@ class Site
     public static function all(\mysqli $db): array
     {
         $result = $db->query(
-            'SELECT siteID, siteName, siteKey, hostPattern, logoPath, faviconPath, '
-            . 'primaryColor, copyrightOrg, timezone, isActive, createdAt, updatedAt '
-            . 'FROM tblSites ORDER BY siteID ASC'
+            // `*`, for the reason given in loadSiteRow().
+            'SELECT * FROM `tblSites` ORDER BY `siteID` ASC'
         );
         if ($result === false) {
             return [];

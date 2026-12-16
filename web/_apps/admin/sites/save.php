@@ -53,7 +53,7 @@ if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) >
 //    back filled in instead of making the administrator type it all again. The
 //    chosen FILE cannot be kept: a browser will not let a page fill that in.
 $kept = [];
-foreach (['siteID', 'siteName', 'siteKey', 'hostPattern', 'faviconPath', 'primaryColor', 'copyrightOrg', 'timezone'] as $keptField) {
+foreach (['siteID', 'siteName', 'siteKey', 'hostPattern', 'faviconPath', 'primaryColor', 'copyrightOrg', 'timezone', 'headerBrand'] as $keptField) {
     $kept[$keptField] = is_string($_POST[$keptField] ?? null) ? mb_substr($_POST[$keptField], 0, 600) : '';
 }
 $kept['isActive'] = isset($_POST['isActive']) ? '1' : '0';
@@ -104,6 +104,20 @@ if ($logoFile['why'] !== null || ($logoFile['chosen'] === true && $standardLogo 
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('admin/sites'), true, 302);
     exit();
+}
+
+// 🔍 "Logo and name" or "Logo only". null when the box was not sent at all
+//    (it is not drawn before migration 329 has run), and then what is stored
+//    stays stored. Anything that is sent must be one of the two words.
+$headerLogoOnly = null;
+if (array_key_exists('headerBrand', $_POST) === true) {
+    if ($_POST['headerBrand'] !== 'both' && $_POST['headerBrand'] !== 'logo') {
+        $_SESSION['flash_msg']  = 'Choose "Logo and name" or "Logo only" for the top of the page. Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('admin/sites'), true, 302);
+        exit();
+    }
+    $headerLogoOnly = $_POST['headerBrand'] === 'logo' ? 1 : 0;
 }
 
 // 🔍 Validate required fields
@@ -438,6 +452,18 @@ if ($siteID > 0) {
         $stmt->close();
         $stmt = null;
 
+        if ($headerLogoOnly !== null) {
+            $headerStmt = $db->prepare('UPDATE `tblSites` SET `headerLogoOnly` = ? WHERE `siteID` = ?');
+            if ($headerStmt === false) {
+                throw new \RuntimeException('tblSites prepare failed: ' . $db->error);
+            }
+            $headerStmt->bind_param('ii', $headerLogoOnly, $siteID);
+            if ($headerStmt->execute() !== true) {
+                throw new \RuntimeException((string) $headerStmt->error);
+            }
+            $headerStmt->close();
+        }
+
         if ($alsoPortalName === true) {
             $nameStmt = $db->prepare(
                 'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
@@ -524,6 +550,16 @@ if ($siteID > 0) {
         $stmt->execute();
         $newSiteId = (int) $stmt->insert_id;
         $stmt->close();
+
+        if ($headerLogoOnly === 1) {
+            $headerStmt = $db->prepare('UPDATE `tblSites` SET `headerLogoOnly` = 1 WHERE `siteID` = ?');
+            if ($headerStmt === false) {
+                throw new \RuntimeException('tblSites prepare failed: ' . $db->error);
+            }
+            $headerStmt->bind_param('i', $newSiteId);
+            $headerStmt->execute();
+            $headerStmt->close();
+        }
 
         // 🏷️ #516: the standard roles, for this organisation only. Count them
         //    with `count(Roles::STANDARD)` rather than trusting a number here:

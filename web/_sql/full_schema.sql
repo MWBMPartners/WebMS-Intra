@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS `tblSites` (
                     COMMENT 'Hostname for subdomain detection',
     `logoPath`      VARCHAR(500) COLLATE utf8mb4_general_ci DEFAULT '/assets/images/logo.svg'
                     COMMENT 'Path to site-specific logo image',
+    `headerLogoOnly` TINYINT(1)  NOT NULL DEFAULT 0
+                    COMMENT '1 = the top of every page shows the logo without the organisation name. Only while a logo of its own is set.',
     `faviconPath`   VARCHAR(500) COLLATE utf8mb4_general_ci DEFAULT NULL
                     COMMENT 'Path or URL to per-site favicon; NULL falls back to default',
     `primaryColor`  VARCHAR(7)   COLLATE utf8mb4_general_ci DEFAULT '#5e6ad2'
@@ -12318,3 +12320,8 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('324_organisation_logo_route.sql');
+
+-- ── from 329_header_logo_only.sql ───────────────────────────────────────────
+-- The column is inline in CREATE TABLE `tblSites` above; an existing database
+-- gets it from the migration, which the installer replays.
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('329_header_logo_only.sql');

@@ -374,6 +374,22 @@ textarea:focus-visible,
     border-radius: var(--portal-radius-sm);
 }
 
+/* "Logo only" (Admin, Organisations). The brand loses its padding and the logo
+   takes that room instead, so the bar stays the height it always was. A wide
+   logo is scaled down to fit, never cropped or stretched. */
+.portal-navbar .navbar-brand.portal-navbar-brand-logo-only { padding-block: 0; }
+.portal-navbar .navbar-brand.portal-navbar-brand-logo-only img {
+    display: block;
+    height: 2.5rem;
+    width: auto;
+    min-width: 1.75rem;
+    max-width: min(12rem, 100%);
+    flex-shrink: 1;
+    object-fit: contain;
+    object-position: left center;
+}
+[dir="rtl"] .portal-navbar .navbar-brand.portal-navbar-brand-logo-only img { object-position: right center; }
+
 /* ----- Primary nav links ----- */
 .portal-navbar .nav-link {
     color: var(--portal-text-muted);

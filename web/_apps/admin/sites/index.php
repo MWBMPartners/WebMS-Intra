@@ -87,6 +87,9 @@ foreach ($sites as $previewSite) {
     ];
 }
 $oneOrganisation = Site::nameIsAlsoPortalName(1);
+// The choice is offered only once its column exists (migration 329): before
+// the upgrade has run there is nowhere to keep it.
+$headerChoiceReady = isset($sites[0]) && array_key_exists('headerLogoOnly', $sites[0]);
 
 // 🎨 Page setup
 // #973: "Organisations", the name every sentence in the portal sends people to
@@ -311,6 +314,16 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                         <label class="form-check-label" for="formStandardLogo">Use the standard logo</label>
                     </div>
                 </div>
+                <?php if ($headerChoiceReady === true): ?>
+                <div class="mb-3">
+                    <label for="formHeaderBrand" class="form-label">At the top of every page, show</label>
+                    <select class="form-select" id="formHeaderBrand" name="headerBrand" aria-describedby="formHeaderBrandHelp">
+                        <option value="both">Logo and name</option>
+                        <option value="logo">Logo only</option>
+                    </select>
+                    <div class="form-text" id="formHeaderBrandHelp">"Logo only" suits a logo that already has the name in it. The name is still read out to people who use a screen reader. If no logo of your own is uploaded, or the logo cannot be loaded, the name is shown as usual. Check that the logo can be seen in both light and dark mode.</div>
+                </div>
+                <?php endif; ?>
                 <div class="mb-3">
                     <label for="formPrimaryColor" class="form-label">Primary Colour</label>
                     <input type="color" class="form-control form-control-color" id="formPrimaryColor"
@@ -410,7 +423,13 @@ function showLogoFor(siteID) {
     if (also) { also.classList.toggle('d-none', String(siteID) !== '1'); }
 }
 
+function setHeaderBrand(value) {
+    var box = document.getElementById('formHeaderBrand');
+    if (box) { box.value = value === 'logo' ? 'logo' : 'both'; }
+}
+
 function resetSiteForm() {
+    setHeaderBrand('both');
     document.getElementById('formSiteID').value = '';
     document.getElementById('formSiteName').value = '';
     document.getElementById('formSiteKey').value = '';
@@ -433,6 +452,8 @@ function editSite(site) {
     document.getElementById('formSiteKey').value = site.siteKey || '';
     document.getElementById('formHostPattern').value = site.hostPattern || '';
     showLogoFor(site.siteID || '');
+    // A stored row has headerLogoOnly; a form kept after a refusal has headerBrand.
+    setHeaderBrand(site.headerBrand || (String(site.headerLogoOnly) === '1' ? 'logo' : 'both'));
     document.getElementById('formFaviconPath').value = site.faviconPath || '';
     document.getElementById('formPrimaryColor').value = site.primaryColor || '#5e6ad2';
     document.getElementById('formCopyrightOrg').value = site.copyrightOrg || '';
