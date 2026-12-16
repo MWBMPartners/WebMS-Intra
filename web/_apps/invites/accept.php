@@ -105,6 +105,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($name === '' || $username === '') {
             $flash = 'Name and username required.';
             $flashType = 'danger';
+        } elseif (preg_match('/^[A-Za-z0-9._\-]{1,50}$/D', $username) !== 1) {
+            // 🔒 The same rule the box's own pattern states, now enforced here:
+            //    a request need not come from the box. Without it a username
+            //    could be another member's e-mail address, and sign-in looks
+            //    an identifier up as a username OR an e-mail address, so that
+            //    member could be matched to this row and refused with the right
+            //    password. No "@" means a username can never equal an address.
+            $flash = 'A username may only use letters, numbers, dots, dashes and underscores (up to 50).';
+            $flashType = 'danger';
         } elseif ($password !== $confirm) {
             $flash = 'Passwords do not match.';
             $flashType = 'danger';
