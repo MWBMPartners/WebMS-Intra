@@ -2219,6 +2219,36 @@ class Events
     }
 
     /**
+     * SQL for the last reading, on the event's own clock, at which an event is
+     * NOT yet over: isOver() below, for a query that must filter or count.
+     *
+     * Compare it with nowOnItsOwnClock(): `< now` is over, `>= now` is not. An
+     * all-day event (and one with no usable end) runs to 23:59:59 on its last
+     * day; comparing its stored end instead called an all-day event "past"
+     * from midnight at the START of its own day. An end of exactly 00:00:00
+     * belongs to the day before, as in I18n::wallClockDaySpan(). Change this
+     * and isOver() together, or a list and the event's own page will disagree.
+     *
+     * @param string $alias The alias of `tblEvents` in the query (code, never input).
+     */
+    public static function lastReadingNotOverSql(string $alias): string
+    {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,30}$/', $alias) !== 1) {
+            throw new \InvalidArgumentException('Events::lastReadingNotOverSql(): the alias must be a plain SQL name.');
+        }
+        $start  = '`' . $alias . '`.`startDateTime`';
+        $end    = '`' . $alias . '`.`endDateTime`';
+        $allDay = '`' . $alias . '`.`isAllDay`';
+
+        return 'CASE WHEN ' . $allDay . ' = 0 AND ' . $end . ' IS NOT NULL AND ' . $end . ' >= ' . $start
+            . ' THEN ' . $end
+            . ' ELSE TIMESTAMP(DATE(GREATEST(' . $start . ', CASE'
+            . ' WHEN ' . $end . ' IS NULL THEN ' . $start
+            . ' WHEN TIME(' . $end . ") = '00:00:00' AND " . $end . ' > ' . $start . ' THEN ' . $end . ' - INTERVAL 1 SECOND'
+            . ' ELSE ' . $end . " END)), '23:59:59') END";
+    }
+
+    /**
      * Is this event over, on its own clock?
      *
      * The stored start and end are readings on the event's clock, so they are

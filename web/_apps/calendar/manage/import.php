@@ -1167,11 +1167,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // (`_startTs`/`_endTs` are gone -- see the parse loop.)
                     return $r;
                 }, $preview);
+                // 📅 And which way round its dates were read (#1219), so that
+                //    Confirm stores what this preview checked and showed. The
+                //    hidden field on the Confirm form is what the BROWSER
+                //    says, and it can differ: another tab, a page gone back
+                //    to, a field left out.
+                $_SESSION['eventsImportDateOrder'] = $dateOrder;
             }
         }
 
         if ($action === 'confirm') {
             $rows = $_SESSION['eventsImportPreview'] ?? [];
+            // The preview's own reading of the dates wins over anything posted.
+            $previewOrder = $_SESSION['eventsImportDateOrder'] ?? null;
+            if ($previewOrder === 'dmy' || $previewOrder === 'mdy') {
+                $dateOrder = $previewOrder;
+            }
             if (count($rows) === 0) {
                 $error = 'No preview data — re-upload the file.';
             } else {
@@ -1856,7 +1867,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // The rows leave the session whatever happened: every row
                     // has an outcome above, and pressing Confirm again would
                     // otherwise try the IMPORTED rows a second time.
-                    unset($_SESSION['eventsImportPreview']);
+                    unset($_SESSION['eventsImportPreview'], $_SESSION['eventsImportDateOrder']);
                 }
             }
         }

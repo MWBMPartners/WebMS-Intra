@@ -17,6 +17,7 @@ declare(strict_types=1);
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\EventSuggestions;
+use Portal\Core\Events;
 use Portal\Core\EventVisibility;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
@@ -100,7 +101,7 @@ $viewerId   = EventVisibility::sessionViewerId();
 $siteId     = Site::id();
 $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, date('Y-m-d'));
 $stmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.registrationEnabled, e.registrationOpensAt, e.registrationClosesAt, e.isPublic, e.timezone '
+    'SELECT e.eventID, e.eventName, e.startDateTime, e.endDateTime, e.isAllDay, e.registrationEnabled, e.registrationOpensAt, e.registrationClosesAt, e.isPublic, e.timezone '
     . 'FROM tblEvents e '
     . 'WHERE e.eventSlug = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "  AND e.status = 'published'"
@@ -116,12 +117,14 @@ if ($event === null) {
     exit();
 }
 
-// The same three questions as event-register.php, on the event's own clock,
+// The same questions as event-register.php (including "is it over?"), on the event's own clock,
 // asked again here because this handler can be posted to without the form.
 $registrationRefusal = null;
 $nowThere = \Portal\Core\I18n::wallClockNow(Site::zoneFor((string) $event['timezone']));
 if ((int) $event['registrationEnabled'] !== 1) {
     $registrationRefusal = 'off';
+} elseif (Events::isOver((string) $event['startDateTime'], $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1, (string) $event['timezone']) === true) {
+    $registrationRefusal = 'closed';
 } elseif ($event['registrationOpensAt'] !== null && (string) $event['registrationOpensAt'] > $nowThere) {
     $registrationRefusal = 'not-yet';
 } elseif ($event['registrationClosesAt'] !== null && (string) $event['registrationClosesAt'] < $nowThere) {

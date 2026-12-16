@@ -156,6 +156,16 @@ if ($planner !== '' && $format === 'pdf') {
 
 if ($planner !== '') {
     header('Cache-Control: private, no-store');
+    // This page draws its own <head> and never loads header.php, where the
+    // portal's pages get their security headers, so it sends its own (#1219).
+    // It needs very little: its styles are written into it, and its one
+    // script (the Print button) carries the nonce.
+    header("Content-Security-Policy: default-src 'none'; "
+        . "script-src 'nonce-" . App::cspNonce() . "'; "
+        . "style-src 'unsafe-inline'; "
+        . "img-src 'self' data:; "
+        . "base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+    header('X-Content-Type-Options: nosniff');
     ?>
 <!DOCTYPE html>
 <html lang="en">

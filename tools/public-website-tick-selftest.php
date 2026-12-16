@@ -271,6 +271,20 @@ foreach ($walk as $entry) {
 if ($copied < 100) {
     refuse("the copy of web/ holds only {$copied} files");
 }
+// A visitor may only suggest an event while the anti-robot check is set up AND
+// switched on, and nothing here may call out to a real provider. So the copy
+// this test runs accepts one made-up answer to the check without asking anyone.
+$captchaCopy = $child . $sep . 'web' . $sep . '_core' . $sep . 'Captcha.php';
+$captchaFrom = "        \$json = self::postVerify(self::TURNSTILE_VERIFY_URL";
+$captchaText = (string) file_get_contents($captchaCopy);
+if (substr_count($captchaText, $captchaFrom) !== 1) {
+    refuse('could not stand in for the anti-robot check in the copy of Captcha.php');
+}
+file_put_contents($captchaCopy, str_replace(
+    $captchaFrom,
+    "        if (\$token === 'selftest-passes') {\n            return true;\n        }\n" . $captchaFrom,
+    $captchaText
+));
 @mkdir($child . $sep . 'web' . $sep . '_auth_keys', 0700);
 mkdir($child . $sep . 'sessions', 0700);
 file_put_contents(
@@ -374,8 +388,8 @@ $httpPlain = static function (string $method, string $path, array|string $post =
 // A visitor may only suggest an event while an anti-robot provider is set up
 // (owner, 16 December 2026), and this test sends many visitors' suggestions.
 // So for a request to the suggestion form, and for that request only, a
-// provider is named and the check itself switched off (nothing here may call
-// out to one). Only for that request: a provider also guards the sign-in form.
+// provider is named, and the copy of Captcha.php above answers for it (nothing
+// here may call out to one). Only for that request: a provider also guards the sign-in form.
 $http = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($httpPlain): array {
     if (str_starts_with($path, '/calendar/submit') === false) {
         return $httpPlain($method, $path, $post, $headers, $withJar);
@@ -384,7 +398,10 @@ $http = static function (string $method, string $path, array|string $post = [], 
     $names = "'auth.turnstile.siteKey', 'auth.turnstile.secretKey', 'calendar.publicSubmit.requireCaptcha'";
     $was   = $link->query("SELECT `settingKey`, `settingValue` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ({$names})")->fetch_all(MYSQLI_ASSOC);
     $link->query("DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = 'calendar.publicSubmit.requireCaptcha'");
-    $link->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'calendar.publicSubmit.requireCaptcha', 'false', 'true', 0)");
+    $link->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'calendar.publicSubmit.requireCaptcha', 'true', 'true', 0)");
+    if (is_array($post) === true && $method === 'POST') {
+        $post['cf-turnstile-response'] = 'selftest-passes';
+    }
     $link->query("UPDATE `tblSettings` SET `settingValue` = 'selftest-provider-key' WHERE `siteID` IS NULL AND `settingKey` IN ('auth.turnstile.siteKey', 'auth.turnstile.secretKey')");
     try {
         return $httpPlain($method, $path, $post, $headers, $withJar);

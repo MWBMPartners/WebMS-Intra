@@ -257,6 +257,35 @@ foreach (array_keys(YearPlanner::PAPERS) as $paper) {
     }
 }
 
+// A very full day, named in capitals and wide letters (#1219). The room for a
+// line used to be counted in characters alone, so names like these came out
+// wider than their column and pushed the last months off the right of the
+// sheet, by as much as 68mm.
+foreach (['capitals' => "WOMEN\u{2019}S MINISTRY MORNING MEETING", 'the widest letters' => 'MMMMMMMMMMMMMMMMMMMMMMMM'] as $what => $name) {
+    $full = [];
+    for ($month = 1; $month <= 12; $month++) {
+        for ($k = 0; $k < 15; $k++) {
+            $full[] = ['eventID' => ++$id, 'eventName' => $name, 'startDateTime' => sprintf('2027-%02d-15 10:30:00', $month), 'endDateTime' => null, 'isAllDay' => 0, 'status' => 'published', 'categoryColor' => '#3366cc', 'categoryDisplayStyle' => 'background', 'isPublicRow' => 0];
+        }
+    }
+    foreach ([['A4', 1], ['A4', 2], ['A3', 1]] as [$paper, $sheets]) {
+        $options = YearPlanner::options(['year' => '2027', 'paper' => $paper, 'sheets' => (string) $sheets, 'way' => 'landscape'], 2027)['options'];
+        $html    = YearPlanner::html($options, $full, $cats, [], $words);
+        $dompdf  = new \Dompdf\Dompdf();
+        $dompdf->loadHtml('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>');
+        $dompdf->setPaper($paper, 'landscape');
+        $dompdf->render();
+        $m = measure((string) $dompdf->output());
+        $n++;
+        ok(
+            sprintf('A%02d a day with fifteen events named in %s stays in its box: %s, %d sheet%s', $n, $what, $paper, $sheets, $sheets === 1 ? '' : 's'),
+            $m['pages'] === $sheets && $m['rightGapMm'] >= 7.5 && $m['bottomGapMm'] >= 7.5 && preg_match('/\+\d+/', $html) === 1,
+            sprintf('%d pages, right gap %.1fmm, bottom gap %.1fmm (the margin is 8mm)', $m['pages'], $m['rightGapMm'], $m['bottomGapMm'])
+        );
+        unset($dompdf);
+    }
+}
+
 $state = ['proc' => null, 'child' => '', 'token' => bin2hex(random_bytes(16)), 'settings' => [], 'started' => false, 'cleaned' => false];
 $child = $parent . $sep . 'yp-selftest-' . getmypid() . '-' . bin2hex(random_bytes(8));
 if (file_exists($child) === true || @mkdir($child, 0700) === false) {
@@ -560,6 +589,9 @@ head('B. What is on the planner');
 $a = req($jars['member'], 'GET', $print);
 ok('B a member sees the public event', $a['status'] === 200 && $has($a, 'Zebra') === true, said($a));
 ok('B a member sees the members-only event', $has($a, 'Walrus') === true);
+$ypNonce = preg_match('/<script nonce="([^"]+)"/', $a['body'], $nm) === 1 ? $nm[1] : '';
+ok('B the print page sends a Content-Security-Policy, and its Print script carries that policy\'s nonce', $ypNonce !== '' && preg_match('/^Content-Security-Policy: default-src \'none\'; script-src \'nonce-' . preg_quote($ypNonce, '/') . '\';/mi', $a['head']) === 1, $a['head']);
+ok('B the print page tells the browser not to guess its type', preg_match('/^X-Content-Type-Options:\s*nosniff/mi', $a['head']) === 1, $a['head']);
 ok('B a draft is not on it', $has($a, 'Penguin') === false);
 ok('B a cancelled event is not on it unless asked for', $has($a, 'Giraffe') === false);
 ok('B a copy with members-only events says so', $has($a, 'Includes members-only events.') === true);

@@ -119,7 +119,7 @@ $errorText   = $errorCodes[$errorCode] ?? '';
 
 // 🚪 Members only until an anti-robot check is set up (owner, 16 December
 //    2026). calendar/submit-save asks the same question before it saves.
-$mayUseForm = EventSuggestions::mayUseForm($mysqli, $siteId, $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0);
+$mayUseForm = EventSuggestions::mayUseForm($mysqli, $siteId, $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0, $requireCap);
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 

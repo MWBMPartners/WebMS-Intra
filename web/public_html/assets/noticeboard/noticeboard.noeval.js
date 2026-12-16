@@ -1,4 +1,4 @@
-// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`. WebMS hand-edits (#1162), each marked "WebMS hand-edit" and listed in DEV_NOTES.md: 1 hosted load starts empty, no demo posters; 2 no adding while loading; 3 one-notice save with error line; 4 confirmed one-notice remove; 5 error line + busy Pin button (template); 6 text-poster padding in % (template); 7 upload failure shown in the form; 8 a one-off notice is past only after its day ends; 9 fixed layers above the portal top bar (template); 10 upload wording and file types (template); 11 footer Privacy/Contact links, no Terms (template); 12 no Google Fonts links (template); 13 room between the filter chips and the corkboard frame (template); 14 field length limits (template). Guarded by tools/noticeboard-board-browser-selftest.mjs.
+// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`. WebMS hand-edits (#1162), each marked "WebMS hand-edit" and listed in DEV_NOTES.md: 1 hosted load starts empty, no demo posters; 2 no adding while loading; 3 one-notice save with error line; 4 confirmed one-notice remove; 5 error line + busy Pin button (template); 6 text-poster padding in % (template); 7 upload failure shown in the form; 8 a one-off notice is past only after its day ends; 9 fixed layers above the portal top bar (template); 10 upload wording and file types (template); 11 footer Privacy/Contact links, no Terms (template); 12 no Google Fonts links (template); 13 room between the filter chips and the corkboard frame (template); 14 field length limits (template); 15 an uploaded picture goes only into the form it was chosen in. Guarded by tools/noticeboard-board-browser-selftest.mjs.
 "use strict";
 (() => {
   var __defProp = Object.defineProperty;
@@ -1598,7 +1598,8 @@ class Component extends DCLogic {
 
   cats() { return ['Music','Market','Workshop','Community','Family','Sport','Arts','Fundraiser','Other']; }
 
-  blankForm() { return { title:'', kicker:'', category:'Community', schedule:'once', date:'', weekday:'6', time:'', location:'', link:'', colorIndex:0, aspect:'4/5', serif:false, image:'', mediaType:'image', canva:'', canvaCode:'', thumb:'', uploaded:false, overlay:false }; }
+  /* WebMS hand-edit (#1162): 15. formId tells one opened form from the next, so a picture that finishes uploading can tell whether its own notice is still the one open. */ nextFormId() { this.formSeq = (this.formSeq || 0) + 1; return this.formSeq; }
+  blankForm() { return { formId:this.nextFormId(), title:'', kicker:'', category:'Community', schedule:'once', date:'', weekday:'6', time:'', location:'', link:'', colorIndex:0, aspect:'4/5', serif:false, image:'', mediaType:'image', canva:'', canvaCode:'', thumb:'', uploaded:false, overlay:false }; }
 
   // ---- Canva embeds ----
   isCanvaInput(v) { return /canva\.com\/design\//i.test(String(v || '')); }
@@ -2053,11 +2054,23 @@ class Component extends DCLogic {
     // Shared deployment: push the file to the server, store only its URL.
     if (host && typeof host.upload === 'function') {
       /* WebMS hand-edit (#1162): 7. The failure is shown in the form, not in an alert(). */
-      this.setState(s => ({ formError:'', form:{ ...s.form, uploading:true } }));
+      /* WebMS hand-edit (#1162): 15. The answer belongs to the form the file was chosen in, and to the latest file chosen there. An upload takes seconds, and another notice can be opened meanwhile: filling "the form on screen" put the picture on that other notice. */
+      const formId = this.state.form.formId;
+      const uploadNo = this.uploadSeq = (this.uploadSeq || 0) + 1;
+      const mine = (form) => form.formId === formId && form.uploadNo === uploadNo;
+      const dropped = () => {
+        if (this.state.form.formId === formId) return; // a newer file was chosen for the same notice
+        const m = 'The picture you were uploading was for a different notice, so it has not been added here. Open that notice and choose the picture again.';
+        if (this.state.adminOpen) this.setState({ formError:m });
+        this.flash(m);
+      };
+      this.setState(s => ({ formError:'', form:{ ...s.form, uploading:true, uploadNo } }));
       Promise.resolve(host.upload(f)).then((url) => {
-        this.setState(s => ({ form:{ ...s.form, image:url, mediaType: isVid ? 'video' : 'image', uploaded:true, uploading:false } }));
+        if (!mine(this.state.form)) { dropped(); return; }
+        this.setState(s => mine(s.form) ? ({ form:{ ...s.form, image:url, mediaType: isVid ? 'video' : 'image', uploaded:true, uploading:false } }) : null);
       }).catch((err) => {
-        this.setState(s => ({ formError: 'Upload failed: ' + (err && err.message ? err.message : 'try a hosted URL instead'), form:{ ...s.form, uploading:false } }));
+        if (!mine(this.state.form)) { dropped(); return; }
+        this.setState(s => mine(s.form) ? ({ formError: 'Upload failed: ' + (err && err.message ? err.message : 'try a hosted URL instead'), form:{ ...s.form, uploading:false } }) : null);
       });
       return;
     }
@@ -2073,7 +2086,7 @@ class Component extends DCLogic {
   /* WebMS hand-edit (#1162): 2. */ stillLoading() { const h = this.host(); return !!(h && typeof h.load === 'function' && this.state.posters === null && !this.state.loadFailed); }
   openAdd() { if (!this.state.adminAuthed) { if (this.modeKey() === 'password') this.openAuth(); return; } if (this.stillLoading()) { this.flash('Wait for the board to finish loading.'); return; } /* WebMS hand-edit (#1162): 3. */ if (this.state.saving) { this.flash('Wait for the notice to finish saving.'); return; } this.setState({ adminOpen:true, editingId:null, form:this.blankForm(), formError:'' }); }
   toggleAdmin() { if (!this.state.adminAuthed) { if (this.modeKey() === 'password') this.openAuth(); return; } this.setState(s => ({ adminOpen:!s.adminOpen })); }
-  openEdit(p) { /* WebMS hand-edit (#1162): 3. No other form opens while a save is out: its answer is applied to the form on screen, so another form would be turned into a change to the notice being saved. */ if (this.state.saving) { this.flash('Wait for the notice to finish saving.'); return; } this.setState({ adminOpen:true, formError:'', editingId:p.id, form:{ title:p.title, kicker:p.kicker||'', category:p.category||'Community', schedule:p.schedule||'once', date:p.schedule==='once'?(p.date||''):'', weekday:String(p.weekday!=null?p.weekday:6), time:p.time||'', location:p.location||'', link:p.link||'', colorIndex:p.colorIndex||0, aspect:p.aspect||'4/5', serif:!!p.serif, image:p.image||'', mediaType:p.mediaType || (this.isVideo(p)?'video':'image'), canva:p.canva||'', canvaCode:p.canvaCode||p.canva||'', thumb:p.thumb||'', uploaded: /^data:/i.test(p.image||''), overlay:!!p.overlay } }); }
+  openEdit(p) { /* WebMS hand-edit (#1162): 3. No other form opens while a save is out: its answer is applied to the form on screen, so another form would be turned into a change to the notice being saved. */ if (this.state.saving) { this.flash('Wait for the notice to finish saving.'); return; } this.setState({ adminOpen:true, formError:'', editingId:p.id, form:{ /* WebMS hand-edit (#1162): 15. */ formId:this.nextFormId(), title:p.title, kicker:p.kicker||'', category:p.category||'Community', schedule:p.schedule||'once', date:p.schedule==='once'?(p.date||''):'', weekday:String(p.weekday!=null?p.weekday:6), time:p.time||'', location:p.location||'', link:p.link||'', colorIndex:p.colorIndex||0, aspect:p.aspect||'4/5', serif:!!p.serif, image:p.image||'', mediaType:p.mediaType || (this.isVideo(p)?'video':'image'), canva:p.canva||'', canvaCode:p.canvaCode||p.canva||'', thumb:p.thumb||'', uploaded: /^data:/i.test(p.image||''), overlay:!!p.overlay } }); }
   saveForm() {
     if (!this.state.adminAuthed) return;
     /* WebMS hand-edit (#1162): 3. One notice per request through host.savePoster; the typing is kept when it is refused. */
