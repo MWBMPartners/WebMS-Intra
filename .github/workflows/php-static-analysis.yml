@@ -122,11 +122,8 @@ jobs:
           fi
 
       - name: Upload SARIF to GitHub Security
-        # Uploading needs GitHub Code Security, which is not switched on for
-        # this repository, so GitHub refuses the upload even though the
-        # analysis ran. Do not let that refusal turn the check red; remove
-        # this line once Code Security is on.
-        continue-on-error: true
+        # Code Security is on (14-16 December 2026, D-232), so a refused
+        # upload now fails this step and is not hidden.
         if: always() && hashFiles('psalm.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4.39.6
         with:
