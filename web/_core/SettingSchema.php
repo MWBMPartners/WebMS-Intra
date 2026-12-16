@@ -336,6 +336,28 @@ final class SettingSchema
     }
 
     /**
+     * The reason a new value for a stored row is refused, or '' when it may
+     * be stored. A value identical to the one stored is never refused: it
+     * changes nothing.
+     */
+    public static function refusalForRow(\mysqli $db, int $settingId, string $key, string $value): string
+    {
+        $stmt = $db->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = ?');
+        $stmt->bind_param('i', $settingId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (is_array($row) === true && trim((string) $row['settingValue']) === trim($value)) {
+            return '';
+        }
+        $typed = self::check($key, $value);
+        if ($typed['ok'] !== true) {
+            return $typed['problem'];
+        }
+        return self::crossCheck($key, $typed['value'], static fn (string $k): string => (string) (App::settings($k) ?? ''), false);
+    }
+
+    /**
      * Rules that need more than the one value: the other stored values, or
      * a second confirmation. Returns '' when there is no objection.
      *
