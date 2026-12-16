@@ -82,7 +82,7 @@ async function stubFromRealPage() {
     // PHP blocks go first: the nonce's own `?>` would otherwise end a tag early
     // and leave `">` at the start of the script's body.
     const raw = (await readFile(PAGE_SOURCE, 'utf8')).replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
-    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)];
     const hit = tags.find((m) => /window\.Babel\s*=/.test(m[1]) === true);
     if (hit === undefined) { return null; }
     return hit[1];
@@ -96,7 +96,7 @@ async function stubFromRealPage() {
 async function hostFromRealPage() {
     // The nonce's own `?>` would end a tag early, so that attribute goes first.
     const raw = (await readFile(PAGE_SOURCE, 'utf8')).replace(/ nonce="<\?php[\s\S]*?\?>"/g, '');
-    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)];
     const hit = tags.find((m) => /window\.NoticeboardHost\s*=/.test(m[1]) === true);
     if (hit === undefined) { return null; }
     return hit[1]
@@ -201,7 +201,7 @@ class Browser {
             'return Array.prototype.filter.call(document.scripts, function (s) { return /unpkg|babel/i.test(s.src); }).length;');
         return {
             mounted, loading, babelTags,
-            unpkg: this.requests.filter((u) => /unpkg\.com/.test(u)),
+            unpkg: this.requests.filter((u) => /^https?:\/\/(?:[^/]+\.)?unpkg\.com(?:[/:?]|$)/i.test(u)),
             babelMessage: this.console.concat(this.exceptions).some((l) => l.includes('not supported on this portal')),
         };
     }
