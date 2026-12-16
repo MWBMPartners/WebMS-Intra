@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Markdown;
+use Portal\Core\ServicePlanAccess;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -32,6 +33,11 @@ $id      = (int) ($_GET['id'] ?? 0);
 $version = (string) ($_GET['version'] ?? 'leader');
 if ($version !== 'congregation') {
     $version = 'leader'; // default, and the only other accepted value
+}
+// 🔒 The leader's copy carries the internal notes. Anybody who may not see
+// those gets the congregation copy, whatever the address asks for.
+if (ServicePlanAccess::maySeeNotes() === false) {
+    $version = 'congregation';
 }
 $isCongregation = $version === 'congregation';
 

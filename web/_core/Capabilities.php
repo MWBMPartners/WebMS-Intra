@@ -1141,14 +1141,16 @@ final class Capabilities
             'label' => 'Edit and publish service plans',
             'opens' => 'Creating a service plan, changing its title, date, status and sections, choosing '
                 . 'who presents each section, linking it to a worship presentation, and putting it on the '
-                . 'public web. Every member can still read and print service plans.',
+                . 'public web, and seeing a plan\'s internal notes and leader printout. Every member can '
+                . 'still read a service plan and print the congregation copy.',
             'standard' => ['service_plan_editor'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
             'emptyMeans' => 'No role will change service plans. Administrators of this organisation '
                 . 'will still be able to, because the gate lets an administrator in as well, and every '
-                . 'member can still read and print them.',
+                . 'member can still read them and print the congregation copy.',
             'askedAt' => [
+                'web/_core/ServicePlanAccess.php',
                 'web/_apps/service-plans/index.php',
                 'web/_apps/service-plans/new.php',
                 'web/_apps/service-plans/edit.php',

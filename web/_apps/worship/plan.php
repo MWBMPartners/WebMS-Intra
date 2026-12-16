@@ -315,7 +315,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php if (!empty($i['slideBody']) && (string) $i['itemType'] !== 'song'): ?>
                             <div class="small text-muted"><?php echo htmlspecialchars(mb_substr((string) $i['slideBody'], 0, 120), ENT_QUOTES, 'UTF-8'); ?><?php echo mb_strlen((string) $i['slideBody']) > 120 ? '…' : ''; ?></div>
                         <?php endif; ?>
-                        <?php if (!empty($i['slideNotes'])): ?>
+                        <?php if ($canWrite === true && !empty($i['slideNotes'])): ?>
                             <div class="small text-warning"><i class="fa-solid fa-eye-slash me-1"></i><?php echo htmlspecialchars((string) $i['slideNotes'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php endif; ?>
                     </div>

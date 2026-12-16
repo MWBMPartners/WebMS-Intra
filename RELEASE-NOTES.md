@@ -58,6 +58,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - After you save something, or are refused, the portal now says so at the top of the next page. Many pages used to say nothing.
 - An invitation that could not be e-mailed now shows its link once, for you to copy and give to the person, instead of saying it was sent. Somebody invited at an address that already has an account can sign in and accept, and the acceptance form keeps what was typed after a refused attempt.
 - The only administrator can no longer lock everybody out. You cannot switch off your own account or untick your own administrator rights, and the portal refuses any change that would leave it, or one of its organisations, with no administrator.
+- - The leader's copy of an order of service, with its internal notes, and the confidence monitor are no longer open to every member.
 - - The duty roster, My volunteering and worship presentations are easier to use: your own duties are listed with proper dates, and you pick an event from a list instead of typing its number.
 - Visitors: the public welcome form stays closed until a robot check (such as Cloudflare Turnstile) is set up, and the follow-up team is e-mailed when somebody fills it in.
 - Attendance: if a service has already been recorded, the portal says so before saving it a second time, and a form that could not be saved keeps what was typed.

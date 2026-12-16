@@ -25532,3 +25532,7 @@ organisation's administrators when nobody holds it. `visitors.coordinator_role` 
 ### Members on phones: rota, worship, attendance (migration 317)
 
 My volunteering read event teams only, so a member with rota duties was told they were not rostered for anything; it now reads `tblRotaSlot` too. Rota and visitor refusals go through `Router::renderError(403)` instead of a bare sentence. Manage Rota's message moved to its own session key, because `/rota` already uses `rota_flash` as plain text. Driven by section F of `tools/rota-manage-selftest.php` and two rows of `tools/my-volunteering-selftest.php`.
+
+### Who sees a service plan's internal notes
+
+`service-plans/print` defaulted to the leader copy for any signed-in member. `Portal\Core\ServicePlanAccess` is the one rule for the notes and for the confidence monitor. Driven by section F of `tools/service-plans-access-selftest.php`.

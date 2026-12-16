@@ -11,8 +11,8 @@
  * A plain `service-plans/*` page route (isProtected=1) — NOT under `api/*`,
  * so it is never touched by ApiRouter and needs no `api.*.enabled` seed
  * (Router only intercepts paths starting `api/`). Gated the same as
- * confidence.php: any logged-in user, no admin requirement, no kiosk token
- * exists in v1.
+ * confidence.php: ServicePlanAccess::mayWatchMonitor(). No kiosk token exists
+ * in v1.
  *
  * Same-origin + authenticated — deliberately NO
  * `Access-Control-Allow-Origin` header (unlike livechat's public-CORS poll).
@@ -30,6 +30,7 @@ declare(strict_types=1);
 
 use Portal\Core\ApiResponse;
 use Portal\Core\Auth;
+use Portal\Core\ServicePlanAccess;
 use Portal\Core\Site;
 
 header('Cache-Control: no-store');
@@ -53,6 +54,10 @@ $sinceId  = (int) ($_GET['sinceID'] ?? 0);
 
 if ($planId <= 0) {
     ApiResponse::error('id required', 400);
+}
+
+if (ServicePlanAccess::mayWatchMonitor($mysqli, $planId, $siteId) === false) {
+    ApiResponse::error('Forbidden', 403);
 }
 
 // 🔎 Single indexed prepared query — a plan at another site simply yields

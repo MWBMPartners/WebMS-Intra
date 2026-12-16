@@ -554,5 +554,36 @@ check('E can link a presentation to the plan (the link the gate in A and B guard
 $post(...$writes['live-toggle start']);
 check('E can start the live view', $plan('startedAt') !== null, true);
 
+echo "F. Internal notes and operator messages are not for a plain member\n";
+$db->query("INSERT INTO tblServicePlanItem (planID, sectionType, position, title, presenterID, notes) VALUES ({$planId}, 'sermon', 9, 'Talk {$tag}', {$lead['id']}, 'leader-only-{$tag}')");
+$db->query("INSERT INTO tblServicePlanMessages (planID, siteID, body) VALUES ({$planId}, {$siteId}, 'operator-cue-{$tag}')");
+$db->query("UPDATE tblServicePlanItems SET slideNotes = 'slide-note-{$tag}' WHERE itemID = " . (int) $slideIds[0]);
+$signInAs($member);
+foreach (['' => 'no version', '&version=leader' => 'version=leader', '&version=congregation' => 'version=congregation', '&version[]=leader' => 'version as a list', '&version=LEADER' => 'version in capitals'] as $query => $label) {
+    $r = @$http('GET', '/service-plans/print?id=' . $p . $query);
+    check("F print, {$label}: a member never gets the notes", str_contains($r['body'], 'leader-only-' . $tag), false);
+}
+$r = $http('GET', '/service-plans/print?id=' . $p . '&version=leader');
+check('F print, version=leader: a member gets the congregation copy', [$r['status'], str_contains($r['body'], 'Talk ' . $tag), str_contains($r['body'], 'congregation copy')], [200, true, true]);
+$r = $http('GET', '/service-plans/confidence?id=' . $p);
+check('F the confidence monitor refuses a member with 403', $r['status'], 403);
+$r = $http('GET', '/service-plans/message-poll?id=' . $p);
+check('F the message poll refuses a member with 403', [$r['status'], str_contains($r['body'], 'operator-cue-' . $tag)], [403, false]);
+$r = $http('GET', '/service-plans/live?id=' . $p);
+check('F the operator view refuses a member', [$r['status'], str_contains($r['body'], 'leader-only-' . $tag)], [403, false]);
+$r = $http('GET', '/worship/plan?id=' . $slidesId);
+check('F a member reading a worship presentation does not get its slide notes', [$r['status'], str_contains($r['body'], 'slide-note-' . $tag)], [200, false]);
+$signInAs($lead);
+check('F somebody presenting in the plan can watch the confidence monitor', $http('GET', '/service-plans/confidence?id=' . $p)['status'], 200);
+$r = $http('GET', '/service-plans/message-poll?id=' . $p);
+check('F ...and receives the operator message on it', [$r['status'], str_contains($r['body'], 'operator-cue-' . $tag)], [200, true]);
+check('F ...but not the notes in a leader printout', str_contains($http('GET', '/service-plans/print?id=' . $p . '&version=leader')['body'], 'leader-only-' . $tag), false);
+check('F the coordinator of a presentation sees its slide notes (proves the check could fail)', str_contains($http('GET', '/worship/plan?id=' . $slidesId)['body'], 'slide-note-' . $tag), true);
+foreach (['editor' => $editor, 'administrator' => $admin] as $label => $who) {
+    $signInAs($who);
+    check("F the {$label} gets the notes in the leader printout", str_contains($http('GET', '/service-plans/print?id=' . $p . '&version=leader')['body'], 'leader-only-' . $tag), true);
+    check("F the {$label} can watch the confidence monitor", $http('GET', '/service-plans/confidence?id=' . $p)['status'], 200);
+}
+
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);
