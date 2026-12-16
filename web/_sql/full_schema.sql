@@ -12295,7 +12295,8 @@ INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('317_worship_address.sql
 
 -- =============================================================================
 -- 323: Admin, Scheduled jobs
--- ======================================================================-- The page where a global administrator makes each scheduled job's token and
+-- =============================================================================
+-- The page where a global administrator makes each scheduled job's token and
 -- is given the lines to paste into the hosting panel. Safe to run twice.
 -- =============================================================================
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
@@ -12304,7 +12305,8 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
 
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('323_scheduled_jobs_page_route.sql');
-=======
+
+-- =============================================================================
 -- 324: the address an organisation's uploaded logo is served from
 -- =============================================================================
 -- Admin → Organisations takes a logo file now. The sign-in page shows it to
