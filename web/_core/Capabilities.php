@@ -605,6 +605,7 @@ final class Capabilities
                 'web/_apps/kids/checkin.php',
                 'web/_apps/kids/checkin-do.php',
                 'web/_apps/kids/checkout.php',
+                'web/_core/AppRegistry.php',
             ],
         ],
 
@@ -1116,8 +1117,8 @@ final class Capabilities
                 'web/_apps/visitors/save.php',
                 'web/_apps/visitors/contact-save.php',
                 'web/_apps/visitors/my-follow-ups.php',
-                'web/_core/templates/nav.php',
-                'web/_apps/dashboard/index.php',
+                // The menu entry and the dashboard card both ask this one.
+                'web/_core/AppRegistry.php',
             ],
         ],
     ];
