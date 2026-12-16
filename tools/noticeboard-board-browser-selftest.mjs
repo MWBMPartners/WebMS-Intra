@@ -66,7 +66,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The inline host script of index.php, PHP echoes replaced by fixed values. */
 async function hostFromRealPage() {
     const raw = (await readFile(PAGE_SOURCE, 'utf8')).replace(/ nonce="<\?php[\s\S]*?\?>"/g, '');
-    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)];
     const hit = tags.find((m) => /window\.NoticeboardHost\s*=/.test(m[1]) === true);
     if (hit === undefined) { return null; }
     return hit[1]
@@ -148,6 +148,13 @@ async function api(request, answer, pathname) {
     answer.writeHead(404).end('not found');
 }
 
+/**
+ * A value written into script text that the browser will evaluate. JSON.stringify
+ * alone leaves `<`, U+2028 and U+2029 as they are, so those are escaped too.
+ */
+const jsValue = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+
 class Browser {
     constructor(ws) {
         this.ws = ws; this.next = 1; this.waiting = new Map(); this.session = null;
@@ -164,7 +171,7 @@ class Browser {
                 this.exceptions.push(d.exception?.description ?? d.text ?? 'unknown'); return;
             }
             const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) { this.waiting.delete(msg.id); resolver(msg); }
+            if (typeof resolver === 'function') { this.waiting.delete(msg.id); resolver(msg); }
         });
     }
     send(method, params = {}, useSession = true) {
@@ -209,15 +216,15 @@ class Browser {
         // Deferred, so a click that opens a confirm() does not hold the evaluate.
         await this.evaluate(`
             var all = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root button, #noticeboard-root div'));
-            var hit = all.filter(function (e) { return e.textContent.trim() === ${JSON.stringify(text)} && e.offsetParent !== null; }).pop();
-            if (!hit) { throw new Error('no control reading ' + ${JSON.stringify(text)}); }
+            var hit = all.filter(function (e) { return e.textContent.trim() === ${jsValue(text)} && e.offsetParent !== null; }).pop();
+            if (!hit) { throw new Error('no control reading ' + ${jsValue(text)}); }
             setTimeout(function () { hit.click(); }, 0);
             return 1;`);
     }
     async type(placeholder, value) {
         await this.evaluate(`
-            var el = document.querySelector('input[placeholder=${JSON.stringify(placeholder)}]');
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+            var el = document.querySelector('input[placeholder=${jsValue(placeholder)}]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${jsValue(value)});
             el.dispatchEvent(new Event('input', { bubbles: true }));
             return 1;`);
     }
@@ -303,7 +310,7 @@ async function main() {
         for (let i = 0; i < 200; i += 1) {
             try {
                 const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
+                wsUrl = (await (await fetch(`http://127.0.0.1:${Number.parseInt(chosen, 10)}/json/version`)).json()).webSocketDebuggerUrl;
                 break;
             } catch { await sleep(100); }
         }
@@ -598,9 +605,9 @@ async function main() {
         await ready([real({ title: 'Choir' }), real({ id: 'p9', title: 'Gamma', revision: 5 })]);
         const edit = async (title) => b.evaluate(`
             var btn = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) {
-                return e.textContent.trim() === 'Edit' && e.children.length === 0 && e.parentElement.textContent.indexOf(${JSON.stringify(title)}) > -1;
+                return e.textContent.trim() === 'Edit' && e.children.length === 0 && e.parentElement.textContent.indexOf(${jsValue(title)}) > -1;
             })[0];
-            if (!btn) { throw new Error('no Edit beside ' + ${JSON.stringify(title)}); }
+            if (!btn) { throw new Error('no Edit beside ' + ${jsValue(title)}); }
             btn.click(); return 1;`);
         await b.clickButton('Manage');
         await b.waitFor('return /on the board \\(/i.test(document.body.innerText);', 'the Manage list');

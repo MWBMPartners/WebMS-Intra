@@ -166,6 +166,16 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/php-runtime-selftest.php
 
+      # 🔒 The Markdown renderer must not let a member's text write HTML
+      #    attributes (a link address holding a second address). No database.
+      - name: Markdown renderer self-test
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/markdown-selftest.php
+
+      - name: Newsletter block address self-test
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/newsletter-url-selftest.php
+
       - name: Job tokens are secret settings (#1154)
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/job-tokens-secret-selftest.php

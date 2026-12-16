@@ -46,6 +46,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
   longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
+- Security: a username chosen on an invitation can no longer be another member's e-mail address, which could make that member's own sign-in fail.
+- Security: a newsletter button or picture can no longer be given a script address, and the newsletter preview page now refuses to run scripts.
+- Security: text that members write in prayer requests, notes, biographies, project text and similar places can no longer be made to add hidden behaviour to a link, and a picture written next to a plain web address now stays a picture.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.
 - Putting older files over a newer database no longer lets the Upgrade page record the older version; it says plainly that the database is ahead.
 
