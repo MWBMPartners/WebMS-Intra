@@ -81,6 +81,13 @@ const CASES = [
     ['A4', 1, 'portrait'], ['A4', 2, 'landscape'], ['A4', 4, 'portrait'], ['A4', 6, 'portrait'], ['A3', 2, 'landscape'],
 ];
 
+/**
+ * A value written into script text that the browser will evaluate. JSON.stringify
+ * alone leaves `<`, U+2028 and U+2029 as they are, so those are escaped too.
+ */
+const jsValue = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+
 class Browser {
     constructor(ws) {
         this.ws = ws;
@@ -103,7 +110,7 @@ class Browser {
                 return;
             }
             const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) {
+            if (typeof resolver === 'function') {
                 this.waiting.delete(msg.id);
                 resolver(msg);
             }
@@ -153,7 +160,7 @@ class Browser {
         await this.send('Page.navigate', { url });
         for (let i = 0; i < 100; i += 1) {
             const ready = await this.evaluate(
-                `return (location.href === ${JSON.stringify(url)} && document.readyState === "complete") ? 1 : 0;`
+                `return (location.href === ${jsValue(url)} && document.readyState === "complete") ? 1 : 0;`
             ).catch(() => 0);
             if (ready === 1) { return; }
             await new Promise((r) => setTimeout(r, 100));
@@ -204,7 +211,7 @@ async function main() {
         for (let i = 0; i < 200; i += 1) {
             try {
                 const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
+                wsUrl = (await (await fetch(`http://127.0.0.1:${Number.parseInt(chosen, 10)}/json/version`)).json()).webSocketDebuggerUrl;
                 break;
             } catch { await new Promise((r) => setTimeout(r, 100)); }
         }

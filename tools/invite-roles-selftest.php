@@ -792,6 +792,27 @@ check('F6 the Backup page names the private _backups folder, not web/_backups',
     str_contains($http('GET', '/admin/maintenance/backup')['body'], 'web/_backups') === false);
 
 // =============================================================================
+// H. A sign-in name cannot be another member's e-mail address
+// =============================================================================
+// Sign-in looks an identifier up as a username OR an e-mail address, so an
+// invitee who chose a member's address as their username could make that
+// member's own correct password fail. The box's pattern forbids "@" but a
+// request need not come from the box: the server must refuse it too.
+[$tokenH, $emailH] = $seedInvite('volunteer', IR_ORG);
+$signIn(null);
+$formH = $http('GET', '/auth/invite?token=' . $tokenH);
+$victimAddress = 'p2e-victim-' . substr($tokenH, 0, 6) . '@p2e.invalid';
+$postH = $http('POST', '/auth/invite?token=' . $tokenH, [
+    'csrf_token' => $tokenOn($formH['body']), 'token' => $tokenH, 'fullName' => 'Selftest invited', 'username' => $victimAddress,
+    'password' => $password, 'passwordConfirm' => $password,
+]);
+check('H1 an e-mail address as the username is refused, and no account is made',
+    one($db, 'SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = ?', 's', [$emailH]) === 0
+    && one($db, 'SELECT COUNT(*) FROM `tblLocalAccounts` WHERE `username` = ?', 's', [$victimAddress]) === 0,
+    'HTTP ' . $postH['status']);
+check('H2 the refusal says what a username may use', str_contains($postH['body'], 'letters, numbers, dots, dashes and underscores'));
+
+// =============================================================================
 // G. PLANTS — every new guard switched off in the copy, and its check must go red
 // =============================================================================
 head('G. Plants: each guard, removed in a copy of the page, turns its check red');

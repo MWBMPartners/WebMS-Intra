@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 205; // twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29)
+const EXPECTED_CHECKS = 206; // one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29)
 
 function refuse(string $why): never
 {
@@ -3516,8 +3516,8 @@ $m16Named = array_values(array_unique($m16Named));
 sort($m16Named);
 $m16All = $P::problems();
 sort($m16All);
-ok('M16 Auth.php calls oauthError() 26 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all fourteen',
-    $m16Calls === 26 && $m16Bad === [] && $m16Named === $m16All,
+ok('M16 Auth.php calls oauthError() 27 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all fourteen',
+    $m16Calls === 27 && $m16Bad === [] && $m16Named === $m16All,
     $m16Calls . ' call(s); not by constant: ' . implode(', ', $m16Bad) . '; named ' . implode(',', $m16Named));
 
 // The driven half. Xena is signed in by Microsoft in M12's browser; each
@@ -3616,6 +3616,10 @@ ok('M22 the token fails the real signature check: the Account page says "' . $sa
 ok('M23 Microsoft names no e-mail address: the Account page says "' . $said($P::NO_EMAIL, 'Microsoft', true) . '", once', $ok, $why);
 [$ok, $why] = $judgeIn($failIn($xenaSso, 223, 'google', static fn (string $state): array => ['state' => $state, 'code' => STUB . json_encode(['email' => 'p1042r4.nosub@selftest.invalid', 'name' => 'x'])]), 'no_identity', 'Google', 223);
 ok('M24 Google names no subject: the Account page says "' . $said($P::NO_IDENTITY, 'Google', true) . '", once', $ok, $why);
+// M24b: Google says the address is NOT verified. It must never be used, or anybody
+// who could get Google to sign a token for a member's address could take their account.
+[$ok, $why] = $judgeIn($failIn($xenaSso, 223, 'google', static fn (string $state): array => ['state' => $state, 'code' => STUB . json_encode(['sub' => 'p1042r4-g-unverified', 'email' => 'p1042r4.unverified@selftest.invalid', 'email_verified' => false, 'name' => 'x'])]), 'no_identity', 'Google', 223);
+ok('M24b Google says the e-mail address is not verified: refused, the Account page says "' . $said($P::NO_IDENTITY, 'Google', true) . '", once', $ok, $why);
 
 // M25: a Google account from an organisation this portal does not accept.
 setting('auth.google.hostedDomain', 'p1042r4-only.invalid');

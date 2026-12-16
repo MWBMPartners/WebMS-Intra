@@ -83,7 +83,7 @@ async function stubFromRealPage() {
     // PHP blocks go first: the nonce's own `?>` would otherwise end a tag early
     // and leave `">` at the start of the script's body.
     const raw = (await readFile(PAGE_SOURCE, 'utf8')).replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
-    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)];
     const hit = tags.find((m) => /window\.Babel\s*=/.test(m[1]) === true);
     if (hit === undefined) { return null; }
     return hit[1];
@@ -97,7 +97,7 @@ async function stubFromRealPage() {
 async function hostFromRealPage() {
     // The nonce's own `?>` would end a tag early, so that attribute goes first.
     const raw = (await readFile(PAGE_SOURCE, 'utf8')).replace(/ nonce="<\?php[\s\S]*?\?>"/g, '');
-    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    const tags = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)];
     const hit = tags.find((m) => /window\.NoticeboardHost\s*=/.test(m[1]) === true);
     if (hit === undefined) { return null; }
     return hit[1]
@@ -135,6 +135,13 @@ ${stub === null ? '' : `<script>${stub}</script>`}
 </body></html>`;
 }
 
+/**
+ * A value written into script text that the browser will evaluate. JSON.stringify
+ * alone leaves `<`, U+2028 and U+2029 as they are, so those are escaped too.
+ */
+const jsValue = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+
 class Browser {
     constructor(ws) {
         this.ws = ws; this.next = 1; this.waiting = new Map(); this.session = null;
@@ -150,7 +157,7 @@ class Browser {
                 this.console.push((msg.params.args ?? []).map((a) => a.value ?? a.description ?? '?').join(' ')); return;
             }
             const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) { this.waiting.delete(msg.id); resolver(msg); }
+            if (typeof resolver === 'function') { this.waiting.delete(msg.id); resolver(msg); }
         });
     }
     send(method, params = {}, useSession = true) {
@@ -205,7 +212,7 @@ class Browser {
             'return Array.prototype.filter.call(document.scripts, function (s) { return /unpkg|babel/i.test(s.src); }).length;');
         return {
             mounted, loading, babelTags,
-            unpkg: this.requests.filter((u) => /unpkg\.com/.test(u)),
+            unpkg: this.requests.filter((u) => /^https?:\/\/(?:[^/]+\.)?unpkg\.com(?:[/:?]|$)/i.test(u)),
             babelMessage: this.console.concat(this.exceptions).some((l) => l.includes('not supported on this portal')),
         };
     }
@@ -301,7 +308,7 @@ async function main() {
         for (let i = 0; i < 200; i += 1) {
             try {
                 const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
+                wsUrl = (await (await fetch(`http://127.0.0.1:${Number.parseInt(chosen, 10)}/json/version`)).json()).webSocketDebuggerUrl;
                 break;
             } catch { await new Promise((r) => setTimeout(r, 100)); }
         }
@@ -354,7 +361,7 @@ async function main() {
 
         console.log('D. A refused save hands the board the reason');
         const ask = async (title) => {
-            await browser.evaluate(`window.__res = null; window.NoticeboardHost.savePoster({ title: ${JSON.stringify(title)} }).then(function (r) { window.__res = r; }); return 1;`);
+            await browser.evaluate(`window.__res = null; window.NoticeboardHost.savePoster({ title: ${jsValue(title)} }).then(function (r) { window.__res = r; }); return 1;`);
             await browser.waitFor('return window.__res !== null;', 'the save to finish');
             return browser.evaluate('return window.__res;');
         };

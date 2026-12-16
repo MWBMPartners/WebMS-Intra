@@ -72,8 +72,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - After you save something, or are refused, the portal now says so at the top of the next page. Many pages used to say nothing.
 - An invitation that could not be e-mailed now shows its link once, for you to copy and give to the person, instead of saying it was sent. Somebody invited at an address that already has an account can sign in and accept, and the acceptance form keeps what was typed after a refused attempt.
 - The only administrator can no longer lock everybody out. You cannot switch off your own account or untick your own administrator rights, and the portal refuses any change that would leave it, or one of its organisations, with no administrator.
-- - The leader's copy of an order of service, with its internal notes, and the confidence monitor are no longer open to every member.
-- - The duty roster, My volunteering and worship presentations are easier to use: your own duties are listed with proper dates, and you pick an event from a list instead of typing its number.
+- The leader's copy of an order of service, with its internal notes, and the confidence monitor are no longer open to every member.
+- The duty roster, My volunteering and worship presentations are easier to use: your own duties are listed with proper dates, and you pick an event from a list instead of typing its number.
 - Visitors: the public welcome form stays closed until a robot check (such as Cloudflare Turnstile) is set up, and the follow-up team is e-mailed when somebody fills it in.
 - Attendance: if a service has already been recorded, the portal says so before saving it a second time, and a form that could not be saved keeps what was typed.
 - Duty Roster: a duty can now be edited, and Manage Rota says whether a duty was added or saved, or why it was not.
@@ -89,6 +89,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - A new Gift Aid declaration now covers the past four years, as its wording says. Members can stop their own declaration or give a new address, and stopping one no longer removes the gifts made while it was in force from the tax claim. A treasurer can still mark a declaration as never valid.
 - A claim above the amount set in Admin, Settings (500 to start with) now needs a treasurer's approval as well as its department's. Treasurers see such claims on the Approvals page and are e-mailed when one is waiting.
 - An expense claim can no longer be deleted through the portal's API. The same request now withdraws it, keeping the claim, its receipts and any approvals already given.
+- Security: a Google sign-in is no longer matched to a member by e-mail address when Google itself says that address is not verified.
+- Security: a username chosen on an invitation can no longer be another member's e-mail address, which could make that member's own sign-in fail.
+- Security: a newsletter button or picture can no longer be given a script address, and the newsletter preview page now refuses to run scripts.
+- Security: text that members write in prayer requests, notes, biographies, project text and similar places can no longer be made to add hidden behaviour to a link, and a picture written next to a plain web address now stays a picture.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.
 - Putting older files over a newer database no longer lets the Upgrade page record the older version; it says plainly that the database is ahead.
 
