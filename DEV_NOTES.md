@@ -25502,3 +25502,9 @@ the only caller and holds the members-only rule. Four things were found by rende
 run sheet. The live controls stay administrator-only. The app ships switched off, and the router answers 403 for every
 address of an app that is off: a test of this gate must switch the app on first or every refusal passes for the wrong
 reason (the first run of `tools/service-plans-access-selftest.php` did exactly that).
+
+### A role type is retired, not deleted
+
+`tblRotaSlot.roleTypeID` and `tblRotaSwapRequest.slotID` both cascade, so deleting a role type deleted its whole
+history. `rota/role-types.php` locks the role's row, counts its duties and refuses when there are any. The foreign
+key is left as it is: the page is the only writer. Test: `tools/rota-manage-selftest.php`.

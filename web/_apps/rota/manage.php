@@ -113,7 +113,7 @@ $csrf = Auth::csrfToken();
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="col-md-3">
                     <label class="form-label small">Role</label>
-                    <select name="roleTypeID" class="form-select form-select-sm" required>
+                    <select name="roleTypeID" id="add-roleTypeID" class="form-select form-select-sm" required>
                         <?php foreach ($roleTypes as $rt): ?>
                             <option value="<?php echo (int) $rt['roleTypeID']; ?>"><?php echo htmlspecialchars((string) $rt['name'], ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endforeach; ?>
