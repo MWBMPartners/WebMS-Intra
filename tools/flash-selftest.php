@@ -349,6 +349,15 @@ $post('/announcements/manage', '/announcements/save', ['title' => '', 'body' => 
 $page = $http('GET', '/announcements/manage')['body'];
 check('A3 a refused announcement says why', $shown($page, 'Title and body are required.') === 1);
 
+head('A (continued). Announcements: what is typed, and what a list shows (P9)');
+$post('/announcements/manage', '/announcements/save', ['title' => '', 'body' => 'Words I spent an hour on.', 'priority' => 'normal']);
+$page = $http('GET', '/announcements/manage?edit=0')['body'];
+check('A4 a refused announcement comes back with the words still in it', str_contains($page, 'Words I spent an hour on.</textarea>'));
+check('A5 and only once', str_contains($http('GET', '/announcements/manage?edit=0')['body'], 'Words I spent an hour on.') === false);
+$post('/announcements/manage', '/announcements/save', ['title' => 'Selftest flash', 'body' => '**Join us** at 6pm.', 'priority' => 'normal', 'isPublished' => '1']);
+$list = $http('GET', '/announcements')['body'];
+check('A6 the list shows the words without the markdown marks', str_contains($list, 'Join us at 6pm.') && str_contains($list, '**Join') === false);
+
 head('B. A page that prints its own copy');
 $post('/directory/my-settings', '/directory/save', ['displayBio' => 'Selftest']);
 $page = $http('GET', '/directory/my-settings')['body'];

@@ -586,7 +586,7 @@ $firstRunManual = \Portal\Core\App::isRootAdmin() === true
                     </a>
                 </strong>
                 <span class="d-block small">
-                    <?php echo htmlspecialchars(mb_strimwidth(strip_tags($pAnn['body']), 0, 120, '...'), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\Markdown::excerpt((string) $pAnn['body'], 120), ENT_QUOTES, 'UTF-8'); ?>
                 </span>
             </div>
         </div>

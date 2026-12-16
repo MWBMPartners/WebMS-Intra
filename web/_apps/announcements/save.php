@@ -59,10 +59,21 @@ if (App::isAdmin() !== true) {
     exit();
 }
 
+// 📝 What the person typed, kept for ONE redraw of the form when the save is
+//    refused. Without this a refusal answered with an empty form and the whole
+//    announcement had to be written again.
+$keepTyped = static function (): int {
+    $id   = is_numeric($_POST['announcementID'] ?? null) === true ? (int) $_POST['announcementID'] : 0;
+    $text = static fn (string $key): string => is_string($_POST[$key] ?? null) === true ? $_POST[$key] : '';
+    $_SESSION['announcement_draft'] = ['id' => $id, 'title' => $text('title'), 'body' => $text('body')];
+
+    return $id;
+};
+
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('announcements/manage'));
+    header('Location: ' . Site::url('announcements/manage') . '?edit=' . $keepTyped());
     exit();
 }
 
@@ -80,6 +91,7 @@ $expiresAt      = trim($_POST['expiresAt'] ?? '') !== '' ? $_POST['expiresAt'] :
 
 // 🔍 Validate
 if ($title === '' || $body === '') {
+    $keepTyped();
     $_SESSION['flash_msg']  = 'Title and body are required.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('announcements/manage') . '?edit=' . $announcementId);

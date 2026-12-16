@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- **Announcements polish (people sweep P9).** Excerpts come from the rendered text (`Markdown::excerpt()`); a refused save keeps the typed title and body for one redraw.
 - **Shared Wi-Fi and plainer sign-in words (people sweep P8).** The per-address limit ships as 25 (migration 310, only while still 5); the per-name limit stays 10.
 - **Directory privacy choices (people sweep P7).** "Team-mates" and "Public (no login)" are no longer offered (they never did what they said); empty details draw no heading.
 - **Organisation logo and set-up checklist (people sweep P6).** `Site::branding('logo')` answers the installed brand's logo when none was chosen; the checklist ticks the name only once it is changed. The installer's name question is not part of this.

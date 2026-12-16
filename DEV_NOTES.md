@@ -6,6 +6,11 @@
 ---
 
 
+### Announcement excerpts and drafts (people sweep P9)
+
+`Markdown::excerpt()` renders and then takes the text, for the announcements list and the dashboard card. A refused `announcements/save` puts the typed title and body in `$_SESSION['announcement_draft']`, taken once by `announcements/manage`. Tests: A4-A6 of `tools/flash-selftest.php`.
+
+
 ### The per-address sign-in limit (people sweep P8)
 
 `auth.rateLimit.maxAttempts` ships as 25. Migration 310 changes the row only while it holds 5. The pages that borrow the sign-in tally as their first check (public forms, the anonymous prayer form, forgot-password) inherit the new number.
