@@ -58,6 +58,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - After you save something, or are refused, the portal now says so at the top of the next page. Many pages used to say nothing.
 - An invitation that could not be e-mailed now shows its link once, for you to copy and give to the person, instead of saying it was sent. Somebody invited at an address that already has an account can sign in and accept, and the acceptance form keeps what was typed after a refused attempt.
 - The only administrator can no longer lock everybody out. You cannot switch off your own account or untick your own administrator rights, and the portal refuses any change that would leave it, or one of its organisations, with no administrator.
+- Attendance: if a service has already been recorded, the portal says so before saving it a second time, and a form that could not be saved keeps what was typed.
 - Duty Roster: a duty can now be edited, and Manage Rota says whether a duty was added or saved, or why it was not.
 - Duty Roster: deleting a role type no longer deletes its duties. A role type that any duty uses can be retired instead, and brought back later.
 - Only administrators, and people an administrator has given the new Service Plan Editor role, can create, change or publish a service plan. Before this, any signed-in member could rewrite any service plan and put it on the public web. Members can still read and print them. After upgrading, run the database upgrade so the new role appears.

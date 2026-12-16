@@ -161,6 +161,29 @@ if ($editSession === null && $copyFrom === 'last' && $copyServiceType > 0) {
     }
 }
 
+// 📝 What the person typed the last time Save was refused (record/save.php),
+//    shown once and only on the form it came from: the create form, or the
+//    edit form of that same session.
+$old = $_SESSION['attendance_old'] ?? null;
+unset($_SESSION['attendance_old']);
+if (is_array($old) === false || (int) $old['sessionID'] !== ($editSession !== null ? (int) $editSession['sessionID'] : 0)) {
+    $old = null;
+}
+$formValues = $editSession ?? [];
+if ($old !== null) {
+    $formValues = [
+        'serviceTypeID' => $old['serviceTypeID'],
+        'sessionDate'   => $old['sessionDate'],
+        'sessionTime'   => $old['sessionTime'],
+        'eventID'       => $old['eventID'],
+        'notes'         => $old['notes'],
+    ];
+    $copyServiceType = (int) $old['serviceTypeID'];
+}
+$selectedType  = (int) ($formValues['serviceTypeID'] ?? $copyServiceType);
+$selectedEvent = (int) ($formValues['eventID'] ?? 0);
+$duplicateKey  = $old !== null ? (string) $old['duplicateKey'] : '';
+
 // 📋 Flash message
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
 $flashType = $_SESSION['flash_type'] ?? 'info';
@@ -311,8 +334,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             return $t['parentID'] === null;
                         });
                         foreach ($topLevel as $parent) {
-                            $selected = (($editSession !== null && (int) $editSession['serviceTypeID'] === (int) $parent['serviceTypeID'])
-                                || ($editSession === null && $copyServiceType === (int) $parent['serviceTypeID'])) ? 'selected' : '';
+                            $selected = $selectedType === (int) $parent['serviceTypeID'] ? 'selected' : '';
                             echo '<option value="' . (int) $parent['serviceTypeID'] . '" ' . $selected . '>'
                                . htmlspecialchars($parent['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
 
@@ -321,8 +343,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 return $c['parentID'] !== null && (int) $c['parentID'] === (int) $parent['serviceTypeID'];
                             });
                             foreach ($children as $child) {
-                                $childSelected = (($editSession !== null && (int) $editSession['serviceTypeID'] === (int) $child['serviceTypeID'])
-                                    || ($editSession === null && $copyServiceType === (int) $child['serviceTypeID'])) ? 'selected' : '';
+                                $childSelected = $selectedType === (int) $child['serviceTypeID'] ? 'selected' : '';
                                 echo '<option value="' . (int) $child['serviceTypeID'] . '" ' . $childSelected . '>'
                                    . '&nbsp;&nbsp;&nbsp;&mdash; ' . htmlspecialchars($child['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
                             }
@@ -335,14 +356,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-12 col-md-3">
                     <label for="sessionDate" class="form-label">Date <span class="text-danger">*</span></label>
                     <input type="date" name="sessionDate" id="sessionDate" class="form-control" required
-                           value="<?php echo htmlspecialchars($editSession['sessionDate'] ?? date('Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>">
+                           value="<?php echo htmlspecialchars($formValues['sessionDate'] ?? date('Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <!-- 🕐 Time -->
                 <div class="col-12 col-md-3">
                     <label for="sessionTime" class="form-label">Time <small class="text-muted">(optional)</small></label>
                     <input type="time" name="sessionTime" id="sessionTime" class="form-control"
-                           value="<?php echo htmlspecialchars($editSession['sessionTime'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                           value="<?php echo htmlspecialchars($formValues['sessionTime'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <!-- 📅 Link to Event (optional) -->
@@ -352,8 +373,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <option value="">— No linked event —</option>
                         <?php foreach ($recentEvents as $ev): ?>
                             <?php
-                            $evSelected = ($editSession !== null && $editSession['eventID'] !== null
-                                && (int) $editSession['eventID'] === (int) $ev['eventID']) ? 'selected' : '';
+                            $evSelected = $selectedEvent === (int) $ev['eventID'] ? 'selected' : '';
                             // #777: a wall-clock reading on the event's own clock. `new
                             // DateTime()` of it moved a reading inside the hour the clocks
                             // skip -- onto the NEXT DAY in a zone that skips 23:00.
@@ -371,7 +391,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <label for="notes" class="form-label">Notes <small class="text-muted">(optional)</small></label>
                     <input type="text" name="notes" id="notes" class="form-control"
                            placeholder="e.g. Combined service, guest speaker"
-                           value="<?php echo htmlspecialchars($editSession['notes'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                           value="<?php echo htmlspecialchars($formValues['notes'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
             </div>
         </div>
@@ -391,7 +411,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
 
             <div id="countRows">
-                <?php if ($editSession !== null && count($editCounts) > 0): ?>
+                <?php if ($old !== null && count($old['groups']) > 0): ?>
+                    <!-- 📝 What was typed before Save was refused -->
+                    <?php foreach ($old['groups'] as $idx => $oldLabel): ?>
+                        <div class="row g-2 mb-2 count-row">
+                            <div class="col-6 col-md-5">
+                                <input type="text" name="groups[]" class="form-control form-control-sm"
+                                       placeholder="Group label (e.g. Adults)"
+                                       value="<?php echo htmlspecialchars((string) $oldLabel, ENT_QUOTES, 'UTF-8'); ?>" required>
+                            </div>
+                            <div class="col-4 col-md-3">
+                                <input type="number" name="counts[]" class="form-control form-control-sm count-input"
+                                       min="0" placeholder="0"
+                                       value="<?php echo htmlspecialchars((string) ($old['counts'][$idx] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" required>
+                            </div>
+                            <div class="col-2 col-md-2">
+                                <?php if ($idx > 0): ?>
+                                    <button type="button" class="btn btn-sm btn-outline-danger remove-row" title="Remove">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                <?php elseif ($editSession !== null && count($editCounts) > 0): ?>
                     <!-- ✏️ Populate with existing counts -->
                     <?php foreach ($editCounts as $idx => $cnt): ?>
                         <div class="row g-2 mb-2 count-row">
@@ -474,7 +517,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 
     <!-- 💾 Submit -->
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        <?php if ($duplicateKey !== ''): ?>
+            <input type="hidden" name="duplicateOf" value="<?php echo htmlspecialchars($duplicateKey, ENT_QUOTES, 'UTF-8'); ?>">
+            <button type="submit" class="btn btn-warning" name="confirmDuplicate" value="1">Record anyway</button>
+        <?php endif; ?>
         <button type="submit" class="btn btn-primary">
             <i class="fa-solid fa-floppy-disk me-1"></i>
             <?php echo $editSession !== null ? 'Save Changes' : 'Save Attendance'; ?>

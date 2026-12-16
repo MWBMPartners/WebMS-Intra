@@ -25514,3 +25514,10 @@ key is left as it is: the page is the only writer. Test: `tools/rota-manage-self
 `rota/slot-save.php` adds and edits in one transaction; an edit locks the duty's row first. A changed person cancels
 pending swap requests and clears `reminderSentAt`; a changed date clears `reminderSentAt` only. Times are clock
 readings and are compared as text; a duty that runs past midnight cannot be entered with an end time.
+
+### Recording the same service twice
+
+`attendance/record/save.php` looks for a session with the same organisation, type, date and time before a create, and
+warns once (name only, never a count: D-109). The confirmation carries the type, date and time it was given about. It
+is a warning, not a rule, so two presses at the same moment can still both save. Test:
+`tools/attendance-record-selftest.php`.
