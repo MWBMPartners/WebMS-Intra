@@ -159,6 +159,20 @@ if ($canWrite === true) {
     $eventChoices = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 }
+// An event that has been removed, or that came from an outside calendar, is not
+// in the list above. It still needs an option of its own, or the box would open
+// on "No event" and the next Save would untie the presentation from it (#1221).
+// It is deliberately not named: this viewer may not be allowed to see it.
+$tiedToUnlisted = 0;
+if ($canWrite === true && $plan['eventID'] !== null) {
+    $tiedToUnlisted = (int) $plan['eventID'];
+    foreach ($eventChoices as $choice) {
+        if ((int) $choice['eventID'] === $tiedToUnlisted) {
+            $tiedToUnlisted = 0;
+            break;
+        }
+    }
+}
 
 $pageTitle = $isNew === true ? 'New worship presentation' : (string) $plan['name'];
 $csrf      = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
@@ -195,6 +209,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <label class="form-label small" for="plan-eventID">For which event?<?php echo App::isAdmin() === true ? ' (optional)' : ''; ?></label>
                     <select name="eventID" id="plan-eventID" class="form-select form-select-sm"<?php echo App::isAdmin() === true ? '' : ' required'; ?>>
                         <option value=""><?php echo App::isAdmin() === true ? 'No event (a template)' : 'Choose one of your events'; ?></option>
+                        <?php if ($tiedToUnlisted > 0): ?>
+                            <option value="<?php echo $tiedToUnlisted; ?>" selected>The event it is already tied to (no longer listed)</option>
+                        <?php endif; ?>
                         <?php foreach ($eventChoices as $choice): ?>
                             <option value="<?php echo (int) $choice['eventID']; ?>"<?php echo (int) $choice['eventID'] === (int) ($plan['eventID'] ?? 0) ? ' selected' : ''; ?>><?php echo htmlspecialchars((string) $choice['eventName'] . ' (' . \Portal\Core\I18n::formatClockDateTime((string) $choice['startDateTime'], 'j M Y') . ')', ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endforeach; ?>

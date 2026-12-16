@@ -585,5 +585,144 @@ foreach (['editor' => $editor, 'administrator' => $admin] as $label => $who) {
     check("F the {$label} can watch the confidence monitor", $http('GET', '/service-plans/confidence?id=' . $p)['status'], 200);
 }
 
+echo "G. Capability service.confidence gives the monitor, and nothing else (#1221)\n";
+$av = $makePerson('av', false);
+$avRoleKey = $tag . 'avteam';
+$db->query("INSERT INTO tblRoles (siteID, roleKey, roleName) VALUES ({$siteId}, '{$avRoleKey}', 'AV team {$tag}')");
+$avRoleId = (int) $db->insert_id;
+$db->query("INSERT INTO tblUserRoles (userID, roleID, siteID) VALUES ({$av['id']}, {$avRoleId}, {$siteId})");
+register_shutdown_function(static function () use ($db, $av, $siteId, $avRoleId): void {
+    @unlink($av['jar']);
+    $db->query("DELETE FROM tblCapabilityMap WHERE siteID = {$siteId} AND capabilityKey = 'service.confidence'");
+    $db->query("DELETE FROM tblUserRoles WHERE roleID = {$avRoleId}");
+    $db->query("DELETE FROM tblRoles WHERE roleID = {$avRoleId}");
+    $db->query("DELETE FROM tblActivityLogs WHERE userID = {$av['id']}");
+    $db->query("DELETE FROM tblLocalAccounts WHERE userID = {$av['id']}");
+    $db->query("DELETE FROM tblUserSites WHERE userID = {$av['id']}");
+    $db->query("DELETE FROM tblUsers WHERE userID = {$av['id']}");
+});
+$signInAs($av);
+check('G before the organisation points it at their role, the monitor refuses them', $http('GET', '/service-plans/confidence?id=' . $p)['status'], 403);
+check('G ...and so does the message poll', $http('GET', '/service-plans/message-poll?id=' . $p)['status'], 403);
+check('G ...and the plan offers them no monitor button', str_contains($http('GET', '/service-plans/edit?id=' . $p)['body'], 'service-plans/confidence'), false);
+$db->query("INSERT INTO tblCapabilityMap (siteID, capabilityKey, decidedAtUtc) VALUES ({$siteId}, 'service.confidence', UTC_TIMESTAMP())");
+$mapId = (int) $db->insert_id;
+$db->query("INSERT INTO tblCapabilityMapRole (mapID, siteID, roleKey) VALUES ({$mapId}, {$siteId}, '{$avRoleKey}')");
+check('G pointed at their role, they can watch the monitor', $http('GET', '/service-plans/confidence?id=' . $p)['status'], 200);
+$r = $http('GET', '/service-plans/message-poll?id=' . $p);
+check('G ...and receive the operator message', [$r['status'], str_contains($r['body'], 'operator-cue-' . $tag)], [200, true]);
+$avView = $http('GET', '/service-plans/edit?id=' . $p);
+check('G ...and the plan offers them the monitor button', str_contains($avView['body'], 'service-plans/confidence'), true);
+check('G ...but no form that changes the plan', preg_match('#action="[^"]*/service-plans/(save|item-save|share)"#', $avView['body']), 0);
+check('G ...and not the internal notes', str_contains($avView['body'], 'leader-only-' . $tag), false);
+check('G ...and not the leader printout', str_contains($http('GET', '/service-plans/print?id=' . $p . '&version=leader')['body'], 'leader-only-' . $tag), false);
+check('G ...and not the operator view', $http('GET', '/service-plans/live?id=' . $p)['status'], 403);
+foreach ($writes as $label => [$path, $fields]) {
+    $before = $snapshot();
+    $r = $post($path, $fields);
+    check("G {$label}: refused with 403", $r['status'], 403);
+    check("G {$label}: nothing changed", $snapshot(), $before);
+}
+
+echo "H. Saving a worship presentation keeps it tied to its event (#1221)\n";
+$tied = static function () use ($db, $slidesId) {
+    $v = $db->query("SELECT eventID FROM tblServicePlans WHERE planID = {$slidesId}")->fetch_assoc()['eventID'];
+    return $v === null ? null : (int) $v;
+};
+$save = static function (array $extra) use ($post, $sid, $tag): array {
+    return $post('/worship/plan/save', ['action' => 'save-metadata', 'planID' => $sid, 'name' => 'Slides ' . $tag, 'isActive' => '1'] + $extra);
+};
+$signInAs($lead);
+$save(['eventID' => '']);
+check('H a coordinator posting an empty event does not untie it', $tied(), $eventId);
+$save([]);
+check('H a post with no event field at all does not untie it', $tied(), $eventId);
+$signInAs($admin);
+$save([]);
+check('H ...nor for an administrator', $tied(), $eventId);
+$db->query("UPDATE tblEvents SET isDeleted = 1 WHERE eventID = {$eventId}");
+$form = $http('GET', '/worship/plan?id=' . $sid);
+check('H with the event removed, the form still opens on it and not on "No event"', preg_match('#<option value="' . $eventId . '" selected>The event it is already tied to#', $form['body']), 1);
+$r = $save(['eventID' => (string) $eventId]);
+check('H ...and saving it keeps the tie', [$r['status'], $tied()], [302, $eventId]);
+$r = $post('/worship/plan/save', ['action' => 'save-metadata', 'planID' => (string) $templateId, 'name' => 'Template ' . $tag, 'eventID' => (string) $eventId]);
+check('H a DIFFERENT presentation cannot be tied to the removed event', $r['status'], 404);
+$db->query("UPDATE tblEvents SET isDeleted = 0 WHERE eventID = {$eventId}");
+$save(['eventID' => '']);
+check('H an administrator choosing "No event" still unties it', $tied(), null);
+$db->query("UPDATE tblServicePlans SET eventID = {$eventId} WHERE planID = {$slidesId}");
+
+echo "I. The projector address comes from the portal's saved address, not the request (#1221)\n";
+$urlWas = $db->query("SELECT settingValue FROM tblSettings WHERE settingKey = 'site.url' AND siteID IS NULL")->fetch_assoc();
+$putUrlBack = static function () use ($db, $urlWas): void {
+    if ($urlWas === null) {
+        $db->query("DELETE FROM tblSettings WHERE settingKey = 'site.url' AND siteID IS NULL");
+        return;
+    }
+    $safe = $db->real_escape_string((string) $urlWas['settingValue']);
+    $db->query("UPDATE tblSettings SET settingValue = '{$safe}' WHERE settingKey = 'site.url' AND siteID IS NULL");
+};
+register_shutdown_function($putUrlBack);
+if ($urlWas === null) {
+    $db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, 'site.url', 'https://portal.example.org')");
+} else {
+    $db->query("UPDATE tblSettings SET settingValue = 'https://portal.example.org' WHERE settingKey = 'site.url' AND siteID IS NULL");
+}
+$r = $http('GET', '/worship/present?planID=' . $sid);
+check('I the operator console opens', $r['status'], 200);
+check('I the display address starts with the saved address', str_contains($r['body'], 'https://portal.example.org/worship/display?t='), true);
+check('I ...and not with the address the request arrived on', str_contains($r['body'], '127.0.0.1:' . $port . '/worship/display'), false);
+$putUrlBack();
+
+echo "J. Manage Types: \"Add suggested service types\" (#1221)\n";
+$db->query("INSERT INTO tblSites (siteName, siteKey) VALUES ('unused {$tag}', 'unused-{$tag}')");
+$otherSite = (int) $db->insert_id;
+$attKey = 'attendance.enabled';
+$attWas = $db->query("SELECT settingValue FROM tblSettings WHERE settingKey = '{$attKey}' AND siteID IS NULL")->fetch_assoc();
+if ($attWas === null) {
+    $db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, '{$attKey}', '1')");
+} else {
+    $db->query("UPDATE tblSettings SET settingValue = '1' WHERE settingKey = '{$attKey}' AND siteID IS NULL");
+}
+$typesBefore = (int) ($db->query('SELECT COALESCE(MAX(serviceTypeID), 0) AS n FROM tblAttendanceServiceTypes')->fetch_assoc()['n']);
+register_shutdown_function(static function () use ($db, $otherSite, $typesBefore, $attKey, $attWas): void {
+    $db->query("DELETE FROM tblAttendanceServiceTypes WHERE serviceTypeID > {$typesBefore}");
+    $db->query("DELETE FROM tblSites WHERE siteID = {$otherSite}");
+    if ($attWas === null) {
+        $db->query("DELETE FROM tblSettings WHERE settingKey = '{$attKey}' AND siteID IS NULL");
+    } else {
+        $safe = $db->real_escape_string((string) $attWas['settingValue']);
+        $db->query("UPDATE tblSettings SET settingValue = '{$safe}' WHERE settingKey = '{$attKey}' AND siteID IS NULL");
+    }
+});
+$suggested = ['Morning Service', 'Evening Service', 'Communion Service', 'Prayer Meeting', 'Bible Study', 'Youth Meeting', "Children's Service"];
+$inList = implode(',', array_map(static fn (string $n): string => "'" . $db->real_escape_string($n) . "'", $suggested));
+$typeCount = static function () use ($db, $siteId): int {
+    return (int) $db->query("SELECT COUNT(*) AS n FROM tblAttendanceServiceTypes WHERE siteID = {$siteId}")->fetch_assoc()['n'];
+};
+$have = (int) $db->query("SELECT COUNT(*) AS n FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeName IN ({$inList})")->fetch_assoc()['n'];
+if ($have !== 0) {
+    refuse('the test database already holds some of the suggested service types');
+}
+// One of them already exists, in other capitals and switched off.
+$db->query("INSERT INTO tblAttendanceServiceTypes (siteID, typeName, typeSlug, isActive) VALUES ({$siteId}, 'PRAYER MEETING', 'our-own-{$tag}', 0)");
+$startCount = $typeCount();
+$signInAs($member);
+$r = $post('/attendance/manage/save', ['action' => 'add-suggested']);
+check('J a plain member is refused and nothing is added', [$r['status'], $typeCount()], [403, $startCount]);
+$signInAs($admin);
+$pageJ = $http('GET', '/attendance/manage');
+check('J the administrator sees the button', str_contains($pageJ['body'], 'Add suggested service types'), true);
+$http('POST', '/attendance/manage/save', ['csrf_token' => 'wrong', 'action' => 'add-suggested']);
+check('J a wrong form token adds nothing', $typeCount(), $startCount);
+$http('GET', '/attendance/manage/save?action=add-suggested');
+check('J a GET adds nothing', $typeCount(), $startCount);
+$post('/attendance/manage/save', ['action' => 'add-suggested']);
+check('J one press adds the six that were missing', $typeCount(), $startCount + 6);
+check('J the switched-off one was not duplicated or switched back on', array_map('intval', array_values($db->query("SELECT COUNT(*) AS n, MAX(isActive) AS a FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeName = 'Prayer Meeting'")->fetch_assoc())), [1, 0]);
+check('J nothing was added to another organisation', (int) $db->query("SELECT COUNT(*) AS n FROM tblAttendanceServiceTypes WHERE siteID = {$otherSite}")->fetch_assoc()['n'], 0);
+$post('/attendance/manage/save', ['action' => 'add-suggested']);
+check('J a second press adds nothing', $typeCount(), $startCount + 6);
+
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

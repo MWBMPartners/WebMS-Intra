@@ -3441,10 +3441,7 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'visitors.enabled',                   '1', '1', 0),
-    (NULL, 'visitors.coordinator_role',          'visitor_coordinator', 'visitor_coordinator', 0),
     (NULL, 'visitors.followup_initial_days',     '7',  '7',  0),
-    (NULL, 'visitors.followup_followup_days',    '30', '30', 0),
-    (NULL, 'visitors.followup_final_days',       '90', '90', 0),
     (NULL, 'visitors.public_capture_enabled',    '0',  '0',  0),
     (NULL, 'visitors.displayName',               'Visitor Tracking', 'Visitor Tracking', 0),
     (NULL, 'visitors.displayIcon',               'fa-solid fa-user-plus', 'fa-solid fa-user-plus', 0)
@@ -12163,6 +12160,16 @@ DELETE FROM `tblSettings` WHERE `settingKey` IN (
 );
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('322_expense_dead_settings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 327_visitor_dead_settings.sql (#1221) ──────────────────────────────
+DELETE FROM `tblSettings` WHERE `settingKey` IN (
+    'visitors.coordinator_role',
+    'visitors.followup_followup_days',
+    'visitors.followup_final_days'
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('327_visitor_dead_settings.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

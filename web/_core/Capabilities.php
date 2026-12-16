@@ -326,6 +326,18 @@ final class Capabilities
     public const SERVICE_PLANS_EDIT = 'serviceplans.edit';
 
     /**
+     * #1221: who, beside administrators, service plan editors and the people
+     * presenting in a plan, may watch a service's CONFIDENCE MONITOR (the
+     * full-screen clock and the operator's messages). For sound, projection
+     * and stage teams. Watching only: it gives no editing, no publishing and
+     * no internal notes. Asked in ONE place,
+     * `ServicePlanAccess::mayWatchMonitor()`. Ships pointing at
+     * `service_plan_editor`, whose holders could already watch, so nobody's
+     * access changes until an organisation points it at a role of its own.
+     */
+    public const SERVICE_CONFIDENCE = 'service.confidence';
+
+    /**
      * Every field an entry in either list MUST declare, in the order the
      * entries are written.
      *
@@ -1159,6 +1171,25 @@ final class Capabilities
                 'web/_apps/service-plans/share.php',
                 'web/_apps/worship/plan.php',
                 'web/_apps/worship/plan-link.php',
+            ],
+        ],
+
+        // #1221: the confidence monitor on its own, for sound, projection and
+        // stage teams. See the constant's note: watching only.
+        self::SERVICE_CONFIDENCE => [
+            'label' => 'Watch the confidence monitor',
+            'opens' => 'The full-screen confidence monitor for a service plan: the clock, how long the '
+                . 'service has been running, and the messages the operator sends to it. Meant for sound, '
+                . 'projection and stage teams. It does not allow changing or publishing a plan, sending a '
+                . 'message, or reading a plan\'s internal notes.',
+            'standard' => ['service_plan_editor'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'emptyMeans' => 'No role will open the confidence monitor through this setting. Administrators '
+                . 'of this organisation, anybody who may edit service plans, and anybody presenting in a '
+                . 'plan will still be able to watch it.',
+            'askedAt' => [
+                'web/_core/ServicePlanAccess.php',
             ],
         ],
     ];

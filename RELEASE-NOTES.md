@@ -21,6 +21,15 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Saving a worship presentation no longer unties it from its event when that event has since been removed
+  from the calendar or came from another calendar.
+- The address to copy for the projector's screen now uses the portal's own saved web address.
+- Sound, projection and stage volunteers can be allowed to watch a service's confidence monitor without
+  being able to change or publish service plans: on the Roles page, point "Watch the confidence monitor"
+  at their role.
+- Attendance, Manage Types has a new button, "Add suggested service types", which adds any of the usual
+  church service types you do not have yet.
+- Three First-time Visitors settings that did nothing have been removed from the Settings page.
 - The Event suggestions page shows only the result of an approval or a rejection. A message left by another
   page is no longer printed there, and waits for the page it belongs to.
 - Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.

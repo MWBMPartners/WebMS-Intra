@@ -161,6 +161,50 @@ if ($action === 'toggle') {
     exit();
 }
 
+// -----------------------------------------------------------------------------
+// ✨ Add the usual service types this organisation does not have yet (#1221)
+// -----------------------------------------------------------------------------
+// The list is fixed here: nothing about what is added comes from the request.
+// A type counts as already there if ANY of this organisation's types has the
+// name (the database compares ignoring capitals) or the slug, switched off ones
+// included, so a type somebody deliberately deactivated is not brought back and
+// a second press adds nothing.
+if ($action === 'add-suggested') {
+    $suggested = [
+        'morning-service'    => 'Morning Service',
+        'evening-service'    => 'Evening Service',
+        'communion-service'  => 'Communion Service',
+        'prayer-meeting'     => 'Prayer Meeting',
+        'bible-study'        => 'Bible Study',
+        'youth-meeting'      => 'Youth Meeting',
+        'childrens-service'  => "Children's Service",
+    ];
+    $added = 0;
+    $stmt = $mysqli->prepare(
+        'INSERT INTO `tblAttendanceServiceTypes` (`siteID`, `typeName`, `typeSlug`) '
+        . 'SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS ('
+        . 'SELECT 1 FROM `tblAttendanceServiceTypes` WHERE `siteID` = ? AND (`typeName` = ? OR `typeSlug` = ?))'
+    );
+    foreach ($suggested as $slug => $typeName) {
+        $stmt->bind_param('ississ', $siteId, $typeName, $slug, $siteId, $typeName, $slug);
+        $stmt->execute();
+        $added += max(0, (int) $stmt->affected_rows);
+    }
+    $stmt->close();
+
+    if ($added > 0) {
+        Logger::activity('AttendanceTypeCreated', 'Added ' . $added . ' suggested service type(s)', $userId);
+        $_SESSION['flash_msg'] = $added === 1
+            ? 'One suggested service type was added. You can switch off any you do not use.'
+            : $added . ' suggested service types were added. You can switch off any you do not use.';
+    } else {
+        $_SESSION['flash_msg'] = 'You already have all the suggested service types, so nothing was added.';
+    }
+    $_SESSION['flash_type'] = 'success';
+    header('Location: ' . Site::url('attendance/manage'));
+    exit();
+}
+
 // 🚫 Unknown action
 $_SESSION['flash_msg']  = 'Unknown action.';
 $_SESSION['flash_type'] = 'warning';

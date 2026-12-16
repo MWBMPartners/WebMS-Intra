@@ -29,10 +29,15 @@ final class ServicePlanAccess
      * for whoever is leading, and a preacher or reader is often an ordinary
      * member, so somebody named as the presenter of one of the plan's
      * sections may watch it too. It carries no section notes.
+     *
+     * Sound, projection and stage volunteers need it and neither edit plans
+     * nor present, so it also opens for Capabilities::SERVICE_CONFIDENCE
+     * (#1221). That capability is asked HERE and nowhere else, and it must not
+     * be added to maySeeNotes() or to any handler: it is for watching.
      */
     public static function mayWatchMonitor(\mysqli $db, int $planId, int $siteId): bool
     {
-        if (self::maySeeNotes() === true) {
+        if (self::maySeeNotes() === true || App::can(Capabilities::SERVICE_CONFIDENCE) === true) {
             return true;
         }
         $userId = (int) ($_SESSION['user_id'] ?? 0);
