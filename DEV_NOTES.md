@@ -25596,3 +25596,12 @@ A new claim is e-mailed to the department's approvers and the treasurers; with n
 ### P8: refunds
 
 A full refund (from the Payments page, a Stripe `charge.refunded` with `refunded: true`, or a PayPal refund notice for the whole amount) marks the gift the payment recorded as `refundedAt` (migration 321) and un-pays a project pledge it paid. `Giving::countsSql()` is the clause statements, the Gift Aid claim file and totals ask; a new query that adds up gifts must ask it. A part refund changes no gift and is logged for a treasurer. Bank reconciliation is unchanged: the credit really arrived.
+
+### Money sweep P9: Gift Aid only where it applies, and dead settings removed
+
+- `Giving::giftAidOffered($siteId)` is the one answer to whether Gift Aid is offered: only where
+  `Countries::ofOrganisation()` is `GB` (an unknown country is not GB). It hides the My Giving button
+  (unless the member already has a declaration, which they must still be able to stop), the new-declaration
+  form and the HMRC CSV link, and `gad-save` refuses a posted acceptance. It changes no stored gift or claim,
+  the export address itself still answers a treasurer, and the "left out of the claim file" note still shows.
+- Migration 322 deletes eight `expenses.*` settings nothing read. `site.replyToEmail` is a different key and is read.

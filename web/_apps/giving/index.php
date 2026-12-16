@@ -77,10 +77,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endif; ?>
         <a href="<?php echo htmlspecialchars(Site::url('giving/campaigns'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-bullseye me-1"></i>Campaigns</a>
         <a href="<?php echo htmlspecialchars(Site::url('giving/my-statement'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-pdf me-1"></i>Year-end statement</a>
+        <?php if (Giving::giftAidOffered(Site::id()) === true || $hasDeclaration === true): ?>
         <a href="<?php echo htmlspecialchars(Site::url('giving/gift-aid'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-<?php echo $hasDeclaration === true ? 'success' : 'warning'; ?> btn-sm">
             <i class="fa-solid fa-file-signature me-1"></i>Gift Aid
             <?php if ($hasDeclaration === false): ?>(needed)<?php endif; ?>
         </a>
+        <?php endif; ?>
         <?php if (Giving::canManage() === true): ?>
             <a href="<?php echo htmlspecialchars(Site::url('giving/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-gear me-1"></i>Manage</a>
         <?php endif; ?>

@@ -405,7 +405,7 @@ foreach (['expenses', 'giving', 'projects'] as $app) {
     $setting($app . '.enabled', '1');
 }
 $setting('org.currency', 'GBP');
-$setting('org.country', 'GB');
+$setting('org.address.countryCode', 'GB');
 
 $admin     = $makePerson('admin', true);
 $member    = $makePerson('member', false);
@@ -824,7 +824,37 @@ $mkPaid('pi_pledge_' . $tag, 5000, 'pledge', (string) $paidPledge);
 $refundNotice('pi_pledge_' . $tag, true, $secret);
 check('H a pledge paid online and refunded is unpaid again', $val('SELECT fulfilledAt IS NULL FROM tblProjectPledge WHERE pledgeID = ?', [$paidPledge]), '1');
 
-/*@@SECTIONS@@*/
+
+// ── I. Gift Aid is offered only in the UK; unread settings are gone (P9) ────
+echo "\nI. Gift Aid by country, and the statement label\n";
+$iUser = $makePerson('igiver', false);
+$signInAs($iUser);
+$setting('org.address.countryCode', 'GB');
+$pageGB = $http('GET', '/giving', [], []);
+check('I01 in the UK the My Giving page offers Gift Aid', strpos($pageGB['body'], 'giving/gift-aid') !== false, true);
+$setting('org.address.countryCode', 'FR');
+$pageFR = $http('GET', '/giving', [], []);
+check('I02 outside the UK it does not', strpos($pageFR['body'], '</html>') !== false && strpos($pageFR['body'], 'giving/gift-aid') === false, true);
+$gaFR = $http('GET', '/giving/gift-aid', [], []);
+check('I03 outside the UK the Gift Aid page has no acceptance form', strpos($gaFR['body'], 'data-gift-aid-not-offered') !== false && strpos($gaFR['body'], 'value="accept"') === false, true);
+$send('/giving/gad-save', ['action' => 'accept', 'address' => '1 Rue Neuve', 'postcode' => '75001']);
+check('I04 outside the UK a posted declaration is refused', (int) $val('SELECT COUNT(*) FROM `tblGiftAidDeclaration` WHERE `donorID` = ' . (int) $iUser['id']) === 0, true);
+$q("INSERT INTO `tblGiftAidDeclaration` (`siteID`, `donorID`, `status`, `validFrom`, `address`, `postcode`) VALUES (" . (int) $siteId . ', ' . (int) $iUser['id'] . ", 'active', '2026-01-01', 'x', 'y')");
+$pageFR2 = $http('GET', '/giving', [], []);
+check('I05 somebody who already has a declaration can still reach it', strpos($pageFR2['body'], 'giving/gift-aid') !== false, true);
+$iMgr = $makePerson('itreasurer', false);
+$giveRole($iMgr, 'treasurer');
+$signInAs($iMgr);
+$mgFR = $http('GET', '/giving/manage', [], []);
+check('I06 outside the UK Manage Giving has no HMRC link', strpos($mgFR['body'], '</html>') !== false && strpos($mgFR['body'], 'giving/hmrc-export') === false, true);
+$setting('org.address.countryCode', 'GB');
+$mgGB = $http('GET', '/giving/manage', [], []);
+check('I07 in the UK it has', strpos($mgGB['body'], 'giving/hmrc-export') !== false, true);
+$q('INSERT INTO `tblGivingEntry` (`siteID`, `categoryID`, `donorID`, `amountPence`, `currency`, `donatedAt`, `method`) SELECT ' . (int) $siteId . ', MIN(`categoryID`), ' . (int) $iUser['id'] . ", 2500, 'GBP', '" . $today . "', 'cash' FROM `tblGivingCategory`");
+$stGB = $http('GET', '/giving/statements?from=' . $ago('-1 year') . '&to=' . $today, [], []);
+check('I08 the statements list says the figure is the eligible amount', strpos($stGB['body'], 'Gift Aid eligible:') !== false, true);
+check('I09 none of the eight unread settings is in a fresh database', (int) $val("SELECT COUNT(*) FROM `tblSettings` WHERE `settingKey` IN ('expenses.allowMultipleApprovers','expenses.autoGeneratePDF','expenses.showInlineLogsInDashboard','expenses.reminder.throttleHours','expenses.email.fromAddress','expenses.email.fromName','expenses.email.replyTo','expenses.replyToEmail')") === 0, true);
+
 
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

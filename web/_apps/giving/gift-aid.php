@@ -48,6 +48,7 @@ if ($stmt !== false) {
 
 // Does this member already have one in force? Then the form is for a new
 // address, and replaces it.
+$offered    = Giving::giftAidOffered($siteId);
 $activeMine = 0;
 foreach ($mine as $m) {
     if ((string) $m['status'] === 'active') {
@@ -124,6 +125,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         <?php endif; ?>
 
+        <?php if ($offered === false): ?>
+            <p class="text-muted border-top pt-3 mb-0" data-gift-aid-not-offered>Gift Aid is a UK scheme, and this organisation is not recorded as being in the United Kingdom, so a new declaration cannot be made here.</p>
+        <?php else: ?>
         <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/gad-save'), ENT_QUOTES, 'UTF-8'); ?>" class="border-top pt-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="accept">
@@ -156,6 +160,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ?>
             <button class="btn btn-primary btn-sm mt-3" type="submit"><i class="fa-solid fa-check me-1"></i><?php echo $activeMine > 0 ? 'I accept this declaration with my new address' : 'I accept this declaration'; ?></button>
         </form>
+        <?php endif; ?>
     </div>
 </div>
 

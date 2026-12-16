@@ -28,6 +28,14 @@ $userId = (int) ($_SESSION['user_id'] ?? 0);
 $action = (string) ($_POST['action'] ?? '');
 
 if ($action === 'accept') {
+    // Gift Aid is a UK scheme: the page offers the form only where the
+    // organisation is in the UK, and the handler is the boundary.
+    if (Giving::giftAidOffered($siteId) === false) {
+        $_SESSION['flash_msg']  = 'Gift Aid is a UK scheme, and this organisation is not recorded as being in the United Kingdom, so no declaration was recorded.';
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . Site::url('giving/gift-aid'));
+        exit();
+    }
     $address  = is_string($_POST['address'] ?? null) ? trim($_POST['address']) : '';
     $postcode = is_string($_POST['postcode'] ?? null) ? trim($_POST['postcode']) : '';
     $replace  = ($_POST['replace'] ?? '') === '1';

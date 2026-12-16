@@ -64,6 +64,7 @@
 - Rota duties: Manage Rota gained Edit; slot-save validates the date and times as text, checks the role and person belong to the organisation and shows every outcome. Reassigning a duty cancels a waiting swap request and makes the reminder due again.
 - Rota role types: Delete is refused while any duty uses the role (it used to cascade to every duty, past and future, and their swap requests); Retire and Bring back added.
 - **Service plans can be changed only by administrators or holders of a new permission, `serviceplans.edit`** (migration 315 adds the role it ships with, held by nobody). Before this every create, edit, delete and publish handler checked only that somebody was signed in.
+- Gift Aid page, badge and HMRC link only for organisations in the UK; statements label "Gift Aid eligible"; migration 322 removes eight Expenses settings nothing read (money sweep P9).
 - - Giving/Payments: a full refund marks the gift refunded (migration 321) and excludes it from statements, the HMRC file and totals; a paid pledge is un-fulfilled (money sweep P8).
 - - Expenses: treasurers and (with no approver) administrators get the new-claim e-mail; rejections and claimant changes go to approvers; each stage's claim PDF is its own file (money sweep P7).
 - - Expenses: one-press submit, clearer words for a stale or repeated form, phone-friendly inputs, readable file sizes, payment amount falls back to the claim total (money sweep P6).

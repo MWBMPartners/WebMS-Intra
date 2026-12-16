@@ -2359,38 +2359,6 @@ VALUES ('expenses.brandColor', '#007B55', 0, NULL)
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.allowMultipleApprovers', 'true', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.reminder.throttleHours', '6', 0, '12')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.autoGeneratePDF', 'true', 0, 'true')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.replyToEmail', '', 0, '')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.email.fromName', '', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.email.fromAddress', '', 0, '')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.email.replyTo', '', 0, '')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.showInlineLogsInDashboard', 'true', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
 VALUES ('expenses.approvalThreshold', '500.00', 0, '500.00')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
@@ -12185,6 +12153,17 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('320_project_pledge_cancel.sql'
 -- The column is in tblGivingEntry above. This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('321_giving_entry_refunded.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 322_expense_dead_settings.sql (money sweep P9) ─────────────────────
+DELETE FROM `tblSettings` WHERE `settingKey` IN (
+    'expenses.allowMultipleApprovers', 'expenses.autoGeneratePDF',
+    'expenses.showInlineLogsInDashboard', 'expenses.reminder.throttleHours',
+    'expenses.email.fromAddress', 'expenses.email.fromName',
+    'expenses.email.replyTo', 'expenses.replyToEmail'
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('322_expense_dead_settings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────
 -- WHY THESE ARE HERE AND NOT BESIDE tblEvents. `tblEvents` is declared near the

@@ -331,6 +331,19 @@ class Giving
      */
     public const STATEMENT_SEVERAL_CURRENCIES = '*';
 
+    /**
+     * 🎁 Is Gift Aid offered to this organisation? It is a UK scheme, so the
+     * page, the "(needed)" badge and the HMRC link are shown, and a NEW
+     * declaration is accepted, only where the organisation's country is GB
+     * (D-133: no country is assumed, so an unknown one is not GB). It decides
+     * what is offered and nothing else: an existing declaration can still be
+     * seen and stopped, and no stored gift or claim is changed by it.
+     */
+    public static function giftAidOffered(int $siteId): bool
+    {
+        return Countries::ofOrganisation($siteId) === 'GB';
+    }
+
     /** 💷 The one currency Gift Aid is claimed in (a UK tax scheme, in pounds by law). */
     public const GIFT_AID_CURRENCY = 'GBP';
 
