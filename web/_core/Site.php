@@ -361,6 +361,17 @@ class Site
     }
 
     /**
+     * Is this organisation's name also the portal's name (`site.name`)? Yes
+     * for the one organisation of a one-organisation portal and for nothing
+     * else. Admin → Organisations asks, for the sentence under the name box
+     * and before writing both names at once.
+     */
+    public static function nameIsAlsoPortalName(int $siteId): bool
+    {
+        return $siteId === 1 && AccountGuard::isSingleOrganisation() === true;
+    }
+
+    /**
      * Get a site-specific branding value.
      *
      * @param string $key One of: name, logo, favicon, color, copyright, timezone, key
@@ -378,7 +389,19 @@ class Site
             return $site['siteName'];
         }
         if ($key === 'logo') {
-            return $site['logoPath'];
+            // An organisation that has chosen no logo of its own is shown the
+            // logo of the product it installed (a church sees the ChurchMS
+            // mark), not the generic picture the column defaults to.
+            $logo = (string) ($site['logoPath'] ?? '');
+            // An uploaded logo is stored as a file name, and its address is
+            // worked out here. When the file is not there, the product's
+            // logo is shown rather than a broken picture.
+            $address = OrganisationLogo::addressFor($logo);
+            if ($address !== null && $logo !== self::DEFAULT_LOGO_PATH) {
+                return $address;
+            }
+
+            return self::brandLogoPath();
         }
         if ($key === 'favicon') {
             // 🧯 `?? null` is here for tidiness, NOT as protection against the
@@ -409,6 +432,27 @@ class Site
         }
 
         return null;
+    }
+
+    /**
+     * The logo of the product this installation chose, as a path under
+     * /assets/ (a file the web server answers itself, so it carries no
+     * organisation's part). The generic logo when that file is not there.
+     */
+    private static function brandLogoPath(): string
+    {
+        $industry = (string) (App::settings('portal.industry') ?? '');
+        $presets  = (array) (require PORTAL_CORE . DIRECTORY_SEPARATOR . 'brand-defaults.php');
+        $preset   = $presets[$industry] ?? $presets[''] ?? [];
+        $folder   = (string) ($preset['assetFolder'] ?? 'webms-intra');
+        $relative = 'images' . DIRECTORY_SEPARATOR . 'brandkit' . DIRECTORY_SEPARATOR . 'assets'
+            . DIRECTORY_SEPARATOR . $folder . DIRECTORY_SEPARATOR . 'logo.svg';
+        if (defined('PORTAL_WEBROOT') === false
+            || is_file(PORTAL_WEBROOT . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . $relative) === false) {
+            return self::DEFAULT_LOGO_PATH;
+        }
+
+        return '/assets/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative);
     }
 
     /* ====================================================================== */

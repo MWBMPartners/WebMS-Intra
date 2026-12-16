@@ -200,21 +200,10 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                             continue;
                         }
 
-                        // 🛡️ Nor a link to an administrator's page, for
-                        //    somebody who is not one (#569). The same guard is
-                        //    in _apps/dashboard/index.php, which builds its
-                        //    cards the same way — change both together. The
-                        //    full reasoning, and the one thing it cannot
-                        //    cover, is written there.
-                        if (str_starts_with($appRoute, 'admin/') === true && App::isAdmin() !== true) {
-                            continue;
-                        }
-
-                        // 🛡️ Nor the Visitors app, for somebody who may not open it (#1151): its pages
-                        //    now refuse them, so a link would only lead to a refusal. The nav menu and
-                        //    the dashboard cards ask the same test; change both together.
-                        if ($appKey === 'visitors' && App::isAdmin() !== true
-                            && App::can(\Portal\Core\Capabilities::VISITORS_FOLLOW_UP) !== true) {
+                        // 🛡️ Nor a link to a page this person would be refused
+                        //    (#569, #1151). One rule, shared with the dashboard
+                        //    cards: AppRegistry::mayOpen().
+                        if (AppRegistry::mayOpen((string) $appKey, $appRoute) === false) {
                             continue;
                         }
 
@@ -346,6 +335,12 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                             </a>
                         </li>
                         <?php endif; ?>
+                        <?php // Suggested events: this whole menu is for administrators, which is who the moderation page admits. ?>
+                        <li>
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-inbox me-1"></i> Event suggestions
+                            </a>
+                        </li>
                         <?php // Outside calendars (#619): shown to whoever the page itself lets in, asked through FeedAdmin::menuEntryShown(). ?>
                         <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
                         <li>
@@ -540,9 +535,13 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                         </li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-right-from-bracket me-1"></i> <?php echo htmlspecialchars(t('nav.sign_out'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
+                            <?php // A form, not a link: signing out needs the form token (Auth::logout()). Portal.writeCsrf() keeps the hidden field fresh. ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>" class="m-0">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(\Portal\Core\Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <button type="submit" class="dropdown-item" data-sign-out>
+                                    <i class="fa-solid fa-right-from-bracket me-1"></i> <?php echo htmlspecialchars(t('nav.sign_out'), ENT_QUOTES, 'UTF-8'); ?>
+                                </button>
+                            </form>
                         </li>
                     </ul>
                 </div>

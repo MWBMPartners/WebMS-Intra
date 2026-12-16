@@ -60,6 +60,17 @@ if ($editId !== null && $editId > 0) {
     }
 }
 
+// 📝 A refused save left the typed title and body in the session (save.php).
+//    Taken out here, so it is drawn once, and only into the form it came from.
+$draft = is_array($_SESSION['announcement_draft'] ?? null) === true ? $_SESSION['announcement_draft'] : null;
+unset($_SESSION['announcement_draft']);
+$formTitle = (string) ($editing['title'] ?? '');
+$formBody  = (string) ($editing['body'] ?? '');
+if ($draft !== null && $editId !== null && (int) ($draft['id'] ?? -1) === $editId) {
+    $formTitle = (string) ($draft['title'] ?? '');
+    $formBody  = (string) ($draft['body'] ?? '');
+}
+
 // 📌 Page metadata
 $pageTitle   = ($editId === 0 || $editId === null) && $editing === null
     ? ($editId === 0 ? 'New Announcement' : 'Manage Announcements')
@@ -133,12 +144,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="mb-3">
                     <label for="title" class="form-label">Title <span class="text-danger">*</span></label>
                     <input type="text" class="form-control" id="title" name="title" required maxlength="255"
-                           value="<?php echo htmlspecialchars($editing['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                           value="<?php echo htmlspecialchars($formTitle, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <div class="mb-3">
                     <label for="body" class="form-label">Body <span class="text-danger">*</span></label>
-                    <textarea class="form-control" id="body" name="body" rows="8" required><?php echo htmlspecialchars($editing['body'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
+                    <textarea class="form-control" id="body" name="body" rows="8" required><?php echo htmlspecialchars($formBody, ENT_QUOTES, 'UTF-8'); ?></textarea>
                 </div>
 
                 <div class="row g-3 mb-3">

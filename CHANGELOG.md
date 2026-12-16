@@ -3,6 +3,30 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: registration switch and small gaps
+
+- Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.
+- RSVPs are refused once the event is over (`Events::isOver()`); administrators see the names on the event page.
+- A refused Create Event keeps what was typed; an event number that does not exist says so; All Day turns the pickers into date boxes; a chosen venue fills empty location boxes; a time the clocks skip is pointed out.
+- Day and week views put overlapping events in lanes and open near the first event. Years outside 1900 to 2200 show today.
+- ICS: the clock-back rule's start is written on the clock in force before the change.
+- Year planner: events with no end are read by their start date (the members-only footer could appear on a copy showing none), a cancelled event no longer tints its day, and A4 cells fit fuller names and a second event.
+- The install prompt and tour do not open over calendar pages; New plan on worship plans is shown to administrators only.
+- Tests: registration and the rest over HTTP in `tools/calendar-pages-selftest.php`; new checks in `tools/year-planner-selftest.php`.
+
+### Calendar: the pages that existed are now easy to find
+
+- "Suggestions waiting (N)" on Manage Events and `/admin`, and an Event suggestions entry on the Admin menu (`EventSuggestions::waitingCount()`).
+- Manage Events: coming events first by real start time, name search, a Past events switch, and links to the series page, each event's coordinators and each date's series.
+- A Subscribe menu on the calendar. `calendar/export?all=1&mine=1` downloads the events the signed-in person can see; `?all=1` without it is unchanged and stays public-only for everybody.
+- `/account/calendar-feed` is linked from the account page, builds its address with `PortalAddress`, no longer says there is no feed beside a new one, and draws its QR picture into the page so the secret is not put in a picture's address.
+- Tests: `tools/calendar-pages-selftest.php` over HTTP as visitor, member, non-member and administrator.
+
+### Calendar: phone layouts
+
+- Under 576px the month view draws dots and lists the selected day's events (the page's own `date`, no script); week, Mon-Fri and Sat-Sun draw a day-by-day list; the year view draws a month-by-month list; the view switcher becomes a labelled drop-down. `views/_phone_list.php` is the shared list.
+- `tools/layout-audit.mjs` checks elements marked `data-layout-phone` are drawn under 576px and hidden above it, or the reverse.
+
 ### Calendar: the year planner can be printed and downloaded as a PDF
 
 - New page `/calendar/year-planner`, for signed-in members of the organisation only (owner, 16 December 2026): one, two, three, four or six sheets on A4, A3, A2 or A1, landscape or portrait, as a dompdf PDF or a page to print. Without dompdf the PDF address answers with the print page and says so.
@@ -45,6 +69,35 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- Invitation acceptance says nothing about an existing account to anybody not signed in as it (people sweep P2 follow-up); the seven new self-tests of this branch are wired into portal-selftests.yml.
+- **Two-step sign-in can be required for administrators (D-241).** `auth.twoStep.requireAdmins`, seeded off (migration 312), enforced in front of the router by `Portal\Core\AdminTwoStep`.
+- **Small items (people sweep P10).** Role names on the invitation form; the unread `auth.passkeySupport` setting is removed (migration 311).
+- **Announcements polish (people sweep P9).** Excerpts come from the rendered text (`Markdown::excerpt()`); a refused save keeps the typed title and body for one redraw.
+- **Shared Wi-Fi and plainer sign-in words (people sweep P8).** The per-address limit ships as 25 (migration 310, only while still 5); the per-name limit stays 10.
+- **Directory privacy choices (people sweep P7).** "Team-mates" and "Public (no login)" are no longer offered (they never did what they said); empty details draw no heading.
+- **Organisation logo and set-up checklist (people sweep P6).** `Site::branding('logo')` answers the installed brand's logo when none was chosen; the checklist ticks the name only once it is changed. The installer's name question is not part of this.
+- **One pop-up at a time (people sweep P5).** `portal-tour.js` starts the welcome tour only on the dashboard and after the cookie notice; `pwa-install.js` waits for both and stays quiet on a first visit.
+- **The menu and the dashboard offer only apps a person can open (people sweep P4).** One rule, `AppRegistry::mayOpen()`; a private directory profile answers as a missing one.
+- **One place prints the message a form leaves (people sweep P3).** `templates/flash.php`, included by `header.php`; a saved directory entry and an invitation with no usable address now say so too.
+- **Invitations that can be used (people sweep P2).** The message follows `Mailer::lastOutcome()`, an unsent link is shown once on /invites, an existing account signs in to accept, and the invitation pages answer refusals in the portal's own page.
+- **The last administrator cannot be removed (people sweep P1).** `AccountGuard::whyWouldLeaveNoAdministrator()` is asked inside the transaction by User management, the users API, Offboarding and an organisation's users page.
+- - Internal service-plan notes: the leader printout is for administrators and Service Plan Editors (members get the congregation copy), the confidence monitor and its message poll also allow the plan's presenters, and worship slide notes show only to people who can edit the presentation.
+- - Members' pages for rota, worship and head counts: duty dates in words, duties on My volunteering, refusals as whole pages, `/worship` answers, the event for a presentation is chosen from a list (migration 317).
+- Visitors: /visit is closed until a bot check is configured (setting visitors.public_capture_needs_robot_check, migration 316) and draws the bot check's widget when one is; holders of visitors.followup are e-mailed a notice that names nobody; a visitor can be assigned only to a holder of that permission; adds and status changes are in the activity log.
+- Attendance: a second recording of the same service type, date and time stops with the recorder's name and a Record anyway button; refusals keep the typed values; a negative or non-numeric count refuses the whole save; array-valued fields get a 400.
+- Rota duties: Manage Rota gained Edit; slot-save validates the date and times as text, checks the role and person belong to the organisation and shows every outcome. Reassigning a duty cancels a waiting swap request and makes the reminder due again.
+- Rota role types: Delete is refused while any duty uses the role (it used to cascade to every duty, past and future, and their swap requests); Retire and Bring back added.
+- **Service plans can be changed only by administrators or holders of a new permission, `serviceplans.edit`** (migration 315 adds the role it ships with, held by nobody). Before this every create, edit, delete and publish handler checked only that somebody was signed in.
+- An ended Gift Aid declaration can be withdrawn as never valid; a claim waiting for a treasurer nobody can be says what is missing (money sweep follow-up).
+- Gift Aid page, badge and HMRC link only for organisations in the UK; statements label "Gift Aid eligible"; migration 322 removes eight Expenses settings nothing read (money sweep P9).
+- - Giving/Payments: a full refund marks the gift refunded (migration 321) and excludes it from statements, the HMRC file and totals; a paid pledge is un-fulfilled (money sweep P8).
+- - Expenses: treasurers and (with no approver) administrators get the new-claim e-mail; rejections and claimant changes go to approvers; each stage's claim PDF is its own file (money sweep P7).
+- - Expenses: one-press submit, clearer words for a stale or repeated form, phone-friendly inputs, readable file sizes, payment amount falls back to the claim total (money sweep P6).
+- - Projects: visitor pledging needs a captcha provider; anonymous by default; administrators can cancel an unpaid pledge (migration 320); no pledges after `endsAt`; end before start refused (money sweep P5).
+- - Giving: a typed donor is matched by member number or a unique name; gift dates are validated; gifts can be edited; edits and deletions write a change-history row (money sweep P4).
+- **Gift Aid cover follows the declaration** (money sweep P3): four years back for new declarations; a stopped (`lapsed`) declaration keeps covering earlier gifts; members can stop or replace their own.
+- **The expenses approval threshold is honoured** (money sweep P2): a claim above `expenses.approvalThreshold` needs a treasurer's approval as well, unless `expenses.requireTreasuryApproval` is off.
+- **The expenses API's delete withdraws a claim instead of hard-deleting it** (money sweep P1): claimant only, Pending only, under the row lock; an administrator or API key gets 409.
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
 - **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.

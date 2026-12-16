@@ -279,17 +279,67 @@
         fetchAndStart: fetchActive,
     };
 
-    function fetchActive() {
-        fetch(window.Portal.url('api/tours/active'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    // The ONE place the tour is asked for. Resolves to the tour, or null when
+    // there is none; a failed request rejects, for the caller to handle.
+    function askActive() {
+        return fetch(window.Portal.url('api/tours/active'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (json) {
                 // ApiResponse wraps payload as { success, data }.
-                var tour = json && json.data ? json.data : null;
+                return json && json.data ? json.data : null;
+            });
+    }
+
+    function fetchActive() {
+        askActive()
+            .then(function (tour) {
                 if (tour !== null) {
                     startTour(tour);
                 }
             })
             .catch(function () { /* silent — tours are non-critical */ });
+    }
+
+    // 🚦 While this is '1' the install prompt (pwa-install.js) waits: one
+    //    thing at a time on a phone's screen.
+    function setPending(on) {
+        if (on === true) {
+            document.body.setAttribute('data-portal-tour-pending', '1');
+        } else {
+            document.body.removeAttribute('data-portal-tour-pending');
+        }
+    }
+
+    // The welcome tour describes the dashboard, so it starts there and nowhere
+    // else, and only once the cookie notice has been answered. It used to
+    // open on whichever page a new member landed on, on top of the cookie
+    // notice, and on a phone the two covered the page between them.
+    function startWhenFree(tour) {
+        if (tour.tourKey === 'welcome') {
+            if (document.querySelector('.portal-dashboard-hero') === null) {
+                setPending(false);
+                return;
+            }
+            if (document.getElementById('portal-cookie-banner') !== null) {
+                window.setTimeout(function () { startWhenFree(tour); }, 500);
+                return;
+            }
+        }
+        startTour(tour);
+        setPending(false);
+    }
+
+    function autoStart() {
+        setPending(true);
+        askActive()
+            .then(function (tour) {
+                if (tour !== null) {
+                    startWhenFree(tour);
+                } else {
+                    setPending(false);
+                }
+            })
+            .catch(function () { setPending(false); });
     }
 
     // Auto-trigger on authenticated pages (body carries the marker set by
@@ -298,7 +348,12 @@
         if (document.body.getAttribute('data-portal-authenticated') !== '1') {
             return;
         }
-        fetchActive();
+        // A page can ask not to be interrupted (the calendar does). The tour
+        // waits for the next page that does not.
+        if (document.querySelector('[data-portal-no-prompts]') !== null) {
+            return;
+        }
+        autoStart();
     }
 
     if (document.readyState === 'loading') {

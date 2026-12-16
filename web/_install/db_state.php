@@ -499,15 +499,17 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
         );
     }
 
-    // 7. Was an installation ever recorded as finished? (The same read
-    //    detectDbState() makes.)
+    // 7. Was an installation ever recorded as finished? Only the
+    //    installation-wide row says so (#1193). A row of this name belonging
+    //    to one organisation is nobody's record of the installation: the
+    //    portal's own start-up passes over it, and reading it here called an
+    //    unfinished database a finished portal.
     if ($found['has_settings'] === true) {
         try {
             $rs  = $db->query(
                 'SELECT `settingValue` FROM `tblSettings` '
                 . "WHERE `settingKey` = 'portal.installed_version' "
-                . 'AND (`siteID` IS NULL OR `siteID` = 1) '
-                . 'ORDER BY `siteID` DESC LIMIT 1'
+                . 'AND `siteID` IS NULL LIMIT 1'
             );
             $row = $rs instanceof mysqli_result ? $rs->fetch_assoc() : null;
             if (is_array($row) === true && is_string($row['settingValue']) === true && trim($row['settingValue']) !== '') {

@@ -206,8 +206,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <p class="small">If your website lets you add a script, paste one of these lines where the list should appear. It draws the items as plain text in a box of its own, so your website's styles are not changed.</p>
                         <p class="small" data-script-apps="1">The events and countdown lines show nothing while Calendar and Events is switched off for your organisation, and the posters line shows nothing while the Noticeboard is switched off.</p>
                         <?php foreach ($doorPastes as $show => $paste): ?>
-                            <p class="small mb-1"><?php echo $esc($paste['words']); ?>:</p>
-                            <pre class="small bg-body-tertiary border rounded p-2 mb-2" data-door-script="<?php echo $esc($show); ?>"><code><?php echo $esc($paste['code']); ?></code></pre>
+                            <?php // The button is drawn hidden and shown by portal-actions.js only where the browser can copy, so nobody is offered one that does nothing. ?>
+                            <div class="d-flex justify-content-between align-items-end gap-2 mb-1">
+                                <p class="small mb-0"><?php echo $esc($paste['words']); ?>:</p>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-portal-copy="pw-paste-script-<?php echo $esc($show); ?>" aria-live="polite" hidden>Copy</button>
+                            </div>
+                            <pre class="small bg-body-tertiary border rounded p-2 mb-2" id="pw-paste-script-<?php echo $esc($show); ?>" data-door-script="<?php echo $esc($show); ?>"><code><?php echo $esc($paste['code']); ?></code></pre>
                         <?php endforeach; ?>
                         <p class="small text-muted">Add <code>data-limit="5"</code> to show fewer (up to <?php echo (int) PublicDoor::MAX_LIMIT; ?>), or <code>data-target="#my-box"</code> to draw inside a part of your page you name. If your website has a content security policy, it must allow this portal's address for scripts (script-src) and for reading data (connect-src), and for images (img-src) both this portal's address and the address of any outside picture a poster uses — allowing <code>https:</code> for images covers both. Some website builders do not allow scripts at all; the feed addresses above still work for whoever builds your website.</p>
                     <?php endif; ?>
@@ -224,8 +228,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <p class="small" data-frame-works="listed">A frame works <strong>only</strong> on the websites listed under "Websites allowed to show your public pages in a frame" below: <?php echo $esc(implode(', ', $framingInForce)); ?>. On any other website every current browser shows nothing. (A very old browser that does not understand that rule, such as Internet Explorer 11, would show it on any website; it only ever shows what you have already put on the public website.)</p>
                         <?php endif; ?>
                         <?php foreach ($framePastes as $show => $paste): ?>
-                            <p class="small mb-1"><?php echo $esc($paste['words']); ?>:</p>
-                            <pre class="small bg-body-tertiary border rounded p-2 mb-2" data-door-frame="<?php echo $esc($show); ?>"><code><?php echo $esc($paste['code']); ?></code></pre>
+                            <div class="d-flex justify-content-between align-items-end gap-2 mb-1">
+                                <p class="small mb-0"><?php echo $esc($paste['words']); ?>:</p>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-portal-copy="pw-paste-frame-<?php echo $esc($show); ?>" aria-live="polite" hidden>Copy</button>
+                            </div>
+                            <pre class="small bg-body-tertiary border rounded p-2 mb-2" id="pw-paste-frame-<?php echo $esc($show); ?>" data-door-frame="<?php echo $esc($show); ?>"><code><?php echo $esc($paste['code']); ?></code></pre>
                         <?php endforeach; ?>
                         <p class="small text-muted">Add <code>&amp;limit=5</code> to the address to show fewer (up to <?php echo (int) PublicDoor::MAX_LIMIT; ?> of each; <?php echo (int) PublicDoor::PAGE_DEFAULT_LIMIT; ?> without it). Change <code>height</code> to fit your page.</p>
                     <?php endif; ?>

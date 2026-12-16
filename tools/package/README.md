@@ -14,6 +14,8 @@ These scripts build the zip a customer downloads to install or upgrade the porta
 | `gitleaks-settings.toml` | The settings the secrets search is always given: its own built-in rules, and nothing from the build machine. |
 | `package-selftest.sh` | Plants faults and requires each to fail for its own reason. It proves the guards catch what is planted there, and nothing more. |
 | `name-release-selftest.sh` | Lifts the release-naming rule, the branch-to-kind choices, the release-notes program and the step that makes the Release (with a stand-in for `gh`) out of `.github/workflows/package.yml`, and the notes-heading program out of `version-bump.yml`, and drives them in a throwaway repository. It does not run anything on GitHub. |
+| `pilot-draft.sh` | Run by hand by the owner: builds a live package from a commit on `alpha` and attaches it to a DRAFT GitHub release. See "A package for a pilot install" below. |
+| `pilot-draft-selftest.sh` | Runs that script in a throwaway repository, with stand-ins for `gh` and for the build, and requires each refusal. It does not run anything on GitHub. |
 | `../download-dompdf.sh` | Fetches the PDF library, checked against a pinned checksum and then file by file against the list. The deploy uses it too. |
 | `../download-cdn-fallbacks.sh` | Fetches the local copies of Bootstrap and Font Awesome that pages fall back to, each checked against the fingerprint in `web/_core/Asset.php`. |
 
@@ -32,6 +34,22 @@ One switch exists, for a machine without `gitleaks`: `--allow-no-gitleaks`. It s
 There is no switch for a missing guide. A commit without `docs/INSTALL.md` is not built, and the checker refuses a package without `INSTALL.md` whatever it is told. (`--allow-missing-guide` existed until 13 October 2026, from the weeks before the guide was written. It is now refused as an unknown option.)
 
 A build that will be published names its tag: `--tag v1.5.0` with `live`, `--tag v1.5.0-beta.1` or `--tag v1.5.0-rc.1` with `beta`, or `--tag v1.5.0-alpha.1` with `alpha`. The tag must agree with `web/_core/version.php`. `--tag` is a label the build checks against the version; it does not look for a git tag of that name.
+
+## A package for a pilot install
+
+What GitHub builds when something is merged into `alpha` is an alpha package, and an alpha portal lets only staff in. A pilot with real members needs a live package (D-222), and a live build of unreleased code must not be downloadable by the public. So it is built on the owner's Mac and kept as a draft release, which only people with write access to the repository can see (D-224):
+
+```bash
+bash tools/package/pilot-draft.sh <commit>
+```
+
+It refuses a commit that is not on `origin/alpha`. It builds with `build.sh <commit> live <a new temporary folder>` and no `--tag`, then makes a draft release named and tagged `pilot-live-<first 8 characters of the commit>`, with the zip and its `.sha256` attached. It refuses if a release or tag of that name already exists. It never publishes, edits or deletes anything; at the end it lists any older `pilot-*` drafts, which are the owner's to remove.
+
+It needs what a build needs, plus `gh` signed in with write access. Its test, which touches neither GitHub nor the network:
+
+```bash
+bash tools/package/pilot-draft-selftest.sh
+```
 
 ## The rules the build follows
 

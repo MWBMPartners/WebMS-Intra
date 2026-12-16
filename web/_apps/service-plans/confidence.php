@@ -24,6 +24,8 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Router;
+use Portal\Core\ServicePlanAccess;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -44,6 +46,11 @@ if ($stmt !== false) {
 if ($plan === null) {
     http_response_code(404);
     exit('Plan not found');
+}
+
+if (ServicePlanAccess::mayWatchMonitor($mysqli, $planId, $siteId) === false) {
+    Router::renderError(403);
+    exit();
 }
 
 $startedAt = $plan['startedAt'] !== null ? (int) strtotime((string) $plan['startedAt']) : 0;

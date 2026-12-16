@@ -466,6 +466,14 @@ jobs:
       - name: Package self-test (planted faults against the build and its guards)
         run: bash tools/package/package-selftest.sh
 
+      # The script that makes a DRAFT release for the pilot. Its test uses a
+      # throwaway repository and stand-ins for gh and build.sh: no network, no
+      # account, a few seconds. Runs even if the package test above failed, so
+      # one red run shows both answers.
+      - name: Pilot draft release script's self-test
+        if: ${{ !cancelled() }}
+        run: bash tools/package/pilot-draft-selftest.sh
+
   # ===========================================================================
   # 4️⃣ Tests that need a database, on MySQL 8.0.36 and on 8.4.11
   #
@@ -1662,6 +1670,105 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nbsave < web/_sql/full_schema.sql > /dev/null
           php tools/noticeboard-save-selftest.php
 
+      - name: "The last administrator cannot be removed or switched off"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_lastadmin
+          SELFTEST_WEB_PORT: '9971'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_lastadmin"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_lastadmin < web/_sql/full_schema.sql > /dev/null
+          php tools/last-admin-selftest.php
+
+      - name: "An organisation's logo is uploaded, shown signed out, and its name typed once"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_orglogo
+          SELFTEST_WEB_PORT: '9978'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_orglogo"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_orglogo < web/_sql/full_schema.sql > /dev/null
+          php tools/organisation-logo-selftest.php
+
+      - name: "Invitations can be used, and say nothing about an existing account"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_invitedeliv
+          SELFTEST_WEB_PORT: '9972'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_invitedeliv"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_invitedeliv < web/_sql/full_schema.sql > /dev/null
+          php tools/invite-delivery-selftest.php
+
+      - name: "A message after a redirect is shown once"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_flash
+          SELFTEST_WEB_PORT: '9973'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_flash"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_flash < web/_sql/full_schema.sql > /dev/null
+          php tools/flash-selftest.php
+
+      - name: "The menu and dashboard offer only what a person can open"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_appoffers
+          SELFTEST_WEB_PORT: '9974'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_appoffers"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_appoffers < web/_sql/full_schema.sql > /dev/null
+          php tools/app-offers-selftest.php
+
+      - name: "The first pages a new member meets"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_firstpages
+          SELFTEST_WEB_PORT: '9975'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_firstpages"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_firstpages < web/_sql/full_schema.sql > /dev/null
+          php tools/first-pages-selftest.php
+
+      - name: "Admin, Scheduled jobs, and the set-up checklist"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_scheduledjobspage
+          SELFTEST_WEB_PORT: '9178'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_scheduledjobspage"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_scheduledjobspage < web/_sql/full_schema.sql > /dev/null
+          php tools/scheduled-jobs-page-selftest.php
+
+      - name: "Directory choices are saved as chosen"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_dirchoices
+          SELFTEST_WEB_PORT: '9976'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_dirchoices"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_dirchoices < web/_sql/full_schema.sql > /dev/null
+          php tools/directory-choices-selftest.php
+
+      - name: "Two-step sign-in required for administrators (D-241)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_admin2step
+          SELFTEST_WEB_PORT: '9977'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_admin2step"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_admin2step < web/_sql/full_schema.sql > /dev/null
+          php tools/admin-two-step-selftest.php
+
       - name: "Visitors need a capability (#1151)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:
@@ -1672,6 +1779,39 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_visitors"
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_visitors < web/_sql/full_schema.sql > /dev/null
           php tools/visitors-access-selftest.php
+
+      - name: "Only permitted people change a service plan"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_serviceplans
+          SELFTEST_WEB_PORT: '9173'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_serviceplans"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_serviceplans < web/_sql/full_schema.sql > /dev/null
+          php tools/service-plans-access-selftest.php
+
+      - name: "Duty roster role types and duties"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_rotamanage
+          SELFTEST_WEB_PORT: '9174'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_rotamanage"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_rotamanage < web/_sql/full_schema.sql > /dev/null
+          php tools/rota-manage-selftest.php
+
+      - name: "Recording a head count"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attendrecord
+          SELFTEST_WEB_PORT: '9175'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attendrecord"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attendrecord < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-record-selftest.php
 
       - name: "A returned member is never erased; offboarding ends sessions (#1152, #1155)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
@@ -1706,6 +1846,30 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_yearplanner < web/_sql/full_schema.sql > /dev/null
           bash tools/download-dompdf.sh "$RUNNER_TEMP/year-planner-dompdf/dompdf"
           SELFTEST_DOMPDF_DIR="$RUNNER_TEMP/year-planner-dompdf/dompdf" php tools/year-planner-selftest.php
+
+      - name: "Calendar pages: subscribe, finding things, registration, RSVP"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_calendarpages
+          SELFTEST_WEB_PORT: '9142'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_calendarpages"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_calendarpages < web/_sql/full_schema.sql > /dev/null
+          php tools/calendar-pages-selftest.php
+
+      - name: "Money pages: expense claims, Gift Aid, giving and pledges over HTTP"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          # Its own name: every step shares one MySQL server, and
+          # "selftest_money" already belongs to the typed-money step above.
+          SELFTEST_DB_NAME: selftest_moneypages
+          SELFTEST_WEB_PORT: '9188'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_moneypages"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_moneypages < web/_sql/full_schema.sql > /dev/null
+          php tools/money-pages-selftest.php
 
       - name: "Assets API: a partial update keeps other changes (#1001)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
@@ -1916,42 +2080,45 @@ jobs:
           exit 0
 
   # ===========================================================================
-  # 🔮 PHP 8.6 PREVIEW: the WHOLE self-test suite on PHP 8.6 (18 November 2026)
+  # 🔮 The WHOLE self-test suite on PHP 8.6
   # ===========================================================================
-  # An independent job: it touches no other job, so no existing check name
-  # changes. It NEVER blocks (job-level continue-on-error): setup-php's '8.6'
-  # is a nightly until a setup-php release marks 8.6 stable. Deprecation lines
-  # the suite prints are surfaced as warnings so they are seen. Flip to
-  # blocking under issue I1. Like the rest of this file it runs only once a
-  # pull request exists (#754). Values go through `env:`, never `${{ }}` inside
-  # a script (GitHub's 21,000-character ceiling on such a value, #745).
+  # An independent job: it touches no other job, so no other check name
+  # changes. It BLOCKS since 16 December 2026 (D-242): 8.6.0 is released and
+  # setup-php installs it as stable, so a red suite, or a PHP 8.6 that cannot
+  # be set up, turns this job red. Deprecation lines the suite prints are still
+  # surfaced as warnings so they are seen. Like the rest of this file it runs
+  # only once a pull request exists (#754). Values go through `env:`, never
+  # `${{ }}` inside a script (GitHub's 21,000-character ceiling on such a
+  # value, #745).
   php86_suite:
-    name: 'Whole self-test suite on PHP 8.6 (preview, does not block)'
+    name: 'Whole self-test suite on PHP 8.6'
     runs-on: ubuntu-latest
-    continue-on-error: true
     # 150, not 90: the whole suite needs about 90 minutes on its own (14
     # December 2026: one run took 86, the next was cut off at 90 with the
-    # last suites still to run). It is advisory, so a long limit costs
-    # nothing but waiting.
+    # last suites still to run).
     timeout-minutes: 150
 
     steps:
-      - name: Checkout
+      # The whole history, as the `package` job checks out. The suite includes
+      # the package self-test, which clones this checkout with `--shared` and
+      # then clones that clone to reach scratch commits no branch points at.
+      # From a shallow checkout (the default, depth 1) git does not share, the
+      # scratch commits are not copied, and the self-test fails with "is not a
+      # commit in this repository" (16 December 2026).
+      - name: Checkout with full history
         uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Setup PHP 8.6 (preview)
+      - name: Setup PHP 8.6
         id: php86_setup
-        continue-on-error: true
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.6'
           # The union of the extensions the other jobs in this file ask for.
           extensions: mysqli, openssl, sodium, curl, mbstring, intl, gd, dom, fileinfo
           coverage: none
-
-      - name: Say plainly when PHP 8.6 could not be set up
-        if: steps.php86_setup.outcome != 'success'
-        run: echo "::warning::PHP 8.6 could not be set up, so the whole suite was NOT run on 8.6. This does not block."
 
       - name: Install qrencode (so the QR self-test can prove its reader)
         if: steps.php86_setup.outcome == 'success'
@@ -1993,7 +2160,9 @@ jobs:
           # The runner prints one line per failed suite, "  <name>  ✗ exit N",
           # and keeps each suite's output as <name>.log. A suite name may hold
           # a colon (audit:finder), which the log's file name does not.
-          grep -E '^ +[A-Za-z0-9:_-]+ +✗ ' "$RUNNER_TEMP/suite86.log" 2>/dev/null \
+          # "|| true": no failed suite means grep finds nothing and answers 1,
+          # which pipefail would otherwise turn into a failed job.
+          { grep -E '^ +[A-Za-z0-9:_-]+ +✗ ' "$RUNNER_TEMP/suite86.log" 2>/dev/null || true; } \
             | awk '{print $1}' | sort -u | while IFS= read -r name; do
               file="$(echo "$name" | tr ':' '-')"
               for log in "$RUNNER_TEMP"/run-all-selftests-*/logs/"$name".log \
@@ -2010,7 +2179,8 @@ jobs:
       - name: List every distinct Deprecated line the suite printed (warnings, non-failing)
         if: always() && steps.php86_setup.outcome == 'success'
         run: |
-          grep -rhs 'Deprecated:' "$RUNNER_TEMP"/run-all-selftests-*/logs "$RUNNER_TEMP/suite86.log" 2>/dev/null \
+          # "|| true" for the same reason: no deprecations is the good case.
+          { grep -rhs 'Deprecated:' "$RUNNER_TEMP"/run-all-selftests-*/logs "$RUNNER_TEMP/suite86.log" 2>/dev/null || true; } \
             | sed -E 's/ on line [0-9]+//' | sort -u | head -100 \
             | while IFS= read -r line; do echo "::warning::PHP 8.6: ${line}"; done
           exit 0

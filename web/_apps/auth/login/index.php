@@ -100,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // 0, and "try again in 0 minute(s)" was shown to somebody who had
         // just been refused (#580).
         $remaining      = max(1, RateLimiter::lockoutRemaining());
-        $errorMsg       = t('auth.too_many_attempts', ['minutes' => $remaining]);
+        $errorMsg       = t((int) $remaining === 1 ? 'auth.too_many_attempts_one' : 'auth.too_many_attempts', ['minutes' => $remaining]);
         $addressBlocked = true;
     }
 
@@ -184,7 +184,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (Auth::localSignInUnavailable() === true) {
             $errorMsg = t('auth.signin_unavailable');
         } elseif ($waitMinutes > 0) {
-            $errorMsg = t('auth.too_many_attempts', ['minutes' => $waitMinutes]);
+            $errorMsg = t((int) $waitMinutes === 1 ? 'auth.too_many_attempts_one' : 'auth.too_many_attempts', ['minutes' => $waitMinutes]);
         } else {
             $errorMsg = t('auth.invalid_credentials');
         }
@@ -288,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- 🏷️ Site branding -->
     <div class="text-center mb-3">
-        <img src="/assets/images/logo.svg" alt="Logo" style="height:48px;" class="mb-2">
+        <img src="<?php echo htmlspecialchars(Site::branding('logo') ?? '/assets/images/logo.svg', ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars(Site::branding('name') ?? (string) ($SETTINGS['site']['name'] ?? 'Portal'), ENT_QUOTES, 'UTF-8'); ?>" style="height:48px;" class="mb-2">
         <h1 class="h4 mb-0"><?php echo htmlspecialchars(t('auth.sign_in_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-muted small mb-0"><?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></p>
     </div>
@@ -388,17 +388,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- 📜 Authorised-use notice (#221). Implied-consent terms required for
          all sign-in paths (local, MS365, Google, passkey) — every route
          lands on this page, so the notice is enforced for everyone. -->
-    <div class="alert alert-secondary small mt-4 mb-0 py-2 px-3" role="note">
-        <strong><?php echo htmlspecialchars(t('auth.terms_notice_heading'), ENT_QUOTES, 'UTF-8'); ?></strong>
-        <span class="text-muted">
-            <?php echo htmlspecialchars(
-                t('auth.terms_notice', [
-                    'site_name' => $SETTINGS['site']['name'] ?? 'This portal',
-                ]),
-                ENT_QUOTES,
-                'UTF-8'
-            ); ?>
-        </span>
+    <?php
+    // The organisation's own words when it has written some (Admin, Settings,
+    // Organisation), otherwise the portal's usual sentence in the reader's
+    // language. Own words get no heading: the heading belongs to our sentence.
+    $ownNotice = trim((string) ($SETTINGS['portal']['signin']['notice'] ?? ''));
+    ?>
+    <div class="alert alert-secondary small mt-4 mb-0 py-2 px-3" role="note" data-sign-in-notice>
+        <?php if ($ownNotice !== ''): ?>
+            <span class="text-muted"><?php echo nl2br(htmlspecialchars($ownNotice, ENT_QUOTES, 'UTF-8')); ?></span>
+        <?php else: ?>
+            <strong><?php echo htmlspecialchars(t('auth.terms_notice_heading'), ENT_QUOTES, 'UTF-8'); ?></strong>
+            <span class="text-muted">
+                <?php echo htmlspecialchars(
+                    t('auth.terms_notice', [
+                        'site_name' => $SETTINGS['site']['name'] ?? 'This portal',
+                    ]),
+                    ENT_QUOTES,
+                    'UTF-8'
+                ); ?>
+            </span>
+        <?php endif; ?>
     </div>
 
 </div>

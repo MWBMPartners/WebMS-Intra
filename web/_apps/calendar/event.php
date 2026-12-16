@@ -497,8 +497,81 @@ if (Auth::check() === true) {
     }
 }
 
+// ⏱️ Is it over? Asked on the EVENT's own clock, as text (#777). An event
+//    that is over takes no new answers; calendar/rsvp refuses them too.
+$eventIsOver = \Portal\Core\Events::isOver(
+    (string) $event['startDateTime'],
+    $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null,
+    (int) $event['isAllDay'] === 1,
+    (string) $event['timezone']
+);
+
+// 📝 Is the registration form open? Asked only of a viewer with full details,
+//    and only after the visibility rule (EventVisibility::where() above) has
+//    found the event. The form asks all of this again itself.
+$registrationOpen = false;
+if ($canSeeFull === true && $event['status'] === 'published' && $eventIsOver === false) {
+    $regStmt = $mysqli->prepare(
+        'SELECT `registrationEnabled`, `registrationOpensAt`, `registrationClosesAt` FROM `tblEvents` '
+        . 'WHERE `eventID` = ? AND `siteID` = ? AND `isDeleted` = 0 LIMIT 1' // EventVisibility:: ran above
+    );
+    if ($regStmt !== false) {
+        $regStmt->bind_param('ii', $event['eventID'], $siteId);
+        $regStmt->execute();
+        $regRow = $regStmt->get_result()->fetch_assoc();
+        $regStmt->close();
+        $regNow = \Portal\Core\I18n::wallClockNow(Site::zoneFor((string) $event['timezone']));
+        $registrationOpen = $regRow !== null
+            && (int) $regRow['registrationEnabled'] === 1
+            && ($regRow['registrationOpensAt'] === null || (string) $regRow['registrationOpensAt'] <= $regNow)
+            && ($regRow['registrationClosesAt'] === null || (string) $regRow['registrationClosesAt'] >= $regNow);
+    }
+}
+
+// 👥 Who answered, by name: administrators only. Members see the counts.
+//    Never for a cancelled event: nobody is going to it. The names are not
+//    even read, rather than relying only on the RSVP card further down being
+//    left out for a cancelled event.
+$rsvpNames = ['going' => [], 'maybe' => [], 'not_going' => []];
+if ($canSeeFull === true && $rsvpEnabled === true && App::isAdmin() === true) {
+    $nameStmt = $mysqli->prepare(
+        'SELECT r.`response`, r.`status`, r.`guestCount`, u.`fullName` FROM `tblEventRSVPs` r '
+        . 'JOIN `tblUsers` u ON u.`userID` = r.`userID` '
+        . 'WHERE r.`eventID` = ? AND r.`siteID` = ? ORDER BY u.`fullName`'
+    );
+    if ($nameStmt !== false) {
+        $nameStmt->bind_param('ii', $event['eventID'], $siteId);
+        $nameStmt->execute();
+        $nameRes = $nameStmt->get_result();
+        while ($nRow = $nameRes->fetch_assoc()) {
+            if (isset($rsvpNames[$nRow['response']]) === true) {
+                $line = (string) $nRow['fullName'];
+                if ((int) $nRow['guestCount'] > 0) {
+                    $line .= ' (+' . (int) $nRow['guestCount'] . ')';
+                }
+                if ((string) $nRow['status'] === 'waitlist') {
+                    $line .= ' (waiting list)';
+                }
+                $rsvpNames[$nRow['response']][] = $line;
+            }
+        }
+        $nameStmt->close();
+    }
+}
+
+// 💬 What the RSVP handler (and others that come back here) had to say. It
+//    used to be left in the session and shown on whichever page came next.
+$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
+$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+
+if ($flashMsg !== '') {
+    echo '<div class="alert alert-' . htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8') . '" role="status" data-event-flash>'
+        . htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8') . '</div>';
+}
 
 // 🌐 Schema.org JSON-LD Event markup (#328) — SEO + rich-snippet eligibility.
 //     Conditional on the event being ON THE PUBLIC WEBSITE (D-089, below) and
@@ -951,6 +1024,11 @@ endif;
                     <p class="mb-0 small text-muted">
                         Timezone: <?php echo htmlspecialchars($event['timezone'], ENT_QUOTES, 'UTF-8'); ?>
                     </p>
+                    <?php if ($registrationOpen === true): ?>
+                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event/register') . '?slug=' . urlencode($slug), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-primary mt-2" data-event-register>
+                            <i class="fa-solid fa-user-plus me-1"></i> Register
+                        </a>
+                    <?php endif; ?>
                     <!-- 📅 Add to calendar link -->
                     <a href="<?php echo htmlspecialchars(Site::url('calendar/export'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $event['eventID']; ?>" class="btn btn-sm btn-outline-primary mt-2">
                         <i class="fa-solid fa-calendar-plus me-1"></i> Add to Calendar
@@ -1098,6 +1176,21 @@ endif;
                             </p>
                         <?php endif; ?>
 
+                        <?php if (array_filter($rsvpNames) !== []): ?>
+                            <details class="small mb-3" data-rsvp-names>
+                                <summary>Who has answered (only administrators see this)</summary>
+                                <?php foreach (['going' => 'Going', 'maybe' => 'Maybe', 'not_going' => 'Not going'] as $nameKey => $nameLabel): ?>
+                                    <?php if ($rsvpNames[$nameKey] !== []): ?>
+                                        <p class="mb-1 mt-2"><strong><?php echo $nameLabel; ?>:</strong>
+                                            <?php echo htmlspecialchars(implode(', ', $rsvpNames[$nameKey]), ENT_QUOTES, 'UTF-8'); ?></p>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endif; ?>
+
+                        <?php if ($eventIsOver === true): ?>
+                            <p class="small text-muted mb-0" data-rsvp-over>This event is over, so it is not taking answers.</p>
+                        <?php else: ?>
                         <!-- 🔘 RSVP buttons -->
                         <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/rsvp'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex flex-wrap gap-2">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
@@ -1130,6 +1223,7 @@ endif;
                                 </button>
                             <?php endif; ?>
                         </form>
+                        <?php endif; // over ?>
                     </div>
                 </div>
             <?php endif; ?>

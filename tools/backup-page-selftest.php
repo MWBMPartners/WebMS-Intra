@@ -310,10 +310,19 @@ function bps_text(string $html): string
     return (string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8'));
 }
 
+/**
+ * A coloured message box, in either of the two forms a page draws it: the
+ * page's own box, or the shared one header.php prints for the message a
+ * handler left (templates/flash.php, which adds `data-portal-flash` and a
+ * role). The upgrade page reads its message after the header, so since
+ * December 2026 its messages arrive in the second form.
+ */
+const BPS_MESSAGE_BOX = '/<div class="alert alert-(\w+)"(?: data-portal-flash role="(?:alert|status)")?>(.*?)<\/div>/s';
+
 /** The message a page shows in its coloured box: "[colour] words". */
 function bps_message(string $html): string
 {
-    return preg_match('/<div class="alert alert-(\w+)">(.*?)<\/div>/s', $html, $found) === 1
+    return preg_match(BPS_MESSAGE_BOX, $html, $found) === 1
         ? '[' . $found[1] . '] ' . trim(bps_text($found[2])) : '(no message shown)';
 }
 
@@ -358,7 +367,7 @@ function bps_settle(): bool
 /** Every message a page shows in a coloured box, as "[colour] words". */
 function bps_messages(string $html): array
 {
-    preg_match_all('/<div class="alert alert-(\w+)">(.*?)<\/div>/s', $html, $found, PREG_SET_ORDER);
+    preg_match_all(BPS_MESSAGE_BOX, $html, $found, PREG_SET_ORDER);
     return array_map(static fn (array $one): string => '[' . $one[1] . '] ' . trim(bps_text($one[2])), $found);
 }
 

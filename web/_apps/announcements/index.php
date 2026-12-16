@@ -114,7 +114,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             </a>
                         </h5>
                         <p class="card-text text-muted mb-0">
-                            <?php echo htmlspecialchars(mb_strimwidth(strip_tags($ann['body']), 0, 200, '...'), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\Markdown::excerpt((string) $ann['body'], 200), ENT_QUOTES, 'UTF-8'); ?>
                         </p>
                     </div>
                     <?php if ($ann['priority'] !== 'normal'): ?>

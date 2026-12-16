@@ -178,6 +178,13 @@ ok('A12 four events in room for three lines show two and "+2 more"', array_colum
 $one = YearPlanner::fit($lines, 1, 40);
 ok('A13 four events in room for one line show the first and "+3"', array_column($one, 'text') === ['one +3']);
 
+$a4 = YearPlanner::layout('A4', 'landscape', 6);
+$two = YearPlanner::cellLines([
+    ['text' => '10:30 Morning Worship', 'off' => false, 'colour' => null, 'style' => 'background'],
+    ['text' => '18:00 Youth Fellowship Supper', 'off' => false, 'colour' => null, 'style' => 'text'],
+], $a4);
+ok('A14 on A4 over two sheets, a day with two events names both in full', array_column($two, 'text') === ['10:30 Morning Worship', '18:00 Youth Fellowship Supper']);
+
 head('A. Real PDFs: every paper, spread and way round');
 require $dompdfDir . $sep . 'autoload.inc.php';
 
@@ -247,6 +254,35 @@ foreach (array_keys(YearPlanner::PAPERS) as $paper) {
             );
             unset($dompdf);
         }
+    }
+}
+
+// A very full day, named in capitals and wide letters (#1219). The room for a
+// line used to be counted in characters alone, so names like these came out
+// wider than their column and pushed the last months off the right of the
+// sheet, by as much as 68mm.
+foreach (['capitals' => "WOMEN\u{2019}S MINISTRY MORNING MEETING", 'the widest letters' => 'MMMMMMMMMMMMMMMMMMMMMMMM'] as $what => $name) {
+    $full = [];
+    for ($month = 1; $month <= 12; $month++) {
+        for ($k = 0; $k < 15; $k++) {
+            $full[] = ['eventID' => ++$id, 'eventName' => $name, 'startDateTime' => sprintf('2027-%02d-15 10:30:00', $month), 'endDateTime' => null, 'isAllDay' => 0, 'status' => 'published', 'categoryColor' => '#3366cc', 'categoryDisplayStyle' => 'background', 'isPublicRow' => 0];
+        }
+    }
+    foreach ([['A4', 1], ['A4', 2], ['A3', 1]] as [$paper, $sheets]) {
+        $options = YearPlanner::options(['year' => '2027', 'paper' => $paper, 'sheets' => (string) $sheets, 'way' => 'landscape'], 2027)['options'];
+        $html    = YearPlanner::html($options, $full, $cats, [], $words);
+        $dompdf  = new \Dompdf\Dompdf();
+        $dompdf->loadHtml('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>');
+        $dompdf->setPaper($paper, 'landscape');
+        $dompdf->render();
+        $m = measure((string) $dompdf->output());
+        $n++;
+        ok(
+            sprintf('A%02d a day with fifteen events named in %s stays in its box: %s, %d sheet%s', $n, $what, $paper, $sheets, $sheets === 1 ? '' : 's'),
+            $m['pages'] === $sheets && $m['rightGapMm'] >= 7.5 && $m['bottomGapMm'] >= 7.5 && preg_match('/\+\d+/', $html) === 1,
+            sprintf('%d pages, right gap %.1fmm, bottom gap %.1fmm (the margin is 8mm)', $m['pages'], $m['rightGapMm'], $m['bottomGapMm'])
+        );
+        unset($dompdf);
     }
 }
 
@@ -553,6 +589,9 @@ head('B. What is on the planner');
 $a = req($jars['member'], 'GET', $print);
 ok('B a member sees the public event', $a['status'] === 200 && $has($a, 'Zebra') === true, said($a));
 ok('B a member sees the members-only event', $has($a, 'Walrus') === true);
+$ypNonce = preg_match('/<script nonce="([^"]+)"/', $a['body'], $nm) === 1 ? $nm[1] : '';
+ok('B the print page sends a Content-Security-Policy, and its Print script carries that policy\'s nonce', $ypNonce !== '' && preg_match('/^Content-Security-Policy: default-src \'none\'; script-src \'nonce-' . preg_quote($ypNonce, '/') . '\';/mi', $a['head']) === 1, $a['head']);
+ok('B the print page tells the browser not to guess its type', preg_match('/^X-Content-Type-Options:\s*nosniff/mi', $a['head']) === 1, $a['head']);
 ok('B a draft is not on it', $has($a, 'Penguin') === false);
 ok('B a cancelled event is not on it unless asked for', $has($a, 'Giraffe') === false);
 ok('B a copy with members-only events says so', $has($a, 'Includes members-only events.') === true);
@@ -566,6 +605,16 @@ $a = req($jars['orgadm'], 'GET', $print . '&public=1');
 ok('B "only events everyone can see" leaves it out for an administrator too', $a['status'] === 200 && $has($a, 'Walrus') === false && $has($a, 'Penguin') === false, said($a));
 $a = req($jars['member'], 'GET', $print . '&sent=1&cancelled=1');
 ok('B ticked, a cancelled event is shown crossed out', preg_match('/yp-off[^>]*>[^<]*Giraffe/', $a['body']) === 1, said($a));
+
+// An event with no end is on its start day only. One from years ago used to
+// be fetched for every later planner, and its footer warning came with it.
+$db->query("INSERT INTO `tblEvents` (`siteID`, `eventName`, `eventSlug`, `startDateTime`, `endDateTime`, `timezone`, `status`, `isPublic`) "
+    . "SELECT `siteID`, 'Narwhal members evening', 'narwhal-members-evening', '2015-06-01 19:00:00', NULL, `timezone`, 'published', 0 "
+    . "FROM `tblEvents` WHERE `eventName` LIKE 'Walrus%' LIMIT 1");
+ok('B the made-up old event with no end was added', $db->affected_rows === 1);
+$a = req($jars['member'], 'GET', '/calendar/year-planner?format=print&year=2031');
+ok('B a members-only event with no end, years ago, is not on a later planner and brings no warning', $a['status'] === 200 && $has($a, 'Narwhal') === false && $has($a, 'Includes members-only events.') === false, said($a));
+$db->query("DELETE FROM `tblEvents` WHERE `eventSlug` = 'narwhal-members-evening'");
 
 head('B. The PDF');
 foreach ([['A4', '1'], ['A3', '1'], ['A2', '1'], ['A1', '1'], ['A4', '2'], ['A4', '6']] as [$paper, $sheets]) {

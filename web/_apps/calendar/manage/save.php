@@ -94,6 +94,28 @@ if ($action === 'zones-to-organisation') {
 // -----------------------------------------------------------------------------
 // 📋 Collect form data
 // -----------------------------------------------------------------------------
+// A new event that is refused below is put back in the form as it was typed:
+// every refusal here redirects, which used to empty every box. Only the
+// form's own text fields are kept, and a successful save drops them.
+if ($action === 'create') {
+    $draft = [];
+    foreach ([
+        'eventName', 'description', 'startDateTime', 'endDateTime', 'timezone', 'isAllDay', 'categoryID', 'typeID',
+        'seriesID', 'status', 'isPublic', 'isFeatured', 'cancelReason', 'locationName', 'locationAddress',
+        'locationWebURL', 'locationPhone', 'locationEmail', 'locationGeoLat', 'locationGeoLng', 'locationW3W',
+        'hostOrgName', 'partnerOrgs', 'venueID', 'roomID',
+        'registrationEnabled', 'registrationOpensAt', 'registrationClosesAt',
+    ] as $draftField) {
+        if (is_string($_POST[$draftField] ?? null) === true) {
+            $draft[$draftField] = mb_substr($_POST[$draftField], 0, 5000);
+        }
+    }
+    $draft['locationNotAHome'] = ($_POST['locationAddressKind'] ?? null) === Geocoder::KIND_PUBLIC ? 1 : 0;
+    if (isset($draft['partnerOrgs']) === true) {
+        $draft['partnerOrgs'] = (string) json_encode(array_map('trim', explode(',', $draft['partnerOrgs'])));
+    }
+    $_SESSION['event_form_draft'] = ['siteId' => Site::id(), 'fields' => $draft];
+}
 $eventName     = trim($_POST['eventName'] ?? '');
 $description   = trim($_POST['description'] ?? '');
 $startDateTime = trim($_POST['startDateTime'] ?? '');
@@ -351,6 +373,38 @@ if ($rangeProblem !== null) {
     exit();
 }
 
+// 📝 THE REGISTRATION SWITCH AND ITS TWO TIMES. Written only when the form's
+//    marker ARRIVED (#677). Judged here, before any upload or write. Both
+//    times are readings on the event's clock, read by the same helper as the
+//    start and end; an empty box means "no limit" and is stored as NULL.
+$registrationArrived = ($_POST['registrationFields'] ?? null) === '1';
+$registrationValues  = ['enabled' => 0, 'opens' => null, 'closes' => null];
+if ($registrationArrived === true) {
+    $registrationValues['enabled'] = isset($_POST['registrationEnabled']) === true ? 1 : 0;
+    foreach (['opens' => 'registrationOpensAt', 'closes' => 'registrationClosesAt'] as $regKey => $regField) {
+        $regText = is_string($_POST[$regField] ?? null) === true ? trim($_POST[$regField]) : '';
+        if ($regText === '') {
+            continue;
+        }
+        $regRead = I18n::wallClockFromInput($regText);
+        if ($regRead === null || EventDateRange::whyRefused([$regRead]) !== null) {
+            $_SESSION['flash_msg']  = $unreadableWords($regKey === 'opens' ? 'time registration opens' : 'time registration closes');
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('calendar/manage'));
+            exit();
+        }
+        $registrationValues[$regKey] = $regRead;
+    }
+    if ($registrationValues['opens'] !== null && $registrationValues['closes'] !== null
+        && $registrationValues['closes'] < $registrationValues['opens']
+    ) {
+        $_SESSION['flash_msg']  = 'Registration cannot close before it opens. Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('calendar/manage'));
+        exit();
+    }
+}
+
 // 🕰️ THE EVENT'S TIME ZONE (#604). The start and end above are times on a
 //    clock, and `tblEvents.timezone` says which clock. The box used to be free
 //    text, stored exactly as typed, so "London", "GMT+1" or a slip of the
@@ -445,6 +499,17 @@ if ($keepsStoredZone === true) {
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('calendar/manage'));
     exit();
+}
+
+// 🕳️ A time the clocks skip that night. It is stored as typed (#777), and the
+//    person is told, because a start at 01:30 on the morning the clocks go
+//    forward is far more often a slip than something meant.
+$skippedTimeWords = '';
+foreach (['start' => $startDateTime, 'end' => $endDateTime] as $whichTime => $typedTime) {
+    if ($typedTime !== '' && EventRecurrence::readingIsReal($typedTime, $timezone) === false) {
+        $skippedTimeWords .= ' Please check the ' . $whichTime . ': ' . I18n::formatClockDateTime($typedTime, 'H:i \o\n j F Y')
+            . ' does not exist in ' . $timezone . ', because the clocks go forward that night.';
+    }
 }
 
 // 🔁 THE WHOLE REPEAT IS JUDGED BEFORE ANYTHING IS WRITTEN (#1045, D-181).
@@ -962,6 +1027,20 @@ if ($action === 'create') {
     }
     $newEventId = $stmt->insert_id;
     $stmt->close();
+    unset($_SESSION['event_form_draft']);
+
+    // Registration is set on this first date only, in its own statement: the
+    // INSERT's column list is what a repeat copies onto every other date, and
+    // a closing time for June must not be copied onto September.
+    if ($registrationArrived === true && $registrationValues['enabled'] === 1) {
+        $regStmt = $mysqli->prepare(
+            'UPDATE tblEvents SET `registrationEnabled` = 1, `registrationOpensAt` = ?, `registrationClosesAt` = ? '
+            . 'WHERE eventID = ? AND siteID = ? AND externalFeedID IS NULL'
+        );
+        $regStmt->bind_param('ssii', $registrationValues['opens'], $registrationValues['closes'], $newEventId, $siteId);
+        $regStmt->execute();
+        $regStmt->close();
+    }
 
     // -------------------------------------------------------------------------
     // 🔁 Repeating events (#569)
@@ -1610,7 +1689,7 @@ if ($action === 'create') {
         'the Manage Events form, a new event' . ($repeatMade > 0 ? ' and the ' . $repeatMade . ' other dates of its series' : '')
     );
 
-    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" created successfully.' . $repeatNote . ($geoWarning !== null ? ' ' . $geoWarning : '')
+    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" created successfully.' . $repeatNote . ($repeatMade > 0 ? '' : $skippedTimeWords) . ($geoWarning !== null ? ' ' . $geoWarning : '')
         . ($cancelReasonNotKept === true ? ' ' . $reasonNotKeptWords : '');
     $_SESSION['flash_type'] = 'success';
     $appendVenueCoverageFlash($startDateTime, $endDt, $timezone);
@@ -1696,6 +1775,16 @@ if ($action === 'update') {
 
     // 🏠 #1088: only when the field ARRIVED, so an edit that did not carry it
     //    keeps the stored mark.
+    if ($registrationArrived === true) {
+        $setClauses[]  = '`registrationEnabled` = ?';
+        $setClauses[]  = '`registrationOpensAt` = ?';
+        $setClauses[]  = '`registrationClosesAt` = ?';
+        $paramTypes   .= 'iss';
+        $paramValues[] = $registrationValues['enabled'];
+        $paramValues[] = $registrationValues['opens'];
+        $paramValues[] = $registrationValues['closes'];
+    }
+
     if ($kindArrived === true) {
         $setClauses[]  = '`locationNotAHome` = ?';
         $paramTypes   .= 'i';
@@ -1817,7 +1906,7 @@ if ($action === 'update') {
         \Portal\Core\PublicWebsite::recordChange($eventID, $eventName, $websiteJudged['changes'], $userId === null ? null : (int) $userId, 'the Manage Events form');
     }
 
-    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" updated successfully.' . ($geoWarning !== null ? ' ' . $geoWarning : '')
+    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" updated successfully.' . $skippedTimeWords . ($geoWarning !== null ? ' ' . $geoWarning : '')
         . ($cancelReasonNotKept === true || $reasonCleared > 0 ? ' ' . $reasonNotKeptWords : '');
     $_SESSION['flash_type'] = 'success';
     $appendVenueCoverageFlash($startDateTime, $endDt, $timezone);

@@ -61,6 +61,7 @@ use Portal\Core\EventRecurrence;
 use Portal\Core\Events;
 use Portal\Core\EventVisibility;
 use Portal\Core\Ical;
+use Portal\Core\PortalAddress;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -318,9 +319,21 @@ if ($eventId > 0) {
     //    only at its public level. The fragment goes after the literal
     //    conditions (see the series branch above for why), and the canSeeFull
     //    expression through sprintf()'s `%s` (see the single-event branch).
-    [$exportMode, $exportViewer] = [EventVisibility::MODE_ANONYMOUS, 0];
-    $visibility = EventVisibility::where('e', EventVisibility::MODE_ANONYMOUS, 0, $today);
-    $fullDetail = EventVisibility::fullDetailSelect('e', EventVisibility::MODE_ANONYMOUS, 0, $today, 'canSeeFull');
+    //
+    // ONE exception, asked for by name: `?all=1&mine=1` from a signed-in
+    // person is "download the events I can see", from the calendar's own
+    // Subscribe menu, and uses the session rule. Without `mine=1` the answer
+    // stays the same for everybody, so the public address cannot start
+    // carrying members-only events because of who happened to open it.
+    $exportMine = ($_GET['mine'] ?? '') === '1' && $viewerId > 0;
+    [$exportMode, $exportViewer] = $exportMine === true
+        ? [EventVisibility::MODE_SESSION, $viewerId]
+        : [EventVisibility::MODE_ANONYMOUS, 0];
+    if ($exportMine === true) {
+        header('Cache-Control: private, no-store');
+    }
+    $visibility = EventVisibility::where('e', $exportMode, $exportViewer, $today);
+    $fullDetail = EventVisibility::fullDetailSelect('e', $exportMode, $exportViewer, $today, 'canSeeFull');
     // 🕰️ "Upcoming" on EACH EVENT'S OWN CLOCK (#804). This was
     //    `e.startDateTime >= NOW()`, the DATABASE SERVER's clock in its own
     //    session zone, so a subscriber's calendar app lost an event hours
@@ -380,23 +393,11 @@ if (count($events) === 0) {
 // 📤 Calendar name / filename basis (unchanged from the hand-built version)
 $siteName = App::settings('site.name') ?? 'Portal';
 
-// 🔗 The start of this portal's web address (for example https://portal.example.org),
-//    used below to give each event in the download a link back to its page.
-//    It comes from the address the visitor used (HTTP_HOST), because
-//    WebMS-Intra is installed by many customers at many addresses and none
-//    may be built in.
-//    What was wrong before: with no HTTP_HOST this fell back to one
-//    customer's live address, so a download from any other customer's portal
-//    would have linked to that customer's site. Now the link is simply left
-//    out of the file (Ical::emit() skips an empty address). HTTP_HOST is
-//    rarely missing: very old clients that do not say which site they want,
-//    some test requests, and unusual server set-ups can all leave it out.
-//    (An earlier version of this comment said "only" very old clients; the
-//    Codex review of 14 September 2026 pointed out that was too strong.)
-//    ⚠️ It still always says https://, exactly as before. A portal served
-//    only over plain http gets a link that does not open. Not changed here.
-$requestHost = (string) ($_SERVER['HTTP_HOST'] ?? '');
-$siteUrl     = $requestHost !== '' ? 'https://' . $requestHost : '';
+// 🔗 Each event in the download links back to its page. The address is
+//    Portal\Core\PortalAddress's (#500): the installation's own setting, or
+//    the request's address until one is set, and no link at all when there
+//    is neither (Ical::emit() skips an empty address). This page used to
+//    build "https://" plus whatever host name the request claimed.
 
 $calName = $siteName . ' Calendar';
 if ($eventId > 0) {
@@ -910,12 +911,12 @@ foreach ($events as $ev) {
         //    exactly as before. What was wrong before: a bare
         //    '/calendar/event' in path mode opened the FIRST organisation's
         //    event with the same slug (slugs are only unique within one
-        //    organisation), or "not found". Empty when there is no host (see
-        //    $siteUrl above), which leaves the link out of the file.
+        //    organisation), or "not found". PortalAddress gives '' when the
+        //    portal knows no address, which leaves the link out of the file.
         //    #514 part P2: no link at "title, date and time only" (an empty
         //    value leaves URL out of the file).
-        'url'         => $siteUrl !== '' && $canSeeFull === true
-            ? $siteUrl . Site::url('calendar/event') . '?slug=' . urlencode((string) $ev['eventSlug'])
+        'url'         => $canSeeFull === true
+            ? PortalAddress::absolute('calendar/event?slug=' . urlencode((string) $ev['eventSlug']))
             : '',
         'status'      => $status,
     ];

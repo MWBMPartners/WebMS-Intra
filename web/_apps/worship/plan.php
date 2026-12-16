@@ -29,6 +29,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Asset;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Router;
 use Portal\Core\ServicePlanLink;
 use Portal\Core\Site;
@@ -104,10 +105,14 @@ if ($isNew === true && App::isAdmin() === false) {
 // -----------------------------------------------------------------------------
 $runSheetLink       = null;
 $runSheetCandidates = [];
+// Linking writes the service plan too, so the control is drawn only for
+// somebody worship/plan-link.php would accept.
+$canLinkRunSheet = $canWrite === true
+    && (App::isAdmin() === true || App::can(Capabilities::SERVICE_PLANS_EDIT) === true);
 if ($isNew !== true && AppRegistry::isEnabled('service-plans') === true) {
     try {
         $runSheetLink = ServicePlanLink::runSheetForWorshipPlan((int) $plan['planID'], $siteId);
-        if ($runSheetLink === null && $canWrite === true) {
+        if ($runSheetLink === null && $canLinkRunSheet === true) {
             $runSheetCandidates = ServicePlanLink::candidatesForWorshipPlan(
                 $siteId,
                 $plan['eventID'] !== null ? (int) $plan['eventID'] : null
@@ -131,7 +136,45 @@ $result = $stmt->get_result();
 while ($r = $result->fetch_assoc()) { $songs[] = $r; }
 $stmt->close();
 
-$pageTitle = $isNew === true ? 'New service plan' : (string) $plan['name'];
+// 📅 The events a presentation can be tied to, by name. This used to be a box
+//    asking for the event's number. An administrator is offered the
+//    organisation's events, anybody else the events they coordinate; the event
+//    it is already tied to is always in the list, or saving would untie it.
+//    plan-save.php still decides what is accepted.
+$eventChoices = [];
+if ($canWrite === true) {
+    $viewerId = (int) ($_SESSION['user_id'] ?? 0);
+    $adminFlag = App::isAdmin() === true ? 1 : 0;
+    $currentEventId = $plan['eventID'] !== null ? (int) $plan['eventID'] : 0;
+    $stmt = $mysqli->prepare(
+        'SELECT `e`.`eventID`, `e`.`eventName`, `e`.`startDateTime` FROM `tblEvents` `e` '
+        . 'WHERE `e`.`siteID` = ? AND `e`.`isDeleted` = 0 AND `e`.`externalFeedID` IS NULL '
+        . '  AND (`e`.`eventID` = ? OR (`e`.`startDateTime` >= DATE_SUB(NOW(), INTERVAL 30 DAY) '
+        . '       AND (? = 1 OR EXISTS (SELECT 1 FROM `tblEventCoordinators` `ec` '
+        . '            WHERE `ec`.`eventID` = `e`.`eventID` AND `ec`.`userID` = ? AND `ec`.`revokedAt` IS NULL)))) '
+        . 'ORDER BY (`e`.`eventID` = ?) DESC, `e`.`startDateTime` LIMIT 200'
+    );
+    $stmt->bind_param('iiiii', $siteId, $currentEventId, $adminFlag, $viewerId, $currentEventId);
+    $stmt->execute();
+    $eventChoices = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+}
+// An event that has been removed, or that came from an outside calendar, is not
+// in the list above. It still needs an option of its own, or the box would open
+// on "No event" and the next Save would untie the presentation from it (#1221).
+// It is deliberately not named: this viewer may not be allowed to see it.
+$tiedToUnlisted = 0;
+if ($canWrite === true && $plan['eventID'] !== null) {
+    $tiedToUnlisted = (int) $plan['eventID'];
+    foreach ($eventChoices as $choice) {
+        if ((int) $choice['eventID'] === $tiedToUnlisted) {
+            $tiedToUnlisted = 0;
+            break;
+        }
+    }
+}
+
+$pageTitle = $isNew === true ? 'New worship presentation' : (string) $plan['name'];
 $csrf      = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
 // 🚩 Flash (e.g. gap #6 pair/unpair refusals redirected back here).
@@ -163,8 +206,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <input type="text" name="name" value="<?php echo htmlspecialchars((string) $plan['name'], ENT_QUOTES, 'UTF-8'); ?>" required maxlength="120" class="form-control form-control-sm">
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label small">Bind to event ID (optional)</label>
-                    <input type="number" name="eventID" value="<?php echo $plan['eventID'] !== null ? (int) $plan['eventID'] : ''; ?>" min="0" class="form-control form-control-sm" placeholder="Leave blank for template">
+                    <label class="form-label small" for="plan-eventID">For which event?<?php echo App::isAdmin() === true ? ' (optional)' : ''; ?></label>
+                    <select name="eventID" id="plan-eventID" class="form-select form-select-sm"<?php echo App::isAdmin() === true ? '' : ' required'; ?>>
+                        <option value=""><?php echo App::isAdmin() === true ? 'No event (a template)' : 'Choose one of your events'; ?></option>
+                        <?php if ($tiedToUnlisted > 0): ?>
+                            <option value="<?php echo $tiedToUnlisted; ?>" selected>The event it is already tied to (no longer listed)</option>
+                        <?php endif; ?>
+                        <?php foreach ($eventChoices as $choice): ?>
+                            <option value="<?php echo (int) $choice['eventID']; ?>"<?php echo (int) $choice['eventID'] === (int) ($plan['eventID'] ?? 0) ? ' selected' : ''; ?>><?php echo htmlspecialchars((string) $choice['eventName'] . ' (' . \Portal\Core\I18n::formatClockDateTime((string) $choice['startDateTime'], 'j M Y') . ')', ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="col-md-2 d-flex align-items-end">
                     <div class="form-check form-switch">
@@ -220,7 +271,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                     </div>
                 </div>
-            <?php elseif ($canWrite === true): ?>
+            <?php elseif ($canLinkRunSheet === true): ?>
                 <?php if (count($runSheetCandidates) > 0): ?>
                     <form method="post" action="<?php echo htmlspecialchars(Site::url('worship/plan/link'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
@@ -281,7 +332,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php if (!empty($i['slideBody']) && (string) $i['itemType'] !== 'song'): ?>
                             <div class="small text-muted"><?php echo htmlspecialchars(mb_substr((string) $i['slideBody'], 0, 120), ENT_QUOTES, 'UTF-8'); ?><?php echo mb_strlen((string) $i['slideBody']) > 120 ? '…' : ''; ?></div>
                         <?php endif; ?>
-                        <?php if (!empty($i['slideNotes'])): ?>
+                        <?php if ($canWrite === true && !empty($i['slideNotes'])): ?>
                             <div class="small text-warning"><i class="fa-solid fa-eye-slash me-1"></i><?php echo htmlspecialchars((string) $i['slideNotes'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php endif; ?>
                     </div>

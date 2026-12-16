@@ -29,7 +29,7 @@ class Projects
     public static function raisedPence(int $projectId): int
     {
         $db = App::db();
-        $stmt = $db->prepare('SELECT COALESCE(SUM(amountPence), 0) FROM tblProjectPledge WHERE projectID = ? AND fulfilledAt IS NOT NULL');
+        $stmt = $db->prepare('SELECT COALESCE(SUM(amountPence), 0) FROM tblProjectPledge WHERE projectID = ? AND fulfilledAt IS NOT NULL AND `cancelledAt` IS NULL');
         if ($stmt === false) {
             return 0;
         }
@@ -48,7 +48,7 @@ class Projects
     public static function pledgedPence(int $projectId): int
     {
         $db = App::db();
-        $stmt = $db->prepare('SELECT COALESCE(SUM(amountPence), 0) FROM tblProjectPledge WHERE projectID = ? AND fulfilledAt IS NULL');
+        $stmt = $db->prepare('SELECT COALESCE(SUM(amountPence), 0) FROM tblProjectPledge WHERE projectID = ? AND fulfilledAt IS NULL AND `cancelledAt` IS NULL');
         if ($stmt === false) {
             return 0;
         }
@@ -58,6 +58,53 @@ class Projects
         $stmt->fetch();
         $stmt->close();
         return (int) $s;
+    }
+
+    /**
+     * Has a project's end date passed, on the organisation's own calendar?
+     * The end date itself still takes pledges. No date means it has not ended.
+     */
+    public static function hasEnded(?string $endsAt): bool
+    {
+        if ($endsAt === null || $endsAt === '') {
+            return false;
+        }
+        $today = (new \DateTimeImmutable('now', new \DateTimeZone(Site::timezone())))->format('Y-m-d');
+
+        return strcmp(substr($endsAt, 0, 10), $today) < 0;
+    }
+
+    /**
+     * May somebody who is not signed in pledge at all? Only while a captcha
+     * provider is set up (or set up and unreadable, in which case
+     * Captcha::verify() itself refuses).
+     */
+    public static function visitorsMayPledge(): bool
+    {
+        return Captcha::activeProvider() !== '';
+    }
+
+    /**
+     * Cancel a pledge that has not been paid: the row is kept and marked, and
+     * every total and list leaves it out. One statement, so a pledge that is
+     * fulfilled or cancelled in the meantime is not touched.
+     */
+    public static function cancelPledge(int $pledgeId, int $siteId, int $byUserId): bool
+    {
+        $stmt = App::db()->prepare(
+            'UPDATE `tblProjectPledge` `p` INNER JOIN `tblProject` `pr` ON `pr`.`projectID` = `p`.`projectID` '
+            . 'SET `p`.`cancelledAt` = NOW(), `p`.`cancelledByID` = ? '
+            . 'WHERE `p`.`pledgeID` = ? AND `pr`.`siteID` = ? AND `p`.`fulfilledAt` IS NULL AND `p`.`cancelledAt` IS NULL'
+        );
+        if ($stmt === false) {
+            return false;
+        }
+        $stmt->bind_param('iii', $byUserId, $pledgeId, $siteId);
+        $stmt->execute();
+        $done = $stmt->affected_rows === 1;
+        $stmt->close();
+
+        return $done;
     }
 
     /**
@@ -112,7 +159,7 @@ class Projects
     {
         $db = App::db();
         $stmt = $db->prepare(
-            'SELECT p.pledgeID, p.projectID, p.donorID, p.amountPence, p.fulfilledAt, '
+            'SELECT p.pledgeID, p.projectID, p.donorID, p.amountPence, p.fulfilledAt, p.`cancelledAt`, '
             . '       pr.title, pr.targetAmountPence, pr.status, pr.currency '
             . 'FROM tblProjectPledge p INNER JOIN tblProject pr ON pr.projectID = p.projectID '
             . 'WHERE p.pledgeID = ? AND pr.siteID = ? LIMIT 1'
@@ -124,7 +171,9 @@ class Projects
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-        if ($row === null || $row['fulfilledAt'] !== null) {
+        // A cancelled pledge is never fulfilled: it has been taken out of the
+        // project's totals, and fulfilling it would put it back unseen.
+        if ($row === null || $row['fulfilledAt'] !== null || $row['cancelledAt'] !== null) {
             return false;
         }
 
@@ -216,7 +265,7 @@ class Projects
         $stmt = $db->prepare(
             'SELECT DISTINCT COALESCE(u.emailAddress, p.donorEmail) AS email '
             . 'FROM tblProjectPledge p LEFT JOIN tblUsers u ON u.userID = p.donorID '
-            . 'WHERE p.projectID = ? AND COALESCE(u.emailAddress, p.donorEmail) IS NOT NULL'
+            . 'WHERE p.projectID = ? AND p.`cancelledAt` IS NULL AND COALESCE(u.emailAddress, p.donorEmail) IS NOT NULL'
         );
         if ($stmt !== false) {
             $stmt->bind_param('i', $projectId);

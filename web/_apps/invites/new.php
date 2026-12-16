@@ -14,13 +14,15 @@ use Portal\Core\Auth;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicWebsiteSetup;
 use Portal\Core\Roles;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    // The portal's own "Access denied" page, not a blank one with one word on it.
+    Router::renderError(403);
+    exit();
 }
 
 $settings = App::settings();
@@ -32,6 +34,9 @@ $defaultRole   = (string) ($settings['invites']['default_role'] ?? 'user');
 //    may hand them out under D-093 (an ordinary administrator may not hand out a
 //    role that opens "Set up the public website"). save.php asks both again.
 $grantableRoles = [];
+// The words in the list are the organisation's own names for its roles, not
+// the keys the form posts.
+$roleLabels     = ['user' => 'Member', 'admin' => 'Administrator (of this organisation)'];
 $dbForRoles     = App::db();
 $inviterNumber  = (int) ($_SESSION['user_id'] ?? 0);
 foreach (Roles::forSite($dbForRoles, Site::id()) as $roleRow) {
@@ -39,6 +44,7 @@ foreach (Roles::forSite($dbForRoles, Site::id()) as $roleRow) {
         && PublicWebsiteSetup::whyRoleChangeRefused($dbForRoles, $inviterNumber, Site::id(), [$roleRow['roleKey']]) === ''
     ) {
         $grantableRoles[] = $roleRow['roleKey'];
+        $roleLabels[$roleRow['roleKey']] = $roleRow['roleName'];
     }
 }
 
@@ -104,9 +110,7 @@ $csrf = Auth::csrfToken();
                                   // that (it used to grant portal-wide rights). The submitted
                                   // value is unchanged. ?>
                             <option value="<?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $role === $defaultRole ? 'selected' : ''; ?>>
-                                <?php echo $role === 'admin'
-                                    ? 'admin (of this organisation)'
-                                    : htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars((string) ($roleLabels[$role] ?? $role), ENT_QUOTES, 'UTF-8'); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>

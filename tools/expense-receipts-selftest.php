@@ -1071,7 +1071,7 @@ check('B19 nothing was put in the error log for files the CLAIMANT got wrong',
 // The premise of section P and of K's PDF checks: with the stand-in library,
 // the REAL code really writes a claim PDF, at the path `pathFor()` names, and
 // it really holds the claimant's name — which is why one left behind matters.
-$bPdf = $pdfs . $sep . 'claim_' . (int) ($b['claim']['claimID'] ?? 0) . '.pdf';
+$bPdf = $pdfs . $sep . 'claim_' . (int) ($b['claim']['claimID'] ?? 0) . '_pending.pdf';
 $bPdfRow = $db->query('SELECT COUNT(*) AS n FROM tblExpenseClaimFiles WHERE claimID = ' . (int) ($b['claim']['claimID'] ?? 0) . " AND stage = 'Pending'")->fetch_assoc();
 check('B20 (#869 premise) a saved claim\'s PDF is on disk with its row, and holds the claimant\'s name',
     [is_file($bPdf), str_starts_with((string) @file_get_contents($bPdf), '%PDF'),
@@ -1162,7 +1162,7 @@ check('F04b (#870) THE FORM COMES BACK FILLED IN with what was typed — title, 
 $f2 = $submit('P649 F2 no folder no receipt', [['files[]', '', '']]);
 check('F05 a claim with NO receipt is NOT refused for want of a folder it does not need', $f2['claim'] !== null, true);
 check('F06 ...and is told it was submitted', [$f2['alert'], $f2['message']],
-    ['success', 'Your claim #' . (int) ($f2['claim']['claimID'] ?? 0) . ' has been submitted.']);
+    ['success', 'Your claim #' . (int) ($f2['claim']['claimID'] ?? 0) . ' has been submitted. This department has no approver yet, so your claim is waiting for an administrator.']);
 chmod($uploads, 0700);
 rename($aside, $receipts);
 
@@ -1309,7 +1309,7 @@ $p1 = $submit('P869 P1 pdf rollback', [['files[]', 'Meal ZZ-P1.png', $png]], sta
 });
 $p1New = array_values(array_diff($pdfDuring, $pdfBefore));
 check('P01 the premise: while the claim was still being saved, its PDF WAS on disk (one new claim_<n>.pdf)',
-    count($p1New) === 1 && preg_match('/^claim_\d+\.pdf$/', (string) ($p1New[0] ?? '')) === 1, true);
+    count($p1New) === 1 && preg_match('/^claim_\d+_pending\.pdf$/', (string) ($p1New[0] ?? '')) === 1, true);
 check('P02 the claim is undone, and the claimant told', [$p1['claim'], $p1['alert'], $p1['message']], [null, 'danger', 'Error saving claim. Please try again.']);
 check('P03 THE PDF WENT WITH IT: the PDF folder is exactly as it was', $pdfsNow(), $pdfBefore);
 check('P04 ...and so did the receipt', $folderNow(), $receiptBefore);
@@ -1492,7 +1492,7 @@ check('K06 the steps after a confirmed save really did not run (no "created" rec
 check('K06b THE APPROVERS WERE NOT E-MAILED about K1 (no attempt recorded anywhere K05b found one), so the message saying so is true',
     $approverMailFor($k1Id), 0);
 // #869: the claim's PDF follows the receipts' rule — once COMMIT is sent, KEPT.
-$k1Pdf     = $pdfs . $sep . 'claim_' . $k1Id . '.pdf';
+$k1Pdf     = $pdfs . $sep . 'claim_' . $k1Id . '_pending.pdf';
 $k1PdfKept = $errorsSince($errBefore, 'CLAIM_PDF_KEPT_AFTER_FAILED_COMMIT');
 check('K06c (#869) THE SAVED CLAIM\'S PDF IS STILL ON DISK (once COMMIT is sent, nothing is deleted)', is_file($k1Pdf), true);
 check('K06d (#869) ...and recorded once, under its own code, by its path',
@@ -1516,7 +1516,7 @@ check('K10 the claimant is told it is NOT KNOWN, and to look before submitting a
     [$k2['alert'], $k2['message']], ['danger', R::MSG_SAVE_NOT_CONFIRMED]);
 check('K11 with no database to write to, the kept file is named in PHP\'s own log by its PATH, never the claimant\'s name (#714)',
     str_contains($phpLog, 'was KEPT: ') && str_contains($phpLog, $k2Stored) && str_contains($phpLog, 'ZZ-K2') === false, true);
-$k2Pdf = $pdfs . $sep . 'claim_' . (int) ($k2['claim']['claimID'] ?? 0) . '.pdf';
+$k2Pdf = $pdfs . $sep . 'claim_' . (int) ($k2['claim']['claimID'] ?? 0) . '_pending.pdf';
 check('K11b (#869) ...and so is the claim\'s PDF, which is kept on disk',
     [is_file($k2Pdf), str_contains($phpLog, 'its PDF was KEPT: ') && str_contains($phpLog, basename($k2Pdf))], [true, true]);
 

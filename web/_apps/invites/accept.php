@@ -33,9 +33,12 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AccountMerge;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\Markdown;
+use Portal\Core\Memberships;
 use Portal\Core\PublicWebsiteSetup;
 use Portal\Core\Roles;
 use Portal\Core\Site;
@@ -77,12 +80,164 @@ if ($valid === false) {
             : ($invite['revokedAt'] !== null
                 ? 'This invitation has been revoked.'
                 : 'This invitation has expired.'));
-    echo '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Invitation</title></head>'
-       . '<body style="font-family:system-ui;text-align:center;padding:4rem 1rem;">'
-       . '<h1>Invitation unavailable</h1><p>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'
-       . '<p><a href="' . htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8') . '">Return to portal</a></p></body></html>';
+    // Drawn in the portal's ordinary page, like its other refusals.
+    $pageTitle   = 'Invitation unavailable';
+    $pageSection = '';
+    $breadcrumbs = [];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    echo '<div class="portal-error-page"><h1 class="portal-error-title">Invitation unavailable</h1>'
+       . '<p class="portal-error-text">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'
+       . '<p class="portal-error-text">Ask the person who invited you for a new link.</p>'
+       . '<a class="btn btn-primary" href="' . htmlspecialchars(Site::url(''), ENT_QUOTES, 'UTF-8') . '">Return to portal</a></div>';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
     exit();
 }
+
+// 👤 Does the invited address already belong to an account (people sweep P2)?
+//    Only the person SIGNED IN AS that account is told so, and only they are
+//    offered "Accept". Everybody else holding the link (signed out, signed in
+//    as somebody else, or the account is switched off) gets exactly the page an
+//    address with no account gets: a link can be forwarded or read over a
+//    shoulder, and "this address has an account", or "it is switched off", is
+//    not theirs to learn. The form below offers "sign in" to everybody, so the
+//    member still has a way in.
+//    `emailAddress` has a unique key today; the ORDER BY keeps the choice fixed,
+//    and on a usable account, should that ever not hold.
+$existing = null;
+$stmt = App::db()->prepare(
+    'SELECT `u`.`userID`, `u`.`isActive` FROM `tblUsers` `u` WHERE `u`.`emailAddress` = ? '
+    . 'ORDER BY (`u`.`isActive` = 1 AND NOT ' . AccountMerge::mergedAwaySql('`u`') . ') DESC, `u`.`userID` LIMIT 1'
+);
+$stmt->bind_param('s', $invite['email']);
+$stmt->execute();
+$existing = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+$signedInAs = (int) ($_SESSION['user_id'] ?? 0);
+$acceptPath = 'auth/invite?token=' . $token;
+
+if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['userID'] && (int) $existing['isActive'] === 1) {
+    $existingId = (int) $existing['userID'];
+    $problem    = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
+            $problem = 'Form expired — please reload the page.';
+        } else {
+            $db             = App::db();
+            $inviteSiteId   = (int) $invite['siteID'];
+            $intendedRole   = (string) ($invite['intendedRole'] ?? 'user');
+            $inviterId      = (int) ($invite['createdByID'] ?? 0);
+            $refusedHandOut = false;
+            $refused        = 'This invitation cannot be accepted as it stands. Please ask the person who invited you.';
+            $db->begin_transaction();
+            try {
+                if (AccountMerge::mergedAwayUnderLock($db, $existingId) === true) {
+                    throw new \RuntimeException('The account was merged away');
+                }
+                // The account, asked again under its lock: still switched on, still at the invited address.
+                $stmt = $db->prepare('SELECT 1 FROM `tblUsers` WHERE `userID` = ? AND `isActive` = 1 AND `emailAddress` = ? FOR UPDATE');
+                $stmt->bind_param('is', $existingId, $invite['email']);
+                $stmt->execute();
+                $still = $stmt->get_result()->fetch_row() !== null;
+                $stmt->close();
+                if ($still === false) {
+                    throw new \RuntimeException('The account changed while the invitation was being accepted');
+                }
+                // The invitation is spent in one statement that only succeeds while it is unused.
+                $stmt = $db->prepare('UPDATE `tblInvitation` SET `acceptedAt` = NOW(), `acceptedByID` = ? '
+                    . 'WHERE `invitationID` = ? AND `acceptedAt` IS NULL AND `revokedAt` IS NULL AND `expiresAt` > NOW()');
+                $stmt->bind_param('ii', $existingId, $invite['invitationID']);
+                $stmt->execute();
+                $spent = $stmt->affected_rows === 1;
+                $stmt->close();
+                if ($spent === false) {
+                    throw new \RuntimeException('The invitation was used or withdrawn a moment ago');
+                }
+
+                $stmt = $db->prepare('SELECT `isActive` FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ? FOR UPDATE');
+                $stmt->bind_param('ii', $existingId, $inviteSiteId);
+                $stmt->execute();
+                $membership = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if ($membership === null) {
+                    $stmt = $db->prepare('INSERT INTO `tblUserSites` (`userID`, `siteID`, `isSiteAdmin`, `isActive`) VALUES (?, ?, 0, 1)');
+                    $stmt->bind_param('ii', $existingId, $inviteSiteId);
+                    $stmt->execute();
+                    $stmt->close();
+                } elseif ((int) $membership['isActive'] !== 1) {
+                    $stmt = $db->prepare(Memberships::SWITCH_ON_ONE_SQL);
+                    $stmt->bind_param('ii', $existingId, $inviteSiteId);
+                    $stmt->execute();
+                    $stmt->close();
+                }
+
+                if ($intendedRole === 'admin') {
+                    // #518: an administrator of the inviting organisation only, never portal-wide.
+                    $stmt = $db->prepare('UPDATE `tblUserSites` SET `isSiteAdmin` = 1 WHERE `userID` = ? AND `siteID` = ?');
+                    $stmt->bind_param('ii', $existingId, $inviteSiteId);
+                    $stmt->execute();
+                    $stmt->close();
+                } elseif ($intendedRole === 'volunteer' || $intendedRole === 'staff') {
+                    // D-093, asked of the inviter under the lock, as for a new account.
+                    if (PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole]) !== '') {
+                        $refusedHandOut = true;
+                        throw new \RuntimeException('Role hand-out refused (D-093)');
+                    }
+                    $roleId = 0;
+                    foreach (Roles::forSite($db, $inviteSiteId) as $roleRow) {
+                        if ($roleRow['roleKey'] === $intendedRole) {
+                            $roleId = $roleRow['roleID'];
+                        }
+                    }
+                    $granted = $roleId > 0
+                        ? Roles::grant($db, $existingId, $roleId, $inviteSiteId, $inviterId > 0 ? $inviterId : null)
+                        : 'not_found';
+                    if ($granted !== 'ok' && $granted !== 'unchanged') {
+                        throw new \RuntimeException('The invited role could not be granted: ' . $granted);
+                    }
+                }
+                $db->commit();
+                $_SESSION['flash_msg']  = 'You have accepted the invitation.';
+                $_SESSION['flash_type'] = 'success';
+                header('Location: ' . Site::url(''));
+                exit();
+            } catch (\Throwable $e) {
+                $db->rollback();
+                if ($refusedHandOut === true) {
+                    PublicWebsiteSetup::recordHandOutRefused($inviterId > 0 ? $inviterId : null, $inviteSiteId, 'an invitation being accepted');
+                }
+                Logger::errorPlatform('Invites', 'Warning', 'INVITE_EXISTING_REFUSED', $e->getMessage(), '');
+                $problem = $refused;
+            }
+        }
+    }
+
+    $pageTitle   = 'Accept invitation';
+    $pageSection = '';
+    $breadcrumbs = [];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    echo '<div class="card mx-auto" style="max-width:480px" data-invite-existing><div class="card-body">'
+       . '<h1 class="h4">Accept your invitation</h1>';
+    if ($problem !== '') {
+        echo '<div class="alert alert-danger">' . htmlspecialchars($problem, ENT_QUOTES, 'UTF-8') . '</div>';
+    }
+    $shownEmail = htmlspecialchars((string) $invite['email'], ENT_QUOTES, 'UTF-8');
+    echo '<p>You are signed in as ' . $shownEmail . '. Press the button to accept.</p>'
+       . '<form method="post"><input type="hidden" name="csrf_token" value="' . htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8') . '">'
+       . '<input type="hidden" name="token" value="' . htmlspecialchars($token, ENT_QUOTES, 'UTF-8') . '">'
+       . '<button type="submit" class="btn btn-primary">Accept the invitation</button></form>';
+    echo '</div></div>';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    exit();
+}
+
+// One sentence for a user name that is taken AND for an address that already
+// has an account, so the answer does not say which it was.
+$notCreated = 'Your account could not be created with these details. Try a different username. '
+    . 'If you already have an account here, sign in first and then open this link again.';
+
+// What is shown back in the two boxes after a refused submit (never a password).
+$typedName     = is_string($_POST['fullName'] ?? null) === true ? trim($_POST['fullName']) : '';
+$typedUsername = is_string($_POST['username'] ?? null) === true ? trim($_POST['username']) : '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
@@ -119,6 +274,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flashType = 'danger';
         } elseif ($pwCheck['valid'] === false) {
             $flash = 'Password does not meet policy: ' . implode(' ', $pwCheck['errors']);
+            $flashType = 'danger';
+        } elseif ($existing !== null) {
+            // Refused after the same checks a new address gets, in the same words
+            // as a taken user name. Nothing is written.
+            $flash = $notCreated;
             $flashType = 'danger';
         } else {
             $db = App::db();
@@ -326,7 +486,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // to the client. Log it server-side and show a generic
                     // message instead, mirroring auth/reset-password/save.php.
                     Logger::errorPlatform('Invites', 'Error', 'INVITE_ACCEPT_FAIL', $e->getMessage(), '');
-                    $flash = 'That username or email is already in use.';
+                    $flash = $notCreated;
                     $flashType = 'danger';
                 }
             }
@@ -376,7 +536,8 @@ button{margin-top:1rem;padding:.625rem 1.25rem;background:var(--primary);color:#
 <div class="card">
     <h1>Welcome to <?php echo htmlspecialchars($portalName, ENT_QUOTES, 'UTF-8'); ?></h1>
     <?php if (trim((string) ($invite['welcomeMessage'] ?? '')) !== ''): ?>
-        <p><em><?php echo nl2br(htmlspecialchars((string) $invite['welcomeMessage'], ENT_QUOTES, 'UTF-8')); ?></em></p>
+        <?php // The form says "markdown", so it is shown as that. Markdown::render() escapes everything first. ?>
+        <div><?php echo Markdown::render((string) $invite['welcomeMessage']); ?></div>
     <?php endif; ?>
     <p class="muted">Set up your account to accept this invitation.</p>
     <?php if ($flash !== ''): ?>
@@ -388,9 +549,12 @@ button{margin-top:1rem;padding:.625rem 1.25rem;background:var(--primary);color:#
         <label>Email</label>
         <input type="email" value="<?php echo htmlspecialchars((string) $invite['email'], ENT_QUOTES, 'UTF-8'); ?>" disabled>
         <label>Your full name</label>
-        <input type="text" name="fullName" required maxlength="255">
+        <input type="text" name="fullName" required maxlength="255" autocomplete="name"
+               value="<?php echo htmlspecialchars($typedName, ENT_QUOTES, 'UTF-8'); ?>">
         <label>Choose a username</label>
-        <input type="text" name="username" required maxlength="50" pattern="[a-zA-Z0-9._\-]+">
+        <input type="text" name="username" required maxlength="50" pattern="[a-zA-Z0-9._\-]+"
+               autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username"
+               value="<?php echo htmlspecialchars($typedUsername, ENT_QUOTES, 'UTF-8'); ?>">
         <label>Password (min <?php echo (int) $passwordPolicy['minLength']; ?> chars)</label>
         <input type="password" name="password" required
                minlength="<?php echo (int) $passwordPolicy['minLength']; ?>"
@@ -404,6 +568,11 @@ button{margin-top:1rem;padding:.625rem 1.25rem;background:var(--primary);color:#
                autocomplete="new-password">
         <button type="submit">Create my account</button>
     </form>
+    <?php if ($signedInAs > 0): ?>
+        <p class="muted">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">Sign out</a>, sign in with it, and open this link again.</p>
+    <?php else: ?>
+        <p class="muted">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('login') . '?redirect=' . rawurlencode(Site::url($acceptPath)), ENT_QUOTES, 'UTF-8'); ?>">Sign in to accept</a></p>
+    <?php endif; ?>
 </div>
 </body>
 </html>

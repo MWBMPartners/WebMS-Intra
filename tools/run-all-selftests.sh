@@ -253,14 +253,28 @@ care-case-person|tools/care-case-person-selftest.php|selftest_carecase|SELFTEST_
 page-rule|tools/page-rule-selftest.php|selftest_pagerule|SELFTEST_WEB_PORT=9163
 api-description-access|tools/api-description-access-selftest.php|selftest_apidesc|SELFTEST_WEB_PORT=9131
 year-planner|tools/year-planner-selftest.php|selftest_yearplanner|SELFTEST_WEB_PORT=9141
+calendar-pages|tools/calendar-pages-selftest.php|selftest_calendarpages|SELFTEST_WEB_PORT=9142
+money-pages|tools/money-pages-selftest.php|selftest_moneypages|SELFTEST_WEB_PORT=9188
 geo-token|tools/geo-token-selftest.php|selftest_geotoken|SELFTEST_WEB_PORT=9664
 privacy-page|tools/privacy-page-selftest.php|selftest_privpage|SELFTEST_WEB_PORT=9165
 erasure-notice|tools/erasure-notice-selftest.php|selftest_erasurenotice|SELFTEST_WEB_PORT=9166
 noticeboard-save|tools/noticeboard-save-selftest.php|selftest_nbsave|SELFTEST_WEB_PORT=9167
 visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WEB_PORT=9171
+service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
+rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
+attendance-record|tools/attendance-record-selftest.php|selftest_attendrecord|SELFTEST_WEB_PORT=9175
 offboarding-return|tools/offboarding-return-selftest.php|selftest_obreturn|SELFTEST_WEB_PORT=9172
 event-place-map|tools/event-place-map-selftest.php|selftest_eventplace|
 invite-roles|tools/invite-roles-selftest.php|selftest_inviteroles|SELFTEST_WEB_PORT=9164
+invite-delivery|tools/invite-delivery-selftest.php|selftest_invitedelivery|SELFTEST_WEB_PORT=9972
+flash|tools/flash-selftest.php|selftest_flash|SELFTEST_WEB_PORT=9973
+app-offers|tools/app-offers-selftest.php|selftest_appoffers|SELFTEST_WEB_PORT=9974
+first-pages|tools/first-pages-selftest.php|selftest_firstpages|SELFTEST_WEB_PORT=9975
+scheduled-jobs-page|tools/scheduled-jobs-page-selftest.php|selftest_scheduledjobspage|SELFTEST_WEB_PORT=9178
+directory-choices|tools/directory-choices-selftest.php|selftest_directorychoices|SELFTEST_WEB_PORT=9976
+admin-two-step|tools/admin-two-step-selftest.php|selftest_admintwostep|SELFTEST_WEB_PORT=9977
+last-admin|tools/last-admin-selftest.php|selftest_lastadmin|SELFTEST_WEB_PORT=9971
+organisation-logo|tools/organisation-logo-selftest.php|selftest_orglogo|SELFTEST_WEB_PORT=9978
 consent-retention|tools/consent-retention-selftest.php|selftest_consent|
 site-modes|tools/site-modes-selftest.php|selftest_sitemodes|web:site-modes SELFTEST_WEB_PORT=9461
 channel|tools/channel-selftest.php|selftest_channel|web:channel SELFTEST_WEB_PORT=9590
@@ -333,6 +347,7 @@ document-write-check|python3 -I tools/document-write-check-selftest.py
 clock-writes-check|python3 -I tools/wall-clock-writes-selftest.py
 csrf-carriers|node tools/csrf-carriers-selftest.mjs
 year-planner-print-browser|node tools/year-planner-print-selftest.mjs
+first-visit-overlays|node tools/first-visit-overlays-selftest.mjs
 geo-lookup-csrf|node tools/geo-lookup-csrf-selftest.mjs
 installer-country-script|node tools/installer-country-script-selftest.mjs
 public-door-script|node tools/public-door-script-selftest.mjs
@@ -342,7 +357,8 @@ noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs
 page-headers-browser|node tools/page-headers-wrap-selftest.mjs
-package|bash tools/package/package-selftest.sh'
+package|bash tools/package/package-selftest.sh
+pilot-draft|bash tools/package/pilot-draft-selftest.sh'
 
 # 🔎 Every audit check's own self-test (#919), FOUND rather than listed: the
 #    finder reads `tools/audit-checks/*.py` with Python's parser and prints one

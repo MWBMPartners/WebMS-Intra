@@ -53,9 +53,14 @@ if (Giving::canManage() === false) {
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
-$from = (string) ($_GET['from'] ?? '');
-$to   = (string) ($_GET['to']   ?? '');
-if (strtotime($from) === false || strtotime($to) === false || strtotime($from) > strtotime($to)) {
+// 📅 Both ends must be a real day written YYYY-MM-DD, asked of the one place
+// that decides it. strtotime() was the old test, and it accepts "next monday"
+// and rolls "2026-02-31" into March. Two days in that shape order correctly as
+// text, so no moment is built to compare them. An array (`from[]=`) is not a
+// day either, so nothing is cast before it has been judged.
+$from = $_GET['from'] ?? '';
+$to   = $_GET['to']   ?? '';
+if (Giving::isRealDay($from) === false || Giving::isRealDay($to) === false || $from > $to) {
     $_SESSION['flash_msg']  = 'Invalid date range.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('giving/statements'));

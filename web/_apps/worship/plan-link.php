@@ -38,6 +38,8 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
+use Portal\Core\Router;
 use Portal\Core\ServicePlanLink;
 use Portal\Core\Site;
 
@@ -99,6 +101,17 @@ $gate = static function (array $plan): bool {
 if ($gate($plan) === false) {
     http_response_code(403);
     exit('Forbidden');
+}
+
+// 🛡️ Linking also writes the SERVICE PLAN (ServicePlanLink::pair() fills in its
+// event where it has none), so it needs that permission too. Coordinating a
+// worship plan's event is not enough by itself. Unlinking touches only the
+// worship plan and keeps the rule above.
+if ($action === 'pair'
+    && App::isAdmin() === false
+    && App::can(Capabilities::SERVICE_PLANS_EDIT) === false) {
+    Router::renderError(403);
+    exit();
 }
 
 // 🔗 Resolve the run-sheet redirect target BEFORE mutating anything — an

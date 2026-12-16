@@ -42,7 +42,7 @@
  *
  * THE CLAIM'S PDF FOLLOWS THE SAME TWO HALVES (#869, 9 November 2026)
  * ---------------------------------------------------------------------
- * `ExpensePdf::generate()` writes `_uploads/pdfs/claim_<id>.pdf` — the
+ * `ExpensePdf::generate()` writes `_uploads/pdfs/claim_<id>_pending.pdf` — the
  * claimant's name, department and every figure — INSIDE the transaction, so
  * a claim undone after that step used to leave the file behind with no row
  * pointing at it, where no erasure could find it. Now: before COMMIT is sent
@@ -138,7 +138,32 @@ if (ExpenseRules::postWasTooLarge(
 // A refused token keeps NOTHING: the request may have come from another
 // website posting to this address, and keeping it would let that website
 // fill in the claim form this member then sees as their own.
-if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
+//
+// 📱 TWO CASES GET BETTER WORDS (money sweep P6). A second press of Submit
+// carries the token the first press already spent: the claim IS saved, and
+// "Invalid CSRF token." sent people off to submit it again. That is known only
+// by the token itself (its hash is kept when the claim is saved), so nobody
+// else can produce it. And a form that simply went stale says so and keeps the
+// typing, but ONLY when the browser itself says the post came from this site
+// (`Sec-Fetch-Site: same-origin`, which a page on another website cannot send).
+$postedToken = is_string($_POST['csrf_token'] ?? null) === true ? (string) $_POST['csrf_token'] : '';
+if (Auth::verifyCsrf($postedToken) === false) {
+    $done = $_SESSION['expense_last_submitted'] ?? null;
+    if (is_array($done) === true
+        && $postedToken !== ''
+        && hash_equals((string) ($done['token'] ?? ''), hash('sha256', $postedToken)) === true
+        && (int) ($done['userID'] ?? 0) === (int) ($_SESSION['user_id'] ?? 0)
+        && (int) ($done['siteID'] ?? 0) === Site::id()
+    ) {
+        unset($_SESSION[ExpenseRules::DRAFT_SESSION_KEY]);
+        $_SESSION['flash_msg']  = 'Your claim #' . (int) $done['claimID'] . ' was already submitted. You do not need to do anything else.';
+        $_SESSION['flash_type'] = 'info';
+        header('Location: ' . Router::url('expenses/submit'));
+        exit();
+    }
+    if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'same-origin') {
+        $sendBack('This form had expired, so nothing was submitted. Please press Submit again.', true);
+    }
     $sendBack('Invalid CSRF token.', false);
 }
 
@@ -299,7 +324,7 @@ $movedPaths = [];
 // Set just before COMMIT is sent; see the catch below for why it matters.
 $commitAttempted = false;
 // Set just before the claim's PDF is made (#869), so a failure can tell
-// whether THIS request may have written `ExpensePdf::pathFor($claimID)`.
+// whether THIS request may have written `ExpensePdf::pathFor($claimID, 'Pending')`.
 $pdfAttempted = false;
 App::beginTransaction();
 try {
@@ -471,7 +496,7 @@ try {
         //    could have written anything there — touches nothing.
         $pdfLeftBehind = '';
         if ($pdfAttempted === true && $claimID > 0) {
-            $pdfPath = ExpensePdf::pathFor($claimID);
+            $pdfPath = ExpensePdf::pathFor($claimID, 'Pending');
             clearstatcache(true, $pdfPath);
             if (is_file($pdfPath) === true && @unlink($pdfPath) === false) {
                 $pdfLeftBehind = $pdfPath;
@@ -557,7 +582,7 @@ try {
     //    reading the list can tell the claim's own document from a receipt.
     $keptPdf = '';
     if ($pdfAttempted === true && $claimID > 0) {
-        $pdfPath = ExpensePdf::pathFor($claimID);
+        $pdfPath = ExpensePdf::pathFor($claimID, 'Pending');
         clearstatcache(true, $pdfPath);
         if (is_file($pdfPath) === true) {
             $keptPdf = $pdfPath;
@@ -658,6 +683,9 @@ try {
     );
     $_SESSION['flash_msg']  = $told['message'];
     $_SESSION['flash_type'] = $told['type'];
+    if ($found === true) {
+        $_SESSION['expense_last_submitted'] = ['claimID' => $claimID, 'userID' => $userId, 'siteID' => $siteId, 'token' => hash('sha256', $postedToken)];
+    }
     header('Location: ' . Router::url('expenses/submit') . ($found === true ? '?success=' . $claimID : ''));
     exit();
 }
@@ -716,9 +744,20 @@ $told = ExpenseRules::submittedMessage(
     $countLimit
 );
 $_SESSION['flash_msg']  = $told['message'];
+// A department with nobody to approve its claims is said out loud: the claim
+// is saved, but it waits for an administrator (money sweep P7).
+try {
+    if (ExpenseRules::departmentHasApprover($mysqli, $deptID, $siteId, $userId) === false) {
+        $_SESSION['flash_msg'] .= ' This department has no approver yet, so your claim is waiting for an administrator.';
+    }
+} catch (\Throwable $cannotTell) {
+    Logger::exception($cannotTell);
+}
 $_SESSION['flash_type'] = $told['type'];
 // The claim is saved: an earlier refusal's kept typing must not fill the form
 // in again, or it would invite submitting the same claim twice (#870).
 unset($_SESSION[ExpenseRules::DRAFT_SESSION_KEY]);
+// What a second press of the same Submit button is recognised by (see the top).
+$_SESSION['expense_last_submitted'] = ['claimID' => $claimID, 'userID' => $userId, 'siteID' => $siteId, 'token' => hash('sha256', $postedToken)];
 header('Location: ' . Router::url('expenses/submit') . '?success=' . $claimID);
 exit();

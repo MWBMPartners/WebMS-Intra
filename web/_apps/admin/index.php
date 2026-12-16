@@ -817,6 +817,9 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
         ['show' => App::isRootAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-envelope', 'title' => 'E-mail',
          'blurb' => 'How the portal sends e-mail, the waiting queue and the certificate check.',
          'path' => 'admin/integrations/email', 'link' => 'Open the e-mail page', 'marker' => 'email'],
+        ['show' => App::isRootAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-clock', 'title' => 'Scheduled jobs',
+         'blurb' => 'Reminders, backups and waiting e-mail need a timer. Make the tokens and get the lines for your hosting panel.',
+         'path' => 'admin/scheduled-jobs', 'link' => 'Open Scheduled jobs', 'marker' => 'scheduled-jobs'],
         // 🧭 #1136: pages an administrator needs and no menu or card led to. Each `show` is
         //    that page's OWN gate, read again from the page: erasure requests,
         //    health and offboarding admit any administrator (offboarding only while its
@@ -1139,6 +1142,17 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                 <a href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-hand-holding-heart fa-lg"></i>
                     <span class="small">Decision Cards</span>
+                </a>
+            </div>
+            <?php // 📥 Suggested events wait for an administrator, so the number waiting is on the way in. ?>
+            <?php $suggestionsWaiting = \Portal\Core\EventSuggestions::waitingCount($mysqli, Site::id()); ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-inbox fa-lg"></i>
+                    <span class="small">Event suggestions</span>
+                    <?php if ($suggestionsWaiting > 0): ?>
+                        <span class="badge bg-warning text-dark" data-suggestions-waiting>Suggestions waiting (<?php echo $suggestionsWaiting; ?>)</span>
+                    <?php endif; ?>
                 </a>
             </div>
             <?php // 📅 Outside calendars (#619): the same question as the Admin menu and as the page itself, FeedAdmin::menuEntryShown(). ?>

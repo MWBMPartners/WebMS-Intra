@@ -720,6 +720,7 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaims` (
     `fileName`    VARCHAR(255)   COLLATE utf8mb4_general_ci DEFAULT NULL,
     `createdAt`   DATETIME       DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`   DATETIME       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `approverReminderAt` DATETIME NULL DEFAULT NULL COMMENT 'When the approvers were last reminded that nobody has decided this claim, on the database clock (#1222)',
     PRIMARY KEY (`claimID`),
     KEY `userID` (`userID`),
     KEY `deptID` (`deptID`),
@@ -2080,13 +2081,14 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('auth.allowGoogleLogin', 'false', 0, 'false')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
+-- ─── Auth — two-step sign-in for administrators (D-241): off as shipped ────
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('auth.passkeySupport', 'false', 0, NULL)
+VALUES ('auth.twoStep.requireAdmins', '0', 0, '0')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 -- ─── Auth — rate limiting ────────────────────────────────────────────────────
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('auth.rateLimit.maxAttempts', '5', 0, '5')
+VALUES ('auth.rateLimit.maxAttempts', '25', 0, '25')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -2355,38 +2357,6 @@ ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
 VALUES ('expenses.brandColor', '#007B55', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.allowMultipleApprovers', 'true', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.reminder.throttleHours', '6', 0, '12')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.autoGeneratePDF', 'true', 0, 'true')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.replyToEmail', '', 0, '')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.email.fromName', '', 0, NULL)
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.email.fromAddress', '', 0, '')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.email.replyTo', '', 0, '')
-ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
-
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-VALUES ('expenses.showInlineLogsInDashboard', 'true', 0, NULL)
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
@@ -3472,10 +3442,7 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
     (NULL, 'visitors.enabled',                   '1', '1', 0),
-    (NULL, 'visitors.coordinator_role',          'visitor_coordinator', 'visitor_coordinator', 0),
     (NULL, 'visitors.followup_initial_days',     '7',  '7',  0),
-    (NULL, 'visitors.followup_followup_days',    '30', '30', 0),
-    (NULL, 'visitors.followup_final_days',       '90', '90', 0),
     (NULL, 'visitors.public_capture_enabled',    '0',  '0',  0),
     (NULL, 'visitors.displayName',               'Visitor Tracking', 'Visitor Tracking', 0),
     (NULL, 'visitors.displayIcon',               'fa-solid fa-user-plus', 'fa-solid fa-user-plus', 0)
@@ -4198,6 +4165,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('invites/new',     'invites/new.php',          1),
     ('invites/save',    'invites/save.php',         1),
     ('invites/revoke',  'invites/revoke.php',       1),
+    ('invites/resend',  'invites/resend.php',       1),
     ('auth/invite',     'invites/accept.php',       0)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
@@ -4899,6 +4867,7 @@ CREATE TABLE IF NOT EXISTS `tblGivingEntry` (
     `recordedByID` INT          DEFAULT NULL,
     `campaignID`   INT          DEFAULT NULL COMMENT 'Pledge campaign this gift counts toward -- 151 (#299)',
     `pledgeID`     INT          DEFAULT NULL COMMENT 'Specific pledge this gift fulfils; implies campaignID -- 151 (#299)',
+    `refundedAt`   DATETIME     DEFAULT NULL COMMENT 'When the online payment behind this gift was refunded in full. A refunded gift is kept, and left out of statements, the Gift Aid claim file and totals.',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`entryID`),
@@ -5114,11 +5083,14 @@ CREATE TABLE IF NOT EXISTS `tblProjectPledge` (
     `givingEntryID` INT         DEFAULT NULL,
     `isAnonymous`  TINYINT(1)   NOT NULL DEFAULT 0,
     `message`      VARCHAR(500) DEFAULT NULL,
+    `cancelledAt`  DATETIME     DEFAULT NULL COMMENT 'When an administrator cancelled this pledge. NULL means it stands. A cancelled pledge is kept, and left out of totals and lists.',
+    `cancelledByID` INT         DEFAULT NULL COMMENT 'The administrator who cancelled it.',
     PRIMARY KEY (`pledgeID`),
     KEY `idx_pp_project` (`projectID`),
     KEY `idx_pp_donor`   (`donorID`),
     CONSTRAINT `fk_pp_project` FOREIGN KEY (`projectID`) REFERENCES `tblProject`(`projectID`) ON DELETE CASCADE,
-    CONSTRAINT `fk_pp_donor`   FOREIGN KEY (`donorID`)   REFERENCES `tblUsers`(`userID`)     ON DELETE SET NULL
+    CONSTRAINT `fk_pp_donor`   FOREIGN KEY (`donorID`)   REFERENCES `tblUsers`(`userID`)     ON DELETE SET NULL,
+    CONSTRAINT `fk_pp_cancelled_by` FOREIGN KEY (`cancelledByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE IF NOT EXISTS `tblProjectUpdate` (
@@ -12134,6 +12106,98 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = 1;
 INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 310_sign_in_address_limit.sql (people sweep P8) ────────────────────
+-- The seed row above carries the new shipped value (25). This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('310_sign_in_address_limit.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 311_remove_unread_passkey_setting.sql (people sweep P10) ───────────
+-- `auth.passkeySupport` is no longer seeded. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('311_remove_unread_passkey_setting.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 312_admin_two_step_setting.sql (D-241) ─────────────────────────────
+-- The seed row is above, with the other sign-in settings. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('312_admin_two_step_setting.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 315_service_plan_editor_permission.sql ──────────────────────────────
+-- Who may change or publish a service plan is a permission
+-- (`serviceplans.edit`), shipped pointing at this new standard role, which
+-- nobody holds until an organisation grants it. See the migration.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'service_plan_editor', 'Service Plan Editor',
+       'Holds "Edit and publish service plans": creates and changes the run sheet for a service, and can put it on the public web',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'service_plan_editor'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'service_plan_editor' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('315_service_plan_editor_permission.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 320_project_pledge_cancel.sql (money sweep P5) ─────────────────────
+-- The two columns and their key are in tblProjectPledge above. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('320_project_pledge_cancel.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 321_giving_entry_refunded.sql (money sweep P8) ─────────────────────
+-- The column is in tblGivingEntry above. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('321_giving_entry_refunded.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 322_expense_dead_settings.sql (money sweep P9) ─────────────────────
+DELETE FROM `tblSettings` WHERE `settingKey` IN (
+    'expenses.allowMultipleApprovers', 'expenses.autoGeneratePDF',
+    'expenses.showInlineLogsInDashboard', 'expenses.reminder.throttleHours',
+    'expenses.email.fromAddress', 'expenses.email.fromName',
+    'expenses.email.replyTo', 'expenses.replyToEmail'
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('322_expense_dead_settings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 327_visitor_dead_settings.sql (#1221) ──────────────────────────────
+DELETE FROM `tblSettings` WHERE `settingKey` IN (
+    'visitors.coordinator_role',
+    'visitors.followup_followup_days',
+    'visitors.followup_final_days'
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('327_visitor_dead_settings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 328_expense_approver_reminder.sql (#1222) ──────────────────────────
+-- The column is in tblExpenseClaims above. The setting comes AFTER 322's
+-- delete on purpose: 322 removed it while nothing read it.
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+SELECT 'expenses.reminder.throttleHours', '48', 0, '48'
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblSettings` WHERE `settingKey` = 'expenses.reminder.throttleHours' AND `siteID` IS NULL
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('328_expense_approver_reminder.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 326_invite_resend_and_sign_in_notice.sql ───────────────────────────
+-- The route is in the invitations' own block above. The notice is seeded EMPTY:
+-- empty means "show the portal's usual sentence", and an organisation that
+-- writes its own gets its own row. A value already there is never touched.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'portal.signin.notice', '', '', 0)
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('326_invite_resend_and_sign_in_notice.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────
 -- WHY THESE ARE HERE AND NOT BESIDE tblEvents. `tblEvents` is declared near the
 -- top of this file; `tblVenues` and `tblVenueRooms` are declared about seven
@@ -12202,3 +12266,55 @@ SET @sql := IF(@fk_exists = 0,
     'SELECT 1'
 );
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- =============================================================================
+-- 316: the public welcome form for visitors needs a robot check
+-- =============================================================================
+-- Adds the setting `visitors.public_capture_needs_robot_check`, on by default.
+-- While it is on, /visit refuses to take anything until a bot check (Admin,
+-- Captcha) is set up. Setting it to 0 opens the form without one. The code
+-- treats a missing row as on, so files that arrive before this runs are safe.
+-- Safe to run twice: an existing row is left as it is.
+-- =============================================================================
+INSERT IGNORE INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'visitors.public_capture_needs_robot_check', '1', '1', 0);
+
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('316_visitor_form_needs_robot_check.sql');
+
+-- =============================================================================
+-- 317: the address /worship
+-- =============================================================================
+-- Only /worship/plans was registered, so /worship answered "page not found".
+-- It now opens the same list. Safe to run twice.
+-- =============================================================================
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('worship', 'worship/plans.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('317_worship_address.sql');
+
+-- =============================================================================
+-- 323: Admin, Scheduled jobs
+-- =============================================================================
+-- The page where a global administrator makes each scheduled job's token and
+-- is given the lines to paste into the hosting panel. Safe to run twice.
+-- =============================================================================
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/scheduled-jobs',      'admin/scheduled-jobs/index.php', 1),
+    ('admin/scheduled-jobs/save', 'admin/scheduled-jobs/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('323_scheduled_jobs_page_route.sql');
+
+-- =============================================================================
+-- 324: the address an organisation's uploaded logo is served from
+-- =============================================================================
+-- Admin → Organisations takes a logo file now. The sign-in page shows it to
+-- people who are not signed in, so the address is not protected. Safe to run
+-- twice.
+-- =============================================================================
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('brand/logo', 'brand/logo.php', 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('324_organisation_logo_route.sql');

@@ -249,7 +249,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
         // 💾 Save PDF to uploads directory — at the ONE path `pathFor()` names,
         //    which the submit handler also asks so it can remove this file
         //    when the claim is not saved (#869).
-        $path     = self::pathFor($claimID);
+        $path     = self::pathFor($claimID, $status);
         $filename = basename($path);
         $saved    = Pdf::create($html, $path, $wm);
 
@@ -285,8 +285,13 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
     /**
      * 📍 Where a claim's PDF is kept: the ONE place the path is built.
      *
-     * Every stage of a claim writes the SAME file (`claim_<id>.pdf`), each
-     * replacing the last. `generate()` writes it here, and
+     * Each stage of a claim writes its OWN file (`claim_<id>_pending.pdf`,
+     * `claim_<id>_approved.pdf`, `claim_<id>_not-approved.pdf`,
+     * `claim_<id>_complete.pdf`), so the paper an approver decided on is not
+     * overwritten by the decision (money sweep P7). Making the same stage
+     * again (a changed claim is Pending again) replaces that stage's file.
+     * A claim made before this has the one older name, `claim_<id>.pdf`,
+     * which an empty `$status` gives. `generate()` writes it here, and
      * `expenses/submit/save.php` asks this too, so that a claim which is NOT
      * saved takes its PDF with it (#869). Before that, a claim rolled back
      * after this file had been written left it on disk — the claimant's name,
@@ -295,28 +300,33 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
      * places to change, and the one that drifted would be the clean-up, which
      * would then simply stop finding anything.
      *
-     * @param int $claimID The claim's number.
+     * @param int    $claimID The claim's number.
+     * @param string $status  One of STAGES, or '' for the name used before stages had their own file.
      *
      * @return string An absolute path under `_uploads/pdfs`.
      */
-    public static function pathFor(int $claimID): string
+    public static function pathFor(int $claimID, string $status = ''): string
     {
+        $suffix = '';
+        foreach (self::STAGES as $stage) {
+            if (strcasecmp($status, $stage) === 0) {
+                $suffix = '_' . str_replace(' ', '-', strtolower($stage));
+            }
+        }
+
         return PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'pdfs'
-            . DIRECTORY_SEPARATOR . 'claim_' . $claimID . '.pdf';
+            . DIRECTORY_SEPARATOR . 'claim_' . $claimID . $suffix . '.pdf';
     }
+
+    /** The stages a claim's PDF is made for. */
+    public const STAGES = ['Pending', 'Approved', 'Not Approved', 'Complete'];
 
     /**
      * 🏷️ Format approver role for display
      */
     private static function formatRole(string $role): string
     {
-        $labels = [
-            'admin'              => 'Admin',
-            'dept_lead'          => 'Dept Lead',
-            'mandatory_approver' => 'Mandatory Approver',
-            'dept_approver'      => 'Dept Approver',
-            'approver'           => 'Approver',
-        ];
-        return $labels[$role] ?? ucfirst(str_replace('_', ' ', $role));
+        // One place words an approver's role, treasurer included.
+        return ExpenseRules::approverRoleWords($role);
     }
 }

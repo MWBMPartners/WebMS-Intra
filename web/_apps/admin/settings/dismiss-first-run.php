@@ -93,14 +93,26 @@ if (App::isRootAdmin() === false) {
     exit();
 }
 
+// 📌 This handler dismisses the whole checklist and does nothing else. It used
+//    also to mark one step done, for steps the portal could not see for itself;
+//    every step now ticks itself. A post naming a step (from a page opened
+//    before the upgrade) is sent back untouched, so that pressing an old "Mark
+//    done" button cannot dismiss the list for everybody.
+if (array_key_exists('step', $_POST) === true) {
+    header('Location: ' . Site::url(''));
+    exit();
+}
+$settingKey = 'portal.first_run.dismissed';
+
 $db = App::db();
 try {
     $stmt = $db->prepare(
-        "INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) "
-        . "VALUES (NULL, 'portal.first_run.dismissed', '1', '0', 0) "
-        . "ON DUPLICATE KEY UPDATE settingValue = '1'"
+        "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
+        . "VALUES (NULL, ?, '1', '0', 0) "
+        . "ON DUPLICATE KEY UPDATE `settingValue` = '1'"
     );
     if ($stmt !== false) {
+        $stmt->bind_param('s', $settingKey);
         $stmt->execute();
         $stmt->close();
     }

@@ -40,7 +40,7 @@ if ($slug !== '') {
 $rows = [];
 $stmt = $db->prepare(
     'SELECT projectID, slug, title, targetAmountPence, currency, status, updatedAt, '
-    . '       (SELECT COUNT(*) FROM tblProjectPledge p WHERE p.projectID = pr.projectID) AS pledgeCount '
+    . '       (SELECT COUNT(*) FROM tblProjectPledge p WHERE p.projectID = pr.projectID AND p.`cancelledAt` IS NULL) AS pledgeCount '
     . 'FROM tblProject pr WHERE siteID = ? ORDER BY updatedAt DESC LIMIT 100'
 );
 if ($stmt !== false) {
@@ -61,7 +61,7 @@ $stmt = $db->prepare(
     . 'FROM tblProjectPledge p '
     . 'INNER JOIN tblProject pr ON pr.projectID = p.projectID '
     . 'LEFT JOIN tblUsers u ON u.userID = p.donorID '
-    . 'WHERE pr.siteID = ? AND p.fulfilledAt IS NULL '
+    . 'WHERE pr.siteID = ? AND p.fulfilledAt IS NULL AND p.`cancelledAt` IS NULL '
     . 'ORDER BY p.pledgedAt DESC LIMIT 50'
 );
 if ($stmt !== false) {
@@ -202,7 +202,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         <?php endforeach; ?>
                                     </select>
                                 <?php endif; ?>
-                                <button type="submit" class="btn btn-success btn-sm"><i class="fa-solid fa-check"></i></button>
+                                <button type="submit" class="btn btn-success btn-sm" title="Mark as paid" aria-label="Mark as paid"><i class="fa-solid fa-check"></i></button>
+                            </form>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('projects/fulfil'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="pledgeID" value="<?php echo (int) $p['pledgeID']; ?>">
+                                <input type="hidden" name="action" value="cancel">
+                                <button type="submit" class="btn btn-outline-danger btn-sm" data-pledge-cancel="<?php echo (int) $p['pledgeID']; ?>" title="Cancel this pledge: it is kept, but no longer counted or listed" aria-label="Cancel this pledge"><i class="fa-solid fa-ban"></i></button>
                             </form>
                         </div>
                     </div>

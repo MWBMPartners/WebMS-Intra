@@ -332,6 +332,18 @@ if (($action !== 'execute' && $byHand === false) || (string) $row['status'] !== 
     exit();
 }
 
+// 🔐 Refused before the claim when it would erase the only administrator, so
+//    the person pressing Execute is told why. GdprEraser::execute() asks again.
+if ($isVisitor === false && (int) $row['userID'] > 0) {
+    $lastAdministrator = GdprEraser::whyLastAdministrator((int) $row['userID'], $db);
+    if ($lastAdministrator !== null) {
+        $_SESSION['flash_msg']  = 'Erasure request #' . $requestId . ' was not run. ' . $lastAdministrator;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Router::url('admin/erasure-requests'));
+        exit();
+    }
+}
+
 // Flip to processing first so a concurrent click can't double-run, and note
 // the moment (in UTC; see GdprEraser::stillGoing() for why not the server's
 // clock). That moment is what later lets a request whose run was killed be

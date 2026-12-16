@@ -1376,6 +1376,13 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_activity_descriptions_personal.py
 
+      # A bare ======= left by a merge stopped the install script loading, with
+      # every other check green: a new installation could not build its tables.
+      - name: 'No merge-conflict markers under web/ or tools/ (hard gate)'
+        id: no_merge_markers
+        if: always()
+        run: python3 tools/audit-checks/check_no_merge_markers.py
+
       # Nothing under web/ may ask another website to draw a QR picture (#623).
       # The rule existed for PHP and had no guard for JavaScript, which is how
       # the noticeboard bundle's api.qrserver.com fallback went unnoticed. It is
@@ -1679,6 +1686,11 @@ jobs:
         id: csrf_carriers_browser
         if: always()
         run: node tools/csrf-carriers-selftest.mjs
+
+      - name: 'One pop-up at a time on a phone, and the tour only on the dashboard'
+        id: first_visit_overlays_browser
+        if: always()
+        run: node tools/first-visit-overlays-selftest.mjs
 
 
       # 🎨 D-091: the colours worked out from an organisation's own colour are
@@ -2297,6 +2309,7 @@ jobs:
             # guard is #623's, and adding it there made that loop's label say
             # "the ten guards" over eleven results. This file has been bitten by
             # a stale count before.
+            echo "- No merge-conflict markers under web/ or tools/: ${{ steps.no_merge_markers.outcome }} (hard gate)"
             echo "- No known outside QR service is reachable: ${{ steps.no_outside_qr_service.outcome }} (hard gate, #623)"
             # Its own line rather than joining the "#646 ten" list above, which
             # says "ten" and would then be wrong - the exact shape of staleness
@@ -2311,6 +2324,7 @@ jobs:
             echo "- One place writes the form token, and writes every carrier: ${{ steps.one_csrf_writer.outcome }} (hard gate, #768)"
             echo "- A day is not always 86,400 seconds: ${{ steps.clock_change_arithmetic.outcome }} (hard gate, #549)"
             echo "- The form token really reaches every carrier, in a browser: ${{ steps.csrf_carriers_browser.outcome }} (#768)"
+            echo "- One pop-up at a time on a phone: ${{ steps.first_visit_overlays_browser.outcome }}"
             echo "- Brand colours read in a real browser: ${{ steps.brand_colour_browser.outcome }} (D-091)"
             echo "- Every audit check's own self-test passes: ${AUDIT_SELFTESTS_OUTCOME} (hard gate, #919)"
             echo "- The installer country suggestion script is as pinned: ${{ steps.installer_country_pinned.outcome }} (hard gate, #942)"

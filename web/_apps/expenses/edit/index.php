@@ -296,7 +296,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-6 col-md-2">
                     <label class="form-label small d-md-none" for="itemUnit<?php echo $rowIdx; ?>">Unit cost, as quoted</label>
-                    <input type="number" id="itemUnit<?php echo $rowIdx; ?>" name="itemUnit[]" min="0" step="0.01"
+                    <input type="number" id="itemUnit<?php echo $rowIdx; ?>" name="itemUnit[]" min="0" step="0.01" inputmode="decimal"
                            class="form-control text-end"
                            aria-label="Unit cost, as quoted, for line <?php echo $rowIdx; ?>"
                            value="<?php echo htmlspecialchars(number_format((float) ($row['unitCost'] ?? 0), 2, '.', ''), ENT_QUOTES, 'UTF-8'); ?>">
@@ -312,7 +312,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-6 col-md-3">
                     <label class="form-label small" for="itemConverted<?php echo $rowIdx; ?>">If quoted in another currency: cost in <?php echo htmlspecialchars($claimCurrency, ENT_QUOTES, 'UTF-8'); ?>, from your statement</label>
-                    <input type="number" id="itemConverted<?php echo $rowIdx; ?>" name="itemConverted[]" min="0" step="0.01" class="form-control text-end"
+                    <input type="number" id="itemConverted<?php echo $rowIdx; ?>" name="itemConverted[]" min="0" step="0.01" inputmode="decimal" class="form-control text-end"
                            value="<?php echo $rowForeign === true && $row['lineTotal'] !== null ? htmlspecialchars(number_format((float) $row['lineTotal'], 2, '.', ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
                 </div>
                 <?php endif; ?>

@@ -56,11 +56,51 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit();
 }
 
-if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
-    $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('attendance/record'));
+// 🛡️ A request chooses the TYPE of what it sends as well as the value (#509):
+//    `sessionDate[]=x` made trim() throw and the answer was a 500. The form
+//    sends text for every one of these, so anything else is a bad request.
+foreach (['csrf_token', 'action', 'sessionID', 'serviceTypeID', 'sessionDate', 'sessionTime', 'eventID', 'notes', 'confirmDuplicate', 'duplicateOf'] as $field) {
+    if (isset($_POST[$field]) === true && is_string($_POST[$field]) === false) {
+        Router::renderError(400);
+        return;
+    }
+}
+foreach (['groups', 'counts'] as $field) {
+    if (isset($_POST[$field]) === false) {
+        continue;
+    }
+    if (is_array($_POST[$field]) === false
+        || count(array_filter($_POST[$field], static fn ($v): bool => is_string($v) === false)) > 0) {
+        Router::renderError(400);
+        return;
+    }
+}
+
+// 📝 A refusal keeps what was typed, once, so a steward on a phone does not
+//    re-type every count. record.php reads this and removes it. A refused
+//    EDIT goes back to that session's edit form; it used to go to the empty
+//    create form, where pressing Save again would have made a second session.
+$postedSessionId = ($_POST['action'] ?? '') === 'update' ? (int) ($_POST['sessionID'] ?? 0) : 0;
+$refuse = static function (string $message, string $duplicateKey = '', string $type = 'danger') use ($postedSessionId): never {
+    $_SESSION['attendance_old'] = [
+        'sessionID'     => $postedSessionId,
+        'serviceTypeID' => (int) ($_POST['serviceTypeID'] ?? 0),
+        'sessionDate'   => (string) ($_POST['sessionDate'] ?? ''),
+        'sessionTime'   => (string) ($_POST['sessionTime'] ?? ''),
+        'eventID'       => (int) ($_POST['eventID'] ?? 0),
+        'notes'         => (string) ($_POST['notes'] ?? ''),
+        'groups'        => array_slice(array_values($_POST['groups'] ?? []), 0, 100),
+        'counts'        => array_slice(array_values($_POST['counts'] ?? []), 0, 100),
+        'duplicateKey'  => $duplicateKey,
+    ];
+    $_SESSION['flash_msg']  = $message;
+    $_SESSION['flash_type'] = $type;
+    header('Location: ' . Site::url('attendance/record') . ($postedSessionId > 0 ? '?edit=' . $postedSessionId : ''));
     exit();
+};
+
+if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
+    $refuse('Invalid or expired form token. Please try again.');
 }
 
 $action = $_POST['action'] ?? '';
@@ -106,10 +146,7 @@ $counts = $_POST['counts'] ?? [];
 
 // 🔍 Validation
 if ($serviceTypeID <= 0 || $sessionDate === '') {
-    $_SESSION['flash_msg']  = 'Service type and date are required.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('attendance/record'));
-    exit();
+    $refuse('Service type and date are required.');
 }
 
 // 🔍 Validate service type exists
@@ -122,45 +159,85 @@ if ($stmt !== false) {
     $stmt->close();
 }
 if ($typeValid === false) {
-    $_SESSION['flash_msg']  = 'Invalid service type selected.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('attendance/record'));
-    exit();
+    $refuse('Invalid service type selected.');
 }
 
 // 🔍 Validate date format
 $dateObj = DateTime::createFromFormat('Y-m-d', $sessionDate);
 if ($dateObj === false || $dateObj->format('Y-m-d') !== $sessionDate) {
-    $_SESSION['flash_msg']  = 'Invalid date format.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('attendance/record'));
-    exit();
+    $refuse('Invalid date format.');
 }
 
-// 🔍 Validate count rows — at least one group with a valid count
+// 🕰️ The time is a reading on the organisation's clock (#777): checked as text.
+if ($sessionTime !== null && preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $sessionTime) !== 1) {
+    $refuse('The time is not a time on a clock (for example 11:00). Nothing was saved.');
+}
+
+// 🔍 Validate count rows. A count that is not a whole number of 0 or more
+//    refuses the WHOLE save: it used to be dropped, or read as 0, while the
+//    other groups were saved, so the total was wrong and nobody was told.
 $validGroups = [];
 if (is_array($groups) === true && is_array($counts) === true) {
-    $groupCount = min(count($groups), count($counts));
+    $groups = array_values($groups);
+    $counts = array_values($counts);
+    $groupCount = max(count($groups), count($counts));
     for ($i = 0; $i < $groupCount; $i++) {
         $label = trim((string) ($groups[$i] ?? ''));
-        $count = (int) ($counts[$i] ?? 0);
-        if ($label !== '' && $count >= 0) {
-            $validGroups[] = ['label' => $label, 'count' => $count, 'sort' => $i];
+        $raw   = trim((string) ($counts[$i] ?? ''));
+        if ($label === '' && $raw === '') {
+            continue;
         }
+        if ($label === '') {
+            $refuse('One of the counts has no group name beside it. Nothing was saved.');
+        }
+        if (preg_match('/^\d{1,7}$/', $raw) !== 1) {
+            $refuse('The count for "' . mb_substr($label, 0, 100) . '" must be a whole number, 0 or more. Nothing was saved.');
+        }
+        $validGroups[] = ['label' => $label, 'count' => (int) $raw, 'sort' => $i];
     }
 }
 
 if (count($validGroups) === 0) {
-    $_SESSION['flash_msg']  = 'At least one headcount group is required.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('attendance/record'));
-    exit();
+    $refuse('At least one headcount group is required.');
 }
 
 // -----------------------------------------------------------------------------
 // ➕ Create session
 // -----------------------------------------------------------------------------
 if ($action === 'create') {
+    // 👥 The same service recorded twice doubles every total, and two door
+    //    stewards on two phones is how it happens. The first press stops and
+    //    says who recorded it; "Record anyway" goes through. Never refused
+    //    outright: two sessions of one type at one time can be real.
+    //    The warning names the person and NEVER a count (D-109).
+    //    The confirmation is good only for the type, date and time it was
+    //    given about, so changing the date and pressing it asks again.
+    //    Two presses at the very same moment can both pass this look-up.
+    $duplicateKey = $serviceTypeID . '|' . $sessionDate . '|' . substr((string) $sessionTime, 0, 5);
+    $confirmed = ($_POST['confirmDuplicate'] ?? '') === '1' && ($_POST['duplicateOf'] ?? '') === $duplicateKey;
+    if ($confirmed === false) {
+        $dup = $mysqli->prepare(
+            'SELECT `u`.`fullName` FROM `tblAttendanceSessions` `s` '
+            . 'LEFT JOIN `tblUsers` `u` ON `u`.`userID` = `s`.`createdByID` '
+            . 'WHERE `s`.`siteID` = ? AND `s`.`serviceTypeID` = ? AND `s`.`sessionDate` = ? '
+            . 'AND `s`.`sessionTime` <=> CAST(? AS TIME) AND `s`.`isDeleted` = 0 ORDER BY `s`.`sessionID` LIMIT 1'
+        );
+        $dup->bind_param('iiss', $siteId, $serviceTypeID, $sessionDate, $sessionTime);
+        $dup->execute();
+        $earlier = $dup->get_result()->fetch_assoc();
+        $dup->close();
+        if ($earlier !== null) {
+            $by = trim((string) ($earlier['fullName'] ?? ''));
+            $refuse(
+                'This service is already recorded' . ($by !== '' ? ' by ' . $by : '') . '. Nothing has been saved yet. '
+                . 'If it is a second count of the same service, there is no need to record it. '
+                . 'If it really is another session, press "Record anyway".',
+                $duplicateKey,
+                'warning'
+            );
+        }
+    }
+
     $mysqli->begin_transaction();
 
     $stmt = $mysqli->prepare(

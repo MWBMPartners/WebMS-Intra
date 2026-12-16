@@ -161,6 +161,17 @@ $erasureNote = '';
 try {
     $db->begin_transaction();
 
+    // 🔐 0. People sweep P1: offboarding the only administrator would lock
+    //    everybody out. Asked first, under the administrators' row locks.
+    $whyNotLeft = AccountGuard::whyWouldLeaveNoAdministrator($db, $userId, ['isActive' => 0, 'allMembershipsOff' => true]);
+    if ($whyNotLeft !== null) {
+        $db->rollback();
+        $_SESSION['flash_msg']  = $whyNotLeft;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('offboarding'));
+        exit();
+    }
+
     // 1. Deactivate the user (no sign-in).
     $run('deactivate_user',
         'UPDATE tblUsers SET isActive = 0 WHERE userID = ?',

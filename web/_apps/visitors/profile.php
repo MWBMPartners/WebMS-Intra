@@ -13,6 +13,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
 use Portal\Core\Markdown;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -25,8 +26,8 @@ Auth::requireLogin();
 //    role the app already names for this work. Every page and handler here
 //    asks the same question.
 if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
-    http_response_code(403);
-    exit('This area is restricted to the visitor follow-up team.');
+    Router::renderError(403);
+    exit();
 }
 
 $db     = App::db();
@@ -76,48 +77,17 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-// 👥 Reassignment dropdown — filtered to holders of the configured
-// visitors.coordinator_role (tblUserRoles/tblRoles join — same pattern as
-// PrayerChain::eligiblePartners() and new.php's coordinator picker above).
-// An empty setting falls back to the old "all active users" behaviour.
-$coordRole = (string) (App::settings()['visitors']['coordinator_role'] ?? 'visitor_coordinator');
-$users     = [];
-if ($coordRole !== '') {
-    $stmt = $db->prepare(
-        // 🏷️ #516: tblRoles is tied to tblUserRoles (r.siteID = ur.siteID)
-        // and tblUserSites (joined after) is tied back to both — see
-        // new.php's matching coordinator picker for the full reasoning.
-        'SELECT DISTINCT u.userID, u.fullName FROM tblUsers u '
-        . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID '
-        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID AND r.roleKey = ? '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 AND us.siteID = ur.siteID '
-        . 'WHERE u.isActive = 1 ORDER BY u.fullName'
-    );
-    if ($stmt !== false) {
-        $stmt->bind_param('si', $coordRole, $siteId);
-        $stmt->execute();
-        $rs = $stmt->get_result();
-        while ($r = $rs->fetch_assoc()) {
-            $users[] = $r;
-        }
-        $stmt->close();
-    }
-} else {
-    $stmt = $db->prepare(
-        'SELECT u.userID, u.fullName FROM tblUsers u '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-        . 'WHERE u.isActive = 1 ORDER BY u.fullName'
-    );
-    if ($stmt !== false) {
-        $stmt->bind_param('i', $siteId);
-        $stmt->execute();
-        $rs = $stmt->get_result();
-        while ($r = $rs->fetch_assoc()) {
-            $users[] = $r;
-        }
-        $stmt->close();
-    }
+// 👥 Reassignment dropdown: the holders of "Follow up first-time visitors"
+//    here, as in new.php and as visitors/save.php enforces. Whoever the visitor
+//    is already assigned to stays in the list even if they no longer hold it,
+//    or changing only the status would silently unassign them.
+$users = Capabilities::holders($db, $siteId, Capabilities::VISITORS_FOLLOW_UP);
+if ($v['assignedToID'] !== null
+    && in_array((int) $v['assignedToID'], array_column($users, 'userID'), true) === false) {
+    $users[] = ['userID' => (int) $v['assignedToID'], 'fullName' => (string) ($v['assigneeName'] ?? '')];
 }
+$visitorFlash = $_SESSION['visitor_flash'] ?? '';
+unset($_SESSION['visitor_flash']);
 
 $pageTitle   = $v['fullName'];
 $pageSection = 'visitors';
@@ -131,6 +101,10 @@ $csrf = Auth::csrfToken();
     First visited <?php echo htmlspecialchars(date('j M Y', strtotime((string) $v['firstVisitedAt'])), ENT_QUOTES, 'UTF-8'); ?>
     &middot; source: <?php echo htmlspecialchars((string) $v['source'], ENT_QUOTES, 'UTF-8'); ?>
 </p>
+
+<?php if (is_string($visitorFlash) === true && $visitorFlash !== ''): ?>
+    <div class="alert alert-danger" role="alert"><?php echo htmlspecialchars($visitorFlash, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
 
 <div class="row g-3 mb-3">
     <div class="col-md-4">

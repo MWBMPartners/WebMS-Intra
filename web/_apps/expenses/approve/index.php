@@ -81,9 +81,18 @@ $siteId = Site::id();
 //    🙅 #545: `EC.userID <> ?` leaves the viewer's OWN claims out, for an
 //    administrator too: the handlers refuse a person's own claim, so a list
 //    that offered it would be offering a button that cannot work.
-$reach = ExpenseRules::reachSql(ExpenseRules::reachToDecide($mysqli, $currentUserId, $siteId), 'EC.deptID');
+//    💷 A TREASURER is also offered every claim that is above the threshold
+//    and so waits for a treasurer's approval, whatever its department (F2).
+//    For them the department condition is applied below, row by row, beside
+//    the threshold test; nobody else's query changes.
+$deptReach  = ExpenseRules::reachToDecide($mysqli, $currentUserId, $siteId);
+$isTreasurer = ExpenseRules::holdsTreasurerRole($mysqli, $currentUserId, $siteId);
+$reach = $isTreasurer === true
+    ? ['sql' => '1 = 1', 'types' => '', 'params' => []]
+    : ExpenseRules::reachSql($deptReach, 'EC.deptID');
+$orgCurrency = \Portal\Core\Currency::ofSite();
 $stmt  = $mysqli->prepare(
-    'SELECT EC.claimID, EC.claimTitle, U.fullName, D.deptName, EC.totalAmount, EC.`currency`, EC.createdAt '
+    'SELECT EC.claimID, EC.`userID`, EC.deptID, EC.claimTitle, U.fullName, D.deptName, EC.totalAmount, EC.`currency`, EC.createdAt '
     . 'FROM tblExpenseClaims EC '
     . 'JOIN tblUsers U ON U.userID = EC.userID '
     . 'JOIN tblDepts D ON D.deptID = EC.deptID '
@@ -96,6 +105,10 @@ if ($stmt !== false) {
     $stmt->execute();
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
+        $row['needsTreasurer'] = ExpenseRules::needsTreasurerApproval($SETTINGS, (string) $row['totalAmount'], (string) ($row['currency'] ?? ''), $orgCurrency);
+        if ($isTreasurer === true && $row['needsTreasurer'] === false && ExpenseRules::reachCovers($deptReach, (int) $row['deptID']) === false) {
+            continue;
+        }
         $claims[] = $row;
     }
     $stmt->close();
@@ -157,10 +170,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     //    which stopped being true for the first of those.
     if (ExpenseRules::mayExportClaims() === true):
     ?>
-        <a href="<?php echo htmlspecialchars(Router::url('expenses/api/export'), ENT_QUOTES, 'UTF-8'); ?>?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
-           class="btn btn-outline-success" title="Export the claims you may see as a CSV file">
-            <i class="fa-solid fa-file-csv me-1"></i> Export
-        </a>
+        <?php // A form, not a link, so the form token is never part of an address (#1222). ?>
+        <form method="post" action="<?php echo htmlspecialchars(Router::url('expenses/api/export'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" id="expenses-export">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+            <button type="submit" class="btn btn-outline-success" title="Export the claims you may see as a CSV file">
+                <i class="fa-solid fa-file-csv me-1"></i> Export
+            </button>
+        </form>
     <?php endif; ?>
 </div>
 
@@ -200,6 +216,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-12 col-md-3">
                     <span class="d-md-none fw-semibold">Title: </span><?php echo htmlspecialchars($c['claimTitle'], ENT_QUOTES, 'UTF-8'); ?>
+                    <?php if ($c['needsTreasurer'] === true): ?>
+                        <small class="d-block text-muted" data-needs-treasurer>Needs a treasurer's approval as well</small>
+                        <?php $noTreasurer = ExpenseRules::whyNoTreasurerCanApprove($mysqli, $siteId, (int) $c['userID']); ?>
+                        <?php if ($noTreasurer !== ''): ?>
+                            <small class="d-block text-danger" data-no-treasurer><?php echo htmlspecialchars($noTreasurer, ENT_QUOTES, 'UTF-8'); ?></small>
+                        <?php endif; ?>
+                    <?php endif; ?>
                 </div>
                 <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Claimant: </span><?php echo htmlspecialchars($c['fullName'], ENT_QUOTES, 'UTF-8'); ?>

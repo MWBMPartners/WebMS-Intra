@@ -246,6 +246,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <h1 class="mb-4">Expense Claims</h1>
 
+<p class="mb-4"><a class="btn btn-primary" id="new-claim-jump" href="#submit-a-claim"><i class="fa-solid fa-plus me-1"></i>Submit a new claim</a></p>
+
 <!-- 🧾 Your claims (#834): this person's own claims in this organisation -->
 <section class="mb-5" id="your-claims" aria-labelledby="your-claims-heading">
     <h2 class="h4 mb-3" id="your-claims-heading">Your claims</h2>
@@ -311,7 +313,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 💸 Expense Claim Submission Form -->
 <h2 class="h4 mb-3" id="submit-a-claim">Submit a new claim</h2>
 
-<form method="post" action="<?php echo htmlspecialchars(Router::url('expenses/submit/save'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data" novalidate>
+<form method="post" id="claim-form" action="<?php echo htmlspecialchars(Router::url('expenses/submit/save'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data" novalidate>
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
     <?php if ($draft !== null): ?>
@@ -386,7 +388,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-4 col-md-2">
                     <label class="form-label d-md-none">Unit cost, as quoted</label>
-                    <input type="number" step="0.01" name="itemUnit[]" class="form-control text-end" aria-label="Unit cost, as quoted" value="<?php echo htmlspecialchars($kept['unit'], ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="number" step="0.01" inputmode="decimal" name="itemUnit[]" class="form-control text-end" aria-label="Unit cost, as quoted" value="<?php echo htmlspecialchars($kept['unit'], ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <?php if ($claimCurrency !== ''): ?>
                 <div class="col-4 col-md-2">
@@ -395,7 +397,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-12 col-md-2">
                     <label class="form-label">If quoted in another currency: cost in <?php echo htmlspecialchars($claimCurrencyLabel, ENT_QUOTES, 'UTF-8'); ?>, from your statement</label>
-                    <input type="number" step="0.01" min="0" name="itemConverted[]" class="form-control text-end" value="<?php echo htmlspecialchars((string) ($kept['converted'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="number" step="0.01" min="0" inputmode="decimal" name="itemConverted[]" class="form-control text-end" value="<?php echo htmlspecialchars((string) ($kept['converted'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <?php endif; ?>
             </div>
@@ -414,7 +416,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <h3 class="h5 mt-4">Supporting Files</h3>
     <div class="mb-3">
-        <div class="dropzone" id="filesDropzone" role="button" tabindex="0">Drop files here or click to upload</div>
+        <div class="dropzone" id="filesDropzone" role="button" tabindex="0">Tap to choose files or take a photo</div>
+        <div class="small text-muted mt-1" id="filesChosen" aria-live="polite"></div>
         <input type="file" name="files[]" id="files" class="form-control d-none" multiple accept="<?php echo htmlspecialchars($receiptAccept, ENT_QUOTES, 'UTF-8'); ?>">
         <noscript>
             <input type="file" name="files[]" class="form-control mt-2" multiple accept="<?php echo htmlspecialchars($receiptAccept, ENT_QUOTES, 'UTF-8'); ?>">
@@ -424,12 +427,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <!-- 🤖 Captcha widget (if configured) -->
     <?php echo Captcha::widget(); ?>
 
-    <button type="submit" class="btn btn-primary"<?php echo count($depts) === 0 ? ' disabled' : ''; ?>>Submit Claim</button>
+    <button type="submit" class="btn btn-primary" id="claim-submit"<?php echo count($depts) === 0 ? ' disabled' : ''; ?>>Submit Claim</button>
 </form>
 
 <style>
     .dropzone { border: 2px dashed #6c757d; padding: 1rem; text-align: center; border-radius: .5rem; cursor: pointer; }
     .item-row .form-label { font-size: .75rem; font-weight: 600; }
+    /* A finger needs about 44px; Bootstrap's small button is under 32px. */
+    .item-row .removeRow { min-width: 44px; min-height: 44px; }
 </style>
 
 <!-- 🤖 Captcha script (if configured) -->
@@ -459,7 +464,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-4 col-md-2">
                 <label class="form-label d-md-none">Unit cost, as quoted</label>
-                <input type="number" step="0.01" name="itemUnit[]" class="form-control text-end" aria-label="Unit cost, as quoted" required>
+                <input type="number" step="0.01" inputmode="decimal" name="itemUnit[]" class="form-control text-end" aria-label="Unit cost, as quoted" required>
             </div>
             ${currencyOptions !== '' ? `<div class="col-4 col-md-2">
                 <label class="form-label d-md-none">Quoted in</label>
@@ -470,7 +475,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <span class="d-block pt-2 lineTotal">0.00</span>
                 <div class="converted d-none">
                     <label class="form-label small mb-0">Cost in ${claimCurrency}, from your statement</label>
-                    <input type="number" step="0.01" min="0" name="itemConverted[]" class="form-control form-control-sm text-end" aria-label="Cost in ${claimCurrency}, from your statement">
+                    <input type="number" step="0.01" min="0" inputmode="decimal" name="itemConverted[]" class="form-control form-control-sm text-end" aria-label="Cost in ${claimCurrency}, from your statement">
                     <span class="small text-muted lineRate"></span>
                 </div>
             </div>
@@ -567,11 +572,32 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     const fileInput = document.getElementById('files');
     if (dropzone !== null && fileInput !== null) {
         dropzone.addEventListener('click', () => { fileInput.click(); });
+        const chosen = document.getElementById('filesChosen');
+        fileInput.addEventListener('change', () => {
+            const n = fileInput.files.length;
+            chosen.textContent = n === 0 ? '' : (n === 1 ? fileInput.files[0].name : n + ' files chosen');
+        });
         dropzone.addEventListener('keydown', e => {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 fileInput.click();
             }
+        });
+    }
+
+    // One press sends the claim once. A slow phone connection invites a second
+    // press. The button is switched off AFTER the browser has taken the form
+    // data, and back on if the page is shown again from the back button.
+    const claimForm   = document.getElementById('claim-form');
+    const claimSubmit = document.getElementById('claim-submit');
+    if (claimForm !== null && claimSubmit !== null) {
+        claimForm.addEventListener('submit', e => {
+            if (claimForm.dataset.sent === '1') { e.preventDefault(); return; }
+            claimForm.dataset.sent = '1';
+            setTimeout(() => { claimSubmit.disabled = true; }, 0);
+        });
+        window.addEventListener('pageshow', e => {
+            if (e.persisted) { delete claimForm.dataset.sent; claimSubmit.disabled = false; }
         });
     }
 })();

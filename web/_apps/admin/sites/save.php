@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\OrganisationLogo;
 use Portal\Core\ReservedKeys;
 use Portal\Core\Roles;
 use Portal\Core\Site;
@@ -38,6 +39,26 @@ if (App::isUmbrellaAdmin() === false) {
     exit();
 }
 
+// 📦 A form bigger than the server accepts arrives with NOTHING in it, the form
+//    token included, so without this it would be refused as "invalid token"
+//    when the real reason is the size of the logo file.
+if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $_SESSION['flash_msg']  = 'That logo file is too big for this server to accept. A logo can be 2 MB at most; choose a smaller copy of it. Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('admin/sites'));
+    exit();
+}
+
+// 📝 What was typed, kept until the save succeeds, so a refusal brings the box
+//    back filled in instead of making the administrator type it all again. The
+//    chosen FILE cannot be kept: a browser will not let a page fill that in.
+$kept = [];
+foreach (['siteID', 'siteName', 'siteKey', 'hostPattern', 'faviconPath', 'primaryColor', 'copyrightOrg', 'timezone'] as $keptField) {
+    $kept[$keptField] = is_string($_POST[$keptField] ?? null) ? mb_substr($_POST[$keptField], 0, 600) : '';
+}
+$kept['isActive'] = isset($_POST['isActive']) ? '1' : '0';
+$_SESSION['sites_form_kept'] = $kept;
+
 // 🛡️ CSRF
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
@@ -53,7 +74,14 @@ $siteID       = (int) ($_POST['siteID'] ?? 0);
 $siteName     = trim($_POST['siteName'] ?? '');
 $siteKey      = trim(strtolower($_POST['siteKey'] ?? ''));
 $hostPattern  = trim($_POST['hostPattern'] ?? '');
-$logoPath     = trim($_POST['logoPath'] ?? '/assets/images/logo.svg');
+// 🖼️ The logo. It is no longer typed: a file is uploaded, or "use the standard
+//    logo" is ticked, or neither, and then whatever is stored stays stored
+//    (including a path typed before uploads existed). A posted `logoPath`
+//    is not read at all. $logoPath is settled further down, once the row is known.
+$logoPath      = Site::DEFAULT_LOGO_PATH;
+$standardLogo  = isset($_POST['useStandardLogo']);
+$logoFile      = OrganisationLogo::judge($_FILES['logoFile'] ?? null);
+$newLogo       = null; // set only once a new file has really been stored
 $faviconPath  = trim($_POST['faviconPath'] ?? '');
 $primaryColor = trim($_POST['primaryColor'] ?? '#5e6ad2');
 $copyrightOrg = trim($_POST['copyrightOrg'] ?? '');
@@ -67,6 +95,15 @@ $isActive     = isset($_POST['isActive']) ? 1 : 0;
 // 🔍 Validate primaryColor as #RGB or #RRGGBB hex; fall back to indigo default
 if (preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $primaryColor) !== 1) {
     $primaryColor = '#5e6ad2';
+}
+
+// 🔍 The logo file, before anything is written.
+if ($logoFile['why'] !== null || ($logoFile['chosen'] === true && $standardLogo === true)) {
+    $_SESSION['flash_msg'] = $logoFile['why']
+        ?? 'You chose a logo file and also ticked "Use the standard logo". Do one or the other. Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('admin/sites'), true, 302);
+    exit();
 }
 
 // 🔍 Validate required fields
@@ -250,7 +287,8 @@ if ($siteID > 0) {
     // exactly like a brand-new key rather than silently skipping the check.
     $storedKey = '';
     $storedActive = 0;
-    $rowStmt = $db->prepare('SELECT siteKey, isActive FROM tblSites WHERE siteID = ?');
+    $storedName = null;
+    $rowStmt = $db->prepare('SELECT `siteKey`, `isActive`, `siteName`, `logoPath` FROM `tblSites` WHERE `siteID` = ?');
     if ($rowStmt !== false) {
         $rowStmt->bind_param('i', $siteID);
         $rowStmt->execute();
@@ -262,6 +300,10 @@ if ($siteID > 0) {
             //    or 0, never the text '1' (#497) — cast with (int), never
             //    compared with === '1'.
             $storedActive = (int) $storedRow['isActive'];
+            $storedName   = (string) $storedRow['siteName'];
+            if ($standardLogo === false) {
+                $logoPath = (string) $storedRow['logoPath'];
+            }
         }
     }
 
@@ -339,41 +381,96 @@ if ($siteID > 0) {
     }
 
     // ♻️ UPDATE existing site
-    $stmt = $db->prepare(
-        'UPDATE tblSites SET siteName = ?, siteKey = ?, hostPattern = ?, logoPath = ?, '
-        . 'faviconPath = ?, primaryColor = ?, copyrightOrg = ?, timezone = ?, isActive = ? '
-        . 'WHERE siteID = ?'
-    );
-    if ($stmt === false) {
-        $_SESSION['flash_msg'] = t('error.db_with_detail', ['detail' => $db->error]);
-        $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('admin/sites'), true, 302);
-        exit();
+    if ($logoFile['chosen'] === true) {
+        $newLogo = OrganisationLogo::store((string) $_FILES['logoFile']['tmp_name'], $logoFile['extension']);
+        if ($newLogo === null) {
+            Logger::errorPlatform('Sites', 'Error', 'LOGO_STORE_FAILED', 'An organisation logo could not be written to the uploads folder', '');
+            $_SESSION['flash_msg']  = 'The logo file could not be stored on the server, so nothing was saved. Ask whoever looks after the hosting to check that the portal can write to its _uploads folder.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/sites'), true, 302);
+            exit();
+        }
+        $logoPath = $newLogo;
     }
 
     $hostPatternVal = ($hostPattern !== '') ? $hostPattern : null;
     $copyrightVal   = ($copyrightOrg !== '') ? $copyrightOrg : null;
     $faviconVal     = ($faviconPath !== '') ? $faviconPath : null;
 
-    $stmt->bind_param(
-        'ssssssssii',
-        $siteName, $siteKey, $hostPatternVal, $logoPath, $faviconVal,
-        $primaryColor, $copyrightVal, $timezone, $isActive, $siteID
-    );
+    // 🏷️ With one organisation, its name and the portal's name are the same
+    //    thing to the person typing them, so a CHANGED name is written to the
+    //    installation-wide `site.name` as well (the sign-in page's title and
+    //    e-mails read that). Only when it changed: an unrelated save must not
+    //    overwrite a portal name somebody set differently on purpose. It is
+    //    an installation-wide setting, so only a global administrator may
+    //    cause the write; this page is theirs alone today, and the test is
+    //    repeated here so that opening the page to others later cannot open
+    //    this with it. Several organisations: never.
+    //
+    //    Asked through Site, and not of the account guard here: this file is
+    //    on check_account_writes_guarded.py's list with its reason, and naming
+    //    that class here would make the check think its role write is guarded.
+    $alsoPortalName = $storedName !== null
+        && $siteName !== $storedName
+        && Site::nameIsAlsoPortalName($siteID) === true
+        && App::isUmbrellaAdmin() === true;
 
-    if ($stmt->execute() === true) {
+    // Both writes or neither.
+    $stmt = null;
+    $db->begin_transaction();
+    try {
+        $stmt = $db->prepare(
+            'UPDATE `tblSites` SET `siteName` = ?, `siteKey` = ?, `hostPattern` = ?, `logoPath` = ?, '
+            . '`faviconPath` = ?, `primaryColor` = ?, `copyrightOrg` = ?, `timezone` = ?, `isActive` = ? '
+            . 'WHERE `siteID` = ?'
+        );
+        if ($stmt === false) {
+            throw new \RuntimeException('tblSites prepare failed: ' . $db->error);
+        }
+        $stmt->bind_param(
+            'ssssssssii',
+            $siteName, $siteKey, $hostPatternVal, $logoPath, $faviconVal,
+            $primaryColor, $copyrightVal, $timezone, $isActive, $siteID
+        );
+        if ($stmt->execute() !== true) {
+            throw new \RuntimeException((string) $stmt->error);
+        }
+        $stmt->close();
+        $stmt = null;
+
+        if ($alsoPortalName === true) {
+            $nameStmt = $db->prepare(
+                'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
+                . "VALUES (NULL, 'site.name', ?, 'Portal', 0) "
+                . 'ON DUPLICATE KEY UPDATE `settingValue` = ?'
+            );
+            if ($nameStmt === false) {
+                throw new \RuntimeException('tblSettings prepare failed: ' . $db->error);
+            }
+            $nameStmt->bind_param('ss', $siteName, $siteName);
+            if ($nameStmt->execute() !== true) {
+                throw new \RuntimeException((string) $nameStmt->error);
+            }
+            $nameStmt->close();
+        }
+
+        $db->commit();
+        unset($_SESSION['sites_form_kept']);
         Logger::activity('SiteUpdate', 'Updated site #' . $siteID . ' (' . $siteName . ')');
         $_SESSION['flash_msg'] = 'Organisation "' . $siteName . '" updated successfully.' . ($zoneNotTaken === true ? $zoneNotTakenWords : '');
         $_SESSION['flash_type'] = 'success';
-    } else {
+    } catch (\Throwable $e) {
+        $db->rollback();
+        if ($newLogo !== null) {
+            OrganisationLogo::discard($newLogo);
+        }
         // #973 round 2: the database's own words went to the page here. They
         //    are recorded for whoever investigates, and the page says what
         //    happened in plain words.
-        Logger::errorPlatform('Sites', 'Error', 'SITE_UPDATE_FAILED', 'An organisation could not be updated', (string) $stmt->error);
+        Logger::errorPlatform('Sites', 'Error', 'SITE_UPDATE_FAILED', 'An organisation could not be updated', $e->getMessage());
         $_SESSION['flash_msg'] = 'The organisation could not be updated, and nothing was changed. The reason has been recorded on Admin, Errors.';
         $_SESSION['flash_type'] = 'danger';
     }
-    $stmt->close();
 } else {
     // 🔒 #515 — a brand-new organisation has no existing row to compare
     // against, so any reserved key at all is refused outright: there is no
@@ -393,6 +490,18 @@ if ($siteID > 0) {
     //    Care, Kids check-in, and the rest) unusable there from the
     //    moment it was created, until somebody happened to notice and add
     //    roles by hand — so the two writes succeed or fail together.
+    if ($logoFile['chosen'] === true) {
+        $newLogo = OrganisationLogo::store((string) $_FILES['logoFile']['tmp_name'], $logoFile['extension']);
+        if ($newLogo === null) {
+            Logger::errorPlatform('Sites', 'Error', 'LOGO_STORE_FAILED', 'An organisation logo could not be written to the uploads folder', '');
+            $_SESSION['flash_msg']  = 'The logo file could not be stored on the server, so nothing was saved. Ask whoever looks after the hosting to check that the portal can write to its _uploads folder.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/sites'), true, 302);
+            exit();
+        }
+        $logoPath = $newLogo;
+    }
+
     $db->begin_transaction();
     try {
         $stmt = $db->prepare(
@@ -480,6 +589,7 @@ if ($siteID > 0) {
         $stmtDc->close();
 
         $db->commit();
+        unset($_SESSION['sites_form_kept']);
 
         Logger::activity('SiteCreate', 'Created site #' . $newSiteId . ' (' . $siteName . ')');
         // 🧑‍⚖️ #724 — never silent about a responsibility nobody holds. A
@@ -497,6 +607,9 @@ if ($siteID > 0) {
         $_SESSION['flash_type'] = 'success';
     } catch (\Throwable $e) {
         $db->rollback();
+        if ($newLogo !== null) {
+            OrganisationLogo::discard($newLogo);
+        }
         Logger::errorPlatform('Sites', 'Error', 'ROLE_SEED_FAILED', 'Failed to create site and seed its roles', $e->getMessage());
         // The exception's own words are in the error record just written;
         // the page says what happened in plain words (#973 round 2).

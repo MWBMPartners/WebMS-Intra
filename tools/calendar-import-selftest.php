@@ -1816,6 +1816,23 @@ check('P5 with the plant taken out, the same file gives the same list as section
     [2 => 'OK', 3 => 'Skipped', 4 => 'OK', 5 => 'Skipped']);
 check('P6 ...and the same two events', array_values($restored['events']), ['P790 first', 'P790 last']);
 
+// ── #1219: Confirm reads the dates the way the preview read them ────────────
+// The Confirm press here says the OPPOSITE order to the one the preview used.
+$signIn();
+$orderPage   = $http('GET', '/calendar/manage/import');
+$previewUsed = preg_match('/<option value="(dmy|mdy)" selected/', $orderPage['body'], $om) === 1 ? $om[1] : '';
+check('O1 PREMISE: the upload form offers a date order, and one is chosen', $previewUsed !== '', true);
+$orderCsv = $child . $sep . 'p1219.csv';
+file_put_contents(
+    $orderCsv,
+    "eventName,startDateTime,endDateTime,status\n"
+    . "\"P790 date order\",03/04/2031 10:00,03/04/2031 11:00,published\n"
+);
+$ordered = $runImport($orderCsv, true, ['dateOrder' => $previewUsed === 'dmy' ? 'mdy' : 'dmy']);
+$storedAs = (string) ($db->query("SELECT `startDateTime` AS `v` FROM `tblEvents` WHERE `eventName` = 'P790 date order'")->fetch_assoc()['v'] ?? '');
+check('O2 the date is stored as the preview read it, whatever order the Confirm press names',
+    $storedAs, $previewUsed === 'dmy' ? '2031-04-03 10:00:00' : '2031-03-04 10:00:00');
+
 // ── Tidy up ─────────────────────────────────────────────────────────────────
 $db->query("DELETE FROM `tblEvents` WHERE `eventName` LIKE 'P790 %'");
 if ($removeAdmin($userId) === -1) {

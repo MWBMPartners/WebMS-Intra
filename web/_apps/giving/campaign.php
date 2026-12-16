@@ -74,7 +74,7 @@ $goal   = (int) $campaign['goalAmountPence'];
 //    towards its goal; gifts in another are shown beside it, never added in.
 $raised      = 0;
 $raisedOther = [];
-$stmt = $db->prepare('SELECT `currency`, COALESCE(SUM(amountPence), 0) AS raised FROM tblGivingEntry WHERE siteID = ? AND campaignID = ? GROUP BY `currency`');
+$stmt = $db->prepare('SELECT `currency`, COALESCE(SUM(amountPence), 0) AS raised FROM tblGivingEntry WHERE siteID = ? AND `refundedAt` IS NULL AND campaignID = ? GROUP BY `currency`');
 if ($stmt !== false) {
     $stmt->bind_param('ii', $siteId, $campaignId);
     $stmt->execute();
@@ -118,7 +118,7 @@ $stmt = $db->prepare(
     // 💷 Only gifts in the campaign's currency count as paid towards a pledge,
     //    which is in that currency too (D-139).
     'SELECT pledgeID, COALESCE(SUM(amountPence), 0) AS paid FROM tblGivingEntry '
-    . 'WHERE siteID = ? AND campaignID = ? AND pledgeID IS NOT NULL AND `currency` = ? GROUP BY pledgeID'
+    . 'WHERE siteID = ? AND `refundedAt` IS NULL AND campaignID = ? AND pledgeID IS NOT NULL AND `currency` = ? GROUP BY pledgeID'
 );
 if ($stmt !== false) {
     $stmt->bind_param('iis', $siteId, $campaignId, $currency);
@@ -208,7 +208,7 @@ if ($canManage === true) {
         'SELECT e.entryID, e.donatedAt, e.amountPence, e.currency, e.method, '
         . '       COALESCE(u.fullName, e.donorName, "Anonymous") AS donor '
         . 'FROM tblGivingEntry e LEFT JOIN tblUsers u ON u.userID = e.donorID '
-        . 'WHERE e.siteID = ? AND e.campaignID = ? ORDER BY e.donatedAt DESC, e.entryID DESC LIMIT 200'
+        . 'WHERE e.siteID = ? AND e.`refundedAt` IS NULL AND e.campaignID = ? ORDER BY e.donatedAt DESC, e.entryID DESC LIMIT 200'
     );
     if ($stmt !== false) {
         $stmt->bind_param('ii', $siteId, $campaignId);

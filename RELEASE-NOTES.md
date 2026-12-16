@@ -21,6 +21,68 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
+- Saving a worship presentation no longer unties it from its event when that event has since been removed
+  from the calendar or came from another calendar.
+- The address to copy for the projector's screen now uses the portal's own saved web address.
+- Sound, projection and stage volunteers can be allowed to watch a service's confidence monitor without
+  being able to change or publish service plans: on the Roles page, point "Watch the confidence monitor"
+  at their role.
+- Attendance, Manage Types has a new button, "Add suggested service types", which adds any of the usual
+  church service types you do not have yet.
+- Three First-time Visitors settings that did nothing have been removed from the Settings page.
+- E-mails about an expense claim now go to each person separately, so nobody sees anybody else's e-mail address.
+- Expense e-mails for the treasurer go to whichever role the organisation has given the treasury to, not always
+  the Treasurer role.
+- If nobody has approved or rejected an expense claim after 48 hours, the people who can decide it are reminded
+  by e-mail, and again every 48 hours. The time can be changed, or set to 0 to stop the reminders, on Settings.
+- The Export button for expense claims no longer puts a security code in the web address.
+- The Expenses guide no longer says a claim cannot be edited after it is submitted, and explains who is e-mailed.
+- New page, Admin, Scheduled jobs (global administrators): make the tokens for reminders, backups and the other
+  timed jobs with one press, and get the lines to paste into your hosting panel. The dashboard's set-up checklist
+  now ticks itself, including a step for the scheduled jobs.
+- You can now upload your organisation's logo in Admin, Organisations (PNG, JPEG or WebP, up to 2 MB); it shows on the sign-in page and across the portal. If you have one organisation, changing its name there also changes your portal's name, so you only type it once.
+- The installer asks for your organisation's name when you make the first administrator account, and its last page
+  repeats the name, country, currency and time zone you chose. A portal you connect to or carry on with keeps the
+  name it already has.
+- If you connect the installer to a portal you already have and the key file you uploaded is another copy's, the
+  installer says so before and after it finishes.
+- The installer checks again that a database is still empty before it builds into it or makes an administrator in it.
+- A request to erase the only administrator of the portal (or of an organisation) is refused until somebody
+  else has been made an administrator, so nobody can lock everybody out of Admin that way. Members' own
+  erasure requests are not affected.
+- A waiting invitation has a "Send again" button. It makes a new link, and the old link stops working.
+- Signing out is now a button that the portal checks, so another website cannot sign you out. A page or
+  link that is out of date shows a "Sign out" button to press once more.
+- Each organisation can write its own notice for the sign-in page (Admin, Settings, Organisation), and the
+  usual notice is worded more warmly.
+- Visitors can suggest an event only while the anti-robot check is both set up and switched on. Switching it off returns suggestions to members only.
+- The printable year planner sends the same kind of browser security rules as the rest of the portal, and a very full day whose event names are in capitals no longer pushes the last months off the sheet.
+- Importing events from a spreadsheet stores each date the way the preview read it (day first or month first), even if the page was changed in another tab before pressing Confirm.
+- Calendar files (.ics) describe the time zone of every event in them, so an event held in another country shows at the right time.
+- On phones and touch screens, buttons and menu links are at least 44 pixels tall, so they are easier to tap.
+- On the noticeboard, a picture that is still uploading when you open a different notice is no longer added
+  to that other notice. You are told, and can choose the picture again on the right one.
+- In Manage Events, an all-day event stays in the list of coming events until the end of its last day.
+- An event that is over no longer takes online registrations.
+- The names of who said they were going are not shown, or read, for a cancelled event.
+- Admin, Public website has a Copy button beside each piece of code to paste into your website.
+- The Event suggestions page shows only the result of an approval or a rejection. A message left by another
+  page is no longer printed there, and waits for the page it belongs to.
+- Until an anti-robot check is set up (Admin, Captcha), only signed-in members can register for an event online. Visitors are told so. Once one is set up, registration for public events is open to visitors again.
+- Online registration for an event can now be switched on, with opening and closing times, on the event
+  form. The event page shows a Register button while it is open, and a closed form says why.
+- Smaller calendar fixes: a finished event no longer takes RSVPs, administrators can see who answered,
+  events at the same time sit side by side in the day and week views, and the printed year planner
+  has more room for event names.
+- Suggested events waiting for a decision are now counted on Manage Events and the Admin page, with an
+  entry on the Admin menu. Manage Events lists coming events first, can be searched by name, keeps past
+  events behind a switch, and links to series and coordinators.
+- The calendar has a Subscribe button: members get their own calendar feed and a download of the events
+  they can see, visitors get the public events.
+- On a phone the calendar reads properly: the month shows a dot on each busy day with that day's events
+  listed underneath, the week is a day-by-day list, the year is a month-by-month list, and the view buttons
+  are one labelled menu.
 - Members can print or download the year planner: the whole year on one sheet or spread over
   several, on A4, A3, A2 or A1, with a copy for a public noticeboard that leaves out members-only
   events. It is on the calendar's Year view, under "Print or PDF".
@@ -46,6 +108,35 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
   longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
+- An invitation link no longer says whether the invited address already has an account here, or whether that account is switched off, unless the person opening it is signed in as that account.
+- New, off until you switch it on: a setting that requires administrators to use two-step sign-in (a code from a phone app). Switch it on in Admin, Settings by setting auth.twoStep.requireAdmins to 1; an administrator without it is then taken to set it up before they can carry on. Members are not affected.
+- When you invite somebody, the list of roles shows their names (Member, Staff, Volunteer) rather than internal words.
+- If an announcement cannot be saved, what you typed is still there. The announcement list no longer shows formatting marks such as **.
+- More people can share one Wi-Fi: it now takes 25 wrong passwords from the same place (not 5) before sign-in is paused there. The sign-in messages are in plainer words.
+- The directory's privacy choices are now the two that really exist: only you and administrators, or all members. You can copy your account telephone number into the directory with one button.
+- The sign-in page shows your own logo (or the logo of the product you installed), and the set-up checklist on the dashboard stays until it is finished or dismissed, with a Mark done button for the steps the portal cannot see.
+- On a phone, a new member is no longer met by three pop-ups at once. The welcome tour opens on the dashboard only, after the cookie notice has been answered, and the offer to install the app waits for a later visit.
+- Members are no longer shown apps they are not allowed to open (Invitations, Children's Ministry, Newsletter, Offboarding, Payments).
+- After you save something, or are refused, the portal now says so at the top of the next page. Many pages used to say nothing.
+- An invitation that could not be e-mailed now shows its link once, for you to copy and give to the person, instead of saying it was sent. Somebody invited at an address that already has an account can sign in and accept, and the acceptance form keeps what was typed after a refused attempt.
+- The only administrator can no longer lock everybody out. You cannot switch off your own account or untick your own administrator rights, and the portal refuses any change that would leave it, or one of its organisations, with no administrator.
+- The leader's copy of an order of service, with its internal notes, and the confidence monitor are no longer open to every member.
+- The duty roster, My volunteering and worship presentations are easier to use: your own duties are listed with proper dates, and you pick an event from a list instead of typing its number.
+- Visitors: the public welcome form stays closed until a robot check (such as Cloudflare Turnstile) is set up, and the follow-up team is e-mailed when somebody fills it in.
+- Attendance: if a service has already been recorded, the portal says so before saving it a second time, and a form that could not be saved keeps what was typed.
+- Duty Roster: a duty can now be edited, and Manage Rota says whether a duty was added or saved, or why it was not.
+- Duty Roster: deleting a role type no longer deletes its duties. A role type that any duty uses can be retired instead, and brought back later.
+- Only administrators, and people an administrator has given the new Service Plan Editor role, can create, change or publish a service plan. Before this, any signed-in member could rewrite any service plan and put it on the public web. Members can still read and print them. After upgrading, run the database upgrade so the new role appears.
+- A treasurer can withdraw a Gift Aid declaration that has already ended if it was never valid, and a claim that needs a treasurer says so when nobody is able to approve it.
+- Gift Aid is offered only to organisations in the United Kingdom, the statements list now says "Gift Aid eligible", and eight Expenses settings that did nothing are gone.
+- When an online gift is refunded in full it no longer counts towards statements, Gift Aid claims or giving totals, and a project pledge it paid shows as unpaid again. A part refund is logged for the treasurer to check.
+- Expense e-mails reach the right people: treasurers hear of new claims, administrators are told when a department has no approver, approvers hear of a rejection or a changed claim. The form an approver saw is no longer overwritten by the decision.
+- Claiming expenses from a phone is easier: a Submit a new claim button at the top, a number keypad for amounts, bigger buttons, and pressing Submit twice no longer looks like the claim was lost.
+- Project pledges: visitors can only pledge when a spam check is set up (otherwise they are asked to sign in), pledgers are shown as Anonymous unless they untick the box, an administrator can cancel a junk pledge, and an appeal stops taking pledges after its end date.
+- Recording a gift is safer: two members with the same name can no longer be mixed up, a gift for someone who is not a member has to be marked as such, impossible dates are refused with a message, and a treasurer can correct a gift. Changes and deletions are kept in the change history.
+- A new Gift Aid declaration now covers the past four years, as its wording says. Members can stop their own declaration or give a new address, and stopping one no longer removes the gifts made while it was in force from the tax claim. A treasurer can still mark a declaration as never valid.
+- A claim above the amount set in Admin, Settings (500 to start with) now needs a treasurer's approval as well as its department's. Treasurers see such claims on the Approvals page and are e-mailed when one is waiting.
+- An expense claim can no longer be deleted through the portal's API. The same request now withdraws it, keeping the claim, its receipts and any approvals already given.
 - Security: a Google sign-in is no longer matched to a member by e-mail address when Google itself says that address is not verified.
 - Security: a username chosen on an invitation can no longer be another member's e-mail address, which could make that member's own sign-in fail.
 - Security: a newsletter button or picture can no longer be given a script address, and the newsletter preview page now refuses to run scripts.

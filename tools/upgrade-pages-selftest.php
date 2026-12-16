@@ -1492,9 +1492,9 @@ try {
         $expected = 'The database is ahead of these files: it records version ' . $version . ' and upgrade file ' . $mark
             . ', and the files on the server are version ' . $filesVersion . ', newest upgrade file ' . $newestHere . '. A newer package was installed here before.';
         brs_check(str_contains($box($finish['before']['body']), $expected) === true && ups_offersAButton($finish['before']['body']) === false, $id . ': the Upgrade page says so, with both sides named, and offers neither button', $box($finish['before']['body']));
-        brs_check($finish['sent']['status'] === 302 && str_contains(ups_text($finish['after']['body']), $aheadRefusal . ' See the box above.') === true, $id . ': "finish" sent anyway is refused in words', 'HTTP ' . $finish['sent']['status']);
+        brs_check($finish['sent']['status'] === 302 && str_contains(ups_text($finish['after']['body']), $aheadRefusal . ' See the box below.') === true, $id . ': "finish" sent anyway is refused in words', 'HTTP ' . $finish['sent']['status']);
         $run = $pressAnyway(['go_on_without_way_back' => '1']);
-        brs_check($run['sent']['status'] === 302 && str_contains(ups_text($run['after']['body']), $aheadRefusal . ' See the box above.') === true, $id . ': "run, without a way back" sent anyway is refused in words', 'HTTP ' . $run['sent']['status']);
+        brs_check($run['sent']['status'] === 302 && str_contains(ups_text($run['after']['body']), $aheadRefusal . ' See the box below.') === true, $id . ': "run, without a way back" sent anyway is refused in words', 'HTTP ' . $run['sent']['status']);
         brs_check(ups_setting('portal.installed_version') === $version, $id . ': the recorded version is unchanged', ups_setting('portal.installed_version'));
         brs_check(ups_setting('portal.schema_newest') === $mark, $id . ': the recorded newest file is unchanged', ups_setting('portal.schema_newest'));
         brs_check($folders() === $foldersBefore && ups_setting('portal.maintenance.active') !== '1', $id . ': no snapshot folder was made and the switch was not touched');
@@ -1573,6 +1573,7 @@ require_once $webSource . '/_core/SchemaAhead.php';
 $cases = [
     'higher version'                    => ['9.9.9', '', '1.2.3', '292_a.sql'],
     'higher version, lower mark'        => ['9.9.9', '100_a.sql', '1.2.3', '292_a.sql'],
+    'higher version, same mark number'  => ['9.9.9', '292_b.sql', '1.2.3', '292_a.sql'],
     'lower version'                     => ['1.0.0', '', '1.2.3', '292_a.sql'],
     'higher mark number'                => ['1.2.3', '293_b.sql', '1.2.3', '292_a.sql'],
     'same number, another name'         => ['1.2.3', '292_b.sql', '1.2.3', '292_a.sql'],
@@ -1586,7 +1587,7 @@ $cases = [
 ];
 $answers = array_map(static fn (array $c): bool => \Portal\Core\SchemaAhead::isAhead(...$c), $cases);
 $wanted  = [
-    'higher version' => true, 'higher version, lower mark' => true, 'lower version' => false,
+    'higher version' => true, 'higher version, lower mark' => false, 'higher version, same mark number' => true, 'lower version' => false,
     'higher mark number' => true, 'same number, another name' => false, 'renamed upward (290 recorded)' => false,
     'nothing recorded' => false, 'no files version, no folder' => false, 'folder cannot be listed' => false,
     'a mark with no number' => false, 'four digits against three' => true, 'three digits against four' => false,

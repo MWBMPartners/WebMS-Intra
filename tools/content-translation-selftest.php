@@ -974,7 +974,7 @@ ok('A08 only POST is accepted', $answer['status'] === 405, 'got HTTP ' . $answer
 
 $answer2 = req($jarA, 'POST', '/api/translation/content', null,
     ['sourceTable' => 'tblAnnouncements', 'sourceID' => $annA, 'targetLanguage' => 'cy', 'csrf_token' => freshToken($jarA)],
-    ['Authorization: Bearer wbms_0123456789abcdef0123456789abcdef']);
+    ['Authorization: Bearer ' . 'wbms_' . str_repeat('ab12', 8)]);
 ok('A09 a request carrying an API key is refused with 403', $answer2['status'] === 403,
     'got HTTP ' . $answer2['status'] . ': ' . substr($answer2['body'], 0, 200));
 ok('A10 and the refusal says a key cannot hold a member\'s own permission',

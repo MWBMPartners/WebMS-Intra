@@ -40,6 +40,25 @@ namespace Portal\Core;
 class Markdown
 {
     /**
+     * A short plain-text beginning of a piece of markdown, for a list or a
+     * dashboard card.
+     *
+     * Made from the RENDERED text. Cutting the stored text instead showed a
+     * reader the marks themselves ("**Join us** at 6pm."). The answer is plain
+     * text, not HTML: the caller escapes it like any other.
+     */
+    public static function excerpt(string $source, int $width): string
+    {
+        $html = self::render($source);
+        // A paragraph or a list item ends a word; `</strong>` does not.
+        $html = (string) preg_replace('#</(p|li|h[1-6]|blockquote|div)>|<br\s*/?>#i', ' ', $html);
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+
+        return mb_strimwidth($text, 0, $width, '...');
+    }
+
+    /**
      * Convert Markdown source to safe HTML.
      *
      * @param array{allow_images?: bool, allow_links?: bool, max_length?: int} $opts

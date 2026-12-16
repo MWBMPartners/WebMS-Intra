@@ -19,7 +19,10 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\EventSuggestions;
+use Portal\Core\Events;
 use Portal\Core\EventVisibility;
+use Portal\Core\I18n;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -101,8 +104,8 @@ $viewerId   = EventVisibility::sessionViewerId(); // 0 when signed out — the r
 $siteId     = Site::id();
 $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, date('Y-m-d'));
 $stmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.registrationEnabled, '
-    . '       e.registrationOpensAt, e.registrationClosesAt, e.isPublic '
+    'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.endDateTime, e.isAllDay, e.registrationEnabled, '
+    . '       e.registrationOpensAt, e.registrationClosesAt, e.isPublic, e.timezone '
     . 'FROM tblEvents e '
     . 'WHERE e.eventSlug = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "  AND e.status = 'published'"
@@ -118,15 +121,31 @@ if ($event === null) {
     return;
 }
 
+// The times are readings on the EVENT's clock, as the event form saves them,
+// so they are compared with that clock's "now" as text (#777). An event that
+// is over is closed whatever its closing time says: most have none set, and
+// the form used to stay open for ever.
+$registrationRefusal = null;
+$nowThere = I18n::wallClockNow(Site::zoneFor((string) $event['timezone']));
 if ((int) $event['registrationEnabled'] !== 1) {
-    http_response_code(404); exit('Registration is not open for this event.');
+    $registrationRefusal = 'off';
+} elseif (Events::isOver((string) $event['startDateTime'], $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1, (string) $event['timezone']) === true) {
+    $registrationRefusal = 'closed';
+} elseif ($event['registrationOpensAt'] !== null && (string) $event['registrationOpensAt'] > $nowThere) {
+    $registrationRefusal = 'not-yet';
+} elseif ($event['registrationClosesAt'] !== null && (string) $event['registrationClosesAt'] < $nowThere) {
+    $registrationRefusal = 'closed';
 }
-$now = time();
-if (!empty($event['registrationOpensAt']) && strtotime((string) $event['registrationOpensAt']) > $now) {
-    http_response_code(403); exit('Registration opens ' . htmlspecialchars(date('j M Y', strtotime((string) $event['registrationOpensAt'])), ENT_QUOTES, 'UTF-8'));
+// Members only until an anti-robot check is set up and working (D-240). The
+// save handler asks again; not drawing the form stops nobody by itself.
+if ($registrationRefusal === null
+    && EventSuggestions::mayUseForm($mysqli, $siteId, (int) ($_SESSION['user_id'] ?? 0)) === false
+) {
+    $registrationRefusal = 'members-only';
 }
-if (!empty($event['registrationClosesAt']) && strtotime((string) $event['registrationClosesAt']) < $now) {
-    http_response_code(403); exit('Registration has closed.');
+if ($registrationRefusal !== null) {
+    require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
+    return;
 }
 
 $pageTitle = 'Register — ' . (string) $event['eventName'];

@@ -33,6 +33,19 @@ $userId          = (int) ($_SESSION['user_id'] ?? 0);
 $pledgeId        = (int) ($_POST['pledgeID'] ?? 0);
 $givingCategory  = (int) ($_POST['givingCategoryID'] ?? 0);
 
+if (($_POST['action'] ?? '') === 'cancel') {
+    if ($pledgeId > 0 && Projects::cancelPledge($pledgeId, $siteId, $userId) === true) {
+        Logger::activity('ProjectPledgeCancelled', 'Cancelled pledge #' . $pledgeId, $userId);
+        $_SESSION['flash_msg']  = 'Pledge cancelled. It is kept, and no longer counted or listed.';
+        $_SESSION['flash_type'] = 'success';
+    } else {
+        $_SESSION['flash_msg']  = 'That pledge could not be cancelled. It may already be fulfilled or cancelled.';
+        $_SESSION['flash_type'] = 'danger';
+    }
+    header('Location: ' . Site::url('projects/manage'));
+    exit();
+}
+
 if ($pledgeId > 0 && Projects::fulfilPledge($pledgeId, $siteId, $userId, $givingCategory > 0 ? $givingCategory : null) === true) {
     Logger::activity('ProjectPledgeFulfilled', 'Fulfilled pledge #' . $pledgeId, $userId);
     $_SESSION['flash_msg']  = 'Pledge marked fulfilled.';

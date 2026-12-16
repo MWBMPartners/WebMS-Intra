@@ -924,10 +924,13 @@ $plants = [
     ['Z9', 'the one judge (asked through the venue page)', '_core/GeoLocation.php',
         ['        $latTyped = $typed($lat);', '        return \'\'; $latTyped = $typed($lat);'],
         '/venues/manage', '/venues/venue-save', 'latitude', 'longitude', ['venueName' => PR_MARK . ' plant', 'countryCode' => 'GB']],
-    // Z10: the directory page's new message block taken away. The handler still
-    // refuses, but the person is told nothing -- which is how it was before.
-    ['Z10', 'the directory page\'s message', '_apps/directory/me.php',
-        ['<?php if ($flashMsg !== \'\'): ?>', '<?php if (false): ?>'],
+    // Z10: the directory page's message taken away. The handler still refuses,
+    // but the person is told nothing -- which is how it was before. The plant
+    // is in the shared template: since December 2026 header.php prints the
+    // waiting message (templates/flash.php) before me.php's own block is
+    // reached, so switching off me.php's block would change nothing.
+    ['Z10', 'the directory page\'s message', '_core/templates/flash.php',
+        ['if ($portalFlashText !== \'\') {', 'if (false) {'],
         '/directory/my-settings', '/directory/save', 'latitude', 'longitude', []],
 ];
 foreach ($plants as [$code, $what, $file, [$from, $to], $formUrl, $postTo, $latBox, $lngBox, $change]) {

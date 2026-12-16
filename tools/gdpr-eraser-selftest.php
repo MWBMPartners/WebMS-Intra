@@ -226,7 +226,7 @@ if (str_starts_with($dbName, 'selftest_') === false) {
 
 // 🔢 How many checks this file runs — EXACTLY. A check that never ran cannot
 //    fail, so the count is part of the result. Change it only with a check.
-const EXPECTED_CHECKS = 328; // #1067 added section 25's ten: 318 + 10.
+const EXPECTED_CHECKS = 334; // #1067 added section 25's ten: 318 + 10. Section LA (the last administrator) added six.
                              // #938/#1065 added section 24's five: 313 + 5.
                              // #970 added two to section 23: 311 + 2.
                              // HOW THE ROUNDS ARE NAMED BELOW: "#941 round N" is the commit
@@ -331,7 +331,7 @@ const EXPECTED_CHECKS = 328; // #1067 added section 25's ten: 318 + 10.
                              // with a kept gift inside, is DELETED. 282.
 
 // The headings that must all be reached for a pass.
-const REQUIRED_SECTIONS = ['0', '1', '2', '3', '3b', '4', '4b', '4c', '5', '5b', '5c', '6', '7', '7b', '7c', '7d', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25'];
+const REQUIRED_SECTIONS = ['0', '1', '2', '3', '3b', '4', '4b', '4c', '5', '5b', '5c', '6', '7', '7b', '7c', '7d', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', 'LA'];
 
 // 🗺️ The made-up people and requests. Every number is 920000 or higher, far
 //    above anything the fresh-install script seeds.
@@ -1230,6 +1230,12 @@ function ge_insert(string $table, array $people, array $fixed = [], int $other =
             } elseif (in_array($name, $person, true) === true) {
                 $row[$name] = $people[$name] ?? $other;
             } elseif (isset($reviewable[$name]) === true && $col['nullable'] === 'YES') {
+                $row[$name] = null;
+            } elseif ($table === 'tblGivingEntry' && $name === 'refundedAt') {
+                // A made-up gift is an ordinary one. A date in this column means
+                // the payment was refunded, which takes the gift out of the tax
+                // claim file and the statement list, so filling it like any other
+                // optional column would leave those checks nothing to find.
                 $row[$name] = null;
             } elseif ($fillOptional === false && $col['nullable'] === 'YES') {
                 $row[$name] = null;
@@ -2441,6 +2447,10 @@ $mysqli->query('SET FOREIGN_KEY_CHECKS = 0');
 ge_user(C, 'Cal Control', 'cal.control@selftest.invalid');
 ge_user(D, 'Dee Control', 'dee.control@selftest.invalid');
 ge_user(ADMIN, 'Ada Admin', 'ada.admin@selftest.invalid');
+// Ada really is an administrator. Many of the people erased below are made
+// administrators by their world, and an erasure of the LAST administrator is
+// refused, so there has to be somebody who is not being erased.
+ge_q('UPDATE `tblUsers` SET `isAdmin` = 1, `isRootAdmin` = 1 WHERE `userID` = ?', 'i', [ADMIN]);
 // C's own row in every table an instruction touches: every person column on
 // it names C. And one row in each kept table that no column ties to anybody.
 $controlTables = [];
@@ -7813,5 +7823,79 @@ ge_q('DELETE FROM `tblSmallGroups` WHERE `groupID` IN (?, ?)', 'ii', [SG_GEO_P, 
 ge_q('DELETE FROM `tblAccountMergeRequest` WHERE `requestID` = ?', 'i', [AMR_GEO]);
 ge_q('DELETE FROM `tblGiftAidDeclaration` WHERE `donorID` = ?', 'i', [P_GEO]);
 
+
+// =============================================================================
+ge_section('LA', 'The last administrator cannot be erased; an ordinary member always can');
+// =============================================================================
+// Every administrator flag in this throwaway database is taken away for the
+// length of this section and put back at the end, so that "the last one" is
+// exactly the account made here.
+$laAccounts = ge_q('SELECT `userID`, `isAdmin`, `isRootAdmin` FROM `tblUsers` WHERE `isAdmin` = 1 OR `isRootAdmin` = 1');
+$laSites    = ge_q('SELECT `userID`, `siteID`, `isSiteAdmin`, `isSiteRootAdmin` FROM `tblUserSites` WHERE `isSiteAdmin` = 1 OR `isSiteRootAdmin` = 1');
+ge_q('UPDATE `tblUsers` SET `isAdmin` = 0, `isRootAdmin` = 0');
+ge_q('UPDATE `tblUserSites` SET `isSiteAdmin` = 0, `isSiteRootAdmin` = 0');
+$laPerson = 97001;
+$laMember = 97002;
+ge_user($laPerson, 'Lara Last', 'lara.last@selftest.invalid');
+ge_user($laMember, 'Mel Member', 'mel.member@selftest.invalid');
+ge_q('UPDATE `tblUsers` SET `isAdmin` = 1, `isRootAdmin` = 1 WHERE `userID` = ?', 'i', [$laPerson]);
+
+$laThrew = '';
+$laBefore = (int) ge_one('SELECT COUNT(*) AS n FROM `tblErasureRequest` WHERE `userID` = ?', 'i', [$laPerson])['n'];
+try {
+    GdprEraser::fileRequest(1, $laPerson, true);
+} catch (Throwable $e) {
+    $laThrew = $e->getMessage();
+}
+ge_ok('FILING an erasure for the only administrator is refused, says how to appoint another, and no request row is made',
+    str_contains($laThrew, 'only switched-on administrator') && str_contains($laThrew, 'Appoint another administrator')
+    && (int) ge_one('SELECT COUNT(*) AS n FROM `tblErasureRequest` WHERE `userID` = ?', 'i', [$laPerson])['n'] === $laBefore, $laThrew);
+
+ge_request(970010, $laPerson, 'lara.last@selftest.invalid', 'Lara Last', 'processing');
+$laRowBefore = ge_one('SELECT * FROM `tblUsers` WHERE `userID` = ?', 'i', [$laPerson]);
+$laRun = ge_execute(970010, $laPerson);
+$laLines = ge_audit(970010);
+ge_ok('RUNNING a request filed earlier is refused too: nothing on the account changes, the request waits for review again, and the trail says why',
+    is_array($laRun) === true && $laRun['changed'] === false && $laRun['failed'] === 1
+    && ge_one('SELECT * FROM `tblUsers` WHERE `userID` = ?', 'i', [$laPerson]) === $laRowBefore
+    && ge_one('SELECT `status` FROM `tblErasureRequest` WHERE `requestID` = 970010')['status'] === 'pending_review'
+    && count($laLines) === 1 && $laLines[0]['action'] === 'failed' && str_contains((string) $laLines[0]['details'], 'only switched-on administrator'),
+    $laRun instanceof Throwable ? $laRun->getMessage() : json_encode([$laRun, $laLines]));
+
+ge_ok('an ordinary member is not asked about at all, even while there is only one administrator',
+    GdprEraser::whyLastAdministrator($laMember, $mysqli) === null);
+$laMemberFiled = null;
+try {
+    $laMemberFiled = GdprEraser::fileRequest(1, $laMember, true);
+} catch (Throwable $e) {
+    $laMemberFiled = $e->getMessage();
+}
+$laMemberRun = null;
+if (is_array($laMemberFiled) === true) {
+    ge_q("UPDATE `tblErasureRequest` SET `status` = 'processing' WHERE `requestID` = ?", 'i', [(int) $laMemberFiled['requestID']]);
+    $laMemberRun = ge_execute((int) $laMemberFiled['requestID'], $laMember);
+}
+ge_ok('an ordinary member can file and be erased while there is only one administrator',
+    is_array($laMemberFiled) === true && is_array($laMemberRun) === true && $laMemberRun['failed'] === 0
+    && ge_one('SELECT `status` FROM `tblErasureRequest` WHERE `requestID` = ?', 'i', [(int) $laMemberFiled['requestID']])['status'] === 'completed',
+    json_encode([$laMemberFiled, $laMemberRun instanceof Throwable ? $laMemberRun->getMessage() : $laMemberRun]));
+
+// Another administrator is appointed: the same request now runs.
+ge_q('UPDATE `tblUsers` SET `isAdmin` = 1, `isRootAdmin` = 1 WHERE `userID` = ?', 'i', [ADMIN]);
+ge_ok('once somebody else is appointed, the same account is no longer the last administrator',
+    GdprEraser::whyLastAdministrator($laPerson, $mysqli) === null);
+ge_q("UPDATE `tblErasureRequest` SET `status` = 'processing' WHERE `requestID` = 970010");
+$laRun2 = ge_execute(970010, $laPerson);
+ge_ok('and the same request, run again, completes',
+    is_array($laRun2) === true && $laRun2['failed'] === 0
+    && ge_one('SELECT `status` FROM `tblErasureRequest` WHERE `requestID` = 970010')['status'] === 'completed',
+    $laRun2 instanceof Throwable ? $laRun2->getMessage() : json_encode($laRun2));
+
+foreach ($laAccounts as $row) {
+    ge_q('UPDATE `tblUsers` SET `isAdmin` = ?, `isRootAdmin` = ? WHERE `userID` = ?', 'iii', [(int) $row['isAdmin'], (int) $row['isRootAdmin'], (int) $row['userID']]);
+}
+foreach ($laSites as $row) {
+    ge_q('UPDATE `tblUserSites` SET `isSiteAdmin` = ?, `isSiteRootAdmin` = ? WHERE `userID` = ? AND `siteID` = ?', 'iiii', [(int) $row['isSiteAdmin'], (int) $row['isSiteRootAdmin'], (int) $row['userID'], (int) $row['siteID']]);
+}
 
 ge_finish();

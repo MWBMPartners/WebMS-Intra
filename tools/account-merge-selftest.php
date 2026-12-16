@@ -1854,7 +1854,10 @@ $tokenOn = static fn (string $html): string => preg_match('/name="csrf_token"\s+
     ? $m[1] : (preg_match('/<meta\s+name="csrf-token"\s+content="([^"]+)"/i', $html, $n) === 1 ? $n[1] : '');
 /** Sign in through the real form; $fresh=false keeps the browser's other cookies (the merge token). */
 $signIn = static function (string $username) use ($http, $tokenOn, &$pass): bool {
-    $http('GET', '/logout');
+    $ask = $http('GET', '/logout');
+    if ($tokenOn($ask['body']) !== '') {
+        $http('POST', '/logout', ['csrf_token' => $tokenOn($ask['body'])]);
+    }
     $page = $http('GET', '/login');
     $in   = $http('POST', '/login', ['csrf_token' => $tokenOn($page['body']), 'username' => $username, 'password' => $pass]);
 

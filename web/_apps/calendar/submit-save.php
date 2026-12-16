@@ -62,7 +62,7 @@ if ($isLoggedIn === false && $allowAnon === false) {
 //    16 December 2026). Asked here as well as on the form, and before any of
 //    the posted event is read: not drawing the form stops nobody who posts
 //    to this address by hand. The form's own page says why.
-if (EventSuggestions::mayUseForm(\Portal\Core\App::db(), Site::id(), $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0) === false) {
+if (EventSuggestions::mayUseForm(\Portal\Core\App::db(), Site::id(), $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0, $requireCap) === false) {
     Logger::activity('EventSubmitRejected', 'Members only until an anti-robot check is set up: /calendar/submit-save');
     header('Location: ' . Site::url('calendar/submit'), true, 302);
     exit();

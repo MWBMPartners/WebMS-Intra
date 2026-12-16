@@ -66,15 +66,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $csrf = Auth::csrfToken();
 ?>
 
-<?php
-// 💬 This page prints the message the save handler leaves (it is not printed centrally).
-$flashMsg = $_SESSION['flash_msg'] ?? null;
-if (is_string($flashMsg) === true && $flashMsg !== '') {
-    $flashType = ($_SESSION['flash_type'] ?? '') === 'success' ? 'success' : 'danger';
-    unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-    echo '<div class="alert alert-' . $flashType . '" role="alert" data-care-flash>' . htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8') . '</div>';
-}
-?>
+<?php // 💬 The message a save or a refusal leaves is printed by header.php (templates/flash.php); a copy here would never run. ?>
 <div class="alert alert-warning small mb-3">
     <i class="fa-solid fa-lock me-1"></i>
     <strong>Confidential.</strong> All access is audit-logged. Notes are visible only to the care team.

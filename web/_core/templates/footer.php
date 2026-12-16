@@ -241,6 +241,13 @@ if ($cookieBannerEnabled === true && isset($_COOKIE['portal_consent_cookies']) =
      Chromium-based browsers only: iOS Safari never fires this event, so the
      banner never shows there — iOS's own "Add to Home Screen" flow is
      covered by the apple-mobile-web-app-* meta tags in header.php instead. -->
+<?php
+// The install prompt and the "what's new" tour both cover part of the page.
+// Neither opens over the calendar; they wait for another page.
+if (($pageSection ?? '') === 'calendar') {
+    echo '<span data-portal-no-prompts hidden></span>';
+}
+?>
 <aside id="portal-install-prompt"
        class="portal-bottom-notice p-3 shadow-lg rounded-3 d-none"
        style="max-width: 420px;"

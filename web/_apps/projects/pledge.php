@@ -14,6 +14,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\Projects;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -27,14 +28,14 @@ $siteId = Site::id();
 $slug   = (string) ($_POST['slug'] ?? '');
 
 $project = null;
-$stmt = $db->prepare('SELECT projectID, status, `currency` FROM tblProject WHERE siteID = ? AND slug = ? AND isPublic = 1 LIMIT 1');
+$stmt = $db->prepare('SELECT projectID, status, `currency`, `endsAt` FROM tblProject WHERE siteID = ? AND slug = ? AND isPublic = 1 LIMIT 1');
 if ($stmt !== false) {
     $stmt->bind_param('is', $siteId, $slug);
     $stmt->execute();
     $project = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 }
-if ($project === null || (string) $project['status'] !== 'active') {
+if ($project === null || (string) $project['status'] !== 'active' || Projects::hasEnded($project['endsAt'] !== null ? (string) $project['endsAt'] : null) === true) {
     $_SESSION['flash_msg']  = 'Project not accepting pledges.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('projects/view') . '?slug=' . urlencode($slug));
@@ -42,6 +43,16 @@ if ($project === null || (string) $project['status'] !== 'active') {
 }
 
 $donorId = Auth::check() === true ? (int) ($_SESSION['user_id'] ?? 0) : null;
+
+// With no "are you a person" check set up, a visitor's pledge would be open to
+// any script: pledging then needs an account (F6). Captcha::verify() answers
+// yes when nothing is configured, so it cannot be the thing that refuses.
+if ($donorId === null && Projects::visitorsMayPledge() === false) {
+    $_SESSION['flash_msg']  = 'Please sign in to pledge. Nothing was pledged.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('projects/view') . '?slug=' . urlencode($slug));
+    exit();
+}
 
 // Anonymous submissions must clear captcha.
 if ($donorId === null && Captcha::verify($_POST, 'pledge') === false) {

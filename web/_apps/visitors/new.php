@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -24,57 +25,21 @@ Auth::requireLogin();
 //    role the app already names for this work. Every page and handler here
 //    asks the same question.
 if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
-    http_response_code(403);
-    exit('This area is restricted to the visitor follow-up team.');
+    Router::renderError(403);
+    exit();
 }
 
 $db     = App::db();
 $siteId = Site::id();
 
-// 👥 Coordinator dropdown — filtered to holders of the configured
-// visitors.coordinator_role (tblUserRoles/tblRoles join — same pattern as
-// PrayerChain::eligiblePartners()). Was previously read then silently
-// ignored, so every active user appeared regardless of role. An empty
-// setting falls back to the old "all active users" behaviour.
-$coordRole = (string) (App::settings()['visitors']['coordinator_role'] ?? 'visitor_coordinator');
-$coords    = [];
-if ($coordRole !== '') {
-    $stmt = $db->prepare(
-        // 🏷️ #516: tblRoles is tied to tblUserRoles (r.siteID = ur.siteID)
-        // and tblUserSites (joined after) is tied back to both — a
-        // coordinator role held in a DIFFERENT organisation must not
-        // appear in this organisation's picker.
-        'SELECT DISTINCT u.userID, u.fullName FROM tblUsers u '
-        . 'INNER JOIN tblUserRoles ur ON ur.userID = u.userID '
-        . 'INNER JOIN tblRoles r ON r.roleID = ur.roleID AND r.siteID = ur.siteID AND r.roleKey = ? '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 AND us.siteID = ur.siteID '
-        . 'WHERE u.isActive = 1 ORDER BY u.fullName'
-    );
-    if ($stmt !== false) {
-        $stmt->bind_param('si', $coordRole, $siteId);
-        $stmt->execute();
-        $rs = $stmt->get_result();
-        while ($r = $rs->fetch_assoc()) {
-            $coords[] = $r;
-        }
-        $stmt->close();
-    }
-} else {
-    $stmt = $db->prepare(
-        'SELECT u.userID, u.fullName FROM tblUsers u '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-        . 'WHERE u.isActive = 1 ORDER BY u.fullName'
-    );
-    if ($stmt !== false) {
-        $stmt->bind_param('i', $siteId);
-        $stmt->execute();
-        $rs = $stmt->get_result();
-        while ($r = $rs->fetch_assoc()) {
-            $coords[] = $r;
-        }
-        $stmt->close();
-    }
-}
+// 👥 Who a visitor can be assigned to: the people who hold "Follow up
+//    first-time visitors" here, whichever role the organisation has pointed
+//    that at. visitors/save.php accepts only the same people. This used to
+//    read the role key in `visitors.coordinator_role`, which stopped matching
+//    the permission the moment an organisation re-pointed it (D-017).
+$coords = Capabilities::holders($db, $siteId, Capabilities::VISITORS_FOLLOW_UP);
+$visitorFlash = $_SESSION['visitor_flash'] ?? '';
+unset($_SESSION['visitor_flash']);
 
 $pageTitle   = 'Add visitor';
 $pageSection = 'visitors';
@@ -84,6 +49,10 @@ $csrf = Auth::csrfToken();
 ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-user-plus me-2"></i>Add visitor</h1>
+
+<?php if (is_string($visitorFlash) === true && $visitorFlash !== ''): ?>
+    <div class="alert alert-danger" role="alert"><?php echo htmlspecialchars($visitorFlash, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-body">

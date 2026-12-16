@@ -314,4 +314,9 @@ if (Gatekeeper::shouldEnforce(PORTAL_ENV, $portalChannelSource) === true) {
 //    and changes nothing.
 SiteGate::enforce($mysqli);
 
+// 🔐 D-241: where the installation requires two-step sign-in for
+//    administrators, one who has not set it up is sent to do so before any
+//    page is drawn. Off as shipped. See AdminTwoStep.
+\Portal\Core\AdminTwoStep::enforce(Router::extractPath());
+
 Router::dispatch($mysqli);

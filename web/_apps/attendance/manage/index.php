@@ -89,10 +89,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- ⚙️ Header -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Manage Service Types</h1>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap justify-content-end">
         <a href="<?php echo htmlspecialchars(Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
             <i class="fa-solid fa-arrow-left me-1"></i> Back
         </a>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('attendance/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="action" value="add-suggested">
+            <button type="submit" class="btn btn-outline-success"
+                    title="Adds any of these you do not have yet: Morning Service, Evening Service, Communion Service, Prayer Meeting, Bible Study, Youth Meeting, Children's Service">
+                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Add suggested service types
+            </button>
+        </form>
         <button class="btn btn-success" data-bs-toggle="collapse" data-bs-target="#createTypeForm">
             <i class="fa-solid fa-plus me-1"></i> Add Type
         </button>

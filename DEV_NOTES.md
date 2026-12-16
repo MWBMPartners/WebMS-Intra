@@ -6,6 +6,66 @@
 ---
 
 
+### An invitation link must not answer "does this address have an account?"
+
+accept.php shows the existing-account page only to the person signed in as that account; everybody else gets the new-account page, byte for byte apart from link, address, form token and nonce (pinned by section D of invite-delivery-selftest.php). A submitted form for such an address is refused with the same sentence as a taken user name. part K of two-step-selftest.php keys its K33/K34 on that sentence.
+
+
+### Requiring two-step sign-in for administrators (D-241)
+
+`AdminTwoStep::enforce()` runs in `index.php` after `SiteGate`. It reads the installation's own row only, leaves the set-up page, the code page, sign-in and sign-out open, and answers `api/*` with 403. Not covered: `error.php` and `api-docs/index.php`, which the web server answers without the router. Test: `tools/admin-two-step-selftest.php`.
+
+
+### Small items (people sweep P10)
+
+Invitation role options are labelled from `tblRoles.roleName`. Migration 311 deletes `auth.passkeySupport`, which nothing read. An `otpauth://` link on the two-step set-up page was NOT added: check A2d of `tools/two-step-selftest.php` deliberately keeps the key out of every link on that page (#613).
+
+
+### Announcement excerpts and drafts (people sweep P9)
+
+`Markdown::excerpt()` renders and then takes the text, for the announcements list and the dashboard card. A refused `announcements/save` puts the typed title and body in `$_SESSION['announcement_draft']`, taken once by `announcements/manage`. Tests: A4-A6 of `tools/flash-selftest.php`.
+
+
+### The per-address sign-in limit (people sweep P8)
+
+`auth.rateLimit.maxAttempts` ships as 25. Migration 310 changes the row only while it holds 5. The pages that borrow the sign-in tally as their first check (public forms, the anonymous prayer form, forgot-password) inherit the new number.
+
+
+### Directory privacy choices (people sweep P7)
+
+Stored `team` has always been shown to nobody and `public` to members only, so the page offers two values and no data is migrated. A save writes `private` or `members`. Real sharing with team-mates needs a definition of a team first. Test: `tools/directory-choices-selftest.php`.
+
+
+### Logo and set-up checklist (people sweep P6)
+
+`Site::branding('logo')` falls back to the brand kit's `logo.svg` for the installed product, so nav and the sign-in page agree. `admin/settings/dismiss-first-run` also takes `step=<name>` from a fixed list of three. Asking for the organisation's name in the installer is left to the installer work (D-236). Test: `tools/first-pages-selftest.php`.
+
+
+### One pop-up at a time (people sweep P5)
+
+The tour sets `data-portal-tour-pending` on the body from the moment it asks the server until it has decided, and `pwa-install.js` waits for that, the tour overlay and the cookie notice. "First visit" is the browser session in which the device first loaded the portal. Test (real browser): `tools/first-visit-overlays-selftest.mjs`.
+
+
+### What the menu may offer (people sweep P4)
+
+`AppRegistry::mayOpen()` is the one test nav.php and the dashboard cards ask before drawing an app link. It decides drawing only; pages keep their gates. `tools/app-offers-selftest.php` switches every app on (except Pastoral Care) and opens everything a member is offered, which is how Newsletter, Offboarding and Payments were found.
+
+
+### The flash message has one printer (people sweep P3)
+
+`web/_core/templates/flash.php` is included by `header.php` straight after the top bar and prints and unsets `$_SESSION['flash_msg']`. Pages that read it themselves before including the header are unaffected. Pages with their own `<head>` (the sign-in page among them, deliberately: #900) do not print it. The per-page copies can be deleted later. Test: `tools/flash-selftest.php`.
+
+
+### Invitations: unsent links and existing accounts (people sweep P2)
+
+An invitation whose e-mail was neither sent nor kept in the queue has its plain link put in the session for one showing on `/invites`; it is never stored in the database. `invites/accept.php` asks whether the invited address already has an account before drawing anything: such a person signs in and presses Accept, and membership, role (with the D-093 check under its lock) and the invitation's own row are written in one transaction. Test: `tools/invite-delivery-selftest.php`.
+
+
+### The last administrator cannot be removed (people sweep P1)
+
+`AccountGuard::whyWouldLeaveNoAdministrator()` is the one rule. A writer that can switch an account off, take an administrator flag away or end a membership calls it inside its transaction, before the write and before any other lock on an account row: it locks the administrators' rows in number order and re-reads the flags with locking reads, so two administrators demoting each other at once cannot both succeed. An erasure run on request is not covered. Test: `tools/last-admin-selftest.php`.
+
+
 ### Every scheduled job records that it ran (#775, migration 253)
 
 **`Portal\Core\ScheduledJobs` is the ONE place a job's run is recorded and the
@@ -5614,6 +5674,9 @@ person would notice (not every line: for example only the title's `maxlength` is
 12. No Google Fonts links in the template (and no `@import` in `noticeboard.css`, which is also generated); #1093.
 13. 26px under the filter chips: the corkboard's frame is a 17px shadow drawn outside the board.
 14. `maxlength` on title, sub-label, location and link, matching `NoticeboardPosters::judge()`.
+15. An uploaded picture goes only into the form it was chosen in, and only if it is the latest file chosen there: each
+    opened form has a `formId` (`nextFormId()`), and `handleFile()` drops an answer whose form is no longer open and
+    says so. Without it a picture that finished uploading late landed on whichever notice had been opened meanwhile.
 
 The host side is `_apps/noticeboard/index.php` (one request at a time, uploads included, because each spends the form
 token). Field rules and the shape of a notice live once, in `_core/NoticeboardPosters.php`.
@@ -25436,3 +25499,141 @@ the only caller and holds the members-only rule. Four things were found by rende
   and 31 fall onto a second page.
 - **`@page { size: A1 }` is not CSS a browser knows** (A2 neither); Chromium prints on its default paper. The size is
   written in millimetres, and `tools/year-planner-print-selftest.mjs` checks the paper as well as the page count.
+### Who may change a service plan
+`Capabilities::SERVICE_PLANS_EDIT` is asked by new, save, item-save and share, and by `worship/plan-link.php` for
+`pair` only, because pairing writes `tblServicePlan.eventID` and coordinating a presentation's event must not reach a
+run sheet. The live controls stay administrator-only. The app ships switched off, and the router answers 403 for every
+address of an app that is off: a test of this gate must switch the app on first or every refusal passes for the wrong
+reason (the first run of `tools/service-plans-access-selftest.php` did exactly that).
+
+### A role type is retired, not deleted
+
+`tblRotaSlot.roleTypeID` and `tblRotaSwapRequest.slotID` both cascade, so deleting a role type deleted its whole
+history. `rota/role-types.php` locks the role's row, counts its duties and refuses when there are any. The foreign
+key is left as it is: the page is the only writer. Test: `tools/rota-manage-selftest.php`.
+
+### Editing a duty
+
+`rota/slot-save.php` adds and edits in one transaction; an edit locks the duty's row first. A changed person cancels
+pending swap requests and clears `reminderSentAt`; a changed date clears `reminderSentAt` only. Times are clock
+readings and are compared as text; a duty that runs past midnight cannot be entered with an end time.
+
+### Recording the same service twice
+
+`attendance/record/save.php` looks for a session with the same organisation, type, date and time before a create, and
+warns once (name only, never a count: D-109). The confirmation carries the type, date and time it was given about. It
+is a warning, not a rule, so two presses at the same moment can still both save. Test:
+`tools/attendance-record-selftest.php`.
+
+### The welcome form and the follow-up team
+
+`visitors/public-form.php` is closed while no bot check is configured, unless `visitors.public_capture_needs_robot_check`
+is `0` (a missing row counts as on). `Capabilities::holders()` lists who holds a permission in an organisation; it
+leaves out the global administrator's automatic access. `Portal\Core\VisitorNotice` e-mails those holders, or the
+organisation's administrators when nobody holds it. `visitors.coordinator_role` is no longer read.
+
+### Members on phones: rota, worship, attendance (migration 317)
+
+My volunteering read event teams only, so a member with rota duties was told they were not rostered for anything; it now reads `tblRotaSlot` too. Rota and visitor refusals go through `Router::renderError(403)` instead of a bare sentence. Manage Rota's message moved to its own session key, because `/rota` already uses `rota_flash` as plain text. Driven by section F of `tools/rota-manage-selftest.php` and two rows of `tools/my-volunteering-selftest.php`.
+
+### Who sees a service plan's internal notes
+
+`service-plans/print` defaulted to the leader copy for any signed-in member. `Portal\Core\ServicePlanAccess` is the one rule for the notes and for the confidence monitor. Driven by section F of `tools/service-plans-access-selftest.php`.
+## Money sweep, 16 December 2026
+
+Findings from driving the money pages against the brief. One subsection per package. The pages are tested over real
+HTTP by `tools/money-pages-selftest.php`.
+
+### An expense claim is never deleted through the API (P1)
+
+`api/expenses/delete` used to hard-delete a Pending claim, and a claim stays Pending after the first of several
+approvals, so an approved-once claim could vanish with its approvals (ON DELETE CASCADE), leaving its receipts and PDF
+on disk with nothing pointing at them and no erasure able to reach them. It now does what the Withdraw button does:
+claimant only, in a session, Pending only, asked again under the row lock, status `Withdrawn`, nothing deleted. An
+administrator or an API key gets 409. Do not bring back a delete for claims; "gone" is Withdrawn or Rejected.
+
+### A large claim needs a treasurer as well as its department (P2)
+
+`expenses.approvalThreshold` and `expenses.requireTreasuryApproval` were seeded in migration 010 and read by nothing.
+`ExpenseRules::needsTreasurerApproval()` is the one place that decides, asked by the approvals list, the claim page and
+the decision handler (there on the total read under the row lock, because the claimant may still change it until the
+first decision). Above means strictly above; another currency than the organisation's, or a figure that cannot be read,
+counts as above. "A treasurer" is somebody HOLDING a role the organisation gave `expenses.treasury` to
+(`holdsTreasurerRole()`), never a global administrator's fall-open answer. Their row is stored with `approverRole`
+`treasury`, or with `+treasury` appended when they also approve for the department; a bare `treasury` row never counts
+as the department's approval. An organisation where nobody but the claimant holds the role must give it to somebody
+before such a claim can be approved.
+
+### What a Gift Aid declaration covers (P3)
+
+The declaration's own words cover gifts "made today, in the past four years, and in the future", so one made on the
+Gift Aid page is stored with `validFrom` four years back. Declarations already stored keep their date: nothing is
+back-dated after the fact. `Giving::declarationCoversSql()` is the one rule for the statement, its preview and the claim
+file: `active` covers; `lapsed` WITH an end date covers up to that day (the donor stopped it, or replaced it with a new
+address); `withdrawn` covers nothing (it means "never valid", and for a row withdrawn before this change nobody can tell
+why it was withdrawn, so nothing is claimed under it); `lapsed` with no end date covers nothing. A treasurer therefore
+has two buttons, "Donor has stopped it" and "It was never valid", which differ by money. One active declaration per
+donor, checked under a lock on the donor's account row.
+
+
+### P4: recording a gift
+
+`Giving::donorFromTyped()` is the one place a typed donor becomes a member or a free-text name. A name two members share is refused; the list on the page offers `Name [#123]`, and a name no member has needs the "not a member" box. `Giving::whyGiftDayRefused()` judges the date before the database sees it. An edit and a deletion are one locked transaction with a change-history row built by `Giving::entryForAudit()`: numbers, codes and dates only, because an erasure does not reach the change history of a gift, so the donor's typed name, notes and reference must not be copied there. Also in this commit: the exception P2 needed in `check_no_new_role_gates.py` (`ExpenseRules::holdsTreasurerRole()`), which was missed when P2 was committed.
+
+
+### P5: project pledges
+
+A visitor may pledge only while a captcha provider is set up (`Projects::visitorsMayPledge()`); `Captcha::verify()` answers yes when nothing is configured, so it could not be the refusal. An unpaid pledge can be cancelled (migration 320: `cancelledAt`, `cancelledByID`); the row is kept and every total, list, the checkout and `fulfilPledge()` leave it out. `cancelledByID` is an actor column: in `LINK_COLUMNS`, `ACTOR_COLUMNS`, the catalogue and `AccountMerge`.
+
+
+### P6: the claim form on a phone
+
+A second press of Submit is recognised by the hash of the form token the saved claim was posted with, kept in the session. Typing is kept after a stale token only when the browser sends `Sec-Fetch-Site: same-origin`; any other refused token still keeps nothing (#870's rule). Measured once by hand in headless Edge at 390px (no control off screen, 44px remove button, two quick presses send once); that browser run is not a committed test.
+
+
+### P7: expense e-mails and the claim's PDFs
+
+A new claim is e-mailed to the department's approvers and the treasurers; with no approver it goes to the organisation's administrators and the claimant is told. A rejection also goes to the approvers, and a change by the claimant is sent to them again. Each stage's PDF has its own file (`ExpensePdf::pathFor($id, $stage)`); `ExpenseRules::claimPdfFile()` accepts exactly those names and the older `claim_<id>.pdf`, and the download still serves only the newest.
+
+
+### P8: refunds
+
+A full refund (from the Payments page, a Stripe `charge.refunded` with `refunded: true`, or a PayPal refund notice for the whole amount) marks the gift the payment recorded as `refundedAt` (migration 321) and un-pays a project pledge it paid. `Giving::countsSql()` is the clause statements, the Gift Aid claim file and totals ask; a new query that adds up gifts must ask it. A part refund changes no gift and is logged for a treasurer. Bank reconciliation is unchanged: the credit really arrived.
+
+### Money sweep P9: Gift Aid only where it applies, and dead settings removed
+
+- `Giving::giftAidOffered($siteId)` is the one answer to whether Gift Aid is offered: only where
+  `Countries::ofOrganisation()` is `GB` (an unknown country is not GB). It hides the My Giving button
+  (unless the member already has a declaration, which they must still be able to stop), the new-declaration
+  form and the HMRC CSV link, and `gad-save` refuses a posted acceptance. It changes no stored gift or claim,
+  the export address itself still answers a treasurer, and the "left out of the claim file" note still shows.
+- Migration 322 deletes eight `expenses.*` settings nothing read. `site.replyToEmail` is a different key and is read.
+
+### Money sweep, after the independent check
+
+- A `lapsed` declaration still covers its past gifts, so a treasurer can withdraw one found invalid later.
+  `validTo` keeps the day it really ended. `end` still acts on active rows only.
+- `ExpenseRules::whyNoTreasurerCanApprove()` words why an over-threshold claim cannot be finished (no holder
+  of the role, or only the claimant). It asks `holdsTreasurerRole()` per person, as the handler does.
+
+## The calendar on a phone
+
+The phone layouts are a second piece of markup switched by Bootstrap's `d-sm-*` classes, drawn from the same
+already-redacted event rows as the grid. Nothing is fetched differently. An element a phone should show carries
+`data-layout-phone="show"` and one it should hide carries `data-layout-phone="hide"`; `tools/layout-audit.mjs`
+compares both with what the browser really drew. The month view's selected day is the page's `date`, so tapping a
+day is an ordinary link and needs no script.
+
+## Downloading "the events I can see"
+
+`calendar/export?all=1` is a public subscription address and must give the same answer to everybody, so it stays
+in `EventVisibility`'s anonymous mode whoever opens it. A member's own download is asked for by name with
+`&mine=1`, uses session mode and is sent `private, no-store`. Do not merge the two: a calendar app, a shared cache
+or a copied link would otherwise carry members-only events depending on who was signed in.
+
+## Registration windows and event clocks
+
+`registrationOpensAt` / `registrationClosesAt` are readings on the event's clock, like its start, and are compared
+with `I18n::wallClockNow(Site::zoneFor(...))`, never with the server's now. The event form sends a hidden
+`registrationFields` marker; `save.php` writes the three columns only when the marker arrived, so a post from a form
+without the section cannot switch registration off (#667, #677).

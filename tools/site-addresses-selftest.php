@@ -502,6 +502,20 @@ function token(string $html): string
 }
 
 /** "status location" of an answer, for failure messages. */
+/**
+ * Sign out the way a person does: /logout answers a one-button form while
+ * somebody is signed in, and pressing it posts the form token.
+ */
+function signOut(string $jar, string $path, array $o = []): array
+{
+    $ask = req($jar, 'GET', $path, null, $o);
+    if (preg_match('/name="csrf_token" value="([^"]+)"/', $ask['body'], $m) !== 1) {
+        return $ask;
+    }
+
+    return req($jar, 'POST', $path, ['csrf_token' => $m[1]], $o);
+}
+
 function said(array $answer): string
 {
     return $answer['status'] . ($answer['location'] === '' ? '' : ' -> ' . $answer['location']);
@@ -1243,7 +1257,7 @@ if ($only === []) {
     // server cannot read. The judge used to ask only the decoded form.
     ok('S32b from the default organisation, "%2Fx/account:0" (an encoded "/" first, relative to a browser) is refused', sentTo($jarOne, '', '%2Fx/account:0') === '/', 'sent to ' . sentTo($jarOne, '', '%2Fx/account:0'));
 
-    $out = req($jarMember, 'GET', B . '/logout');
+    $out = signOut($jarMember, B . '/logout');
     ok('S33 signing out of B ends on B\'s front page in all three ways: the script, the fallback without scripts, and the link',
         $out['status'] === 200 && str_contains($out['body'], 'window.location.replace("' . B . '/")') === true
         && str_contains($out['body'], '<meta http-equiv="refresh" content="0;url=' . B . '/">') === true && str_contains($out['body'], '<a href="' . B . '/">Continue</a>') === true,
@@ -1325,7 +1339,8 @@ if ($only === []) {
     function run(base, signedIn) {
         const asked = [];
         const tag = base === null ? null : { getAttribute: () => base };
-        const body = { getAttribute: () => (signedIn ? '1' : '0') };
+        // setAttribute/removeAttribute: the tour script marks the body while it waits for its answer.
+        const body = { getAttribute: () => (signedIn ? '1' : '0'), setAttribute() {}, removeAttribute() {} };
         const document = { readyState: 'complete', documentElement: { setAttribute() {} }, body,
             querySelector: (s) => (s === 'meta[name="portal-base"]' ? tag : null), querySelectorAll: () => [], addEventListener() {}, getElementById: () => null };
         const window = { matchMedia: null, addEventListener() {} };
@@ -1426,7 +1441,7 @@ if ($only === []) {
         && sentTo($jarSession, '', '/\\outside.selftest.invalid') === '/', 'sent to ' . sentTo($jarSession, '', 'https://outside.selftest.invalid/x'));
     ok('N05 sign-in session: "/<tab>/host" is refused here too (new with this change, in every set-up)', sentTo($jarSession, '', "/\t/outside.selftest.invalid") === '/' && sentTo($jarSession, '', '/%09/outside.selftest.invalid') === '/',
         'sent to ' . sentTo($jarSession, '', "/\t/outside.selftest.invalid"));
-    $out = req($jarSession, 'GET', '/logout');
+    $out = signOut($jarSession, '/logout');
     ok('N06 sign-in session: signing out ends at "/", exactly as before', str_contains($out['body'], 'window.location.replace("/")') === true && str_contains($out['body'], '<a href="/">Continue</a>') === true
         && str_contains($out['body'], 'content="0;url=/"') === true);
 

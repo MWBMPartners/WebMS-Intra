@@ -84,6 +84,65 @@ final class EventSuggestions
     public const APPROVAL_SUBJECT = 'Your event suggestion has been approved';
 
     /**
+     * 🚪 May this person send a suggestion through the form right now?
+     *
+     * The owner decided on 16 December 2026: until an anti-robot provider is
+     * set up and working, only signed-in members of the organisation may
+     * suggest an event. Before that the form stayed open to anybody with no
+     * check at all, and the only trace was a line in the activity log.
+     *
+     * The page asks this to decide what to draw and the handler asks it again
+     * before it reads anything that was posted, so the refusal does not rest
+     * on a form not being shown. "Working" is `Captcha::activeProvider()`: a
+     * provider whose stored keys cannot be read is not one.
+     *
+     * This adds to the existing switches (`calendar.publicSubmit.enabled`,
+     * `.allowAnonymous`, `.requireCaptcha`) and replaces none of them.
+     *
+     * @param int $userId The signed-in person's number, or 0 for a visitor.
+     */
+    public static function mayUseForm(\mysqli $db, int $siteId, int $userId, bool $checkWillRun = true): bool
+    {
+        // `$checkWillRun` is false where the form has its own "ask for the
+        // anti-robot check" switch and an administrator has turned it off
+        // (#1219). A provider that is set up but not asked for protects
+        // nothing, so that is the same as having none: members only.
+        if ($checkWillRun === true && Captcha::activeProvider() !== '') {
+            return true;
+        }
+
+        return $userId > 0 && Site::isOwnOrganisation($userId, $siteId, $db) === true;
+    }
+
+    /**
+     * How many suggested events are waiting for an administrator's decision:
+     * the number on the "Suggestions waiting" badges. The same rows the
+     * moderation page's "Pending" tab counts.
+     */
+    public static function waitingCount(\mysqli $db, int $siteId): int
+    {
+        // The same rows the moderation page's "Pending" tab counts. A failure
+        // to count shows no badge rather than breaking the page it is on.
+        try {
+            $stmt = $db->prepare(
+                'SELECT COUNT(*) AS `cnt` FROM `tblEvents` '
+                . "WHERE `siteID` = ? AND `submissionStatus` = 'pending' AND `isDeleted` = 0 AND `externalFeedID` IS NULL"
+            );
+            if ($stmt === false) {
+                return 0;
+            }
+            $stmt->bind_param('i', $siteId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            return (int) ($row['cnt'] ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
      * ➖ A stranger's one-line value, made one line (#972, #1020). The ONE
      * rule for the two things a visitor types that the approval e-mail
      * repeats: the event's name and their own name. `calendar/submit-save.php`
@@ -141,33 +200,6 @@ final class EventSuggestions
      * word for word. A link stays as text: the administrator sees it, on one
      * line, before approving, which is the point.
      */
-    /**
-     * 🚪 May this person send a suggestion through the form right now?
-     *
-     * The owner decided on 16 December 2026: until an anti-robot provider is
-     * set up and working, only signed-in members of the organisation may
-     * suggest an event. Before that the form stayed open to anybody with no
-     * check at all, and the only trace was a line in the activity log.
-     *
-     * The page asks this to decide what to draw and the handler asks it again
-     * before it reads anything that was posted, so the refusal does not rest
-     * on a form not being shown. "Working" is `Captcha::activeProvider()`: a
-     * provider whose stored keys cannot be read is not one.
-     *
-     * This adds to the existing switches (`calendar.publicSubmit.enabled`,
-     * `.allowAnonymous`, `.requireCaptcha`) and replaces none of them.
-     *
-     * @param int $userId The signed-in person's number, or 0 for a visitor.
-     */
-    public static function mayUseForm(\mysqli $db, int $siteId, int $userId): bool
-    {
-        if (Captcha::activeProvider() !== '') {
-            return true;
-        }
-
-        return $userId > 0 && Site::isOwnOrganisation($userId, $siteId, $db) === true;
-    }
-
     public static function oneLine(string $text): string
     {
         // "?" for a broken byte sequence, said here: mb_scrub() otherwise uses

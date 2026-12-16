@@ -24,18 +24,23 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicWebsiteSetup;
 use Portal\Core\Roles;
+use Portal\Core\Router;
 use Portal\Core\Site;
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . '_deliver.php';
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    // The portal's own "Access denied" page, not a blank one with one word on it.
+    Router::renderError(403);
+    exit();
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400);
@@ -98,12 +103,13 @@ $emails = array_filter(
     static fn (string $e): bool => $e !== '' && filter_var($e, FILTER_VALIDATE_EMAIL) !== false
 );
 if (count($emails) === 0) {
+    $_SESSION['flash_msg']  = 'None of those looked like an e-mail address, so no invitation was made.';
+    $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('invites/new'));
     exit();
 }
 
 $expiresAt = date('Y-m-d H:i:s', strtotime('+' . $days . ' days'));
-$portalName = (string) (App::settings()['site']['name'] ?? 'the portal');
 
 // 🔗 No address, no invitations (see the file header). Asked once, before
 //    anything is stored, so a refusal leaves nothing behind. The form page
@@ -115,8 +121,39 @@ if (PortalAddress::absolute('auth/invite', $siteId) === '') {
     exit();
 }
 
-$issued = 0;
+// 📬 What became of each invitation (people sweep P2). "Issued 2
+//    invitation(s)" used to be said over two e-mails that were never sent: a
+//    fresh installation has no way to send mail, and only a fingerprint of each
+//    link is stored, so those invitations could never be used by anybody. The
+//    words now follow Mailer::lastOutcome(), and a link whose e-mail was not
+//    sent or kept is shown ONCE on /invites for the administrator to hand over.
+$sent        = 0;
+$waiting     = 0;
+$toHandOver  = [];   // [['email' => ..., 'url' => ...]], for ONE showing
+$alreadyHere = [];
+$singleOrg   = AccountGuard::isSingleOrganisation();
 foreach (array_unique($emails) as $email) {
+    // 👤 Somebody who already has an account IN THIS ORGANISATION needs a role
+    //    on User management, not an invitation. Only this organisation's own
+    //    members are told apart here: whether an address has an account in
+    //    another organisation is not this administrator's to know (#521).
+    $here = $singleOrg === true
+        ? $db->prepare('SELECT 1 FROM `tblUsers` WHERE `emailAddress` = ? AND `isActive` = 1 LIMIT 1')
+        : $db->prepare('SELECT 1 FROM `tblUsers` u JOIN `tblUserSites` us ON us.`userID` = u.`userID` AND us.`siteID` = ? AND us.`isActive` = 1 '
+            . 'WHERE u.`emailAddress` = ? AND u.`isActive` = 1 LIMIT 1');
+    if ($singleOrg === true) {
+        $here->bind_param('s', $email);
+    } else {
+        $here->bind_param('is', $siteId, $email);
+    }
+    $here->execute();
+    $isMember = $here->get_result()->fetch_row() !== null;
+    $here->close();
+    if ($isMember === true) {
+        $alreadyHere[] = $email;
+        continue;
+    }
+
     // Skip if an unredeemed unrevoked unexpired invite already exists.
     $stmt = $db->prepare(
         'SELECT 1 FROM tblInvitation '
@@ -146,42 +183,49 @@ foreach (array_unique($emails) as $email) {
             $stmt->bind_param('isssssi', $siteId, $email, $hash, $role, $msg, $expiresAt, $userId);
             $stmt->execute();
             $stmt->close();
-            $issued++;
         }
     } catch (\Throwable $e) {
         \Portal\Core\Logger::errorPlatform('Invites', 'Warning', 'SAVE', $e->getMessage(), '');
         continue;
     }
 
-    // Send invite email via Mailer + templates/email/invite.html.php (#243).
-    if (class_exists('Portal\\Core\\Mailer') === true) {
-        try {
-            \Portal\Core\Mailer::sendTemplated(
-                $email,
-                'You\'re invited to ' . $portalName,
-                'invite',
-                [
-                    'inviterName' => '',
-                    'portalName'  => $portalName,
-                    'inviteUrl'   => PortalAddress::absolute('auth/invite?token=' . $plaintext, $siteId),
-                    'expiresAt'   => 'in ' . $days . ($days === 1 ? ' day' : ' days'),
-                    'message'     => $message,
-                ],
-                [],
-                // ⏳ Use-by (#592): the moment the invitation itself runs
-                //    out, as a moment in UTC. An invitation kept in the mail
-                //    queue and sent after that would carry a dead link.
-                //    ($expiresAt above is the same moment on PHP's own clock.)
-                ['expiresAt' => gmdate('Y-m-d H:i:s', (int) strtotime($expiresAt))]
-            );
-        } catch (\Throwable $ignored) {
-            // Mailer is best-effort here; the invite row exists and the admin
-            // can copy the URL from /invites if email isn't configured.
-        }
+    // Send the invitation e-mail (templates/email/invite.html.php, #243). The
+    // same function "Send again" uses (invites/resend.php).
+    $link    = PortalAddress::absolute('auth/invite?token=' . $plaintext, $siteId);
+    $outcome = invite_deliver($email, $link, $days, $expiresAt, $message);
+    if ($outcome === 'sent') {
+        $sent++;
+    } elseif ($outcome === 'waiting') {
+        $waiting++;
+    } else {
+        $toHandOver[] = ['email' => $email, 'url' => $link];
     }
 }
 
-$_SESSION['flash_msg']  = sprintf('Issued %d invitation(s).', $issued);
-$_SESSION['flash_type'] = 'success';
+$words = [];
+if ($sent > 0) {
+    $words[] = $sent === 1 ? 'One invitation was sent.' : $sent . ' invitations were sent.';
+}
+if ($waiting > 0) {
+    $words[] = $waiting === 1
+        ? 'One invitation is waiting to be sent.'
+        : $waiting . ' invitations are waiting to be sent.';
+}
+if ($toHandOver !== []) {
+    $words[] = count($toHandOver) === 1
+        ? 'One invitation could not be e-mailed. Copy the link below and give it to the person yourself. It is shown once.'
+        : count($toHandOver) . ' invitations could not be e-mailed. Copy the links below and give each one to the person yourself. They are shown once.';
+    // For ONE showing on /invites, which removes them as it draws them. The
+    // plain link is never written to the database.
+    $_SESSION['invite_links_once'] = $toHandOver;
+}
+foreach ($alreadyHere as $address) {
+    $words[] = $address . ' already has an account: give them the role on User management. No invitation was made.';
+}
+if ($words === []) {
+    $words[] = 'No new invitations were made: there is already an unused invitation for each of those addresses.';
+}
+$_SESSION['flash_msg']  = implode(' ', $words);
+$_SESSION['flash_type'] = $toHandOver !== [] ? 'warning' : ($sent + $waiting > 0 ? 'success' : 'info');
 header('Location: ' . Site::url('invites'));
 exit();

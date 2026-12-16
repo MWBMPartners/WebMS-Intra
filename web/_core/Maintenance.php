@@ -177,6 +177,10 @@ class Maintenance
      * never with `str_starts_with` like ALLOW_LIST above.
      */
     private const EXACT_ALLOW_LIST = [
+        // 🖼️ The organisation's uploaded logo. The sign-in page is open during
+        //    an upgrade and shows it. It only reads, and only that one address.
+        'brand/logo',
+
         // 🩺 THE UPTIME MONITOR'S HEALTH REPORT — AND NOTHING ELSE UNDER cron/.
         //
         //    Owner's decision, 14 September 2026. Until then a monitor called

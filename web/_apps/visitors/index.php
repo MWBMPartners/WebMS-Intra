@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -24,8 +25,8 @@ Auth::requireLogin();
 //    role the app already names for this work. Every page and handler here
 //    asks the same question.
 if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
-    http_response_code(403);
-    exit('This area is restricted to the visitor follow-up team.');
+    Router::renderError(403);
+    exit();
 }
 
 $db     = App::db();
@@ -71,6 +72,16 @@ $statusMeta = [
         <a href="<?php echo htmlspecialchars(Site::url('visitors/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>Add visitor</a>
     </div>
 </div>
+
+<?php if (App::isAdmin() === true
+    && (string) (App::settings()['visitors']['public_capture_enabled'] ?? '0') === '1'
+    && (string) (App::settings()['visitors']['public_capture_needs_robot_check'] ?? '1') !== '0'
+    && \Portal\Core\Captcha::isConfigured() === false): ?>
+    <div class="alert alert-warning" role="alert">
+        The public welcome form is switched on, but it is closed until a robot check is set up
+        (Admin, Captcha; Cloudflare Turnstile is free). Visitors who open it are told it cannot be sent at the moment.
+    </div>
+<?php endif; ?>
 
 <div class="row g-3">
     <?php foreach ($columns as $status => $visitors): $m = $statusMeta[$status]; ?>

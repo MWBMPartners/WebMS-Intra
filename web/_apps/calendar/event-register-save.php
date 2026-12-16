@@ -16,6 +16,8 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
+use Portal\Core\EventSuggestions;
+use Portal\Core\Events;
 use Portal\Core\EventVisibility;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
@@ -29,7 +31,18 @@ if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400); exit('Bad request.');
 }
 
-// 🤖 Captcha gate (#348). Skip if no provider configured.
+// 🚪 Members only until an anti-robot check is set up and working: the
+//    suggestion form's rule (D-240), asked here because this handler can be
+//    posted to without the form, and before any field of the registration is
+//    read. The answer is the same whatever event was named.
+if (EventSuggestions::mayUseForm($mysqli, Site::id(), (int) ($_SESSION['user_id'] ?? 0)) === false) {
+    Logger::activity('EventRegistrationRejected', 'Members only until an anti-robot check is set up');
+    $registrationRefusal = 'members-only';
+    require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
+    exit();
+}
+
+// 🤖 Captcha gate (#348).
 if (class_exists(Captcha::class) === true && Captcha::isConfigured() === true) {
     if (Captcha::verify($_POST, 'event-registration') === false) {
         // #933: the event address a failed bot check was for is worth
@@ -88,7 +101,7 @@ $viewerId   = EventVisibility::sessionViewerId();
 $siteId     = Site::id();
 $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $viewerId, date('Y-m-d'));
 $stmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.registrationEnabled, e.registrationOpensAt, e.registrationClosesAt, e.isPublic '
+    'SELECT e.eventID, e.eventName, e.startDateTime, e.endDateTime, e.isAllDay, e.registrationEnabled, e.registrationOpensAt, e.registrationClosesAt, e.isPublic, e.timezone '
     . 'FROM tblEvents e '
     . 'WHERE e.eventSlug = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "  AND e.status = 'published'"
@@ -104,15 +117,22 @@ if ($event === null) {
     exit();
 }
 
+// The same questions as event-register.php (including "is it over?"), on the event's own clock,
+// asked again here because this handler can be posted to without the form.
+$registrationRefusal = null;
+$nowThere = \Portal\Core\I18n::wallClockNow(Site::zoneFor((string) $event['timezone']));
 if ((int) $event['registrationEnabled'] !== 1) {
-    http_response_code(404); exit('Registration not available.');
+    $registrationRefusal = 'off';
+} elseif (Events::isOver((string) $event['startDateTime'], $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1, (string) $event['timezone']) === true) {
+    $registrationRefusal = 'closed';
+} elseif ($event['registrationOpensAt'] !== null && (string) $event['registrationOpensAt'] > $nowThere) {
+    $registrationRefusal = 'not-yet';
+} elseif ($event['registrationClosesAt'] !== null && (string) $event['registrationClosesAt'] < $nowThere) {
+    $registrationRefusal = 'closed';
 }
-$now = time();
-if (!empty($event['registrationOpensAt']) && strtotime((string) $event['registrationOpensAt']) > $now) {
-    http_response_code(403); exit('Registration not yet open.');
-}
-if (!empty($event['registrationClosesAt']) && strtotime((string) $event['registrationClosesAt']) < $now) {
-    http_response_code(403); exit('Registration has closed.');
+if ($registrationRefusal !== null) {
+    require __DIR__ . DIRECTORY_SEPARATOR . '_registration_closed.php';
+    exit();
 }
 
 // 🛡️ Clamp + sanitise every field.

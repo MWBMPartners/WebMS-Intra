@@ -402,6 +402,125 @@ $signInAs($admin);
 check('C /visitors answers 200', $http('GET', '/visitors')['status'], 200);
 check('C /visitors/profile answers 200', $http('GET', '/visitors/profile?id=' . $visitorId)['status'], 200);
 
+echo "D. Only somebody on the follow-up team can be given a visitor\n";
+$assignedTo = static function () use ($db, $visitorId) {
+    $v = $db->query("SELECT assignedToID FROM tblVisitor WHERE visitorID = {$visitorId}")->fetch_row()[0];
+    return $v === null ? null : (int) $v;
+};
+$db->query("INSERT INTO tblSites (siteKey, siteName) VALUES ('{$tag}', 'Other {$tag}')");
+$otherSite = (int) $db->insert_id;
+$db->query("INSERT INTO tblUsers (fullName, emailAddress, isActive, isAdmin, isRootAdmin, createdAt) VALUES ('Outsider {$tag}', '{$tag}-out@selftest.invalid', 1, 0, 0, NOW())");
+$outsider = (int) $db->insert_id;
+$db->query("INSERT INTO tblUserSites (siteID, userID, isActive) VALUES ({$otherSite}, {$outsider}, 1)");
+$db->query("INSERT IGNORE INTO tblRoles (siteID, roleKey, roleName) VALUES ({$otherSite}, 'visitor_coordinator', 'Visitor Coordinator')");
+$db->query("INSERT INTO tblUserRoles (userID, roleID, siteID) SELECT {$outsider}, roleID, siteID FROM tblRoles WHERE siteID = {$otherSite} AND roleKey = 'visitor_coordinator'");
+register_shutdown_function(static function () use ($db, $otherSite, $outsider): void {
+    $db->query("DELETE FROM tblUserRoles WHERE userID = {$outsider}");
+    $db->query("DELETE FROM tblUserSites WHERE userID = {$outsider}");
+    $db->query("DELETE FROM tblUsers WHERE userID = {$outsider}");
+    $db->query("DELETE FROM tblRoles WHERE siteID = {$otherSite}");
+    $db->query("DELETE FROM tblActivityLogs WHERE siteID = {$otherSite}");
+    $db->query("DELETE FROM tblSites WHERE siteID = {$otherSite}");
+});
+$new = $http('GET', '/visitors/new');
+check('D the list offers the coordinator', str_contains($new['body'], '<option value="' . $coord['id'] . '">'), true);
+check('D the list does not offer a plain member', str_contains($new['body'], '<option value="' . $member['id'] . '">'), false);
+check('D the list does not offer another organisation\'s coordinator', str_contains($new['body'], 'Outsider ' . $tag), false);
+foreach (['another organisation\'s coordinator' => $outsider, 'a plain member of this one' => $member['id']] as $label => $who) {
+    $http('POST', '/visitors/save', ['csrf_token' => $freshToken(), 'updateStatus' => '1', 'visitorID' => (string) $visitorId, 'status' => 'lost', 'assignedToID' => (string) $who]);
+    check("D {$label} is refused as assignee", $assignedTo(), $coord['id']);
+    check("D {$label}: the page says why", str_contains($http('GET', '/visitors/profile?id=' . $visitorId)['body'], 'can only be assigned to somebody on the visitor follow-up team'), true);
+    $n = $visitorCount();
+    $http('POST', '/visitors/save', ['csrf_token' => $freshToken(), 'fullName' => 'Refused ' . $tag, 'source' => 'other', 'assignedToID' => (string) $who]);
+    check("D {$label}: no visitor is added assigned to them", $visitorCount(), $n);
+    $http('GET', '/visitors/new');
+}
+$http('POST', '/visitors/save', ['csrf_token' => $freshToken(), 'updateStatus' => '1', 'visitorID' => (string) $visitorId, 'status' => 'converted', 'assignedToID' => (string) $coord['id']]);
+check('D a status change with the coordinator kept is saved', (string) $db->query("SELECT status FROM tblVisitor WHERE visitorID = {$visitorId}")->fetch_row()[0], 'converted');
+$said = $db->query("SELECT COALESCE(GROUP_CONCAT(activityDescription SEPARATOR ' | '), '') FROM tblActivityLogs WHERE userID = {$admin['id']} AND activityType LIKE 'Visitor%'")->fetch_row()[0];
+check('D the status change is in the activity log, by number', str_contains((string) $said, 'Visitor #' . $visitorId . ' updated (status: converted)'), true);
+check('D ...without the visitor\'s name', str_contains((string) $said, $visitorName), false);
+
+echo "E. The public welcome form\n";
+$settingWas = [];
+$set = static function (string $key, string $value, int $sensitive = 0) use ($db, &$settingWas): void {
+    $k = $db->real_escape_string($key);
+    if (array_key_exists($key, $settingWas) === false) {
+        $row = $db->query("SELECT settingValue, isSensitive FROM tblSettings WHERE settingKey = '{$k}' AND siteID IS NULL")->fetch_assoc();
+        $settingWas[$key] = $row ?? false;
+    }
+    $db->query("DELETE FROM tblSettings WHERE settingKey = '{$k}' AND siteID IS NULL");
+    $v = $db->real_escape_string($value);
+    $db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue, isSensitive) VALUES (NULL, '{$k}', '{$v}', {$sensitive})");
+};
+register_shutdown_function(static function () use ($db, &$settingWas, $tag): void {
+    foreach ($settingWas as $key => $row) {
+        $k = $db->real_escape_string($key);
+        $db->query("DELETE FROM tblSettings WHERE settingKey = '{$k}' AND siteID IS NULL");
+        if ($row !== false) {
+            $v = $db->real_escape_string((string) $row['settingValue']);
+            $s = (int) $row['isSensitive'];
+            $db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue, isSensitive) VALUES (NULL, '{$k}', '{$v}', {$s})");
+        }
+    }
+    $db->query("DELETE FROM tblMailQueue WHERE subject = 'A visitor filled in the welcome form'");
+    $db->query("DELETE FROM tblVisitor WHERE fullName LIKE '%{$tag}%'");
+});
+$siteNameWas = (string) $db->query("SELECT siteName FROM tblSites WHERE siteID = {$siteId}")->fetch_row()[0];
+register_shutdown_function(static function () use ($db, $siteId, $siteNameWas): void {
+    $safe = $db->real_escape_string($siteNameWas);
+    $db->query("UPDATE tblSites SET siteName = '{$safe}' WHERE siteID = {$siteId}");
+});
+$db->query("UPDATE tblSites SET siteName = 'Hillside {$tag} Church' WHERE siteID = {$siteId}");
+$set('visitors.public_capture_enabled', '1');
+$set('visitors.public_capture_needs_robot_check', '1');
+
+$state['jar'] = $child . $sep . 'cookies-stranger.txt';
+$count = static fn (): int => (int) $db->query("SELECT COUNT(*) FROM tblVisitor WHERE fullName LIKE '%Walkin {$tag}%'")->fetch_row()[0];
+$page = $http('GET', '/visit');
+check('E with no robot check: the page answers', $page['status'], 200);
+check('E ...says it cannot be sent', str_contains($page['body'], 'This form cannot be sent at the moment'), true);
+check('E ...and draws no form', str_contains($page['body'], 'name="fullName"'), false);
+$http('POST', '/visit', ['csrf_token' => $tokenOn($page['body']), 'fullName' => 'Walkin ' . $tag, 'email' => 'w@selftest.invalid']);
+check('E ...and a posted form stores nothing', $count(), 0);
+$signInAs($admin);
+check('E the administrator is told on the board why it is closed', str_contains($http('GET', '/visitors')['body'], 'closed until a robot check is set up'), true);
+
+// Open it without a robot check (the documented switch), with a mail route
+// that cannot connect, so the notice is KEPT in the queue and can be read.
+$set('visitors.public_capture_needs_robot_check', '0');
+$keyText = trim((string) file_get_contents($child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'enc.key'));
+$nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+$server = stream_socket_server('tcp://127.0.0.1:0');
+$closed = (string) substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1);
+fclose($server);
+$set('mail.provider', 'smtp');
+$set('mail.smtp.host', 'localhost');
+$set('mail.smtp.port', $closed);
+$set('mail.smtp.security', 'starttls');
+$set('mail.smtp.username', 'selftest-visitor-mailbox');
+$set('mail.smtp.password', base64_encode($nonce . sodium_crypto_secretbox('x', $nonce, sodium_hex2bin(hash('sha256', $keyText)))), 1);
+$set('mail.defaultFromAddress', 'office@selftest.invalid');
+$set('mail.defaultFromName', 'Selftest Office');
+$set('mail.fallbackProvider', '');
+$set('mail.limit.perHour', '');
+
+$state['jar'] = $child . $sep . 'cookies-stranger.txt';
+$page = $http('GET', '/visit');
+check('E the form names the organisation', str_contains($page['body'], 'Welcome to Hillside ' . $tag . ' Church'), true);
+check('E every label is tied to its box', [str_contains($page['body'], 'for="visitor-name"'), str_contains($page['body'], 'for="visitor-email"'), str_contains($page['body'], 'for="visitor-phone"'), str_contains($page['body'], 'for="visitor-notes"')], [true, true, true, true]);
+check('E it links to the privacy page', str_contains($page['body'], 'href="/privacy"'), true);
+$r = $http('POST', '/visit', ['csrf_token' => $tokenOn($page['body']), 'fullName' => ['x'], 'email' => ['y']]);
+check('E fields sent as lists are refused, not a 500', [$r['status'], str_contains($r['body'], 'Please give your name')], [200, true]);
+$r = $http('POST', '/visit', ['csrf_token' => $tokenOn($r['body']), 'fullName' => 'Walkin ' . $tag, 'email' => $tag . '-walkin@selftest.invalid', 'phone' => '07700900456', 'notes' => 'private words ' . $tag]);
+check('E a good form is stored', [$count(), str_contains($r['body'], 'Thanks!')], [1, true]);
+$kept = $db->query("SELECT * FROM tblMailQueue WHERE subject = 'A visitor filled in the welcome form'")->fetch_all(MYSQLI_ASSOC);
+$all = (string) json_encode($kept);
+check('E one message is kept, for one person', count($kept), 1);
+check('E ...to the coordinator', str_contains($all, $tag . 'coord@selftest.invalid'), true);
+check('E ...and not to the plain member or the other organisation\'s coordinator', [str_contains($all, $tag . 'member@selftest.invalid'), str_contains($all, $tag . '-out@selftest.invalid')], [false, false]);
+check('E ...holding none of what the visitor typed', [str_contains($all, 'Walkin'), str_contains($all, '-walkin@'), str_contains($all, '07700900456'), str_contains($all, 'private words')], [false, false, false, false]);
+
 // Clean up what this run made.
 $db->query("DELETE FROM tblVisitorContact WHERE visitorID = {$visitorId}");
 $db->query("DELETE FROM tblVisitor WHERE siteID = {$siteId} AND (fullName LIKE '%{$tag}%')");

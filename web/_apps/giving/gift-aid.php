@@ -46,6 +46,17 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// Does this member already have one in force? Then the form is for a new
+// address, and replaces it.
+$offered    = Giving::giftAidOffered($siteId);
+$activeMine = 0;
+foreach ($mine as $m) {
+    if ((string) $m['status'] === 'active') {
+        $activeMine = (int) $m['declarationID'];
+    }
+}
+$coversFrom = (new \DateTimeImmutable(date('Y-m-d')))->modify('-4 years')->format('d/m/Y');
+
 // Treasurer view: every declaration with totals.
 $all = [];
 if ($isMgr === true) {
@@ -99,15 +110,32 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-3"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $m['validFrom'])), ENT_QUOTES, 'UTF-8'); ?>
                             → <?php echo $m['validTo'] !== null ? htmlspecialchars(date('d/m/Y', (int) strtotime((string) $m['validTo'])), ENT_QUOTES, 'UTF-8') : 'ongoing'; ?>
                         </div>
-                        <div class="col-md-6 text-muted">Accepted <?php echo htmlspecialchars((string) ($m['acceptedAt'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-6 text-muted">Accepted <?php echo htmlspecialchars((string) ($m['acceptedAt'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php if ((string) $m['status'] === 'active'): ?>
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/gad-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline ms-2">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="action" value="cancel">
+                                    <input type="hidden" name="declarationID" value="<?php echo (int) $m['declarationID']; ?>">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Stop this Gift Aid declaration from today? Gifts you made while it was in force can still be claimed.">Stop this declaration</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
                     </div>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
 
+        <?php if ($offered === false): ?>
+            <p class="text-muted border-top pt-3 mb-0" data-gift-aid-not-offered>Gift Aid is a UK scheme, and this organisation is not recorded as being in the United Kingdom, so a new declaration cannot be made here.</p>
+        <?php else: ?>
         <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/gad-save'), ENT_QUOTES, 'UTF-8'); ?>" class="border-top pt-3">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="accept">
+            <?php if ($activeMine > 0): ?>
+                <input type="hidden" name="replace" value="1">
+                <h2 class="h6">My address has changed</h2>
+                <p class="small">You already have a declaration in force. Submitting this makes a new one with your new address and ends the old one today.</p>
+            <?php endif; ?>
             <p>
                 I want <?php echo htmlspecialchars((string) ($settings['charityName'] ?? 'this charity'), ENT_QUOTES, 'UTF-8'); ?>
                 to treat all qualifying gifts of money made today, in the past four years,
@@ -115,6 +143,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 an amount of UK Income Tax and/or Capital Gains Tax for the current tax year
                 at least equal to the tax all charities will reclaim on my donations.
             </p>
+            <p class="small">If you accept today, this declaration covers gifts you made on or after <?php echo htmlspecialchars($coversFrom, ENT_QUOTES, 'UTF-8'); ?>.</p>
             <p class="small text-muted mb-2">Required for HMRC.</p>
             <?php
             // 📍 #456 Chunk B — text-only (showCoords/showW3W both false):
@@ -129,8 +158,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 'names'      => ['line1' => 'address', 'postcode' => 'postcode'],
             ]);
             ?>
-            <button class="btn btn-primary btn-sm mt-3" type="submit"><i class="fa-solid fa-check me-1"></i>I accept this declaration</button>
+            <button class="btn btn-primary btn-sm mt-3" type="submit"><i class="fa-solid fa-check me-1"></i><?php echo $activeMine > 0 ? 'I accept this declaration with my new address' : 'I accept this declaration'; ?></button>
         </form>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -147,13 +177,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             → <?php echo $a['validTo'] !== null ? htmlspecialchars(date('d/m/Y', (int) strtotime((string) $a['validTo'])), ENT_QUOTES, 'UTF-8') : 'ongoing'; ?>
                         </div>
                         <div class="col-md-2 text-end">
-                            <?php if ((string) $a['status'] === 'active'): ?>
-                                <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/gad-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
-                                    <input type="hidden" name="action" value="withdraw">
-                                    <input type="hidden" name="declarationID" value="<?php echo (int) $a['declarationID']; ?>">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Mark this declaration withdrawn?">Withdraw</button>
-                                </form>
+                            <?php if (in_array((string) $a['status'], ['active', 'lapsed'], true) === true): ?>
+                                <?php
+                                $choices = ['withdraw' => ['It was never valid', 'Withdraw this declaration as never valid? NO gift will be claimed under it, including past ones.']];
+                                if ((string) $a['status'] === 'active') {
+                                    $choices = ['end' => ['Donor has stopped it', 'End this declaration today? Gifts made while it was in force can still be claimed.']] + $choices;
+                                }
+                                ?>
+                                <?php foreach ($choices as $act => [$label, $ask]): ?>
+                                    <form method="post" action="<?php echo htmlspecialchars(Site::url('giving/gad-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="hidden" name="action" value="<?php echo $act; ?>">
+                                        <input type="hidden" name="declarationID" value="<?php echo (int) $a['declarationID']; ?>">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm mb-1" data-confirm="<?php echo htmlspecialchars($ask, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?></button>
+                                    </form>
+                                <?php endforeach; ?>
                             <?php endif; ?>
                         </div>
                     </div>

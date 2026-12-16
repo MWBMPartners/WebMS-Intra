@@ -1627,6 +1627,19 @@ body.d-flex.min-vh-100 > .card h1 {
         padding: .375rem .65rem;
     }
 }
+/* 📱 Buttons and menu links at least 44px tall where they are pressed with a
+   finger (#1219): on a touch screen, and on any phone-width screen. Screen
+   only, so nothing changes on paper, and a desktop window with a mouse keeps
+   its density. `align-content` keeps the words of a link drawn as a button in
+   the middle of the taller box (a real <button> centres them by itself);
+   flex would do that too but drops the space between an icon and its words. */
+@media screen and (max-width: 767.98px), screen and (pointer: coarse) {
+    .btn,
+    .nav-link {
+        min-height: 44px;
+        align-content: center;
+    }
+}
 .btn-primary {
     /* D-091: the words on the button follow the colour (Bootstrap's own is
      * always white, unreadable on a pale organisation colour). */
@@ -2663,6 +2676,51 @@ a:focus > .app-card {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+}
+
+/* ---------- Phones: month dots and day lists (under Bootstrap's sm) ---------- */
+
+.portal-cal-phone-when {
+    flex: 0 0 4.25rem;
+}
+.portal-cal-phone-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 575.98px) {
+    .portal-cal-month-cell {
+        padding: 0 !important;
+        min-height: 48px;
+    }
+    .portal-cal-month-cell > :not(.portal-cal-month-tap) {
+        display: none !important;
+    }
+    .portal-cal-month-tap {
+        display: flex !important;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-height: 48px;
+        height: 100%;
+        color: inherit;
+        text-decoration: none;
+    }
+    .portal-cal-month-cell.is-selected .portal-cal-month-tap {
+        box-shadow: inset 0 0 0 2px var(--portal-primary);
+        border-radius: var(--portal-radius-sm);
+    }
+    .portal-cal-month-dots {
+        display: flex;
+        gap: 3px;
+        height: 6px;
+    }
+    .portal-cal-month-dots i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--portal-primary);
     }
 }
 

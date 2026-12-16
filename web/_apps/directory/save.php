@@ -25,8 +25,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 $db     = App::db();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
+// The page offers two choices. A form drawn before that change may still post
+// 'team' or 'public', which are stored as the choice they have always behaved as.
 $validVisibility = static fn (string $v): string =>
-    in_array($v, ['private','team','members','public'], true) ? $v : 'private';
+    $v === 'members' || $v === 'public' ? 'members' : 'private';
 
 $bio     = trim((string) ($_POST['displayBio'] ?? ''));
 $phone   = trim((string) ($_POST['displayPhone'] ?? ''));
@@ -130,6 +132,12 @@ try {
         $stmt->close();
     }
     $db->commit();
+    // 💬 Said only where nothing else was said already: a what3words address
+    //    that could not be checked leaves its own warning above.
+    if (isset($_SESSION['flash_msg']) === false) {
+        $_SESSION['flash_msg']  = 'Your directory entry was saved.';
+        $_SESSION['flash_type'] = 'success';
+    }
 } catch (\Throwable $e) {
     $db->rollback();
     if ($mergedAway === true) {
@@ -138,6 +146,8 @@ try {
         $_SESSION['flash_type'] = 'danger';
     } else {
         \Portal\Core\Logger::errorPlatform('Directory', 'Warning', 'SAVE', $e->getMessage(), '');
+        $_SESSION['flash_msg']  = 'Your directory entry could not be saved. Please try again.';
+        $_SESSION['flash_type'] = 'danger';
     }
 }
 

@@ -100,6 +100,9 @@ $pageTitle   = 'Moderate Calendar Submissions';
 $pageSection = 'admin';
 $csrf        = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
+// header.php prints the shared `flash_msg` on most pages. Not here: see above,
+// this page shows its own result and leaves another page's message waiting.
+$portalLeaveSharedFlash = true;
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-4">

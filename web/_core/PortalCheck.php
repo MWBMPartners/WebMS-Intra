@@ -861,9 +861,9 @@ final class PortalCheck
                     . 'has run in the past. Nothing anywhere says so: the job simply does '
                     . 'nothing. If the clearing-out of personal data is among them, this portal '
                     . 'is keeping records it told people it would delete.',
-                'todo'     => 'Set a token for each in Admin, Settings, then give the address and '
-                    . 'that token to whoever runs the scheduled tasks for this portal. The '
-                    . 'installation guide has the addresses.',
+                'todo'     => 'A global administrator can make a token for each in Admin, Scheduled '
+                    . 'jobs. That page also gives the ready-to-paste line to hand to whoever runs '
+                    . 'the scheduled tasks for this portal.',
                 'count'    => count($silent),
                 'examples' => array_slice($silent, 0, self::EXAMPLES),
             ];
@@ -1437,6 +1437,27 @@ final class PortalCheck
         }
 
         return $findings;
+    }
+
+    /**
+     * 🧩 The jobs that have nothing to do right now, so need no token: the
+     * JOB_NEEDS_FEATURE rule, for the Scheduled jobs page and the dashboard's
+     * set-up checklist, which must agree with this class about which jobs a
+     * portal needs rather than keep a rule of their own.
+     *
+     * @return list<string> job addresses
+     */
+    public static function jobsNotNeeded(mysqli $db): array
+    {
+        $out = [];
+        foreach (self::JOB_NEEDS_FEATURE as $jobKey => $settingKey) {
+            if (self::featureInUse($db, $settingKey) === false
+                && self::workWaiting($db, $jobKey) === false) {
+                $out[] = $jobKey;
+            }
+        }
+
+        return $out;
     }
 
     /**

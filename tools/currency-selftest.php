@@ -999,7 +999,7 @@ check('H2c and Manage giving\'s "left out" count is still one per gift (' . $not
 //    row use (Giving::giftAidEligibleSql()); this donor gave in euros, dollars,
 //    pounds and none, so only the 30.00 in pounds may appear there.
 $statementsPage = html_entity_decode($http('GET', '/giving/statements?from=' . date('Y-01-01') . '&to=' . date('Y-12-31'))['body'], ENT_QUOTES, 'UTF-8');
-preg_match_all('/Gift Aid: ([^<]*)</u', $statementsPage, $gaFigures);
+preg_match_all('/Gift Aid eligible: ([^<]*)</u', $statementsPage, $gaFigures);
 $gaFigures = array_map('trim', $gaFigures[1] ?? []);
 check('H2d the statements page gives this donor a Gift Aid figure of £30.00 — the pounds gift only — and no figure anywhere in another currency',
     in_array('£30.00', $gaFigures, true) === true

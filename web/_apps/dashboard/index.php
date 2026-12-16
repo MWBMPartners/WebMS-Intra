@@ -356,15 +356,10 @@ foreach ($SETTINGS as $key => $arr) {
     //    `admin/`, so this would still offer it to everybody. That is why
     //    migration 225 deliberately leaves `care.enabled` switched off
     //    rather than turning it on with the other finished apps.
-    if (str_starts_with($appRoute, 'admin/') === true && App::isAdmin() !== true) {
-        continue;
-    }
-
-    // 🛡️ Nor the Visitors app, for somebody who may not open it (#1151): its pages
-    //    now refuse them, so a link would only lead to a refusal. The nav menu and
-    //    the dashboard cards ask the same test; change both together.
-    if ($key === 'visitors' && App::isAdmin() !== true
-        && App::can(\Portal\Core\Capabilities::VISITORS_FOLLOW_UP) !== true) {
+    // One rule, shared with the top bar: AppRegistry::mayOpen(). It holds the
+    // admin/ test described above, the Visitors test (#1151), Invitations and
+    // Children's Ministry.
+    if (AppRegistry::mayOpen((string) $key, $appRoute) === false) {
         continue;
     }
 
@@ -453,69 +448,110 @@ if (\Portal\Core\App::isAdmin() === true) {
     $dismissed = (string) ($SETTINGS['portal']['first_run']['dismissed'] ?? '0');
     if ($dismissed !== '1') {
         $mailCanSend = \Portal\Core\Mailer::canSend();
-        // Signal 1: site name still at default
-        $siteNameDefault = (string) ($SETTINGS['site']['name'] ?? '') === ''
-                        || (string) ($SETTINGS['site']['name'] ?? '') === 'WebMS Intra';
-        // Signal 2: no mail route is set up
-        $noEmailFrom = $mailCanSend === false;
-        // Signal 3: no announcements posted yet
-        $noAnnouncements = count($pinnedAnnouncements) === 0;
-        $signals = (int) $siteNameDefault + (int) $noEmailFrom + (int) $noAnnouncements;
-        if ($signals >= 2) {
-            $showFirstRun = true;
-        }
+        // Shown until it is dismissed or every step below is done. It used to
+        // appear only while two of three "still new" signals were true, so
+        // setting up e-mail and posting one announcement took the list away
+        // with the backup and the clear-out job still untouched.
+        $showFirstRun = true;
     }
 }
 
-// Per-step completion tracked in tblSettings — each step key flips to '1'
-// when the admin clicks "Mark done" via the JS handler below.
-$firstRunSteps = [
-    'site_branding' => [
-        'label' => 'Configure site name + branding',
-        'href'  => Site::url('admin/settings'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['site_branding'] ?? '0') === '1'
-                || (string) ($SETTINGS['site']['name'] ?? '') !== ''
-                && (string) ($SETTINGS['site']['name'] ?? '') !== 'WebMS Intra',
-    ],
-    'email_delivery' => [
+// The steps. Each one is ticked from what is really true of the portal, so
+// there is no "Mark done" button: a button let a step be ticked that had never
+// been done, and left a step unticked that had.
+//
+// The questions that cost a query or a look at the disk are asked only while
+// the checklist is being shown at all.
+$firstRunSteps = [];
+if ($showFirstRun === true) {
+    // The organisation's OWN name (tblSites). 'Portal' is what a new
+    // installation calls it until somebody gives it a name.
+    $orgName = trim((string) (Site::branding('name') ?? ''));
+    $firstRunSteps['organisation_name'] = [
+        'label' => 'Name your organisation',
+        'href'  => Site::url('admin/sites'),
+        'done'  => in_array($orgName, ['', 'Portal'], true) === false,
+    ];
+    $firstRunSteps['email_delivery'] = [
         'label' => 'Set up e-mail (Microsoft 365, Google or an SMTP mailbox)',
         'href'  => Site::url('admin/integrations/email'),
-        // Done ONLY when a route is really set up. The stored "done" mark the
-        // other steps accept is not read for this one: with it set, the step
-        // was ticked while password-reset e-mails went nowhere.
+        // Done ONLY when a route is really set up. A stored "done" mark is not
+        // read for this one: with it set, the step was ticked while
+        // password-reset e-mails went nowhere.
         // WHAT IT CANNOT SHOW: that a message arrives. The e-mail page's
         // "Send test" is for that.
         'done'  => $mailCanSend,
-    ],
-    'test_backup' => [
+    ];
+    // The Privacy page names the data controller from these two settings.
+    // BOTH are asked for: with only one, people are told either who holds
+    // their details or where to write about them, and not the other.
+    $firstRunSteps['data_controller'] = [
+        'label' => 'Name who is responsible for personal data',
+        'href'  => Site::url('settings'),
+        'done'  => trim((string) ($SETTINGS['privacy']['controllerName'] ?? '')) !== ''
+                && trim((string) ($SETTINGS['privacy']['contactEmail'] ?? '')) !== '',
+    ];
+    // Offered to a global administrator only: the page it leads to answers
+    // "page not found" to anybody else.
+    if (\Portal\Core\App::isRootAdmin() === true) {
+        $firstRunSteps['scheduled_jobs'] = [
+            'label' => 'Set up the scheduled jobs',
+            'href'  => Site::url('admin/scheduled-jobs'),
+            'done'  => \Portal\Core\ScheduledJobTokens::areSetUp($mysqli),
+        ];
+    }
+    // Asked of the same list the Backups page shows. An unfinished folder is
+    // listed there too and is not a backup, hence `complete`.
+    $hasBackup = false;
+    foreach ((new \Portal\Core\DbBackup($mysqli))->listSnapshots() as $snapshot) {
+        if ($snapshot['complete'] === true) {
+            $hasBackup = true;
+            break;
+        }
+    }
+    $firstRunSteps['test_backup'] = [
         'label' => 'Run a test backup',
         'href'  => Site::url('admin/maintenance/backup'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['test_backup'] ?? '0') === '1',
-    ],
-    'retention_cron' => [
-        'label' => 'Configure retention cron',
-        'href'  => Site::url('admin/maintenance/retention'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['retention_cron'] ?? '0') === '1',
-    ],
-    'invite_users' => [
-        'label' => 'Invite your first volunteers',
-        'href'  => Site::url('admin/users'),
-        'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['invite_users'] ?? '0') === '1',
-    ],
-    'first_announcement' => [
+        'done'  => $hasBackup,
+    ];
+    // Done once an invitation has been made here, or somebody other than the
+    // installing administrator has a working account.
+    $invited = false;
+    try {
+        $invStmt = $mysqli->prepare(
+            'SELECT (EXISTS (SELECT 1 FROM `tblInvitation` WHERE `siteID` = ?)) AS `anyInvite`, '
+            . '(SELECT COUNT(*) FROM `tblUsers` WHERE `isActive` = 1) AS `activeAccounts`'
+        );
+        $invStmt->bind_param('i', $siteId);
+        $invStmt->execute();
+        $invRow = $invStmt->get_result()->fetch_assoc();
+        $invStmt->close();
+        $invited = (int) ($invRow['anyInvite'] ?? 0) === 1 || (int) ($invRow['activeAccounts'] ?? 0) > 1;
+    } catch (\Throwable $e) {
+        // Not ticked is the honest answer when it could not be asked.
+    }
+    $firstRunSteps['invite_users'] = [
+        'label' => 'Invite your first people',
+        'href'  => Site::url('invites/new'),
+        'done'  => $invited,
+    ];
+    $firstRunSteps['first_announcement'] = [
         'label' => 'Post your first announcement',
         'href'  => Site::url('announcements'),
         'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['first_announcement'] ?? '0') === '1'
                 || count($pinnedAnnouncements) > 0,
-    ],
-];
+    ];
+    if (count(array_filter($firstRunSteps, static fn (array $step): bool => $step['done'] === false)) === 0) {
+        $showFirstRun = false;
+    }
+}
 ?>
 <?php if ($showFirstRun === true): ?>
 <div class="card border-primary mb-4 portal-first-run">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start mb-2">
             <div>
-                <h2 class="h5 mb-1"><i class="fa-solid fa-wand-magic-sparkles me-1 text-primary"></i> Welcome to <?php echo htmlspecialchars((string) ($SETTINGS['site']['name'] ?? 'your portal'), ENT_QUOTES, 'UTF-8'); ?></h2>
+                <h2 class="h5 mb-1"><i class="fa-solid fa-wand-magic-sparkles me-1 text-primary"></i> Welcome to <?php echo htmlspecialchars((string) (Site::branding('name') ?? 'your portal'), ENT_QUOTES, 'UTF-8'); ?></h2>
                 <p class="text-muted small mb-0">A short setup checklist — work through these to make your portal ready for users.</p>
             </div>
             <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/settings/dismiss-first-run'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
@@ -524,7 +560,7 @@ $firstRunSteps = [
             </form>
         </div>
         <ul class="list-unstyled mb-0">
-            <?php foreach ($firstRunSteps as $key => $step): ?>
+            <?php foreach ($firstRunSteps as $step): ?>
                 <li class="py-1">
                     <?php if ($step['done']): ?>
                         <i class="fa-solid fa-check-circle text-success me-1"></i>
@@ -580,7 +616,7 @@ $firstRunSteps = [
                     </a>
                 </strong>
                 <span class="d-block small">
-                    <?php echo htmlspecialchars(mb_strimwidth(strip_tags($pAnn['body']), 0, 120, '...'), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\Markdown::excerpt((string) $pAnn['body'], 120), ENT_QUOTES, 'UTF-8'); ?>
                 </span>
             </div>
         </div>

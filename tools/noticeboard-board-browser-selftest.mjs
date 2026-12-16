@@ -15,8 +15,9 @@
  * switches on and off, in headless Edge or Chrome.
  *
  * It is also what stops a regenerated bundle from quietly dropping the
- * hand-edits: sections A, C, D, E, F and G each fail without theirs, and
- * section I plants the loss of edit 3 and shows the host says so.
+ * hand-edits: sections A, C, D, E, F and G each fail without theirs, section L
+ * fails without edit 15 (the upload that outlives its form), and section I
+ * plants the loss of edit 3 and shows the host says so.
  *
  * WHAT IT CANNOT SHOW: the stand-in API is not the real handler (that is
  * tools/noticeboard-save-selftest.php, against a real database), it has no CSP,
@@ -641,6 +642,55 @@ async function main() {
         await b.clickButton('Save changes');
         await b.waitFor('return document.body.innerText.indexOf("Changes saved") > -1;', 'the second save');
         check('K3c saving it sends a change to that notice at its new revision', fake.saves.map((x) => [x.poster.id.replace(/^new\d+$/, 'new'), x.poster.title, x.poster.revision]), [['new', 'Alpha', undefined], ['p101', 'Alpha, with cake', 1]]);
+
+        console.log('L. A picture still uploading when a different notice is opened');
+        const choose = async () => {
+            await b.evaluate(`
+                var input = document.querySelector('input[type=file]');
+                var dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.png', { type: 'image/png' }));
+                input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+                return 1;`);
+            await b.waitFor('return document.body.innerText.indexOf("Uploading picture") > -1;', 'the uploading label');
+        };
+        const uploadAnswered = async () => {
+            for (let i = 0; i < 100 && fake.uploads.length === 0; i += 1) { await sleep(100); }
+            await sleep(600);
+        };
+        // L1: from one notice's form to another notice's form.
+        reset([real({ title: 'Choir' }), real({ id: 'p9', title: 'Gamma', revision: 5 })]);
+        fake.uploadDelay = 2500;
+        await b.open(url);
+        await b.waitFor(`return document.body.innerText.indexOf('Choir') > -1;`, 'the board');
+        await b.clickButton('Manage');
+        await b.waitFor('return /on the board \\(/i.test(document.body.innerText);', 'the Manage list');
+        await edit('Choir');
+        await sleep(400);
+        await choose();
+        check('L1a premise: the upload has not answered yet', fake.uploads.length, 0);
+        await edit('Gamma');
+        await sleep(400);
+        check('L1b premise: the other notice is now open', await b.evaluate(TITLE), 'Gamma');
+        await uploadAnswered();
+        check('L1c the upload did answer', fake.uploads.length, 1);
+        check('L1d the person is told the picture was not added here', (await b.evaluate(ALERT)).includes('was for a different notice, so it has not been added here'), true);
+        await b.clickButton('Save changes');
+        await b.waitFor('return document.body.innerText.indexOf("Changes saved") > -1;', 'the save of the other notice');
+        check('L1e the other notice is saved without that picture', fake.saves.map((x) => [x.poster.id, x.poster.title, x.poster.image]), [['p9', 'Gamma', '']]);
+        // L2: from a new notice to a second new notice.
+        reset([]);
+        fake.uploadDelay = 2500;
+        await b.open(url);
+        await b.openAddDrawer();
+        await b.type('Event name', 'First');
+        await choose();
+        await b.clickButton('+ Add notice');
+        await sleep(400);
+        check('L2a premise: a fresh form is open while the upload is out', [await b.evaluate(TITLE), fake.uploads.length], ['', 0]);
+        await b.type('Event name', 'Second');
+        await uploadAnswered();
+        await b.pin();
+        await b.waitFor('return document.body.innerText.indexOf("Pinned to the board") > -1;', 'the second notice to save');
+        check('L2b the second new notice does not get the first one\'s picture', fake.saves.map((x) => [x.poster.title, x.poster.image]), [['Second', '']]);
     } finally {
         await stop();
     }

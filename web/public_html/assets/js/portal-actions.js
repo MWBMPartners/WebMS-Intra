@@ -3,7 +3,7 @@
  * =============================================================================
  * Path: web/public_html/assets/js/portal-actions.js
  *
- * Two things many pages need, each asked for by ONE attribute on the element:
+ * Three things pages need, each asked for by ONE attribute on the element:
  *
  *   data-portal-submit-on-change
  *       On a <select>, a tick box or a date box. When its value changes, the
@@ -14,6 +14,16 @@
  *       On a read-only text box that holds something to copy, such as a public
  *       link. A click selects all of its text.
  *           <input type="text" readonly value="..." data-portal-select-on-click>
+ *
+ *   data-portal-copy="the-id-of-another-element"
+ *       On a <button type="button" hidden> reading "Copy". A click puts the
+ *       TEXT of the named element on the clipboard and the button says
+ *       "Copied" for a moment. The button is written hidden and shown here
+ *       only where the browser offers a clipboard (it does not without
+ *       JavaScript, or on a page served without HTTPS); the text to copy is
+ *       ordinary text and can always be selected by hand.
+ *           <button type="button" data-portal-copy="embed-code" hidden>Copy</button>
+ *           <pre id="embed-code"><code>...</code></pre>
  *
  * WHY THIS FILE EXISTS (#625). These used to be written on the element itself:
  * onchange="this.form.submit()" and onclick="this.select()". Since 3 June 2026
@@ -42,9 +52,10 @@
  *     page's own script (which must carry the nonce).
  *   - It reads no address and sends no request of its own.
  *
- * Loaded once, from web/_core/templates/footer.php, with `defer`. Both
+ * Loaded once, from web/_core/templates/footer.php, with `defer`. The
  * listeners sit on the document, so they also serve an element that a script
- * adds to the page later.
+ * adds to the page later (a Copy button added later must not be hidden: only
+ * the ones present when this file runs are shown by it).
  *
  * @package    Portal\Assets
  * @author     MWBM Partners Ltd (t/a MWservices)
@@ -92,4 +103,39 @@
             el.select();
         }
     });
+
+    // 📋 Copy the text of another element, where the browser can.
+    var clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+    if (clipboard && typeof clipboard.writeText === 'function') {
+        Array.prototype.forEach.call(document.querySelectorAll('button[data-portal-copy]'), function (button) {
+            button.hidden = false;
+        });
+        document.addEventListener('click', function (event) {
+            var target = elementOf(event);
+            var button = target === null ? null : target.closest('button[data-portal-copy]');
+            if (button === null) {
+                return;
+            }
+            var source = document.getElementById(button.getAttribute('data-portal-copy'));
+            if (source === null) {
+                return;
+            }
+            var say = function (words) {
+                button.textContent = words;
+                clearTimeout(button.portalCopyTimer);
+                button.portalCopyTimer = setTimeout(function () { button.textContent = 'Copy'; }, 4000);
+            };
+            clipboard.writeText(source.textContent).then(function () {
+                say('Copied');
+            }, function () {
+                // Refused by the browser. Select the text, so one keystroke
+                // finishes the job, and say so rather than claiming a copy.
+                var selection = window.getSelection();
+                if (selection) {
+                    selection.selectAllChildren(source);
+                }
+                say('Selected: now copy it');
+            });
+        });
+    }
 }());

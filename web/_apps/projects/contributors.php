@@ -41,7 +41,7 @@ $rows = [];
 $stmt = $db->prepare(
     'SELECT p.amountPence, p.donorName, p.isAnonymous, p.message, p.pledgedAt, u.fullName '
     . 'FROM tblProjectPledge p LEFT JOIN tblUsers u ON u.userID = p.donorID '
-    . 'WHERE p.projectID = ? ORDER BY p.pledgedAt DESC LIMIT 200'
+    . 'WHERE p.projectID = ? AND p.`cancelledAt` IS NULL ORDER BY p.pledgedAt DESC LIMIT 200'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $projectId);

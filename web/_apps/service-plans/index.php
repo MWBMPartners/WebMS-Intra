@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -18,6 +19,9 @@ Auth::requireLogin();
 
 $db     = App::db();
 $siteId = Site::id();
+// Who sees the buttons that change a plan. The handlers ask the same question
+// themselves; this only keeps a button that would be refused off the page.
+$canEditPlans = App::isAdmin() === true || App::can(Capabilities::SERVICE_PLANS_EDIT) === true;
 
 $plans = [];
 $stmt = $db->prepare(
@@ -50,11 +54,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-list-ol me-2"></i>Service Plans</h1>
         <p class="text-secondary mb-0">Run-sheet per service: preacher, scripture, hymns, AV, welcome team.</p>
     </div>
-    <a href="<?php echo htmlspecialchars(Site::url('service-plans/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>New plan</a>
+    <?php if ($canEditPlans === true): ?>
+    <a href="<?php echo htmlspecialchars(Site::url('service-plans/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>New service plan</a>
+    <?php endif; ?>
 </div>
 
 <?php if (count($plans) === 0): ?>
-    <div class="alert alert-info">No service plans yet. <a href="<?php echo htmlspecialchars(Site::url('service-plans/new'), ENT_QUOTES, 'UTF-8'); ?>">Create the first →</a></div>
+    <div class="alert alert-info">No service plans yet.<?php if ($canEditPlans === true): ?> <a href="<?php echo htmlspecialchars(Site::url('service-plans/new'), ENT_QUOTES, 'UTF-8'); ?>">Create the first →</a><?php endif; ?></div>
 <?php else: ?>
     <div class="card">
         <div class="card-body">
@@ -78,7 +84,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-2"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars((string) $p['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2 small text-muted"><?php echo (int) $p['itemCount']; ?> items</div>
                         <div class="col-md-3 text-end">
-                            <a href="<?php echo htmlspecialchars(Site::url('service-plans/edit'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $p['planID']; ?>" class="btn btn-outline-primary btn-sm">Edit</a>
+                            <a href="<?php echo htmlspecialchars(Site::url('service-plans/edit'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $p['planID']; ?>" class="btn btn-outline-primary btn-sm"><?php echo $canEditPlans === true ? 'Edit' : 'View'; ?></a>
                             <a href="<?php echo htmlspecialchars(Site::url('service-plans/print'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $p['planID']; ?>" class="btn btn-outline-secondary btn-sm" target="_blank">Print</a>
                         </div>
                     </div>

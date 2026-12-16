@@ -32,16 +32,14 @@
 # change, change the ruleset in the same action and run
 # `python3 tools/audit-required-checks.py`.
 #
-# **PHP 8.6 IS A THIRD SET OF STEPS, NOT A THIRD VERSION IN A MATRIX, AND IT
-# NEVER BLOCKS (D-225).** setup-php's '8.6' is a nightly (8.6.0-dev) until a
-# setup-php release marks 8.6 stable, and a required check that depends on a
-# nightly could block every merge for reasons outside this repository. So the
-# 8.6 steps carry `continue-on-error: true` at STEP level, which keeps the job
-# -- and therefore the required check `PHP -l lint` -- green, and a separate
-# warning step says in plain words when 8.6 did not pass or could not run.
-# The 8.6 steps use the strict script `check_php_lint_clean.py`, which fails on
-# a deprecation notice as well as a syntax error. The blocking 8.4 and 8.5
-# steps use it too (owner decision 18 November 2026: the blocking lint also fails on deprecation output).
+# **PHP 8.6 IS A THIRD PAIR OF STEPS, NOT A THIRD VERSION IN A MATRIX, AND IT
+# BLOCKS (D-242).** Until 8.6.0 was released (19 November 2026) setup-php's
+# '8.6' was a nightly and these steps were not allowed to fail the job. It now
+# installs the finished release, and the owner made them mandatory on
+# 16 December 2026: a problem on 8.6 turns the required check `PHP -l lint` red.
+# All three versions use the strict script `check_php_lint_clean.py`, which
+# fails on a deprecation notice as well as a syntax error (owner decision
+# 18 November 2026: the blocking lint also fails on deprecation output).
 #
 # The two permissions Psalm's report upload needed (security-events: write
 # and actions: read) went with it. This job only reads the checked-out code.
@@ -108,27 +106,13 @@ jobs:
         run: python3 -I tools/audit-checks/check_php_lint_clean.py --expect-series 8.5
 
       # ====================================================================
-      # PHP 8.6 PREVIEW. Never blocks (step-level continue-on-error), see the
-      # header. It runs LAST so that nothing above depends on the active PHP
-      # having been switched to 8.6. Flipping it to blocking, once 8.6.0 is
-      # released and setup-php installs it as stable, is changing the two
-      # `continue-on-error: true` below to false (issue I1).
+      # PHP 8.6, blocking since 16 December 2026 (D-242). It runs LAST so that
+      # nothing above depends on the active PHP having been switched to 8.6.
       # ====================================================================
-      - name: Set up PHP 8.6 (preview)
-        id: php86_setup
-        continue-on-error: true
+      - name: Set up PHP 8.6
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.6'
           coverage: none
-      - name: 'Lint every PHP file on PHP 8.6, strictly (preview, does not block yet)'
-        id: php86_lint
-        if: steps.php86_setup.outcome == 'success'
-        continue-on-error: true
+      - name: 'Lint every PHP file on PHP 8.6, strictly'
         run: python3 -I tools/audit-checks/check_php_lint_clean.py --expect-series 8.6
-      - name: Say plainly when PHP 8.6 was not checked
-        if: always() && (steps.php86_setup.outcome != 'success' || steps.php86_lint.outcome != 'success')
-        env:
-          SETUP_OUTCOME: ${{ steps.php86_setup.outcome }}
-          LINT_OUTCOME: ${{ steps.php86_lint.outcome }}
-        run: echo "::warning::PHP 8.6 was NOT shown clean (setup ${SETUP_OUTCOME}, lint ${LINT_OUTCOME}). This does not block yet; see the header of this file."

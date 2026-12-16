@@ -204,9 +204,9 @@ class Giving
      *   - the gift is in POUNDS (GIFT_AID_CURRENCY): the claim file holds
      *     pounds only, so a gift in any other currency, or with none
      *     recorded, is never counted as eligible;
-     *   - an active declaration of the donor's covers the gift's date, asked
-     *     with EXISTS (never a JOIN), so two overlapping declarations can
-     *     never count one gift twice.
+     *   - a declaration of the donor's covers the gift's date
+     *     (declarationCoversSql()), asked with EXISTS (never a JOIN), so two
+     *     overlapping declarations can never count one gift twice.
      * The claim file's own reader, hmrcRows(), keeps one row per gift by
      * choosing a single declaration (it needs that declaration's address),
      * and filters to pounds in buildHmrcCsv(); the two agree on which gifts.
@@ -216,8 +216,34 @@ class Giving
     private static function giftAidEligibleSql(string $e): string
     {
         return '(' . $e . '.`currency` = \'' . self::GIFT_AID_CURRENCY . '\' AND EXISTS (SELECT 1 FROM `tblGiftAidDeclaration` `gd` '
-            . 'WHERE `gd`.`siteID` = ' . $e . '.`siteID` AND `gd`.`donorID` = ' . $e . '.`donorID` AND `gd`.`status` = \'active\' '
-            . 'AND `gd`.`validFrom` <= ' . $e . '.`donatedAt` AND (`gd`.`validTo` IS NULL OR `gd`.`validTo` >= ' . $e . '.`donatedAt`)))';
+            . 'WHERE `gd`.`siteID` = ' . $e . '.`siteID` AND `gd`.`donorID` = ' . $e . '.`donorID` '
+            . 'AND ' . self::declarationCoversSql('gd', $e . '.`donatedAt`') . '))';
+    }
+
+    /**
+     * 📜 "Does the declaration aliased `$d` cover a gift made on `$date`?", as
+     * SQL: the ONE rule for the statement, the preview and the claim file.
+     *
+     * A declaration covers from `validFrom` (four years before it was made,
+     * for one made on the Gift Aid page since December 2026: that is what its
+     * own words say) to `validTo`. Which ones count depends on HOW it ended:
+     *   - `active`: it has not ended;
+     *   - `lapsed`, with an end date: the donor stopped it, or replaced it
+     *     with one carrying a new address. Stopping ends cover from then on;
+     *     it does not undo the cover of gifts made while it stood;
+     *   - `withdrawn`: it was never valid. It covers nothing. This is also
+     *     what every declaration withdrawn BEFORE that change says, and for
+     *     those nobody can tell why it was withdrawn, so nothing is claimed.
+     * A `lapsed` row with no end date says nothing about where its cover
+     * stopped, so it covers nothing either.
+     */
+    private static function declarationCoversSql(string $d, string $date): string
+    {
+        $t = '`' . $d . '`.';
+
+        return '(' . $t . "`status` = 'active' OR (" . $t . "`status` = 'lapsed' AND " . $t . '`validTo` IS NOT NULL)) '
+            . 'AND ' . $t . '`validFrom` <= ' . $date
+            . ' AND (' . $t . '`validTo` IS NULL OR ' . $t . '`validTo` >= ' . $date . ')';
     }
 
     /**
@@ -305,6 +331,19 @@ class Giving
      */
     public const STATEMENT_SEVERAL_CURRENCIES = '*';
 
+    /**
+     * 🎁 Is Gift Aid offered to this organisation? It is a UK scheme, so the
+     * page, the "(needed)" badge and the HMRC link are shown, and a NEW
+     * declaration is accepted, only where the organisation's country is GB
+     * (D-133: no country is assumed, so an unknown one is not GB). It decides
+     * what is offered and nothing else: an existing declaration can still be
+     * seen and stopped, and no stored gift or claim is changed by it.
+     */
+    public static function giftAidOffered(int $siteId): bool
+    {
+        return Countries::ofOrganisation($siteId) === 'GB';
+    }
+
     /** 💷 The one currency Gift Aid is claimed in (a UK tax scheme, in pounds by law). */
     public const GIFT_AID_CURRENCY = 'GBP';
 
@@ -350,6 +389,17 @@ class Giving
      *
      * @return list<array<string, mixed>>
      */
+    /**
+     * The ONE clause that says a gift still counts: it was not refunded.
+     * Every statement, the Gift Aid claim file and every total asks it, so a
+     * refunded payment cannot be left in one figure and out of another.
+     * `$alias` is fixed text from the calling query, or '' for none.
+     */
+    public static function countsSql(string $alias): string
+    {
+        return ($alias === '' ? '' : '`' . $alias . '`.') . '`refundedAt` IS NULL';
+    }
+
     private static function hmrcRows(int $siteId, string $fromDate, string $toDate): array
     {
         $db = App::db();
@@ -375,9 +425,7 @@ class Giving
             . 'INNER JOIN `tblGiftAidDeclaration` `d` ON `d`.`declarationID` = ('
             . '    SELECT `d2`.`declarationID` FROM `tblGiftAidDeclaration` `d2` '
             . '    WHERE `d2`.`donorID` = `e`.`donorID` AND `d2`.`siteID` = `e`.`siteID` '
-            . "      AND `d2`.`status` = 'active' "
-            . '      AND `d2`.`validFrom` <= `e`.`donatedAt` '
-            . '      AND (`d2`.`validTo` IS NULL OR `d2`.`validTo` >= `e`.`donatedAt`) '
+            . '      AND ' . self::declarationCoversSql('d2', '`e`.`donatedAt`') . ' '
             . '    ORDER BY `d2`.`validFrom` DESC, `d2`.`declarationID` DESC LIMIT 1) '
             // The kept name is used only for a donor whose account has
             // really been emptied. A kept row beside a LIVE member (an
@@ -385,7 +433,7 @@ class Giving
             // still on their account, and is read from there.
             . 'LEFT JOIN `tblGivingKeptDonors` `k` ON `k`.`siteID` = `e`.`siteID` AND `k`.`donorID` = `e`.`donorID` AND `k`.`clearedAt` IS NULL '
             . '    AND ' . GdprEraser::emptiedAccountSql('u') . ' '
-            . 'WHERE `e`.`siteID` = ? AND `e`.`donatedAt` BETWEEN ? AND ? '
+            . 'WHERE `e`.`siteID` = ? AND ' . self::countsSql('e') . ' AND `e`.`donatedAt` BETWEEN ? AND ? '
             . 'ORDER BY ' . $claimName . ', `e`.`donatedAt`'
         );
         if ($stmt !== false) {
@@ -571,7 +619,7 @@ class Giving
             . '       c.name AS categoryName, '
             . '       ' . self::giftAidEligibleSql('e') . ' AS giftAidEligible '
             . 'FROM tblGivingEntry e INNER JOIN tblGivingCategory c ON c.categoryID = e.categoryID '
-            . 'WHERE e.siteID = ? AND e.donorID = ? AND e.donatedAt BETWEEN ? AND ? '
+            . 'WHERE e.siteID = ? AND ' . self::countsSql('e') . ' AND e.donorID = ? AND e.donatedAt BETWEEN ? AND ? '
             . 'ORDER BY e.donatedAt, e.entryID'
         );
         if ($stmt !== false) {
@@ -747,6 +795,117 @@ class Giving
             && checkdate((int) $part[2], (int) $part[3], (int) $part[1]) === true;
     }
 
+    // ✍️ -------------------------------------------------------------------
+    // A gift a treasurer types in (money sweep, December 2026)
+    // -------------------------------------------------------------------
+
+    /** The earliest day a gift may be recorded against: a year typed wrongly is the usual cause of anything earlier. */
+    public const EARLIEST_GIFT_DAY = '1990-01-01';
+
+    /**
+     * Why a typed gift date cannot be used, in words for the treasurer, or ''.
+     * strtotime() was the old test, and it accepts "2026-02-31" (which the
+     * database then refuses, a 500) and "next monday".
+     */
+    public static function whyGiftDayRefused(mixed $day, string $today): string
+    {
+        if (self::isRealDay($day) === false) {
+            return 'That date does not exist. Choose the day the gift was given.';
+        }
+        if ($day > $today) {
+            return 'That date is in the future. A gift is recorded on or after the day it was given.';
+        }
+        if ($day < self::EARLIEST_GIFT_DAY) {
+            return 'That date is before 1990. Please check the year.';
+        }
+
+        return '';
+    }
+
+    /**
+     * Who a typed "Donor" box means, or why it cannot say.
+     *
+     * A member is chosen by ACCOUNT NUMBER: the list offers "Name [#123]".
+     * A name typed without a number is accepted only while exactly one
+     * member of this organisation has it — the old lookup took the first
+     * account with that name, so two members called the same gave their
+     * gifts, their statements and their Gift Aid to one of them. A name no
+     * member has is recorded as free text only when the treasurer says so,
+     * because otherwise a typing slip silently becomes a gift by nobody.
+     *
+     * @param ?int $keepId On an edit, the gift's existing donor: that number
+     *                     stands without a look-up (the account may have been
+     *                     closed or erased since, and the gift is still theirs).
+     *
+     * @return array{donorId: ?int, name: ?string}|string The donor, or a refusal in words.
+     */
+    public static function donorFromTyped(\mysqli $db, int $siteId, string $typed, bool $nonMember, ?int $keepId = null): array|string
+    {
+        $typed = trim($typed);
+        if ($typed === '') {
+            return ['donorId' => null, 'name' => null];
+        }
+        if (preg_match('/\[#(\d{1,10})\]\z/', $typed, $m) === 1) {
+            $id = (int) $m[1];
+            if ($keepId !== null && $id === $keepId) {
+                return ['donorId' => $id, 'name' => null];
+            }
+            $stmt = $db->prepare(
+                'SELECT `u`.`userID` FROM `tblUsers` `u` '
+                . 'INNER JOIN `tblUserSites` `us` ON `us`.`userID` = `u`.`userID` AND `us`.`siteID` = ? AND `us`.`isActive` = 1 '
+                . 'WHERE `u`.`userID` = ? AND `u`.`isActive` = 1 LIMIT 1'
+            );
+            $stmt->bind_param('ii', $siteId, $id);
+            $stmt->execute();
+            $found = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            return $found !== null
+                ? ['donorId' => $id, 'name' => null]
+                : 'That member was not found in this organisation. Please pick them from the list again.';
+        }
+        $stmt = $db->prepare(
+            'SELECT `u`.`userID` FROM `tblUsers` `u` '
+            . 'INNER JOIN `tblUserSites` `us` ON `us`.`userID` = `u`.`userID` AND `us`.`siteID` = ? AND `us`.`isActive` = 1 '
+            . 'WHERE `u`.`fullName` = ? AND `u`.`isActive` = 1 LIMIT 2'
+        );
+        $stmt->bind_param('is', $siteId, $typed);
+        $stmt->execute();
+        $ids = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'userID');
+        $stmt->close();
+        if (count($ids) > 1 && $nonMember === false) {
+            return 'More than one member has that name. Please pick the right one from the list: each is shown with a number.';
+        }
+        if (count($ids) === 1 && $nonMember === false) {
+            return ['donorId' => (int) $ids[0], 'name' => null];
+        }
+        if ($nonMember === false) {
+            return 'No member has that name. Check the spelling, pick them from the list, or tick "This giver is not a member" to record the gift under the name as typed.';
+        }
+
+        return ['donorId' => null, 'name' => $typed];
+    }
+
+    /**
+     * What the change history keeps of one gift: numbers, codes and dates.
+     * NOT the typed giver's name, the reference or the notes. The change
+     * history is not reached by an erasure or by the giving-records
+     * clear-out, so free text copied into it would outlive both.
+     *
+     * @param array<string, mixed> $row A `tblGivingEntry` row.
+     *
+     * @return array<string, mixed>
+     */
+    public static function entryForAudit(array $row): array
+    {
+        $kept = [];
+        foreach (['donorID', 'categoryID', 'amountPence', 'currency', 'donatedAt', 'method', 'campaignID', 'pledgeID', 'recordedByID'] as $column) {
+            $kept[$column] = $row[$column] ?? null;
+        }
+
+        return $kept;
+    }
+
     /**
      * Canonical `{from}_{to}` key used by filenames, tblGivingStatementLog,
      * and dedupe. Callers MUST validate the dates first (see
@@ -826,7 +985,7 @@ class Giving
             . 'FROM tblGivingEntry e '
             . 'INNER JOIN tblUsers u ON u.userID = e.donorID '
             . 'LEFT JOIN tblUserSites us ON us.userID = e.donorID AND us.siteID = e.siteID AND us.isActive = 1 '
-            . 'WHERE e.siteID = ? AND e.donorID IS NOT NULL AND e.donatedAt BETWEEN ? AND ? '
+            . 'WHERE e.siteID = ? AND ' . self::countsSql('e') . ' AND e.donorID IS NOT NULL AND e.donatedAt BETWEEN ? AND ? '
             . '  AND NOT ' . self::erasedDonorSql('e.siteID', 'e.donorID') . ' '
             . 'GROUP BY e.donorID, u.fullName, u.emailAddress, u.notifyPrefs, e.currency '
             . 'HAVING SUM(e.amountPence) > 0 '
@@ -962,7 +1121,7 @@ class Giving
         $totals = [];
         $stmt = $db->prepare(
             'SELECT COUNT(*) AS `n`, COALESCE(SUM(`amountPence`), 0) AS `pence`, `currency` FROM `tblGivingEntry` '
-            . 'WHERE `siteID` = ? AND `donorID` IS NULL AND `donatedAt` BETWEEN ? AND ? GROUP BY `currency`'
+            . 'WHERE `siteID` = ? AND ' . self::countsSql('') . ' AND `donorID` IS NULL AND `donatedAt` BETWEEN ? AND ? GROUP BY `currency`'
         );
         if ($stmt !== false) {
             $stmt->bind_param('iss', $siteId, $from, $to);

@@ -32,6 +32,10 @@
     var DISMISS_KEY   = 'portal-pwa-install-dismissed-at';
     var INSTALLED_KEY = 'portal-pwa-installed';
     var DISMISS_DAYS  = 30;
+    // Kept for this device once it has loaded the portal at all, and for this
+    // browser session while that first visit lasts.
+    var SEEN_KEY          = 'portal-pwa-first-seen';
+    var FIRST_SESSION_KEY = 'portal-pwa-first-session';
 
     // 🔄 The event Chromium fires ~asks us to hold onto so we can trigger
     // its native `.prompt()` later, from our OWN "Install" button click
@@ -55,6 +59,10 @@
     }
 
     function isDismissed() {
+        // A page can ask not to be interrupted (the calendar does).
+        if (document.querySelector('[data-portal-no-prompts]') !== null) {
+            return true;
+        }
         var raw = readStorage(DISMISS_KEY);
         if (!raw) {
             return false;
@@ -72,6 +80,40 @@
     function isStandalone() {
         return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches === true)
             || window.navigator.standalone === true;
+    }
+
+    /** True for the whole of the browser session in which this device first
+     *  opened the portal: nobody is asked to install something they have only
+     *  just met. Where storage is unavailable the answer is false. */
+    function isFirstVisit() {
+        try {
+            if (window.localStorage.getItem(SEEN_KEY) === null) {
+                window.localStorage.setItem(SEEN_KEY, '1');
+                window.sessionStorage.setItem(FIRST_SESSION_KEY, '1');
+            }
+            return window.sessionStorage.getItem(FIRST_SESSION_KEY) === '1';
+        } catch (err) {
+            return false;
+        }
+    }
+
+    /** Something else already has the person's attention: the cookie notice,
+     *  or a guided tour that is showing or about to. */
+    function somethingElseIsShowing() {
+        return document.getElementById('portal-cookie-banner') !== null
+            || document.querySelector('.portal-tour-overlay') !== null
+            || document.body.hasAttribute('data-portal-tour-pending');
+    }
+
+    function showWhenFree(banner) {
+        if (deferredPrompt === null) {
+            return;
+        }
+        if (somethingElseIsShowing() === true) {
+            window.setTimeout(function () { showWhenFree(banner); }, 500);
+            return;
+        }
+        showBanner(banner);
     }
 
     function hideBanner(banner) {
@@ -128,6 +170,7 @@
         }
 
         wireBanner(banner);
+        var firstVisit = isFirstVisit();
 
         window.addEventListener('beforeinstallprompt', function (event) {
             // 🛡️ Suppress the browser's own mini-infobar/UI (#141) — we
@@ -135,8 +178,8 @@
             event.preventDefault();
             deferredPrompt = event;
 
-            if (isDismissed() === false) {
-                showBanner(banner);
+            if (isDismissed() === false && firstVisit === false) {
+                showWhenFree(banner);
             }
         });
 

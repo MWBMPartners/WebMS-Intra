@@ -33,65 +33,135 @@ $userId    = (int) ($_SESSION['user_id'] ?? 0);
 $settings  = App::settings()['giving'] ?? [];
 $currency  = \Portal\Core\Currency::ofSite();
 
-$donorName   = trim((string) ($_POST['donorName'] ?? ''));
-$categoryId  = (int) ($_POST['categoryID'] ?? 0);
-// 💷 Read by the ONE converter, Currency::parseAmount() (#1004), in the
-//    organisation's currency, which the gift is stored in. A figure it refuses
-//    is said back with the reason below, and nothing is saved.
-$amountTyped = is_string($_POST['amount'] ?? null) === true ? (string) $_POST['amount'] : '';
-$amount      = \Portal\Core\Currency::parseAmount($amountTyped, $currency);
-$date        = (string) ($_POST['donatedAt'] ?? '');
-$method      = (string) ($_POST['method'] ?? 'cash');
-$reference   = trim((string) ($_POST['reference'] ?? ''));
-$notes       = trim((string) ($_POST['notes'] ?? ''));
+$posted = static fn (string $key, string $default = ''): string => is_string($_POST[$key] ?? null) === true ? trim((string) $_POST[$key]) : $default;
+
+$editId      = (int) $posted('entryID', '0');
+$donorTyped  = $posted('donorName');
+$nonMember   = $posted('nonMember') === '1';
+$categoryId  = (int) $posted('categoryID', '0');
+$amountTyped = $posted('amount');
+$date        = $posted('donatedAt');
+$method      = $posted('method', 'cash');
+$reference   = $posted('reference');
+$notes       = $posted('notes');
 // 🎯 Campaign selector (#299 sub-feature 2): 0 = Auto, -1 = None, >0 = explicit
 // campaign choice. Never a pledgeID — that is resolved server-side only, in
 // Giving::attributeGift().
-$campaignSel = (int) ($_POST['campaignID'] ?? 0);
+$campaignSel = (int) $posted('campaignID', '0');
 
 if (in_array($method, ['cash','cheque','bank-transfer','card','standing-order','other'], true) === false) {
     $method = 'cash';
 }
-if (trim($amountTyped) !== '' && is_string($amount) === true) {
-    $_SESSION['flash_msg']  = 'Amount: ' . $amount . ' Nothing was saved.';
+
+// A refusal says why and gives the treasurer back what they typed.
+$refuse = static function (string $why) use ($siteId, $userId, $editId, $donorTyped, $nonMember, $categoryId, $amountTyped, $date, $method, $reference, $notes, $campaignSel): never {
+    $_SESSION['giving_entry_draft'] = [
+        'siteID' => $siteId, 'userID' => $userId, 'entryID' => $editId, 'donorName' => $donorTyped, 'nonMember' => $nonMember,
+        'categoryID' => $categoryId, 'amount' => $amountTyped, 'donatedAt' => $date, 'method' => $method,
+        'reference' => $reference, 'notes' => $notes, 'campaignID' => $campaignSel,
+    ];
+    $_SESSION['flash_msg']  = $why . ' Nothing was saved.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('giving/manage'));
     exit();
-}
-if (is_string($amount) === true || $amount <= 0 || $categoryId <= 0 || $date === '' || strtotime($date) === false) {
-    $_SESSION['flash_msg']  = 'Amount, category, and date are required.';
-    $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('giving/manage'));
-    exit();
+};
+
+// On an edit, the gift as it is stored: its own currency and donor matter.
+$existing = null;
+if ($editId > 0) {
+    $stmt = $db->prepare('SELECT * FROM `tblGivingEntry` WHERE `entryID` = ? AND `siteID` = ?');
+    $stmt->bind_param('ii', $editId, $siteId);
+    $stmt->execute();
+    $existing = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($existing === null) {
+        $_SESSION['flash_msg']  = 'That gift was not found. Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('giving/manage'));
+        exit();
+    }
+    // An edit keeps the currency the gift was given in (D-139).
+    $currency = (string) $existing['currency'];
 }
 
-// Resolve donor: try to match the typed name to a member; otherwise store as
-// free-text. 🛡️ Site-scoped (INNER JOIN tblUserSites) so a gift can never be
-// attributed to a same-named member of another tenant/site.
-$donorId = null;
-if ($donorName !== '') {
-    $stmt = $db->prepare(
-        'SELECT u.userID FROM tblUsers u '
-        . 'INNER JOIN tblUserSites us ON us.userID = u.userID AND us.siteID = ? AND us.isActive = 1 '
-        . 'WHERE u.fullName = ? AND u.isActive = 1 LIMIT 1'
-    );
-    if ($stmt !== false) {
-        $stmt->bind_param('is', $siteId, $donorName);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-        if ($row !== null) {
-            $donorId = (int) $row['userID'];
-        }
+// 💷 Read by the ONE converter, Currency::parseAmount() (#1004), in the
+//    currency the gift is stored in. A figure it refuses is said back with
+//    the reason, and nothing is saved.
+$amount = \Portal\Core\Currency::parseAmount($amountTyped, $currency);
+if ($amountTyped !== '' && is_string($amount) === true) {
+    $refuse('Amount: ' . $amount);
+}
+if (is_string($amount) === true || $amount <= 0 || $categoryId <= 0 || $date === '') {
+    $refuse('Amount, category, and date are required.');
+}
+// A stored gift's own date is left alone by an edit that does not change it.
+if ($existing === null || $date !== (string) $existing['donatedAt']) {
+    $dayRefused = Giving::whyGiftDayRefused($date, date('Y-m-d'));
+    if ($dayRefused !== '') {
+        $refuse($dayRefused);
     }
 }
-$freeTextName = $donorId === null && $donorName !== '' ? $donorName : null;
+
+// Who gave it: by account number, or an unambiguous name, or a name the
+// treasurer has said is not a member's. 🛡️ Site-scoped inside.
+$keepId = $existing !== null && $existing['donorID'] !== null ? (int) $existing['donorID'] : null;
+$donor  = Giving::donorFromTyped($db, $siteId, $donorTyped, $nonMember, $keepId);
+if (is_string($donor) === true) {
+    $refuse($donor);
+}
+$donorId      = $donor['donorId'];
+$freeTextName = $donor['name'];
 
 // 🎯 Auto-attribution (#299 sub-feature 2) — the ONLY place this pair is
 // ever derived; see Giving::attributeGift() for the full rule.
-$attr        = Giving::attributeGift($siteId, $donorId, $date, $campaignSel);
+$attr         = Giving::attributeGift($siteId, $donorId, $date, $campaignSel);
 $campaignBind = $attr['campaignID'];
 $pledgeBind   = $attr['pledgeID'];
+
+if ($editId > 0) {
+    $before = null;
+    $after  = null;
+    $db->begin_transaction();
+    try {
+        $stmt = $db->prepare('SELECT * FROM `tblGivingEntry` WHERE `entryID` = ? AND `siteID` = ? FOR UPDATE');
+        $stmt->bind_param('ii', $editId, $siteId);
+        $stmt->execute();
+        $before = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($before === null) {
+            throw new \RuntimeException('Gift ' . $editId . ' was gone before the edit could be made');
+        }
+        $stmt = $db->prepare(
+            'UPDATE `tblGivingEntry` SET `donorID` = ?, `donorName` = ?, `categoryID` = ?, `amountPence` = ?, `donatedAt` = ?, '
+            . '`method` = ?, `reference` = ?, `notes` = ?, `campaignID` = ?, `pledgeID` = ? WHERE `entryID` = ? AND `siteID` = ?'
+        );
+        $stmt->bind_param(
+            'isiissssiiii',
+            $donorId, $freeTextName, $categoryId, $amount, $date, $method, $reference, $notes, $campaignBind, $pledgeBind, $editId, $siteId
+        );
+        $stmt->execute();
+        $stmt->close();
+        $after = array_merge($before, [
+            'donorID' => $donorId, 'categoryID' => $categoryId, 'amountPence' => $amount, 'donatedAt' => $date,
+            'method' => $method, 'campaignID' => $campaignBind, 'pledgeID' => $pledgeBind,
+        ]);
+        $db->commit();
+    } catch (\Throwable $ex) {
+        $db->rollback();
+        Logger::exception($ex);
+        $refuse('The gift could not be changed. Please try again.');
+    }
+    Logger::audit('tblGivingEntry', $editId, 'update', Giving::entryForAudit($before), Giving::entryForAudit($after));
+    Logger::activity(
+        'GivingEntryChanged',
+        'Changed entry #' . $editId . ': now ' . Giving::formatAmount($amount, $currency),
+        $userId
+    );
+    $_SESSION['flash_msg']  = 'Entry changed.';
+    $_SESSION['flash_type'] = 'success';
+    header('Location: ' . Site::url('giving/manage'));
+    exit();
+}
 
 $entryId = 0;
 $stmt = $db->prepare(

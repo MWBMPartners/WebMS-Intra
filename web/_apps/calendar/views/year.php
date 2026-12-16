@@ -117,6 +117,10 @@ $months = [
  */
 $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanHex): array {
     foreach ($dayEvents as $ev) {
+        // A cancelled event is not happening, so it must not colour its day.
+        if ((string) ($ev['status'] ?? '') === 'cancelled') {
+            continue;
+        }
         $style = (string) ($ev['categoryDisplayStyle'] ?? 'background');
         if ($style !== 'background') {
             continue;   // text-style events don't tint the cell
@@ -166,8 +170,60 @@ $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanH
         </div>
     <?php endif; ?>
 
+    <?php
+    // 📱 Under 576px the wall planner is a month-by-month list. An event over
+    //    several days is one line per month, with its first and last day in
+    //    that month, rather than one line per day.
+    $byMonth = [];
+    foreach ($events as $ev) {
+        $evDays = \Portal\Core\I18n::wallClockDays(
+            (string) $ev['startDateTime'],
+            $ev['endDateTime'] !== null ? (string) $ev['endDateTime'] : null,
+            sprintf('%04d-01-01', $year),
+            sprintf('%04d-12-31', $year)
+        );
+        foreach ($evDays as $k) {
+            $m  = (int) substr($k, 5, 2);
+            $id = (int) $ev['eventID'];
+            if (isset($byMonth[$m][$id]) === false) {
+                $byMonth[$m][$id] = ['event' => $ev, 'first' => (int) substr($k, 8, 2), 'last' => (int) substr($k, 8, 2)];
+            }
+            $byMonth[$m][$id]['last'] = (int) substr($k, 8, 2);
+        }
+    }
+    ?>
+    <div class="portal-cal-yearplan-phone d-sm-none" data-layout-phone="show">
+        <?php foreach ($months as $monthNum => $monthName): ?>
+            <?php
+            $monthItems = array_values($byMonth[$monthNum] ?? []);
+            usort($monthItems, static fn (array $a, array $b): int
+                => [$a['first'], (string) $a['event']['startDateTime']] <=> [$b['first'], (string) $b['event']['startDateTime']]);
+            ?>
+            <h3 class="h6 mt-3 mb-2">
+                <a href="<?php echo $esc($urlFor(['view' => 'month', 'date' => sprintf('%04d-%02d-01', $year, $monthNum)])); ?>"><?php echo $esc($monthName); ?></a>
+                <?php if (($monthThemes[$monthNum] ?? '') !== ''): ?>
+                    <span class="fw-normal fst-italic text-muted small"><?php echo $esc($monthThemes[$monthNum]); ?></span>
+                <?php endif; ?>
+            </h3>
+            <?php if ($monthItems === []): ?>
+                <p class="text-muted small mb-0">Nothing this month.</p>
+            <?php else: ?>
+                <div class="list-group portal-cal-phone-list">
+                    <?php foreach ($monthItems as $item): ?>
+                        <?php $statusWord = $eventStatusWord($item['event']); ?>
+                        <a class="list-group-item list-group-item-action d-flex gap-3 align-items-baseline"
+                           href="<?php echo $esc(\Portal\Core\Site::url('calendar/event') . '?slug=' . rawurlencode((string) $item['event']['eventSlug'])); ?>">
+                            <span class="portal-cal-phone-when small text-muted"><?php echo $item['first'] === $item['last'] ? (int) $item['first'] : $item['first'] . '&ndash;' . $item['last']; ?></span>
+                            <span class="portal-cal-phone-name"><?php if ($statusWord !== ''): ?><s><?php echo $esc((string) $item['event']['eventName']); ?></s> (<?php echo $esc($statusWord); ?>)<?php else: ?><?php echo $esc((string) $item['event']['eventName']); ?><?php endif; ?></span>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        <?php endforeach; ?>
+    </div>
+
     <!-- 🖼️ Wall-planner grid: scrollable horizontally on narrow viewports -->
-    <div class="portal-cal-yearplan-scroll">
+    <div class="portal-cal-yearplan-scroll d-none d-sm-block" data-layout-phone="hide">
         <div class="portal-cal-yearplan-grid">
 
             <!-- Header row: month names (each spans 2 sub-columns) -->
@@ -277,7 +333,7 @@ $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanH
         </div>
     </div>
 
-    <p class="text-muted small mt-3 mb-0">
+    <p class="text-muted small mt-3 mb-0 d-none d-sm-block">
         Click a month name to jump to the month view; click a day number to jump to that day.
         Multi-day events repeat on every day they cover and share their category colour, producing a continuous band.
     </p>

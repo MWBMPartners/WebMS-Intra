@@ -648,6 +648,7 @@ namespace Portal\Core {
     // 13 October 2026: the link sweep made the page build its "Account" link with it, and this test
     // then failed with "Call to undefined method" although the page itself was right.)
     class Auth { public static function ensureSession(): void {} public static function requireLogin(): void {} }
+    class AppRegistry { public static function isEnabled(string $key): bool { return true; } }
     // Site's stand-in is the shared scratch file (argument 9) since #1025,
     // because Events now also asks it for the organisation's zone.
 }
@@ -661,6 +662,8 @@ namespace {
     // page died with "Class I18n not found" on every case from 3f29995 on.
     // I18n stands alone (it needs no other portal class for that call).
     require $core . DIRECTORY_SEPARATOR . 'I18n.php';
+    // The duty roster section asks it what today is for the organisation.
+    require $core . DIRECTORY_SEPARATOR . 'RotaSwaps.php';
     $mysqli = new mysqli($host, $user, $pass, $name, (int) $port);
     $mysqli->set_charset('utf8mb4');
     require $argv[9];
@@ -671,6 +674,13 @@ namespace {
 }
 PHP);
 
+// A member with a duty on the Duty Roster and no event team (UJ), and one
+// duty of theirs that is over. The page used to tell them nothing at all.
+const UJ = 900020;
+run($db, 'INSERT INTO tblUsers (userID, fullName, emailAddress) VALUES (?, ?, ?)', 'iss', [UJ, 'Selftest volunteer j', 'selftest-547-j@invalid.test']);
+run($db, "INSERT INTO tblRotaRoleType (roleTypeID, siteID, name) VALUES (900701, ?, 'Selftest sound desk'), (900702, ?, 'Selftest past duty')", 'ii', [ORG, ORG]);
+run($db, 'INSERT INTO tblRotaSlot (siteID, roleTypeID, slotDate, assignedToID) VALUES (?, 900701, DATE_ADD(CURDATE(), INTERVAL 10 DAY), ?), (?, 900702, DATE_SUB(CURDATE(), INTERVAL 10 DAY), ?)', 'iiii', [ORG, UJ, ORG, UJ]);
+
 $errorsBefore = (int) run($db, 'SELECT COUNT(*) AS c FROM tblErrors')[0]['c'];
 $page = $repo . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . '_apps' . DIRECTORY_SEPARATOR . 'account' . DIRECTORY_SEPARATOR . 'my-volunteering.php';
 $cases = [
@@ -680,6 +690,8 @@ $cases = [
     'a member with nothing (UD)'            => [UD, ['not currently rostered'], ['Selftest event']],
     // #1025: the page shows the Auckland event (soonest in real time, last by
     // reading) and not the 30th UTC one, which the LIMIT now cuts instead.
+    'a member with a duty on the Duty Roster (UJ)' => [UJ, ['Your duty roster', 'Selftest sound desk', 'href="/rota"'], ['Selftest past duty']],
+    'somebody else\'s duties are not shown (UD)' => [UD, [], ['Your duty roster', 'Selftest sound desk']],
     'events on two clocks (UG, #1025)'      => [UG, ['Selftest event ' . E_AKL, 'Selftest event ' . E_UTC], ['Selftest event ' . (E_UTC + 29)]],
     // #1025 round 2: across clock changes, with the far-off dates in place,
     // the page shows every event and in REAL order (the fourth element asks
@@ -727,6 +739,8 @@ check('page: the error log (tblErrors) gained no row', $errorsAfter === $errorsB
 @rmdir($scratch . DIRECTORY_SEPARATOR . 'templates');
 @rmdir($scratch);
 @unlink($siteStandIn);
+run($db, 'DELETE FROM tblRotaSlot WHERE roleTypeID IN (900701, 900702)');
+run($db, 'DELETE FROM tblRotaRoleType WHERE roleTypeID IN (900701, 900702)');
 wipe($db);
 $left = (int) run($db, 'SELECT (SELECT COUNT(*) FROM tblEvents WHERE eventID >= 900000) + (SELECT COUNT(*) FROM tblUsers WHERE userID >= 900000) + (SELECT COUNT(*) FROM tblSites WHERE siteID >= 900000) AS c')[0]['c'];
 check('the made-up rows were all removed', $left === 0, $left . ' left');

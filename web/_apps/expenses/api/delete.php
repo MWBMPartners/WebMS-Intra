@@ -2,17 +2,25 @@
 // Path: _apps/expenses/api/delete.php
 /**
  * -----------------------------------------------------------------------------
- * Expenses API — Delete Claim 💰
+ * Expenses API — "Delete" a claim, which WITHDRAWS it 💰↩️
  * -----------------------------------------------------------------------------
- * Dual-mode (bearer API key OR any logged-in session) endpoint that hard-
- * deletes an expense claim. ONLY claims still in 'Pending' status may be
- * deleted — once a claim has entered the approval workflow, deletion via
- * the API is refused (409); use the withdraw / approval flows instead.
+ * The address is kept for integrations, but it has never been safe to do what
+ * its name says, so it does not. It used to HARD-DELETE a Pending claim: the
+ * claim's approvals went with it (ON DELETE CASCADE), so a claim one approver
+ * had already approved could be made to vanish, and its receipts and PDF were
+ * left on disk with nothing pointing at them, out of reach of any erasure.
  *
- * Session mode: owner-or-admin (the claimant may delete their own Pending
- * claim; an admin may delete any Pending claim for the site). Bearer mode:
- * the `expenses:write` scope + the key's site-pin is sufficient (no separate
- * ownership check — a key already operates within a single site).
+ * It now does exactly what the Withdraw button does (`expenses/withdraw/save`):
+ * the claim's status becomes Withdrawn and NOTHING is deleted. The same rules:
+ *
+ *   - only the person who made the claim may do it, in a signed-in session.
+ *     An administrator, or an API key, is refused with 409: the owner decided
+ *     on 12 October 2026 that only the claimant withdraws, and that anybody
+ *     else who wants a claim gone rejects it;
+ *   - a caller who is neither the claimant nor an administrator gets the same
+ *     404 as for a claim number that does not exist (#648);
+ *   - only while it is Pending, asked again under a row lock (#647);
+ *   - the approvers are told, as they are when the button is pressed.
  *
  *   DELETE /api/v1/expenses/{id}
  *   (or POST /api/expenses/delete?id=N — legacy alias, {"claimID": N} in body)
@@ -21,7 +29,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.1.0
+ * @version   0.2.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/323
  * -----------------------------------------------------------------------------
  */
@@ -31,6 +39,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\ExpenseMailer;
 use Portal\Core\ExpenseRules;
 use Portal\Core\Logger;
 use Portal\Core\Site;
@@ -80,51 +89,59 @@ if (ApiAuth::source() === 'session') {
     }
 }
 
-// 🛡️ Only Pending claims can be deleted via the API
+// 🛡️ ONLY THE CLAIMANT WITHDRAWS (owner, 12 October 2026). An administrator
+//    reading a claim they may see is told where the right button is; an API
+//    key is nobody's claimant, so it is told the same.
+if (ApiAuth::source() !== 'session' || ExpenseRules::isOwnClaim((int) $old['userID'], ApiAuth::actorUserId() ?? 0) === false) {
+    ApiResponse::error('A claim is never deleted. Only the person who made it can withdraw it; an approver or administrator who wants it gone rejects it.', 409);
+}
+
+// 🛡️ Only Pending claims can be withdrawn.
 if ($old['status'] !== 'Pending') {
-    ApiResponse::error('Only Pending claims can be deleted', 409);
+    ApiResponse::error('Only a claim that is still waiting for a decision can be withdrawn', 409);
 }
 
 // -----------------------------------------------------------------------------
-// 💾 Transaction: line items first (FK), then the claim header
+// 💾 The same statements as the Withdraw button: lock the claim, ask again,
+//    change the status and nothing else (#647).
 // -----------------------------------------------------------------------------
 App::beginTransaction();
 try {
-    $itemStmt = $db->prepare('DELETE FROM tblExpenseClaimItems WHERE claimID = ?');
-    if ($itemStmt === false) {
-        throw new \RuntimeException('Failed to prepare item delete: ' . $db->error);
-    }
-    $itemStmt->bind_param('i', $claimId);
-    if ($itemStmt->execute() === false) {
-        throw new \RuntimeException('Failed to delete claim items: ' . $itemStmt->error);
-    }
-    $itemStmt->close();
+    $lockStmt = $db->prepare('SELECT status FROM tblExpenseClaims WHERE claimID = ? AND siteID = ? FOR UPDATE');
+    $lockStmt->bind_param('ii', $claimId, $siteId);
+    $lockStmt->execute();
+    $locked = $lockStmt->get_result()->fetch_assoc();
+    $lockStmt->close();
 
-    $stmt = $db->prepare('DELETE FROM tblExpenseClaims WHERE claimID = ? AND siteID = ? AND status = ?');
-    if ($stmt === false) {
-        throw new \RuntimeException('Failed to prepare claim delete: ' . $db->error);
+    if ($locked === null || $locked['status'] !== 'Pending') {
+        App::rollback();
+        ApiResponse::error('Only a claim that is still waiting for a decision can be withdrawn', 409);
     }
-    $pendingStatus = 'Pending';
-    $stmt->bind_param('iis', $claimId, $siteId, $pendingStatus);
-    if ($stmt->execute() === false) {
-        throw new \RuntimeException('Failed to delete claim: ' . $stmt->error);
-    }
-    $affected = $stmt->affected_rows;
+
+    $stmt = $db->prepare("UPDATE tblExpenseClaims SET status = 'Withdrawn', updatedAt = NOW() WHERE claimID = ? AND siteID = ?");
+    $stmt->bind_param('ii', $claimId, $siteId);
+    $stmt->execute();
     $stmt->close();
-
-    if ($affected === 0) {
-        // 🏃 Raced with a status change between the earlier fetch and here.
-        throw new \RuntimeException('Claim status changed before deletion could complete');
-    }
 
     App::commit();
 } catch (\Throwable $ex) {
     App::rollback();
     Logger::errorPlatform('MySQL', 'Error', 'API_EXP_DELETE_FAIL', $ex->getMessage(), '');
-    ApiResponse::error('Failed to delete expense claim', 500);
+    ApiResponse::error('Failed to withdraw the expense claim', 500);
 }
 
-Logger::audit('tblExpenseClaims', $claimId, 'delete', $old, null);
-Logger::activity('ApiExpenseDelete', 'API: deleted expense claim #' . $claimId);
+// After the commit the claim IS withdrawn, so a failure below is recorded and
+// never turned into an error answer.
+try {
+    Logger::audit('tblExpenseClaims', $claimId, 'update', ['status' => 'Pending'], ['status' => 'Withdrawn']);
+    Logger::activity('ApiExpenseDelete', 'API: withdrew expense claim #' . $claimId);
+} catch (\Throwable $ex) {
+    Logger::exception($ex);
+}
+try {
+    ExpenseMailer::notify($claimId, 'withdrawn', ['claimantName' => $_SESSION['user_name'] ?? 'Unknown']);
+} catch (\Throwable $ex) {
+    Logger::exception($ex);
+}
 
-ApiResponse::success(['claimID' => $claimId, 'deleted' => true], 200);
+ApiResponse::success(['claimID' => $claimId, 'deleted' => false, 'withdrawn' => true, 'status' => 'Withdrawn'], 200);

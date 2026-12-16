@@ -70,6 +70,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit('Bad request');
     }
 
+    // 🔐 The only administrator is told why, and what to do first. Without this
+    //    the refusal inside fileRequest() would read as "try again".
+    $lastAdministrator = GdprEraser::whyLastAdministrator($userId, $db);
+    if ($lastAdministrator !== null) {
+        $_SESSION['flash_msg']  = $lastAdministrator;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Router::url('account/my-data'));
+        exit();
+    }
+
     try {
         $filed = GdprEraser::fileRequest($siteId, $userId);
     } catch (\Throwable $e) {

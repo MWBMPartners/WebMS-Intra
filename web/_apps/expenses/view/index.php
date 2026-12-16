@@ -145,11 +145,20 @@ $hasTreasurer  = App::can(Capabilities::EXPENSES_TREASURY);
 //    is not shown. Read only for a claim still waiting for a decision, which
 //    is the only state either use is drawn in.
 $mayDecide = false;
+$needsTreasurer = false;
 if ($claim['status'] === 'Pending') {
+    // 💷 A claim above the threshold also waits for a treasurer, and a
+    //    treasurer may decide it whatever their departments are (F2).
+    $needsTreasurer = ExpenseRules::needsTreasurerApproval(
+        $SETTINGS,
+        (string) $claim['totalAmount'],
+        (string) ($claim['currency'] ?? ''),
+        \Portal\Core\Currency::ofSite()
+    );
     $mayDecide = ExpenseRules::reachCovers(
         ExpenseRules::reachToDecide($mysqli, $currentUserId, $siteId),
         (int) $claim['deptID']
-    );
+    ) || ($needsTreasurer === true && ExpenseRules::holdsTreasurerRole($mysqli, $currentUserId, $siteId) === true);
 }
 
 // ✏️ May this person change the claim? (#651)
@@ -479,7 +488,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php else: ?>
                             <?php echo htmlspecialchars((string) $f['fileLabel'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ($f['stage'] !== '' && (string) $f['storedFilename'] === (string) $claim['fileName']): ?>
-                                <small class="text-muted" data-claim-pdf-replaced="<?php echo (int) $f['fileID']; ?>">(replaced by a later version; earlier versions are not kept)</small>
+                                <small class="text-muted" data-claim-pdf-replaced="<?php echo (int) $f['fileID']; ?>">(replaced by a later version)</small>
                             <?php endif; ?>
                         <?php endif; ?>
                         <?php if ($f['stage'] !== null && $f['stage'] !== ''): ?>
@@ -492,7 +501,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-2">
                         <span class="d-md-none fw-semibold">Size: </span>
-                        <small><?php echo $f['fileSize'] !== null ? number_format((int) $f['fileSize'] / 1024, 1) . ' KB' : '—'; ?></small>
+                        <small><?php
+                            // Bytes, KB or MB, whichever a person would say: a phone photo is not "4,812.3 KB".
+                            $fileBytes = $f['fileSize'] !== null ? (int) $f['fileSize'] : null;
+                            echo match (true) {
+                                $fileBytes === null     => '—',
+                                $fileBytes < 1024       => $fileBytes . ($fileBytes === 1 ? ' byte' : ' bytes'),
+                                $fileBytes < 1048576    => (string) max(1, (int) round($fileBytes / 1024)) . ' KB',
+                                default                 => number_format($fileBytes / 1048576, 1) . ' MB',
+                            };
+                            ?></small>
                     </div>
                     <div class="col-12 col-md-3">
                         <span class="d-md-none fw-semibold">Uploaded: </span>
@@ -509,6 +527,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0"><i class="fa-solid fa-check-double me-1"></i>Approval History</h5></div>
     <div class="card-body">
+        <?php
+        // 💷 Say what is still needed, so nobody wonders why an approved-once
+        //    claim is still waiting.
+        $treasurerApproved = false;
+        foreach ($approvals as $a) {
+            if ($a['decision'] === 'Approved' && ExpenseRules::isTreasuryRole($a['approverRole']) === true) {
+                $treasurerApproved = true;
+            }
+        }
+        if ($claim['status'] === 'Pending' && $needsTreasurer === true && $treasurerApproved === false): ?>
+            <p class="alert alert-info" id="needs-treasurer-note">This claim is above the amount your organisation has set, so a treasurer must approve it as well as its department.</p>
+            <?php $noTreasurer = ExpenseRules::whyNoTreasurerCanApprove($mysqli, $siteId, (int) $claim['userID']); ?>
+            <?php if ($noTreasurer !== ''): ?>
+                <p class="alert alert-warning" id="no-treasurer-note"><?php echo htmlspecialchars($noTreasurer, ENT_QUOTES, 'UTF-8'); ?></p>
+            <?php endif; ?>
+        <?php endif; ?>
         <?php if (count($approvals) === 0): ?>
             <p class="text-muted mb-0">
                 <?php echo $claim['status'] === 'Pending' ? 'Awaiting approval.' : 'No approval records.'; ?>
@@ -534,7 +568,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                         <div class="col-12 col-md-2">
                             <span class="d-md-none fw-semibold">Role: </span>
-                            <small><?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $a['approverRole'] ?? 'approver')), ENT_QUOTES, 'UTF-8'); ?></small>
+                            <small><?php echo htmlspecialchars(ExpenseRules::approverRoleWords($a['approverRole'] ?? null), ENT_QUOTES, 'UTF-8'); ?></small>
                         </div>
                         <div class="col-12 col-md-2">
                             <span class="d-md-none fw-semibold">Decision: </span>
@@ -581,7 +615,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-2 text-md-end">
                         <span class="d-md-none fw-semibold">Amount: </span>
-                        <?php echo $p['payAmount'] !== null ? $claimMoney($p['payAmount']) : '—'; ?>
+                        <?php
+                        // A payment recorded with no amount of its own paid the whole claim.
+                        // Said only where it is the ONE payment: with several, nobody knows the split.
+                        if ($p['payAmount'] !== null) {
+                            echo $claimMoney($p['payAmount']);
+                        } else {
+                            echo count($payments) === 1 ? $claimMoney($claim['totalAmount']) : '—';
+                        }
+                        ?>
                     </div>
                     <div class="col-12 col-md-2">
                         <span class="d-md-none fw-semibold">Paid By: </span>

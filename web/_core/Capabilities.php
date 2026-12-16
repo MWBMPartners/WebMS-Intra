@@ -314,6 +314,30 @@ final class Capabilities
     public const VISITORS_FOLLOW_UP = 'visitors.followup';
 
     /**
+     * Who, beside administrators, may create, change and publish a SERVICE
+     * PLAN (the run sheet for a service, `tblServicePlan`, and its sections).
+     * Until this existed every handler checked only that somebody was signed
+     * in, so any member could rewrite any plan and put it on the public web
+     * with presenters' names on it. Ships pointing at `service_plan_editor`,
+     * which migration 315 seeds and grants to NOBODY, so out of the box only
+     * administrators edit plans. The worship presentations (`tblServicePlans`,
+     * plural) have their own rule and are not opened by this.
+     */
+    public const SERVICE_PLANS_EDIT = 'serviceplans.edit';
+
+    /**
+     * #1221: who, beside administrators, service plan editors and the people
+     * presenting in a plan, may watch a service's CONFIDENCE MONITOR (the
+     * full-screen clock and the operator's messages). For sound, projection
+     * and stage teams. Watching only: it gives no editing, no publishing and
+     * no internal notes. Asked in ONE place,
+     * `ServicePlanAccess::mayWatchMonitor()`. Ships pointing at
+     * `service_plan_editor`, whose holders could already watch, so nobody's
+     * access changes until an organisation points it at a role of its own.
+     */
+    public const SERVICE_CONFIDENCE = 'service.confidence';
+
+    /**
      * Every field an entry in either list MUST declare, in the order the
      * entries are written.
      *
@@ -605,6 +629,7 @@ final class Capabilities
                 'web/_apps/kids/checkin.php',
                 'web/_apps/kids/checkin-do.php',
                 'web/_apps/kids/checkout.php',
+                'web/_core/AppRegistry.php',
             ],
         ],
 
@@ -1116,8 +1141,55 @@ final class Capabilities
                 'web/_apps/visitors/save.php',
                 'web/_apps/visitors/contact-save.php',
                 'web/_apps/visitors/my-follow-ups.php',
-                'web/_core/templates/nav.php',
-                'web/_apps/dashboard/index.php',
+                // The menu entry and the dashboard card both ask this one.
+                'web/_core/AppRegistry.php',
+            ],
+        ],
+
+        // 📋 Service plans: the run sheet for a service. `worship/plan.php` and
+        //    `worship/plan-link.php` ask it too, because LINKING a worship
+        //    presentation to a run sheet writes the run sheet's event.
+        self::SERVICE_PLANS_EDIT => [
+            'label' => 'Edit and publish service plans',
+            'opens' => 'Creating a service plan, changing its title, date, status and sections, choosing '
+                . 'who presents each section, linking it to a worship presentation, and putting it on the '
+                . 'public web, and seeing a plan\'s internal notes and leader printout. Every member can '
+                . 'still read a service plan and print the congregation copy.',
+            'standard' => ['service_plan_editor'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'emptyMeans' => 'No role will change service plans. Administrators of this organisation '
+                . 'will still be able to, because the gate lets an administrator in as well, and every '
+                . 'member can still read them and print the congregation copy.',
+            'askedAt' => [
+                'web/_core/ServicePlanAccess.php',
+                'web/_apps/service-plans/index.php',
+                'web/_apps/service-plans/new.php',
+                'web/_apps/service-plans/edit.php',
+                'web/_apps/service-plans/save.php',
+                'web/_apps/service-plans/item-save.php',
+                'web/_apps/service-plans/share.php',
+                'web/_apps/worship/plan.php',
+                'web/_apps/worship/plan-link.php',
+            ],
+        ],
+
+        // #1221: the confidence monitor on its own, for sound, projection and
+        // stage teams. See the constant's note: watching only.
+        self::SERVICE_CONFIDENCE => [
+            'label' => 'Watch the confidence monitor',
+            'opens' => 'The full-screen confidence monitor for a service plan: the clock, how long the '
+                . 'service has been running, and the messages the operator sends to it. Meant for sound, '
+                . 'projection and stage teams. It does not allow changing or publishing a plan, sending a '
+                . 'message, or reading a plan\'s internal notes.',
+            'standard' => ['service_plan_editor'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'emptyMeans' => 'No role will open the confidence monitor through this setting. Administrators '
+                . 'of this organisation, anybody who may edit service plans, and anybody presenting in a '
+                . 'plan will still be able to watch it.',
+            'askedAt' => [
+                'web/_core/ServicePlanAccess.php',
             ],
         ],
     ];
@@ -1866,6 +1938,57 @@ final class Capabilities
         $stmt->close();
 
         return (int) ($row['cnt'] ?? 0);
+    }
+
+    /**
+     * The people who hold a capability in one organisation, through the roles
+     * it is pointed at there: active accounts, with an active membership.
+     *
+     * For a page that has to LIST or E-MAIL those people (who can a visitor be
+     * assigned to, who is told that one arrived). It is not a gate: "may this
+     * person?" is App::can(), which also knows about the global
+     * administrator's automatic access. That access is deliberately not
+     * listed here, so a hosting provider's administrator is not offered as a
+     * church's visitor coordinator or e-mailed about its visitors.
+     *
+     * @return list<array{userID:int, fullName:string, emailAddress:string}>
+     */
+    public static function holders(mysqli $db, int $siteId, string $capability): array
+    {
+        $keys = [];
+        foreach (self::roleKeysInForce($db, $siteId, $capability) as $key) {
+            $keys[] = Roles::normaliseKey((string) $key);
+        }
+        if (count($keys) === 0) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $stmt = $db->prepare(
+            'SELECT DISTINCT u.`userID`, u.`fullName`, u.`emailAddress` FROM `tblUsers` u '
+            . 'JOIN `tblUserRoles` ur ON ur.`userID` = u.`userID` '
+            . 'JOIN `tblRoles` r ON r.`roleID` = ur.`roleID` AND r.`siteID` = ur.`siteID` '
+            . 'JOIN `tblUserSites` us ON us.`userID` = ur.`userID` AND us.`siteID` = ur.`siteID` AND us.`isActive` = 1 '
+            . 'WHERE u.`isActive` = 1 AND ur.`siteID` = ? AND r.`roleKey` IN (' . $placeholders . ') '
+            . 'ORDER BY u.`fullName`'
+        );
+        if ($stmt === false) {
+            return [];
+        }
+        $types  = 'i' . str_repeat('s', count($keys));
+        $params = array_merge([$siteId], $keys);
+        $stmt->bind_param($types, ...$params);
+        $stmt->execute();
+        $people = [];
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+            $people[] = [
+                'userID'       => (int) $row['userID'],
+                'fullName'     => (string) $row['fullName'],
+                'emailAddress' => (string) ($row['emailAddress'] ?? ''),
+            ];
+        }
+        $stmt->close();
+
+        return $people;
     }
 
     /**

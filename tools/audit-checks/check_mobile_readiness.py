@@ -95,6 +95,14 @@ RESPONSIVE_WRAP_RE = re.compile(r"table-responsive", re.IGNORECASE)
 # File inputs without accept/capture hints.
 FILE_INPUT_RE = re.compile(r'<input\b[^>]*\btype\s*=\s*["\']file["\'][^>]*>', re.IGNORECASE)
 
+# Files with this many file inputs that deliberately have no accept=.
+# backup-import.php judges an upload by what is inside it, never its name, and
+# a picker that filtered by type could hide a renamed backup from somebody
+# restoring (#1173).
+FILE_INPUTS_WITHOUT_ACCEPT_ON_PURPOSE = {
+    "web/_apps/admin/maintenance/backup-import.php": 1,
+}
+
 # Bootstrap modal markup without modal-fullscreen-sm-down on small screens.
 MODAL_DIALOG_RE = re.compile(r'class="[^"]*\bmodal-dialog\b[^"]*"', re.IGNORECASE)
 
@@ -174,9 +182,12 @@ def scan_file(path: Path) -> list[tuple[int, str]]:
             )
 
     # File inputs without accept/capture.
-    for m in FILE_INPUT_RE.finditer(text):
-        tag = m.group(0)
-        if 'accept=' not in tag.lower() and 'capture=' not in tag.lower():
+    unhinted = [m for m in FILE_INPUT_RE.finditer(text)
+                if 'accept=' not in m.group(0).lower() and 'capture=' not in m.group(0).lower()]
+    rel_posix = path.relative_to(REPO_ROOT).as_posix()
+    if len(unhinted) == FILE_INPUTS_WITHOUT_ACCEPT_ON_PURPOSE.get(rel_posix):
+        unhinted = []
+    for m in unhinted:
             findings.append(
                 (lineno_of(text, m.start()),
                  "<input type=\"file\"> without accept= or capture= — iOS users "

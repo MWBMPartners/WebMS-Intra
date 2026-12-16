@@ -436,6 +436,45 @@ class AppRegistry
     }
 
     /**
+     * May the person looking be OFFERED this app — a menu entry or a dashboard
+     * card?
+     *
+     * The top bar (templates/nav.php) and the dashboard cards both ask this.
+     * They used to hold their own copies of the first two tests, and neither
+     * had the last two, so every member was offered Invitations and Children's
+     * Ministry and was refused when they pressed either.
+     *
+     * This decides what is DRAWN and nothing else. Every page keeps its own
+     * gate; saying yes here opens nothing.
+     *
+     * WHAT IT DOES NOT KNOW: an app whose own page is gated by something not
+     * listed below is still offered to everybody (Pastoral Care is one: its
+     * page needs a capability and the app ships switched off for that reason).
+     * A new gate on an app's front page belongs here too.
+     *
+     * @param string $key   The app's slug.
+     * @param string $route The address its link would go to.
+     */
+    public static function mayOpen(string $key, string $route): bool
+    {
+        if (App::isAdmin() === true) {
+            return true;
+        }
+        // An app whose front page is under admin/ is an administrator's (#569).
+        if (str_starts_with($route, 'admin/') === true) {
+            return false;
+        }
+
+        return match ($key) {
+            // Front pages that answer administrators only.
+            'invites', 'newsletter', 'offboarding', 'payments' => false,
+            'visitors' => App::can(Capabilities::VISITORS_FOLLOW_UP),
+            'kids'     => App::can(Capabilities::KIDS_CHECKIN),
+            default    => true,
+        };
+    }
+
+    /**
      * Is the app with the given slug enabled?
      * Core apps are always enabled. Non-core apps respect their settingKey.
      */

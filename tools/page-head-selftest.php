@@ -872,6 +872,9 @@ $stmt->execute();
 $stmt = $db->prepare('INSERT INTO tblUserSites (userID, siteID, isActive, isSiteAdmin, isSiteRootAdmin) VALUES (?, 1, 1, 0, 0)');
 $stmt->bind_param('i', $g8['user']);
 $stmt->execute();
+// The confidence monitor opens only for administrators, service-plan editors
+// and somebody presenting in the plan; this member is its preacher.
+$db->query('INSERT INTO tblServicePlanItem (planID, sectionType, position, presenterID) VALUES (' . $g8['plan'] . ", 'sermon', 1, " . $g8['user'] . ')');
 $g8Hash = password_hash($g8Password, PASSWORD_DEFAULT);
 $stmt = $db->prepare('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VALUES (?, ?, ?, 1)');
 $stmt->bind_param('iss', $g8['user'], $g8User, $g8Hash);

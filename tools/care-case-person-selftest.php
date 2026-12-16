@@ -433,7 +433,7 @@ $post = static function (array $fields) use (&$jar): array {
 $flash = static function () use (&$jar): string {
     $html = req($jar['wrk'], 'GET', '/care')['body'];
 
-    return preg_match('/<div class="alert alert-\w+" role="alert" data-care-flash>(.*?)<\/div>/s', $html, $m) === 1 ? text($m[1]) : '';
+    return preg_match('/<div class="alert alert-\w+" data-portal-flash role="\w+">(.*?)<\/div>/s', $html, $m) === 1 ? text($m[1]) : '';
 };
 /** The numbers of the members the form offers. @return list<string> */
 $offered = static function () use (&$jar): array {

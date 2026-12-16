@@ -4730,10 +4730,13 @@ $oneOff = (int) (eventsNamed('EVREP Reason hidden one-off')[0]['eventID'] ?? 0);
 $hideWithButton($oneOff);
 $oneOffBefore = reasonRow($oneOff);
 $oneOffPage   = req($jar['admin'], 'GET', '/calendar/manage?edit=' . $oneOff)['body'];
+// The list under the refusal links to other events' series, so the "no series link" question is asked of the
+// refusal box alone. A page with no box answers null and fails.
+$oneOffBox    = preg_match('~<div[^>]*data-hidden-date-refusal[^>]*>.*?</div>~s', $oneOffPage, $oneOffMatch) === 1 ? $oneOffMatch[0] : null;
 ok('U35 a hidden ONE-OFF event: no edit form, and words that do not send anybody to a card that is not there',
     (int) ($oneOffBefore['isDeleted'] ?? 0) === 1 && str_contains($oneOffPage, 'name="action" value="update"') === false
     && str_contains(text($oneOffPage), 'This event is hidden, so it cannot be edited. It is not part of a series, so it has no "Hidden dates" card')
-    && str_contains($oneOffPage, 'series-edit?seriesID=') === false);
+    && $oneOffBox !== null && str_contains($oneOffBox, 'series-edit?seriesID=') === false);
 reasonEdit($jar['admin'], $oneOff, ['eventName' => 'EVREP Edited while hidden']);
 ok('U36 ...and posting its form changes nothing (read back)', reasonRow($oneOff) === $oneOffBefore, json_encode(reasonRow($oneOff)));
 

@@ -139,6 +139,61 @@ if (function_exists('render_day_columns') === false) {
             }
         }
 
+        // 🧱 Events at the same time share the column's width instead of being
+        //    drawn on top of each other. Within a run of events that touch,
+        //    each takes the first lane that is free when it starts, and every
+        //    event in the run is as wide as one lane.
+        $laneOf = [];   // day => [index in $byDay[day] => [lane, lanes]]
+        foreach ($byDay as $k => $list) {
+            $spans = [];
+            foreach ($list as $i => $one) {
+                $from  = (string) $one['startDateTime'];
+                $upTo  = $one['endDateTime'] !== null ? (string) $one['endDateTime'] : '';
+                $first = substr($from, 0, 10) < $k ? 0 : (int) substr($from, 11, 2) * 60 + (int) substr($from, 14, 2);
+                $last  = $upTo === '' ? $first + 60 : (substr($upTo, 0, 10) > $k ? 1440 : (int) substr($upTo, 11, 2) * 60 + (int) substr($upTo, 14, 2));
+                $spans[] = [$first, max($first + 15, $last), $i];
+            }
+            sort($spans);
+            $run = [];
+            $laneEnds = [];
+            $runEnd = -1;
+            foreach ($spans as [$first, $last, $i]) {
+                if ($first >= $runEnd) {
+                    foreach ($run as $j => $lane) {
+                        $laneOf[$k][$j] = [$lane, count($laneEnds)];
+                    }
+                    $run = [];
+                    $laneEnds = [];
+                }
+                $lane = count($laneEnds);
+                foreach ($laneEnds as $n => $freeAt) {
+                    if ($freeAt <= $first) {
+                        $lane = $n;
+                        break;
+                    }
+                }
+                $laneEnds[$lane] = $last;
+                $run[$i] = $lane;
+                $runEnd  = max($runEnd, $last);
+            }
+            foreach ($run as $j => $lane) {
+                $laneOf[$k][$j] = [$lane, count($laneEnds)];
+            }
+        }
+
+        // 🕖 Where the grid opens: 07:00, or the first event where that is
+        //    earlier. It used to open at midnight, seven empty hours up.
+        $openAtMins = 7 * 60;
+        foreach ($byDay as $list) {
+            foreach ($list as $one) {
+                $from = (string) $one['startDateTime'];
+                if (in_array(substr($from, 0, 10), $dayKeys, true) === true) {
+                    $openAtMins = min($openAtMins, (int) substr($from, 11, 2) * 60 + (int) substr($from, 14, 2));
+                }
+            }
+        }
+        $openAtPx = (int) floor($openAtMins / 60 * $pxPerHour);
+
         // 🎨 Helpers
         $esc = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
@@ -151,9 +206,25 @@ if (function_exists('render_day_columns') === false) {
             return 'var(--portal-primary)';
         };
 
+        // 📱 More than one column does not fit a phone: under 576px the same
+        //    days are a list, one day after another. A single day keeps the
+        //    timeline, which fits.
+        $asListOnPhone = count($days) > 1;
+
         ob_start();
         ?>
-        <div class="portal-cal-grid">
+        <?php if ($asListOnPhone === true): require_once __DIR__ . DIRECTORY_SEPARATOR . '_phone_list.php'; ?>
+            <div class="portal-cal-phone-days d-sm-none" data-layout-phone="show">
+                <?php foreach ($days as $d): $k = $d->format('Y-m-d'); ?>
+                    <h3 class="h6 mt-3 mb-2"><?php echo $esc($d->format('l j F')); ?><?php if ($k === date('Y-m-d')): ?> <span class="badge bg-primary">Today</span><?php endif; ?></h3>
+                    <?php echo render_phone_day_list(array_merge($allDayByDay[$k], $byDay[$k]), $k); ?>
+                    <?php if ($hasVenueOverlay === true): ?>
+                        <?php echo render_venue_strip($venueOverlay[$k] ?? []); ?>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+        <div class="portal-cal-grid<?php echo $asListOnPhone === true ? ' d-none d-sm-block' : ''; ?>"<?php echo $asListOnPhone === true ? ' data-layout-phone="hide"' : ''; ?>>
 
             <!-- 📌 Header row: weekday + date per column -->
             <div class="portal-cal-headrow" style="--cal-cols: <?php echo count($days); ?>;">
@@ -200,7 +271,7 @@ if (function_exists('render_day_columns') === false) {
             <?php endif; ?>
 
             <!-- 🕐 Hour timeline -->
-            <div class="portal-cal-timeline" style="--cal-cols: <?php echo count($days); ?>; --cal-hours: <?php echo $hourSlots; ?>; --cal-px-per-hour: <?php echo $pxPerHour; ?>px;">
+            <div class="portal-cal-timeline" data-cal-open-at="<?php echo $openAtPx; ?>" style="--cal-cols: <?php echo count($days); ?>; --cal-hours: <?php echo $hourSlots; ?>; --cal-px-per-hour: <?php echo $pxPerHour; ?>px;">
 
                 <!-- Hour gutter -->
                 <div class="portal-cal-gutter portal-cal-hours">
@@ -220,8 +291,12 @@ if (function_exists('render_day_columns') === false) {
                         <?php endfor; ?>
 
                         <!-- Events absolutely positioned -->
-                        <?php foreach ($byDay[$k] as $ev): ?>
+                        <?php foreach ($byDay[$k] as $evIndex => $ev): ?>
                             <?php
+                            [$lane, $lanes] = $laneOf[$k][$evIndex] ?? [0, 1];
+                            $across = $lanes > 1
+                                ? sprintf(' left: calc(%.3F%% + 2px); right: auto; width: calc(%.3F%% - 4px);', $lane * 100 / $lanes, 100 / $lanes)
+                                : '';
                             // #777: readings on both sides -- see the bucketing above.
                             // (Bucketing skipped any row whose start is not a reading,
                             // so `$evStart` is never null here.)
@@ -246,7 +321,7 @@ if (function_exists('render_day_columns') === false) {
                             ?>
                             <a class="portal-cal-event portal-cal-event-timed <?php echo (int) ($ev['isFeatured'] ?? 0) === 1 ? 'is-featured' : ''; ?>"
                                href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
-                               style="top: <?php echo (int) round($top); ?>px; height: <?php echo (int) round($height); ?>px; --ev-color: <?php echo $esc($eventColor($ev)); ?>;"
+                               style="top: <?php echo (int) round($top); ?>px; height: <?php echo (int) round($height); ?>px;<?php echo $across; ?> --ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                                title="<?php echo $esc($evStart->format('H:i') . ' – ' . $evEnd->format('H:i') . ' · ' . (string) $ev['eventName']); ?>">
                                 <div class="portal-cal-event-time small">
                                     <?php echo $esc($evStart < $colStart ? 'until ' . $evEnd->format('H:i') : $evStart->format('H:i')); ?>
@@ -267,6 +342,11 @@ if (function_exists('render_day_columns') === false) {
                 <?php endforeach; ?>
             </div>
         </div>
+        <script nonce="<?php echo $esc(\Portal\Core\App::cspNonce()); ?>">
+            document.querySelectorAll('[data-cal-open-at]').forEach(function (grid) {
+                grid.scrollTop = parseInt(grid.getAttribute('data-cal-open-at'), 10) || 0;
+            });
+        </script>
         <?php
         return (string) ob_get_clean();
     }

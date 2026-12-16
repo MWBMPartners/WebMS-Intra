@@ -247,6 +247,8 @@ database that is already there is changed.
     `enc.key` from the old copy's `_auth_keys` folder into this copy's `_auth_keys` folder before you finish. If that
     file is lost, tick the box the last page shows: the portal starts with a new key, and each saved password and key
     has to be typed in again in Settings.
+  - If the last page warns that the key file cannot open the stored passwords and keys, put back the key file from
+    the old installation.
   - If database upgrades are waiting, sign in as a global administrator straight afterwards and open Admin, then the
     Upgrade page. That page takes a safety copy of the database before it changes anything.
   - If none of its global administrators has a password that works, you have two ways on: copy the folder
@@ -284,9 +286,15 @@ tabs, or used the browser's Back button. Nothing was built or removed. Carry on 
 
 ## 8. The first administrator (stage 5)
 
-Your name, your e-mail address and a password, typed twice. This is the account that can change everything in the
-portal and add everybody else. You sign in with the e-mail address, so it can be 50 characters at most. The
-password needs at least 12 characters, with a capital letter, a small letter, a digit and one other character.
+The name of your organisation (as people know it, for example the name of your church), then your name, your e-mail
+address and a password, typed twice. The organisation's name is shown on the sign-in page and through the portal, and
+can be changed later in **Admin, then Organisations**. If you chose "Carry on with what is there" and that database
+already has a name for your organisation, the name is kept and the page does not ask for it; reconnecting to a
+database that already holds a finished portal keeps its name and does not ask either.
+
+The account is the one that can change everything in the portal and add everybody else. You sign in with the e-mail
+address, so it can be 50 characters at most. The password needs at least 12 characters, with a capital letter, a small
+letter, a digit and one other character.
 
 ## 9. Web addresses (stage 6)
 
@@ -351,17 +359,21 @@ or by typing its address.
 1. **Copy the whole `_auth_keys` folder somewhere safe and private** (in the file manager: select the folder and
    choose Download, or Compress and then download the result), and keep it with every backup of the database. It
    holds `enc.key`, which every password and key saved in the portal's Settings is encrypted with. A database
-   restored without it loses every one of them.
+   restored without it loses every one of them. **If you later upload a logo for your organisation, it is a file in
+   `_uploads/brand/` and is not in a database backup:** copy that folder too when you move the portal to another
+   server.
 2. **Sign in** with the administrator's e-mail address and password. The installer's last page has a button to
    the sign-in page; so does the portal's plain address.
-3. **Check your organisation's name, country, currency and time zone.** The installer set the country, currency
-   and time zone you chose at step 9. Until you give a name, the portal calls itself "Portal".
+3. **Check your organisation's name, country, currency and time zone.** The installer set the name you typed at
+   step 8, and the country, currency and time zone you chose at step 9. A database you carried on with or
+   reconnected to keeps the name it had, which may still be "Portal".
    - Open **Admin, then Organisations**. Press "Edit" on the one organisation listed. Change "Organisation name" and
      the copyright name below it (printed at the foot of every page), check the "Time zone", and save. If you left
      the time zone unchosen at step 9, choose it here: until then the portal's clock runs on UTC (the world's
      standard time, which has no summer time). This is the name on every page once somebody has signed in. This
      page is the only place the time zone is set after the installation.
-   - The name is kept in a second place as well, and both have to be set. Open **Admin, then Settings**. The page
+   - The name is kept in a second place as well. The installer sets both; if you change the name later, change both.
+     Open **Admin, then Settings**. The page
      is one long list of named settings. Find `site.name`, press the pencil button on its line, type your
      organisation's name and press "Save Changes". This is the name on the sign-in page.
 4. **Check the portal's own address and the support address** at `/admin/settings/organisation`, under "Web
@@ -373,23 +385,31 @@ or by typing its address.
    sending e-mail that could not be sent at once, the nightly clear-out of personal details past their keeping
    period, the daily backup. Hosting panels call the page for this "Cron jobs" or "Scheduled tasks".
 
-   First give each job its token, a password that only the scheduler knows. Make up a long random value: at least
-   32 letters and digits only, for example from a password manager's generator with symbols switched OFF (a symbol such
-   as `%`, `&`, `#` or `+` breaks the scheduler line or the address, and the job is then refused). In Admin, Settings, find the setting
-   named in the table below (for most jobs `maintenance.cronToken`), press the pencil button on its line, paste the
-   value and press "Save Changes". **Keep a copy somewhere safe and private: the page never shows a saved token
-   again.** A job whose token is empty refuses every call.
+   The portal does the fiddly part for you:
 
-   Then add one line per job in the hosting panel, with the token at the end of the address, for example:
+   - First check that the portal's own address is right (step 4): the lines it gives you are built from it.
+   - Open **Admin, then Scheduled jobs** (`/admin/scheduled-jobs`; a global administrator only, which the
+     administrator made by the installer is). Each job is listed with what stops if it does not run, whether its
+     token is set and when it last ran. A **token** is a long random password that only the scheduler knows; a job
+     refuses every call until its token is made.
+   - Have your hosting panel open in another tab, and press **Make all missing tokens**. The next page shows one
+     ready-to-paste line per job, for example:
 
-       */5 * * * *  curl -fsS "https://portal.example.org/cron/mail-queue?token=YOUR_TOKEN" > /dev/null
+         */5 * * * * curl -fsS "https://portal.example.org/cron/mail-queue?token=0f3a…" > /dev/null
 
-   Replace `YOUR_TOKEN` with your own value. Use the address and the `?token=` or `?key=` shown in the table, and
-   call each job at least as often as its second column says. If the panel asks for an address rather than a
-   command, give it the address alone. Some older release notes show the token sent as an "Authorization: Bearer"
-   header instead. The portal now also reads that header on hosting where PHP runs inside the Apache web server (tested), but
-   not every host passes it on, so use the form above. The token is part of the address, so it can appear
-   in the web server's access log, which only your hosting account can read.
+   - **Copy the lines then and there. The portal shows a token once and never again.** Add each line as its own
+     scheduled job in the hosting panel. If the panel asks for the timing and the command separately, the timing is
+     the first five parts and the command is everything from `curl` onwards. If it asks for an address rather than a
+     command, give it the address between the quotation marks.
+   - Come back to Scheduled jobs a quarter of an hour later: "Last run" should say the mail queue has run.
+
+   If a line is lost, or a token may have been seen by somebody else, open "Replace this token" on that job's row,
+   tick "I will update my scheduler" and press "Replace token". The old token stops working at once, and five jobs
+   share one token (`maintenance.cronToken`), so replace their lines together.
+
+   The token is part of the address, so it can appear in the web server's access log, which only your hosting
+   account can read. Some older release notes show the token sent as an "Authorization: Bearer" header instead. The
+   mail queue job also reads that header, but not every host passes it on, so use the lines as given.
 
    **The `/cron/mail-queue` job also sends text messages that were held because the person was inside their
    Sabbath quiet hours. Without it, a held text is never sent** — its record is corrected to "not sent" instead.
@@ -397,8 +417,7 @@ or by typing its address.
    **Every job, how often to call it, and when it counts as stopped.** Once a job has run, Admin, Check this
    portal reports it as not having run when it has been quiet for longer than the last column, so call each one
    at least as often as the second column says. Each address takes its token as shown: the value of the setting
-   named, set in Admin, Settings or on that app's own settings page. A job whose token is empty refuses every
-   call.
+   named, which Admin, Scheduled jobs makes for you. A job whose token is empty refuses every call.
 
    Two of these jobs may be left out while the app they serve is not in use: `/cron/discipleship-sweep`
    (Discipleship Pathways) and `/cron/giving-statements` (Giving). **While that app is switched off for every
@@ -436,7 +455,7 @@ or by typing its address.
    are set, the Privacy page cannot fully name them, and shows administrators a notice saying so (the notice goes away as
    soon as either one is filled in, so set both).
 7a. **Name your organisation on giving statements.** A giving statement is the donor's receipt, and it is headed with
-   your organisation's name. A new installation's organisation is called "Portal" until you rename it (Admin, Organisations),
+   your organisation's name: the one typed at step 8, until you change it in Admin, Organisations. Check that it is not still "Portal",
    and a registered charity should also type its name and number in Admin, Settings (`giving.charityName`,
    `giving.charityNumber`). Do this before the first statement is sent.
 8. **Add the people** who will use the portal: Admin, then User Management. When somebody leaves, press
@@ -519,7 +538,8 @@ has another name" below before you unpack: there is one more thing to do.
    or "Export" for it (often inside a tool called phpMyAdmin: open the database, choose "Export", keep the
    format "SQL", and press the button). Export the **whole** database, every table. The folder: download it with
    the file manager, as under "Straight afterwards" above. Keep the two side by side. If you can, download the
-   `_uploads` folder as well. **Keep the zip of the version you are running now**, too: the way back, at the end
+   `_uploads` folder as well (your organisation's logo is in `_uploads/brand/`; it is not in a database backup, so
+   it has to be copied when the portal moves to another server). **Keep the zip of the version you are running now**, too: the way back, at the end
    of this guide, needs it.
 3. **Look at the web folder's rules file, `portal/admin_html/.htaccess`.** Unpacking replaces it with the
    package's own. Some hosting panels write lines of their own into that file, most often the lines that choose
