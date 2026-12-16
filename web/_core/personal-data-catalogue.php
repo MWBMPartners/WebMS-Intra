@@ -3172,7 +3172,8 @@ return [
         'decision' => 'retain',
         'reason'   => 'The receipts attached to an expense claim. Both names are made up by the portal: the '
                     . 'label is `Claim_<id>_Receipt_<n>_<date>.<ext>` for an upload and '
-                    . '`Claim_<id>_<Stage>.pdf` for a form the portal generated, and the name on disk '
+                    . '`Claim_<id>_<Stage>.pdf` for a form the portal generated (kept on disk as `claim_<id>_<stage>.pdf`, '
+                    . 'or `claim_<id>.pdf` for one made before each stage had its own file), and the name on disk '
                     . 'carries nothing from the uploader either. So there is no personal detail in either '
                     . 'name to reach. Said exactly: that is true of everything uploaded from 3 November '
                     . '2026. Migration 238 relabelled any row written before then, but it could not '

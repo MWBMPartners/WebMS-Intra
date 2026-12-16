@@ -475,6 +475,14 @@ try {
 
     $_SESSION['flash_msg']  = 'Claim #' . $claimID . ' has been updated.';
     $_SESSION['flash_type'] = 'success';
+    // 📧 After the commit: the approvers were sent the old figures. A failure
+    //    here must not tell the claimant their change was not saved.
+    try {
+        \Portal\Core\ExpenseMailer::notify($claimID, 'changed');
+    } catch (\Throwable $mailFailed) {
+        Logger::exception($mailFailed);
+    }
+
     header('Location: ' . Router::url('expenses/view') . '?id=' . $claimID);
     exit();
 

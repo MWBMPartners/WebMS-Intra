@@ -42,7 +42,7 @@
  *
  * THE CLAIM'S PDF FOLLOWS THE SAME TWO HALVES (#869, 9 November 2026)
  * ---------------------------------------------------------------------
- * `ExpensePdf::generate()` writes `_uploads/pdfs/claim_<id>.pdf` — the
+ * `ExpensePdf::generate()` writes `_uploads/pdfs/claim_<id>_pending.pdf` — the
  * claimant's name, department and every figure — INSIDE the transaction, so
  * a claim undone after that step used to leave the file behind with no row
  * pointing at it, where no erasure could find it. Now: before COMMIT is sent
@@ -324,7 +324,7 @@ $movedPaths = [];
 // Set just before COMMIT is sent; see the catch below for why it matters.
 $commitAttempted = false;
 // Set just before the claim's PDF is made (#869), so a failure can tell
-// whether THIS request may have written `ExpensePdf::pathFor($claimID)`.
+// whether THIS request may have written `ExpensePdf::pathFor($claimID, 'Pending')`.
 $pdfAttempted = false;
 App::beginTransaction();
 try {
@@ -496,7 +496,7 @@ try {
         //    could have written anything there — touches nothing.
         $pdfLeftBehind = '';
         if ($pdfAttempted === true && $claimID > 0) {
-            $pdfPath = ExpensePdf::pathFor($claimID);
+            $pdfPath = ExpensePdf::pathFor($claimID, 'Pending');
             clearstatcache(true, $pdfPath);
             if (is_file($pdfPath) === true && @unlink($pdfPath) === false) {
                 $pdfLeftBehind = $pdfPath;
@@ -582,7 +582,7 @@ try {
     //    reading the list can tell the claim's own document from a receipt.
     $keptPdf = '';
     if ($pdfAttempted === true && $claimID > 0) {
-        $pdfPath = ExpensePdf::pathFor($claimID);
+        $pdfPath = ExpensePdf::pathFor($claimID, 'Pending');
         clearstatcache(true, $pdfPath);
         if (is_file($pdfPath) === true) {
             $keptPdf = $pdfPath;
@@ -744,6 +744,15 @@ $told = ExpenseRules::submittedMessage(
     $countLimit
 );
 $_SESSION['flash_msg']  = $told['message'];
+// A department with nobody to approve its claims is said out loud: the claim
+// is saved, but it waits for an administrator (money sweep P7).
+try {
+    if (ExpenseRules::departmentHasApprover($mysqli, $deptID, $siteId, $userId) === false) {
+        $_SESSION['flash_msg'] .= ' This department has no approver yet, so your claim is waiting for an administrator.';
+    }
+} catch (\Throwable $cannotTell) {
+    Logger::exception($cannotTell);
+}
 $_SESSION['flash_type'] = $told['type'];
 // The claim is saved: an earlier refusal's kept typing must not fill the form
 // in again, or it would invite submitting the same claim twice (#870).

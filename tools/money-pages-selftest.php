@@ -134,6 +134,27 @@ if ($copied < 100) {
     refuse("the copy of web/ holds only {$copied} files");
 }
 @mkdir($child . $sep . 'web' . $sep . '_auth_keys', 0700);
+// A stand-in for dompdf, which is never committed: it writes the HTML after a
+// PDF-looking first line, so the real ExpensePdf and Pdf code run and write
+// their real files. It shows nothing about dompdf itself.
+$standIn = $child . $sep . 'web' . $sep . '_libraries' . $sep . 'dompdf';
+if (is_dir($standIn) === false) {
+    mkdir($standIn, 0700, true);
+}
+file_put_contents($standIn . $sep . 'autoload.inc.php', <<<'STANDIN'
+<?php
+declare(strict_types=1);
+namespace Dompdf;
+final class Options { public function set(string $key, mixed $value): void {} }
+final class Dompdf {
+    private string $html = '';
+    public function __construct(?Options $options = null) {}
+    public function loadHtml(string $html): void { $this->html = $html; }
+    public function setPaper(string $size, string $orientation): void {}
+    public function render(): void {}
+    public function output(): string { return "%PDF-1.4\n% STAND-IN for tools/money-pages-selftest.php\n" . $this->html; }
+}
+STANDIN);
 mkdir($child . $sep . 'sessions', 0700);
 file_put_contents(
     $child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'auth_creds.php',
@@ -702,6 +723,54 @@ $q("INSERT INTO `tblExpenseClaimFiles` (`claimID`, `fileLabel`, `storedFilename`
 $page = $http('GET', '/expenses/view?id=' . $phoneId)['body'];
 check('F a payment with no amount of its own shows the claim total', preg_match('/Amount: <\/span>\s*[^<]*8\.50/', $page), 1);
 check('F file sizes read as bytes and MB', [str_contains($page, '312 bytes'), str_contains($page, '4.7 MB')], [true, true]);
+
+// =============================================================================
+echo "G. Who is told about a claim, and each stage's own PDF (F10, F12)\n";
+// =============================================================================
+$setting('expenses.emailNotifications', 'true');
+$setting('mail.defaultFromAddress', 'portal@selftest.invalid');
+$setting('expenses.requireTreasuryApproval', 'false');
+$sentTo = static function (string $subjectLike) use ($q): string {
+    $rows = $q('SELECT `toRecipients` FROM `tblEmailLog` WHERE `subject` LIKE ? ORDER BY `emailLogID` DESC LIMIT 1', [$subjectLike]);
+    return $rows === [] ? '(no message)' : (string) $rows[0]['toRecipients'];
+};
+$has = static fn (string $list, array $who): bool => str_contains($list, $who['email']);
+$submitTo = static function (int $dept, string $title) use ($signInAs, $member, $send, $landing, $val): array {
+    $signInAs($member);
+    $r = $send('/expenses/submit/save', ['deptID' => (string) $dept, 'claimTitle' => $title, 'itemDesc' => ['Paper'], 'itemQty' => ['1'], 'itemUnit' => ['12.00']]);
+    return [(int) $val('SELECT COALESCE(MAX(claimID), 0) FROM tblExpenseClaims WHERE claimTitle = ?', [$title]), $landing($r)];
+};
+[$told, $said] = $submitTo($deptId, 'Told claim ' . $tag);
+$to = $sentTo('%New Expense Claim #' . $told . ' %');
+check('G a new claim goes to the department lead and the treasurer, not the claimant', [$has($to, $lead), $has($to, $treasurer), $has($to, $member)], [true, true, false]);
+check('G ...and a department with an approver gets no "no approver" sentence', str_contains($said, 'no approver yet'), false);
+$q('INSERT INTO `tblDepts` (`siteID`, `deptName`, `isActive`) VALUES (?, ?, 1)', [$siteId, 'Orphan ' . $tag]);
+$orphan = (int) $val('SELECT MAX(deptID) FROM tblDepts');
+[$lonely, $said] = $submitTo($orphan, 'Lonely claim ' . $tag);
+check('G a claim for a department with no approver goes to the administrators', $has($sentTo('%New Expense Claim #' . $lonely . ' %'), $admin), true);
+check('G ...and the claimant is told it waits for an administrator', str_contains($said, 'This department has no approver yet'), true);
+
+$signInAs($member);
+$send('/expenses/edit/save', ['claimID' => (string) $told, 'deptID' => (string) $deptId, 'claimTitle' => 'Told claim ' . $tag, 'itemDesc' => ['Paper'], 'itemQty' => ['2'], 'itemUnit' => ['12.00']]);
+$to = $sentTo('%Expense Claim #' . $told . ' was changed%');
+check('G changing the claim tells the approvers again', [$has($to, $lead), $has($to, $member)], [true, false]);
+check('G ...with the new PDF attached', $val('SELECT attachmentCount FROM tblEmailLog WHERE subject LIKE ? ORDER BY emailLogID DESC LIMIT 1', ['%#' . $told . ' was changed%']) !== '(no row)', true);
+
+$pdfDir  = $child . $sep . 'web' . $sep . '_uploads' . $sep . 'pdfs' . $sep;
+$pending = $pdfDir . 'claim_' . $told . '_pending.pdf';
+$before  = is_file($pending) ? (string) hash_file('sha256', $pending) : '(missing)';
+check('G the pending form has its own file', $before !== '(missing)', true);
+$decide($lead, $told, 'Rejected');
+check('G the claim is rejected', $statusOf($told), 'Rejected');
+$rejected = $pdfDir . 'claim_' . $told . '_not-approved.pdf';
+check('G the decision made a second file', is_file($rejected), true);
+check('G ...and left the pending one exactly as it was', is_file($pending) ? hash_file('sha256', $pending) : '(missing)', $before);
+check('G ...and the two differ', is_file($rejected) && hash_file('sha256', $rejected) !== $before, true);
+$to = $sentTo('%Expense Claim #' . $told . ' Not Approved%');
+check('G a rejection goes to the claimant and the approvers', [$has($to, $member), $has($to, $lead)], [true, true]);
+$signInAs($member);
+$dl = $http('GET', '/expenses/claim-pdf?claim=' . $told);
+check('G the claim page\'s link serves the newest version', [$dl['status'], hash('sha256', $dl['body'])], [200, is_file($rejected) ? hash_file('sha256', $rejected) : '']);
 
 /*@@SECTIONS@@*/
 

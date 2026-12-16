@@ -266,6 +266,29 @@ final class ExpenseRules
         return $keys !== [] && Roles::hasAnyOf($db, $userId, $siteId, $keys);
     }
 
+    /**
+     * Is there anybody OTHER than the claimant who approves for this
+     * department in this organisation? The same three flags, and the same
+     * active-account and active-membership tests, as the list the approvers'
+     * e-mail goes to (`ExpenseMailer::getApproverEmails()`).
+     */
+    public static function departmentHasApprover(mysqli $db, int $deptId, int $siteId, int $claimantId): bool
+    {
+        $stmt = $db->prepare(
+            'SELECT COUNT(*) AS `n` FROM `tblUserDepts` `UD` '
+            . 'JOIN `tblUsers` `U` ON `U`.`userID` = `UD`.`userID` '
+            . 'JOIN `tblUserSites` `US` ON `US`.`userID` = `U`.`userID` AND `US`.`siteID` = `UD`.`siteID` AND `US`.`isActive` = 1 '
+            . 'WHERE `UD`.`deptID` = ? AND `UD`.`siteID` = ? AND `UD`.`userID` <> ? '
+            . 'AND (`UD`.`isApprover` = 1 OR `UD`.`isDeptLead` = 1 OR `UD`.`isMandatoryApprover` = 1) AND `U`.`isActive` = 1'
+        );
+        $stmt->bind_param('iii', $deptId, $siteId, $claimantId);
+        $stmt->execute();
+        $n = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
+        $stmt->close();
+
+        return $n > 0;
+    }
+
     /** Was this stored approval a treasurer's? */
     public static function isTreasuryRole(?string $approverRole): bool
     {
@@ -2092,10 +2115,10 @@ final class ExpenseRules
     // the same two calls as the claim page and the receipt address, and keeps
     // no rule of its own. Refused is answered exactly as not there.
     //
-    // ONE FILE, NOT ONE PER STAGE. `ExpensePdf::generate()` writes the SAME
-    // file (`ExpensePdf::pathFor()`, `_uploads/pdfs/claim_<id>.pdf`) at every
-    // stage, each replacing the last, and adds a row per stage that names that
-    // one file. So an older stage's version is NOT KEPT anywhere, and the
+    // ONE FILE PER STAGE, AND THE NEWEST IS THE ONE SERVED. `generate()` writes
+    // each stage to its own file (`ExpensePdf::pathFor()`) and points
+    // `tblExpenseClaims.fileName` at the newest. Older stages are kept on disk
+    // for the record, and are not offered here: the
     // address takes the CLAIM'S number alone: whoever opens it, from the page
     // or from a link saved while the claim was still Pending, gets the newest
     // version, the one the newest stage row describes. Offering "the Pending
@@ -2126,8 +2149,16 @@ final class ExpenseRules
         if ($claimID <= 0) {
             return null;
         }
-        $expected = ExpensePdf::pathFor($claimID);
-        if ($storedName !== basename($expected)) {
+        // The stored name must be EXACTLY one of the names the portal writes
+        // for this claim: a stage's own file, or the older single file.
+        $expected = null;
+        foreach (array_merge([''], ExpensePdf::STAGES) as $stage) {
+            if ($storedName === basename(ExpensePdf::pathFor($claimID, $stage))) {
+                $expected = ExpensePdf::pathFor($claimID, $stage);
+                break;
+            }
+        }
+        if ($expected === null) {
             return null;
         }
         $folder = realpath(dirname($expected));

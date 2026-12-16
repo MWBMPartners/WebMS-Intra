@@ -25586,3 +25586,8 @@ A visitor may pledge only while a captcha provider is set up (`Projects::visitor
 ### P6: the claim form on a phone
 
 A second press of Submit is recognised by the hash of the form token the saved claim was posted with, kept in the session. Typing is kept after a stale token only when the browser sends `Sec-Fetch-Site: same-origin`; any other refused token still keeps nothing (#870's rule). Measured once by hand in headless Edge at 390px (no control off screen, 44px remove button, two quick presses send once); that browser run is not a committed test.
+
+
+### P7: expense e-mails and the claim's PDFs
+
+A new claim is e-mailed to the department's approvers and the treasurers; with no approver it goes to the organisation's administrators and the claimant is told. A rejection also goes to the approvers, and a change by the claimant is sent to them again. Each stage's PDF has its own file (`ExpensePdf::pathFor($id, $stage)`); `ExpenseRules::claimPdfFile()` accepts exactly those names and the older `claim_<id>.pdf`, and the download still serves only the newest.

@@ -488,7 +488,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php else: ?>
                             <?php echo htmlspecialchars((string) $f['fileLabel'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ($f['stage'] !== '' && (string) $f['storedFilename'] === (string) $claim['fileName']): ?>
-                                <small class="text-muted" data-claim-pdf-replaced="<?php echo (int) $f['fileID']; ?>">(replaced by a later version; earlier versions are not kept)</small>
+                                <small class="text-muted" data-claim-pdf-replaced="<?php echo (int) $f['fileID']; ?>">(replaced by a later version)</small>
                             <?php endif; ?>
                         <?php endif; ?>
                         <?php if ($f['stage'] !== null && $f['stage'] !== ''): ?>

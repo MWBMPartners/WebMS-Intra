@@ -26,12 +26,12 @@
  * file that is missing or not inside the PDF folder.
  *
  * WHICH VERSION. Every stage of a claim (Pending, Approved, Not Approved,
- * Complete) overwrites ONE file, so only the newest version exists. The
+ * Complete) has its own file, and only the newest is served. The
  * address therefore takes the claim number alone — never a stage or a row
  * number — and anybody following it, including from a link saved while the
  * claim was at an earlier stage, gets the NEWEST version, named after the
- * newest stage that made it (`Claim_<n>_<Stage>.pdf`). Older versions cannot
- * be opened because they are not kept; the claim page says so beside them.
+ * newest stage that made it (`Claim_<n>_<Stage>.pdf`). Older stages' files
+ * stay on disk for the record and are not opened from here.
  * A withdrawn claim keeps the version last made before it was withdrawn
  * (withdrawing does not remake it, #587).
  *

@@ -38,7 +38,7 @@ class ExpenseMailer
      * 📧 Send notification for a workflow event.
      *
      * @param int    $claimID  The expense claim ID
-     * @param string $event    One of: submitted, needs_treasurer, approved, rejected, withdrawn, reimbursed
+     * @param string $event    One of: submitted, changed, needs_treasurer, approved, rejected, withdrawn, reimbursed
      * @param array  $extra    Optional extra data (e.g. approver name, comments)
      */
     public static function notify(int $claimID, string $event, array $extra = []): void
@@ -113,10 +113,35 @@ class ExpenseMailer
                 //    'withdrawn' and 'reimbursed' messages below only report
                 //    what happened, so they still go to every approver.
                 $recipients = self::getApproverEmails((int) $claim['deptID'], $siteId, (int) $claim['userID']);
+                // A department with nobody to approve: the organisation's
+                // administrators are asked instead, or nobody would hear.
+                if ($recipients === []) {
+                    foreach (ImportNotifier::recipients($mysqli, $siteId) as $admin) {
+                        if ($admin['userID'] !== (int) $claim['userID']) {
+                            $recipients[] = $admin['email'];
+                        }
+                    }
+                }
+                // The treasurers hear of every new claim, as this file's header
+                // has always said. Never the claimant.
+                $recipients = array_merge($recipients, array_diff(self::getTreasuryEmails($siteId), [(string) $claim['claimantEmail']]));
                 $subject    = '[' . $siteName . '] New Expense Claim #' . $claimID . ' — ' . $claim['claimTitle'];
                 $body       = self::buildHtml(
                     'New Expense Claim Submitted',
                     '<p>A new expense claim has been submitted and requires your review.</p>'
+                    . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
+                    . self::linkHtml('expenses/approve', 'Review Claims', $siteId)
+                );
+                break;
+
+            case 'changed':
+                // 📧 The claimant changed a claim the approvers were already
+                //    sent: they get it again, with the new PDF.
+                $recipients = self::getApproverEmails((int) $claim['deptID'], $siteId, (int) $claim['userID']);
+                $subject    = '[' . $siteName . '] Expense Claim #' . $claimID . ' was changed';
+                $body       = self::buildHtml(
+                    'Expense Claim Changed',
+                    '<p>This expense claim has been changed by the person who made it, before anybody decided on it. The figures below, and the attached form, replace the ones you were sent before.</p>'
                     . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
                     . self::linkHtml('expenses/approve', 'Review Claims', $siteId)
                 );
@@ -156,8 +181,8 @@ class ExpenseMailer
                 break;
 
             case 'rejected':
-                // 📧 Notify claimant
-                $recipients   = [$claim['claimantEmail']];
+                // 📧 Notify claimant + the department's approvers
+                $recipients   = array_merge([$claim['claimantEmail']], self::getApproverEmails((int) $claim['deptID'], $siteId));
                 $approverName = htmlspecialchars($extra['approverName'] ?? 'An approver', ENT_QUOTES, 'UTF-8');
                 $subject      = '[' . $siteName . '] Expense Claim #' . $claimID . ' Not Approved';
                 $body         = self::buildHtml(

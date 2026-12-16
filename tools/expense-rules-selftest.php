@@ -748,8 +748,8 @@ check(
         && str_contains($mailer, "\$stmt->bind_param('iii', \$deptID, \$siteId, \$exceptUserId);") === true
 );
 check(
-    '…while the two that only report what happened ("withdrawn", "reimbursed") still go to every approver',
-    substr_count($mailer, "self::getApproverEmails((int) \$claim['deptID'], \$siteId)") === 2
+    '…while the three that only report what happened ("withdrawn", "reimbursed", "rejected") still go to every approver',
+    substr_count($mailer, "self::getApproverEmails((int) \$claim['deptID'], \$siteId)") === 3
 );
 check(
     'the dashboard\'s "Pending Claims" number leaves the administrator\'s own claims out, like the list it links to',

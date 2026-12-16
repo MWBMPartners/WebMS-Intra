@@ -181,7 +181,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-circle-info mt-1"></i>
         <div>
             <!-- #954: until 13 November 2026 nothing in the portal could open this PDF, so "can be used" could not be followed. -->
-            <strong>Tip:</strong> The portal makes a PDF summary of your claim when you submit it, and makes it again when you change the claim and each time it moves on (approved, not approved, paid). Withdrawing a claim does not remake it. Open it from the claim's own page, under Generated PDF, to keep for your records. Only the newest version is kept: each one replaces the one before, so the link always gives you the latest.
+            <strong>Tip:</strong> The portal makes a PDF summary of your claim when you submit it, and makes it again when you change the claim and each time it moves on (approved, not approved, paid). Withdrawing a claim does not remake it. Open it from the claim's own page, under Generated PDF, to keep for your records. The link always gives you the newest version.
         </div>
     </div>
 
