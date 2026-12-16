@@ -484,5 +484,38 @@ check('E another organisation\'s duty cannot be edited from here', $db->query("S
 $post('/rota/slot-save', ['delete' => (string) $foreignSlot]);
 check('E ...or deleted from here', $count("SELECT COUNT(*) FROM tblRotaSlot WHERE slotID = {$foreignSlot}"), 1);
 
+echo "F. What a member meets\n";
+$post('/rota/role-types', ['action' => 'restore', 'roleTypeID' => (string) $used]);
+$day = DateTimeImmutable::createFromFormat('!Y-m-d', $soon, new DateTimeZone('UTC'))->format('l, j F Y');
+$signInAs($bob);
+$mine = $http('GET', '/rota');
+check('F /rota answers', $mine['status'], 200);
+check('F their own duty is dated in words', preg_match('#<div class="col-md-3"><strong>' . preg_quote($day, '#') . '</strong></div>#', $mine['body']), 1);
+check('F ...and not as a row of digits', str_contains($mine['body'], '<strong>' . $soon . '</strong>'), false);
+foreach (['/rota/manage', '/rota/role-types', '/visitors', '/visitors/new', '/visitors/my-follow-ups', '/rota/swap?slot=999999'] as $path) {
+    $r = $http('GET', $path);
+    check("F {$path} is refused with 403", $r['status'], 403);
+    check("F {$path} is refused with a whole page", str_contains(strtolower($r['body']), '<!doctype html') && str_contains($r['body'], '</html>'), true);
+}
+$r = $http('GET', '/worship');
+check('F /worship opens the presentations list', [$r['status'], str_contains($r['body'], 'Worship presentations')], [200, true]);
+check('F a member is not offered "New plan"', str_contains($r['body'], '?new=1'), false);
+check('F with no service types the head-count form says so', str_contains($http('GET', '/attendance/record')['body'], 'No service types yet'), true);
+
+$db->query("INSERT INTO tblEvents (siteID, eventName, eventSlug, startDateTime, timezone) VALUES ({$siteId}, 'Mine {$tag}', 'mine-{$tag}', NOW() + INTERVAL 7 DAY, 'Europe/London'), ({$siteId}, 'Theirs {$tag}', 'theirs-{$tag}', NOW() + INTERVAL 7 DAY, 'Europe/London')");
+$myEvent = (int) $db->query("SELECT eventID FROM tblEvents WHERE eventSlug = 'mine-{$tag}'")->fetch_row()[0];
+register_shutdown_function(static function () use ($db, $siteId, $tag): void {
+    $db->query("DELETE FROM tblEvents WHERE siteID = {$siteId} AND eventSlug IN ('mine-{$tag}', 'theirs-{$tag}')");
+});
+$db->query("INSERT INTO tblEventCoordinators (eventID, userID) VALUES ({$myEvent}, {$bob['id']})");
+$r = $http('GET', '/worship');
+check('F a coordinator is offered "New plan" (proves the member check could fail)', str_contains($r['body'], '?new=1'), true);
+$form = $http('GET', '/worship/plan?new=1')['body'];
+check('F the new-plan form lists the event they coordinate, by name', str_contains($form, '<option value="' . $myEvent . '">Mine ' . $tag), true);
+check('F ...and not an event they do not coordinate', str_contains($form, 'Theirs ' . $tag), false);
+check('F ...and asks for no event number', str_contains($form, 'type="number" name="eventID"'), false);
+$signInAs($admin);
+check('F an administrator is offered both events', [str_contains($http('GET', '/worship/plan?new=1')['body'], 'Mine ' . $tag), str_contains($http('GET', '/worship/plan?new=1')['body'], 'Theirs ' . $tag)], [true, true]);
+
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

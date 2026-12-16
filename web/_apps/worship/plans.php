@@ -2,7 +2,7 @@
 // Path: _apps/worship/plans.php
 /**
  * -----------------------------------------------------------------------------
- * Worship — Service Plans list 🎶 (#308 Phase 1)
+ * Worship — Worship presentations list 🎶 (#308 Phase 1)
  * -----------------------------------------------------------------------------
  * Login-required list of all service plans for the active site. Shows each
  * plan with item count, last-updated, and link to view/edit.
@@ -66,13 +66,33 @@ $result = $stmt->get_result();
 while ($r = $result->fetch_assoc()) { $plans[] = $r; }
 $stmt->close();
 
-$pageTitle = 'Service Plans';
+// ➕ "New plan" is offered only to somebody worship/plan-save.php would accept
+//    one from: an administrator, or a coordinator of one of this organisation's
+//    events. A member used to fill in the form and get a bare "Forbidden".
+$mayCreate = App::isAdmin() === true;
+if ($mayCreate === false) {
+    $viewerId = (int) ($_SESSION['user_id'] ?? 0);
+    $coord = $mysqli->prepare(
+        'SELECT 1 FROM `tblEventCoordinators` `ec` JOIN `tblEvents` `e` ON `e`.`eventID` = `ec`.`eventID` '
+        . 'WHERE `ec`.`userID` = ? AND `ec`.`revokedAt` IS NULL AND `e`.`siteID` = ? AND `e`.`isDeleted` = 0 AND `e`.`externalFeedID` IS NULL LIMIT 1'
+    );
+    $coord->bind_param('ii', $viewerId, $siteId);
+    $coord->execute();
+    $mayCreate = $coord->get_result()->fetch_row() !== null;
+    $coord->close();
+}
+
+// The app has a second, different thing called Service Plans (the run sheet),
+// so this one is named for what it holds.
+$pageTitle = 'Worship presentations';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1 class="h4 mb-0"><i class="fa-solid fa-music me-2 text-primary"></i>Service Plans</h1>
+        <h1 class="h4 mb-0"><i class="fa-solid fa-music me-2 text-primary"></i>Worship presentations</h1>
+        <?php if ($mayCreate === true): ?>
         <a href="<?php echo htmlspecialchars(Site::url('worship/plan'), ENT_QUOTES, 'UTF-8'); ?>?new=1" class="btn btn-sm btn-primary"><i class="fa-solid fa-plus me-1"></i>New plan</a>
+        <?php endif; ?>
     </div>
 
     <div class="btn-group btn-group-sm mb-3" role="group">
@@ -84,7 +104,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php if (count($plans) === 0): ?>
         <div class="alert alert-info small">
             <?php if ($filter === 'active'): ?>
-                No active service plans yet. <a href="<?php echo htmlspecialchars(Site::url('worship/plan'), ENT_QUOTES, 'UTF-8'); ?>?new=1">Create your first plan</a>.
+                No worship presentations yet.<?php if ($mayCreate === true): ?> <a href="<?php echo htmlspecialchars(Site::url('worship/plan'), ENT_QUOTES, 'UTF-8'); ?>?new=1">Create your first plan</a>.<?php endif; ?>
             <?php else: ?>
                 No plans in this view.
             <?php endif; ?>

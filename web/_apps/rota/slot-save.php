@@ -3,7 +3,7 @@
 /**
  * Rota — duty (slot) add / edit / delete handler (POST-only).
  *
- * Every outcome, good or bad, is said on Manage Rota through `$_SESSION['rota_flash']`.
+ * Every outcome, good or bad, is said on Manage Rota through `$_SESSION['rota_manage_flash']`.
  * This handler used to catch every failure, log it and redirect, so a mistyped
  * date looked exactly like a duty that had been added.
  *
@@ -16,13 +16,14 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    Router::renderError(403);
+    exit();
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400);
@@ -34,7 +35,7 @@ $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
 $finish = static function (string $type, string $message, string $query = ''): never {
-    $_SESSION['rota_flash'] = ['type' => $type, 'message' => $message];
+    $_SESSION['rota_manage_flash'] = ['type' => $type, 'message' => $message];
     header('Location: ' . Site::url('rota/manage') . $query);
     exit();
 };

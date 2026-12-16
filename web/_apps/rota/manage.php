@@ -12,13 +12,14 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\RotaSwaps;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    Router::renderError(403);
+    exit();
 }
 
 $db     = App::db();
@@ -113,8 +114,8 @@ if ($editing !== null) {
 }
 
 // 💬 What slot-save.php had to say, shown once.
-$rotaFlash = $_SESSION['rota_flash'] ?? null;
-unset($_SESSION['rota_flash']);
+$rotaFlash = $_SESSION['rota_manage_flash'] ?? null;
+unset($_SESSION['rota_manage_flash']);
 
 $pageTitle   = 'Manage Rota';
 $pageSection = 'rota';

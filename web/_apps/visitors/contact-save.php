@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -24,8 +25,8 @@ Auth::requireLogin();
 //    role the app already names for this work. Every page and handler here
 //    asks the same question.
 if (App::isAdmin() === false && App::can(Capabilities::VISITORS_FOLLOW_UP) === false) {
-    http_response_code(403);
-    exit('This area is restricted to the visitor follow-up team.');
+    Router::renderError(403);
+    exit();
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400);

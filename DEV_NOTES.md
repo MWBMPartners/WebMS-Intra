@@ -25528,3 +25528,7 @@ is a warning, not a rule, so two presses at the same moment can still both save.
 is `0` (a missing row counts as on). `Capabilities::holders()` lists who holds a permission in an organisation; it
 leaves out the global administrator's automatic access. `Portal\Core\VisitorNotice` e-mails those holders, or the
 organisation's administrators when nobody holds it. `visitors.coordinator_role` is no longer read.
+
+### Members on phones: rota, worship, attendance (migration 317)
+
+My volunteering read event teams only, so a member with rota duties was told they were not rostered for anything; it now reads `tblRotaSlot` too. Rota and visitor refusals go through `Router::renderError(403)` instead of a bare sentence. Manage Rota's message moved to its own session key, because `/rota` already uses `rota_flash` as plain text. Driven by section F of `tools/rota-manage-selftest.php` and two rows of `tools/my-volunteering-selftest.php`.

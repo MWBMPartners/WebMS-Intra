@@ -26,8 +26,10 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AppRegistry;
 use Portal\Core\Auth;
 use Portal\Core\Events;
+use Portal\Core\RotaSwaps;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -47,6 +49,28 @@ $siteId = Site::id();
 // 🛠️ The query lives in Events::volunteeringFor() (#547): it used to sit here, where no test
 //    could run it, and it broke MySQL 8's strict grouping rule on every visit.
 $events = Events::volunteeringFor($mysqli, $userId, $siteId);
+
+// 🗓️ This person's own duties from the Duty Roster, for the next eight weeks.
+//    This page used to read event teams only, so a member with two duties was
+//    told they were not rostered for anything. "Today" is the organisation's
+//    date, asked where the Duty Roster asks it.
+$duties = [];
+if (AppRegistry::isEnabled('rota') === true) {
+    $dutyFrom = RotaSwaps::today($siteId);
+    $dutyTo   = (new \DateTimeImmutable($dutyFrom, new \DateTimeZone('UTC')))->modify('+8 weeks')->format('Y-m-d');
+    $stmt = $mysqli->prepare(
+        'SELECT `s`.`slotDate`, `s`.`startTime`, `s`.`endTime`, `r`.`name` AS `roleName` '
+        . 'FROM `tblRotaSlot` `s` JOIN `tblRotaRoleType` `r` ON `r`.`roleTypeID` = `s`.`roleTypeID` '
+        . 'WHERE `s`.`siteID` = ? AND `s`.`assignedToID` = ? AND `s`.`slotDate` >= ? AND `s`.`slotDate` <= ? '
+        . 'ORDER BY `s`.`slotDate`, `s`.`startTime` LIMIT 30'
+    );
+    if ($stmt !== false) {
+        $stmt->bind_param('iiss', $siteId, $userId, $dutyFrom, $dutyTo);
+        $stmt->execute();
+        $duties = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+    }
+}
 
 // 📚 Per-event: documents + team. Done as separate queries (one per event)
 //     because the list is small (≤30 events) and MySQL doesn't have a
@@ -103,6 +127,29 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         Everything you need for the events you're rostered on — schedule, your role, the team
         you're serving with, and any documents your coordinator has shared.
     </p>
+
+    <?php if (count($duties) > 0): ?>
+        <div class="card shadow-sm mb-4" id="my-duty-roster">
+            <div class="card-header"><h2 class="h5 mb-0"><i class="fa-solid fa-calendar-week me-2"></i>Your duty roster</h2></div>
+            <div class="card-body">
+                <ul class="list-unstyled mb-3">
+                    <?php foreach ($duties as $d):
+                        $day  = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $d['slotDate'], new \DateTimeZone('UTC'));
+                        $line = ($day === false ? (string) $d['slotDate'] : $day->format('l, j F Y'));
+                        if ($d['startTime'] !== null) {
+                            $line .= ', ' . substr((string) $d['startTime'], 0, 5);
+                            if ($d['endTime'] !== null) {
+                                $line .= '–' . substr((string) $d['endTime'], 0, 5);
+                            }
+                        }
+                    ?>
+                        <li class="mb-2"><strong><?php echo htmlspecialchars((string) $d['roleName'], ENT_QUOTES, 'UTF-8'); ?></strong><br><span class="text-muted small"><?php echo htmlspecialchars($line, ENT_QUOTES, 'UTF-8'); ?></span></li>
+                    <?php endforeach; ?>
+                </ul>
+                <a class="btn btn-sm btn-outline-primary" href="<?php echo htmlspecialchars(Site::url('rota'), ENT_QUOTES, 'UTF-8'); ?>">Open the Duty Roster</a>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <?php if (count($events) === 0): ?>
         <div class="alert alert-info">

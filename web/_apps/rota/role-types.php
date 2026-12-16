@@ -11,13 +11,14 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    Router::renderError(403);
+    exit();
 }
 
 $db     = App::db();

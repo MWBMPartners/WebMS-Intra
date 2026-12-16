@@ -12254,3 +12254,15 @@ INSERT IGNORE INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defau
     (NULL, 'visitors.public_capture_needs_robot_check', '1', '1', 0);
 
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('316_visitor_form_needs_robot_check.sql');
+
+-- =============================================================================
+-- 317: the address /worship
+-- =============================================================================
+-- Only /worship/plans was registered, so /worship answered "page not found".
+-- It now opens the same list. Safe to run twice.
+-- =============================================================================
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('worship', 'worship/plans.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('317_worship_address.sql');

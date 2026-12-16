@@ -65,6 +65,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\RotaSwaps;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -94,12 +95,12 @@ if ($stmt !== false) {
     $stmt->close();
 }
 if ($slot === null || (int) $slot['assignedToID'] !== $userId) {
-    http_response_code(403);
-    exit('You can only request swaps for your own duties.');
+    Router::renderError(403);
+    exit();
 }
 if (strcmp((string) $slot['slotDate'], RotaSwaps::today($siteId)) < 0) {
-    http_response_code(403);
-    exit('That duty\'s date has already passed, so it cannot be swapped.');
+    Router::renderError(403);
+    exit();
 }
 
 $flash         = '';

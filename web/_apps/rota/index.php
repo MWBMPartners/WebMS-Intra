@@ -138,6 +138,17 @@ $dutyText = static function (array $w): string {
     return $text;
 };
 
+/**
+ * A duty's date in words: "Saturday, 19 December 2026". The one way this page
+ * writes a day, for the member's own duties and for the full roster. The date
+ * has no time or zone of its own, so it is read and written in UTC.
+ */
+$dayWords = static function (string $slotDate): string {
+    $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $slotDate, new \DateTimeZone('UTC'));
+
+    return $day === false ? $slotDate : $day->format('l, j F Y');
+};
+
 $pageTitle   = 'Duty Roster';
 $pageSection = 'rota';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Duty Roster' => ''];
@@ -298,7 +309,7 @@ $respondUrl = Site::url('rota/swap-respond');
             <div class="portal-data-list">
                 <?php foreach ($mySlots as $s): ?>
                     <div class="row py-2 align-items-center border-bottom">
-                        <div class="col-md-3"><strong><?php echo htmlspecialchars((string) $s['slotDate'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
+                        <div class="col-md-3"><strong><?php echo htmlspecialchars($dayWords((string) $s['slotDate']), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                         <div class="col-md-3">
                             <span class="badge" style="background:<?php echo htmlspecialchars((string) $s['colorHex'], ENT_QUOTES, 'UTF-8'); ?>;color:#fff;">
                                 <?php echo htmlspecialchars((string) $s['roleName'], ENT_QUOTES, 'UTF-8'); ?>
@@ -330,7 +341,7 @@ $respondUrl = Site::url('rota/swap-respond');
             <p class="text-muted mb-0">No duties scheduled. <?php if (App::isAdmin() === true): ?>Go to <a href="<?php echo htmlspecialchars(Site::url('rota/manage'), ENT_QUOTES, 'UTF-8'); ?>">manage</a> to add some.<?php endif; ?></p>
         <?php else: ?>
             <?php foreach ($roster as $date => $slots): ?>
-                <h3 class="h6 mt-3"><?php echo htmlspecialchars(date('l, j F Y', strtotime((string) $date)), ENT_QUOTES, 'UTF-8'); ?></h3>
+                <h3 class="h6 mt-3"><?php echo htmlspecialchars($dayWords((string) $date), ENT_QUOTES, 'UTF-8'); ?></h3>
                 <div class="portal-data-list">
                     <?php foreach ($slots as $s): ?>
                         <div class="row py-1 border-bottom small">

@@ -293,7 +293,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </a>
 </div>
 
-<?php if ($editSession === null): ?>
+<?php if (count($allServiceTypes) === 0): ?>
+    <div class="alert alert-info">
+        No service types yet. An administrator adds them under
+        <?php if (App::isAdmin() === true): ?><a href="<?php echo htmlspecialchars(Site::url('attendance/manage'), ENT_QUOTES, 'UTF-8'); ?>">Manage Types</a>.<?php else: ?>Manage Types.<?php endif; ?>
+    </div>
+<?php endif; ?>
+
+<?php if ($editSession === null && count($allServiceTypes) > 0): ?>
     <!-- 📑 Copy from last session — visible only when creating a new session -->
     <div class="mb-3">
         <p class="text-muted small mb-2">
