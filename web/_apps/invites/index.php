@@ -11,13 +11,15 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    // The portal's own "Access denied" page, not a blank one with one word on it.
+    Router::renderError(403);
+    exit();
 }
 
 $db     = App::db();
@@ -57,6 +59,18 @@ $status = static function (array $r) use ($now): array {
     return ['Pending', 'info'];
 };
 
+// 🔗 Links whose e-mail could not be sent (invites/save.php). Taken OUT of the
+//    session here, before anything is drawn, so they are shown once and only
+//    once; the page is not to be kept by anything.
+$linksOnce = $_SESSION['invite_links_once'] ?? [];
+unset($_SESSION['invite_links_once']);
+if (is_array($linksOnce) === false) {
+    $linksOnce = [];
+}
+if ($linksOnce !== []) {
+    header('Cache-Control: private, no-store');
+}
+
 $pageTitle   = 'Invitations';
 $pageSection = 'invites';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Invitations' => ''];
@@ -71,6 +85,45 @@ $csrf = Auth::csrfToken();
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('invites/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>New invitation</a>
 </div>
+
+<?php
+// 💬 What the save page said. Read and removed here, so it is shown once.
+$inviteMessage = is_string($_SESSION['flash_msg'] ?? null) === true ? $_SESSION['flash_msg'] : '';
+$inviteType    = in_array($_SESSION['flash_type'] ?? '', ['success', 'danger', 'warning', 'info'], true) === true ? $_SESSION['flash_type'] : 'info';
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+if ($inviteMessage !== ''): ?>
+    <div class="alert alert-<?php echo $inviteType; ?>" role="alert"><?php echo htmlspecialchars($inviteMessage, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
+
+<?php if ($linksOnce !== []): ?>
+    <div class="card border-warning mb-4" data-invite-links-once>
+        <div class="card-body">
+            <h2 class="h5">Give these links to the people you invited</h2>
+            <p class="mb-3">They were not e-mailed, and they will not be shown again. Each link works once, for the person it names.</p>
+            <?php foreach ($linksOnce as $n => $one): ?>
+                <label class="form-label" for="invite-link-<?php echo (int) $n; ?>"><?php echo htmlspecialchars((string) ($one['email'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></label>
+                <div class="input-group mb-3">
+                    <input type="text" class="form-control" id="invite-link-<?php echo (int) $n; ?>" readonly data-portal-select-on-click
+                           value="<?php echo htmlspecialchars((string) ($one['url'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                    <button type="button" class="btn btn-outline-secondary" data-invite-copy="invite-link-<?php echo (int) $n; ?>">Copy</button>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+    document.querySelectorAll('[data-invite-copy]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var box = document.getElementById(button.getAttribute('data-invite-copy'));
+            box.select();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(box.value).then(function () { button.textContent = 'Copied'; });
+            } else if (document.execCommand('copy')) {
+                button.textContent = 'Copied';
+            }
+        });
+    });
+    </script>
+<?php endif; ?>
 
 <?php if (count($invites) === 0): ?>
     <div class="alert alert-info">No invitations sent yet.</div>

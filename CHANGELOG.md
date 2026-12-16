@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- **Invitations that can be used (people sweep P2).** The message follows `Mailer::lastOutcome()`, an unsent link is shown once on /invites, an existing account signs in to accept, and the invitation pages answer refusals in the portal's own page.
 - **The last administrator cannot be removed (people sweep P1).** `AccountGuard::whyWouldLeaveNoAdministrator()` is asked inside the transaction by User management, the users API, Offboarding and an organisation's users page.
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.

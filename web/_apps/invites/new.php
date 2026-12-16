@@ -14,13 +14,15 @@ use Portal\Core\Auth;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicWebsiteSetup;
 use Portal\Core\Roles;
+use Portal\Core\Router;
 use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
 if (App::isAdmin() === false) {
-    http_response_code(403);
-    exit('Forbidden');
+    // The portal's own "Access denied" page, not a blank one with one word on it.
+    Router::renderError(403);
+    exit();
 }
 
 $settings = App::settings();

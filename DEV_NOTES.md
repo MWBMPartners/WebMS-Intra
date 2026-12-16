@@ -6,6 +6,11 @@
 ---
 
 
+### Invitations: unsent links and existing accounts (people sweep P2)
+
+An invitation whose e-mail was neither sent nor kept in the queue has its plain link put in the session for one showing on `/invites`; it is never stored in the database. `invites/accept.php` asks whether the invited address already has an account before drawing anything: such a person signs in and presses Accept, and membership, role (with the D-093 check under its lock) and the invitation's own row are written in one transaction. Test: `tools/invite-delivery-selftest.php`.
+
+
 ### The last administrator cannot be removed (people sweep P1)
 
 `AccountGuard::whyWouldLeaveNoAdministrator()` is the one rule. A writer that can switch an account off, take an administrator flag away or end a membership calls it inside its transaction, before the write and before any other lock on an account row: it locks the administrators' rows in number order and re-reads the flags with locking reads, so two administrators demoting each other at once cannot both succeed. An erasure run on request is not covered. Test: `tools/last-admin-selftest.php`.
