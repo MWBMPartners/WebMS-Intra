@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- Invitation acceptance says nothing about an existing account to anybody not signed in as it (people sweep P2 follow-up); the seven new self-tests of this branch are wired into portal-selftests.yml.
 - **Two-step sign-in can be required for administrators (D-241).** `auth.twoStep.requireAdmins`, seeded off (migration 312), enforced in front of the router by `Portal\Core\AdminTwoStep`.
 - **Small items (people sweep P10).** Role names on the invitation form; the unread `auth.passkeySupport` setting is removed (migration 311).
 - **Announcements polish (people sweep P9).** Excerpts come from the rendered text (`Markdown::excerpt()`); a refused save keeps the typed title and body for one redraw.

@@ -2984,17 +2984,17 @@ $throwAtGrant = ["    public static function initSessionSite(int \$userId, \\mys
 $plantAuth($throwAtGrant);
 $k10 = $inviteJourney(INVITEES_902[0], ip(126));
 $unplant();
-ok('K33 an invitation whose sign-in fails after the account is made (the organisation could not be read) says the account WAS created and to sign in, never "already in use", and takes back the half-made sign-in',
+ok('K33 an invitation whose sign-in fails after the account is made (the organisation could not be read) says the account WAS created and to sign in, never "could not be created", and takes back the half-made sign-in',
     $k10['form']['status'] === 200 && $k10['in']['status'] === 200 && $k10['id'] > 0 && str_contains($k10['in']['body'], 'Your account has been created') === true
-        && str_contains($k10['in']['body'], 'already in use') === false && array_key_exists('user_id', (array) $k10['now']) === false,
+        && str_contains($k10['in']['body'], 'could not be created') === false && array_key_exists('user_id', (array) $k10['now']) === false,
     describe($k10['form']) . ' then ' . describe($k10['in']) . '; new account ' . $k10['id'] . '; body: ' . mb_substr(trim(strip_tags($k10['in']['body'])), 0, 160));
 $plantAuth($throwAtGrant);
 $wasAccept = $plantFile('_apps/invites/accept.php', 'if ($committed === true) {', 'if (false) {');
 $p9 = $inviteJourney(INVITEES_902[1], ip(127));
 $unplantFile('_apps/invites/accept.php', $wasAccept);
 $unplant();
-ok('K34 PLANT, accept.php\'s #902 branch switched off: the same failure tells a person whose account WAS made that their username is taken, so K33 can fail',
-    $p9['id'] > 0 && str_contains($p9['in']['body'], 'already in use') === true,
+ok('K34 PLANT, accept.php\'s #902 branch switched off: the same failure tells a person whose account WAS made that it could not be created, so K33 can fail',
+    $p9['id'] > 0 && str_contains($p9['in']['body'], 'could not be created with these details') === true,
     describe($p9['in']) . '; new account ' . $p9['id']);
 
 // The scratch copy goes back to exactly what was copied, stubs and all removed.

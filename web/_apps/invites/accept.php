@@ -94,12 +94,20 @@ if ($valid === false) {
 }
 
 // 👤 Does the invited address already belong to an account (people sweep P2)?
-//    It used to get the new-account form and then "That username or email is
-//    already in use", with no way to accept at all. Such a person signs in and
-//    accepts as themselves. Whoever holds this link was sent it at that
-//    address, so saying the address has an account tells them nothing new.
+//    Only the person SIGNED IN AS that account is told so, and only they are
+//    offered "Accept". Everybody else holding the link (signed out, signed in
+//    as somebody else, or the account is switched off) gets exactly the page an
+//    address with no account gets: a link can be forwarded or read over a
+//    shoulder, and "this address has an account", or "it is switched off", is
+//    not theirs to learn. The form below offers "sign in" to everybody, so the
+//    member still has a way in.
+//    `emailAddress` has a unique key today; the ORDER BY keeps the choice fixed,
+//    and on a usable account, should that ever not hold.
 $existing = null;
-$stmt = App::db()->prepare('SELECT `userID`, `isActive` FROM `tblUsers` WHERE `emailAddress` = ? LIMIT 1');
+$stmt = App::db()->prepare(
+    'SELECT `u`.`userID`, `u`.`isActive` FROM `tblUsers` `u` WHERE `u`.`emailAddress` = ? '
+    . 'ORDER BY (`u`.`isActive` = 1 AND NOT ' . AccountMerge::mergedAwaySql('`u`') . ') DESC, `u`.`userID` LIMIT 1'
+);
 $stmt->bind_param('s', $invite['email']);
 $stmt->execute();
 $existing = $stmt->get_result()->fetch_assoc();
@@ -107,10 +115,10 @@ $stmt->close();
 $signedInAs = (int) ($_SESSION['user_id'] ?? 0);
 $acceptPath = 'auth/invite?token=' . $token;
 
-if ($existing !== null) {
+if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['userID'] && (int) $existing['isActive'] === 1) {
     $existingId = (int) $existing['userID'];
     $problem    = '';
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && $signedInAs === $existingId && (int) $existing['isActive'] === 1) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
             $problem = 'Form expired — please reload the page.';
         } else {
@@ -213,25 +221,19 @@ if ($existing !== null) {
         echo '<div class="alert alert-danger">' . htmlspecialchars($problem, ENT_QUOTES, 'UTF-8') . '</div>';
     }
     $shownEmail = htmlspecialchars((string) $invite['email'], ENT_QUOTES, 'UTF-8');
-    if ((int) $existing['isActive'] !== 1) {
-        echo '<p>The account for ' . $shownEmail . ' is switched off, so this invitation cannot be accepted. Please ask the person who invited you.</p>';
-    } elseif ($signedInAs === $existingId) {
-        echo '<p>You are signed in as ' . $shownEmail . '. Press the button to accept.</p>'
-           . '<form method="post"><input type="hidden" name="csrf_token" value="' . htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8') . '">'
-           . '<input type="hidden" name="token" value="' . htmlspecialchars($token, ENT_QUOTES, 'UTF-8') . '">'
-           . '<button type="submit" class="btn btn-primary">Accept the invitation</button></form>';
-    } elseif ($signedInAs > 0) {
-        echo '<p>This invitation is for ' . $shownEmail . ', and you are signed in as somebody else. Sign out, sign in as '
-           . $shownEmail . ', and open the link again.</p>'
-           . '<a class="btn btn-primary" href="' . htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8') . '">Sign out</a>';
-    } else {
-        echo '<p>You already have an account with ' . $shownEmail . '. Sign in, and you will come back here to accept.</p>'
-           . '<a class="btn btn-primary" href="' . htmlspecialchars(Site::url('login') . '?redirect=' . rawurlencode(Site::url($acceptPath)), ENT_QUOTES, 'UTF-8') . '">Sign in to accept</a>';
-    }
+    echo '<p>You are signed in as ' . $shownEmail . '. Press the button to accept.</p>'
+       . '<form method="post"><input type="hidden" name="csrf_token" value="' . htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8') . '">'
+       . '<input type="hidden" name="token" value="' . htmlspecialchars($token, ENT_QUOTES, 'UTF-8') . '">'
+       . '<button type="submit" class="btn btn-primary">Accept the invitation</button></form>';
     echo '</div></div>';
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
     exit();
 }
+
+// One sentence for a user name that is taken AND for an address that already
+// has an account, so the answer does not say which it was.
+$notCreated = 'Your account could not be created with these details. Try a different username. '
+    . 'If you already have an account here, sign in first and then open this link again.';
 
 // What is shown back in the two boxes after a refused submit (never a password).
 $typedName     = is_string($_POST['fullName'] ?? null) === true ? trim($_POST['fullName']) : '';
@@ -263,6 +265,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flashType = 'danger';
         } elseif ($pwCheck['valid'] === false) {
             $flash = 'Password does not meet policy: ' . implode(' ', $pwCheck['errors']);
+            $flashType = 'danger';
+        } elseif ($existing !== null) {
+            // Refused after the same checks a new address gets, in the same words
+            // as a taken user name. Nothing is written.
+            $flash = $notCreated;
             $flashType = 'danger';
         } else {
             $db = App::db();
@@ -470,7 +477,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // to the client. Log it server-side and show a generic
                     // message instead, mirroring auth/reset-password/save.php.
                     Logger::errorPlatform('Invites', 'Error', 'INVITE_ACCEPT_FAIL', $e->getMessage(), '');
-                    $flash = 'That username or email is already in use.';
+                    $flash = $notCreated;
                     $flashType = 'danger';
                 }
             }
@@ -552,6 +559,11 @@ button{margin-top:1rem;padding:.625rem 1.25rem;background:var(--primary);color:#
                autocomplete="new-password">
         <button type="submit">Create my account</button>
     </form>
+    <?php if ($signedInAs > 0): ?>
+        <p class="muted">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">Sign out</a>, sign in with it, and open this link again.</p>
+    <?php else: ?>
+        <p class="muted">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('login') . '?redirect=' . rawurlencode(Site::url($acceptPath)), ENT_QUOTES, 'UTF-8'); ?>">Sign in to accept</a></p>
+    <?php endif; ?>
 </div>
 </body>
 </html>

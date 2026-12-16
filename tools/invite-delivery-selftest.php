@@ -13,7 +13,9 @@
  *     phone-keyboard attributes; the welcome message is drawn as markdown.
  *  C. An address that already has an account here gets no invitation.
  *  D. An invitation to an address with an account: sign in to accept, the role
- *     is granted; somebody signed in as another person cannot accept it.
+ *     is granted. To anybody not signed in as that account the page, and the
+ *     answer to a submitted form, are the same as for an address with no
+ *     account: nothing says that it exists or that it is switched off.
  *  E. An unusable link and a member on /invites get the portal's own pages.
  *
  * WHAT IT CANNOT PROVE: an e-mail that really is sent or queued (the other two
@@ -392,16 +394,40 @@ head('D. An invitation that meets an existing account');
 $other = $make('other', 0);
 $tok = $seed('ben@idv.invalid', 'volunteer', $admin);
 $roles = static fn (int $id): int => one($db, "SELECT COUNT(*) FROM `tblUserRoles` ur JOIN `tblRoles` r ON r.`roleID` = ur.`roleID` WHERE ur.`userID` = ? AND r.`roleKey` = 'volunteer'", 'i', [$id]);
+// What a page says, with the four things that differ between any two
+// invitations (link, address, form token, script nonce) taken out.
+$said = static function (string $body, string $token, string $email): string {
+    $body = str_replace([$token, rawurlencode($token), $email], ['TOKEN', 'TOKEN', 'ADDRESS'], $body);
+    $body = (string) preg_replace(['/name="csrf_token" value="[^"]*"/', '/nonce="[^"]*"/'], ['CSRF', 'NONCE'], $body);
+    return $body;
+};
+$tokNew = $seed('nobody-yet@idv.invalid', 'volunteer', $admin);
 $signIn(null);
 $p = $http('GET', '/auth/invite?token=' . $tok);
-check('D1 signed out: offered "Sign in to accept", not a new-account form', $p['status'] === 200 && str_contains($p['body'], 'Sign in to accept') && str_contains($p['body'], 'name="username"') === false);
+$q = $http('GET', '/auth/invite?token=' . $tokNew);
+check('D1 signed out: the same page as for an address with no account', $p['status'] === 200 && $q['status'] === 200
+    && $said($p['body'], $tok, 'ben@idv.invalid') === $said($q['body'], $tokNew, 'nobody-yet@idv.invalid'));
+check('D1b and that page offers signing in to accept', str_contains($p['body'], 'Sign in to accept') && str_contains($p['body'], 'You already have an account') === false);
 $signIn('other');
 $p = $http('GET', '/auth/invite?token=' . $tok);
-check('D2 signed in as somebody else: told to sign in as the invited person, no button', str_contains($p['body'], 'signed in as somebody else') && str_contains($p['body'], 'Accept the invitation') === false);
-$csrf = $tokenOn($p['body']);
-$http('POST', '/auth/invite?token=' . $tok, ['csrf_token' => $csrf, 'token' => $tok]);
-check('D3 and a posted acceptance from them changes nothing', $roles($other) === 0 && $roles($ben) === 0
+$q = $http('GET', '/auth/invite?token=' . $tokNew);
+check('D2 signed in as somebody else: the same page as for an address with no account, no Accept button', $p['status'] === 200
+    && $said($p['body'], $tok, 'ben@idv.invalid') === $said($q['body'], $tokNew, 'nobody-yet@idv.invalid')
+    && str_contains($p['body'], 'Accept the invitation') === false);
+$users = one($db, 'SELECT COUNT(*) FROM `tblUsers`');
+$form = static fn (string $body, string $t, string $name): array => ['csrf_token' => $tokenOn($body), 'token' => $t,
+    'fullName' => 'Somebody', 'username' => $name, 'password' => $password, 'passwordConfirm' => $password];
+$p = $http('GET', '/auth/invite?token=' . $tok);
+$p = $http('POST', '/auth/invite?token=' . $tok, $form($p['body'], $tok, 'idv-untaken'));
+check('D3 a submitted form for that address makes no account and changes nothing', one($db, 'SELECT COUNT(*) FROM `tblUsers`') === $users
+    && $roles($other) === 0 && $roles($ben) === 0
     && one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ? AND `acceptedAt` IS NULL', 's', [hash('sha256', $tok)]) === 1);
+$q = $http('GET', '/auth/invite?token=' . $tokNew);
+$q = $http('POST', '/auth/invite?token=' . $tokNew, $form($q['body'], $tokNew, 'idv-ben'));
+preg_match('#<div class="flash flash-danger">(.*?)</div>#s', $p['body'], $f1);
+preg_match('#<div class="flash flash-danger">(.*?)</div>#s', $q['body'], $f2);
+check('D3b and is refused in the same words as a taken user name on an address with no account', isset($f1[1], $f2[1])
+    && $f1[1] === $f2[1] && str_contains($f1[1], 'could not be created with these details'), ($f1[1] ?? '-') . ' | ' . ($f2[1] ?? '-'));
 // Through the real sign-in page, with the come-back address the button carries.
 @unlink($jar);
 $p = $http('GET', '/auth/invite?token=' . $tok);
@@ -423,7 +449,12 @@ run($db, 'UPDATE `tblUsers` SET `isActive` = 0 WHERE `userID` = ?', 'i', [$off])
 $tokOff = $seed('switchedoff@idv.invalid', 'user', $admin);
 $signIn(null);
 $p = $http('GET', '/auth/invite?token=' . $tokOff);
-check('D9 a switched-off account is told so and is not switched on', str_contains($p['body'], 'is switched off') && one($db, 'SELECT `isActive` FROM `tblUsers` WHERE `userID` = ?', 'i', [$off]) === 0);
+$q = $http('GET', '/auth/invite?token=' . $tokNew);
+check('D9 a switched-off account is not mentioned (same page as no account)', $p['status'] === 200
+    && $said($p['body'], $tokOff, 'switchedoff@idv.invalid') === $said($q['body'], $tokNew, 'nobody-yet@idv.invalid'));
+$http('POST', '/auth/invite?token=' . $tokOff, $form($p['body'], $tokOff, 'idv-untaken2'));
+check('D9b and is not switched on or accepted for', one($db, 'SELECT `isActive` FROM `tblUsers` WHERE `userID` = ?', 'i', [$off]) === 0
+    && one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ? AND `acceptedAt` IS NULL', 's', [hash('sha256', $tokOff)]) === 1);
 
 head('E. The portal\'s own pages for the refusals');
 $p = $http('GET', '/auth/invite?token=' . str_repeat('0', 64));

@@ -6,6 +6,11 @@
 ---
 
 
+### An invitation link must not answer "does this address have an account?"
+
+accept.php shows the existing-account page only to the person signed in as that account; everybody else gets the new-account page, byte for byte apart from link, address, form token and nonce (pinned by section D of invite-delivery-selftest.php). A submitted form for such an address is refused with the same sentence as a taken user name. part K of two-step-selftest.php keys its K33/K34 on that sentence.
+
+
 ### Requiring two-step sign-in for administrators (D-241)
 
 `AdminTwoStep::enforce()` runs in `index.php` after `SiteGate`. It reads the installation's own row only, leaves the set-up page, the code page, sign-in and sign-out open, and answers `api/*` with 403. Not covered: `error.php` and `api-docs/index.php`, which the web server answers without the router. Test: `tools/admin-two-step-selftest.php`.
