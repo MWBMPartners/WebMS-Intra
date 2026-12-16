@@ -154,7 +154,7 @@ async function main() {
             await cdp.send('Page.navigate', { url: `${base}${pagePath}` });
             await new Promise((r) => setTimeout(r, 1500));
             check(`${pagePath} is the real page (it has the portal's own heading)`,
-                (await cdp.evaluate('document.title.length > 0 && document.querySelector("form") !== null')) === true);
+                (await cdp.evaluate('document.title.length > 0 && (document.querySelector("form") !== null || document.querySelector("[data-suggest-members-only]") !== null)')) === true);
             for (const [provider, loads] of Object.entries(LOADS)) {
                 const mustBeAllowed = provider === active || (provider === 'turnstile');
                 for (const [kind, url] of loads) {

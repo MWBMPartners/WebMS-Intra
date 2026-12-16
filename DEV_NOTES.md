@@ -25385,3 +25385,9 @@ refuses a two-digit year; the later steps are unchanged and see an ISO date. Suc
 `SeriesRepattern::plan()` takes `$firstNewDay` (the anchor's day). An unwanted date on an earlier day goes to `keep` with
 `KEPT_BEFORE_NEW_START`; without it every date before the anchor read as "the pattern no longer wants this". Tests: C5 of
 `tools/series-repattern-selftest.php`, R28b of `tools/event-repeat-pages-selftest.php`.
+
+### Calendar pages, December 2026: what was found (C1c)
+
+- `tblEventOccurrenceOverrides` was written by a page and read by nothing. A form whose Save works and whose effect is nil looks finished; the table is kept and the form is gone (migration 309).
+- A robot-check provider protects the sign-in form as well as public forms. A self-test that names a provider to open the suggestion form must name it only for that request, or every later sign-in in the test fails with a 200.
+- `I18n::formatClockTime()` is fixed at "7:00 PM" and does not read `display.timeFormat`. `I18n::eventSpanWords()` reads the setting.

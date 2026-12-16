@@ -1053,6 +1053,81 @@ class I18n
     }
 
     /**
+     * 🗓️ When an event is, in one line of words, last day included.
+     *
+     *   Monday 28 – Thursday 31 December 2026 (all day)
+     *   Friday 12 February 2027, 18:00 – 20:00
+     *   Friday 12 February 2027, 18:00 – Sunday 14 February 2027, 15:00
+     *   Thursday 31 December 2026, 23:00 – 00:30 on Friday 1 January
+     *
+     * The event page used to print the first date and two times, so a weekend
+     * away read as one evening from 18:00 to 15:00.
+     *
+     * Both values are wall-clock readings on the event's own clock and no
+     * moment is built (#777): the parts come from wallClockReading(), and the
+     * one comparison of length ("less than a day later") is made between two
+     * readings. Which days an all-day event covers is wallClockDaySpan()'s
+     * answer, so an end of exactly 00:00 does not add a day here either.
+     *
+     * The clock format is the portal's `display.timeFormat` setting unless a
+     * caller passes one. formatClockTime() is deliberately not used: its
+     * format is fixed at "7:00 PM" and does not read that setting.
+     *
+     * @param string      $start      The stored start reading.
+     * @param string|null $end        The stored end reading, or null.
+     * @param bool        $allDay     The event's all-day flag.
+     * @param string|null $timeFormat A PHP time format; null = the setting.
+     *
+     * @return string Plain text (the caller escapes it). The stored text
+     *                itself when the start is not a reading.
+     */
+    public static function eventSpanWords(string $start, ?string $end, bool $allDay, ?string $timeFormat = null): string
+    {
+        $from = self::wallClockReading($start);
+        if ($from === null) {
+            return trim($start);
+        }
+        if ($timeFormat === null) {
+            $setting    = class_exists(App::class) === true ? App::settings('display.timeFormat') : null;
+            $timeFormat = is_string($setting) === true && trim($setting) !== '' ? $setting : 'H:i';
+        }
+        $to   = self::wallClockReading($end);
+        $full = 'l j F Y';
+        $dash = " \u{2013} ";
+
+        if ($allDay === true) {
+            $span  = self::wallClockDaySpan($start, $end);
+            $first = self::wallClockReading(($span['first'] ?? '') . ' 00:00:00') ?? $from;
+            $last  = self::wallClockReading(($span['last'] ?? '') . ' 00:00:00') ?? $first;
+            if ($first->format('Y-m-d') === $last->format('Y-m-d')) {
+                return $first->format($full) . ' (all day)';
+            }
+            // Say the month and the year once where both days share them.
+            $firstFormat = $full;
+            if ($first->format('Y-m') === $last->format('Y-m')) {
+                $firstFormat = 'l j';
+            } elseif ($first->format('Y') === $last->format('Y')) {
+                $firstFormat = 'l j F';
+            }
+
+            return $first->format($firstFormat) . $dash . $last->format($full) . ' (all day)';
+        }
+
+        $begins = $from->format($full) . ', ' . $from->format($timeFormat);
+        if ($to === null || $to <= $from) {
+            return $begins;
+        }
+        if ($from->format('Y-m-d') === $to->format('Y-m-d')) {
+            return $begins . $dash . $to->format($timeFormat);
+        }
+        if ($to->format('Y-m-d') === $from->modify('+1 day')->format('Y-m-d') && $to < $from->modify('+1 day')) {
+            return $begins . $dash . $to->format($timeFormat) . ' on ' . $to->format('l j F');
+        }
+
+        return $begins . $dash . $to->format($full) . ', ' . $to->format($timeFormat);
+    }
+
+    /**
      * 🗓️ A stored wall-clock reading as an object that CANNOT MOVE -- for a
      *    page that must walk it across days or take its parts, not just print
      *    it (#777 part two).

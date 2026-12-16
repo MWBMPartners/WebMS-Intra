@@ -497,6 +497,50 @@ $waitForServer = static function () use ($http): void {
 $startServer();
 $waitForServer();
 
+// ── A visitor may only suggest an event while an anti-robot provider is set up
+// (owner, 16 December 2026). This test is about what happens to a visitor's
+// name and address, so for the visitor's own post a provider is named and the
+// check itself switched off (nothing here may call out to one). Only for that
+// post: a provider also guards the sign-in form, which this test uses.
+$robotCheck = static function (bool $on) use ($db, &$state): void {
+    $want = [
+        'auth.turnstile.siteKey'               => 'selftest-site-key',
+        'auth.turnstile.secretKey'             => 'selftest-secret-key',
+        'calendar.publicSubmit.requireCaptcha' => 'false',
+    ];
+    if ($on === true) {
+        foreach ($want as $settingKey => $settingValue) {
+            $q = $db->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL');
+            $q->bind_param('s', $settingKey);
+            $q->execute();
+            $was = $q->get_result()->fetch_assoc();
+            $q->close();
+            $state['settingsWas'][$settingKey] = $was === null ? false : $was['settingValue'];
+            $q = $db->prepare($was === null
+                ? 'INSERT INTO `tblSettings` (`siteID`, `settingValue`, `settingKey`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, \'\', 0)'
+                : 'UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = ? AND `siteID` IS NULL');
+            $q->bind_param('ss', $settingValue, $settingKey);
+            $q->execute();
+            $q->close();
+        }
+
+        return;
+    }
+    foreach ($state['settingsWas'] ?? [] as $settingKey => $was) {
+        $q = $db->prepare($was === false
+            ? 'DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL'
+            : 'UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = ? AND `siteID` IS NULL');
+        if ($was === false) {
+            $q->bind_param('s', $settingKey);
+        } else {
+            $q->bind_param('ss', $was, $settingKey);
+        }
+        $q->execute();
+        $q->close();
+    }
+    $state['settingsWas'] = [];
+};
+
 // ── The people, the key and the connected service ───────────────────────────
 // An administrator (who moderates) and an ordinary member, each with a
 // password; a key holding ONLY events:read; and one webhook listening for
@@ -615,13 +659,14 @@ $signIn = static function (string $who) use ($http, $tokenOn, &$people, $child, 
  * everybody reads. Answers what every check compares, so the plants can run
  * it again and compare the same things.
  */
-$scenario = static function (string $label) use ($http, $tokenOn, $signIn, $db, $siteId, $apiKey, &$state): array {
+$scenario = static function (string $label) use ($http, $tokenOn, $signIn, $robotCheck, $db, $siteId, $apiKey, &$state): array {
     $out = [];
     $signIn('admin');
     $signIn('member');
 
     // ── A visitor suggests an event, with no session of any kind.
     $visitorJar = 'visitor-' . $label;
+    $robotCheck(true);
     $form  = $http('GET', '/calendar/submit', [], ['jar' => $visitorJar]);
     $token = $tokenOn($form['body']);
     $name  = 'P963 ' . $label . ' bring and share lunch';
@@ -635,6 +680,7 @@ $scenario = static function (string $label) use ($http, $tokenOn, $signIn, $db, 
         'submitterName'  => VISITOR_NAME,
         'submitterEmail' => VISITOR_EMAIL,
     ], ['jar' => $visitorJar]);
+    $robotCheck(false);
     $out['submitted'] = $sent['status'] . ' ' . (str_contains($sent['location'], 'submitted=1') ? 'thanked' : $sent['location']);
 
     $q = $db->prepare(

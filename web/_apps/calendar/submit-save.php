@@ -58,6 +58,16 @@ if ($isLoggedIn === false && $allowAnon === false) {
     exit();
 }
 
+// 🚪 Members only until an anti-robot check is set up and working (owner,
+//    16 December 2026). Asked here as well as on the form, and before any of
+//    the posted event is read: not drawing the form stops nobody who posts
+//    to this address by hand. The form's own page says why.
+if (EventSuggestions::mayUseForm(\Portal\Core\App::db(), Site::id(), $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0) === false) {
+    Logger::activity('EventSubmitRejected', 'Members only until an anti-robot check is set up: /calendar/submit-save');
+    header('Location: ' . Site::url('calendar/submit'), true, 302);
+    exit();
+}
+
 // 🛡️ Anti-robot check for submissions from somebody not signed in.
 //
 //    This called Captcha::verifyFromPost(), which does not exist - the class
@@ -77,30 +87,9 @@ if ($isLoggedIn === false && $requireCap === true && $captchaUsable === true) {
     }
 }
 
-// ⚠️ An administrator asked for an anti-robot check and there is no provider
-//    set up to do it.
-//
-//    The submission is allowed to CONTINUE - refusing would make a public form
-//    unusable because of a setting the visitor can neither see nor fix, and
-//    every other public form in this portal behaves the same way (Captcha::verify
-//    itself returns true when nothing is configured). What arrives is a draft
-//    awaiting review, not a published event.
-//
-//    But it must not pass silently, because the administrator believes a door is
-//    closed that is in fact wide open to automated spam.
-//
-//    This says SKIPPED rather than accepted, deliberately. It is written before
-//    the submission has been checked or saved, so at this point nothing has been
-//    accepted yet and the entry would otherwise claim something untrue about
-//    submissions that go on to fail validation.
-if ($isLoggedIn === false && $requireCap === true && $captchaUsable === false) {
-    Logger::activity(
-        'EventSubmitCaptchaNotConfigured',
-        'Anti-robot check SKIPPED on a public event submission: it is switched '
-        . 'on in the settings but no provider has been set up. Configure one at '
-        . '/admin/captcha.'
-    );
-}
+// (There used to be a branch here that let a visitor's suggestion through
+//  when no provider was set up and wrote "SKIPPED" to the activity log. It
+//  can no longer be reached: mayUseForm() above refuses that visitor first.)
 
 // ➖ #972: the event's name and the visitor's own name are ONE line each,
 //    by the rule the approval e-mail uses too (EventSuggestions::oneLine()).

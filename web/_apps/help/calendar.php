@@ -94,6 +94,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- 2️⃣ Navigation -->
 <section id="navigation" class="mb-5">
+    <h3 class="h6 mt-4">Cancelled and postponed events</h3>
+    <p>
+        A cancelled or postponed event stays on the calendar, crossed through and marked
+        <strong>Cancelled</strong> or <strong>Postponed</strong>, so you can see that it was called
+        off. A cancelled event does not take RSVPs.
+    </p>
+    <h3 class="h6 mt-4">Suggesting an event</h3>
+    <p>
+        Members can suggest an event for the calendar, and an administrator approves it before it
+        appears. People who are not members can suggest one only once an administrator has set up an
+        anti-robot check at Admin, Captcha.
+    </p>
+
     <h2 class="h4 mb-3"><i class="fa-solid fa-compass me-2"></i>Date navigation</h2>
     <p>Every view except List has three navigation controls:</p>
     <ul>

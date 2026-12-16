@@ -46,6 +46,11 @@ if (function_exists('render_day_columns') === false) {
      */
     function render_day_columns(array $days, array $events, array $venueOverlay = []): string
     {
+        // 🏷️ The same words calendar/index.php gives the month and list views.
+        //    Kept here too because this is a function and cannot see that
+        //    page's variables.
+        $statusWordFor = static fn (array $ev): string
+            => ['cancelled' => 'Cancelled', 'postponed' => 'Postponed'][(string) ($ev['status'] ?? '')] ?? '';
         if (count($days) === 0) {
             return '<div class="alert alert-info">No days to display.</div>';
         }
@@ -119,7 +124,13 @@ if (function_exists('render_day_columns') === false) {
             foreach ($days as $d) {
                 $k = $d->format('Y-m-d');
                 if (strcmp($k, $span['first']) >= 0 && strcmp($k, $span['last']) <= 0) {
-                    if ($isAllDay === true) {
+                    // The MIDDLE days of a timed event over several days are
+                    // whole days, so they go in the all-day strip instead of a
+                    // block 24 hours tall down the column. Its first day runs
+                    // from its start to midnight and its last from midnight
+                    // to its end.
+                    $isMiddleDay = strcmp($k, $span['first']) > 0 && strcmp($k, $span['last']) < 0;
+                    if ($isAllDay === true || $isMiddleDay === true) {
                         $allDayByDay[$k][] = $ev;
                     } else {
                         $byDay[$k][] = $ev;
@@ -179,7 +190,8 @@ if (function_exists('render_day_columns') === false) {
                                    href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                                    style="--ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                                    title="<?php echo $esc((string) $ev['eventName']); ?>">
-                                    <?php echo $esc((string) $ev['eventName']); ?>
+                                    <?php $statusWord = $statusWordFor($ev); ?>
+                                    <?php if ($statusWord !== ''): ?><s><?php echo $esc((string) $ev['eventName']); ?></s> (<?php echo $esc($statusWord); ?>)<?php else: ?><?php echo $esc((string) $ev['eventName']); ?><?php endif; ?>
                                 </a>
                             <?php endforeach; ?>
                         </div>
@@ -237,10 +249,11 @@ if (function_exists('render_day_columns') === false) {
                                style="top: <?php echo (int) round($top); ?>px; height: <?php echo (int) round($height); ?>px; --ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                                title="<?php echo $esc($evStart->format('H:i') . ' – ' . $evEnd->format('H:i') . ' · ' . (string) $ev['eventName']); ?>">
                                 <div class="portal-cal-event-time small">
-                                    <?php echo $esc($evStart->format('H:i')); ?>
+                                    <?php echo $esc($evStart < $colStart ? 'until ' . $evEnd->format('H:i') : $evStart->format('H:i')); ?>
                                 </div>
                                 <div class="portal-cal-event-title">
-                                    <?php echo $esc((string) $ev['eventName']); ?>
+                                    <?php $statusWord = $statusWordFor($ev); ?>
+                                    <?php if ($statusWord !== ''): ?><s><?php echo $esc((string) $ev['eventName']); ?></s> (<?php echo $esc($statusWord); ?>)<?php else: ?><?php echo $esc((string) $ev['eventName']); ?><?php endif; ?>
                                 </div>
                                 <?php if ($ev['locationName'] !== null && $ev['locationName'] !== ''): ?>
                                     <div class="portal-cal-event-loc small">

@@ -159,7 +159,7 @@ $visibility    = EventVisibility::where('e', EventVisibility::MODE_SESSION, $vie
 //    tools/audit-checks/check_event_visibility.py's own search window — see that script's header
 //    for why the window is a fixed size rather than "wherever the call happens to sit").
 $evStmt = $mysqli->prepare(
-    'SELECT e.eventID, e.eventName, e.capacity FROM tblEvents e '
+    'SELECT e.eventID, e.eventName, e.capacity, e.status FROM tblEvents e '
     . 'WHERE e.eventID = ? AND e.siteID = ? AND e.isDeleted = 0 '
     . "AND (e.status IN ('published', 'cancelled', 'postponed') OR ? = 1)"
     . $visibility['sql'] . ' LIMIT 1'
@@ -178,6 +178,17 @@ $evStmt->close();
 if ($event === null) {
     $_SESSION['flash_msg']  = 'Event not found.';
     $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . $redirect);
+    exit();
+}
+
+// 🚫 A cancelled event takes no new answers. The event page draws no buttons
+//    for one; this is the same rule at the handler, because a page left open
+//    or a post made by hand still arrives here. Taking an earlier answer BACK
+//    ('cancel') is still allowed, and a postponed event can still be answered.
+if ($response !== 'cancel' && (string) $event['status'] === 'cancelled') {
+    $_SESSION['flash_msg']  = 'This event has been cancelled, so it is not taking answers.';
+    $_SESSION['flash_type'] = 'warning';
     header('Location: ' . $redirect);
     exit();
 }

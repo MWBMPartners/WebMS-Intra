@@ -339,7 +339,7 @@ $startServer = static function () use (&$state, $child, $sep, $port): void {
 };
 
 /** One request: status, Location and body. Redirects are NOT followed: they are facts checked here. */
-$http = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($port, $jar): array {
+$httpPlain = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($port, $jar): array {
     $handle = curl_init('http://127.0.0.1:' . $port . $path);
     $opts   = [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false,
@@ -369,6 +369,38 @@ $http = static function (string $method, string $path, array|string $post = [], 
         // Section S reads the foyer screen's response headers (#493 P2b).
         'head'     => $head,
     ];
+};
+
+// A visitor may only suggest an event while an anti-robot provider is set up
+// (owner, 16 December 2026), and this test sends many visitors' suggestions.
+// So for a request to the suggestion form, and for that request only, a
+// provider is named and the check itself switched off (nothing here may call
+// out to one). Only for that request: a provider also guards the sign-in form.
+$http = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($httpPlain): array {
+    if (str_starts_with($path, '/calendar/submit') === false) {
+        return $httpPlain($method, $path, $post, $headers, $withJar);
+    }
+    $link  = $GLOBALS['db'];
+    $names = "'auth.turnstile.siteKey', 'auth.turnstile.secretKey', 'calendar.publicSubmit.requireCaptcha'";
+    $was   = $link->query("SELECT `settingKey`, `settingValue` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ({$names})")->fetch_all(MYSQLI_ASSOC);
+    $link->query("DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = 'calendar.publicSubmit.requireCaptcha'");
+    $link->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'calendar.publicSubmit.requireCaptcha', 'false', 'true', 0)");
+    $link->query("UPDATE `tblSettings` SET `settingValue` = 'selftest-provider-key' WHERE `siteID` IS NULL AND `settingKey` IN ('auth.turnstile.siteKey', 'auth.turnstile.secretKey')");
+    try {
+        return $httpPlain($method, $path, $post, $headers, $withJar);
+    } finally {
+        $link->query("DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = 'calendar.publicSubmit.requireCaptcha'");
+        foreach ($was as $row) {
+            if ($row['settingKey'] === 'calendar.publicSubmit.requireCaptcha') {
+                $value = $link->real_escape_string((string) $row['settingValue']);
+                $link->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'calendar.publicSubmit.requireCaptcha', '{$value}', 'true', 0)");
+                continue;
+            }
+            $value = $link->real_escape_string((string) $row['settingValue']);
+            $key   = $link->real_escape_string((string) $row['settingKey']);
+            $link->query("UPDATE `tblSettings` SET `settingValue` = '{$value}' WHERE `siteID` IS NULL AND `settingKey` = '{$key}'");
+        }
+    }
 };
 
 $tokenOn = static function (string $html): string {

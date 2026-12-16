@@ -743,19 +743,9 @@ $eventRow = static fn (): ?array => one('SELECT `eventName`, `locationGeoLat`, `
 $section('D', 'Events: editing one that has a position', '/calendar/manage?edit=' . $eventId, '/calendar/manage/save', 'locationGeoLat', 'locationGeoLng',
     ['eventName' => PR_MARK . ' event renamed'], $eventRow, true);
 
-// ---- E. A date's own details (the per-occurrence overrides) ----------------
-$ovCount = static fn (): int => (int) (one('SELECT COUNT(*) AS `n` FROM `tblEventOccurrenceOverrides` WHERE `eventID` = ?', 'i', [$eventId])['n'] ?? -1);
-$ovUrl   = '/calendar/event/overrides?eventID=' . $eventId;
-$section('E', 'A date\'s own details: adding one (this page printed no message at all before)', $ovUrl, '/calendar/event/overrides/save', 'overrideGeoLat', 'overrideGeoLng',
-    ['occurrenceDate' => '2031-06-08', 'overrideName' => PR_MARK . ' date'], $ovCount, false);
-$form = $formAt($ovUrl, 'overrideGeoLat', ['occurrenceDate' => '2031-06-08', 'overrideName' => PR_MARK . ' date', 'overrideGeoLat' => '51.5074', 'overrideGeoLng' => '-0.1278']);
-$postAndRead('/calendar/event/overrides/save', $form['fields']);
-$ov = one('SELECT `overrideID`, `overrideGeoLat`, `overrideGeoLng` FROM `tblEventOccurrenceOverrides` WHERE `eventID` = ?', 'i', [$eventId]);
-check('E3 control: the same form with a usable position IS saved, with that position',
-    $ov !== null && (float) $ov['overrideGeoLat'] === 51.5074 && (float) $ov['overrideGeoLng'] === -0.1278, json_encode($ov));
-$ovRow = static fn (): ?array => one('SELECT `overrideName`, `overrideGeoLat`, `overrideGeoLng` FROM `tblEventOccurrenceOverrides` WHERE `eventID` = ?', 'i', [$eventId]);
-$section('E', 'A date\'s own details: saving the same date again (which used to WIPE its position)', $ovUrl, '/calendar/event/overrides/save', 'overrideGeoLat', 'overrideGeoLng',
-    ['occurrenceDate' => '2031-06-08', 'overrideName' => PR_MARK . ' date renamed'], $ovRow, true);
+// ---- E. (Removed December 2026.) This section drove the per-occurrence
+//         overrides form and its save handler, which wrote a table nothing
+//         read. Both are gone (migration 309); the letter is left unused.
 
 // ---- F. A member's own directory entry -------------------------------------
 $form = $formAt('/directory/my-settings', 'latitude', ['displayBio' => PR_MARK . ' bio', 'latitude' => '51.5074', 'longitude' => '-0.1278']);
@@ -927,7 +917,6 @@ $plants = [
     ['Z2', 'venues', '_apps/venues/venue-save.php', $off, '/venues/manage', '/venues/venue-save', 'latitude', 'longitude', ['venueName' => PR_MARK . ' plant', 'countryCode' => 'GB']],
     ['Z3', 'resources', '_apps/resources/manage.php', $off, '/resources/manage', '/resources/manage', 'latitude', 'longitude', ['name' => PR_MARK . ' plant']],
     ['Z4', 'events', '_apps/calendar/manage/save.php', $off, '/calendar/manage', '/calendar/manage/save', 'locationGeoLat', 'locationGeoLng', ['eventName' => PR_MARK . ' plant'] + $eventFields],
-    ['Z5', 'a date\'s own details', '_apps/calendar/event-overrides-save.php', $off, $ovUrl, '/calendar/event/overrides/save', 'overrideGeoLat', 'overrideGeoLng', ['occurrenceDate' => '2031-06-15']],
     ['Z6', 'the directory entry', '_apps/directory/save.php', $off, '/directory/my-settings', '/directory/save', 'latitude', 'longitude', []],
     ['Z7', 'small groups', '_apps/small-groups/save.php', $off, '/small-groups/manage', '/small-groups/save', 'latitude', 'longitude', ['groupName' => PR_MARK . ' plant']],
     ['Z8', 'a host\'s home', '_apps/small-groups/place-save.php', $off, $homeUrl, '/small-groups/place-save', 'latitude', 'longitude', ['placeLabel' => PR_MARK . ' plant']],
@@ -940,9 +929,6 @@ $plants = [
     ['Z10', 'the directory page\'s message', '_apps/directory/me.php',
         ['<?php if ($flashMsg !== \'\'): ?>', '<?php if (false): ?>'],
         '/directory/my-settings', '/directory/save', 'latitude', 'longitude', []],
-    ['Z11', 'the overrides page\'s message', '_apps/calendar/event-overrides.php',
-        ['<?php if ($flashMsg !== \'\'): ?>', '<?php if (false): ?>'],
-        $ovUrl, '/calendar/event/overrides/save', 'overrideGeoLat', 'overrideGeoLng', ['occurrenceDate' => '2031-06-22']],
 ];
 foreach ($plants as [$code, $what, $file, [$from, $to], $formUrl, $postTo, $latBox, $lngBox, $change]) {
     $r = $plantOne($file, $from, $to, $formUrl, $postTo, $latBox, $lngBox, $change);
@@ -1032,7 +1018,7 @@ foreach ($plants3 as [$code, $what, $file, $kind, $data, $name]) {
 }
 
 // ── Summary ─────────────────────────────────────────────────────────────────
-$expected = 2 + 14 * 4 + 8 + count($landlordCases) + 1 + count($modelCases) + 2 + count($plants) + count($plants2) + count($plants3);
+$expected = 2 + 12 * 4 + 7 + count($landlordCases) + 1 + count($modelCases) + 2 + count($plants) + count($plants2) + count($plants3);
 printf("\n%d passed, %d failed, %d ran of %d expected\n", $passed, $failed, $passed + $failed, $expected);
 $log = (string) @file_get_contents($child . $sep . 'php-errors.log');
 if (trim($log) !== '') {

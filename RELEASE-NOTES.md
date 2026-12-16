@@ -21,6 +21,12 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Cancelled and postponed events now stay on the calendar, crossed through and marked, instead of disappearing. A cancelled event takes no new RSVPs.
+- An event over several days shows its last day and both times on its page and in the list, and draws sensibly in the month, week and day views.
+- Until an anti-robot check is set up (Admin, Captcha), only signed-in members can suggest an event. Visitors are told so. Once one is set up, the form is open to the public again.
+- "My Events" now links coordinators to the event hub, which they can use, instead of to an editing page that refused them.
+- The form for overriding or cancelling one date of a series has been removed: nothing ever read what it saved. Edit or cancel that date itself. (Database upgrade 309.)
+
 - Changing a repeating event's pattern from a later date no longer removes the dates before that date.
 - Importing events from a spreadsheet now asks whether dates are written day first or month first, and the preview shows
   each date in words, with the reason beside any row it cannot read. A British 03/04/2027 was being imported as 4 March.

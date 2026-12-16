@@ -141,6 +141,33 @@ final class EventSuggestions
      * word for word. A link stays as text: the administrator sees it, on one
      * line, before approving, which is the point.
      */
+    /**
+     * 🚪 May this person send a suggestion through the form right now?
+     *
+     * The owner decided on 16 December 2026: until an anti-robot provider is
+     * set up and working, only signed-in members of the organisation may
+     * suggest an event. Before that the form stayed open to anybody with no
+     * check at all, and the only trace was a line in the activity log.
+     *
+     * The page asks this to decide what to draw and the handler asks it again
+     * before it reads anything that was posted, so the refusal does not rest
+     * on a form not being shown. "Working" is `Captcha::activeProvider()`: a
+     * provider whose stored keys cannot be read is not one.
+     *
+     * This adds to the existing switches (`calendar.publicSubmit.enabled`,
+     * `.allowAnonymous`, `.requireCaptcha`) and replaces none of them.
+     *
+     * @param int $userId The signed-in person's number, or 0 for a visitor.
+     */
+    public static function mayUseForm(\mysqli $db, int $siteId, int $userId): bool
+    {
+        if (Captcha::activeProvider() !== '') {
+            return true;
+        }
+
+        return $userId > 0 && Site::isOwnOrganisation($userId, $siteId, $db) === true;
+    }
+
     public static function oneLine(string $text): string
     {
         // "?" for a broken byte sequence, said here: mb_scrub() otherwise uses

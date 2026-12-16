@@ -3,6 +3,13 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: cancelled dates shown, multi-day events, suggestions for members until a robot check exists
+
+- Month, week, day, year and list views show cancelled and postponed events, struck through and labelled. `calendar/rsvp` refuses new answers to a cancelled event.
+- New `I18n::eventSpanWords()` writes an event's whole span, in the portal's `display.timeFormat`; the event page and list view use it. A timed multi-day event shows "(continues)" in the month view and uses the all-day strip for its middle days.
+- The suggestion form and its handler accept a visitor only while an anti-robot provider is configured and working (`EventSuggestions::mayUseForm()`; owner, 16 December 2026). The moderation page says when that is the case.
+- "My Events" links to the event hub. The per-occurrence overrides form and `calendar/event-overrides-save.php` are removed (migration 309); the address is a signpost and the table is kept.
+
 - **A series' pattern change no longer hides the dates before the new pattern's first day.** They are listed as left
   alone; to shorten a series from the front, delete those dates from Manage Events.
 - **The calendar file import reads dates the right way round:** a day-first/month-first choice (default from the

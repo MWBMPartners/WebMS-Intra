@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Captcha;
 use Portal\Core\EventSuggestions;
 use Portal\Core\Site;
 
@@ -104,6 +105,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="container py-4">
     <h1 class="h3 mb-3"><i class="fa-solid fa-calendar-check me-2 text-primary"></i>Moderate Calendar Submissions</h1>
     <p class="text-muted">Public event submissions from <a href="<?php echo htmlspecialchars(Site::url('calendar/submit'), ENT_QUOTES, 'UTF-8'); ?>">/calendar/submit</a> wait here until an admin approves them. Approving does not make an event public: a suggestion arrives members-only and stays so, unless <strong>Public</strong> is ticked on the event in Manage Events. Approving also e-mails the person who suggested it to say so, at the address they gave when they were not signed in (a member who was signed in gives none and is not e-mailed); rejecting sends nothing.</p>
+
+    <?php if (Captcha::activeProvider() === ''): ?>
+        <div class="alert alert-warning" data-suggest-members-only-admin>
+            Only signed-in members can suggest events at the moment, because no anti-robot check is working.
+            Visitors can suggest events once one is set up at
+            <a href="<?php echo htmlspecialchars(Site::url('admin/captcha'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Captcha</a>.
+        </div>
+    <?php endif; ?>
 
     <?php if ($flashMsg !== ''): ?>
         <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" data-moderation-result><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>

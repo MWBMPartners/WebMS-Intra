@@ -1595,6 +1595,29 @@ check('N03 a month-end rolls over as modify() does, as its docblock says: 31 Jan
     ],
     ['2027-03-03 09:00:00', '2028-03-02 09:00:00', '2029-03-01 09:00:00']);
 
+// ── Section P: an event's span in words (I18n::eventSpanWords()) ────────────
+// The event page printed the first date and two times, so a weekend away read
+// as one evening. Run with PHP's zone set to London on purpose: P07 is a
+// reading inside the hour London skips, and must come out as it went in.
+echo "\nP. When an event is, in words\n";
+date_default_timezone_set('Europe/London');
+$span = static fn (string $a, ?string $b, bool $day = false): string => I18n::eventSpanWords($a, $b, $day, 'H:i');
+$to   = " \u{2013} ";
+check('P01 four whole days in one month say the month and year once', $span('2026-12-28 00:00:00', '2026-12-31 23:59:59', true), "Monday 28{$to}Thursday 31 December 2026 (all day)");
+check('P02 one whole day, its end stored as the next midnight, is one day', $span('2026-12-28 00:00:00', '2026-12-29 00:00:00', true), 'Monday 28 December 2026 (all day)');
+check('P03 whole days over a month end name both months', $span('2027-02-27 00:00:00', '2027-03-02 23:59:59', true), "Saturday 27 February{$to}Tuesday 2 March 2027 (all day)");
+check('P04 whole days over a year end name both years', $span('2026-12-31 00:00:00', '2027-01-02 23:59:59', true), "Thursday 31 December 2026{$to}Saturday 2 January 2027 (all day)");
+check('P05 a weekend away names both days and both times', $span('2027-02-12 18:00:00', '2027-02-14 15:00:00'), "Friday 12 February 2027, 18:00{$to}Sunday 14 February 2027, 15:00");
+check('P06 past midnight, less than a day long', $span('2026-12-31 23:00:00', '2027-01-01 00:30:00'), "Thursday 31 December 2026, 23:00{$to}00:30 on Friday 1 January");
+check('P07 a start and end inside the hour the clocks skip are not moved', $span('2027-03-28 01:15:00', '2027-03-28 01:45:00'), "Sunday 28 March 2027, 01:15{$to}01:45");
+check('P08 over the night the clocks go forward, readings as stored', $span('2027-03-27 23:30:00', '2027-03-28 01:30:00'), "Saturday 27 March 2027, 23:30{$to}01:30 on Sunday 28 March");
+check('P09 over the night the clocks go back, readings as stored', $span('2026-10-24 22:00:00', '2026-10-25 01:30:00'), "Saturday 24 October 2026, 22:00{$to}01:30 on Sunday 25 October");
+check('P10 no end at all gives the start alone', $span('2027-02-12 18:00:00', null), 'Friday 12 February 2027, 18:00');
+check('P11 the same day gives two times', $span('2027-02-12 18:00:00', '2027-02-12 20:00:00'), "Friday 12 February 2027, 18:00{$to}20:00");
+check('P12 the time format handed in is the one used', I18n::eventSpanWords('2027-02-12 18:00:00', '2027-02-12 20:00:00', false, 'g:i A'), "Friday 12 February 2027, 6:00 PM{$to}8:00 PM");
+check('P13 a next-day end more than a day later gives both dates in full', $span('2027-02-12 10:00:00', '2027-02-13 15:00:00'), "Friday 12 February 2027, 10:00{$to}Saturday 13 February 2027, 15:00");
+check('P14 text that is not a reading is handed back', $span('not a date', null), 'not a date');
+
 date_default_timezone_set($wasZoneL);
 
 echo "\n";

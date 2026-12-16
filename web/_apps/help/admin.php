@@ -902,7 +902,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <h3 class="h6 mt-3">An e-mail address: event suggestions and anonymous-form prayer requests sent with it</h3>
     <p>
-        Anybody can suggest an event without signing in. They give a name and an e-mail address,
+        Once an anti-robot check is set up, anybody can suggest an event without signing in (until
+        then, only members can suggest one). They give a name and an e-mail address,
         and are e-mailed if it is approved. The suggestion is not linked to any account, so an
         ordinary erasure request cannot find it. Nothing clears these
         details automatically: they stay on the event until the person asks.

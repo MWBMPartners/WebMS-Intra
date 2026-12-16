@@ -2896,9 +2896,8 @@ $withoutConsumingIds(static function () use ($adminJar, $xMemberJar, $creds): vo
     $eventPage = req($adminJar, 'GET', '/calendar/event?slug=' . $skipSlug);
     $eventText = words($eventPage['body']);
     ok(
-        'X01 the event page prints the stored 2:30 AM, not the 3:30 AM the old new DateTime() made of it',
-        $eventPage['status'] === 200 && str_contains($eventText, '2:30 AM') === true && str_contains($eventText, '3:30 AM') === false
-            && str_contains($eventText, 'Sunday, 24 September 2028') === true,
+        'X01 the event page prints the stored 02:30, not the 03:30 the old new DateTime() made of it',
+        $eventPage['status'] === 200 && str_contains($eventText, 'Sunday 24 September 2028, 02:30') === true && str_contains($eventText, '03:30') === false,
         said($eventPage) . '; ' . substr($eventText, max(0, (int) strpos($eventText, 'When') - 10), 220)
     );
     $month = req($adminJar, 'GET', '/calendar?view=month&date=2028-09');
@@ -2961,9 +2960,9 @@ $withoutConsumingIds(static function () use ($adminJar, $xMemberJar, $creds): vo
     $list     = req($adminJar, 'GET', '/calendar?view=list&q=' . rawurlencode($skipName));
     $listText = words($list['body']);
     ok(
-        'X04 the list view prints 2:30 AM and the right date',
-        $list['status'] === 200 && str_contains($listText, $skipName) === true && str_contains($listText, '2:30 AM') === true
-            && str_contains($listText, '3:30 AM') === false && str_contains($listText, 'Sunday, 24 September 2028') === true,
+        'X04 the list view prints 02:30 and the right date',
+        $list['status'] === 200 && str_contains($listText, $skipName) === true
+            && str_contains($listText, 'Sunday 24 September 2028, 02:30') === true && str_contains($listText, '03:30') === false,
         said($list) . '; ' . substr($listText, max(0, (int) strpos($listText, $skipName) - 10), 200)
     );
     $landing = req('', 'GET', '/e/' . $landSlug);

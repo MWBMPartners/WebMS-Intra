@@ -479,6 +479,8 @@ Events, series, RSVP, exports, and seven view modes.
 - Changing a series' pattern from a given date leaves every date before that day in place.
 - The import asks whether dates such as 03/04/2027 are written day first or month first (starting from the
   organisation's country) and shows each date in words before anything is saved.
+- Cancelled and postponed events stay on every calendar view, struck through and labelled.
+- "Suggest an event": members only until an anti-robot check is set up, then open to the public.
 - Bulk import of events from a spreadsheet file (CSV) on Manage Events: preview, then each row is imported
   on its own — the results list shows every row as imported (with its event number), not imported (with the
   reason), or, if the database connection was lost, not known; the activity log records the counts (#790,

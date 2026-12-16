@@ -4986,6 +4986,140 @@ ok('U43 HIDDEN WHILE THE API CALL WAITED: its status and reason are untouched (r
 ok('U44 ...and the call answered 404, as for any hidden event', $apiRaceCode === 404, 'HTTP ' . $apiRaceCode);
 
 // =============================================================================
+// V. What members see, what coordinators get, and who may suggest (Dec 2026)
+// =============================================================================
+head('V. Cancelled and postponed dates, the retired overrides form, coordinators, suggestions');
+$vIds = [];
+foreach (['published' => '05', 'cancelled' => '07', 'postponed' => '09', 'draft' => '11'] as $vStatus => $vDay) {
+    $vName = 'EVREP V ' . $vStatus;
+    createEvent($jar['admin'], $vName, "2033-03-{$vDay}T10:00", "2033-03-{$vDay}T11:00");
+    $vIds[$vStatus] = (int) (eventsNamed($vName)[0]['eventID'] ?? 0);
+    // Members-only, so that what is being shown is the members' calendar.
+    q('UPDATE tblEvents SET status = ?, isPublic = 0 WHERE eventID = ?', 'si', [$vStatus, $vIds[$vStatus]]);
+}
+$vViews = [
+    'month' => 'view=month&date=2033-03-07',
+    'year'  => 'view=year&date=2033-03-07',
+    'list'  => 'view=list&q=' . urlencode('EVREP V'),
+];
+foreach ($vViews as $vView => $vQuery) {
+    $vBody = req($jar['member'], 'GET', '/calendar?' . $vQuery)['body'];
+    $vText = text($vBody);
+    ok("V01 {$vView}: a member sees the published event", str_contains($vText, 'EVREP V published') === true);
+    ok("V02 {$vView}: a member sees the cancelled event, struck through and marked Cancelled",
+        preg_match('#<s>\s*EVREP V cancelled\s*</s>#', $vBody) === 1 && str_contains($vText, 'Cancelled') === true);
+    ok("V03 {$vView}: a member sees the postponed event, struck through and marked Postponed",
+        preg_match('#<s>\s*EVREP V postponed\s*</s>#', $vBody) === 1 && str_contains($vText, 'Postponed') === true);
+    ok("V04 {$vView}: the draft is not there", str_contains($vText, 'EVREP V draft') === false);
+    ok("V05 {$vView}: the published event is not struck through",
+        preg_match('#<s>\s*EVREP V published\s*</s>#', $vBody) !== 1);
+}
+$vBody = req($jar['member'], 'GET', '/calendar?view=week&date=2033-03-07')['body'];
+ok('V06 week: the cancelled event is on its day, struck through', preg_match('#<s>\s*EVREP V cancelled\s*</s>#', $vBody) === 1);
+$vBody = req($jar['member'], 'GET', '/calendar?view=day&date=2033-03-09')['body'];
+ok('V07 day: the postponed event is on its day, struck through', preg_match('#<s>\s*EVREP V postponed\s*</s>#', $vBody) === 1);
+
+// A timed event over three days.
+createEvent($jar['admin'], 'EVREP V weekend away', '2033-04-15T18:00', '2033-04-17T15:00');
+$vAway = eventsNamed('EVREP V weekend away')[0];
+q('UPDATE tblEvents SET status = "published", isPublic = 0 WHERE eventID = ?', 'i', [(int) $vAway['eventID']]);
+$vText = text(req($jar['member'], 'GET', '/calendar?view=month&date=2033-04-01')['body']);
+ok('V08 month: a timed event over three days shows its time once', substr_count($vText, '18:00') === 1, substr_count($vText, '18:00') . ' times');
+ok('V09 month: and says "(continues)" on its two later days', substr_count($vText, '(continues)') === 2);
+$vBody = req($jar['member'], 'GET', '/calendar?view=day&date=2033-04-16')['body'];
+ok('V10 day: its middle day draws it in the all-day strip and not as a timed block',
+    preg_match('#portal-cal-event-allday[^>]*title="EVREP V weekend away"#s', $vBody) === 1
+    && str_contains($vBody, 'portal-cal-event-timed') === false);
+$vBody = req($jar['member'], 'GET', '/calendar?view=day&date=2033-04-17')['body'];
+ok('V11 day: its last day draws it from midnight to its end', str_contains($vBody, 'until 15:00') === true);
+$vSlug = (string) one('SELECT eventSlug FROM tblEvents WHERE eventID = ?', 'i', [(int) $vAway['eventID']])['eventSlug'];
+$vText = text(req($jar['member'], 'GET', '/calendar/event?slug=' . urlencode($vSlug))['body']);
+ok('V12 the event page says both days and both times',
+    str_contains($vText, "Friday 15 April 2033, 18:00 \u{2013} Sunday 17 April 2033, 15:00") === true);
+
+// A cancelled event takes no answers, on the page or at the handler.
+$vSlugC = (string) one('SELECT eventSlug FROM tblEvents WHERE eventID = ?', 'i', [$vIds['cancelled']])['eventSlug'];
+$vPage  = req($jar['member'], 'GET', '/calendar/event?slug=' . urlencode($vSlugC));
+ok('V13 a cancelled event\'s page draws no RSVP form', $vPage['status'] === 200 && str_contains($vPage['body'], 'calendar/rsvp"') === false);
+$vSlugP = (string) one('SELECT eventSlug FROM tblEvents WHERE eventID = ?', 'i', [$vIds['published']])['eventSlug'];
+$vPage  = req($jar['member'], 'GET', '/calendar/event?slug=' . urlencode($vSlugP));
+ok('V14 (control) the published event\'s page does draw it', str_contains($vPage['body'], 'calendar/rsvp"') === true);
+req($jar['member'], 'POST', '/calendar/rsvp', ['csrf_token' => token($vPage['body']), 'eventID' => (string) $vIds['cancelled'], 'response' => 'going']);
+ok('V15 an answer posted by hand for the cancelled event is not stored',
+    (int) one('SELECT COUNT(*) AS n FROM tblEventRSVPs WHERE eventID = ?', 'i', [$vIds['cancelled']])['n'] === 0);
+$vPage  = req($jar['member'], 'GET', '/calendar/event?slug=' . urlencode($vSlugP));
+req($jar['member'], 'POST', '/calendar/rsvp', ['csrf_token' => token($vPage['body']), 'eventID' => (string) $vIds['published'], 'response' => 'going']);
+ok('V16 (control) the same post for the published event is stored',
+    (int) one('SELECT COUNT(*) AS n FROM tblEventRSVPs WHERE eventID = ?', 'i', [$vIds['published']])['n'] === 1);
+q('DELETE FROM tblEventRSVPs WHERE eventID = ?', 'i', [$vIds['published']]);
+
+// The retired overrides form.
+$vPage = req($jar['admin'], 'GET', '/calendar/event/overrides?eventID=' . $vIds['published']);
+ok('V17 the old overrides address tells an administrator to edit the date',
+    $vPage['status'] === 200
+    && str_contains(text($vPage['body']), 'Each date in a series is its own event. To change or cancel just this date, edit it.') === true
+    && str_contains($vPage['body'], '?edit=' . $vIds['published']) === true
+    && str_contains($vPage['body'], 'occurrenceDate') === false);
+ok('V18 the address its form used to post to is no longer registered',
+    one("SELECT 1 AS x FROM tblRoutes WHERE routeKey = 'calendar/event/overrides/save'") === null);
+
+// A coordinator (MEMBER is not an administrator).
+q('INSERT INTO tblEventCoordinators (eventID, userID) VALUES (?, ?)', 'ii', [$vIds['published'], MEMBER]);
+$vPage = req($jar['member'], 'GET', '/calendar/my-events');
+ok('V19 My Events links a coordinator to the event hub',
+    str_contains($vPage['body'], 'calendar/event/hub?eventID=' . $vIds['published']) === true
+    && str_contains(text($vPage['body']), 'Event hub') === true);
+ok('V20 and not to the administrators\' edit page', str_contains($vPage['body'], 'calendar/manage?edit=') === false);
+ok('V21 and says who can change the event\'s details', str_contains(text($vPage['body']), "To change the event's details, ask an administrator.") === true);
+$vPage = req($jar['member'], 'GET', '/calendar/event/overrides?eventID=' . $vIds['published']);
+ok('V22 the old overrides address sends a coordinator to the event hub',
+    $vPage['status'] === 200
+    && str_contains(text($vPage['body']), 'Open event hub') === true
+    && str_contains($vPage['body'], 'calendar/manage?edit=') === false);
+q('DELETE FROM tblEventCoordinators WHERE userID BETWEEN 918000 AND 918999');
+
+// Suggesting an event, with no anti-robot provider and then with one.
+foreach (['auth.turnstile.siteKey', 'auth.turnstile.secretKey', 'auth.recaptcha.siteKey', 'auth.recaptcha.secretKey', 'auth.hcaptcha.siteKey', 'auth.hcaptcha.secretKey'] as $vKey) {
+    installSetting($vKey, '');
+}
+$vAnon = $child . $sep . 'jar-visitor.txt';
+$vSuggest = static function (string $who, string $name) use ($vAnon): array {
+    // A visitor is drawn no form, so their form token comes from the sign-in page.
+    $tokenPage = req($who, 'GET', $who === $vAnon ? '/login' : '/calendar/submit');
+
+    return req($who, 'POST', '/calendar/submit-save', [
+        'csrf_token' => token($tokenPage['body']), 'eventName' => $name,
+        'startDateTime' => '2033-05-05T10:00', 'submitterName' => 'A Visitor', 'submitterEmail' => 'visitor@example.org',
+    ]);
+};
+$vPage = req($vAnon, 'GET', '/calendar/submit');
+ok('V23 NO PROVIDER: a visitor is shown that only members can suggest, and no form',
+    $vPage['status'] === 200
+    && str_contains(text($vPage['body']), 'Only members can suggest an event at the moment.') === true
+    && str_contains($vPage['body'], 'calendar/submit-save') === false);
+$vSent = $vSuggest($vAnon, 'EVREP V by a visitor');
+ok('V24 NO PROVIDER: the server refuses a visitor\'s post (nothing stored)',
+    eventsNamed('EVREP V by a visitor') === [] && str_contains($vSent['location'], 'submitted') === false,
+    'HTTP ' . $vSent['status'] . ' ' . $vSent['location']);
+ok('V25 ...and it was this rule that refused it, not the form token',
+    one("SELECT 1 AS x FROM tblActivityLogs WHERE siteID = ? AND activityDescription LIKE 'Members only until an anti-robot check is set up%'", 'i', [ORG]) !== null);
+$vSent = $vSuggest($jar['member'], 'EVREP V by a member');
+ok('V26 NO PROVIDER: a signed-in member of the organisation can still suggest',
+    count(eventsNamed('EVREP V by a member')) === 1, 'HTTP ' . $vSent['status'] . ' ' . $vSent['location']);
+$vPage = req($jar['admin'], 'GET', '/admin/calendar/moderation');
+ok('V27 NO PROVIDER: the moderation page tells an administrator that only members can suggest',
+    str_contains($vPage['body'], 'data-suggest-members-only-admin') === true, 'HTTP ' . $vPage['status']);
+installSetting('auth.turnstile.siteKey', 'selftest-site-key');
+installSetting('auth.turnstile.secretKey', 'selftest-secret-key');
+$vPage = req($vAnon, 'GET', '/calendar/submit');
+ok('V28 WITH A PROVIDER: a visitor is shown the form again',
+    str_contains($vPage['body'], 'calendar/submit-save') === true
+    && str_contains($vPage['body'], 'data-suggest-members-only') === false);
+$vPage = req($jar['admin'], 'GET', '/admin/calendar/moderation');
+ok('V29 WITH A PROVIDER: the moderation page drops the warning',
+    $vPage['status'] === 200 && str_contains($vPage['body'], 'data-suggest-members-only-admin') === false);
+
+// =============================================================================
 // J. Nothing fell over on the way
 // =============================================================================
 // DELIBERATELY LAST, whatever its letter: it reads the server's error log for

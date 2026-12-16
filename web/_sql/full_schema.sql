@@ -6046,7 +6046,6 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     -- 127_embeddable_widgets.sql
     -- 128_event_occurrence_overrides.sql
     ('calendar/event/overrides',         'calendar/event-overrides.php',         1),
-    ('calendar/event/overrides/save',    'calendar/event-overrides-save.php',    1),
     -- 129_external_calendar_feeds.sql
     ('admin/calendar/feeds',             'admin/calendar/feeds.php',             1),
     ('admin/calendar/feeds/save',        'admin/calendar/feeds-save.php',        1),
@@ -12115,6 +12114,12 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('306_two_job_tokens_secret.sql'
 -- The two local-route seed rows above carry the new shipped values. This is
 -- the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('307_local_transcription_program.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 309_calendar_pages.sql ─────────────────────────────────────────────
+-- The route seeds above already leave out the removed overrides handler. This
+-- is the record. (308 belongs to another piece of work.)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

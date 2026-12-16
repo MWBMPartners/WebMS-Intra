@@ -63,20 +63,20 @@ declare(strict_types=1);
                             <span class="badge bg-warning text-dark mb-2"><i class="fa-solid fa-star me-1"></i>Featured</span>
                         <?php endif; ?>
 
+                        <?php $statusWord = $eventStatusWord($event); ?>
+                        <?php if ($statusWord !== ''): ?>
+                            <span class="badge <?php echo $statusWord === 'Cancelled' ? 'bg-danger' : 'bg-warning text-dark'; ?> mb-2"><?php echo htmlspecialchars($statusWord, ENT_QUOTES, 'UTF-8'); ?></span>
+                        <?php endif; ?>
                         <h5 class="card-title">
                             <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars($event['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
-                                <?php echo htmlspecialchars($event['eventName'], ENT_QUOTES, 'UTF-8'); ?>
+                                <?php if ($statusWord !== ''): ?><s><?php echo htmlspecialchars($event['eventName'], ENT_QUOTES, 'UTF-8'); ?></s><?php else: ?><?php echo htmlspecialchars($event['eventName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                             </a>
                         </h5>
 
                         <p class="card-text mb-1">
                             <i class="fa-regular fa-calendar me-1 text-primary"></i>
-                            <strong><?php echo htmlspecialchars(\Portal\Core\I18n::formatDate((string) $startDt?->format('Y-m-d'), 'long'), ENT_QUOTES, 'UTF-8'); ?></strong>
-                            <?php if ($event['isAllDay'] !== '1' && (int) $event['isAllDay'] !== 1): ?>
-                                <span class="text-muted ms-1"><?php echo htmlspecialchars((string) $startDt?->format('g:i A'), ENT_QUOTES, 'UTF-8'); ?></span>
-                            <?php else: ?>
-                                <span class="badge bg-light text-dark ms-1">All Day</span>
-                            <?php endif; ?>
+                            <?php /* The whole span: a weekend away used to show its first day only. */ ?>
+                            <strong><?php echo htmlspecialchars(\Portal\Core\I18n::eventSpanWords($startText, $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1), ENT_QUOTES, 'UTF-8'); ?></strong>
                             <?php if ($isToday === true): ?>
                                 <span class="badge bg-success ms-1">Today</span>
                             <?php endif; ?>
