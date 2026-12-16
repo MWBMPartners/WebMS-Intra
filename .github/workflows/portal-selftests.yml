@@ -2160,7 +2160,9 @@ jobs:
           # The runner prints one line per failed suite, "  <name>  ✗ exit N",
           # and keeps each suite's output as <name>.log. A suite name may hold
           # a colon (audit:finder), which the log's file name does not.
-          grep -E '^ +[A-Za-z0-9:_-]+ +✗ ' "$RUNNER_TEMP/suite86.log" 2>/dev/null \
+          # "|| true": no failed suite means grep finds nothing and answers 1,
+          # which pipefail would otherwise turn into a failed job.
+          { grep -E '^ +[A-Za-z0-9:_-]+ +✗ ' "$RUNNER_TEMP/suite86.log" 2>/dev/null || true; } \
             | awk '{print $1}' | sort -u | while IFS= read -r name; do
               file="$(echo "$name" | tr ':' '-')"
               for log in "$RUNNER_TEMP"/run-all-selftests-*/logs/"$name".log \
@@ -2177,7 +2179,8 @@ jobs:
       - name: List every distinct Deprecated line the suite printed (warnings, non-failing)
         if: always() && steps.php86_setup.outcome == 'success'
         run: |
-          grep -rhs 'Deprecated:' "$RUNNER_TEMP"/run-all-selftests-*/logs "$RUNNER_TEMP/suite86.log" 2>/dev/null \
+          # "|| true" for the same reason: no deprecations is the good case.
+          { grep -rhs 'Deprecated:' "$RUNNER_TEMP"/run-all-selftests-*/logs "$RUNNER_TEMP/suite86.log" 2>/dev/null || true; } \
             | sed -E 's/ on line [0-9]+//' | sort -u | head -100 \
             | while IFS= read -r line; do echo "::warning::PHP 8.6: ${line}"; done
           exit 0
