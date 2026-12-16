@@ -2656,22 +2656,6 @@ class GdprEraser
      * 🔀 The one line a run writes when its account was merged away (#1064
      *    round 5). Account numbers only; nothing is changed.
      */
-    private static function refuseLastAdministrator(\mysqli $db, int $requestId): string
-    {
-        self::logAudit(
-            $db,
-            $requestId,
-            'failed',
-            'tblUsers',
-            null,
-            'refused before anything was changed: this account is the only switched-on administrator of the portal, or '
-            . 'of an organisation it administers, and erasing it would leave nobody who can open Admin. Make somebody '
-            . 'else an administrator first (Admin, Users, or the organisation\'s own Users page), then run the request again.'
-        );
-
-        return self::STEP_FAILED;
-    }
-
     private static function refuseMergedAway(\mysqli $db, int $requestId, int $survivor): string
     {
         self::logAudit(
@@ -2683,6 +2667,27 @@ class GdprEraser
             'refused before anything was changed: this account was merged into account #' . $survivor . ', which now '
             . 'holds the person\'s records. Nothing was erased under this request. File the erasure request for account #'
             . $survivor . ': its erasure reaches everything that was this account\'s as well.'
+        );
+
+        return self::STEP_FAILED;
+    }
+
+    /**
+     * 🛑 The one line a run writes when erasing this account would leave the
+     *    portal, or an organisation, with no switched-on administrator. Nothing
+     *    is changed, and the line says what to do first.
+     */
+    private static function refuseLastAdministrator(\mysqli $db, int $requestId): string
+    {
+        self::logAudit(
+            $db,
+            $requestId,
+            'failed',
+            'tblUsers',
+            null,
+            'refused before anything was changed: this account is the only switched-on administrator of the portal, or '
+            . 'of an organisation it administers, and erasing it would leave nobody who can open Admin. Make somebody '
+            . 'else an administrator first (Admin, Users, or the organisation\'s own Users page), then run the request again.'
         );
 
         return self::STEP_FAILED;

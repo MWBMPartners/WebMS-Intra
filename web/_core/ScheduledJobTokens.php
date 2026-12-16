@@ -84,7 +84,10 @@ final class ScheduledJobTokens
             $stored = $row === null ? '' : (string) ($row['settingValue'] ?? '');
             if (trim($stored) === '') {
                 $out[$key] = self::MISSING;
-            } elseif (SecretSettings::open($stored) === null) {
+            // cannotBeRead(), not open() === null: a token stored as plain
+            // text opens as null too, and the jobs accept it, so calling it
+            // unreadable told an administrator a working token was broken.
+            } elseif (SecretSettings::cannotBeRead($stored) === true) {
                 $out[$key] = self::UNREADABLE;
             } else {
                 $out[$key] = self::SET;
