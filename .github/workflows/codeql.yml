@@ -63,16 +63,35 @@ jobs:
 
       - name: Perform CodeQL Analysis
         id: analyze
-        # Code Scanning needs GitHub Code Security, which is not switched on
-        # for this repository yet, so uploading the results is refused with
-        # "Code Security must be enabled" even though the scan itself
-        # completes. Do not let that one refusal turn the check red. Remove
-        # this line once Code Security is on, so real failures show again.
-        continue-on-error: true
+        # Code Security is on (14-16 December 2026, D-232), so an upload that
+        # is refused now fails this check and is not hidden.
         uses: github/codeql-action/analyze@v4.39.6
         with:
           category: "/language:${{ matrix.language }}"
           output: codeql-results
+
+      # Prints every finding as one line, "level rule path:line message", so
+      # the findings can be read from the job log (the alert list is behind
+      # a permission the build does not have).
+      - name: List what CodeQL found
+        if: always()
+        run: |
+          python3 -I - <<'PY'
+          import glob, json
+          total = 0
+          for path in sorted(glob.glob("codeql-results/*.sarif")):
+              with open(path, encoding="utf-8") as handle:
+                  data = json.load(handle)
+              for run in data.get("runs", []):
+                  for result in run.get("results", []):
+                      loc = (result.get("locations") or [{}])[0].get("physicalLocation", {})
+                      uri = loc.get("artifactLocation", {}).get("uri", "?")
+                      line = loc.get("region", {}).get("startLine", "?")
+                      text = result.get("message", {}).get("text", "").replace("\n", " ")[:160]
+                      print(result.get("level", "warning"), result.get("ruleId", "?"), "%s:%s" % (uri, line), text)
+                      total += 1
+          print("CodeQL findings:", total)
+          PY
 
       # Keeps the findings readable even while the upload is refused.
       - name: Keep the results
