@@ -21,6 +21,20 @@
   alone; to shorten a series from the front, delete those dates from Manage Events.
 - **The calendar file import reads dates the right way round:** a day-first/month-first choice (default from the
   organisation's country), each date shown in words on the preview, per-row reasons printed, two-digit years refused.
+
+### The noticeboard saves one notice at a time (#1162)
+
+- `POST /api/noticeboard/save` (and `POST /api/v1/noticeboard`) takes `{"poster": {...}}` to add or change one notice and
+  `{"remove": "p42", "revision": 3}` to remove one. The whole-board `{"posters": [...]}` shape is refused with 422: it
+  soft-deleted every notice a browser did not happen to hold.
+- Migration 308 adds `revision`, `showOverlay` and `deletedAt` to `tblNoticeboardPosters`. A change or removal naming an
+  old `revision`, or a removed notice, is refused with 409 and writes nothing.
+- Field values are checked (`Portal\Core\NoticeboardPosters::judge()`) and refused with the field named, instead of
+  being truncated or silently altered. The overlay choice is now stored.
+- Picture clean-up: an upload never attached is kept 24 hours; a removed notice's uploads 30 days.
+- The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
+  `tools/noticeboard-board-browser-selftest.mjs`.
+
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
 - **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.

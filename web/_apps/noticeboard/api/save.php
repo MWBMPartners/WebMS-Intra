@@ -1,10 +1,27 @@
 <?php
 // Path: _apps/noticeboard/api/save.php
 /**
- * POST /api/noticeboard/save   { posters: [ … ] }
- * Replaces the current site's poster set with the supplied array. Site admins
- * only. CSRF-protected. The client sends the full array (add/edit/delete are
- * all expressed as the new desired state), so we upsert + soft-delete missing.
+ * POST /api/noticeboard/save — ONE notice per request (#1162).
+ *
+ *   { "poster": { ... } }                  add (no `id`, or an id that is not "p<number>")
+ *   { "poster": { "id": "p42", "revision": 3, ... } }   change notice 42
+ *   { "remove": "p42", "revision": 3 }     take notice 42 off the board
+ *
+ * WHY ONE AT A TIME. This used to take the WHOLE board and soft-delete every
+ * notice not in the list, so whatever a browser happened to hold — its demo
+ * posters while the board loaded, an empty list after a failed load, a tab left
+ * open over lunch — became the board and hid everybody else's notices. Now a
+ * request can only touch the notice it names, and a change or a removal says
+ * which version of it (`revision`) the person was looking at: if somebody else
+ * has changed or removed it since, nothing is written and the answer says so.
+ *
+ * The old `{ "posters": [...] }` shape is refused on purpose. Keeping it for API
+ * keys would keep the fault alive for them.
+ *
+ * Site admins only; CSRF-protected for a session. Field checks live in
+ * Portal\Core\NoticeboardPosters::judge(). Ticking a notice onto the public
+ * website (website.php) does not move `revision`: it writes columns this handler
+ * never sends, and must not make an open board's next save look like a clash.
  *
  * @package   Portal\Apps\Noticeboard
  */
@@ -15,6 +32,7 @@ use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardMedia;
+use Portal\Core\NoticeboardPosters;
 use Portal\Core\Site;
 
 ApiAuth::requireMethod('POST');
@@ -45,176 +63,199 @@ if (ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
     ApiResponse::error('Admin access required', 403);
 }
 
-if (isset($body['posters']) === false || is_array($body['posters']) === false) {
-    ApiResponse::error('Expected { posters: [...] }', 422);
+$shapeHelp = 'Send one notice: {"poster": {...}} to add or change it, or {"remove": "p<number>", "revision": <number>} to remove it. '
+    . 'The whole-board shape {"posters": [...]} is no longer accepted.';
+$hasPoster = array_key_exists('poster', $body);
+$hasRemove = array_key_exists('remove', $body);
+if (array_key_exists('posters', $body) === true || $hasPoster === $hasRemove) {
+    ApiResponse::error($shapeHelp, 422);
 }
 
 $db     = App::db();
 $siteId = Site::id();
 $userId = ApiAuth::actorUserId();
 
-// 🛡️ Scheme allowlist — http(s) absolute or root-relative only. Matches the
-//    LivePrompt ctaUrl precedent (PR #358) — prevents javascript:… hrefs
-//    (board opens `link` on second tap) and off-scheme media URLs.
-$safeUrl = static function (string $u): string {
-    $u = trim($u);
-    if ($u === '') {
-        return '';
+$conflictChanged = 'Someone else changed this notice since you opened the board, so your change was not saved. Reload the page to see their version.';
+$conflictRemoved = 'This notice was removed by someone else since you opened the board.';
+
+/** "p42" → 42; anything else → null. Nine digits at most, so a browser's
+ *  temporary id (letters, or "p" + a 13-digit clock reading) is never a row. */
+$rowNumber = static function (mixed $id): ?int {
+    if (is_string($id) === true && preg_match('/^p(\d{1,9})$/', $id, $m) === 1) {
+        return (int) $m[1];
     }
-    return preg_match('#^(https?://|/)#i', $u) === 1 ? $u : '';
+    return null;
 };
 
-// 🛡️ Pre-transaction validation pass — abort BEFORE opening the transaction
-//    so a single offending poster doesn't leave half a write half-committed.
-foreach ($body['posters'] as $p) {
-    $mediaUrl = (string) ($p['image'] ?? '');
-    if (str_starts_with($mediaUrl, 'data:') === true) {
-        ApiResponse::error(
-            'Upload files via the media library; data: URIs are not accepted here',
-            422
-        );
+// ── Judge the whole request BEFORE anything is written ──────────────────────
+$values   = null;
+$clientId = null;
+$posterId = null;
+$revision = null;
+
+if ($hasRemove === true) {
+    $posterId = $rowNumber($body['remove']);
+    if ($posterId === null) {
+        ApiResponse::error($shapeHelp, 422);
     }
+    $revision = $body['revision'] ?? null;
+} else {
+    $p = $body['poster'];
+    if (is_array($p) === false) {
+        ApiResponse::error($shapeHelp, 422);
+    }
+    $judged = NoticeboardPosters::judge($p);
+    if (isset($judged['error']) === true) {
+        ApiResponse::error($judged['error'], 422);
+    }
+    $values   = $judged['values'];
+    $rawId    = $p['id'] ?? null;
+    $clientId = is_string($rawId) === true ? $rawId : null;
+    $posterId = $rowNumber($rawId);
+    $revision = $p['revision'] ?? null;
+}
+
+if ($posterId !== null && (is_int($revision) === false || $revision < 1)) {
+    ApiResponse::error('Say which version of the notice you are changing: "revision" must be the number the list gave for it.', 422);
 }
 
 App::beginTransaction();
+$savedId = 0;
+$refuse  = null;
 try {
-    // 🛡️ Cross-site write guard — preload posterIDs that ALREADY belong to
-    //    this site. A crafted `posterID` from another tenant's board would
-    //    otherwise overwrite that row's content silently (siteID is NOT in
-    //    the UPDATE list, so ownership doesn't even transfer — it's a pure
-    //    cross-tenant deface). Any foreign claim is nulled → INSERT as new.
-    $validIds = [];
-    $vs = $db->prepare('SELECT posterID FROM tblNoticeboardPosters WHERE siteID = ?');
-    if ($vs !== false) {
-        $vs->bind_param('i', $siteId);
-        $vs->execute();
-        $vr = $vs->get_result();
-        while ($v = $vr->fetch_assoc()) {
-            $validIds[(int) $v['posterID']] = true;
+    if ($posterId !== null) {
+        // 🔒 Read the row under a lock, inside the transaction, so nobody can
+        //    change it between this look and the write below. The organisation
+        //    is part of the look: another organisation's number is "not on this
+        //    board", exactly like a number that does not exist.
+        $lock = $db->prepare(
+            'SELECT `isDeleted`, `revision` FROM `tblNoticeboardPosters` '
+            . 'WHERE `posterID` = ? AND `siteID` = ? FOR UPDATE'
+        );
+        $lock->bind_param('ii', $posterId, $siteId);
+        $lock->execute();
+        $current = $lock->get_result()->fetch_assoc();
+        $lock->close();
+
+        if ($current === null) {
+            $refuse = ['That notice is not on this board.', 404];
+        } elseif ((int) $current['isDeleted'] === 1) {
+            $refuse = [$conflictRemoved, 409];
+        } elseif ((int) $current['revision'] !== $revision) {
+            $refuse = [$conflictChanged, 409];
         }
-        $vs->close();
     }
 
-    $keepIds = [];
-
-    $up = $db->prepare(
-        'INSERT INTO tblNoticeboardPosters '
-        . '(posterID, siteID, title, kicker, category, scheduleType, eventDate, weekday, eventTime, '
-        . 'location, link, mediaType, mediaUrl, canvaUrl, thumbUrl, colorIndex, aspect, useSerif, '
-        . 'sortOrder, createdByID, updatedByID) '
-        . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
-        . 'ON DUPLICATE KEY UPDATE title=VALUES(title), kicker=VALUES(kicker), category=VALUES(category), '
-        . 'scheduleType=VALUES(scheduleType), eventDate=VALUES(eventDate), weekday=VALUES(weekday), '
-        . 'eventTime=VALUES(eventTime), location=VALUES(location), link=VALUES(link), mediaType=VALUES(mediaType), '
-        . 'mediaUrl=VALUES(mediaUrl), canvaUrl=VALUES(canvaUrl), thumbUrl=VALUES(thumbUrl), '
-        . 'colorIndex=VALUES(colorIndex), aspect=VALUES(aspect), useSerif=VALUES(useSerif), '
-        . 'sortOrder=VALUES(sortOrder), updatedByID=VALUES(updatedByID), isDeleted=0'
-    );
-
-    $order = 0;
-    foreach ($body['posters'] as $p) {
-        // Client ids look like "p123" (existing) or "p<timestamp>" (new). Only a
-        // pure numeric DB id maps to an existing row; anything else inserts fresh.
-        $cid  = (string) ($p['id'] ?? '');
-        $dbId = (preg_match('/^p(\d{1,9})$/', $cid, $m) === 1) ? (int) $m[1] : null;
-        // 🛡️ Cross-site guard: foreign posterID → insert as fresh row.
-        if ($dbId !== null && isset($validIds[$dbId]) === false) {
-            $dbId = null;
+    if ($refuse === null && $hasRemove === true) {
+        // 🗑️ Off the board AND off the public website: a notice that came back
+        //    later (a future "put back") must come back unticked.
+        $del = $db->prepare(
+            'UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `showOnWebsite` = 0, '
+            . '`deletedAt` = UTC_TIMESTAMP(), `revision` = `revision` + 1, `updatedByID` = ? '
+            . 'WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `revision` = ?'
+        );
+        $del->bind_param('iiii', $userId, $posterId, $siteId, $revision);
+        $del->execute();
+        $done = $del->affected_rows;
+        $del->close();
+        if ($done !== 1) {
+            $refuse = [$conflictChanged, 409];
         }
-
-        $title = trim((string) ($p['title'] ?? ''));
-        if ($title === '') {
-            continue;
-        }
-
-        $kicker   = (string) ($p['kicker'] ?? '');
-        $category = (string) ($p['category'] ?? 'Other');
-        $schedule = ($p['schedule'] ?? 'once') === 'weekly' ? 'weekly' : 'once';
-        $date     = ($schedule === 'once' && !empty($p['date'])) ? (string) $p['date'] : null;
-        $weekday  = ($schedule === 'weekly' && isset($p['weekday'])) ? (int) $p['weekday'] : null;
-        $time     = !empty($p['time']) ? ((string) $p['time']) . ':00' : null;
-        $location = (string) ($p['location'] ?? '');
-        $link     = $safeUrl((string) ($p['link'] ?? ''));
-
-        // 🛡️ Sanitise media URLs BEFORE the $mt derivation — mediaType
-        //    depends on $canva / $mediaUrl emptiness.
-        $mediaUrl = $safeUrl((string) ($p['image'] ?? ''));
-        $canva    = trim((string) ($p['canva'] ?? ''));
-        if ($canva !== '' && preg_match('#^https://www\.canva\.com/#i', $canva) !== 1) {
-            $canva = '';
-        }
-        $thumb = $safeUrl((string) ($p['thumb'] ?? ''));
-
-        $mt = (string) ($p['mediaType'] ?? 'image');
-        if ($canva !== '') {
-            $mt = 'canva';
-        } elseif ($mediaUrl === '') {
-            $mt = 'text';
-        } elseif ($mt !== 'video') {
-            $mt = 'image';
-        }
-
-        $colorIndex = (int) ($p['colorIndex'] ?? 0);
-        $aspect     = (string) ($p['aspect'] ?? '4/5');
-        $useSerif   = !empty($p['serif']) ? 1 : 0;
-        $order++;
-
-        // 🛡️ 21 placeholders → 21-char type string. NULLs bind fine under 'i'/'s'.
-        //    (Previous 20-char literal 'iissssssssssssssisii' fataled every save.)
+        $savedId = $posterId;
+    } elseif ($refuse === null && $posterId !== null) {
+        $up = $db->prepare(
+            'UPDATE `tblNoticeboardPosters` SET `title` = ?, `kicker` = ?, `category` = ?, `scheduleType` = ?, '
+            . '`eventDate` = ?, `weekday` = ?, `eventTime` = ?, `location` = ?, `link` = ?, `mediaType` = ?, '
+            . '`mediaUrl` = ?, `canvaUrl` = ?, `thumbUrl` = ?, `colorIndex` = ?, `aspect` = ?, `useSerif` = ?, '
+            . '`showOverlay` = ?, `updatedByID` = ?, `revision` = `revision` + 1 '
+            . 'WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `revision` = ?'
+        );
+        $v = $values;
         $up->bind_param(
-            'iisssssisssssssisiiii',
-            $dbId, $siteId, $title, $kicker, $category, $schedule, $date, $weekday, $time,
-            $location, $link, $mt, $mediaUrl, $canva, $thumb, $colorIndex, $aspect, $useSerif,
-            $order, $userId, $userId
+            'sssssisssssssisiiiiii',
+            $v['title'], $v['kicker'], $v['category'], $v['schedule'], $v['date'], $v['weekday'], $v['time'],
+            $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
+            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $userId, $posterId, $siteId, $revision
         );
         $up->execute();
-        $savedPosterId = $dbId !== null ? $dbId : (int) $db->insert_id;
-        $keepIds[]     = $savedPosterId;
-
-        // 🔗 #363 — if this poster's media is one of OUR uploads (a
-        //    /noticeboard/media?f=<token> URL), stamp the upload row's
-        //    posterID so the cleanup pass below (and future saves) can tell
-        //    "attached" uploads from abandoned ones. No-op for
-        //    externally-hosted URLs / Canva embeds / text-only posters.
-        NoticeboardMedia::linkToPoster($siteId, $savedPosterId, $mediaUrl);
-    }
-    $up->close();
-
-    // 🗑️ Soft-delete rows no longer present in the payload — and take each
-    //    one OFF the public website as it goes (#493 P2a, round 1 of its
-    //    check). A deleted poster kept its tick, and this save's upsert
-    //    revives any poster whose id it is sent (`isDeleted=0`): an editor tab
-    //    opened before the deletion, or a key, brought it straight back onto
-    //    the public website with nobody ticking it. Cleared here, a revived
-    //    poster comes back OFF until somebody holding website.publish ticks it.
-    if (count($keepIds) > 0) {
-        $in    = implode(',', array_fill(0, count($keepIds), '?'));
-        $types = 'i' . str_repeat('i', count($keepIds));
-        $del   = $db->prepare(
-            "UPDATE tblNoticeboardPosters SET isDeleted = 1, showOnWebsite = 0 WHERE siteID = ? AND posterID NOT IN ($in)"
+        $done = $up->affected_rows;
+        $up->close();
+        if ($done !== 1) {
+            $refuse = [$conflictChanged, 409];
+        }
+        $savedId = $posterId;
+    } elseif ($refuse === null) {
+        $next = $db->prepare(
+            'SELECT COALESCE(MAX(`sortOrder`), 0) + 1 AS `n` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0'
         );
-        $params = array_merge([$siteId], $keepIds);
-        $del->bind_param($types, ...$params);
-        $del->execute();
-        $del->close();
-    } else {
-        $del = $db->prepare('UPDATE tblNoticeboardPosters SET isDeleted = 1, showOnWebsite = 0 WHERE siteID = ?');
-        $del->bind_param('i', $siteId);
-        $del->execute();
-        $del->close();
+        $next->bind_param('i', $siteId);
+        $next->execute();
+        $order = (int) $next->get_result()->fetch_assoc()['n'];
+        $next->close();
+
+        $ins = $db->prepare(
+            'INSERT INTO `tblNoticeboardPosters` '
+            . '(`siteID`, `title`, `kicker`, `category`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, '
+            . '`location`, `link`, `mediaType`, `mediaUrl`, `canvaUrl`, `thumbUrl`, `colorIndex`, `aspect`, `useSerif`, '
+            . '`showOverlay`, `sortOrder`, `createdByID`, `updatedByID`) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        );
+        $v = $values;
+        $ins->bind_param(
+            'isssssisssssssisiiiii',
+            $siteId, $v['title'], $v['kicker'], $v['category'], $v['schedule'], $v['date'], $v['weekday'], $v['time'],
+            $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
+            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $order, $userId, $userId
+        );
+        $ins->execute();
+        $savedId = (int) $db->insert_id;
+        $ins->close();
     }
 
-    App::commit();
+    if ($refuse !== null) {
+        App::rollback();
+    } else {
+        App::commit();
+    }
 } catch (\Throwable $e) {
     App::rollback();
-    ApiResponse::error('Could not save noticeboard', 500, $e->getMessage());
+    ApiResponse::error('Could not save the notice', 500, $e->getMessage());
 }
 
-// 🗑️ #363 — purge orphaned uploads (poster soft-deleted above, or an upload
-//    staged in the editor then abandoned without ever being saved). Runs
-//    AFTER commit so we never delete a file for a poster whose soft-delete
-//    could still be rolled back, and is fully best-effort — see
-//    NoticeboardMedia::cleanupOrphans()'s own try/catch.
+if ($refuse !== null) {
+    ApiResponse::error($refuse[0], $refuse[1]);
+}
+
+if ($values !== null) {
+    // 🔗 #363 — if the notice's picture is one of OUR uploads, stamp the upload
+    //    row with the notice's number so the clean-up can tell "attached" from
+    //    "abandoned". No-op for outside addresses, Canva and text notices.
+    NoticeboardMedia::linkToPoster($siteId, $savedId, (string) $values['image']);
+}
+
+// 🗑️ #363 — clear out uploads nobody needs any more. AFTER the commit, and
+//    best-effort (its own try/catch).
 NoticeboardMedia::cleanupOrphans($siteId);
 
-ApiResponse::success(['saved' => true]);
+if ($values === null) {
+    ApiResponse::success(['removed' => 'p' . $savedId]);
+}
+
+// 📤 Hand back the notice as it is now stored (the real "p<number>", its
+//    revision, the link as stored), so the board can swap its temporary id
+//    for the real one and the next change carries the right revision.
+$stmt = $db->prepare(
+    'SELECT ' . NoticeboardPosters::COLUMNS . ' FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?'
+);
+$stmt->bind_param('ii', $savedId, $siteId);
+$stmt->execute();
+$row = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+if ($row === null) {
+    ApiResponse::error('The notice was saved, but could not be read back. Reload the page.', 500);
+}
+
+ApiResponse::success([
+    'poster'   => NoticeboardPosters::shape($row),
+    'clientId' => $clientId,
+]);

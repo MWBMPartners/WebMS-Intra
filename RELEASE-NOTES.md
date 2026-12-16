@@ -33,6 +33,13 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Changing a repeating event's pattern from a later date no longer removes the dates before that date.
 - Importing events from a spreadsheet now asks whether dates are written day first or month first, and the preview shows
   each date in words, with the reason beside any row it cannot read. A British 03/04/2027 was being imported as 4 March.
+- The noticeboard saves one notice at a time. Somebody with an old copy of the board open, or whose board did not
+  finish loading, can no longer hide other people's notices or replace them with the example posters.
+- If two people change the same notice, the second is told so instead of silently overwriting the first. Removing a
+  notice asks first, and a form that cannot be saved keeps what was typed and says why.
+- A removed notice's picture is kept for 30 days, and an uploaded picture that was never pinned for 24 hours.
+- Text-only posters are readable on a large screen; the lettering used to shrink to a few pixels.
+- For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.
 - Putting older files over a newer database no longer lets the Upgrade page record the older version; it says plainly that the database is ahead.
 

@@ -3,21 +3,20 @@
  * -----------------------------------------------------------------------------
  * Path: tools/noticeboard-save-selftest.php
  *
- * Two saves in one visit to the noticeboard both reach the database (#1141).
+ * The noticeboard's save address, over HTTP against a real database (#1141, #1162).
  *
- * WHY: the board's host calls api/noticeboard/save on every add, edit and
- * delete. After the first accepted post the session's form token is replaced
- * (Auth::verifyCsrf, #768), so a host that kept the token it was handed at page
- * load had its SECOND save refused while the change stayed on screen. This
- * drives the real handler over HTTP the way the fixed host does (each post
- * carries the replacement the last answer returned) and the way the old host
- * did (the page-load token again), and reads the rows back.
+ * WHY: the address takes ONE notice per request and checks the version the
+ * browser last saw, because the old whole-board save let a half-loaded or stale
+ * browser hide everybody else's notices. This drives the real handler: add,
+ * change, stale change, remove, the refused old shape, every field limit,
+ * another organisation's notice, an API key, and the clean-up of pictures. It
+ * also keeps the #1141 checks: two saves in one visit must both be accepted,
+ * each carrying the replacement form token the last answer returned (#768).
  *
- * WHAT IT CANNOT DO: it does not run the host's JavaScript; that is
- * tools/noticeboard-babel-browser-selftest.mjs (real browser). One worker, so
- * two simultaneous posts are untested (the host queues them; the browser test
- * shows that). Section C reads the served page's text, so it pins the host's
- * wording, not its behaviour.
+ * WHAT IT CANNOT DO: it does not run the board's JavaScript; that is
+ * tools/noticeboard-board-browser-selftest.mjs (real browser). One worker, so
+ * two SIMULTANEOUS changes to one notice are untested here (the row is read
+ * FOR UPDATE inside the transaction). Section C reads the served page's text.
  *
  * Usage: SELFTEST_DB_NAME=selftest_nbsave SELFTEST_DB_PASS=... SELFTEST_DB_PORT=... \
  *        php tools/noticeboard-save-selftest.php
@@ -327,64 +326,236 @@ $freshToken = static function (string $page = '/') use ($http, $tokenOn): string
 
 
 $signIn();
-$posterTitles = static function () use ($db, $siteId): array {
-    $rs = $db->query("SELECT title FROM tblNoticeboardPosters WHERE siteID = {$siteId} AND isDeleted = 0 ORDER BY sortOrder");
+
+/** Live notices of this organisation, as title => [revision, showOnWebsite, link, showOverlay]. */
+$rows = static function () use ($db, $siteId): array {
+    $rs = $db->query("SELECT `posterID`, `title`, `revision`, `showOnWebsite`, `link`, `showOverlay` FROM `tblNoticeboardPosters` WHERE `siteID` = {$siteId} AND `isDeleted` = 0 ORDER BY `posterID`");
     $out = [];
     while ($row = $rs->fetch_assoc()) {
-        $out[] = (string) $row['title'];
+        $out[(string) $row['title']] = [(int) $row['revision'], (int) $row['showOnWebsite'], (string) $row['link'], (int) $row['showOverlay']];
     }
     return $out;
 };
-$db->query("UPDATE tblNoticeboardPosters SET isDeleted = 1 WHERE siteID = {$siteId}");
+$titles   = static fn (): array => array_keys($rows());
+$everyRow = static function () use ($db): string {
+    // Every column of every poster of every organisation, so "nothing was written" is exact.
+    $rs  = $db->query('SELECT * FROM `tblNoticeboardPosters` ORDER BY `posterID`');
+    return md5(json_encode($rs->fetch_all(MYSQLI_ASSOC)));
+};
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 
-/** One save as the host posts it: a JSON body, the token in the header. */
-$saveJson = static function (string $token, array $posters) use ($port, $jar): array {
-    $h = curl_init('http://127.0.0.1:' . $port . '/api/noticeboard/save');
-    curl_setopt_array($h, [
+/** One POST of a JSON body. $headers replaces the session token header when given. */
+$send = static function (string $path, string $token, array $payload, ?array $headers = null) use ($port, $jar): array {
+    $h = curl_init('http://127.0.0.1:' . $port . $path);
+    $opts = [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 60, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
-        CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CSRF-Token: ' . $token],
-        CURLOPT_POSTFIELDS => json_encode(['posters' => $posters]),
-    ]);
+        CURLOPT_HTTPHEADER => $headers ?? ['Content-Type: application/json', 'X-CSRF-Token: ' . $token],
+        CURLOPT_POSTFIELDS => json_encode($payload),
+    ];
+    if ($headers === null) {
+        $opts[CURLOPT_COOKIEJAR]  = $jar;
+        $opts[CURLOPT_COOKIEFILE] = $jar;
+    }
+    curl_setopt_array($h, $opts);
     $raw    = (string) curl_exec($h);
     $status = (int) curl_getinfo($h, CURLINFO_HTTP_CODE);
     return ['status' => $status, 'json' => json_decode($raw, true)];
 };
+// $token is always the latest the server handed back, as the host keeps it.
+$token = $tokenOn($http('GET', '/noticeboard')['body']);
+$save = static function (array $payload, string $path = '/api/noticeboard/save') use ($send, &$token): array {
+    $r = $send($path, $token, $payload);
+    $next = (string) ($r['json']['meta']['csrfToken'] ?? '');
+    if ($next !== '') {
+        $token = $next;
+    }
+    return $r;
+};
 
 echo "A. Two saves in one visit, each carrying the token the last answer returned\n";
-$t1 = $tokenOn($http('GET', '/noticeboard')['body']);
-check('A0 the board page carries a form token (premise)', $t1 !== '', true);
-$one = $saveJson($t1, [['id' => 'p1', 'title' => 'First poster ' . $tag]]);
-$t2  = (string) ($one['json']['meta']['csrfToken'] ?? '');
+check('A0 the board page carries a form token (premise)', $token !== '', true);
+$t1  = $token;
+$one = $save(['poster' => ['title' => 'First ' . $tag]]);
 check('A1 the first save is accepted', [$one['status'], $one['json']['status'] ?? null], [200, 'ok']);
-check('A2 the answer carries a REPLACEMENT token (the host reads this)', $t2 !== '' && $t2 !== $t1, true);
-$two = $saveJson($t2, [['id' => 'p1', 'title' => 'First poster ' . $tag], ['id' => 'p2', 'title' => 'Second poster ' . $tag]]);
-$t3  = (string) ($two['json']['meta']['csrfToken'] ?? '');
+check('A2 the answer carries a REPLACEMENT token (the host reads this)', $token !== $t1, true);
+$t2  = $token;
+$two = $save(['poster' => ['title' => 'Second ' . $tag]]);
 check('A3 the second save, with the replacement, is accepted', [$two['status'], $two['json']['status'] ?? null], [200, 'ok']);
-check('A4 the second answer carries another replacement', $t3 !== '' && $t3 !== $t2, true);
-check('A5 BOTH posters are stored', $posterTitles(), ['First poster ' . $tag, 'Second poster ' . $tag]);
-$three = $saveJson($t3, [['id' => 'p2', 'title' => 'Second poster ' . $tag]]);
-check('A6 a third save (a delete) with the second replacement is accepted and stored',
-    [$three['status'], $posterTitles()], [200, ['Second poster ' . $tag]]);
+check('A4 the second answer carries another replacement', $token !== $t2, true);
+check('A5 BOTH notices are stored', $titles(), ['First ' . $tag, 'Second ' . $tag]);
 
 echo "B. The old host: the page-load token used again (proves A could fail)\n";
 $signIn();
-$db->query("UPDATE tblNoticeboardPosters SET isDeleted = 1 WHERE siteID = {$siteId}");
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 $loadToken = $tokenOn($http('GET', '/noticeboard')['body']);
-$b1 = $saveJson($loadToken, [['id' => 'p1', 'title' => 'Old host first ' . $tag]]);
-$b2 = $saveJson($loadToken, [['id' => 'p1', 'title' => 'Old host first ' . $tag], ['id' => 'p2', 'title' => 'Old host second ' . $tag]]);
+$b1 = $send('/api/noticeboard/save', $loadToken, ['poster' => ['title' => 'Old host first ' . $tag]]);
+$b2 = $send('/api/noticeboard/save', $loadToken, ['poster' => ['title' => 'Old host second ' . $tag]]);
 check('B1 the first save with the page-load token works', $b1['status'], 200);
 check('B2 the SECOND save with the same token is refused', $b2['status'] !== 200, true);
-check('B3 and its poster was never stored', $posterTitles(), ['Old host first ' . $tag]);
+check('B3 and its notice was never stored', $titles(), ['Old host first ' . $tag]);
 
 echo "C. The served page's host script follows the rule (its text)\n";
 $html = $http('GET', '/noticeboard')['body'];
 check('C1 the host reads the live token at post time', str_contains($html, 'window.Portal.csrf()'), true);
 check('C2 the host hands every answer to Portal.rememberCsrf', str_contains($html, 'window.Portal.rememberCsrf(answer)'), true);
-check('C3 the host sends one save at a time (a queue)', str_contains($html, 'host.saveQueue = host.saveQueue.then('), true);
-check('C4 the host says so when a save fails', str_contains($html, 'could not be saved'), true);
+check('C3 the host sends one write at a time (a queue, uploads included)', substr_count($html, 'return host.enqueue(async function ()'), 3);
+check('C4 the host says so when a load fails', str_contains($html, 'could not be loaded just now'), true);
 check('C5 the post uses the live token, not the load-time copy', str_contains($html, "'X-CSRF-Token': host.liveToken()"), true);
+$token = $tokenOn($html);
 
-$db->query("UPDATE tblNoticeboardPosters SET isDeleted = 1 WHERE siteID = {$siteId}");
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
+
+echo "D. Add, change, and a stale change (#1162)\n";
+$add = $save(['poster' => ['id' => 'new1234', 'title' => 'Harvest ' . $tag, 'link' => 'https://example.org/h']]);
+$poster = $add['json']['data']['poster'] ?? [];
+$id  = (string) ($poster['id'] ?? '');
+check('D1 an add answers with the real id p<number>', preg_match('/^p\d{1,9}$/', $id), 1);
+check('D2 the answer gives back the browser\'s temporary id as clientId', $add['json']['data']['clientId'] ?? null, 'new1234');
+check('D3 a new notice is at revision 1', $poster['revision'] ?? null, 1);
+$list = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+check('D4 the list gives the same notice, in the same shape, with its revision', $list['data'] ?? null, [$poster]);
+$stale = $save(['poster' => ['id' => 'p99999999', 'revision' => 1, 'title' => 'No such notice']]);
+check('D5 a number that is on no board is 404', [$stale['status'], $stale['json']['message'] ?? null], [404, 'That notice is not on this board.']);
+$chg = $save(['poster' => ['id' => $id, 'revision' => 1, 'title' => 'Harvest supper ' . $tag, 'link' => 'https://example.org/h']]);
+check('D6 a change naming the right revision is stored and bumps it', [$chg['status'], $chg['json']['data']['poster']['revision'] ?? null], [200, 2]);
+check('D7 and it is the same row, not a second one', $titles(), ['Harvest supper ' . $tag]);
+$before = $everyRow();
+$old = $save(['poster' => ['id' => $id, 'revision' => 1, 'title' => 'From a stale tab']]);
+check('D8 a change naming the old revision is refused with 409 and says why', [$old['status'], str_contains((string) ($old['json']['message'] ?? ''), 'Someone else changed this notice')], [409, true]);
+check('D9 and nothing at all was written', $everyRow(), $before);
+check('D10 the refusal still carries the replacement token', ($old['json']['meta']['csrfToken'] ?? '') !== '', true);
+$norev = $save(['poster' => ['id' => $id, 'title' => 'No revision named']]);
+check('D11 a change that names no revision is refused', [$norev['status'], $everyRow()], [422, $before]);
+
+echo "E. Removing names one notice\n";
+// "The stale tab" is a browser holding only the first notice; another is added after it loaded.
+$other = $save(['poster' => ['title' => 'Added later by somebody else ' . $tag]]);
+$otherId = (string) ($other['json']['data']['poster']['id'] ?? '');
+$db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = " . (int) substr($id, 1));
+$db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = " . (int) substr($otherId, 1));
+$un = $save(['poster' => ['title' => 'Unrelated add ' . $tag]]);
+$unId = (string) ($un['json']['data']['poster']['id'] ?? '');
+check('E1 a website tick survives an unrelated add, and does not move the revision', [$rows()['Harvest supper ' . $tag][0], $rows()['Harvest supper ' . $tag][1]], [2, 1]);
+$save(['poster' => ['id' => $unId, 'revision' => 1, 'title' => 'Unrelated changed ' . $tag]]);
+check('E2 a website tick survives an unrelated change', $rows()['Added later by somebody else ' . $tag][1], 1);
+$before = $everyRow();
+$rmStale = $save(['remove' => $id, 'revision' => 1]);
+check('E3 a removal naming the old revision is refused, nothing written', [$rmStale['status'], $everyRow()], [409, $before]);
+$rm = $save(['remove' => $id, 'revision' => 2]);
+check('E4 a removal naming the right revision is accepted', [$rm['status'], $rm['json']['data']['removed'] ?? null], [200, $id]);
+check('E5 only that notice left the board', $titles(), ['Added later by somebody else ' . $tag, 'Unrelated changed ' . $tag]);
+$gone = $db->query('SELECT `isDeleted`, `showOnWebsite`, `deletedAt` IS NOT NULL AS `stamped`, TIMESTAMPDIFF(MINUTE, `deletedAt`, UTC_TIMESTAMP()) AS `age` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($id, 1))->fetch_assoc();
+check('E6 it is off the public website and the moment of removal is recorded in UTC', [(int) $gone['isDeleted'], (int) $gone['showOnWebsite'], (int) $gone['stamped'], abs((int) $gone['age']) < 5], [1, 0, 1, true]);
+$again = $save(['poster' => ['id' => $id, 'revision' => 3, 'title' => 'Bring it back']]);
+check('E7 a change to a removed notice is refused: it was removed, and is not revived', [$again['status'], $again['json']['message'] ?? null, $titles()], [409, 'This notice was removed by someone else since you opened the board.', ['Added later by somebody else ' . $tag, 'Unrelated changed ' . $tag]]);
+
+echo "F. The old whole-board shape is refused\n";
+$before = $everyRow();
+foreach ([
+    'F1 posters with a list' => ['posters' => [['title' => 'x']]],
+    'F2 posters empty (which used to hide the whole board)' => ['posters' => []],
+    'F3 neither poster nor remove' => ['something' => 1],
+    'F4 both at once' => ['poster' => ['title' => 'x'], 'remove' => 'p1'],
+] as $label => $payload) {
+    $r = $save($payload);
+    check($label . ' is 422 and writes nothing', [$r['status'], str_contains((string) ($r['json']['message'] ?? ''), 'no longer accepted'), $everyRow()], [422, true, $before]);
+}
+
+echo "G. Every field is checked before anything is written, and the refusal names it\n";
+$bad = [
+    'G01 no title'             => [['title' => '   '], 'Give the notice a title.'],
+    'G02 title too long'       => [['title' => str_repeat('a', 256)], 'The title is too long: at most 255 characters.'],
+    'G03 sub-label too long'   => [['kicker' => str_repeat('a', 121)], 'The sub-label is too long: at most 120 characters.'],
+    'G04 location too long'    => [['location' => str_repeat('a', 256)], 'The location is too long: at most 255 characters.'],
+    'G05 category'             => [['category' => 'Cheese'], 'Choose a category from the list'],
+    'G06 schedule'             => [['schedule' => 'fortnightly'], 'Choose either a one-off date or a weekly day.'],
+    'G07 impossible date'      => [['date' => '2027-02-31'], 'The date is not a real date.'],
+    'G08 date as words'        => [['date' => 'next Sunday'], 'The date is not a real date.'],
+    'G09 weekday 7'            => [['schedule' => 'weekly', 'weekday' => 7], 'Choose the day of the week'],
+    'G10 time 24:00'           => [['time' => '24:00'], 'The time must be hours and minutes'],
+    'G11 time 19:60'           => [['time' => '19:60'], 'The time must be hours and minutes'],
+    'G12 shape'                => [['aspect' => 'sideways'], 'Choose a shape from the list.'],
+    'G13 colour 8'             => [['colorIndex' => 8], 'Choose one of the eight colours.'],
+    'G14 javascript link'      => [['link' => 'javascript:alert(1)'], 'The link must be a web address starting with https://.'],
+    'G15 link too long'        => [['link' => 'https://example.org/' . str_repeat('a', 1020)], 'The link is too long: at most 1024 characters.'],
+    'G16 data: picture'        => [['image' => 'data:image/png;base64,AAAA'], 'data: URIs are not accepted'],
+    'G17 picture too long'     => [['image' => 'https://example.org/' . str_repeat('a', 1020)], 'The picture or video address is too long'],
+];
+foreach ($bad as $label => [$fields, $words]) {
+    $r = $save(['poster' => array_merge(['title' => 'Checked ' . $tag], $fields)]);
+    check("{$label} is 422, says so, and writes nothing", [$r['status'], str_contains((string) ($r['json']['message'] ?? ''), $words), $everyRow()], [422, true, $before]);
+}
+$ok = $save(['poster' => ['title' => str_repeat('b', 255), 'kicker' => str_repeat('c', 120), 'location' => str_repeat('d', 255), 'date' => '2027-02-28', 'time' => '23:59', 'aspect' => '1.7778', 'colorIndex' => 7]]);
+check('G18 the same fields AT their limits are accepted (and a Canva ratio)', $ok['status'], 200);
+$lk = $save(['poster' => ['title' => 'Bare host ' . $tag, 'link' => 'www.x.example/a']]);
+check('G19 a bare host is stored as https://', $lk['json']['data']['poster']['link'] ?? null, 'https://www.x.example/a');
+$wk = $save(['poster' => ['title' => 'Weekly ' . $tag, 'schedule' => 'weekly', 'weekday' => 0, 'date' => '2027-01-01']]);
+check('G20 a weekly notice keeps its day and no date', [$wk['json']['data']['poster']['weekday'] ?? null, $wk['json']['data']['poster']['date'] ?? null], [0, '']);
+
+echo "H. The overlay tick is stored\n";
+$ov = $save(['poster' => ['title' => 'Overlay ' . $tag, 'overlay' => true, 'image' => 'https://example.org/p.jpg']]);
+$ovP = $ov['json']['data']['poster'] ?? [];
+check('H1 the answer says it is on', $ovP['overlay'] ?? null, true);
+check('H2 and the column holds it', $rows()['Overlay ' . $tag][3], 1);
+$ovOff = $save(['poster' => ['id' => $ovP['id'] ?? '', 'revision' => 1, 'title' => 'Overlay ' . $tag, 'overlay' => false, 'image' => 'https://example.org/p.jpg']]);
+check('H3 and it can be switched off again', [$ovOff['json']['data']['poster']['overlay'] ?? null, $rows()['Overlay ' . $tag][3]], [false, 0]);
+
+echo "I. Another organisation's notice\n";
+$db->query("INSERT INTO `tblSites` (`siteName`, `siteKey`, `timezone`, `isActive`) VALUES ('Other {$tag}', 'other{$tag}', 'UTC', 1)");
+$otherSite = (int) $db->insert_id;
+$db->query("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`) VALUES ({$otherSite}, 'Theirs {$tag}')");
+$theirs = 'p' . (int) $db->insert_id;
+$before = $everyRow();
+$x1 = $save(['poster' => ['id' => $theirs, 'revision' => 1, 'title' => 'Defaced']]);
+$x2 = $save(['remove' => $theirs, 'revision' => 1]);
+check('I1 a change to it is 404', [$x1['status'], $x1['json']['message'] ?? null], [404, 'That notice is not on this board.']);
+check('I2 a removal of it is 404', [$x2['status'], $x2['json']['message'] ?? null], [404, 'That notice is not on this board.']);
+check('I3 and it is untouched', $everyRow(), $before);
+
+echo "J. An API key with noticeboard:write, and the v1 address\n";
+$plain = 'wbms_' . bin2hex(random_bytes(16));
+$hashK = hash('sha256', $plain);
+$pre   = substr($plain, 0, 9);
+$ks = $db->prepare("INSERT INTO `tblApiKeys` (`siteID`, `name`, `keyHash`, `keyPrefix`, `scopes`) VALUES (?, 'selftest', ?, ?, 'noticeboard:write')");
+$ks->bind_param('iss', $siteId, $hashK, $pre);
+$ks->execute();
+$ks->close();
+$bearer = ['Content-Type: application/json', 'Authorization: Bearer ' . $plain];
+$k1 = $send('/api/noticeboard/save', '', ['poster' => ['title' => 'From a key ' . $tag]], $bearer);
+check('J1 a key adds a notice', [$k1['status'], isset($k1['json']['data']['poster']['id'])], [200, true]);
+$k2 = $send('/api/v1/noticeboard', '', ['remove' => $k1['json']['data']['poster']['id'] ?? '', 'revision' => 1], $bearer);
+check('J2 and removes it through the v1 address', [$k2['status'], array_key_exists('From a key ' . $tag, $rows())], [200, false]);
+$k3 = $send('/api/v1/noticeboard', '', ['posters' => []], $bearer);
+check('J3 a key cannot use the whole-board shape either', $k3['status'], 422);
+
+echo "K. Pictures: a removed notice's file is kept for 30 days, an unclaimed one for a day\n";
+$dir = $child . $sep . 'web' . $sep . '_uploads' . $sep . 'noticeboard';
+@mkdir($dir, 0755, true);
+$mk = static function (string $name, ?int $posterId, string $createdExpr) use ($db, $siteId, $dir, $sep, $tag): string {
+    // Unique per run, so a second run against the same database does not clash.
+    $stored = md5($name . $tag) . '.png';
+    file_put_contents($dir . $sep . $stored, 'x');
+    $p = $posterId === null ? 'NULL' : (string) $posterId;
+    $db->query("INSERT INTO `tblNoticeboardUploads` (`siteID`, `posterID`, `storedName`, `mimeType`, `createdAt`) VALUES ({$siteId}, {$p}, '{$stored}', 'image/png', {$createdExpr})");
+    return $stored;
+};
+$gonePoster = static function (string $title, string $deletedExpr) use ($db, $siteId): int {
+    $db->query("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `isDeleted`, `deletedAt`) VALUES ({$siteId}, '{$title}', 1, {$deletedExpr})");
+    return (int) $db->insert_id;
+};
+$f29   = $mk('a29', $gonePoster('gone29 ' . $tag, 'UTC_TIMESTAMP() - INTERVAL 29 DAY'), 'NOW() - INTERVAL 90 DAY');
+$f31   = $mk('a31', $gonePoster('gone31 ' . $tag, 'UTC_TIMESTAMP() - INTERVAL 31 DAY'), 'NOW() - INTERVAL 90 DAY');
+$fOld  = $mk('aold', $gonePoster('goneold ' . $tag, 'NULL'), 'NOW() - INTERVAL 900 DAY');
+$fNew  = $mk('a23h', null, 'NOW() - INTERVAL 23 HOUR');
+$fDay  = $mk('a25h', null, 'NOW() - INTERVAL 25 HOUR');
+$trig  = $save(['poster' => ['title' => 'Triggers the clean-up ' . $tag]]);
+check('K0 a save runs (premise)', $trig['status'], 200);
+check('K1 removed 29 days ago: the file is kept', is_file($dir . $sep . $f29), true);
+check('K2 removed 31 days ago: the file is gone', is_file($dir . $sep . $f31), false);
+check('K3 removed before anybody recorded when: the file is kept', is_file($dir . $sep . $fOld), true);
+check('K4 unclaimed for 23 hours: the file is kept', is_file($dir . $sep . $fNew), true);
+check('K5 unclaimed for 25 hours: the file is gone', is_file($dir . $sep . $fDay), false);
+
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

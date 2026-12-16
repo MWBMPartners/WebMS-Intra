@@ -56,20 +56,61 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     mode: 'host',                                  // portal decides admin; no demo password
     isAdmin: <?php echo $isAdmin === true ? 'true' : 'false'; ?>,
     csrf: <?php echo json_encode($csrf); ?>,
+    // 🏷️ The board's heading is the organisation's own name, not a demo title.
+    props: { boardTitle: <?php echo json_encode((string) (Site::branding('name') ?? 'Community Noticeboard'), JSON_HEX_TAG | JSON_HEX_AMP); ?> },
 
-    // Load all posters for the current site.
+    // ⏱️ How long one request may take before the person is told it did not
+    //    answer. Exposed only so the browser test can shorten it; nothing else
+    //    sets it.
+    timeoutMs: 20000,
+
+    // 📣 A plain line above the board (textContent, no handler, no markup).
+    notice: function (id, kind, text) {
+      var root = document.getElementById('noticeboard-root');
+      if (!root || !root.parentNode) { return; }
+      var note = document.getElementById(id);
+      if (text === '') {
+        if (note && note.parentNode) { note.parentNode.removeChild(note); }
+        return;
+      }
+      if (!note) {
+        note = document.createElement('div');
+        note.id = id;
+        note.setAttribute('role', kind === 'danger' ? 'alert' : 'status');
+        root.parentNode.insertBefore(note, root);
+      }
+      note.className = 'alert alert-' + kind + ' small';
+      note.textContent = text;
+    },
+
+    // Load the organisation's notices. It THROWS when it cannot: an empty list
+    // is a real answer ("nothing is pinned"), so a failure must never look like
+    // one (#1162). The board keeps showing nothing until this succeeds.
     load: async function () {
-      const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/list'); ?>', { credentials: 'same-origin' });
-      const j = await r.json();
-      return (j && j.data) ? j.data : [];
+      var host = window.NoticeboardHost;
+      host.notice('noticeboard-load', 'secondary', 'Loading the noticeboard…');
+      var ctl = new AbortController();
+      var timer = setTimeout(function () { ctl.abort(); }, host.timeoutMs);
+      try {
+        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/list'); ?>', { credentials: 'same-origin', signal: ctl.signal });
+        if (r.ok !== true) { throw new Error('error ' + r.status); }
+        const j = await r.json();
+        if (!j || !Array.isArray(j.data)) { throw new Error('unexpected answer'); }
+        host.notice('noticeboard-load', 'secondary', '');
+        return j.data;
+      } catch (e) {
+        host.notice('noticeboard-load', 'danger', 'The noticeboard could not be loaded just now. Reload the page to try again.');
+        throw e;
+      } finally {
+        clearTimeout(timer);
+      }
     },
 
     // 🔑 #1141 / #768: the form token is replaced by the server on every accepted
     //    post, so a copy captured at page load works ONCE. The live token is read
     //    at the moment of posting (Portal.csrf(), which reads every carrier) and
     //    every answer is handed to Portal.rememberCsrf() so the next post carries
-    //    the replacement. `this.csrf` is only the first-ever fallback, and is kept
-    //    current too because upload() below reads it.
+    //    the replacement. `this.csrf` is only the first-ever fallback.
     liveToken: function () {
       var live = (window.Portal && typeof window.Portal.csrf === 'function') ? window.Portal.csrf() : '';
       return (typeof live === 'string' && live !== '') ? live : window.NoticeboardHost.csrf;
@@ -82,81 +123,108 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       if (next !== '') { window.NoticeboardHost.csrf = next; }
     },
 
-    // 📣 The generated board calls save() and throws the answer away, so this host
-    //    is the only place a failed save can be told to the person. A plain notice
-    //    above the board (textContent, no handler, no inline style that needs the
-    //    nonce): it says what is known, which is that the change is shown on
-    //    screen but may not be stored.
-    tellSaveFailed: function (why) {
-      var root = document.getElementById('noticeboard-root');
-      if (!root || !root.parentNode) { return; }
-      var note = document.getElementById('noticeboard-save-failed');
-      if (!note) {
-        note = document.createElement('div');
-        note.id = 'noticeboard-save-failed';
-        note.className = 'alert alert-danger small';
-        note.setAttribute('role', 'alert');
-        root.parentNode.insertBefore(note, root);
-      }
-      note.textContent = 'Your last change could not be saved (' + why + '). It is still showing here, but it may be lost when you leave this page. Reload the page and try again.';
-    },
-    clearSaveFailed: function () {
-      var note = document.getElementById('noticeboard-save-failed');
-      if (note && note.parentNode) { note.parentNode.removeChild(note); }
-    },
-
-    // Persist the full poster array (called on add / edit / delete).
-    // ONE save at a time: each call waits for the one before, so the token the
-    // earlier answer handed back is the one the next post carries. Two posts in
-    // flight with the same token could never both be accepted. The array sent is
-    // always the whole desired state, so the last one queued wins, as before.
-    // The returned promise never rejects (the board ignores it anyway); failure is
-    // shown by tellSaveFailed().
+    // ONE write at a time, uploads included: each waits for the one before, so
+    // the token the earlier answer handed back is the one the next post carries.
+    // Two posts in flight with the same token could never both be accepted.
     saveQueue: Promise.resolve(),
-    save: function (posters) {
+    enqueue: function (job) {
       var host = window.NoticeboardHost;
-      host.saveQueue = host.saveQueue.then(async function () {
-        try {
-          const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/save'); ?>', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': host.liveToken() },
-            body: JSON.stringify({ posters: posters })
-          });
-          const j = await r.json().catch(function () { return null; });
-          host.keepToken(j);
-          if (r.ok !== true || !j || j.status !== 'ok') {
-            host.tellSaveFailed((j && j.message) ? j.message : ('error ' + r.status));
-            return;
-          }
-          host.clearSaveFailed();
-        } catch (e) {
-          host.tellSaveFailed('the server could not be reached');
-        }
-      });
-      return host.saveQueue;
+      var run = host.saveQueue.then(job, job);
+      host.saveQueue = run.then(function () {}, function () {});
+      return run;
     },
 
-    // 📤 Real media upload (#363) — replaces the data: URI fallback the board
-    // uses when this host method is absent. Multipart POST so the CSRF token
-    // MUST travel via the X-CSRF-TOKEN header (the JSON csrf_token body field
-    // only exists for JSON requests — see api/upload.php's docblock). Throws
-    // on any non-2xx response so the bundle's .catch() can surface an error.
-    upload: async function (file) {
-      const fd = new FormData();
-      fd.append('file', file);
-      const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/upload'); ?>', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-CSRF-Token': window.NoticeboardHost.liveToken() },
-        body: fd
-      });
-      const j = await r.json().catch(function () { return null; });
-      window.NoticeboardHost.keepToken(j);
-      if (!r.ok || !j || j.status !== 'ok') {
-        throw new Error((j && j.message) ? j.message : ('Upload failed (' + r.status + ')'));
+    // One POST to the save address. RESOLVES, always: { ok:true, data } or
+    // { ok:false, message }, where message is what the person is told.
+    post: async function (payload) {
+      var host = window.NoticeboardHost;
+      var ctl = new AbortController();
+      // #1149: a request that never answers must not leave the form waiting for
+      // ever, and must not claim the change was lost: it may have arrived.
+      var timer = setTimeout(function () { ctl.abort(); }, host.timeoutMs);
+      try {
+        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/save'); ?>', {
+          method: 'POST',
+          credentials: 'same-origin',
+          signal: ctl.signal,
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': host.liveToken() },
+          body: JSON.stringify(payload)
+        });
+        const j = await r.json().catch(function () { return null; });
+        host.keepToken(j);
+        if (r.ok === true && j && j.status === 'ok' && j.data) { return { ok: true, data: j.data }; }
+        var why = (j && typeof j.message === 'string') ? j.message : '';
+        if (why === 'CSRF check failed') {
+          return { ok: false, message: 'This page’s security code was used up by another tab or window. Copy anything you typed, then reload the page.' };
+        }
+        if (why !== '' && (r.status === 422 || r.status === 409 || r.status === 404 || r.status === 403 || r.status === 401)) {
+          return { ok: false, message: why };
+        }
+        return { ok: false, message: 'The change may or may not have been saved (' + (why !== '' ? why : 'error ' + r.status) + '). Reload the page to check before trying again.' };
+      } catch (e) {
+        if (e && e.name === 'AbortError') {
+          return { ok: false, message: 'The server did not answer in time. The change may or may not have been saved: reload the page to check before trying again.' };
+        }
+        return { ok: false, message: 'The server could not be reached. The change may or may not have been saved: reload the page to check before trying again.' };
+      } finally {
+        clearTimeout(timer);
       }
-      return j.data.url;
+    },
+
+    // Add or change ONE notice. Resolves { ok:true, poster, clientId } or
+    // { ok:false, message }.
+    savePoster: function (p) {
+      var host = window.NoticeboardHost;
+      return host.enqueue(async function () {
+        var res = await host.post({ poster: p });
+        if (res.ok !== true) { return res; }
+        if (!res.data.poster) { return { ok: false, message: 'The change may or may not have been saved. Reload the page to check before trying again.' }; }
+        return { ok: true, poster: res.data.poster, clientId: res.data.clientId };
+      });
+    },
+
+    // Take ONE notice off the board, naming the version that was on screen.
+    removePoster: function (p) {
+      var host = window.NoticeboardHost;
+      return host.enqueue(async function () {
+        var res = await host.post({ remove: p.id, revision: p.revision });
+        return res.ok === true ? { ok: true } : res;
+      });
+    },
+
+    // 🚫 The old whole-board save. Kept ONLY so that a regenerated bundle which
+    // has lost the per-notice edits fails loudly here instead of quietly keeping
+    // notices in this browser's storage. It sends nothing.
+    save: function () {
+      window.NoticeboardHost.notice('noticeboard-save-failed', 'danger', 'This copy of the board cannot save changes. Reload the page.');
+      return Promise.resolve();
+    },
+
+    // 📤 Real media upload (#363). Multipart POST so the CSRF token MUST travel
+    // via the X-CSRF-TOKEN header. Joins the same queue as the saves: an upload
+    // and a save racing one token was how a picture upload used to fail with
+    // "CSRF check failed" (#1162). Throws on any refusal, so the board can show it.
+    upload: function (file) {
+      var host = window.NoticeboardHost;
+      return host.enqueue(async function () {
+        const fd = new FormData();
+        fd.append('file', file);
+        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/upload'); ?>', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-CSRF-Token': host.liveToken() },
+          body: fd
+        });
+        const j = await r.json().catch(function () { return null; });
+        host.keepToken(j);
+        if (!r.ok || !j || j.status !== 'ok') {
+          if (j && j.message === 'CSRF check failed') {
+            throw new Error('this page’s security code was used up by another tab or window. Copy anything you typed, then reload the page.');
+          }
+          throw new Error((j && j.message) ? j.message : ('error ' + r.status));
+        }
+        return j.data.url;
+      });
     },
 
     // QR for the share/deep-link panel — served by Portal\Core\Qr (or CueRCode).

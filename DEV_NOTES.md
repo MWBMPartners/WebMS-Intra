@@ -5590,6 +5590,24 @@ a standalone/local deployment with no host) is untouched.
 this rename forward again, or (better) rename the hook to `upload` in the
 source component itself so a regeneration doesn't silently revert it.
 
+### Deliberate hand-edit exception (#1162 — one notice per save)
+
+`dc-runtime` and the Claude Design source are not in this repository, so these edits were made in the generated bundle
+(approved as a marked exception). **A regeneration reverts all of them** unless they are carried into the source first
+(#1106). The note on line 1 of the file lists them; `tools/noticeboard-board-browser-selftest.mjs` fails if they go.
+
+1. With a host, the board starts with no posters (`posters: null`): no example posters, no `localStorage` copy.
+2. While the board is loading, Add and Edit do nothing. A failed load leaves Add working: an add cannot touch any other notice.
+3. Saving the form calls `host.savePoster(p)` and closes only on `ok`; the stored notice replaces the temporary one.
+4. Removing asks `window.confirm` first and calls `host.removePoster(p)`.
+5. The form shows a refusal in a `role="alert"` line and disables Save while a request is running.
+6. A text poster's padding is `8%`, not `8cqw`: with `cqw` on the container's own element the unit resolved against the
+   page width, so the lettering shrank to about 4px on a wide screen.
+7. A failed upload is reported in the form's error line rather than an `alert()`.
+
+The host side is `_apps/noticeboard/index.php` (one request at a time, uploads included, because each spends the form
+token). Field rules and the shape of a notice live once, in `_core/NoticeboardPosters.php`.
+
 ### React hosting
 
 React 18.3.1 UMD is **self-hosted** at `web/public_html/assets/vendor/react/`:
@@ -25295,6 +25313,7 @@ D-174 residual: `ErrorMonitor::currentUrl()` sends the page's whole address to a
 
 ### The noticeboard's host keeps the form token current (#1141)
 
+- **Since #1162 the bundle calls `host.savePoster()` / `host.removePoster()`; `host.save()` only refuses.** As it was:
 - The bundle calls `host.save()` and swallows rejections (`Promise.resolve(h.save(posters)).catch(() => {})`), so the host's
   `save()` never rejects and reports through a DOM notice (`#noticeboard-save-failed`, `role=alert`, `textContent` only). A host that
   captures `window.NoticeboardHost.csrf` once is the #768 fault again: copy the nearest pattern (`Portal.csrf` +

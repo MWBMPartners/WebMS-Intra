@@ -932,13 +932,14 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 **Features:**
 - Poster cards (image / video / Canva embed / text-only) with colour, aspect, and serif toggles
 - Scheduling: one-off event (date) OR weekly recurrence (weekday + time)
-- Manual sort ordering (drag-and-drop persisted); auto-fallback to chronological
+- Notices are shown in date order; there is no control for arranging them by hand
+- Each notice is added, changed or removed on its own: a change somebody else made first is never overwritten (the save is refused and says so), and removing asks first
 - QR share panel — links to poster's deep-link URL, server-encoded via `Portal\Core\Qr` and pinned to the current host
 - Site-admin gated writes; any authenticated user can view
 - Posters on the public website (#493 P2a): a per-poster "Show on the public website" switch with optional first/last day, set on `/noticeboard/website` by whoever holds `website.publish` (D-077). Every poster starts off (migration 260); the board's own editor never puts one on, and deleting a poster takes it off. One rule, `PublicWebsite::posterWhere()`, decides which posters are on the website
 - Posters on the public website are also given to the organisation's own website through the public door's `posters.json` (#493 P4a), once the organisation has turned its door on (Admin → Public website)
 - Foyer screen (#493 P2b, D-086): `/noticeboard/foyer?token=<secret>` plays the posters full-screen with no sign-in; the link (one per organisation, `tblNoticeboardFoyer`, migration 261) is made, replaced and shown with its QR code on `/noticeboard/foyer/setup`. Public posters only, unless the installation permits a choice (`noticeboard.foyer.permitted`) and the organisation's global administrator chose every poster (`noticeboard.foyer.shows`). `NoticeboardFoyer` is the one place for all of it
-- Real media upload pipeline (#363) — finfo-sniffed, size-capped (`noticeboard.upload.maxBytes`, default 15 MB), server-generated filename; served back publicly (no login) via `/noticeboard/media?f=<token>` so posters keep rendering for an anonymous QR scanner. Orphaned uploads (abandoned in the editor, or whose poster was later soft-deleted) are purged automatically after each save.
+- Real media upload pipeline (#363) — finfo-sniffed, size-capped (`noticeboard.upload.maxBytes`, default 15 MB), server-generated filename; served back publicly (no login) via `/noticeboard/media?f=<token>` so posters keep rendering for an anonymous QR scanner. Uploads never attached to a notice are cleared after 24 hours, and a removed notice's uploads after 30 days.
 
 **Tables:** `tblNoticeboardPosters`, `tblNoticeboardUploads`, `tblNoticeboardFoyer`
 
@@ -947,7 +948,7 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 - `GET  /noticeboard/media`       — poster media bytes, by token (PUBLIC, no auth — #363)
 - `GET/POST /noticeboard/website`  — which posters are on the public website (authed; changes need `website.publish`)
 - `GET  /api/noticeboard/list`    — poster feed (authed)
-- `POST /api/noticeboard/save`    — bulk upsert (site-admin, CSRF, cross-site guard)
+- `POST /api/noticeboard/save`    — add, change or remove one notice (site-admin, CSRF, organisation-scoped, refused with 409 if it changed meanwhile)
 - `POST /api/noticeboard/upload`  — media upload (site-admin, CSRF, finfo MIME allowlist — #363)
 - `GET  /api/noticeboard/qr`      — QR PNG/SVG (authed, host-pinned)
 
