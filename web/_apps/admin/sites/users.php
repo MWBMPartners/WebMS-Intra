@@ -105,6 +105,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
+    // 🔐 People sweep P1: removing a membership, or switching an organisation
+    //    administrator flag off, must not leave the organisation with nobody
+    //    who can open Admin. One transaction holds the question and the write
+    //    below it, so two presses at once cannot each see the other person
+    //    still in place. A refusal writes nothing.
+    $guardedUserId = (int) ($_POST['userID'] ?? 0);
+    $lessening = match ($action) {
+        'remove'            => ['remove' => [$siteId]],
+        'toggle_admin'      => ['site' => [$siteId => ['isSiteAdmin' => 'toggle']]],
+        'toggle_root_admin' => ['site' => [$siteId => ['isSiteRootAdmin' => 'toggle']]],
+        default             => null,
+    };
+    $inGuardTransaction = false;
+    if ($lessening !== null && $guardedUserId > 0) {
+        $db->begin_transaction();
+        $inGuardTransaction = true;
+        try {
+            $whyNotLeft = AccountGuard::whyWouldLeaveNoAdministrator($db, $guardedUserId, $lessening);
+        } catch (\Throwable $e) {
+            $db->rollback();
+            Logger::exception($e);
+            $_SESSION['flash_msg']  = 'That could not be checked, so nothing was changed. Please try again.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/sites/users') . '?site=' . $siteId, true, 302);
+            exit();
+        }
+        if ($whyNotLeft !== null) {
+            $db->rollback();
+            $_SESSION['flash_msg']  = $whyNotLeft;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/sites/users') . '?site=' . $siteId, true, 302);
+            exit();
+        }
+    }
+
     if ($action === 'add') {
         // ➕ Add user to site
         $addUserId = (int) ($_POST['userID'] ?? 0);
@@ -184,6 +219,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['flash_type'] = 'success';
             }
         }
+    }
+
+    if ($inGuardTransaction === true) {
+        $db->commit();
     }
 
     header('Location: ' . Site::url('admin/sites/users') . '?site=' . $siteId, true, 302);

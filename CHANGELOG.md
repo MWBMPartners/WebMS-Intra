@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- **The last administrator cannot be removed (people sweep P1).** `AccountGuard::whyWouldLeaveNoAdministrator()` is asked inside the transaction by User management, the users API, Offboarding and an organisation's users page.
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
 - **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.

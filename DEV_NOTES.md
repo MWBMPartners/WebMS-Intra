@@ -6,6 +6,11 @@
 ---
 
 
+### The last administrator cannot be removed (people sweep P1)
+
+`AccountGuard::whyWouldLeaveNoAdministrator()` is the one rule. A writer that can switch an account off, take an administrator flag away or end a membership calls it inside its transaction, before the write and before any other lock on an account row: it locks the administrators' rows in number order and re-reads the flags with locking reads, so two administrators demoting each other at once cannot both succeed. An erasure run on request is not covered. Test: `tools/last-admin-selftest.php`.
+
+
 ### Every scheduled job records that it ran (#775, migration 253)
 
 **`Portal\Core\ScheduledJobs` is the ONE place a job's run is recorded and the

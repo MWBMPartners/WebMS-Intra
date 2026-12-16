@@ -178,6 +178,14 @@ $activeChange  = $isActiveProvided === true && $isActive !== (int) $old['isActiv
 $accountChange = $nameChange === true || $activeChange === true;
 $thisOrgChange = $hasSiteAdmin === true     && $isSiteAdmin !== (int) $old['isSiteAdmin'];
 
+// 🔐 People sweep P1: a signed-in administrator does not take their own
+//    administrator rights away here either (switching themselves off is
+//    already refused above).
+if ($userId === (ApiAuth::actorUserId() ?? -1)
+    && (($portalChange === true && $isAdmin === 0) || ($thisOrgChange === true && $isSiteAdmin === 0))) {
+    ApiResponse::error('Cannot take away your own administrator rights. Ask another administrator.', 400);
+}
+
 if ($portalChange === false && $accountChange === false && $thisOrgChange === false) {
     // Nothing differs from what is stored: nothing to check, nothing to
     // write, nothing to audit. Mirrors admin/users/save.php's "Nothing
@@ -259,7 +267,25 @@ if ($thisOrgChange === true) {
 // -----------------------------------------------------------------------------
 App::beginTransaction();
 $mergedAway = false;
+$whyNotLeft = null;
 try {
+    // 🔐 People sweep P1: first in the transaction, before the merge lock.
+    $lessening = [];
+    if ($activeChange === true && $isActive === 0) {
+        $lessening['isActive'] = 0;
+    }
+    if ($portalChange === true && $isAdmin === 0) {
+        $lessening['isAdmin'] = 0;
+    }
+    if ($thisOrgChange === true && $isSiteAdmin === 0) {
+        $lessening['site'] = [$siteId => ['isSiteAdmin' => 0]];
+    }
+    if ($lessening !== []) {
+        $whyNotLeft = AccountGuard::whyWouldLeaveNoAdministrator($db, $userId, $lessening);
+        if ($whyNotLeft !== null) {
+            throw new \RuntimeException('would leave no administrator');
+        }
+    }
     // 🔒 #1064 round 8: AccountGuard above refuses a merged-away account, but
     //    a request that passed it just before a merge committed would wait on
     //    the merge's lock and then write over (or switch back on) the closed
@@ -302,6 +328,9 @@ try {
     App::commit();
 } catch (\Throwable $ex) {
     App::rollback();
+    if ($whyNotLeft !== null) {
+        ApiResponse::error($whyNotLeft, 409);
+    }
     if ($mergedAway === true) {
         ApiResponse::error(AccountGuard::message(AccountGuard::MERGED, AccountGuard::REACH_THIS_ORG), 403);
     }

@@ -419,6 +419,20 @@ if ($action === 'update') {
         exit();
     }
 
+    // 🔐 Step 6b (people sweep P1): nobody switches their OWN account off, or
+    //    takes their own Admin or Global administrator tick away, on this page.
+    //    The only administrator of a fresh installation did exactly that and
+    //    locked everybody out. Another administrator can still do it for them,
+    //    and the last-administrator rule in step 11 decides whether they may.
+    if ($userID === (int) ($_SESSION['user_id'] ?? 0)
+        && ($isActive < $storedIsActive || $newIsAdmin < $storedIsAdmin || $newIsRoot < $storedIsRoot)) {
+        $_SESSION['flash_msg']  = 'Nothing was changed. You cannot switch off your own account or take away your own '
+            . 'administrator rights on this page. Ask another administrator to do it.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('admin/users'));
+        exit();
+    }
+
     // 🛡️ Step 7: portal-wide administrator rights are checked FIRST and
     //    on their own — giving or removing isAdmin is always a
     //    global-administrator-only action (AccountGuard::REACH_PORTAL),
@@ -733,6 +747,21 @@ if ($action === 'update') {
     //    point has written anything.
     App::beginTransaction();
     try {
+        // 🔐 People sweep P1: would this leave nobody able to administer the
+        //    portal? FIRST in the transaction, before the merge lock below,
+        //    because it locks the administrators' rows in number order.
+        if ($isActive < $storedIsActive || $newIsAdmin < $storedIsAdmin || $newIsRoot < $storedIsRoot) {
+            $whyNotLeft = AccountGuard::whyWouldLeaveNoAdministrator($mysqli, (int) $userID, [
+                'isActive' => $isActive, 'isAdmin' => $newIsAdmin, 'isRootAdmin' => $newIsRoot,
+            ]);
+            if ($whyNotLeft !== null) {
+                App::rollback();
+                $_SESSION['flash_msg']  = $whyNotLeft;
+                $_SESSION['flash_type'] = 'danger';
+                header('Location: ' . Site::url('admin/users'));
+                exit();
+            }
+        }
         // 🔒 #1064 round 7: asked AGAIN, under the account row's lock, inside
         //    this transaction (#647's rule). The AccountGuard checks above ran
         //    before it: a save begun while a merge was completing waited on the

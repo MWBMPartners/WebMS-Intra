@@ -991,6 +991,215 @@ final class AccountGuard
     }
 
     // =========================================================================
+    // 🔐 Never remove the last way to administer the portal (people sweep P1)
+    // =========================================================================
+
+    /**
+     * Why a change to one account would leave nobody able to administer the
+     * portal, or nobody able to administer an organisation; null when it would
+     * not. THE ONE rule, asked by every writer that can switch an
+     * administrator off or take an administrator's rights away: User
+     * management, the users API, Offboarding and an organisation's users page.
+     *
+     * WHY IT EXISTS: the only administrator of a fresh installation saved their
+     * own record with Active and Admin unticked. The page accepted it, signed
+     * them out, and nobody was left who could open Admin. Only a database edit
+     * got them back.
+     *
+     * CALL IT INSIDE THE WRITER'S TRANSACTION, BEFORE THE WRITE, and before any
+     * other lock on an account row. It locks every administrator's account row
+     * (in account-number order, so two callers cannot deadlock on each other)
+     * and re-reads the flags with locking reads, which see what has really been
+     * committed. Without that, two administrators demoting each other at the
+     * same moment would each still see the other as an administrator.
+     *
+     * THE TWO QUESTIONS, both "was there one before, and would there be none
+     * after". A change is never refused for a state that already had none.
+     *   1. Is there still a switched-on GLOBAL administrator?
+     *   2. Has every organisation the account administers still got a
+     *      switched-on administrator of its own? On a one-organisation portal
+     *      the whole installation is the one organisation and a membership row
+     *      decides nothing; with several, only an ACTIVE membership counts.
+     *
+     * WHAT IT DOES NOT COVER: an erasure run on request (which empties an
+     * account whatever it was) and a merge (which already refuses an
+     * administrator's account). Nor a change made by hand in the database.
+     *
+     * @param array{
+     *     isActive?: int, isAdmin?: int, isRootAdmin?: int,
+     *     allMembershipsOff?: bool,
+     *     site?: array<int, array<string, int|string>>,
+     *     remove?: list<int>
+     * } $change  What the writer is about to do to the account. `site` maps an
+     *            organisation number to membership columns to set; a value of
+     *            'toggle' flips what is stored. `remove` lists memberships to delete.
+     *
+     * @return string|null The sentence to show, or null to go ahead.
+     */
+    public static function whyWouldLeaveNoAdministrator(\mysqli $db, int $userId, array $change): ?string
+    {
+        // Candidates: everybody who holds any administrator flag now, plus the
+        // account being changed. Somebody PROMOTED after this read is missed,
+        // which can only make the answer stricter.
+        $ids    = [$userId => true];
+        $result = $db->query(
+            'SELECT `userID` FROM `tblUsers` WHERE `isAdmin` = 1 OR `isRootAdmin` = 1 '
+            . 'UNION SELECT `userID` FROM `tblUserSites` WHERE `isSiteAdmin` = 1 OR `isSiteRootAdmin` = 1'
+        );
+        if ($result === false) {
+            throw new \RuntimeException('Could not read who the administrators are.');
+        }
+        foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
+            $ids[(int) $row['userID']] = true;
+        }
+        $result->free();
+        $ids = array_keys($ids);
+        sort($ids);
+        // Whole numbers from the database and an int argument: safe to join.
+        $in = implode(',', array_map('intval', $ids));
+
+        $accounts = [];
+        $result   = $db->query(
+            'SELECT `userID`, `isActive`, `isAdmin`, `isRootAdmin` FROM `tblUsers` '
+            . 'WHERE `userID` IN (' . $in . ') ORDER BY `userID` FOR UPDATE'
+        );
+        if ($result === false) {
+            throw new \RuntimeException('Could not lock the administrators’ accounts.');
+        }
+        foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
+            $accounts[(int) $row['userID']] = [
+                'isActive'    => self::flagValue($row['isActive']),
+                'isAdmin'     => self::flagValue($row['isAdmin']),
+                'isRootAdmin' => self::flagValue($row['isRootAdmin']),
+            ];
+        }
+        $result->free();
+
+        $members = [];
+        $result  = $db->query(
+            'SELECT `userID`, `siteID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin` FROM `tblUserSites` '
+            . 'WHERE `userID` IN (' . $in . ') FOR UPDATE'
+        );
+        if ($result === false) {
+            throw new \RuntimeException('Could not lock the administrators’ memberships.');
+        }
+        foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
+            $members[(int) $row['userID']][(int) $row['siteID']] = [
+                'isActive'        => self::flagValue($row['isActive']),
+                'isSiteAdmin'     => self::flagValue($row['isSiteAdmin']),
+                'isSiteRootAdmin' => self::flagValue($row['isSiteRootAdmin']),
+            ];
+        }
+        $result->free();
+
+        if (isset($accounts[$userId]) === false) {
+            return null; // nothing to remove from an account that is not there
+        }
+
+        $afterAccounts = $accounts;
+        $afterMembers  = $members;
+        foreach (['isActive', 'isAdmin', 'isRootAdmin'] as $column) {
+            if (array_key_exists($column, $change) === true) {
+                $afterAccounts[$userId][$column] = (int) $change[$column];
+            }
+        }
+        if (($change['allMembershipsOff'] ?? false) === true) {
+            foreach (($afterMembers[$userId] ?? []) as $site => $unused) {
+                $afterMembers[$userId][$site]['isActive'] = 0;
+            }
+        }
+        foreach (($change['site'] ?? []) as $site => $columns) {
+            if (isset($afterMembers[$userId][$site]) === false) {
+                continue;
+            }
+            foreach ($columns as $column => $value) {
+                $afterMembers[$userId][$site][$column] = $value === 'toggle'
+                    ? 1 - $afterMembers[$userId][$site][$column]
+                    : (int) $value;
+            }
+        }
+        foreach (($change['remove'] ?? []) as $site) {
+            unset($afterMembers[$userId][$site]);
+        }
+
+        $globals = static function (array $accountRows): int {
+            $n = 0;
+            foreach ($accountRows as $a) {
+                if ($a['isActive'] === 1 && $a['isRootAdmin'] === 1) {
+                    $n++;
+                }
+            }
+
+            return $n;
+        };
+        if ($globals($accounts) > 0 && $globals($afterAccounts) === 0) {
+            return 'Nothing was changed. This is the only switched-on global administrator, and this change would '
+                . 'leave nobody who can administer the portal. Make somebody else a global administrator first.';
+        }
+
+        if (self::isSingleOrganisation() === true) {
+            // One organisation: the whole installation is it.
+            $count = static function (array $accountRows, array $memberRows): int {
+                $n = 0;
+                foreach ($accountRows as $id => $a) {
+                    if ($a['isActive'] !== 1) {
+                        continue;
+                    }
+                    $admin = $a['isAdmin'] === 1 || $a['isRootAdmin'] === 1;
+                    foreach (($memberRows[$id] ?? []) as $m) {
+                        // App::user() reads the site flags from an ACTIVE membership only.
+                        if ($m['isActive'] === 1 && ($m['isSiteAdmin'] === 1 || $m['isSiteRootAdmin'] === 1)) {
+                            $admin = true;
+                        }
+                    }
+                    $n += $admin === true ? 1 : 0;
+                }
+
+                return $n;
+            };
+            if ($count($accounts, $members) > 0 && $count($afterAccounts, $afterMembers) === 0) {
+                return 'Nothing was changed. This is the only switched-on administrator, and this change would leave '
+                    . 'nobody who can open Admin. Make somebody else an administrator first.';
+            }
+
+            return null;
+        }
+
+        foreach (array_keys($members[$userId] ?? []) as $site) {
+            $count = static function (array $accountRows, array $memberRows) use ($site): int {
+                $n = 0;
+                foreach ($accountRows as $id => $a) {
+                    $m = $memberRows[$id][$site] ?? null;
+                    if ($a['isActive'] !== 1 || $m === null || $m['isActive'] !== 1) {
+                        continue;
+                    }
+                    if ($a['isAdmin'] === 1 || $a['isRootAdmin'] === 1 || $m['isSiteAdmin'] === 1 || $m['isSiteRootAdmin'] === 1) {
+                        $n++;
+                    }
+                }
+
+                return $n;
+            };
+            if ($count($accounts, $members) > 0 && $count($afterAccounts, $afterMembers) === 0) {
+                // The organisation's name is said only for the one that is open:
+                // another organisation's name is not this page's to give away.
+                $where = $site === Site::id() ? 'this organisation' : 'an organisation this person administers';
+
+                return 'Nothing was changed. This is the only switched-on administrator of ' . $where . ', and this '
+                    . 'change would leave it with nobody who can open Admin. Make somebody else one of its administrators first.';
+            }
+        }
+
+        return null;
+    }
+
+    /** A TINYINT flag as 0 or 1, whether it arrived as a number or as text. */
+    private static function flagValue(mixed $value): int
+    {
+        return ($value === 1 || $value === '1') ? 1 : 0;
+    }
+
+    // =========================================================================
     // 📧 #521 — does an email address block "create account" or "change email"?
     // =========================================================================
 
