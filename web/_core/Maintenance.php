@@ -9,14 +9,27 @@
  *
  * Two state inputs combine to decide whether a request is gated:
  *
- *   1. portal.installed_version  (tblSettings), the version the DATABASE
- *      is recorded at. Written by the installer when it finishes, and after
- *      that only by recordVersion() below, which ONLY the Upgrade page's
- *      button calls. If it is LESS than the files' version from
- *      _core/version.php AND a database upgrade is really waiting (a
- *      numbered file under _sql that the database has not recorded) → gate
- *      on. The migration runner (Migrator) has never recorded the version,
- *      though this comment said for a long time that it did.
+ *   1. What the database is recorded as having had (tblSettings), in two
+ *      settings written together:
+ *        - portal.installed_version, the version it is recorded at;
+ *        - portal.schema_newest, the name of the newest numbered upgrade
+ *          file under _sql at the time (#1189).
+ *      Written by the installer when it finishes, and after that only by
+ *      recordVersion() below, which ONLY the Upgrade page's button calls:
+ *      that is the ONE writer of either after installation. If the recorded
+ *      version is LESS than the files' version from _core/version.php
+ *      ("behind"), OR the newest file in _sql is not the recorded mark, or
+ *      no mark is recorded ("stale"), AND a database upgrade is really
+ *      waiting (a numbered file under _sql that the database has not
+ *      recorded) → gate on. The migration runner (Migrator) has never
+ *      recorded the version, though this comment said for a long time that
+ *      it did.
+ *
+ *      THE MARK EXISTS BECAUSE THE VERSION ALONE WAS NOT ENOUGH (#1189). The
+ *      version is set only when a release is built (D-024), so an older test
+ *      copy and a newer one carry the SAME number: an upgrade from `main` to
+ *      `alpha` with 135 database upgrades waiting closed nothing, and the
+ *      portal served pages against the old database.
  *
  *   2. portal.maintenance.active (tblSettings, written by /admin/upgrade
  *      while it's running, and by the installer's drop-and-rebuild path).
@@ -44,7 +57,12 @@
  * portal stayed open with an upgrade waiting. Now nothing is recorded until
  * an administrator presses the Upgrade page's button, and until then every
  * request asks. So in that half-uploaded moment the portal is open and
- * records nothing, and it closes on the first request after the file lands.
+ * records nothing, and it closes on the first request after the file lands:
+ * a file that lands with a newer name makes the newest file differ from
+ * portal.schema_newest, so this is so even where the version number did not
+ * change. What that does NOT cover: a file that lands with a name sorting
+ * BELOW the recorded mark, or one that lands in the moment between the
+ * Upgrade page running what was waiting and recording the mark.
  * What the asking costs is at versionState().
  *
  * Allow-list (always pass through, even when gated):
@@ -275,15 +293,19 @@ class Maintenance
     /** The setting that holds the version the DATABASE is recorded at. */
     public const VERSION_SETTING = 'portal.installed_version';
 
-    /** What the general settings editor says when it refuses that setting. */
-    public const LOCKED_MESSAGE = 'That setting records which version the database is at, and the portal decides from it '
-        . 'whether to close for an upgrade. It cannot be added, changed or deleted here. The installer writes it, and '
-        . 'after that only the button on the Upgrade page does: a global administrator opens that page to record a '
-        . 'version. Nothing was changed.';
+    /** The setting that holds the name of the newest upgrade file the database is recorded as having had (#1189). */
+    public const NEWEST_SETTING = 'portal.schema_newest';
+
+    /** What the general settings editor says when it refuses either setting. */
+    public const LOCKED_MESSAGE = 'That setting records how far the database has been upgraded (its version, or the newest '
+        . 'upgrade file it has had), and the portal decides from it whether to close for an upgrade. It cannot be added, '
+        . 'changed or deleted here. The installer writes it, and after that only the button on the Upgrade page does: a '
+        . 'global administrator opens that page to record it. Nothing was changed.';
 
     /**
      * 🔒 May the general settings editor (Admin, Settings) touch this
-     * setting? No for the recorded version, for anybody, a global
+     * setting? No for the recorded version and for the newest recorded
+     * upgrade file, for anybody, a global
      * administrator included, and for a row of ONE organisation as much as
      * for the installation's own.
      *
@@ -308,7 +330,7 @@ class Maintenance
      */
     public static function lockedInGeneralEditor(string $key): bool
     {
-        return strcasecmp($key, self::VERSION_SETTING) === 0;
+        return strcasecmp($key, self::VERSION_SETTING) === 0 || strcasecmp($key, self::NEWEST_SETTING) === 0;
     }
 
     /**
@@ -316,7 +338,7 @@ class Maintenance
      * and kept for the rest of the request; null until first asked. See
      * versionState().
      *
-     * @var array{behind: bool, answered: bool, waiting: int, why: string, cause: string}|null
+     * @var array{behind: bool, stale: bool, ahead: bool, answered: bool, waiting: int, why: string, cause: string}|null
      */
     private static ?array $versionState = null;
 
@@ -336,7 +358,11 @@ class Maintenance
      * of applied upgrades or the _sql folder cannot be read): closed, as it
      * always was. The Upgrade page says why (whyUpgradeUnknown()).
      *
-     * VERSIONS EQUAL (the ordinary day): nothing is asked at all.
+     * SAME VERSION, but the newest upgrade file is not the recorded mark
+     * ("stale", #1189): treated exactly as "files newer".
+     *
+     * VERSION NOT BEHIND AND THE MARK MATCHES (the ordinary day): the
+     * database is asked nothing at all.
      */
     public static function isActive(): bool
     {
@@ -347,29 +373,70 @@ class Maintenance
             return true;
         }
 
-        $state = self::versionState();
-        if ($state['behind'] === false) {
-            return false;
-        }
-
-        // 🚧 Behind: closed while something waits, or while it cannot tell.
-        return $state['answered'] === false || $state['waiting'] > 0;
+        return self::upgradeWaits(self::versionState());
     }
 
     /**
-     * 🔢 Is the recorded version behind the files', and if so is a database
-     * upgrade waiting? The second question (a folder listing and one query,
-     * Migrator::waiting()) is asked ONLY when the versions differ, and once
-     * a request however often this class is asked.
+     * 🚧 Is this a closure for an UPGRADE: behind or stale, and either
+     * something is waiting or the portal cannot tell? The ONE place that is
+     * worked out; isActive(), the holding page's words and the landing after
+     * sign-in all ask it.
      *
-     * WHAT IT COSTS, while the version is behind and nobody has pressed the
-     * button: measured on 13 October 2026 with 214 upgrade files, on a busy
-     * development machine with the database on the same machine: about
-     * half a millisecond a request (between 0.5 and 0.65 ms in the middle of
-     * 2,000 tries, over two runs each on MySQL 8.0.36 and 8.4.11; some
-     * 0.16 ms of it is listing the folder and 0.3 to 0.4 ms the one
-     * statement). Small, but it is on EVERY request, which is why
-     * upgradeNotice() tells an administrator to press the button.
+     * @param array{behind: bool, stale: bool, ahead: bool, answered: bool, waiting: int, why: string, cause: string} $state
+     */
+    private static function upgradeWaits(array $state): bool
+    {
+        return ($state['behind'] === true || $state['stale'] === true)
+            && ($state['answered'] === false || $state['waiting'] > 0);
+    }
+
+    /**
+     * 🛬 Where a global administrator who lands on the home page or the
+     * dashboard during an upgrade is sent instead: the Upgrade page's
+     * address, or '' for nowhere (#1190). The dashboard reads tables that
+     * may not exist until the upgrade has run, and signing in ends on "/",
+     * so the one person who can finish the upgrade used to be met by a 500.
+     *
+     * Only for a closure caused by an upgrade. A portal closed by its own
+     * switch and nothing else (a restore, say) sends nobody anywhere.
+     *
+     * @param string $routeKey Router::extractPath(), as for blocks().
+     */
+    public static function upgradeLanding(string $routeKey): string
+    {
+        $routeKey = ltrim($routeKey, '/');
+        if ($routeKey !== '' && $routeKey !== 'dashboard') {
+            return '';
+        }
+        if (self::upgradeWaits(self::versionState()) === false || self::currentUserCanBypass() === false) {
+            return '';
+        }
+        return Site::url('admin/upgrade');
+    }
+
+    /**
+     * 🔢 Is the recorded version behind the files' ("behind"), or is the
+     * newest upgrade file not the recorded mark ("stale", only asked when
+     * not behind), and if either, is a database upgrade waiting? The last
+     * question (a folder listing and one query, Migrator::waiting()) is
+     * asked ONLY when one of the two is so, and once a request however
+     * often this class is asked.
+     *
+     * A missing mark is stale, so an installation from before the mark
+     * existed, one that never recorded a version included, is asked until
+     * the Upgrade page's button has been pressed once. That only closes it
+     * if something is really waiting, or if it cannot tell.
+     *
+     * WHAT IT COSTS, measured on 15 December 2026 on a busy development
+     * machine, PHP 8.6, the middle of 2,000 tries. On the ordinary day (mark
+     * matching): one listing of the _sql folder a request and no statement,
+     * 0.135 ms with the 294 upgrade files there were and 0.183 ms with 310.
+     * While stale and nobody has pressed the button, the question as well
+     * (which lists the folder a second time), with the database on the same
+     * machine: with 310 files 0.88 ms in all on MySQL 8.0.36 and 0.79 ms on
+     * 8.4 (0.72 and 0.57 ms with 294). Small, but it is on EVERY request,
+     * which is why upgradeNotice() tells an administrator to press the
+     * button.
      *
      * WHICH ROW: the installation's own, never one organisation's. The
      * settings in memory hold only that one for this name, because start-up
@@ -377,7 +444,7 @@ class Maintenance
      * here with a statement of its own would have cost every ordinary
      * request one.
      *
-     * @return array{behind: bool, answered: bool, waiting: int, why: string, cause: string}
+     * @return array{behind: bool, stale: bool, ahead: bool, answered: bool, waiting: int, why: string, cause: string}
      */
     private static function versionState(): array
     {
@@ -385,22 +452,61 @@ class Maintenance
             return self::$versionState;
         }
 
-        // 🪞 A legacy install never recorded a version. Don't gate on a
-        //    missing value; the next press of the Upgrade button records it.
-        //    A recorded version AHEAD of the files' (an older package put
-        //    back over a newer database) is not behind either.
+        $current = ['behind' => false, 'stale' => false, 'ahead' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
+        if (defined('PORTAL_VERSION') === false) {
+            return self::$versionState = $current;
+        }
+
         $recorded = App::settings()['portal']['installed_version'] ?? '';
-        if (is_string($recorded) === false || $recorded === '' || defined('PORTAL_VERSION') === false
-            || version_compare($recorded, (string) PORTAL_VERSION, '<') === false
-        ) {
-            return self::$versionState = ['behind' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
+        $mark     = App::settings()['portal']['schema_newest'] ?? '';
+        $newest   = Migrator::newestFile();
+
+        // ⏩ AHEAD FIRST (#1192). An older package over a newer database has a
+        //    newest file that is not the recorded mark, so without this it
+        //    read as "stale" and the Upgrade page offered to record the older
+        //    version, or to run an old file whose name had since changed.
+        //    Nothing is asked and nothing is closed: there is no upgrade that
+        //    these files could run.
+        if (SchemaAhead::isAhead(
+            is_string($recorded) === true ? $recorded : '',
+            is_string($mark) === true ? $mark : '',
+            (string) PORTAL_VERSION,
+            $newest
+        ) === true) {
+            return self::$versionState = array_replace($current, ['ahead' => true]);
+        }
+
+        // 🪞 A legacy install that never recorded a version is not "behind".
+        //    It is still asked about the newest upgrade file, below.
+        $behind   = is_string($recorded) === true && $recorded !== ''
+            && version_compare($recorded, (string) PORTAL_VERSION, '<') === true;
+
+        if ($behind === false) {
+            // 🏷️ The cheap test (#1189): a folder listing and a comparison.
+            //    A folder that cannot be listed gives null and falls through
+            //    to the question, which answers "cannot tell".
+            if ($newest !== null && $mark === $newest) {
+                return self::$versionState = $current;
+            }
         }
 
         $asked = Migrator::waiting(App::db());
         return self::$versionState = [
-            'behind' => true, 'answered' => $asked['answered'], 'waiting' => count($asked['files']),
+            'behind' => $behind, 'stale' => $behind === false, 'ahead' => false,
+            'answered' => $asked['answered'], 'waiting' => count($asked['files']),
             'why' => $asked['why'], 'cause' => $asked['cause'],
         ];
+    }
+
+    /**
+     * ⏩ Is the database ahead of the portal's files (#1192)? Then nothing may
+     * be run or recorded, though the portal is NOT closed and
+     * versionIsBehind() is false. The rule itself is SchemaAhead::isAhead().
+     * Changes nothing.
+     */
+    public static function databaseIsAhead(): bool
+    {
+        return self::versionState()['ahead'] === true;
     }
 
     /**
@@ -416,8 +522,9 @@ class Maintenance
     }
 
     /**
-     * Is the version the database is recorded at behind the files'? False
-     * again as soon as the Upgrade page's button has recorded it on this
+     * Is an upgrade step owed: is the recorded version behind the files', or
+     * the recorded newest upgrade file behind the folder's (#1189)? False
+     * again as soon as the Upgrade page's button has recorded both on this
      * request (recordVersion()). For the Upgrade page (which then offers a
      * button whether or not a database upgrade is waiting, EXCEPT when the
      * portal cannot tell and no button could safely be offered) and Admin,
@@ -426,7 +533,8 @@ class Maintenance
      */
     public static function versionIsBehind(): bool
     {
-        return self::versionState()['behind'];
+        $state = self::versionState();
+        return $state['behind'] === true || $state['stale'] === true;
     }
 
     /**
@@ -452,7 +560,8 @@ class Maintenance
 
     /**
      * 💬 What an administrator needs to be told while the recorded version is
-     * behind the files', in one or two sentences; '' when it is not behind.
+     * behind the files', or the newest upgrade files are not recorded, in one
+     * or two sentences; '' when neither.
      * ONE home for the words, because they are shown in more than one place
      * (the health page's "Migrations" line, the Upgrade page) and must not
      * come to differ. Changes nothing.
@@ -466,13 +575,38 @@ class Maintenance
      */
     public static function upgradeNotice(bool $sayWhere = true): string
     {
-        $state = self::versionState();
-        if ($state['behind'] === false) {
+        $state    = self::versionState();
+        $recorded = (string) (App::settings()['portal']['installed_version'] ?? '');
+        if ($state['ahead'] === true) {
+            $mark   = (string) (App::settings()['portal']['schema_newest'] ?? '');
+            $newest = Migrator::newestFile();
+            $holds  = [];
+            if ($recorded !== '') {
+                $holds[] = 'version ' . $recorded;
+            }
+            if ($mark !== '') {
+                $holds[] = 'upgrade file ' . $mark;
+            }
+            return 'The database is ahead of these files: it records ' . implode(' and ', $holds)
+                . ', and the files on the server are version ' . (string) PORTAL_VERSION
+                . ($newest !== null ? ', newest upgrade file ' . $newest : '') . '. '
+                . 'A newer package was installed here before. Nothing will be run or recorded until the files are at least as new: '
+                . 'upload that package, or a later one, again. The portal is left open, but parts of it may not work while its files '
+                . 'are older than its database.';
+        }
+        if ($state['behind'] === false && $state['stale'] === false) {
             return '';
         }
-        $recorded = (string) (App::settings()['portal']['installed_version'] ?? '');
-        $start    = 'The portal\'s files are version ' . (string) PORTAL_VERSION . ', newer than the version the database is recorded at ('
-            . $recorded . '). ';
+        if ($state['behind'] === true) {
+            $start = 'The portal\'s files are version ' . (string) PORTAL_VERSION . ', newer than the version the database is recorded at ('
+                . $recorded . '). ';
+        } else {
+            // "the same" only where it is: a database that never recorded a
+            // version, or recorded a newer one, is stale too.
+            $start = 'The database has not recorded the newest upgrade files on the server'
+                . ($recorded === (string) PORTAL_VERSION ? ' (the version number is the same, ' . $recorded . ', as happens with test copies)' : '')
+                . '. ';
+        }
         $page     = 'the Upgrade page (' . Site::url('admin/upgrade') . ')';
 
         if ($state['answered'] === false) {
@@ -487,14 +621,17 @@ class Maintenance
 
         // "does not close the portal", not "the portal is open": its own
         // maintenance switch may be on for another reason.
-        return $start . 'No database upgrade is waiting, so this does not close the portal. But the new version is not recorded '
+        return $start . 'No database upgrade is waiting, so this does not close the portal. But '
+            . ($state['behind'] === true ? 'the new version is not recorded' : 'that is not recorded') . ' '
             . 'yet, and until it is, every request asks the database whether an upgrade is waiting.'
             . ($sayWhere === true ? ' Open ' . $page . ' and press "Finish the upgrade".' : '');
     }
 
     /**
-     * ✍️ Record the files' version as the version the database is at. The
-     * ONE statement that does so after installation.
+     * ✍️ Record the files' version as the version the database is at, and the
+     * name of the newest upgrade file in _sql as the newest it has had
+     * (#1189). The ONE statement that writes either after installation. When
+     * the folder cannot be listed, only the version is written.
      *
      * ONLY THE UPGRADE PAGE'S BUTTON CALLS THIS. It must never be called on
      * the way through the gate: see "THE PORTAL NEVER RECORDS THE VERSION BY
@@ -507,10 +644,17 @@ class Maintenance
      *
      * It does not check that nothing is waiting: its caller has run what was.
      *
+     * IT NEVER RECORDS A LOWER VERSION OR MARK (#1192). Both rows are read
+     * again here, not taken from the settings loaded when the request began,
+     * and if the database is ahead of these files nothing is written. The
+     * read and the write are two statements: a newer package recording
+     * itself between the two is not caught.
+     *
      * @param int $byUserId The administrator who pressed the button.
      *
      * @return bool True when the version is recorded now, by this call or
-     *              already; false when the database refused.
+     *              already; false when the database refused, could not be
+     *              read, or is ahead of these files.
      */
     public static function recordVersion(int $byUserId): bool
     {
@@ -518,16 +662,36 @@ class Maintenance
             return false;
         }
         $version = (string) PORTAL_VERSION;
+        $newest  = Migrator::newestFile();
+        $values  = [$version];
+        $rows    = "(NULL, 'portal.installed_version', ?, '', 0)";
+        if ($newest !== null) {
+            $values[] = $newest;
+            $rows    .= ", (NULL, 'portal.schema_newest', ?, '', 0)";
+        }
         try {
+            $now  = ['portal.installed_version' => '', 'portal.schema_newest' => ''];
+            $read = App::db()->query(
+                "SELECT `settingKey`, `settingValue` FROM `tblSettings` "
+                . "WHERE `siteID` IS NULL AND `settingKey` IN ('portal.installed_version', 'portal.schema_newest')"
+            );
+            while (($row = $read->fetch_assoc()) !== null && $row !== false) {
+                $now[strtolower((string) $row['settingKey'])] = (string) $row['settingValue'];
+            }
+            $read->free();
+            if (SchemaAhead::isAhead($now['portal.installed_version'], $now['portal.schema_newest'], $version, $newest) === true) {
+                return false;
+            }
+
             $stmt = App::db()->prepare(
                 "INSERT INTO `tblSettings` "
                 . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
-                . "VALUES (NULL, 'portal.installed_version', ?, '', 0) "
+                . "VALUES " . $rows . " "
                 . "ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
             );
-            $stmt->bind_param('s', $version);
+            $stmt->bind_param(str_repeat('s', count($values)), ...$values);
             $stmt->execute();
-            // 1 = a new row, 2 = the row was changed, 0 = it already said so.
+            // Per row: 1 = new, 2 = changed, 0 = it already said so.
             $changed = $stmt->affected_rows > 0;
             $stmt->close();
         } catch (\Throwable $e) {
@@ -536,7 +700,7 @@ class Maintenance
             return false;
         }
 
-        self::$versionState = ['behind' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
+        self::$versionState = ['behind' => false, 'stale' => false, 'ahead' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
         if ($changed === true) {
             // Logger::activity() never throws; a line that cannot be written
             // goes to PHP's own error log instead.
@@ -768,9 +932,7 @@ class Maintenance
         //    portal's own doing rather than somebody's decision. Only when
         //    NOTHING is waiting is the flag the whole reason, and only then
         //    does the page say an administrator closed it.
-        $state        = self::versionState();
-        $upgradeWaits = $state['behind'] === true
-            && ($state['answered'] === false || $state['waiting'] > 0);
+        $upgradeWaits = self::upgradeWaits(self::versionState());
         $explicitFlag = App::settings()['portal']['maintenance']['active'] ?? '0';
         $closedByFlag = $upgradeWaits === false
             && ((string) $explicitFlag === '1' || $explicitFlag === true);
@@ -850,7 +1012,8 @@ class Maintenance
            . 'This page will reload automatically.<br>'
            . ($closedByFlag === true
                 ? 'A global administrator can <a href="' . $signInAddress . '">sign in</a> and switch the portal back on.'
-                : 'A global administrator can <a href="' . $signInAddress . '">sign in</a> to complete the upgrade.')
+                : 'A global administrator can <a href="' . $signInAddress . '">sign in</a> to complete the upgrade.'
+                    . ($upgradeWaits === true ? ' After signing in you are taken to the Upgrade page.' : ''))
            . '</p>'
            . '</div></body></html>';
         exit();

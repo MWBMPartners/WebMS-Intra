@@ -381,9 +381,15 @@ SQL_NAME = re.compile(r"_sql/(full_schema|\d{3}_[A-Za-z0-9_]+)\.sql")
 # changed, then put its new checksum here; the failure message prints it.
 ALLOWED_HTACCESS = {
     WEB + "/.htaccess": (
-        "1a1315369b640ab5a6ccdee32fee3367716957f399941b7a7248cd889feee482",
-        "the web folder's own rules: every address goes to index.php, and a direct .php address is refused "
-        "(read 17 November 2026, #1153, commit 9ab209b9: ONE rule line ADDED, after the deny rule and "
+        "2d4a47c63ed639d4561a8f8f5d566ca56c9063f30e17e28ebdea5c9604aed532",
+        "the web folder's own rules: every address goes to index.php unless it names a real file or is for "
+        "api-docs or offline, and a direct .php address is refused "
+        "(read 15 December 2026, #1188: TWO rule lines changed, both after the deny rule, whose text is unchanged — "
+        "one rule ADDED that sends robots.txt, sitemap.xml, manifest.json and openapi.json to index.php even where "
+        "a file of that name exists, and the condition `%{REQUEST_FILENAME} !-d` REPLACED by "
+        "`%{REQUEST_URI} !^/(api-docs|offline)(/|$)`, so that a folder left behind by an older release goes to "
+        "index.php instead of being served. The rest is comment. Driven on a real Apache by "
+        "tools/htaccess-apache-selftest.php. Before that, read 17 November 2026, #1153, commit 9ab209b9: ONE rule line ADDED, after the deny rule and "
         "before the rules that hand a request on — `RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]`, "
         "which copies the Authorization header into PHP's environment so an API key reaches PHP under "
         "Apache module hosting; it rewrites no address and carries no [L], and the deny rule's text is "

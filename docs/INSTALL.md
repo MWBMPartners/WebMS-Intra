@@ -224,7 +224,9 @@ database that is already there is changed.
 - **"This database is not empty"**: the database already holds tables. The page names the database and tells you
   **how many accounts it holds**. Read that number before you choose.
   - If an earlier try at installing was interrupted (it holds no accounts, or only the administrator you had just
-    made), choose **"Carry on with what is there"**. Nothing is removed.
+    made), choose **"Carry on with what is there"**. Nothing is removed. If the database already holds a global
+    administrator with a password (the one you had just made, say), the page asks for that administrator's e-mail
+    address and password first.
   - Choose **"Wipe it and start again from nothing"** only if you are certain nothing in that database is needed.
     It deletes every table of the portal and every uploaded file, and cannot be undone. So that it cannot be
     pressed by accident, the page makes you type a short text it shows you. If the page shows more accounts than
@@ -233,12 +235,39 @@ database that is already there is changed.
     mid 2026 looks the same.
   - Your choice is for **this database only**. If you go back and type database details again, the installer
     asks again.
-- **"This database is not empty, and not everything in it is this portal's"**: the database also holds another
-  program's tables. The portal needs a database of its own. Create a new, empty one in the hosting panel and type
-  its name.
-- **"There is already a portal installed on this database"**: the database holds a finished portal. Sign in to
-  that portal as its global administrator first, in the same browser, then come back. (The message says
-  "umbrella administrator". It means the same.)
+- **"This database holds a finished portal"**: a portal was installed into this database before. The page shows
+  its version, how many tables, accounts and global administrators it has, and whether any database upgrades are
+  waiting. "Carry on" is not offered.
+  - **To keep it, do not wipe it.** Choose **"Connect these files to this portal and keep everything in it"** and
+    type the e-mail address and password of one of its global administrators (the account must be switched on and
+    have a password). Nothing in the database is changed: the installer asks for the installation code once more and
+    writes the database login and, if there is none, the key file into `_auth_keys`. A wrong password counts as a
+    wrong try at the installation code.
+  - If the portal keeps saved passwords and keys (for e-mail, say), they can only be read with its old key file. Copy
+    `enc.key` from the old copy's `_auth_keys` folder into this copy's `_auth_keys` folder before you finish. If that
+    file is lost, tick the box the last page shows: the portal starts with a new key, and each saved password and key
+    has to be typed in again in Settings.
+  - If database upgrades are waiting, sign in as a global administrator straight afterwards and open Admin, then the
+    Upgrade page. That page takes a safety copy of the database before it changes anything.
+  - If none of its global administrators has a password that works, you have two ways on: copy the folder
+    `_auth_keys` from the old copy of the portal into this copy (that connects it without this installer), or follow
+    "No administrator can get in" in the disaster-recovery runbook (`docs/disaster-recovery-runbook.md`), which gives
+    an administrator a new password from the hosting panel. Or wipe it.
+  - To start again instead, choose **"Wipe it and start again from nothing"**. No sign-in is asked for.
+- **"… upgraded further than these files"**: the finished portal in the database has had database upgrades that the
+  files you uploaded do not have. These files cannot run it. Upload the package it was last upgraded with, or a
+  newer one, and try again. Or wipe it.
+- **"… not this portal's"**: the database holds tables whose names begin with `tbl` and that this portal does not
+  make. The page names them; they may belong to another program. You can give the portal a new, empty database
+  (usually the right answer) or wipe this one, **which deletes those tables too**. If the database holds a view
+  named that way, or a table of another program that is linked to one of the portal's tables, the installer
+  refuses it altogether and says which: use a new, empty database.
+
+**Wiping deletes** every table in that database whose name begins with `tbl`, with everything in them, and every file
+in this copy's `_uploads` folder. **Kept:** tables whose names do not begin with `tbl`, and backups in the `_backups`
+folder. It cannot be undone. If you might need anything in it, make a backup in your hosting panel first. If the
+database changes between your choosing to wipe it and pressing "Build the tables", nothing is deleted and the
+installer asks again.
 
 ## 7. Build the tables (stage 4)
 
@@ -642,3 +671,9 @@ left-behind file still matter: one in the web folder can be fetched by somebody 
 a numbered file in `_sql` is still read by the Upgrade page, which lists every numbered file it finds there.
 
 Then tell whoever supports your portal what the Upgrade page said, word for word.
+
+## Notes on upgrading over an older copy
+
+- Older packages had a folder `admin/integrations/monitoring` and a file `robots.txt` in the web folder. Unpacking over them leaves both behind. The portal ignores them, so you do not need to do anything; you may delete them once the upgrade is done.
+- If newer database upgrades are waiting, the portal closes by itself until a global administrator runs them on the Upgrade page, even when the version number has not changed.
+- If you put **older** files over a database a newer package has already upgraded, nothing is run or recorded and the Upgrade page says so. Upload the newer package (or a later one) again. The portal is left open, but parts of it may not work meanwhile.

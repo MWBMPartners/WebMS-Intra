@@ -560,6 +560,8 @@ Internal portal platform (PHP 8.5, backward-compatible with 8.4, Bootstrap 5.3.3
 - **Counts are not kept in this file** (apps, classes, tables, checks): they went stale within days. Count from the code; when any document disagrees with the code, the code is right. Migration numbers 168, 169 and 195 were never used, and nothing depends on the numbering being unbroken.
 - **History** that used to sit here is in `.claude/history/` (moved 5 October 2026). `CHANGELOG.md` is the record from now on.
 
+- **Installer and upgrades, December 2026 (#1187-#1192; D-233, D-234).** `installDescribeDatabase()` in `web/_install/db_state.php` is the ONE judge of what a database holds, and `SchemaAhead::isAhead()` the ONE test of a database ahead of its files. `portal.schema_newest` is written only by `Maintenance::recordVersion()` and the installer's finish (never on a reconnect): the portal closes for an upgrade when the newest upgrade file differs from it and one is waiting, even with the versions equal (this replaces "with the versions equal nothing is asked"). The web `.htaccess` serves only `api-docs` and `offline` as folders; every other folder goes to the router.
+
 ## Rules that load only with their folder
 
 Three traps matter only in one part of the code, so they live in `.claude/rules/`, and Claude Code loads each one when it opens a matching file. Here they are in one line each, so that a plan made before any file is opened still sees them:

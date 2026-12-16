@@ -259,6 +259,25 @@ class Migrator
     }
 
     /**
+     * 🏷️ The name of the newest numbered upgrade file that has arrived in the
+     * folder (the last one when sorted as strings), or null when the folder
+     * cannot be read or holds none (#1189).
+     *
+     * Maintenance compares it with the recorded `portal.schema_newest`, so
+     * that whether an upgrade might be waiting does not depend on the version
+     * number, which is the same on two test copies (D-024). It costs one
+     * folder listing and no query.
+     */
+    public static function newestFile(string $sqlDir = ''): ?string
+    {
+        $files = self::numberedFiles($sqlDir !== '' ? rtrim($sqlDir, DIRECTORY_SEPARATOR) : PORTAL_ROOT . DIRECTORY_SEPARATOR . '_sql');
+        if ($files === null || $files === []) {
+            return null;
+        }
+        return $files[count($files) - 1];
+    }
+
+    /**
      * Get list of migration files that have already been executed.
      *
      * @return array<string> List of executed filenames
@@ -307,6 +326,18 @@ class Migrator
      */
     public function runOne(string $filename, ?int $userId = null): array
     {
+        // ⏩ #1192: a backstop behind the refusals on the two pages that call
+        //    this. Nothing is run on a database that is ahead of these files.
+        //    Asked only inside the portal (PORTAL_VERSION is start-up's): a
+        //    test that loads this class by hand has no settings to ask about.
+        if (defined('PORTAL_VERSION') === true && Maintenance::databaseIsAhead() === true) {
+            return [
+                'success'  => false,
+                'filename' => $filename,
+                'error'    => 'Nothing was run and nothing was recorded: the database is ahead of these files.',
+            ];
+        }
+
         // 🛡️ Only ever run a numbered migration. The same rule as allFiles(),
         //    repeated here on purpose: this method can be reached by posting a
         //    filename straight to /admin/migrations, so it must not rely on

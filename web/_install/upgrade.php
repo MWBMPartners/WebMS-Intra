@@ -262,6 +262,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
+    // ⏩ #1192: the database is ahead of these files. Both of the remaining
+    //    things a form here can ask for (run what is listed, finish and
+    //    record the version) would take it backwards. Refused here, before
+    //    the portal is closed and before any snapshot. No button is drawn in
+    //    this state, but hiding a button stops nobody: this is the refusal.
+    if (Maintenance::databaseIsAhead() === true) {
+        $_SESSION['flash_msg']  = 'Nothing was run and nothing was recorded: the database is ahead of these files. See the box above.';
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . Site::url('admin/upgrade'));
+        exit();
+    }
+
     // 🚫 The portal could not tell whether a database upgrade is waiting, and
     //    this page lists none (the _sql folder cannot be read, or is empty).
     //    Running "nothing" would record the version and open the portal on a
@@ -656,6 +668,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     $mayGoOn = ($_SESSION['upgrade_may_go_on'] ?? false) === true;
     unset($_SESSION['flash_msg'], $_SESSION['flash_type'], $_SESSION['upgrade_may_go_on']);
     ?>
+    <?php if (Maintenance::databaseIsAhead() === true): ?>
+        <?php // ⏩ #1192: in place of both buttons, and above the message that says "See the box above". ?>
+        <div class="alert alert-danger" id="upgrade-ahead"><?php echo htmlspecialchars(Maintenance::upgradeNotice(false), ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php endif; ?>
     <?php if ($flashMsg !== ''): ?>
         <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
     <?php endif; ?>
@@ -728,7 +744,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                     When this page was opened, <?php echo htmlspecialchars($whyUnknown, ENT_QUOTES, 'UTF-8'); ?>.
                     <?php if ($versionBehind === true): ?>
-                        The portal&rsquo;s files are newer than the version the database is recorded at, so to be safe it stays closed until it can tell.
+                        The portal&rsquo;s files are newer than what the database has recorded (a newer version, or newer upgrade files), so to be safe it stays closed until it can tell.
                     <?php endif; ?>
                     <?php
                     // 💬 WHAT TO DO, BY CAUSE. There was one piece of advice for
@@ -1013,7 +1029,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php endif; ?>
 
             <!-- Pending migrations -->
-            <?php if (count($pending) > 0): ?>
+            <?php if (Maintenance::databaseIsAhead() === true): ?>
+                <?php // ⏩ #1192: nothing to press. The box at the top of the page says why. ?>
+            <?php elseif (count($pending) > 0): ?>
                 <div class="card mb-4">
                     <div class="card-header">
                         <h2 class="h6 mb-0">Pending Migrations</h2>

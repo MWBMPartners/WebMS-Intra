@@ -8049,6 +8049,25 @@ philosophy, same "no oracle" security reasoning:
   code stand in for the sign-in there, but only when every `tbl…` table in it is one the install script makes
   (`installTablesNotOurs()`); otherwise it refuses. With a version recorded it demands a signed-in global
   administrator.
+- **What a database holds (#1187, D-233) is judged by `installDescribeDatabase()` in `web/_install/db_state.php`**, asked in
+  step 2 and again in step 3 just before a wipe or a "carry on". This replaces what the bullet above says about
+  `installTablesNotOurs()` and about demanding a signed-in administrator. Three facts it rests on, measured:
+  - The version number cannot tell older from the same: `main` and `alpha` both answered 1.4.1 (D-024), with 163 and 272
+    tables and highest migrations 158 and 307. Older, same or newer is decided by `tblMigrations` against the numbered
+    files, with the version only as a second signal. A file that is renamed or withdrawn must have its old name added
+    to `INSTALL_RETIRED_MIGRATIONS` in `db_state.php`, or databases that recorded it read as "upgraded further than these
+    files"; the three so far were found from git history.
+  - When this was written no numbered migration had ever dropped or renamed a table, and every table `main` makes was
+    still in the install script. So a `tbl` table the install script does not make is somebody else's, not an old
+    release's leftover. A migration that removes a table would change that.
+  - A version recorded and no `.installed` or `auth_creds.php` is how every finished portal reaches the installer: it
+    refuses to run while either file exists. `detectDbState()`'s three lock-file states are unreachable for that reason.
+- **Keeping a database's data needs a global administrator's password (D-234)**: always to connect to a finished portal
+  (choice `reconnect`), and to "carry on" whenever `usableAdmins` is not 0. The proof is in the session with the
+  database's identity, goes when the choice is forgotten, and the administrator is re-read at the build and at the
+  finish. `installProveGlobalAdmin()` lives in `db_state.php` and not in `index.php`, because
+  `check_one_password_writer.py` reads everything from one SQL write verb to the next as one statement. A reconnect
+  must never write `portal.installed_version` or `portal.schema_newest`: that would open the portal on old tables.
 - **Shared with the upgrade page**: `web/_install/install_common.php` holds the private folders' "refuse
   everything" file and the words for the channel. A rules file with no rule in it is written again; one that holds
   a rule is left alone, and `installProtectFolder()` reports whether it holds the refusal, so that no page claims a
@@ -25330,3 +25349,28 @@ D-174 residual: `ErrorMonitor::currentUrl()` sends the page's whole address to a
   administrator controls; no time limit beyond the host's own. Remaining hardening and untested paths are on a follow-up
   issue (the sweep works by path and could be raced by another account on a shared server, though modern Linux refuses
   to follow another user's link in the temporary folder).
+
+### The version number cannot say whether an upgrade is waiting (#1189)
+D-024 sets the version once, when a release is built, so `main` and `alpha` both said 1.4.1 and 135 waiting upgrades
+closed nothing: `versionState()` asked the database only when the recorded version was lower. It now also asks when
+the newest numbered file under `_sql` is not the recorded `portal.schema_newest` (or none is recorded).
+Cost, 15 December 2026, PHP 8.6 on a busy development machine, median of 2,000: the folder listing alone (the
+ordinary day) 0.135 ms with 294 files and 0.183 ms with 310; while stale, listing plus question 0.72 / 0.57 ms
+(294 files, MySQL 8.0.36 / 8.4) and 0.88 / 0.79 ms (310 files).
+Not covered: a waiting file whose name sorts below the recorded one, and a file that lands between the Upgrade page
+running what waited and recording the mark. A recorded version AHEAD of the files' is also asked when the mark differs
+(an older package put back), which #1192 then refuses to record (below).
+
+### A leftover folder in the web root ran old code (#1188)
+`RewriteCond %{REQUEST_FILENAME} !-d` handed every existing folder to Apache, and customers unpack over the old
+release, so a folder an old release shipped hid its address and ran its `index.php` through `DirectoryIndex` (the deny
+rule never sees `.php` in such an address). The folders served as folders are now named. Guard: rows and plants P8/P9
+in `tools/htaccess-apache-selftest.php`.
+
+### A database ahead of its files (#1192)
+`Portal\Core\SchemaAhead::isAhead()` is the one test: the recorded version is higher than the files', or the recorded
+`portal.schema_newest` has a higher leading NUMBER than the newest file in `_sql`. Names in `tblMigrations` that no file
+has are not proof (files have been renamed and deleted). `Maintenance::recordVersion()` re-reads both rows before writing,
+because the request's settings may predate a newer package's record; test A6 makes that moment with a trigger. The read
+and the write are still two statements. Not seen: a newer package whose newest file has the same number and the same
+version. Test: section A of `tools/upgrade-pages-selftest.php`.

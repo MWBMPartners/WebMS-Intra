@@ -296,6 +296,44 @@ function installCodeJudge(string $authDir, string $typed): string
         return installCodeRead($authDir) === null ? INSTALL_CODE_NO_FILE : INSTALL_CODE_BLANK;
     }
 
+    // The comparison runs inside the file's lock, so the code that is compared
+    // is the code whose tries are counted.
+    return installCodeLockedTry($authDir, static fn (array $now): bool => installCodesMatch($now['code'], $tidy));
+}
+
+/**
+ * ➕ Count one wrong try at proving who somebody is, on the SAME counter as a
+ * wrong code (#1187, D-234): a wrong global-administrator password on the
+ * "keep this portal's data" page counts here. Ten wrong tries of codes and
+ * passwords together replace the code, and the count is on disk, so a new
+ * cookie does not start it again.
+ *
+ * WHAT IT CANNOT DO: the password itself is checked before this is called,
+ * outside the lock, so passwords sent at the same moment can each be checked
+ * before any of them is counted. Each is still counted, and once the code is
+ * replaced no later request gets past the code page.
+ *
+ * @return string INSTALL_CODE_REPLACED when this try wrote a new code,
+ *                otherwise INSTALL_CODE_WRONG.
+ */
+function installCodeCountWrongTry(string $authDir): string
+{
+    $answer = installCodeLockedTry($authDir, static fn (array $now): bool => false);
+
+    return $answer === INSTALL_CODE_REPLACED ? INSTALL_CODE_REPLACED : INSTALL_CODE_WRONG;
+}
+
+/**
+ * 🔒 The locked half of both functions above: lock the code file, ask
+ * `$isRight` about what it holds, and then either clear the count (right) or
+ * add one and write a new code on the tenth (wrong).
+ *
+ * @param callable(array{code:string, wrongTries:int}): bool $isRight
+ *
+ * @return string INSTALL_CODE_RIGHT, _WRONG, _REPLACED or _NO_FILE.
+ */
+function installCodeLockedTry(string $authDir, callable $isRight): string
+{
     $file = installCodePath($authDir);
     clearstatcache(true, $file);
     if (is_file($file) === false) {
@@ -322,7 +360,7 @@ function installCodeJudge(string $authDir, string $typed): string
 
     $answer = INSTALL_CODE_WRONG;
     $next   = null;
-    if (installCodesMatch($now['code'], $tidy) === true) {
+    if ($isRight($now) === true) {
         $answer = INSTALL_CODE_RIGHT;
         if ($now['wrongTries'] !== 0) {
             $next = installCodeFileText($now['code'], 0);

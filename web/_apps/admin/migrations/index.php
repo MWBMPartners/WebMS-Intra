@@ -86,7 +86,8 @@ if (Maintenance::versionIsBehind() === true) {
     <div class="alert alert-warning" id="migrations-use-upgrade">
         <p><strong>Nothing can be run here just now: the portal is part way through an upgrade.</strong></p>
         <p>
-            Its files are newer than the version the database is recorded at. Finish the upgrade on the Upgrade page.
+            Its files are newer than what the database has recorded: a newer version, or newer database upgrade files
+            under the same version number. Finish the upgrade on the Upgrade page.
             When a database upgrade is waiting, that page takes a snapshot of the database first, so there is a way
             back, and then runs it. Then, waiting or not, it stores encrypted any saved secret still kept as readable
             text and records the new version, which is what ends the upgrade. This page does none of those except run
@@ -95,6 +96,25 @@ if (Maintenance::versionIsBehind() === true) {
         <p class="mb-0">
             <a class="btn btn-warning" href="<?php echo htmlspecialchars(Site::url('admin/upgrade'), ENT_QUOTES, 'UTF-8'); ?>">Open the Upgrade page</a>
         </p>
+    </div>
+    <?php
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    return;
+}
+
+// ⏩ #1192: the database is ahead of these files. versionIsBehind() is false
+//    then, so the signpost above does not catch it, and a file listed here as
+//    "pending" may be an old one the newer package renamed or removed. Stops
+//    before the form handling below, so a form sent here runs nothing.
+if (Maintenance::databaseIsAhead() === true) {
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    ?>
+    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database Migrations</h1>
+    <div class="alert alert-danger" id="migrations-database-ahead">
+        <?php if ($_SERVER['REQUEST_METHOD'] === 'POST'): ?>
+            <p><strong>Nothing was run and nothing was recorded: the database is ahead of these files.</strong></p>
+        <?php endif; ?>
+        <p class="mb-0"><?php echo htmlspecialchars(Maintenance::upgradeNotice(false), ENT_QUOTES, 'UTF-8'); ?></p>
     </div>
     <?php
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';

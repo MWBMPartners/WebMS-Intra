@@ -567,9 +567,10 @@ try {
         $result = $settingsStmt->get_result();
         $secretsReadAsStored = '';
         while ($row = $result->fetch_assoc()) {
-            // 🔢 ONE SETTING IS READ FROM THE INSTALLATION'S OWN ROW ONLY: the
-            //    version the database is recorded at (#499). The upgrade gate
-            //    (Maintenance) compares it with the files' version to decide
+            // 🔢 TWO SETTINGS ARE READ FROM THE INSTALLATION'S OWN ROW ONLY: the
+            //    version the database is recorded at (#499), and the newest
+            //    upgrade file it is recorded as having had (#1189). The upgrade
+            //    gate (Maintenance) compares both with the files to decide
             //    whether the portal is closed. A row of the same name saved
             //    for ONE organisation used to be laid over it like any other
             //    setting, and one that said a newer version opened the
@@ -581,7 +582,8 @@ try {
             //    before anything can be trusted to be loaded, and files reach
             //    a shared host one at a time. Only rows of ONE organisation
             //    are tested, so an installation with none pays nothing.
-            if ($row['siteID'] !== null && strcasecmp((string) $row['settingKey'], 'portal.installed_version') === 0) {
+            if ($row['siteID'] !== null && (strcasecmp((string) $row['settingKey'], 'portal.installed_version') === 0
+                || strcasecmp((string) $row['settingKey'], 'portal.schema_newest') === 0)) {
                 continue;
             }
 
