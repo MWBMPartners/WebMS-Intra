@@ -25380,3 +25380,8 @@ version. Test: section A of `tools/upgrade-pages-selftest.php`.
 `d/m/yyyy` (or `.` or `-`) to `yyyy-mm-dd` in the order chosen on the upload form (`$dateOrder`, bound by reference) and
 refuses a two-digit year; the later steps are unchanged and see an ISO date. Such cells no longer reach the loose
 `strtotime()` step, so K07's skipped-hour cells for that step are written with the month in words.
+
+### A pattern change has a first day
+`SeriesRepattern::plan()` takes `$firstNewDay` (the anchor's day). An unwanted date on an earlier day goes to `keep` with
+`KEPT_BEFORE_NEW_START`; without it every date before the anchor read as "the pattern no longer wants this". Tests: C5 of
+`tools/series-repattern-selftest.php`, R28b of `tools/event-repeat-pages-selftest.php`.

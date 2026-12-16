@@ -2745,6 +2745,35 @@ ok('R28 the rule was withdrawn, because the series no longer matches one pattern
     ruleOfSeries($attachedSeries) === null);
 
 // -----------------------------------------------------------------------------
+// R28b — A PATTERN THAT STARTS LATER THAN THE SERIES DOES. Six weekly dates,
+// then "from the fourth date, fortnightly". The first three used to be hidden.
+// -----------------------------------------------------------------------------
+createEvent($jar['admin'], 'EVREP Repat later', '2029-09-02T10:00', '2029-09-02T11:00', [
+    'repeatFrequency' => 'weekly',
+    'repeatCount'     => '6',
+]);
+$laterSeries = repatSeries('EVREP Repat later');
+ok('R28b01 the series for the later-start check has six dates', count(repatRows('EVREP Repat later')) === 6);
+$laterFields = [
+    'patternStart'    => '2029-09-23T10:00',
+    'patternEnd'      => '2029-09-23T11:00',
+    'repeatFrequency' => 'weekly',
+    'repeatCount'     => '2',
+];
+$later = repatPost($jar['admin'], $laterSeries, $laterFields);
+ok('R28b02 the preview would remove ONE date, the one after the new pattern ends',
+    preg_match('/Removed\s*<span class="badge bg-danger">1<\/span>/', $later['body']) === 1);
+ok('R28b03 and says why the three earlier dates are left',
+    substr_count(text($later['body']), 'Left as it is: it is before 23 September, when the new pattern starts.') === 3);
+ok('R28b04 and says how to shorten the series from the front',
+    str_contains(text($later['body']), 'To shorten the series from the front, delete those dates from'));
+repatPost($jar['admin'], $laterSeries, $laterFields, true, $later['digest']);
+ok('R28b05 AFTER CONFIRMING, the three dates before the new pattern are still live',
+    repatLiveStarts('EVREP Repat later') === [
+        '2029-09-02 10:00:00', '2029-09-09 10:00:00', '2029-09-16 10:00:00', '2029-09-23 10:00:00', '2029-09-30 10:00:00',
+    ], implode(', ', repatLiveStarts('EVREP Repat later')));
+
+// -----------------------------------------------------------------------------
 // R29 — a date somebody moved by hand is not dragged back onto the pattern.
 // -----------------------------------------------------------------------------
 createEvent($jar['admin'], 'EVREP Repat byhand', '2029-03-04T09:00', '2029-03-04T10:00', [

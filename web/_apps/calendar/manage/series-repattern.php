@@ -442,7 +442,7 @@ if ($isPost === true) {
                     if ($worked['capped'] === true) {
                         $cappedNote = (string) $worked['why'];
                     }
-                    $plan        = SeriesRepattern::plan($facts, $newDates, $nowReading, $oldPatternStarts);
+                    $plan        = SeriesRepattern::plan($facts, $newDates, $nowReading, $oldPatternStarts, substr($anchor, 0, 10));
                     $showPreview = true;
                 }
             }
@@ -1613,6 +1613,13 @@ $showReading = static function (?string $reading): string {
                             </div>
                         <?php endforeach; ?>
                     </div>
+                    <?php if (in_array(SeriesRepattern::KEPT_BEFORE_NEW_START, array_column($plan['keep'], 'why'), true) === true): ?>
+                        <p class="small text-muted">
+                            Dates before the new pattern starts are never removed here. To shorten the series from the
+                            front, delete those dates from
+                            <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>">Manage Events</a>.
+                        </p>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <?php if ($plan['sameDay'] !== []): ?>

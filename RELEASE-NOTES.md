@@ -21,6 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Changing a repeating event's pattern from a later date no longer removes the dates before that date.
 - Importing events from a spreadsheet now asks whether dates are written day first or month first, and the preview shows
   each date in words, with the reason beside any row it cannot read. A British 03/04/2027 was being imported as 4 March.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.

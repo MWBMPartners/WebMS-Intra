@@ -476,6 +476,7 @@ Events, series, RSVP, exports, and seven view modes.
 - Every way of creating an event (the form, its repeating dates, the series pattern page, the public
   suggestion form, the events API and the calendar file import) gives it a web address of the name and the
   start date, with `-2`, `-3` … when that is taken — never refused for a repeated name (#877, #883).
+- Changing a series' pattern from a given date leaves every date before that day in place.
 - The import asks whether dates such as 03/04/2027 are written day first or month first (starting from the
   organisation's country) and shows each date in words before anything is saved.
 - Bulk import of events from a spreadsheet file (CSV) on Manage Events: preview, then each row is imported

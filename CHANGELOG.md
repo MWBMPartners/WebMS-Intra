@@ -3,6 +3,8 @@
 
 ## [Unreleased] (alpha)
 
+- **A series' pattern change no longer hides the dates before the new pattern's first day.** They are listed as left
+  alone; to shorten a series from the front, delete those dates from Manage Events.
 - **The calendar file import reads dates the right way round:** a day-first/month-first choice (default from the
   organisation's country), each date shown in words on the preview, per-row reasons printed, two-digit years refused.
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
