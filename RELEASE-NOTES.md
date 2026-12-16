@@ -46,6 +46,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
   longer asks Google for fonts.
 - For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
+- After you save something, or are refused, the portal now says so at the top of the next page. Many pages used to say nothing.
 - An invitation that could not be e-mailed now shows its link once, for you to copy and give to the person, instead of saying it was sent. Somebody invited at an address that already has an account can sign in and accept, and the acceptance form keeps what was typed after a refused attempt.
 - The only administrator can no longer lock everybody out. You cannot switch off your own account or untick your own administrator rights, and the portal refuses any change that would leave it, or one of its organisations, with no administrator.
 - An upgrade from an older release that keeps the same version number now closes the portal until its database upgrades are run, and a global administrator who signs in is taken straight to the Upgrade page. Folders left in the web folder by older releases no longer hide or replace any page.

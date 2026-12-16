@@ -101,6 +101,8 @@ $emails = array_filter(
     static fn (string $e): bool => $e !== '' && filter_var($e, FILTER_VALIDATE_EMAIL) !== false
 );
 if (count($emails) === 0) {
+    $_SESSION['flash_msg']  = 'None of those looked like an e-mail address, so no invitation was made.';
+    $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('invites/new'));
     exit();
 }

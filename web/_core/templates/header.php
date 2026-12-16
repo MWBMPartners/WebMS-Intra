@@ -414,6 +414,11 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'nav.php';
 <div class="container">
 
 <?php
+// 💬 The message the last form left for this page, once. See flash.php.
+require __DIR__ . DIRECTORY_SEPARATOR . 'flash.php';
+?>
+
+<?php
 // 🚧 #509 point 3 — the maintenance-bypass banner. A GLOBAL administrator
 // (see Maintenance::currentUserCanBypass()'s own doc comment — narrowed
 // from "any administrator" to global-only by an owner decision on

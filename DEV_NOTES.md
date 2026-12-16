@@ -6,6 +6,11 @@
 ---
 
 
+### The flash message has one printer (people sweep P3)
+
+`web/_core/templates/flash.php` is included by `header.php` straight after the top bar and prints and unsets `$_SESSION['flash_msg']`. Pages that read it themselves before including the header are unaffected. Pages with their own `<head>` (the sign-in page among them, deliberately: #900) do not print it. The per-page copies can be deleted later. Test: `tools/flash-selftest.php`.
+
+
 ### Invitations: unsent links and existing accounts (people sweep P2)
 
 An invitation whose e-mail was neither sent nor kept in the queue has its plain link put in the session for one showing on `/invites`; it is never stored in the database. `invites/accept.php` asks whether the invited address already has an account before drawing anything: such a person signs in and presses Accept, and membership, role (with the D-093 check under its lock) and the invitation's own row are written in one transaction. Test: `tools/invite-delivery-selftest.php`.

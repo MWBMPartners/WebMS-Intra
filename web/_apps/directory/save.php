@@ -130,6 +130,12 @@ try {
         $stmt->close();
     }
     $db->commit();
+    // 💬 Said only where nothing else was said already: a what3words address
+    //    that could not be checked leaves its own warning above.
+    if (isset($_SESSION['flash_msg']) === false) {
+        $_SESSION['flash_msg']  = 'Your directory entry was saved.';
+        $_SESSION['flash_type'] = 'success';
+    }
 } catch (\Throwable $e) {
     $db->rollback();
     if ($mergedAway === true) {
@@ -138,6 +144,8 @@ try {
         $_SESSION['flash_type'] = 'danger';
     } else {
         \Portal\Core\Logger::errorPlatform('Directory', 'Warning', 'SAVE', $e->getMessage(), '');
+        $_SESSION['flash_msg']  = 'Your directory entry could not be saved. Please try again.';
+        $_SESSION['flash_type'] = 'danger';
     }
 }
 
