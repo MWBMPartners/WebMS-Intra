@@ -102,10 +102,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </h2>
-                        <?php if ($can($u['visibilityEmail'], $uid) === true && $u['email'] !== null): ?>
+                        <?php if ($can($u['visibilityEmail'], $uid) === true && trim((string) $u['email']) !== ''): ?>
                             <p class="small text-muted mb-1 text-break"><i class="fa-solid fa-envelope me-1"></i><?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?></p>
                         <?php endif; ?>
-                        <?php if ($can($u['visibilityPhone'], $uid) === true && $u['displayPhone'] !== null): ?>
+                        <?php if ($can($u['visibilityPhone'], $uid) === true && trim((string) $u['displayPhone']) !== ''): ?>
                             <p class="small text-muted mb-1 text-break"><i class="fa-solid fa-phone me-1"></i><?php echo htmlspecialchars((string) $u['displayPhone'], ENT_QUOTES, 'UTF-8'); ?></p>
                         <?php endif; ?>
                     </div>

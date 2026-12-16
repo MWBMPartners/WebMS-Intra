@@ -45,6 +45,7 @@
 - The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
   `tools/noticeboard-board-browser-selftest.mjs`.
 
+- **Directory privacy choices (people sweep P7).** "Team-mates" and "Public (no login)" are no longer offered (they never did what they said); empty details draw no heading.
 - **Organisation logo and set-up checklist (people sweep P6).** `Site::branding('logo')` answers the installed brand's logo when none was chosen; the checklist ticks the name only once it is changed. The installer's name question is not part of this.
 - **One pop-up at a time (people sweep P5).** `portal-tour.js` starts the welcome tour only on the dashboard and after the cookie notice; `pwa-install.js` waits for both and stays quiet on a first visit.
 - **The menu and the dashboard offer only apps a person can open (people sweep P4).** One rule, `AppRegistry::mayOpen()`; a private directory profile answers as a missing one.

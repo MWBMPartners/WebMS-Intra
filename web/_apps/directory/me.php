@@ -32,7 +32,7 @@ $u = null;
 $stmt = $db->prepare(
     'SELECT displayBio, displayPhone, displayAddress, latitude, longitude, what3words, visibilityCoords, '
     . '       visibilityName, visibilityRoles, visibilityEmail, visibilityPhone, visibilityAddress, '
-    . '       visibilityBio, visibilityPhoto '
+    . '       visibilityBio, visibilityPhoto, `phoneNumber` '
     . 'FROM tblUsers WHERE userID = ? LIMIT 1'
 );
 if ($stmt !== false) {
@@ -49,7 +49,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $csrf = Auth::csrfToken();
 
 $visRow = function (string $field, string $label, string $current, string $help = '') use ($csrf): void {
-    $opts = ['private' => 'Private (just me + admins)', 'team' => 'Team-mates', 'members' => 'All members', 'public' => 'Public (no login)'];
+    // Two choices, because there are only two behaviours. "Team-mates" was
+    // shown to nobody at all and "Public (no login)" to nobody who was not
+    // signed in, so both promised something the directory does not do. A value
+    // stored from before reads as what it has always meant.
+    $opts = ['private' => 'Only me and administrators', 'members' => 'All members'];
+    $current = $current === 'members' || $current === 'public' ? 'members' : 'private';
     echo '<div class="row mb-2 align-items-center"><div class="col-md-4"><label class="form-label small">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</label></div>'
        . '<div class="col-md-5"><select name="' . htmlspecialchars($field, ENT_QUOTES, 'UTF-8') . '" class="form-select form-select-sm">';
     foreach ($opts as $val => $optLabel) {
@@ -94,7 +99,20 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
                 <textarea name="displayBio" class="form-control form-control-sm" rows="3"><?php echo htmlspecialchars((string) ($u['displayBio'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
             </div>
             <div class="mb-2"><label class="form-label small">Phone</label>
-                <input type="tel" name="displayPhone" class="form-control form-control-sm" maxlength="50" value="<?php echo htmlspecialchars((string) ($u['displayPhone'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="tel" name="displayPhone" id="directoryPhone" class="form-control form-control-sm" maxlength="50" value="<?php echo htmlspecialchars((string) ($u['displayPhone'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                <div class="form-text">This is the number shown in the directory. Your account number is kept private.</div>
+                <?php if (trim((string) ($u['phoneNumber'] ?? '')) !== ''): ?>
+                <!-- Fills the box and nothing more: the number is shared only when
+                     the member presses this AND then saves. -->
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-1" data-use-account-number="<?php echo htmlspecialchars((string) $u['phoneNumber'], ENT_QUOTES, 'UTF-8'); ?>">Use my account number</button>
+                <script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+                document.querySelectorAll('[data-use-account-number]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        document.getElementById('directoryPhone').value = button.getAttribute('data-use-account-number');
+                    });
+                });
+                </script>
+                <?php endif; ?>
             </div>
             <div class="mb-2"><label class="form-label small">Address</label>
                 <textarea name="displayAddress" class="form-control form-control-sm" rows="2"><?php echo htmlspecialchars((string) ($u['displayAddress'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>

@@ -6,6 +6,11 @@
 ---
 
 
+### Directory privacy choices (people sweep P7)
+
+Stored `team` has always been shown to nobody and `public` to members only, so the page offers two values and no data is migrated. A save writes `private` or `members`. Real sharing with team-mates needs a definition of a team first. Test: `tools/directory-choices-selftest.php`.
+
+
 ### Logo and set-up checklist (people sweep P6)
 
 `Site::branding('logo')` falls back to the brand kit's `logo.svg` for the installed product, so nav and the sign-in page agree. `admin/settings/dismiss-first-run` also takes `step=<name>` from a fixed list of three. Asking for the organisation's name in the installer is left to the installer work (D-236). Test: `tools/first-pages-selftest.php`.

@@ -120,15 +120,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="portal-markdown mb-3"><?php echo Markdown::render((string) $u['displayBio'], ['allow_links' => true]); ?></div>
         <?php endif; ?>
         <dl class="row small mb-0">
-            <?php if ($can($u['visibilityEmail']) === true && $u['email'] !== null): ?>
+            <?php if ($can($u['visibilityEmail']) === true && trim((string) $u['email']) !== ''): ?>
                 <dt class="col-sm-3">Email</dt>
                 <dd class="col-sm-9"><a href="mailto:<?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?></a></dd>
             <?php endif; ?>
-            <?php if ($can($u['visibilityPhone']) === true && $u['displayPhone'] !== null): ?>
+            <?php if ($can($u['visibilityPhone']) === true && trim((string) $u['displayPhone']) !== ''): ?>
                 <dt class="col-sm-3">Phone</dt>
                 <dd class="col-sm-9"><?php echo htmlspecialchars((string) $u['displayPhone'], ENT_QUOTES, 'UTF-8'); ?></dd>
             <?php endif; ?>
-            <?php if ($can($u['visibilityAddress']) === true && $u['displayAddress'] !== null): ?>
+            <?php if ($can($u['visibilityAddress']) === true && trim((string) $u['displayAddress']) !== ''): ?>
                 <dt class="col-sm-3">Address</dt>
                 <dd class="col-sm-9"><?php echo nl2br(htmlspecialchars((string) $u['displayAddress'], ENT_QUOTES, 'UTF-8')); ?></dd>
             <?php endif; ?>

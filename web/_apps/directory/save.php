@@ -25,8 +25,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 $db     = App::db();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
+// The page offers two choices. A form drawn before that change may still post
+// 'team' or 'public', which are stored as the choice they have always behaved as.
 $validVisibility = static fn (string $v): string =>
-    in_array($v, ['private','team','members','public'], true) ? $v : 'private';
+    $v === 'members' || $v === 'public' ? 'members' : 'private';
 
 $bio     = trim((string) ($_POST['displayBio'] ?? ''));
 $phone   = trim((string) ($_POST['displayPhone'] ?? ''));
