@@ -187,17 +187,32 @@ class Markdown
         $text = (string) preg_replace('/\*([^\*]+)\*/',     '<em>$1</em>',         $text);
         $text = (string) preg_replace('/~~([^~]+)~~/',      '<del>$1</del>',       $text);
 
+        // 🔒 Finished links and images are set aside behind a marker while the
+        //    bare-URL pass runs, and put back at the end. That pass used to run
+        //    over the HTML the earlier passes had just written, so a second
+        //    "https://" INSIDE a link's address was matched, swallowed the
+        //    closing quote of its href="" and opened a new <a> whose attributes
+        //    the writer chose (autofocus onfocus=...). Setting the finished
+        //    tags aside means the pass only ever sees text. The marker is
+        //    \x02, which is removed from the input first so nobody can forge one.
+        $stash = [];
+        $text  = str_replace("\x02", '', $text);
+        $keep  = static function (string $html) use (&$stash): string {
+            $stash[] = $html;
+            return "\x02" . (count($stash) - 1) . "\x02";
+        };
+
         // Images — only if explicitly enabled.
         if ($allowImages === true) {
             $text = (string) preg_replace_callback(
                 '/!\[([^\]]*)\]\(([^)\s]+)\)/',
-                static function (array $m): string {
+                static function (array $m) use ($keep): string {
                     $alt = htmlspecialchars($m[1], ENT_QUOTES, 'UTF-8');
                     $src = self::sanitiseUrl($m[2]);
                     if ($src === null) {
                         return '';
                     }
-                    return '<img src="' . $src . '" alt="' . $alt . '" loading="lazy">';
+                    return $keep('<img src="' . $src . '" alt="' . $alt . '" loading="lazy">');
                 },
                 $text
             );
@@ -208,12 +223,12 @@ class Markdown
             // [text](url)
             $text = (string) preg_replace_callback(
                 '/\[([^\]]+)\]\(([^)\s]+)\)/',
-                static function (array $m): string {
+                static function (array $m) use ($keep): string {
                     $url = self::sanitiseUrl($m[2]);
                     if ($url === null) {
                         return $m[1];
                     }
-                    return '<a href="' . $url . '" rel="noopener nofollow ugc">' . $m[1] . '</a>';
+                    return $keep('<a href="' . $url . '" rel="noopener nofollow ugc">' . $m[1] . '</a>');
                 },
                 $text
             );
@@ -221,7 +236,7 @@ class Markdown
             // Bare URLs — only http(s)://. Avoid matching inside an
             // already-emitted href attribute.
             $text = (string) preg_replace_callback(
-                '/(?<!href=")\b(https?:\/\/[^\s<]+)/',
+                '/\b(https?:\/\/[^\s<\x02]+)/',
                 static function (array $m): string {
                     $url = self::sanitiseUrl($m[1]);
                     if ($url === null) {
@@ -233,7 +248,12 @@ class Markdown
             );
         }
 
-        return $text;
+        // Put the set-aside links and images back (never re-scanned).
+        return (string) preg_replace_callback(
+            '/\x02(\d+)\x02/',
+            static fn (array $m): string => $stash[(int) $m[1]] ?? '',
+            $text
+        );
     }
 
     /**
