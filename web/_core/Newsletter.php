@@ -308,6 +308,36 @@ class Newsletter
      * Render a single content block to HTML. Dynamic blocks pull live
      * data from the relevant table at render time.
      */
+    /**
+     * 🔒 A link or picture address a newsletter block may carry: http, https or
+     * mailto, a path starting with one "/", or "#". Anything else (above all
+     * "javascript:", "data:" and "vbscript:") becomes "#". HTML-escaping an
+     * address does NOT make a "javascript:" address safe: the browser still
+     * runs it when the button is pressed, and the preview page that shows the
+     * newsletter to an administrator sends no content-security policy. Used
+     * when a block is SAVED and again when it is DRAWN, because a block saved
+     * before this check, or written some other way, must not be trusted.
+     *
+     * Whitespace and control characters are removed before the scheme is read,
+     * because browsers ignore them inside a scheme ("java\tscript:").
+     */
+    public static function safeBlockUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || $url === '#') {
+            return $url;
+        }
+        $bare = (string) preg_replace('/[\x00-\x20\x7F]+/', '', $url);
+        if (preg_match('#^(?:https?:|mailto:)#i', $bare) === 1) {
+            return $url;
+        }
+        // One leading "/" is a path on this portal; "//host" is another site.
+        if (preg_match('#^/(?![/\\\\])#', $bare) === 1) {
+            return $url;
+        }
+        return '#';
+    }
+
     private static function renderBlock(string $type, array $cfg, int $siteId): string
     {
         $db = App::db();
@@ -325,9 +355,9 @@ class Newsletter
                     . '</div>';
 
             case 'image':
-                $url = $esc((string) ($cfg['url'] ?? ''));
+                $url = $esc(self::safeBlockUrl((string) ($cfg['url'] ?? '')));
                 $alt = $esc((string) ($cfg['alt'] ?? ''));
-                if ($url === '') {
+                if ($url === '' || $url === '#') {
                     return '';
                 }
                 return '<p style="text-align:center;margin:16px 0;"><img src="' . $url . '" alt="' . $alt . '" style="max-width:100%;height:auto;"></p>';
@@ -337,7 +367,7 @@ class Newsletter
 
             case 'cta':
                 $label = $esc((string) ($cfg['label'] ?? 'Read more'));
-                $url   = $esc((string) ($cfg['url'] ?? '#'));
+                $url   = $esc(self::safeBlockUrl((string) ($cfg['url'] ?? '#')));
                 return '<p style="text-align:center;margin:24px 0;">'
                     . '<a href="' . $url . '" style="background:#5e6ad2;color:#fff;padding:10px 20px;text-decoration:none;border-radius:4px;display:inline-block;">' . $label . '</a>'
                     . '</p>';
