@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 180; // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 193; // 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -1565,7 +1565,7 @@ ok('I09 the install script seeded ONE empty row for the portal\'s address and on
     && count(q($databases['a'], "SELECT 1 FROM tblSettings WHERE settingKey = 'portal.support.email'")) === 1);
 
 $password = 'Selftest-' . bin2hex(random_bytes(8)) . '-Aa1!';
-$person   = ['action' => 'create_admin', 'admin_name' => 'First Administrator', 'admin_email' => ADMIN_EMAIL, 'admin_pass' => $password, 'admin_pass2' => $password];
+$person   = ['action' => 'create_admin', 'org_name' => 'Installer Selftest Church', 'admin_name' => 'First Administrator', 'admin_email' => ADMIN_EMAIL, 'admin_pass' => $password, 'admin_pass2' => $password];
 $long     = post($owner, '/?step=4', ['admin_email' => str_repeat('a', 40) . '@installer-selftest.invalid'] + $person);
 $weak     = post($owner, '/?step=4', ['admin_pass' => 'short', 'admin_pass2' => 'short'] + $person);
 $unlike   = post($owner, '/?step=4', ['admin_pass2' => $password . 'x'] + $person);
@@ -2839,6 +2839,136 @@ $late    = post($rJar, '/?step=3', ['action' => 'install_schema']);
 ok('R12 "carry on" chosen while nobody could be asked is not acted on once an administrator with a password is there: nothing is built and the choice is asked again',
     page($late) === 'existing' && str_contains(message($late), 'This database has a global administrator') === true && asItIs($rDb) === $lateWas, said($late));
 ok('R13 part R raised no PHP warning or notice', errorLog() === '', errorLog());
+
+// =============================================================================
+// S. THE ORGANISATION'S NAME, AND THE FOUR FIXES OF #1193
+// =============================================================================
+head('S. The organisation\'s name, a "fresh" choice looked at again, and a key file that is the wrong one (#1193)');
+
+errorLog();
+$remake = static function () use ($server, $rDb, $disconnect): void {
+    $disconnect();
+    try {
+        $server->query('DROP DATABASE IF EXISTS `' . $rDb . '`');
+        $server->query('CREATE DATABASE `' . $rDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+    } catch (mysqli_sql_exception $e) {
+        echo 'the database for part S could not be made empty: ' . $e->getMessage() . "\n";
+    }
+};
+$nameOf = static fn (): string => (string) (q($rDb, 'SELECT `siteName` FROM `tblSites` WHERE `siteID` = 1')[0]['siteName'] ?? '');
+$doneName = static fn (array $page): string => preg_match('/data-done="organisation">.*?<span class="install-check-value">(.*?)<\/span>/s', $page['body'], $m) === 1
+    ? html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : '(no such line)';
+$orgName = 'St Mary\'s & All Saints <Selftest>';
+$where   = ['action' => 'web_addresses', 'portal_address' => 'portal-s.installer-selftest.invalid', 'support_email' => ''];
+
+$remake();
+$sJar = $arrive();
+post($sJar, '/?step=3', ['action' => 'install_schema']);
+$sPage   = req($sJar, 'GET', '/?step=4');
+$noName  = post($sJar, '/?step=4', ['org_name' => '   '] + $person);
+$badName = post($sJar, '/?step=4', ['org_name' => "Two\nlines"] + $person);
+$tooLong = post($sJar, '/?step=4', ['org_name' => str_repeat('a', 256)] + $person);
+ok('S01 on a new database the administrator page asks for the organisation\'s name; no name, a name on two lines and a name of 256 characters are each refused in words, with no account made and no name stored',
+    page($sPage) === 'administrator' && str_contains($sPage['body'], 'name="org_name"') === true
+    && str_contains(message($noName), 'your organisation') === true && str_contains(message($noName), 'Please fill in every box') === true
+    && str_starts_with(message($badName), 'That name for your organisation cannot be used.') === true && str_starts_with(message($tooLong), 'That name for your organisation cannot be used.') === true
+    && n($rDb, 'SELECT COUNT(*) AS n FROM `tblUsers`') === 0 && $nameOf() === 'Portal' && setting($rDb, 'site.name') === 'Portal', said($noName) . ' | ' . said($badName) . ' | ' . said($tooLong));
+
+$sMade = post($sJar, '/?step=4', ['org_name' => '  ' . $orgName . '  '] + $person);
+ok('S02 a good name is stored as typed, without the spaces around it, in the organisation\'s own row AND in the installation-wide site.name setting, which is still one row',
+    $sMade['status'] === 302 && $sMade['location'] === '?step=4.5' && $nameOf() === $orgName && setting($rDb, 'site.name') === $orgName
+    && n($rDb, "SELECT COUNT(*) AS n FROM `tblSettings` WHERE `settingKey` = 'site.name'") === 1 && n($rDb, 'SELECT COUNT(*) AS n FROM `tblSites`') === 1, said($sMade) . ' | ' . $nameOf() . ' | ' . setting($rDb, 'site.name'));
+
+post($sJar, '/?step=4.5', $where + ['country' => 'FR', 'currency' => 'EUR', 'timezone' => 'Europe/Paris']);
+$sFinPage = req($sJar, 'GET', '/?step=5');
+$sDone    = $finishIt($sJar);
+ok('S03 the finish page names the organisation, and the last page repeats the organisation\'s name, the country, the currency and the time zone chosen',
+    page($sFinPage) === 'finish' && str_contains($sFinPage['body'], 'data-finish="organisation">' . htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8') . '</span>') === true
+    && page($sDone) === 'done' && $doneName($sDone) === $orgName && str_contains(words($sDone), 'France. Each organisation starts from it') === true
+    && str_contains($sDone['body'], 'data-currency="EUR"') === true && str_contains(words($sDone), 'Europe/Paris. Change it in Admin, Organisations.') === true, said($sFinPage) . ' | ' . said($sDone) . ' | ' . $doneName($sDone));
+
+$sKey     = (string) @file_get_contents($authB . $sep . 'enc.key');
+$sAdminId = (int) (q($rDb, 'SELECT `userID` FROM `tblUsers` WHERE `emailAddress` = ?', 's', [ADMIN_EMAIL])[0]['userID'] ?? 0);
+$sHash    = (string) (q($rDb, 'SELECT `passwordHash` FROM `tblLocalAccounts` WHERE `userID` = ?', 'i', [$sAdminId])[0]['passwordHash'] ?? '');
+
+// A key file that is there and is the wrong one.
+$nonce  = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+$sealed = base64_encode($nonce . sodium_crypto_secretbox('a saved password', $nonce, sodium_hex2bin(hash('sha256', $sKey))));
+q($rDb, "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'selftest.installer.sealed', ?, '', 1)", 's', [$sealed]);
+$disconnect();
+file_put_contents($authB . $sep . 'enc.key', bin2hex(random_bytes(32)));
+$sJar = $arrive();
+$choose($sJar, 'reconnect', $right);
+$sDataWas  = asItIs($rDb);
+$wrongPage = req($sJar, 'GET', '/?step=5');
+$wrongDone = $finishIt($sJar);
+ok('S04 connecting with a key file that is there and is the WRONG one: the finish page warns that it does not open what the portal has saved, finishing is still allowed, the last page warns again, nothing in the database changes, and neither page shows the saved value',
+    $sKey !== '' && page($wrongPage) === 'finish' && str_contains($wrongPage['body'], 'id="install-finish-wrong-key"') === true && str_contains(words($wrongPage), 'It does not open 1 of the passwords or keys') === true
+    && page($wrongDone) === 'done' && str_contains($wrongDone['body'], 'id="install-done-wrong-key"') === true && asItIs($rDb) === $sDataWas
+    && str_contains($wrongPage['body'] . $wrongDone['body'], 'a saved password') === false && str_contains($wrongPage['body'] . $wrongDone['body'], $sealed) === false, said($wrongPage) . ' | ' . said($wrongDone));
+ok('S05 a portal that is connected to keeps the name it already has, and the last page says it', $nameOf() === $orgName && $doneName($wrongDone) === $orgName, $nameOf() . ' | ' . $doneName($wrongDone));
+
+$disconnect();
+file_put_contents($authB . $sep . 'enc.key', $sKey);
+$sJar = $arrive();
+$choose($sJar, 'reconnect', $right);
+$rightPage = req($sJar, 'GET', '/?step=5');
+$rightDone = $finishIt($sJar);
+ok('S06 with the right key file there is no such warning on either page',
+    page($rightPage) === 'finish' && str_contains($rightPage['body'], 'wrong-key') === false && page($rightDone) === 'done' && str_contains($rightDone['body'], 'wrong-key') === false, said($rightPage) . ' | ' . said($rightDone));
+
+// #1193 item 1: only the installation-wide row says an installation was finished.
+q($rDb, "DELETE FROM `tblSettings` WHERE `settingKey` = 'portal.installed_version'");
+q($rDb, "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (1, 'portal.installed_version', '9.9.9', '', 0)");
+$disconnect();
+$sJar     = $arrive();
+$orgsOwn  = req($sJar, 'GET', '/?step=2.5');
+ok('S07 a version recorded against organisation 1, with none recorded for the installation, is not a finished portal: carrying on is offered and connecting is not',
+    page($orgsOwn) === 'existing' && str_contains($orgsOwn['body'], 'id="choice_continue"') === true && str_contains($orgsOwn['body'], 'id="choice_reconnect"') === false, said($orgsOwn));
+q($rDb, "DELETE FROM `tblSettings` WHERE `settingKey` = 'portal.installed_version'");
+
+// Carrying on keeps the name, whatever is posted.
+$choose($sJar, 'continue', $right);
+post($sJar, '/?step=3', ['action' => 'install_schema']);
+$carryAdmin = req($sJar, 'GET', '/?step=4');
+$carryMade  = post($sJar, '/?step=4', ['org_name' => 'Somebody Else Entirely', 'admin_email' => 'second.s@installer-selftest.invalid'] + $person);
+ok('S08 a database being carried on with keeps the name it already has: the administrator page shows it instead of asking, and a name posted by hand is not stored',
+    page($carryAdmin) === 'administrator' && str_contains($carryAdmin['body'], 'name="org_name"') === false && str_contains($carryAdmin['body'], 'id="install-organisation-kept"') === true
+    && $carryMade['status'] === 302 && $carryMade['location'] === '?step=4.5' && $nameOf() === $orgName && setting($rDb, 'site.name') === $orgName, said($carryAdmin) . ' | ' . said($carryMade) . ' | ' . $nameOf());
+
+// #1193 item 5: a "fresh" choice, and a database that changed after it was made. Before the build.
+$remake();
+$sJar = $arrive();
+q($rDb, 'CREATE TABLE `tblArrivedSince` (`id` INT PRIMARY KEY) ENGINE=InnoDB');
+$freshWas   = asItIs($rDb);
+$freshBuild = post($sJar, '/?step=3', ['action' => 'install_schema']);
+ok('S09 a database that was empty when it was chosen and holds another program\'s table by the time "Build the tables" is pressed is not built into: nothing is changed and the choice page is drawn',
+    page($freshBuild) === 'existing' && str_contains(message($freshBuild), 'This database has changed since it was chosen') === true && asItIs($rDb) === $freshWas, said($freshBuild));
+
+// ...and before the administrator step: tables that have gone, then a global administrator who has appeared.
+$remake();
+$sJar    = $arrive();
+$tooSoon = post($sJar, '/?step=4', $person);
+ok('S10 an administrator posted into a database chosen as empty before its tables are built is refused in words and sent to the build step',
+    page($tooSoon) === 'tables' && str_contains(message($tooSoon), 'No administrator was made') === true && n($rDb, "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?", 's', [$rDb]) === 0, said($tooSoon));
+$sBuilt = post($sJar, '/?step=3', ['action' => 'install_schema']);
+q($rDb, "INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isAdmin`, `isRootAdmin`, `isActive`, `createdAt`) VALUES ('Somebody else', 'first.there@installer-selftest.invalid', 1, 1, 1, NOW())");
+$otherId = (int) (q($rDb, "SELECT `userID` FROM `tblUsers` WHERE `emailAddress` = 'first.there@installer-selftest.invalid'")[0]['userID'] ?? 0);
+q($rDb, "INSERT INTO `tblLocalAccounts` (`userID`, `username`, `passwordHash`) VALUES (?, 'first-there-selftest', ?)", 'is', [$otherId, $sHash]);
+$adminWas  = asItIs($rDb);
+$lateAdmin = post($sJar, '/?step=4', $person);
+ok('S11 a "fresh" choice is not acted on once a global administrator with a password has appeared in the database, made by somebody else: no second administrator is made and the choice is asked again',
+    $sBuilt['location'] === '?step=4' && page($lateAdmin) === 'existing' && str_contains(message($lateAdmin), 'No administrator was made and nothing has been changed. This database has changed') === true
+    && asItIs($rDb) === $adminWas && n($rDb, 'SELECT COUNT(*) AS n FROM `tblUsers`') === 1, said($sBuilt) . ' | ' . said($lateAdmin));
+
+// ...but the run's own administrator does not stop its own second press of the build button.
+$remake();
+$sJar = $arrive();
+post($sJar, '/?step=3', ['action' => 'install_schema']);
+post($sJar, '/?step=4', $person);
+$againBuild = post($sJar, '/?step=3', ['action' => 'install_schema']);
+ok('S12 and the run that made the administrator itself can still press "Build the tables" again', $againBuild['status'] === 302 && $againBuild['location'] === '?step=4', said($againBuild));
+ok('S13 part S raised no PHP warning or notice', errorLog() === '', errorLog());
 
 // =============================================================================
 // Done

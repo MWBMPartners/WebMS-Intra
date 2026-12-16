@@ -594,6 +594,10 @@ function installFormIsForThisDatabase(): bool
 }
 
 /** What a form is told when it was drawn for another database. Nothing has been done by then. */
+/** Up here because a constant, unlike a function, does not exist until its line has run. What both the build and the administrator step say when a "fresh" choice no longer fits (#1193). */
+const INSTALL_FRESH_CHANGED_MESSAGE = 'This database has changed since it was chosen: it is no longer empty, or an unfinished '
+    . 'installation of this run\'s own. Look at what it holds now, below, and choose again.';
+
 const INSTALL_OTHER_DATABASE_MESSAGE = 'That button was on a page drawn for a different database from the one the installer '
     . 'holds now. This happens when the database details are typed again in another tab, or after the browser\'s Back '
     . 'button. Nothing was built and nothing was removed. This page is about the database the installer holds now: '
@@ -1496,6 +1500,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                   . 'carrying on with it needs that administrator\'s e-mail address and password. Choose again below.';
                 }
             }
+            // 🔁 And a "fresh" choice is looked at again too (#1193). It was
+            //    kept when the database was empty, or when a wipe had just
+            //    emptied it. Since then somebody else may have built a portal
+            //    in it, or another program may have put tables there.
+            if ($buildRefused === '' && $buildChoice === 'fresh') {
+                $recheck = installDescribeDatabase($db, INSTALL_SQL, INSTALL_VERSION);
+                if (installFreshStillStands($db, $recheck) === false) {
+                    $recheck['accounts']          = installAccountCount($db);
+                    $recheck['administrators']    = installAdministratorCount($db);
+                    $_SESSION['install_db_state'] = $recheck;
+                    installChoiceForget();
+                    $buildChoice  = '';
+                    $buildRefused = 'Nothing was built and nothing was removed. ' . INSTALL_FRESH_CHANGED_MESSAGE;
+                }
+            }
             if ($buildRefused !== '') {
                 $db->close();
             }
@@ -1749,6 +1768,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $adminEmail = trim(installField('admin_email'));
         $adminPass  = installField('admin_pass');
         $adminPass2 = installField('admin_pass2');
+        // 🏷️ The organisation's name is asked for on this page, on a database
+        //    this run builds from nothing and on no other: a database being
+        //    carried on with keeps the name it already has, whatever is posted.
+        $namesOrganisation = (installChoiceHeld() === 'fresh');
+        $orgName = trim(installField('org_name'));
 
         // 🛡️ Self-contained password policy — mirrors Auth::validatePassword() defaults
         // (the installer runs before bootstrap.php is available).
@@ -1772,8 +1796,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pwErrors[] = 'Password must contain at least one special character.';
         }
 
-        if ($adminName === '' || $adminEmail === '' || $adminPass === '') {
-            $error = 'Please fill in every box: your name, your e-mail address and the password twice.';
+        if ($adminName === '' || $adminEmail === '' || $adminPass === '' || ($namesOrganisation === true && $orgName === '')) {
+            $error = $namesOrganisation === true
+                ? 'Please fill in every box: your organisation\'s name, your name, your e-mail address and the password twice.'
+                : 'Please fill in every box: your name, your e-mail address and the password twice.';
+            $step = 4;
+        } elseif ($namesOrganisation === true && preg_match('/\A[^\p{C}]{1,255}\z/u', $orgName) !== 1) {
+            // 255 is what tblSites.siteName holds. \p{C} is line breaks and other
+            // characters that print nothing; /u also refuses text that is not UTF-8.
+            $error = 'That name for your organisation cannot be used. Type it on one line, in 255 characters or fewer.';
             $step = 4;
         } elseif (filter_var($adminEmail, FILTER_VALIDATE_EMAIL) === false) {
             $error = 'That is not an e-mail address. Type it as name@example.org.';
@@ -1798,9 +1829,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $step = 4;
         } else {
             $db = installGetDb();
+            // 🔁 A "fresh" choice is looked at again before an administrator is
+            //    made in the database (#1193), for the same reason as before the
+            //    build. Without this, a database that somebody else had finished
+            //    installing into since the choice was made would be given a new
+            //    global administrator, with no password asked for (D-234).
+            $freshNow = null;
+            if ($db !== null && $namesOrganisation === true) {
+                $freshNow = installDescribeDatabase($db, INSTALL_SQL, INSTALL_VERSION);
+            }
             if ($db === null) {
                 $error = INSTALL_NO_CONNECTION_MESSAGE;
                 $step = 2;
+            } elseif ($freshNow !== null && $freshNow['kind'] === 'empty') {
+                $db->close();
+                $error = 'No administrator was made and nothing has been changed. The portal\'s tables are not in this database. '
+                       . 'Press "Build the tables" first.';
+                $step = 3;
+            } elseif ($freshNow !== null && installFreshStillStands($db, $freshNow) === false) {
+                $freshNow['accounts']         = installAccountCount($db);
+                $freshNow['administrators']   = installAdministratorCount($db);
+                $_SESSION['install_db_state'] = $freshNow;
+                $db->close();
+                installChoiceForget();
+                $error = 'No administrator was made and nothing has been changed. ' . INSTALL_FRESH_CHANGED_MESSAGE;
+                $step = 2;
+                $isChoiceStep = true;
             } else {
                 // 🛡️ Wrap the whole admin-create flow in try/catch — see
                 // step 3 above for the rationale. A duplicate-email INSERT,
@@ -1996,6 +2050,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $stmtSetting->bind_param('s', $adminEmail);
                             $stmtSetting->execute();
                             $stmtSetting->close();
+                        }
+
+                        // 🏷️ The organisation's name, in both places the portal
+                        //    reads one: the organisation's own row, and the
+                        //    installation-wide setting. In the same piece of work
+                        //    as the account, so that neither is saved without the
+                        //    other. The setting's row is looked for first, never
+                        //    inserted blind (see installFillSetting() for why).
+                        if ($namesOrganisation === true) {
+                            $stmtName = $db->prepare('UPDATE `tblSites` SET `siteName` = ? WHERE `siteID` = 1');
+                            $stmtName->bind_param('s', $orgName);
+                            $stmtName->execute();
+                            $stmtName->close();
+
+                            $nameKey   = 'site.name';
+                            $stmtName  = $db->prepare('SELECT `settingID` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL ORDER BY `settingID` ASC LIMIT 1');
+                            $stmtName->bind_param('s', $nameKey);
+                            $stmtName->execute();
+                            $nameRow = $stmtName->get_result()->fetch_assoc();
+                            $stmtName->close();
+                            if ($nameRow === null) {
+                                $stmtName = $db->prepare("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, 'Portal', 0)");
+                                $stmtName->bind_param('ss', $nameKey, $orgName);
+                            } else {
+                                $nameId   = (int) $nameRow['settingID'];
+                                $stmtName = $db->prepare('UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ?');
+                                $stmtName->bind_param('si', $orgName, $nameId);
+                            }
+                            $stmtName->execute();
+                            $stmtName->close();
                         }
 
                         $db->commit();
@@ -2209,10 +2293,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $step  = 2;
                 $isChoiceStep = true;
             } elseif ($recheck['secrets'] !== 0 && installKeyFileIsThere() === false && installField('new_key_ok') !== '1') {
-                // 🗝️ A new key cannot read what the old one locked. WHAT THIS
-                //    CANNOT DO: notice a key file that is there and is the
-                //    WRONG one; the portal's own unreadable-secret warning
-                //    reports that once it is running.
+                // 🗝️ A new key cannot read what the old one locked. This is
+                //    about a key file that is MISSING. One that is there and is
+                //    the wrong one does not stop the finish: it is counted by
+                //    installSecretsThisKeyCannotOpen() and warned about on the
+                //    finish page and the last page (#1193).
                 $error = 'These files were not connected and nothing has been changed. This portal keeps saved passwords and keys '
                        . 'locked with its key file, and there is no key file here. Copy enc.key from the old copy\'s _auth_keys '
                        . 'folder into this copy\'s _auth_keys folder, or tick the box to start with a new key.';
@@ -2409,6 +2494,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             //    these files' version would tell the portal it needs none and
             //    open it on its old tables. The portal's own Upgrade page
             //    records the version once it has run them.
+            // What the last page repeats: the organisation's name as the
+            // database holds it now, typed by this run or kept. And, for a
+            // portal being connected to, whether this key file opens what it
+            // has locked.
+            $finishReport['orgName']         = installHeldOrganisationName($writeDb);
+            $finishReport['cannotOpen']      = $reconnecting === true ? installSecretsThisKeyCannotOpen($writeDb) : 0;
             $finishReport['versionRecorded'] = false;
             $finishReport['reconnect']       = $reconnecting;
             $finishReport['waiting']         = $reconnecting === true ? (int) $recheck['waiting'] : 0;
@@ -2547,6 +2638,87 @@ function installAdminProofStands(\mysqli $db): bool
     } catch (\mysqli_sql_exception) {
         return false;
     }
+}
+
+/**
+ * 🔁 Does a "fresh" choice (build into an empty database) still fit what the
+ * database holds? (#1193.)
+ *
+ * It does while the database is empty, and while it holds what this run itself
+ * builds: the portal's tables and nobody else's, no finished installation
+ * recorded, and either no global administrator who has a password or one whose
+ * password this session has given (making the first administrator counts).
+ * Anything else was put there since, or cannot be looked at.
+ *
+ * @param array<string,mixed> $now What installDescribeDatabase() answers now.
+ */
+function installFreshStillStands(\mysqli $db, array $now): bool
+{
+    if ($now['kind'] === 'empty') {
+        return true;
+    }
+
+    return $now['kind'] === 'unfinished' && ($now['usableAdmins'] === 0 || installAdminProofStands($db) === true);
+}
+
+/**
+ * 🏷️ The name of the first organisation as the database holds it, for the
+ * finish's two pages; '' when it could not be read.
+ */
+function installHeldOrganisationName(?\mysqli $db): string
+{
+    if ($db === null) {
+        return '';
+    }
+    try {
+        $rs  = $db->query('SELECT `siteName` FROM `tblSites` WHERE `siteID` = 1');
+        $row = $rs instanceof \mysqli_result ? $rs->fetch_assoc() : null;
+
+        return is_array($row) === true ? trim((string) $row['siteName']) : '';
+    } catch (\mysqli_sql_exception) {
+        return '';
+    }
+}
+
+/**
+ * 🗝️ How many of the portal's locked passwords and keys the key file that is
+ * here does NOT open (#1193). Above 0, the file is most likely another copy's.
+ *
+ * The judging is Portal\Core\SecretSettings::cannotBeRead(), the one place that
+ * knows what a locked value is. It finds the key file through PORTAL_ROOT, which
+ * in the portal is the folder that holds _core: here that is INSTALL_ROOT, and
+ * the constant is given only now, when the class is first needed.
+ *
+ * Answers 0 when there is no key file (the finish asks about that separately),
+ * and when the database cannot be read. It only ever warns, so 0 for "cannot
+ * tell" stops nobody. Nothing is printed or logged but the count.
+ */
+function installSecretsThisKeyCannotOpen(\mysqli $db): int
+{
+    if (installKeyFileIsThere() === false) {
+        return 0;
+    }
+    if (defined('PORTAL_ROOT') === false) {
+        define('PORTAL_ROOT', INSTALL_ROOT);
+    }
+    require_once INSTALL_ROOT . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'SecretSettings.php';
+    $count = 0;
+    try {
+        $rs = $db->query('SELECT `settingValue` FROM `tblSettings` WHERE `isSensitive` = 1 AND `settingValue` <> \'\'');
+        if (($rs instanceof \mysqli_result) === false) {
+            return 0;
+        }
+        while (is_array($row = $rs->fetch_row()) === true) {
+            if (\Portal\Core\SecretSettings::cannotBeRead((string) $row[0]) === true) {
+                $count++;
+            }
+        }
+        $rs->free();
+    } catch (\mysqli_sql_exception) {
+        return 0;
+    }
+
+    return $count;
 }
 
 /**
@@ -3055,9 +3227,11 @@ $pageTitle = 'Install — ' . [
 // What the address and administrator pages need from the database, read
 // only for those pages and only once the code has been given.
 $installAdministrators = 0;
+$installAdminOrgName   = '';
 if ($installPage === 'administrator') {
     $installPeek = installGetDb();
     if ($installPeek !== null) {
+        $installAdminOrgName   = installHeldOrganisationName($installPeek);
         $installAdministrators = max(0, installAdministratorCount($installPeek));
         $installPeek->close();
     }
@@ -3109,9 +3283,11 @@ if ($installPage === 'addresses' || $installPage === 'finish') {
 //    country is known" whatever the database held.)
 $installCountryWords = '';
 $installZoneWords    = '';
+$installOrgNameHeld  = '';
 if ($installPage === 'finish') {
     $installPeek = installGetDb();
     $installHeld = installHeldPlace($installPeek);
+    $installOrgNameHeld = installHeldOrganisationName($installPeek);
     if ($installPeek !== null) {
         $installPeek->close();
     }
@@ -4362,6 +4538,17 @@ header('X-Robots-Tag: noindex, nofollow');
                 <input type="hidden" name="action" value="create_admin">
                 <input type="hidden" name="step" value="4">
 
+                <?php if (installChoiceHeld() === 'fresh'): ?>
+                <div class="mb-3">
+                    <label for="org_name" class="form-label">The name of your organisation</label>
+                    <input type="text" class="form-control" id="org_name" name="org_name" maxlength="255"
+                           value="<?php echo htmlspecialchars(installField('org_name'), ENT_QUOTES, 'UTF-8'); ?>" required aria-describedby="org_name_help">
+                    <div class="form-text" id="org_name_help">As people know it, for example the name of your church. It is shown on the sign-in page and through the portal, and can be changed later in Admin, Organisations.</div>
+                </div>
+                <?php elseif ($installAdminOrgName !== ''): ?>
+                <p id="install-organisation-kept">This database already has a name for your organisation, <strong><?php echo htmlspecialchars($installAdminOrgName, ENT_QUOTES, 'UTF-8'); ?></strong>, and it is kept. It can be changed later in Admin, Organisations.</p>
+                <?php endif; ?>
+
                 <div class="mb-3">
                     <label for="admin_name" class="form-label">Your name</label>
                     <input type="text" class="form-control" id="admin_name" name="admin_name" maxlength="255"
@@ -4597,10 +4784,12 @@ header('X-Robots-Tag: noindex, nofollow');
             //    is saved in the database, so there are no addresses to show.
             $finishReconnect = (installChoiceHeld() === 'reconnect');
             $finishSecrets   = 0;
+            $finishCannotOpen = 0;
             if ($finishReconnect === true) {
                 $installPeek = installGetDb();
                 if ($installPeek !== null) {
                     $finishSecrets = (int) installDescribeDatabase($installPeek, INSTALL_SQL, INSTALL_VERSION)['secrets'];
+                    $finishCannotOpen = installSecretsThisKeyCannotOpen($installPeek);
                     $installPeek->close();
                 } else {
                     $finishSecrets = -1;
@@ -4617,6 +4806,10 @@ header('X-Robots-Tag: noindex, nofollow');
                     <span class="install-check-value"><code><?php echo htmlspecialchars((string) ($finishDb['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code> on <code><?php echo htmlspecialchars((string) ($finishDb['host'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code>. If that is not the database you typed in, stop here and go back.</span>
                 </li>
                 <?php if ($finishReconnect === false): ?>
+                <li class="install-check">
+                    <strong class="install-check-label">Name of your organisation</strong>
+                    <span class="install-check-value" data-finish="organisation"><?php echo htmlspecialchars($installOrgNameHeld !== '' ? $installOrgNameHeld : 'It could not be read. Check it in Admin, Organisations.', ENT_QUOTES, 'UTF-8'); ?></span>
+                </li>
                 <li class="install-check">
                     <strong class="install-check-label">The address of this portal</strong>
                     <span class="install-check-value"><code><?php echo htmlspecialchars($installAddressOffered, ENT_QUOTES, 'UTF-8'); ?></code></span>
@@ -4661,6 +4854,14 @@ header('X-Robots-Tag: noindex, nofollow');
                 <?php echo installTokenField(); ?>
                 <input type="hidden" name="action" value="finalize">
                 <input type="hidden" name="step" value="5">
+                <?php if ($finishCannotOpen > 0): ?>
+                <div class="alert alert-warning" id="install-finish-wrong-key">
+                    <strong>The key file here may be the wrong one.</strong>
+                    It does not open <?php echo $finishCannotOpen === 1 ? '1 of the passwords or keys' : (int) $finishCannotOpen . ' of the passwords and keys'; ?> this portal has saved. That usually means it is another copy&rsquo;s <code>enc.key</code>.
+                    Replace <code>enc.key</code> in this copy&rsquo;s <code>_auth_keys</code> folder with the one from the old copy, then reload this page: this message goes when the file is right.
+                    You can finish as it is, but <?php echo $finishCannotOpen === 1 ? 'that one' : 'those'; ?> will not work until the right file is there or somebody types <?php echo $finishCannotOpen === 1 ? 'it' : 'them'; ?> in again in Settings.
+                </div>
+                <?php endif; ?>
                 <?php if ($finishAsksAboutKey === true): ?>
                 <div class="alert alert-warning" id="install-finish-key">
                     <?php if ($finishSecrets > 0): ?>
@@ -4702,6 +4903,12 @@ header('X-Robots-Tag: noindex, nofollow');
             <p><?php echo htmlspecialchars($INSTALL_PRODUCT_NAME, ENT_QUOTES, 'UTF-8'); ?> is installed and ready to use. <strong>This page is shown only once:</strong> read it now, and note the part about backing up the key file.</p>
 
             <ul class="install-checks" id="install-done">
+                <?php if ((string) ($finishReport['orgName'] ?? '') !== ''): ?>
+                <li class="install-check" data-done="organisation">
+                    <strong class="install-check-label">Name of your organisation</strong>
+                    <span class="install-check-value"><?php echo htmlspecialchars((string) $finishReport['orgName'], ENT_QUOTES, 'UTF-8'); ?></span>
+                </li>
+                <?php endif; ?>
                 <?php if ($doneReconnect === false): ?>
                 <li class="install-check" data-done="address">
                     <strong class="install-check-label">The address used in e-mails</strong>
@@ -4774,6 +4981,15 @@ header('X-Robots-Tag: noindex, nofollow');
                 </li>
             </ul>
 
+            <?php $doneCannotOpen = (int) ($finishReport['cannotOpen'] ?? 0); ?>
+            <?php if ($doneCannotOpen > 0): ?>
+            <div class="alert alert-warning" id="install-done-wrong-key">
+                <strong>The key file here may be the wrong one.</strong>
+                It does not open <?php echo $doneCannotOpen === 1 ? '1 of the passwords or keys' : $doneCannotOpen . ' of the passwords and keys'; ?> this portal has saved. That usually means it is another copy&rsquo;s <code>enc.key</code>.
+                Replace <code>enc.key</code> in this copy&rsquo;s <code>_auth_keys</code> folder with the one from the old copy. If that file is lost, type <?php echo $doneCannotOpen === 1 ? 'that one' : 'them'; ?> in again in Settings.
+            </div>
+            <?php endif; ?>
+
             <div class="alert alert-warning" id="install-done-key">
                 <strong>Back up the key file together with the database.</strong>
                 The file <code>enc.key</code>, in the folder <code>_auth_keys</code>, is what every password and key saved in the portal&rsquo;s Settings is encrypted with<?php echo ($finishReport['keyWasThere'] ?? false) === true ? ' (a key file was already there, and it was kept)' : ''; ?>. A backup of the database is not complete without it: restored without the same key file, none of those saved secrets can be read, and each has to be typed in again. Keep a copy of the whole <code>_auth_keys</code> folder somewhere safe and private, and keep it with every backup of the database.
@@ -4832,7 +5048,7 @@ header('X-Robots-Tag: noindex, nofollow');
                 <ol class="mb-0 mt-1">
                     <li>Sign in with the e-mail address and password of the administrator account.</li>
                     <?php // The time zone is set on the Organisations page (Admin, Organisations; called "Sites" until #973) and nowhere else since #604: this line used to send people to Admin, Settings for it. ?>
-                    <li>In Admin, Organisations, press Edit and set your organisation&rsquo;s name and time zone. In Admin, Settings, set the name shown on the sign-in page, and the artwork.</li>
+                    <li>Check your organisation&rsquo;s name and time zone above. To change either, open Admin, Organisations and press Edit. Your artwork is set in Admin, Settings.</li>
                     <li>In Admin, Integrations, Email, tell the portal how to send e-mail, and send yourself a test.</li>
                     <li>Add the people who will use the portal.</li>
                 </ol>

@@ -1573,6 +1573,7 @@ require_once $webSource . '/_core/SchemaAhead.php';
 $cases = [
     'higher version'                    => ['9.9.9', '', '1.2.3', '292_a.sql'],
     'higher version, lower mark'        => ['9.9.9', '100_a.sql', '1.2.3', '292_a.sql'],
+    'higher version, same mark number'  => ['9.9.9', '292_b.sql', '1.2.3', '292_a.sql'],
     'lower version'                     => ['1.0.0', '', '1.2.3', '292_a.sql'],
     'higher mark number'                => ['1.2.3', '293_b.sql', '1.2.3', '292_a.sql'],
     'same number, another name'         => ['1.2.3', '292_b.sql', '1.2.3', '292_a.sql'],
@@ -1586,7 +1587,7 @@ $cases = [
 ];
 $answers = array_map(static fn (array $c): bool => \Portal\Core\SchemaAhead::isAhead(...$c), $cases);
 $wanted  = [
-    'higher version' => true, 'higher version, lower mark' => true, 'lower version' => false,
+    'higher version' => true, 'higher version, lower mark' => false, 'higher version, same mark number' => true, 'lower version' => false,
     'higher mark number' => true, 'same number, another name' => false, 'renamed upward (290 recorded)' => false,
     'nothing recorded' => false, 'no files version, no folder' => false, 'folder cannot be listed' => false,
     'a mark with no number' => false, 'four digits against three' => true, 'three digits against four' => false,
