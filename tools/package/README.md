@@ -112,15 +112,15 @@ The other rules about names and contents:
 - Any other kind must be text.
 - Nothing looks inside an archive, so an archive is refused, whatever it is called, unless `ALLOWED_ARCHIVES` names it with the checksum of the copy somebody opened and read.
 
-## The staff web folder's name
+## The web folder's name
 
 One line near the top of `build.sh`:
 
 ```bash
-STAFF_WEB_FOLDER="admin_html"
+STAFF_WEB_FOLDER="public_html"
 ```
 
-The owner decided this on 12 October 2026 (decision 3 of the roll-out plan): `admin_html` follows the owner's naming of 13 September 2026, and it means no customer has to re-point their address when the public pages (#493) later take the name `public_html`. The checker reads this line, so changing it here is the whole change. The repository's own folder stays `web/public_html`.
+The same name as in the repository, `web/public_html` (owner, 16 December 2026: [D-244](../../docs/decisions/244-the-installation-zip-s-web-folder-is-called-public-html.md)). `check-package.py` reads this line and also holds its own copy of the name, so a build in which the line says anything else is refused; case C27 of the self-test proves it. Packages made from 12 October to 16 December 2026 called the folder `admin_html`. The automatic SFTP deploy has a setting of its own (`tools/deploy/resolve-settings.sh`), which this does not change.
 
 ## dompdf: the pin and the list
 

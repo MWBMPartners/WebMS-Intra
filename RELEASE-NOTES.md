@@ -21,6 +21,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The public folder inside the installation zip is now called public_html, as hosting companies usually call it,
+  and the installation guide starts with a picture of which folders are public and which are private.
 - Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
 - Saving a worship presentation no longer unties it from its event when that event has since been removed
   from the calendar or came from another calendar.

@@ -299,7 +299,8 @@ appended with its real date and a note that it was added later.
 | [D-241](241-requiring-two-step-sign-in-for-administrators-is-a-setting-off-at-first.md) | 2026-12-16 | D-241 · Requiring two-step sign-in for administrators is a setting, off at first | in force |
 | [D-242](242-php-8-6-checks-are-mandatory-now-that-8-6-0-is-released.md) | 2026-12-16 | D-242 · PHP 8.6 checks are mandatory now that 8.6.0 is released | in force |
 | [D-243](243-coordinator-event-editing-comes-after-the-pilot.md) | 2026-12-16 | D-243 · Coordinator event editing comes after the pilot, and whether a change waits depends on who made the event | in force |
+| [D-244](244-the-installation-zip-s-web-folder-is-called-public-html.md) | 2026-12-16 | D-244 · The installation zip's web folder is called public_html | in force |
 
-*243 decisions. This index is checked against the folder by
+*244 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

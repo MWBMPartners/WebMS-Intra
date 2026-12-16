@@ -77,14 +77,15 @@ set -euo pipefail
 # Settings
 # -----------------------------------------------------------------------------
 
-# The staff web folder's name INSIDE THE PACKAGE. The owner decided on
-# 12 October 2026 that it is admin_html (decision 3 of the roll-out plan):
-# when the public door (#493) arrives it takes the name public_html, and
-# customers who had installed the staff pages under that name would each have
-# had to re-point their address. The repository's folder keeps its own name.
-# check-package.py reads this line, so there is no second copy to change.
-# Letters, digits and underscores only.
-STAFF_WEB_FOLDER="admin_html"
+# The web folder's name INSIDE THE PACKAGE: public_html, the same as in the
+# repository and as most hosting panels expect (owner, 16 December 2026,
+# D-244). It was admin_html from 12 October 2026, to keep the name public_html
+# free for the public door (#493); the door did not need it, because it is
+# served from this same web folder and told apart by the address.
+# check-package.py reads this line AND holds its own copy of the name on
+# purpose, so changing this line alone fails the build. Letters, digits and
+# underscores only.
+STAFF_WEB_FOLDER="public_html"
 
 # The same folder's name in the repository.
 REPO_WEB_FOLDER="public_html"

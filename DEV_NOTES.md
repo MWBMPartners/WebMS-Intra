@@ -4721,8 +4721,9 @@ other warning once the tree check runs on pull requests:
 3. **A drawing (`.svg`) may not link to anything outside itself**, and a file
    name's ending must be in small letters.
 4. The staff web folder's name inside the package is one line in
-   `tools/package/build.sh` (`STAFF_WEB_FOLDER`, `admin_html`: owner,
-   12 October 2026).
+   `tools/package/build.sh` (`STAFF_WEB_FOLDER`, `public_html`: owner,
+   16 December 2026, D-244). `check-package.py` holds its own copy of the name
+   and refuses any other.
 
 **The PDF library (dompdf)** is the publisher's release file, pinned by SHA-256
 in `tools/download-dompdf.sh`. It is not uploaded by hand. To upgrade it,

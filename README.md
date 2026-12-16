@@ -244,8 +244,8 @@ rather than a destination.
 
 The step-by-step guide for somebody with only a hosting panel is [docs/INSTALL.md](docs/INSTALL.md). In short:
 
-1. Upload the package so that the website's address points at the **web folder** and every other folder sits one
-   level above it. Never point an address at the folder that holds `_core`.
+1. Extract the package into a folder for the site, and point the website's address at the **web folder** inside it,
+   `public_html`. Every other folder sits beside it, outside what the web can reach. Never point an address at the folder that holds `_core`.
 2. Open the portal's plain address in a browser. The installer starts by itself. A list of folders, "Forbidden" or
    "Not found" there means the address points at the wrong folder.
 3. Read the installation code from `_auth_keys/install-code.php` in the hosting panel's file manager and type it in.
@@ -364,7 +364,7 @@ from that folder on the server. `web/` is never mirrored as a whole, so a deleti
 inside a folder the repository owns completely; anything else in the channel's folder is simply
 never touched.
 
-**Where the names come from:** `admin_html` is set in one place,
+**Where the names come from:** the deploy's `admin_html` (the installation zip's web folder is `public_html`, D-244) is set in one place,
 `STAFF_WEB_DIR_DEFAULT` in `tools/deploy/resolve-settings.sh`. That script makes every decision
 about where files go and which login is used, and the workflow only calls it — so the two cannot
 drift apart. On any refusal the run stops before it connects to anything.
