@@ -5674,6 +5674,9 @@ person would notice (not every line: for example only the title's `maxlength` is
 12. No Google Fonts links in the template (and no `@import` in `noticeboard.css`, which is also generated); #1093.
 13. 26px under the filter chips: the corkboard's frame is a 17px shadow drawn outside the board.
 14. `maxlength` on title, sub-label, location and link, matching `NoticeboardPosters::judge()`.
+15. An uploaded picture goes only into the form it was chosen in, and only if it is the latest file chosen there: each
+    opened form has a `formId` (`nextFormId()`), and `handleFile()` drops an answer whose form is no longer open and
+    says so. Without it a picture that finished uploading late landed on whichever notice had been opened meanwhile.
 
 The host side is `_apps/noticeboard/index.php` (one request at a time, uploads included, because each spends the form
 token). Field rules and the shape of a notice live once, in `_core/NoticeboardPosters.php`.

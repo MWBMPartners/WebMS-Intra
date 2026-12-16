@@ -466,6 +466,14 @@ jobs:
       - name: Package self-test (planted faults against the build and its guards)
         run: bash tools/package/package-selftest.sh
 
+      # The script that makes a DRAFT release for the pilot. Its test uses a
+      # throwaway repository and stand-ins for gh and build.sh: no network, no
+      # account, a few seconds. Runs even if the package test above failed, so
+      # one red run shows both answers.
+      - name: Pilot draft release script's self-test
+        if: ${{ !cancelled() }}
+        run: bash tools/package/pilot-draft-selftest.sh
+
   # ===========================================================================
   # 4️⃣ Tests that need a database, on MySQL 8.0.36 and on 8.4.11
   #
