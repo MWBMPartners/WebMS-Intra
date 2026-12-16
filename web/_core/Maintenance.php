@@ -338,7 +338,7 @@ class Maintenance
      * and kept for the rest of the request; null until first asked. See
      * versionState().
      *
-     * @var array{behind: bool, stale: bool, answered: bool, waiting: int, why: string, cause: string}|null
+     * @var array{behind: bool, stale: bool, ahead: bool, answered: bool, waiting: int, why: string, cause: string}|null
      */
     private static ?array $versionState = null;
 
@@ -382,7 +382,7 @@ class Maintenance
      * worked out; isActive(), the holding page's words and the landing after
      * sign-in all ask it.
      *
-     * @param array{behind: bool, stale: bool, answered: bool, waiting: int, why: string, cause: string} $state
+     * @param array{behind: bool, stale: bool, ahead: bool, answered: bool, waiting: int, why: string, cause: string} $state
      */
     private static function upgradeWaits(array $state): bool
     {
@@ -444,7 +444,7 @@ class Maintenance
      * here with a statement of its own would have cost every ordinary
      * request one.
      *
-     * @return array{behind: bool, stale: bool, answered: bool, waiting: int, why: string, cause: string}
+     * @return array{behind: bool, stale: bool, ahead: bool, answered: bool, waiting: int, why: string, cause: string}
      */
     private static function versionState(): array
     {
@@ -452,16 +452,32 @@ class Maintenance
             return self::$versionState;
         }
 
-        $current = ['behind' => false, 'stale' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
+        $current = ['behind' => false, 'stale' => false, 'ahead' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
         if (defined('PORTAL_VERSION') === false) {
             return self::$versionState = $current;
         }
 
-        // 🪞 A legacy install that never recorded a version is not "behind",
-        //    and neither is a recorded version AHEAD of the files' (an older
-        //    package put back over a newer database). Both are still asked
-        //    about the newest upgrade file, below.
         $recorded = App::settings()['portal']['installed_version'] ?? '';
+        $mark     = App::settings()['portal']['schema_newest'] ?? '';
+        $newest   = Migrator::newestFile();
+
+        // ⏩ AHEAD FIRST (#1192). An older package over a newer database has a
+        //    newest file that is not the recorded mark, so without this it
+        //    read as "stale" and the Upgrade page offered to record the older
+        //    version, or to run an old file whose name had since changed.
+        //    Nothing is asked and nothing is closed: there is no upgrade that
+        //    these files could run.
+        if (SchemaAhead::isAhead(
+            is_string($recorded) === true ? $recorded : '',
+            is_string($mark) === true ? $mark : '',
+            (string) PORTAL_VERSION,
+            $newest
+        ) === true) {
+            return self::$versionState = array_replace($current, ['ahead' => true]);
+        }
+
+        // 🪞 A legacy install that never recorded a version is not "behind".
+        //    It is still asked about the newest upgrade file, below.
         $behind   = is_string($recorded) === true && $recorded !== ''
             && version_compare($recorded, (string) PORTAL_VERSION, '<') === true;
 
@@ -469,18 +485,28 @@ class Maintenance
             // 🏷️ The cheap test (#1189): a folder listing and a comparison.
             //    A folder that cannot be listed gives null and falls through
             //    to the question, which answers "cannot tell".
-            $newest = Migrator::newestFile();
-            if ($newest !== null && (App::settings()['portal']['schema_newest'] ?? null) === $newest) {
+            if ($newest !== null && $mark === $newest) {
                 return self::$versionState = $current;
             }
         }
 
         $asked = Migrator::waiting(App::db());
         return self::$versionState = [
-            'behind' => $behind, 'stale' => $behind === false,
+            'behind' => $behind, 'stale' => $behind === false, 'ahead' => false,
             'answered' => $asked['answered'], 'waiting' => count($asked['files']),
             'why' => $asked['why'], 'cause' => $asked['cause'],
         ];
+    }
+
+    /**
+     * ⏩ Is the database ahead of the portal's files (#1192)? Then nothing may
+     * be run or recorded, though the portal is NOT closed and
+     * versionIsBehind() is false. The rule itself is SchemaAhead::isAhead().
+     * Changes nothing.
+     */
+    public static function databaseIsAhead(): bool
+    {
+        return self::versionState()['ahead'] === true;
     }
 
     /**
@@ -549,11 +575,28 @@ class Maintenance
      */
     public static function upgradeNotice(bool $sayWhere = true): string
     {
-        $state = self::versionState();
+        $state    = self::versionState();
+        $recorded = (string) (App::settings()['portal']['installed_version'] ?? '');
+        if ($state['ahead'] === true) {
+            $mark   = (string) (App::settings()['portal']['schema_newest'] ?? '');
+            $newest = Migrator::newestFile();
+            $holds  = [];
+            if ($recorded !== '') {
+                $holds[] = 'version ' . $recorded;
+            }
+            if ($mark !== '') {
+                $holds[] = 'upgrade file ' . $mark;
+            }
+            return 'The database is ahead of these files: it records ' . implode(' and ', $holds)
+                . ', and the files on the server are version ' . (string) PORTAL_VERSION
+                . ($newest !== null ? ', newest upgrade file ' . $newest : '') . '. '
+                . 'A newer package was installed here before. Nothing will be run or recorded until the files are at least as new: '
+                . 'upload that package, or a later one, again. The portal is left open, but parts of it may not work while its files '
+                . 'are older than its database.';
+        }
         if ($state['behind'] === false && $state['stale'] === false) {
             return '';
         }
-        $recorded = (string) (App::settings()['portal']['installed_version'] ?? '');
         if ($state['behind'] === true) {
             $start = 'The portal\'s files are version ' . (string) PORTAL_VERSION . ', newer than the version the database is recorded at ('
                 . $recorded . '). ';
@@ -601,10 +644,17 @@ class Maintenance
      *
      * It does not check that nothing is waiting: its caller has run what was.
      *
+     * IT NEVER RECORDS A LOWER VERSION OR MARK (#1192). Both rows are read
+     * again here, not taken from the settings loaded when the request began,
+     * and if the database is ahead of these files nothing is written. The
+     * read and the write are two statements: a newer package recording
+     * itself between the two is not caught.
+     *
      * @param int $byUserId The administrator who pressed the button.
      *
      * @return bool True when the version is recorded now, by this call or
-     *              already; false when the database refused.
+     *              already; false when the database refused, could not be
+     *              read, or is ahead of these files.
      */
     public static function recordVersion(int $byUserId): bool
     {
@@ -620,6 +670,19 @@ class Maintenance
             $rows    .= ", (NULL, 'portal.schema_newest', ?, '', 0)";
         }
         try {
+            $now  = ['portal.installed_version' => '', 'portal.schema_newest' => ''];
+            $read = App::db()->query(
+                "SELECT `settingKey`, `settingValue` FROM `tblSettings` "
+                . "WHERE `siteID` IS NULL AND `settingKey` IN ('portal.installed_version', 'portal.schema_newest')"
+            );
+            while (($row = $read->fetch_assoc()) !== null && $row !== false) {
+                $now[strtolower((string) $row['settingKey'])] = (string) $row['settingValue'];
+            }
+            $read->free();
+            if (SchemaAhead::isAhead($now['portal.installed_version'], $now['portal.schema_newest'], $version, $newest) === true) {
+                return false;
+            }
+
             $stmt = App::db()->prepare(
                 "INSERT INTO `tblSettings` "
                 . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
@@ -637,7 +700,7 @@ class Maintenance
             return false;
         }
 
-        self::$versionState = ['behind' => false, 'stale' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
+        self::$versionState = ['behind' => false, 'stale' => false, 'ahead' => false, 'answered' => true, 'waiting' => 0, 'why' => '', 'cause' => ''];
         if ($changed === true) {
             // Logger::activity() never throws; a line that cannot be written
             // goes to PHP's own error log instead.

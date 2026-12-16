@@ -291,7 +291,8 @@ appended with its real date and a note that it was added later.
 | [D-233](233-the-installer-offers-to-wipe-any-database-that-is-not-empty.md) | 2026-12-15 | D-233 · The installer offers to wipe a database that is not empty, with a warning | in force |
 | [D-234](234-keeping-an-existing-portals-data-needs-an-administrators-sign-in.md) | 2026-12-15 | D-234 · Upgrading or reconnecting to an existing portal's data needs an administrator's sign-in | in force |
 | [D-235](235-main-keeps-its-sign-in-hole-until-alpha-is-promoted.md) | 2026-12-15 | D-235 · main keeps its sign-in hole until alpha is promoted to it | in force |
+| [D-236](236-overnight-app-sweeps-against-the-brief.md) | 2026-12-16 | D-236 · Overnight app sweeps against the brief: what, in what order, and how far | in force |
 
-*235 decisions. This index is checked against the folder by
+*236 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

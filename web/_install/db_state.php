@@ -215,8 +215,12 @@ function detectDbState(
 /** The session key the choice is kept under. An older session may still hold a bare word there: that is "no choice". */
 const INSTALL_CHOICE_KEY = 'install_action';
 
-/** The three choices: built into an empty database, carried on with, or wiped first. */
-const INSTALL_CHOICES = ['fresh', 'continue', 'drop'];
+/**
+ * The four choices: built into an empty database, carried on with, wiped
+ * first, or (for a finished portal) connected to as it is, with nothing built
+ * and nothing changed (#1187, D-234).
+ */
+const INSTALL_CHOICES = ['fresh', 'continue', 'drop', 'reconnect'];
 
 /**
  * 🪪 Which database a set of connection details means: the server, the port,
@@ -267,10 +271,14 @@ function installChoiceKeep(string $choice): void
     $_SESSION[INSTALL_CHOICE_KEY] = ['choice' => $choice, 'database' => $identity];
 }
 
-/** 🧽 Forget the choice, whatever database it was for. */
+/**
+ * 🧽 Forget the choice, whatever database it was for, and with it any proof
+ * of a global administrator's password given for that choice (D-234). Typing
+ * a database's details starts here, so a proof never carries over to them.
+ */
 function installChoiceForget(): void
 {
-    unset($_SESSION[INSTALL_CHOICE_KEY]);
+    unset($_SESSION[INSTALL_CHOICE_KEY], $_SESSION['install_admin_proved']);
 }
 
 /**
@@ -300,6 +308,28 @@ function installChoiceHeld(): string
 // ---------------------------------------------------------------------------
 // 🔎 What a database holds (#1187): THE ONE judge
 // ---------------------------------------------------------------------------
+
+/**
+ * Upgrade files that once shipped under a name these files no longer have. A
+ * database that recorded one of them is NOT further on than these files.
+ * Established from git history on 15 December 2026 (every name that ever
+ * existed in web/_sql/ against the folder as it is), and these are all three:
+ *
+ *   270_sign_ins_valid_from.sql               renamed to 270_sign_in_version.sql (5526bcaf)
+ *   290_expense_claim_pdf_route.sql           renamed to 292_expense_claim_pdf_route.sql (4fc5fa85)
+ *   300_suggestion_cancelled_while_waiting.sql  deleted, replaced by
+ *                                             300_suggestion_cancelled_or_postponed_while_waiting.sql (66ee676b)
+ *
+ * A renamed file is counted as WAITING under its new name, which is right: it
+ * has not been recorded under that name, and every migration is safe to run
+ * twice. Renaming or deleting another numbered file means adding its old name
+ * here.
+ */
+const INSTALL_RETIRED_MIGRATIONS = [
+    '270_sign_ins_valid_from.sql',
+    '290_expense_claim_pdf_route.sql',
+    '300_suggestion_cancelled_while_waiting.sql',
+];
 
 /**
  * Look at a database and say which of these it is:
@@ -335,7 +365,8 @@ function installChoiceHeld(): string
  *   - See a link into the portal's tables from a database this database user
  *     may not look at: `information_schema` shows only what the user may see.
  *   - Tell an upgrade file that was renamed or withdrawn from one that is
- *     newer than these files: both are "recorded, and not among the files".
+ *     newer than these files, unless its old name is in
+ *     INSTALL_RETIRED_MIGRATIONS: both are "recorded, and not among the files".
  *   - Say anything about tables whose names do not begin with "tbl", except a
  *     link from one of them. The wipe never touches those.
  *
@@ -349,8 +380,14 @@ function installChoiceHeld(): string
  * @return array{kind: string, installed_version: ?string, table_count: int,
  *               ours: int, notOurs: list<string>, blockers: list<string>,
  *               waiting: int, unknownApplied: int, has_settings: bool,
- *               notes: list<string>} For 'finished-unclear', `notes` names the
- *         table that was missing or could not be read.
+ *               notes: list<string>, secrets: int, usableAdmins: int}
+ *         For 'finished-unclear', `notes` names the table that was missing or
+ *         could not be read. `secrets` is how many secret settings hold a
+ *         value (they are locked with the portal's key file) and
+ *         `usableAdmins` how many switched-on global administrators have a
+ *         password that could be typed (D-234). Both are counted only for the
+ *         unfinished and finished kinds, are 0 when the table they are in is
+ *         not there, and are -1 when it is there and could not be read.
  */
 function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion): array
 {
@@ -358,6 +395,7 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
         'kind' => 'unreadable', 'installed_version' => null, 'table_count' => 0,
         'ours' => 0, 'notOurs' => [], 'blockers' => [], 'waiting' => 0,
         'unknownApplied' => 0, 'has_settings' => false, 'notes' => [],
+        'secrets' => 0, 'usableAdmins' => 0,
     ];
 
     // 1. Everything named tbl…, with whether it is a table or a view.
@@ -440,7 +478,28 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
         return $found;
     }
 
-    // 6. Was an installation ever recorded as finished? (The same read
+    // 6. What keeping this database's data would involve. Without the table of
+    //    accounts or the table of passwords nobody could prove anything, so
+    //    that is 0; a table that is there and cannot be read is -1, which every
+    //    caller treats as "there may be some".
+    if ($found['has_settings'] === true) {
+        $found['secrets'] = installCountOrMinusOne(
+            $db,
+            'SELECT COUNT(*) FROM `tblSettings` WHERE `isSensitive` = 1 AND `settingValue` <> \'\''
+        );
+    }
+    if (isset($present['tblusers'], $present['tbllocalaccounts']) === true) {
+        // "A password that could be typed" is exactly one row holding a hash
+        // that is not empty (#728): the same rule installProveGlobalAdmin() applies.
+        $found['usableAdmins'] = installCountOrMinusOne(
+            $db,
+            'SELECT COUNT(*) FROM `tblUsers` AS `u` WHERE `u`.`isRootAdmin` = 1 AND `u`.`isActive` = 1 '
+            . 'AND (SELECT COUNT(*) FROM `tblLocalAccounts` AS `a` WHERE `a`.`userID` = `u`.`userID`) = 1 '
+            . 'AND EXISTS (SELECT 1 FROM `tblLocalAccounts` AS `b` WHERE `b`.`userID` = `u`.`userID` AND `b`.`passwordHash` <> \'\')'
+        );
+    }
+
+    // 7. Was an installation ever recorded as finished? (The same read
     //    detectDbState() makes.)
     if ($found['has_settings'] === true) {
         try {
@@ -464,7 +523,7 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
         return $found;
     }
 
-    // 7. A finished portal. Without its list of upgrades or its table of
+    // 8. A finished portal. Without its list of upgrades or its table of
     //    accounts, nothing more can be said about it.
     $found['kind'] = 'finished-unclear';
     if (isset($present['tblmigrations']) === false) {
@@ -495,7 +554,7 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
         return $found;
     }
 
-    // 8 and 9. Further on than these files, behind them, or level.
+    // 9 and 10. Further on than these files, behind them, or level.
     $paths = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
     if (is_array($paths) === false || $paths === []) {
         // No upgrade files to compare with: these files cannot say anything.
@@ -505,7 +564,7 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
     }
     $files                   = array_fill_keys(array_map('basename', $paths), true);
     $found['waiting']        = count(array_diff_key($files, $applied));
-    $found['unknownApplied'] = count(array_diff_key($applied, $files));
+    $found['unknownApplied'] = count(array_diff_key($applied, $files, array_fill_keys(INSTALL_RETIRED_MIGRATIONS, true)));
     $version                 = $found['installed_version'];
     if ($found['unknownApplied'] > 0 || version_compare($version, $codeVersion, '>') === true) {
         $found['kind'] = 'finished-newer';
@@ -516,6 +575,81 @@ function installDescribeDatabase(mysqli $db, string $sqlDir, string $codeVersion
     }
 
     return $found;
+}
+
+/**
+ * One number from a COUNT query, or -1 when the database would not answer.
+ */
+function installCountOrMinusOne(mysqli $db, string $sql): int
+{
+    try {
+        $rs = $db->query($sql);
+        if (($rs instanceof mysqli_result) === false) {
+            return -1;
+        }
+        $row = $rs->fetch_row();
+        $rs->free();
+
+        return is_array($row) === true ? (int) $row[0] : -1;
+    } catch (\mysqli_sql_exception) {
+        return -1;
+    }
+}
+
+/**
+ * 🔐 Is this the e-mail address and password of a switched-on global
+ * administrator of the portal in this database? (#1187, D-234.)
+ *
+ * This is a proof and not a sign-in: no portal session is started. It only
+ * READS. It is in this file, and not in index.php with its caller, because
+ * check_one_password_writer.py reads everything from one SQL write verb to the
+ * next as one statement, and takes a read of `passwordHash` below a write in
+ * the same file for a second place that stores passwords.
+ *
+ * Exactly one account with that address that is switched on and a global
+ * administrator, and exactly one password row for it that is not empty (an
+ * empty hash is the portal's "no usable password" mark, #728; with two rows
+ * there is no saying which is meant, so neither is). When there is no such
+ * account the password is still checked, against a hash nobody's password
+ * matches, so that "no such administrator" and "wrong password" take about the
+ * same time. Neither value is ever logged.
+ *
+ * @return int The account's number, or 0.
+ */
+function installProveGlobalAdmin(\mysqli $db, string $email, string $password): int
+{
+    $userId = 0;
+    $hash   = '';
+    try {
+        $stmt = $db->prepare(
+            'SELECT `userID` FROM `tblUsers` WHERE `emailAddress` = ? AND `isRootAdmin` = 1 AND `isActive` = 1 LIMIT 2'
+        );
+        $stmt->bind_param('s', $email);
+        $stmt->execute();
+        $people = $stmt->get_result()->fetch_all(MYSQLI_NUM);
+        $stmt->close();
+        if (count($people) === 1) {
+            $found = (int) $people[0][0];
+            $stmt  = $db->prepare('SELECT `passwordHash` FROM `tblLocalAccounts` WHERE `userID` = ? LIMIT 2');
+            $stmt->bind_param('i', $found);
+            $stmt->execute();
+            $rows = $stmt->get_result()->fetch_all(MYSQLI_NUM);
+            $stmt->close();
+            if (count($rows) === 1 && (string) $rows[0][0] !== '') {
+                $userId = $found;
+                $hash   = (string) $rows[0][0];
+            }
+        }
+    } catch (\mysqli_sql_exception) {
+        return 0;
+    }
+    if ($userId === 0) {
+        password_verify($password, '$2y$12$1fs6l5unA5pMHiQ66fhmHe8kInMFG6.Y7ITnuX8cExtd5D.K7DD82');
+
+        return 0;
+    }
+
+    return password_verify($password, $hash) === true ? $userId : 0;
 }
 
 /**

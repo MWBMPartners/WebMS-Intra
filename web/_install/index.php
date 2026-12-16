@@ -688,12 +688,6 @@ if (($step >= 3 || $isChoiceStep) && isset($_SESSION['install_db']) === false) {
     $isChoiceStep = false;
     $isAddressStep = false;
 }
-// The finish needs the two addresses: without them, back to their page.
-if ($step === 5 && is_array($_SESSION['install_addresses'] ?? null) === false) {
-    $step = 4;
-    $isAddressStep = true;
-}
-
 // 🏷️ Resolve the active brand preset from the session pick (Step 1.5).
 //    Defaults to the generic preset for steps that haven't picked yet.
 //    All hardcoded "WebMS Intra" references in the installer use these
@@ -736,11 +730,32 @@ $success = '';
 //    reached.
 require_once INSTALL_ROOT . DIRECTORY_SEPARATOR . '_install' . DIRECTORY_SEPARATOR . 'db_state.php';
 
+// 🔗 Connecting to a finished portal (#1187, D-234) builds nothing, makes no
+//    account and asks for no addresses: the only step left after the choice
+//    is the finish.
+if ($ownerPassed === true && $_SERVER['REQUEST_METHOD'] !== 'POST' && installChoiceHeld() === 'reconnect'
+    && ($step === 3 || $step === 4)
+) {
+    header('Location: ?step=5');
+    exit();
+}
+// The finish needs the two addresses: without them, back to their page.
+if ($step === 5 && is_array($_SESSION['install_addresses'] ?? null) === false && installChoiceHeld() !== 'reconnect') {
+    $step = 4;
+    $isAddressStep = true;
+}
+
 // What the code page says when a code is refused. Never how close it was.
 const INSTALL_WRONG_CODE_MESSAGE = 'That is not the code in the file. Open the file again and copy the code exactly: '
     . 'sixteen letters in four groups. Nothing has been changed.';
 const INSTALL_NEW_CODE_MESSAGE = 'That is not the code in the file. It was the tenth wrong code in a row, so the installer '
     . 'has written a NEW code into the same file and the old one no longer works. Open the file again and type the new code.';
+// What the choice page says when the e-mail address and password given to keep
+// a portal's data are not accepted. The same words whatever was wrong, so it
+// does not tell anybody which addresses have accounts, or which are
+// administrators (D-234).
+const INSTALL_ADMIN_PROOF_MESSAGE = 'That e-mail address and password do not match a switched-on global administrator '
+    . 'of this portal with a password. Nothing has been changed.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = installField('action');
@@ -788,6 +803,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     //    a stranger names), not the finish, nothing. The page drawn below is
     //    then the code page, whatever step was asked for.
     if ($ownerPassed === false) {
+        $action = '';
+    }
+
+    // 🚧 WHAT EACH CHOICE ALLOWS. Connecting to a finished portal allows the
+    //    finish and nothing else: not building into it, and not adding an
+    //    administrator to it. And an administrator is made only in a database
+    //    that was empty, or is being carried on with. Without that second
+    //    rule somebody with the code and the database login could post this
+    //    form at a finished portal, make themselves a global administrator of
+    //    it, and finish, without the password D-234 asks for.
+    if (in_array($action, ['install_schema', 'create_admin', 'web_addresses'], true) === true
+        && installChoiceHeld() === 'reconnect'
+    ) {
+        $error  = 'You chose to connect these files to the portal in this database, as it is. There is nothing to build or '
+                . 'fill in, so nothing has been changed. Finish below.';
+        $step   = 5;
+        $isChoiceStep  = false;
+        $isAddressStep = false;
+        $action = '';
+    }
+    if ($action === 'create_admin' && isset($_SESSION['install_db']) === true
+        && in_array(installChoiceHeld(), ['fresh', 'continue'], true) === false
+    ) {
+        $error  = 'No administrator was made and nothing has been changed. This database is not empty, and no choice to build '
+                . 'into it has been made for it yet. Choose below what to do with it.';
+        $step   = 2;
+        $isChoiceStep = true;
         $action = '';
     }
 
@@ -1105,11 +1147,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     //    tool. There is no portal to sign in to here anyway:
                     //    the installer only runs while the login file is
                     //    absent. KEEPING a finished portal's data needs one of
-                    //    its global administrators' passwords as well (D-234;
-                    //    not built yet, so it is not offered). Carrying on is
-                    //    offered only for an unfinished installation, which is
-                    //    what this wizard leaves behind when somebody's session
-                    //    ends between building the tables and the finish.
+                    //    its global administrators' passwords as well (D-234):
+                    //    see installProveGlobalAdmin(). Carrying on is offered
+                    //    only for an unfinished installation, which is what
+                    //    this wizard leaves behind when somebody's session ends
+                    //    between building the tables and the finish; where that
+                    //    database already has a global administrator with a
+                    //    password, carrying on asks for it too.
                     //
                     //    REJECTED: asking for a signed-in global administrator
                     //    whenever a version is recorded, which this did until
@@ -1261,7 +1305,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $error = 'Carrying on is not offered for this database, so nothing was chosen and nothing has been changed. ' . $why;
             $isChoiceStep = true;
-        } elseif ($choice !== 'continue' && $choice !== 'drop') {
+        } elseif ($choice === 'reconnect' && in_array((string) ($state['kind'] ?? ''), ['finished-same', 'finished-older'], true) === false) {
+            $kind = (string) ($state['kind'] ?? '');
+            if ($kind === 'finished-newer') {
+                $why = 'The portal in it has been upgraded further than these files, so these files cannot run it.';
+            } elseif ($kind === 'unfinished') {
+                $why = 'No finished installation is recorded in it.';
+            } elseif ($kind === 'foreign') {
+                $why = 'Some of its tables are not this portal\'s.';
+            } else {
+                $why = 'The installer does not know it to hold a finished portal that these files can run.';
+            }
+            $error = 'Connecting is not offered for this database, so nothing was chosen and nothing has been changed. ' . $why;
+            $isChoiceStep = true;
+        } elseif ($choice !== 'continue' && $choice !== 'drop' && $choice !== 'reconnect') {
             $error = $allowContinue === true
                 ? 'Please choose one of the two: carry on with what is there, or wipe it and start again.'
                 : 'Nothing was chosen and nothing has been changed. To go on, choose to wipe it and start again, or go Back and give the portal another database.';
@@ -1291,9 +1348,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit();
             }
         } else {
-            installChoiceKeep('continue');
-            header('Location: ?step=3');
-            exit();
+            // 🔐 'continue' or 'reconnect': both keep what is in the database.
+            //    Connecting always needs a global administrator's password
+            //    (D-234). Carrying on needs it whenever there is somebody who
+            //    could give it, asked of the database as it is now: an
+            //    "unfinished" database may be a working portal from before the
+            //    version was recorded.
+            $db = installGetDb();
+            if ($db === null) {
+                $error = INSTALL_NO_CONNECTION_MESSAGE;
+                $isChoiceStep = false;
+                $step = 2;
+            } else {
+                $mustProve = ($choice === 'reconnect');
+                if ($choice === 'continue') {
+                    $peek = installDescribeDatabase($db, INSTALL_SQL, INSTALL_VERSION);
+                    // -1 (could not be read) counts as "there may be one".
+                    $mustProve = ($peek['usableAdmins'] !== 0);
+                    // So that the page drawn after a refusal shows the boxes.
+                    $_SESSION['install_db_state']['usableAdmins'] = $peek['usableAdmins'];
+                }
+                $provedId = 0;
+                if ($mustProve === true) {
+                    $typedEmail    = trim(installField('admin_email'));
+                    $typedPassword = installField('admin_password');
+                    $provedId      = installProveGlobalAdmin($db, $typedEmail, $typedPassword);
+                    if ($provedId === 0) {
+                        $error = INSTALL_ADMIN_PROOF_MESSAGE;
+                        // A wrong try, on the same counter as a wrong code.
+                        // Boxes left empty are not a try, as a blank code is not.
+                        if ($typedEmail !== '' && $typedPassword !== ''
+                            && installCodeCountWrongTry(INSTALL_AUTH_DIR) === INSTALL_CODE_REPLACED
+                        ) {
+                            $error            = INSTALL_NEW_CODE_MESSAGE;
+                            $ownerPassed      = installOwnerPassed();
+                            $ownerCodeChanged = ($ownerPassed === false);
+                        }
+                        $isChoiceStep = true;
+                    }
+                }
+                $db->close();
+                if ($mustProve === false || $provedId > 0) {
+                    if ($provedId > 0) {
+                        installKeepAdminProof($provedId);
+                    }
+                    installChoiceKeep($choice);
+                    header('Location: ?step=' . ($choice === 'reconnect' ? '5' : '3'));
+                    exit();
+                }
+            }
         }
     }
 
@@ -1380,6 +1483,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $buildChoice  = '';
                     $buildRefused = 'Nothing was built and nothing was removed. This database has changed since the page was drawn: '
                                   . 'look at what it holds now, below, and choose again.';
+                } elseif ($buildChoice === 'continue' && $recheck['usableAdmins'] !== 0 && installAdminProofStands($db) === false) {
+                    // There is a global administrator who could be asked, and
+                    // nobody has been asked for this database (or the one who
+                    // answered is no longer one): see D-234.
+                    $recheck['accounts']          = installAccountCount($db);
+                    $recheck['administrators']    = installAdministratorCount($db);
+                    $_SESSION['install_db_state'] = $recheck;
+                    installChoiceForget();
+                    $buildChoice  = '';
+                    $buildRefused = 'Nothing was built and nothing was removed. This database has a global administrator, so '
+                                  . 'carrying on with it needs that administrator\'s e-mail address and password. Choose again below.';
                 }
             }
             if ($buildRefused !== '') {
@@ -1886,6 +2000,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $db->commit();
                         $db->close();
+
+                        // Whoever just chose this administrator's password has
+                        // given it, so pressing "Build the tables" again in this
+                        // session does not ask them for it (D-234).
+                        installKeepAdminProof((int) $newUserId);
+
                         header('Location: ?step=4.5');
                         exit();
                     }
@@ -2012,6 +2132,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dbCreds   = is_array($_SESSION['install_db'] ?? null) === true ? $_SESSION['install_db'] : null;
         $addresses = is_array($_SESSION['install_addresses'] ?? null) === true ? $_SESSION['install_addresses'] : null;
         $writeDb   = null;
+        // Connecting to a finished portal (#1187, D-234): the same finish,
+        // without the addresses and without recording a version.
+        $reconnecting = (installChoiceHeld() === 'reconnect');
 
         // 1. 🔑 The code AGAIN, from the form and not from the session. A
         //    session is a cookie; this is the request that writes the
@@ -2039,7 +2162,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    . 'time. Please type them again: the installer keeps nothing of them. What was already built in the '
                    . 'database is still there, and nothing has been changed.';
             $step  = 2;
-        } elseif ($addresses === null) {
+        } elseif (in_array(installChoiceHeld(), ['fresh', 'continue', 'reconnect'], true) === false) {
+            // A choice to wipe becomes "fresh" once the wipe has happened, so
+            // anything else here is a database nobody has decided about.
+            $error = 'The installation was not finished and nothing has been changed. This database is not empty, and no choice '
+                   . 'to build into it or connect to it has been made for it yet. Choose below what to do with it.';
+            $step  = 2;
+            $isChoiceStep = true;
+        } elseif ($addresses === null && $reconnecting === false) {
             $error = 'The portal\'s address has not been given yet. Please fill in this page first.';
             $step  = 4;
             $isAddressStep = true;
@@ -2053,7 +2183,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $step  = 2;
             }
         }
-        if ($error === '') {
+        if ($error === '' && $reconnecting === true) {
+            // 🔗 Everything the choice page decided on is asked again, now:
+            //    what the database holds, and whether the administrator whose
+            //    password was given is still one.
+            $recheck = installDescribeDatabase($writeDb, INSTALL_SQL, INSTALL_VERSION);
+            if (in_array($recheck['kind'], ['finished-same', 'finished-older'], true) === false) {
+                $recheck['accounts']          = installAccountCount($writeDb);
+                $recheck['administrators']    = installAdministratorCount($writeDb);
+                $_SESSION['install_db_state'] = $recheck;
+                installChoiceForget();
+                $error = 'These files were not connected and nothing has been changed. This database has changed since you chose: '
+                       . 'look at what it holds now, below, and choose again.';
+                $step  = 2;
+                $isChoiceStep = true;
+            } elseif (installAdministratorCount($writeDb) < 1) {
+                $error = 'These files were not connected and nothing has been changed. The portal in this database has no '
+                       . 'switched-on global administrator, so nobody could sign in to it; wipe it, or fix it by hand.';
+                $step  = 2;
+                $isChoiceStep = true;
+            } elseif (installAdminProofStands($writeDb) === false) {
+                installChoiceForget();
+                $error = 'These files were not connected and nothing has been changed. Keeping this portal\'s data needs the '
+                       . 'e-mail address and password of one of its switched-on global administrators. Choose again below.';
+                $step  = 2;
+                $isChoiceStep = true;
+            } elseif ($recheck['secrets'] !== 0 && installKeyFileIsThere() === false && installField('new_key_ok') !== '1') {
+                // 🗝️ A new key cannot read what the old one locked. WHAT THIS
+                //    CANNOT DO: notice a key file that is there and is the
+                //    WRONG one; the portal's own unreadable-secret warning
+                //    reports that once it is running.
+                $error = 'These files were not connected and nothing has been changed. This portal keeps saved passwords and keys '
+                       . 'locked with its key file, and there is no key file here. Copy enc.key from the old copy\'s _auth_keys '
+                       . 'folder into this copy\'s _auth_keys folder, or tick the box to start with a new key.';
+            }
+        }
+        if ($error === '' && $reconnecting === false) {
             // A finished installation nobody can sign in to is the worst
             // result this wizard could give: it locks itself, and the only
             // way back in is by hand. So the finish checks first.
@@ -2095,9 +2260,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         //    (SecretSettings::keyFileContents()).
         $keyWasThere = false;
         if ($error === '') {
-            clearstatcache(true, INSTALL_ENC_KEY_FILE);
-            $keyWasThere = is_file(INSTALL_ENC_KEY_FILE) === true && is_readable(INSTALL_ENC_KEY_FILE) === true
-                && (string) @file_get_contents(INSTALL_ENC_KEY_FILE) !== '';
+            $keyWasThere = installKeyFileIsThere();
             if ($keyWasThere === false) {
                 // 32 random bytes, written as 64 characters. Read back and
                 // compared before it counts: a full disk writes an empty
@@ -2125,7 +2288,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         //    replaced by this run. A value that was there before, or that
         //    anybody has changed since, is still kept, and the memory is
         //    worth nothing for another database or another session.
-        if ($error === '') {
+        //    None of it when connecting to a finished portal: that portal has
+        //    its own, and nothing in its database is to change.
+        if ($error === '' && $reconnecting === false) {
             $filledBefore = is_array($_SESSION['install_filled'] ?? null) === true
                 && is_array($_SESSION['install_filled']['values'] ?? null) === true
                 && is_string($_SESSION['install_filled']['database'] ?? null) === true
@@ -2238,7 +2403,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             //    maintenance flag a drop-and-rebuild might have left on.
             //    Not fatal: the portal runs without either (the maintenance
             //    gate falls back to "an older install: assume current").
+            //
+            //    NEITHER, AND NOTHING ELSE, WHEN CONNECTING TO A FINISHED
+            //    PORTAL: its database may have upgrades waiting, and recording
+            //    these files' version would tell the portal it needs none and
+            //    open it on its old tables. The portal's own Upgrade page
+            //    records the version once it has run them.
             $finishReport['versionRecorded'] = false;
+            $finishReport['reconnect']       = $reconnecting;
+            $finishReport['waiting']         = $reconnecting === true ? (int) $recheck['waiting'] : 0;
+            $finishReport['older']           = $reconnecting === true && $recheck['kind'] === 'finished-older';
+            if ($reconnecting === false) {
             try {
                 $stmt = $writeDb->prepare(
                     "INSERT INTO `tblSettings` "
@@ -2253,6 +2428,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt->close();
                     $finishReport['versionRecorded'] = true;
                 }
+                // #1189: the newest upgrade file this database has had. The
+                // portal compares it with the folder; without it every request
+                // would ask whether an upgrade is waiting.
+                $numbered = array_map('basename', glob(INSTALL_SQL . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql') ?: []);
+                sort($numbered, SORT_STRING);
+                if ($numbered !== []) {
+                    $newestFile = (string) end($numbered);
+                    $stmt = $writeDb->prepare(
+                        "INSERT INTO `tblSettings` "
+                        . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
+                        . "VALUES (NULL, 'portal.schema_newest', ?, '', 0) "
+                        . "ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+                    );
+                    $stmt->bind_param('s', $newestFile);
+                    $stmt->execute();
+                    $stmt->close();
+                }
                 $writeDb->query(
                     "UPDATE `tblSettings` "
                     . "SET `settingValue` = '0' "
@@ -2260,6 +2452,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
             } catch (\mysqli_sql_exception $e) {
                 error_log('[WebMS-Intra] Installer: could not record the installed version: ' . $e->getMessage());
+            }
             }
 
             // Create lock file to prevent re-installation
@@ -2301,6 +2494,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['install_db_server'],
                 $_SESSION['install_addresses'],
                 $_SESSION['install_industry'],
+                $_SESSION['install_admin_proved'],
                 $_SESSION['install_owner'],
                 $_SESSION['install_form_token']
             );
@@ -2312,6 +2506,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $writeDb->close();
         }
     }
+}
+
+/**
+ * ✍️ Keep "this account's password was given" FOR THE DATABASE THE INSTALLER
+ * HOLDS NOW. installChoiceForget() throws it away with the choice.
+ */
+function installKeepAdminProof(int $userId): void
+{
+    $_SESSION['install_admin_proved'] = [
+        'database' => installDbIdentity($_SESSION['install_db'] ?? null),
+        'userID'   => $userId,
+    ];
+}
+
+/**
+ * 🔎 Is a password proof held for the database the installer holds now, by an
+ * account that is STILL a switched-on global administrator of it? Asked again
+ * at the point of building or connecting, because the proof may be an hour
+ * old. The password itself is not kept and not asked again here.
+ */
+function installAdminProofStands(\mysqli $db): bool
+{
+    $kept     = $_SESSION['install_admin_proved'] ?? null;
+    $identity = installDbIdentity($_SESSION['install_db'] ?? null);
+    if (is_array($kept) === false || $identity === ''
+        || is_string($kept['database'] ?? null) === false || hash_equals($identity, $kept['database']) === false
+        || is_int($kept['userID'] ?? null) === false || $kept['userID'] < 1
+    ) {
+        return false;
+    }
+    try {
+        $stmt = $db->prepare('SELECT 1 FROM `tblUsers` WHERE `userID` = ? AND `isRootAdmin` = 1 AND `isActive` = 1');
+        $stmt->bind_param('i', $kept['userID']);
+        $stmt->execute();
+        $still = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+
+        return $still;
+    } catch (\mysqli_sql_exception) {
+        return false;
+    }
+}
+
+/**
+ * 🗝️ Is there a key file the portal would count as a key: a real file,
+ * readable, and not empty (SecretSettings::keyFileContents())?
+ */
+function installKeyFileIsThere(): bool
+{
+    clearstatcache(true, INSTALL_ENC_KEY_FILE);
+
+    return is_file(INSTALL_ENC_KEY_FILE) === true && is_readable(INSTALL_ENC_KEY_FILE) === true
+        && (string) @file_get_contents(INSTALL_ENC_KEY_FILE) !== '';
 }
 
 /**
@@ -3844,6 +4091,19 @@ header('X-Robots-Tag: noindex, nofollow');
             $existingAccounts = is_int($stateInfo['accounts'] ?? null) === true ? $stateInfo['accounts'] : -1;
             $existingAdmins   = is_int($stateInfo['administrators'] ?? null) === true ? $stateInfo['administrators'] : -1;
             $count = static fn (int $n, string $one, string $many): string => $n === 1 ? '1 ' . $one : $n . ' ' . $many;
+            // 🔐 The two boxes for a global administrator's e-mail address and
+            //    password (D-234), drawn under whichever choice keeps the data.
+            //    The password is never put back into the page.
+            $proofBoxes = static function () use ($esc): string {
+                return '<div class="mt-2" id="install-existing-sign-in">'
+                    . '<p class="small mb-2">To keep this portal&rsquo;s data, sign in as one of its global administrators. The account must be switched on and have a password.</p>'
+                    . '<label class="form-label small" for="admin_email">Administrator&rsquo;s e-mail address</label>'
+                    . '<input type="email" class="form-control form-control-sm mb-2" id="admin_email" name="admin_email" autocomplete="off" value="' . $esc(trim(installField('admin_email'))) . '">'
+                    . '<label class="form-label small" for="admin_password">Administrator&rsquo;s password</label>'
+                    . '<input type="password" class="form-control form-control-sm" id="admin_password" name="admin_password" autocomplete="current-password">'
+                    . '<p class="small text-muted mt-2 mb-0" id="install-existing-no-password">If none of its global administrators has a password that works, you have two ways on: copy the folder <code>_auth_keys</code> from the old copy of the portal into this copy (that connects it without this installer), or follow &lsquo;No administrator can get in&rsquo; in the disaster-recovery runbook (<code>docs/disaster-recovery-runbook.md</code>), which gives an administrator a new password from the hosting panel. Or wipe it below.</p>'
+                    . '</div>';
+            };
             ?>
             <h2 class="h5 mb-3"><?php echo $isFinished === true
                 ? 'This database holds a finished portal'
@@ -3883,9 +4143,8 @@ header('X-Robots-Tag: noindex, nofollow');
                     <?php endif; ?>
                     These files are not connected to it yet.
                     <strong>If you want to keep it, do not wipe it.</strong>
-                    Copy the folder <code>_auth_keys</code> from the old copy of the portal (it holds <code>auth_creds.php</code> and <code>enc.key</code>) into this copy, then open the portal&rsquo;s address.
-                    Sign in as its global administrator and open Admin, then the Upgrade page; it takes a safety copy of the database before it changes anything.
-                    If you want to start again instead, you can wipe it below.
+                    Choose &ldquo;Connect these files to this portal&rdquo; below.
+                    If you want to start again instead, you can wipe it.
                 </div>
             <?php elseif ($kind === 'finished-newer'): ?>
                 <?php $unknown = (int) ($stateInfo['unknownApplied'] ?? 0); ?>
@@ -3948,6 +4207,27 @@ header('X-Robots-Tag: noindex, nofollow');
                 <input type="hidden" name="action" value="install_action">
                 <input type="hidden" name="step"   value="2.5">
 
+                <?php if ($kind === 'finished-older' || $kind === 'finished-same'): ?>
+                <div class="install-card mb-3" style="padding:1rem;border:1px solid var(--bs-border-color);border-radius:.5rem;">
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio"
+                               name="install_action_choice" id="choice_reconnect"
+                               value="reconnect">
+                        <label class="form-check-label" for="choice_reconnect">
+                            <strong>Connect these files to this portal and keep everything in it</strong>
+                            <span class="badge bg-success text-dark ms-1">Recommended</span>
+                            <span class="d-block text-muted small mt-1">
+                                Nothing in the database is changed. The installer writes the database login and the key file into <code>_auth_keys</code>.
+                                <?php if ($kind === 'finished-older'): ?>
+                                    Then sign in as its global administrator and open Admin, then the Upgrade page, straight away: it takes a safety copy of the database and then applies what is waiting. Until that is done, the portal is not ready to use.
+                                <?php endif; ?>
+                            </span>
+                        </label>
+                        <?php echo $proofBoxes(); ?>
+                    </div>
+                </div>
+                <?php endif; ?>
+
                 <?php if ($canContinue === true): ?>
                 <div class="install-card mb-3" style="padding:1rem;border:1px solid var(--bs-border-color);border-radius:.5rem;">
                     <div class="form-check">
@@ -3961,6 +4241,7 @@ header('X-Robots-Tag: noindex, nofollow');
                                 Any table that is missing is built, and any that is out of date is brought up to date. Nothing in the database is removed.
                             </span>
                         </label>
+                        <?php if (($stateInfo['usableAdmins'] ?? -1) !== 0): ?><?php echo $proofBoxes(); ?><?php endif; ?>
                     </div>
                 </div>
                 <?php endif; ?>
@@ -4312,6 +4593,20 @@ header('X-Robots-Tag: noindex, nofollow');
             <!-- STEP 5: the finish -->
             <?php
             $finishDb = is_array($_SESSION['install_db'] ?? null) === true ? $_SESSION['install_db'] : [];
+            // 🔗 Connecting to a finished portal has a shorter page: nothing
+            //    is saved in the database, so there are no addresses to show.
+            $finishReconnect = (installChoiceHeld() === 'reconnect');
+            $finishSecrets   = 0;
+            if ($finishReconnect === true) {
+                $installPeek = installGetDb();
+                if ($installPeek !== null) {
+                    $finishSecrets = (int) installDescribeDatabase($installPeek, INSTALL_SQL, INSTALL_VERSION)['secrets'];
+                    $installPeek->close();
+                } else {
+                    $finishSecrets = -1;
+                }
+            }
+            $finishAsksAboutKey = $finishReconnect === true && $finishSecrets !== 0 && installKeyFileIsThere() === false;
             ?>
             <h2 class="h5 mb-3">Finish</h2>
             <p>Everything is ready. This last step makes the installation permanent. Please read what it is about to set up.</p>
@@ -4321,6 +4616,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <strong class="install-check-label">The database</strong>
                     <span class="install-check-value"><code><?php echo htmlspecialchars((string) ($finishDb['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code> on <code><?php echo htmlspecialchars((string) ($finishDb['host'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code>. If that is not the database you typed in, stop here and go back.</span>
                 </li>
+                <?php if ($finishReconnect === false): ?>
                 <li class="install-check">
                     <strong class="install-check-label">The address of this portal</strong>
                     <span class="install-check-value"><code><?php echo htmlspecialchars($installAddressOffered, ENT_QUOTES, 'UTF-8'); ?></code></span>
@@ -4340,6 +4636,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <strong class="install-check-label">Time zone of your organisation</strong>
                     <span class="install-check-value" data-finish="timezone"><?php echo htmlspecialchars($installZoneWords, ENT_QUOTES, 'UTF-8'); ?></span>
                 </li>
+                <?php endif; ?>
                 <li class="install-check">
                     <strong class="install-check-label">Which copy of the portal this is</strong>
                     <span class="install-check-value">This is <?php echo htmlspecialchars($installChannelWords['copy'] . '. ' . $installChannelWords['how'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -4351,7 +4648,11 @@ header('X-Robots-Tag: noindex, nofollow');
                 <ul class="mb-0 mt-1">
                     <li>Makes the folders <code>_uploads</code> and <code>_backups</code>, and puts a file in them and in <code>_auth_keys</code> that tells the web server to refuse every request for anything inside.</li>
                     <li>Writes the key file, <code>_auth_keys/enc.key</code>, which every password and key saved in Settings is encrypted with. A key file that is already there is kept.</li>
+                    <?php if ($finishReconnect === true): ?>
+                    <li id="install-finish-reconnect">Writes the database login into <code>_auth_keys/auth_creds.php</code>. Nothing in the database is changed: its settings, its addresses and the version it records all stay as they are.</li>
+                    <?php else: ?>
                     <li>Saves the two addresses, the country and the time zone above, and writes the database login into <code>_auth_keys/auth_creds.php</code>.</li>
+                    <?php endif; ?>
                     <li>Locks the installer, so that it cannot be run again, and deletes the installation code.</li>
                 </ul>
             </div>
@@ -4360,6 +4661,23 @@ header('X-Robots-Tag: noindex, nofollow');
                 <?php echo installTokenField(); ?>
                 <input type="hidden" name="action" value="finalize">
                 <input type="hidden" name="step" value="5">
+                <?php if ($finishAsksAboutKey === true): ?>
+                <div class="alert alert-warning" id="install-finish-key">
+                    <?php if ($finishSecrets > 0): ?>
+                    <strong>This portal keeps <?php echo $finishSecrets === 1 ? '1 saved password or key' : $finishSecrets . ' saved passwords and keys'; ?> locked with its key file.</strong>
+                    Copy the file <code>enc.key</code> from the old copy&rsquo;s <code>_auth_keys</code> folder into this copy&rsquo;s <code>_auth_keys</code> folder, then reload this page.
+                    If that file is lost, tick the box: the portal will start with a new key, and <?php echo $finishSecrets === 1 ? 'it' : 'each of those ' . $finishSecrets; ?> will have to be typed in again in Settings.
+                    <?php else: ?>
+                    <strong>This portal may keep saved passwords and keys locked with its key file.</strong> The installer could not count them.
+                    Copy the file <code>enc.key</code> from the old copy&rsquo;s <code>_auth_keys</code> folder into this copy&rsquo;s <code>_auth_keys</code> folder, then reload this page.
+                    If that file is lost, tick the box: the portal will start with a new key, and anything locked with the old one will have to be typed in again in Settings.
+                    <?php endif; ?>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="new_key_ok" name="new_key_ok" value="1">
+                        <label class="form-check-label" for="new_key_ok">The old key file is lost. Start with a new key.</label>
+                    </div>
+                </div>
+                <?php endif; ?>
                 <div class="mb-3">
                     <label for="owner_code" class="form-label">Your installation code, once more</label>
                     <input type="text" class="form-control install-code-input" id="owner_code" name="owner_code"
@@ -4368,7 +4686,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <div class="form-text" id="owner_code_help">The same code as at the start, from the file <code>install-code.php</code> in the folder <code>_auth_keys</code>. It is asked for again because this is the step that makes the installation permanent.</div>
                 </div>
                 <div class="d-flex justify-content-between">
-                    <a href="?step=4.5" class="btn btn-outline-secondary">&larr; Back</a>
+                    <a href="<?php echo $finishReconnect === true ? '?step=2' : '?step=4.5'; ?>" class="btn btn-outline-secondary">&larr; Back</a>
                     <button type="submit" class="btn btn-success">Finish the installation</button>
                 </div>
             </form>
@@ -4378,11 +4696,13 @@ header('X-Robots-Tag: noindex, nofollow');
             <?php
             $doneAddress = (string) ($finishReport['address'] ?? '');
             $doneSupport = (string) ($finishReport['support'] ?? '');
+            $doneReconnect = ($finishReport['reconnect'] ?? false) === true;
             ?>
             <h2 class="h5 mb-3 text-success">Installation complete</h2>
             <p><?php echo htmlspecialchars($INSTALL_PRODUCT_NAME, ENT_QUOTES, 'UTF-8'); ?> is installed and ready to use. <strong>This page is shown only once:</strong> read it now, and note the part about backing up the key file.</p>
 
             <ul class="install-checks" id="install-done">
+                <?php if ($doneReconnect === false): ?>
                 <li class="install-check" data-done="address">
                     <strong class="install-check-label">The address used in e-mails</strong>
                     <span class="install-check-value">Every link in an e-mail the portal sends will begin with <code><?php echo htmlspecialchars($doneAddress, ENT_QUOTES, 'UTF-8'); ?></code>.</span>
@@ -4437,6 +4757,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <strong class="install-check-label">Changing the name or time zone later</strong>
                     <span class="install-check-value">Sign in as a global administrator and open Admin, then Organisations.</span>
                 </li>
+                <?php endif; ?>
                 <li class="install-check" data-done="channel" data-channel-source="<?php echo htmlspecialchars((string) $installChannel['source'], ENT_QUOTES, 'UTF-8'); ?>">
                     <strong class="install-check-label">Which copy of the portal this is</strong>
                     <span class="install-check-value">This is <?php echo htmlspecialchars($installChannelWords['copy'] . '. ' . $installChannelWords['how'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -4448,7 +4769,7 @@ header('X-Robots-Tag: noindex, nofollow');
                         <span class="install-check-fix"><?php echo htmlspecialchars((string) $advice, ENT_QUOTES, 'UTF-8'); ?></span>
                     <?php endforeach; ?>
                     <?php if ($installChannel['channel'] !== 'prod'): ?>
-                        <span class="install-check-fix">Because this is a test copy, the staff sign-in gate stands in front of it: every page asks for a staff sign-in first, unless that gate has been switched off in Settings. The account you have just made is staff.</span>
+                        <span class="install-check-fix">Because this is a test copy, the staff sign-in gate stands in front of it: every page asks for a staff sign-in first, unless that gate has been switched off in Settings.<?php if ($doneReconnect === false): ?> The account you have just made is staff.<?php endif; ?></span>
                     <?php endif; ?>
                 </li>
             </ul>
@@ -4490,12 +4811,22 @@ header('X-Robots-Tag: noindex, nofollow');
                 <?php endif; ?>
             </div>
 
-            <?php if (($finishReport['versionRecorded'] ?? false) === false): ?>
+            <?php if ($doneReconnect === false && ($finishReport['versionRecorded'] ?? false) === false): ?>
                 <div class="alert alert-warning" id="install-done-version">
                     <strong>One thing could not be recorded:</strong> which version the database is at. The portal works without it. If the portal later says an upgrade is waiting, sign in as the administrator and open Admin, Upgrade.
                 </div>
             <?php endif; ?>
 
+            <?php if ($doneReconnect === true): ?>
+            <div class="alert alert-info" id="install-done-reconnect">
+                <strong>What to do next:</strong> these files are connected to the portal in the database
+                <code><?php echo htmlspecialchars((string) ($finishReport['database'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code>, and nothing in it was changed.
+                Open the portal.
+                <?php if (($finishReport['older'] ?? false) === true): ?>
+                    Sign in as a global administrator and open Admin, then the Upgrade page, before anybody uses it.
+                <?php endif; ?>
+            </div>
+            <?php else: ?>
             <div class="alert alert-info">
                 <strong>What to do next:</strong>
                 <ol class="mb-0 mt-1">
@@ -4506,6 +4837,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <li>Add the people who will use the portal.</li>
                 </ol>
             </div>
+            <?php endif; ?>
 
             <div class="text-center mt-4">
                 <a href="/" class="btn btn-primary btn-lg">Go to the sign-in page &rarr;</a>

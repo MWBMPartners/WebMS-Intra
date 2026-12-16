@@ -102,6 +102,25 @@ if (Maintenance::versionIsBehind() === true) {
     return;
 }
 
+// ⏩ #1192: the database is ahead of these files. versionIsBehind() is false
+//    then, so the signpost above does not catch it, and a file listed here as
+//    "pending" may be an old one the newer package renamed or removed. Stops
+//    before the form handling below, so a form sent here runs nothing.
+if (Maintenance::databaseIsAhead() === true) {
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    ?>
+    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database Migrations</h1>
+    <div class="alert alert-danger" id="migrations-database-ahead">
+        <?php if ($_SERVER['REQUEST_METHOD'] === 'POST'): ?>
+            <p><strong>Nothing was run and nothing was recorded: the database is ahead of these files.</strong></p>
+        <?php endif; ?>
+        <p class="mb-0"><?php echo htmlspecialchars(Maintenance::upgradeNotice(false), ENT_QUOTES, 'UTF-8'); ?></p>
+    </div>
+    <?php
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    return;
+}
+
 // 📦 Initialise migrator
 $migrator     = new Migrator($mysqli);
 $allFiles     = $migrator->allFiles();

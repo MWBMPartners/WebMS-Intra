@@ -1157,7 +1157,8 @@ the portal. Made for somebody with only a hosting panel (#499, #500).
   missing and the user may), **tables**.
 - **A database that is not empty**: names it, says what it holds (an interrupted installation, a finished portal that is
   level with, behind or ahead of the files, or another program's tables), shows how many accounts it holds, and offers
-  "wipe" behind a typed confirmation; "carry on" only for an interrupted installation (#1187).
+  "wipe" behind a typed confirmation; "carry on" only for an interrupted installation; "connect these files and keep
+  everything" for a finished portal, with a global administrator's password (#1187, D-234).
   The choice is held for that one database; the build page says in amber when a wipe is coming.
 - **First administrator**, saved all or nothing — **the same 12-character password rules as the rest of the portal
   (#132)**, with the strength meter.

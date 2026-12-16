@@ -92,6 +92,22 @@
  *   U5. The Settings page refuses to add, change or delete that record, and
  *       one organisation's own row of it does not count.
  *
+ * ADDED FOR A DATABASE AHEAD OF THE FILES (16 December 2026, #1192), an older
+ * package put back over a newer database:
+ *
+ *   A1. A newer recorded version: the Upgrade page says so, offers neither
+ *       button, refuses a form sent anyway, and nothing is recorded or
+ *       snapshotted.
+ *   A2. The same version and a recorded newest file with a higher number:
+ *       the same, and the portal stays open.
+ *   A3. A2 with a file the database has not recorded: it is not run, by the
+ *       Upgrade page or by Admin, Migrations.
+ *   A4. NOT ahead: a recorded name no file has; and a LOWER recorded number,
+ *       which is stale and is recorded by the button as before.
+ *   A6. The newer record lands after the request began: recordVersion()
+ *       reads again and writes nothing (a trigger makes that moment).
+ *   A5. SchemaAhead::isAhead() itself, as a table of cases.
+ *
  * HOW "ASKS NOTHING", "ASKS ONCE" AND "RECORDED ONCE" ARE COUNTED. The
  * database server's own log of every statement is switched on (into a table)
  * for the run, and the test counts how often the gate's question and the
@@ -142,7 +158,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.3.0
+ * @version   1.4.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/499
  * -----------------------------------------------------------------------------
  */
@@ -1446,6 +1462,136 @@ brs_check(
     "HTTP {$orgChanged['status']} and {$orgDeleted['status']}; rows: " . json_encode($markRows())
 );
 Brs::$writer->query("DELETE FROM tblSettings WHERE settingKey = 'portal.schema_newest' AND siteID IS NOT NULL");
+
+echo "\nA. The database is AHEAD of the files (#1192)\n";
+$aheadRefusal = 'Nothing was run and nothing was recorded: the database is ahead of these files.';
+$folders      = static fn (): array => glob($backups . '/*') ?: [];
+/** Draw the Upgrade page, send its form anyway, and draw the page that answers. */
+$pressAnyway = static function (array $post) use ($jar): array {
+    $page  = ups_request($jar['root'], 'GET', '/admin/upgrade');
+    // No form is drawn in this state, so the token is taken from the page's head.
+    $token = preg_match('/name="csrf-token" content="([0-9a-f]{64})"/', $page['body'], $found) === 1 ? $found[1] : ups_token($page['body']);
+    $sent  = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => $token] + $post);
+    return ['before' => $page, 'sent' => $sent, 'after' => ups_request($jar['root'], 'GET', '/admin/upgrade')];
+};
+$box = static fn (string $html): string => preg_match('/<div class="alert alert-danger" id="upgrade-ahead">(.*?)<\/div>/s', $html, $found) === 1 ? ups_text($found[1]) : '(no such box)';
+$versionWas = ups_setting('portal.installed_version');
+$newestHere = ups_newestIn($sqlDir);
+$aheadMark  = '999_from_a_newer_package.sql';
+$deletedOld = '300_suggestion_cancelled_while_waiting.sql';
+$runWas     = null;
+try {
+    foreach (['A1' => ['9.9.9', $newestHere], 'A2' => [$filesVersion, $aheadMark]] as $id => [$version, $mark]) {
+        ups_set('portal.installed_version', $version);
+        ups_setMark($mark);
+        $foldersBefore = $folders();
+        $stranger = ups_request('', 'GET', UPS_PAGE);
+        $member   = ups_request($jar['member'], 'GET', '/dashboard');
+        brs_check($stranger['status'] === 302 && ups_isHoldingPage($stranger) === false && $member['status'] === 200, $id . ': the portal is left open', "HTTP {$stranger['status']} and {$member['status']}");
+        $finish   = $pressAnyway([]);
+        $expected = 'The database is ahead of these files: it records version ' . $version . ' and upgrade file ' . $mark
+            . ', and the files on the server are version ' . $filesVersion . ', newest upgrade file ' . $newestHere . '. A newer package was installed here before.';
+        brs_check(str_contains($box($finish['before']['body']), $expected) === true && ups_offersAButton($finish['before']['body']) === false, $id . ': the Upgrade page says so, with both sides named, and offers neither button', $box($finish['before']['body']));
+        brs_check($finish['sent']['status'] === 302 && str_contains(ups_text($finish['after']['body']), $aheadRefusal . ' See the box above.') === true, $id . ': "finish" sent anyway is refused in words', 'HTTP ' . $finish['sent']['status']);
+        $run = $pressAnyway(['go_on_without_way_back' => '1']);
+        brs_check($run['sent']['status'] === 302 && str_contains(ups_text($run['after']['body']), $aheadRefusal . ' See the box above.') === true, $id . ': "run, without a way back" sent anyway is refused in words', 'HTTP ' . $run['sent']['status']);
+        brs_check(ups_setting('portal.installed_version') === $version, $id . ': the recorded version is unchanged', ups_setting('portal.installed_version'));
+        brs_check(ups_setting('portal.schema_newest') === $mark, $id . ': the recorded newest file is unchanged', ups_setting('portal.schema_newest'));
+        brs_check($folders() === $foldersBefore && ups_setting('portal.maintenance.active') !== '1', $id . ': no snapshot folder was made and the switch was not touched');
+        brs_check(str_contains(ups_healthLine($jar['root']), 'The database is ahead of these files') === true, $id . ': the health page says it too', ups_healthLine($jar['root']));
+    }
+
+    // A3: still A2's state, and now something is "waiting" by name.
+    $runWas = $newestHere;
+    Brs::$writer->prepare('DELETE FROM tblMigrations WHERE filename = ?')->execute([$runWas]);
+    $held = static fn (): int => $recordedAs($runWas);
+    brs_check($held() === 0, 'A3: (set up) the newest file here is no longer recorded as applied');
+    $foldersBefore = $folders();
+    $run = $pressAnyway([]);
+    brs_check(
+        ups_offersAButton($run['before']['body']) === false && $run['sent']['status'] === 302 && str_contains(ups_text($run['after']['body']), $aheadRefusal) === true,
+        'A3: with a file waiting by name, the Upgrade page offers nothing and "run" sent anyway is refused', 'HTTP ' . $run['sent']['status']
+    );
+    brs_check($held() === 0 && $folders() === $foldersBefore, 'A3: nothing ran: the file is still not recorded, and no snapshot was taken');
+    $migrations = ups_request($jar['root'], 'GET', '/admin/migrations');
+    brs_check(str_contains($migrations['body'], 'id="migrations-database-ahead"') === true && str_contains($migrations['body'], 'name="run"') === false, 'A3: Admin, Migrations says so and offers nothing to run');
+    foreach ([['run' => 'all'], ['run' => 'single', 'filename' => $runWas]] as $post) {
+        $token = preg_match('/name="csrf-token" content="([0-9a-f]{64})"/', $migrations['body'], $found) === 1 ? $found[1] : '';
+        $sent  = ups_request($jar['root'], 'POST', '/admin/migrations', ['csrf_token' => $token] + $post);
+        brs_check(str_contains(ups_text($sent['body']), $aheadRefusal) === true && $held() === 0, 'A3: a run sent to Admin, Migrations (' . $post['run'] . ') is refused, and nothing ran', 'HTTP ' . $sent['status']);
+    }
+    Brs::$writer->prepare('INSERT IGNORE INTO tblMigrations (filename) VALUES (?)')->execute([$runWas]);
+    $runWas = null;
+
+    // A4: not ahead.
+    ups_set('portal.installed_version', $filesVersion);
+    ups_setMark($newestHere);
+    Brs::$writer->prepare('INSERT IGNORE INTO tblMigrations (filename) VALUES (?)')->execute([$deletedOld]);
+    $stranger = ups_request('', 'GET', UPS_PAGE);
+    $page     = ups_request($jar['root'], 'GET', '/admin/upgrade');
+    brs_check(
+        $stranger['status'] === 302 && ups_isHoldingPage($stranger) === false && $box($page['body']) === '(no such box)',
+        'A4: NOT ahead because the database holds the name of a file that was since deleted (' . $deletedOld . '): open, and no warning', 'HTTP ' . $stranger['status'] . '; ' . $box($page['body'])
+    );
+    ups_setMark('290_x.sql');
+    $page = ups_request($jar['root'], 'GET', '/admin/upgrade');
+    brs_check(str_contains($page['body'], 'id="upgrade-finish"') === true && $box($page['body']) === '(no such box)', 'A4: a LOWER recorded number is stale, not ahead: "Finish the upgrade" is offered');
+    $pressed = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => ups_token($page['body'])]);
+    brs_check($pressed['status'] === 200 && ups_setting('portal.schema_newest') === $newestHere, 'A4: and pressing it records, as before', 'HTTP ' . $pressed['status'] . '; ' . ups_setting('portal.schema_newest'));
+
+    // A6: the page's own refusal cannot help when the newer record lands after
+    // the request began. The press writes a SecretSettingsRepaired line just
+    // before it records, so a trigger on that line is that moment.
+    ups_setMark('290_x.sql');
+    $page = ups_request($jar['root'], 'GET', '/admin/upgrade');
+    Brs::$writer->query('DROP TRIGGER IF EXISTS `trgZzUpsAhead`');
+    Brs::$writer->query(
+        "CREATE TRIGGER `trgZzUpsAhead` AFTER INSERT ON `tblActivityLogs` FOR EACH ROW "
+        . "UPDATE `tblSettings` SET `settingValue` = '" . $aheadMark . "' "
+        . "WHERE `settingKey` = 'portal.schema_newest' AND `siteID` IS NULL AND NEW.`activityType` = 'SecretSettingsRepaired'"
+    );
+    try {
+        $pressed = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => ups_token($page['body'])]);
+    } finally {
+        Brs::$writer->query('DROP TRIGGER IF EXISTS `trgZzUpsAhead`');
+    }
+    brs_check(
+        $pressed['status'] === 200 && ups_setting('portal.schema_newest') === $aheadMark && str_contains($pressed['body'], 'id="upgrade-version-recorded"') === false,
+        'A6: a newer record that lands DURING the press is not overwritten: recordVersion() reads again and writes nothing', 'HTTP ' . $pressed['status'] . '; recorded: ' . ups_setting('portal.schema_newest')
+    );
+} finally {
+    if ($runWas !== null) {
+        Brs::$writer->prepare('INSERT IGNORE INTO tblMigrations (filename) VALUES (?)')->execute([$runWas]);
+    }
+    Brs::$writer->prepare('DELETE FROM tblMigrations WHERE filename = ?')->execute([$deletedOld]);
+    ups_set('portal.installed_version', $versionWas);
+    ups_set('portal.maintenance.active', '0');
+    ups_setMark($newestHere);
+}
+
+require_once $webSource . '/_core/SchemaAhead.php';
+$cases = [
+    'higher version'                    => ['9.9.9', '', '1.2.3', '292_a.sql'],
+    'higher version, lower mark'        => ['9.9.9', '100_a.sql', '1.2.3', '292_a.sql'],
+    'lower version'                     => ['1.0.0', '', '1.2.3', '292_a.sql'],
+    'higher mark number'                => ['1.2.3', '293_b.sql', '1.2.3', '292_a.sql'],
+    'same number, another name'         => ['1.2.3', '292_b.sql', '1.2.3', '292_a.sql'],
+    'renamed upward (290 recorded)'     => ['1.2.3', '290_a.sql', '1.2.3', '292_a.sql'],
+    'nothing recorded'                  => ['', '', '1.2.3', '292_a.sql'],
+    'no files version, no folder'       => ['9.9.9', '999_b.sql', '', null],
+    'folder cannot be listed'           => ['1.2.3', '999_b.sql', '1.2.3', null],
+    'a mark with no number'             => ['1.2.3', 'typed', '1.2.3', '292_a.sql'],
+    'four digits against three'         => ['1.2.3', '1000_b.sql', '1.2.3', '999_a.sql'],
+    'three digits against four'         => ['1.2.3', '999_b.sql', '1.2.3', '1000_a.sql'],
+];
+$answers = array_map(static fn (array $c): bool => \Portal\Core\SchemaAhead::isAhead(...$c), $cases);
+$wanted  = [
+    'higher version' => true, 'higher version, lower mark' => true, 'lower version' => false,
+    'higher mark number' => true, 'same number, another name' => false, 'renamed upward (290 recorded)' => false,
+    'nothing recorded' => false, 'no files version, no folder' => false, 'folder cannot be listed' => false,
+    'a mark with no number' => false, 'four digits against three' => true, 'three digits against four' => false,
+];
+brs_check($answers === $wanted, 'A5: SchemaAhead::isAhead() answers all ' . count($wanted) . ' cases as listed', json_encode($answers));
 
 $errors = trim((string) @file_get_contents($child . '/php-errors.log'));
 brs_check($errors === '', 'PHP\'s own error log is empty after all of that', substr($errors, 0, 600));

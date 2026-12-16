@@ -326,6 +326,18 @@ class Migrator
      */
     public function runOne(string $filename, ?int $userId = null): array
     {
+        // ⏩ #1192: a backstop behind the refusals on the two pages that call
+        //    this. Nothing is run on a database that is ahead of these files.
+        //    Asked only inside the portal (PORTAL_VERSION is start-up's): a
+        //    test that loads this class by hand has no settings to ask about.
+        if (defined('PORTAL_VERSION') === true && Maintenance::databaseIsAhead() === true) {
+            return [
+                'success'  => false,
+                'filename' => $filename,
+                'error'    => 'Nothing was run and nothing was recorded: the database is ahead of these files.',
+            ];
+        }
+
         // 🛡️ Only ever run a numbered migration. The same rule as allFiles(),
         //    repeated here on purpose: this method can be reached by posting a
         //    filename straight to /admin/migrations, so it must not rely on

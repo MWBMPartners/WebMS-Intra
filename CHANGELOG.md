@@ -2,7 +2,26 @@
 
 
 ## [Unreleased] (alpha)
+
+- **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
+- **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
+- **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.
+- **An older package put over a newer database is recognised (#1192):** the portal stays open with a warning, and nothing runs or records a lower version.
 <!-- #474, #476, #748 -->
+
+### The installer can connect new files to a finished portal (#1187, D-234)
+
+- A third choice for a database that holds a finished portal these files can run: connect to it. It needs the
+  installation code and a switched-on global administrator's e-mail address and password (wrong tries count on the
+  code's own counter), writes only files in `_auth_keys`, and changes no row in the database: no version, no addresses.
+  Waiting upgrades stay for the Upgrade page. A portal that keeps secret settings is not connected to without its key
+  file, unless the person ticks that the key is lost.
+- "Carry on" into a database with no recorded version asks for the same password when the database holds a global
+  administrator who has one.
+- An administrator can no longer be added, nor an installation finished, in a database that is not empty and that no
+  choice has been made for (those two forms could be posted by hand past the choice page).
+- Three upgrade files that were renamed or withdrawn no longer make a database read as "upgraded further than these
+  files". The finish records `portal.schema_newest` (#1189).
 
 ### The installer says what an existing database holds (#1187, D-233)
 
