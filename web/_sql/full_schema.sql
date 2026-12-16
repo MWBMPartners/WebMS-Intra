@@ -6046,7 +6046,6 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     -- 127_embeddable_widgets.sql
     -- 128_event_occurrence_overrides.sql
     ('calendar/event/overrides',         'calendar/event-overrides.php',         1),
-    ('calendar/event/overrides/save',    'calendar/event-overrides-save.php',    1),
     -- 129_external_calendar_feeds.sql
     ('admin/calendar/feeds',             'admin/calendar/feeds.php',             1),
     ('admin/calendar/feeds/save',        'admin/calendar/feeds-save.php',        1),
@@ -7590,6 +7589,9 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardPosters` (
     `updatedByID` INT          DEFAULT NULL,
     `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `revision`    INT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'Version of the notice: the board sends the number it last saw with a change or a removal, and every such write adds 1, so a stale tab is refused instead of overwriting somebody. The website tick does not move it (#1162, migration 308).',
+    `showOverlay` TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'Whether the board draws the title and date over the poster''s picture, video or Canva design (#1162, migration 308).',
+    `deletedAt`   DATETIME     DEFAULT NULL COMMENT 'When the notice was taken off the board. A MOMENT IN UTC, written as UTC_TIMESTAMP(). Its picture is kept for 30 days from here. NULL on a notice that is live, or was removed before migration 308 (its picture is then kept).',
     PRIMARY KEY (`posterID`),
     KEY `idx_poster_site` (`siteID`, `isDeleted`),
     KEY `idx_poster_date` (`siteID`, `isDeleted`, `eventDate`),
@@ -12115,6 +12117,21 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('306_two_job_tokens_secret.sql'
 -- The two local-route seed rows above carry the new shipped values. This is
 -- the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('307_local_transcription_program.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 308_noticeboard_revision_overlay_deleted_at.sql (#1162) ─────────────
+-- The three columns are in tblNoticeboardPosters' CREATE TABLE above.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('308_noticeboard_revision_overlay_deleted_at.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 309_calendar_pages.sql ─────────────────────────────────────────────
+-- The route seeds above already leave out the removed overrides handler. This
+-- is the record. (308 belongs to another piece of work.)
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('calendar/year-planner', 'calendar/year-planner.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = 1;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('309_calendar_pages.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

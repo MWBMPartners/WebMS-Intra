@@ -4882,6 +4882,20 @@ if ($in['status'] !== 302 || str_contains($in['location'], 'login') === true) {
 
 // ── N1. The real form and the real approval ───────────────────────────────────
 $veraJar  = $child . $sep . 'jar-vera.txt';
+// A visitor may only suggest an event while an anti-robot provider is set up
+// (owner, 16 December 2026). Named for this one post, with the check itself
+// switched off, and taken away again straight after: a provider also guards
+// the sign-in form, which the rest of this test uses.
+$robotKeys = ['auth.turnstile.siteKey' => 'selftest-site-key', 'auth.turnstile.secretKey' => 'selftest-secret-key', 'calendar.publicSubmit.requireCaptcha' => 'false'];
+$robotWas  = [];
+foreach ($robotKeys as $key => $value) {
+    $robotWas[$key] = one('SELECT settingValue FROM tblSettings WHERE settingKey = ? AND siteID IS NULL', 's', [$key]);
+    if ($robotWas[$key] === null) {
+        q('INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES (NULL, ?, ?, ?, 0)', 'sss', [$key, $value, $value]);
+    } else {
+        q('UPDATE tblSettings SET settingValue = ? WHERE settingKey = ? AND siteID IS NULL', 'ss', [$value, $key]);
+    }
+}
 $form     = req($veraJar, 'GET', '/calendar/submit');
 $sent     = req($veraJar, 'POST', '/calendar/submit-save', [
     'csrf_token'     => token($form['body']),
@@ -4893,6 +4907,13 @@ $sent     = req($veraJar, 'POST', '/calendar/submit-save', [
     'submitterName'  => 'P964 Vera Visitor',
     'submitterEmail' => VERA_TYPED,
 ]);
+foreach ($robotWas as $key => $was) {
+    if ($was === null) {
+        q('DELETE FROM tblSettings WHERE settingKey = ? AND siteID IS NULL', 's', [$key]);
+    } else {
+        q('UPDATE tblSettings SET settingValue = ? WHERE settingKey = ? AND siteID IS NULL', 'ss', [(string) $was['settingValue'], $key]);
+    }
+}
 $veraEvent = one("SELECT * FROM `tblEvents` WHERE `siteID` = ? AND `eventName` = 'P964 bring and share lunch' ORDER BY `eventID` DESC LIMIT 1", 'i', [ORG_A]);
 $veraId    = (int) ($veraEvent['eventID'] ?? 0);
 $modPage   = req($jar['adm'], 'GET', '/admin/calendar/moderation?status=pending');

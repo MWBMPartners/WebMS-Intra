@@ -71,7 +71,7 @@ namespace Portal\Core;
 
 final class SeriesRepattern
 {
-    // 🏷️ Why a date is being left exactly as it is. These are the only four
+    // 🏷️ Why a date is being left exactly as it is. These are the only
     //    answers, and `reasonWords()` is the only place they become English.
     public const KEPT_PAST    = 'past';
     public const KEPT_ATTACHED = 'attached';
@@ -83,6 +83,11 @@ final class SeriesRepattern
     // was then offered an edit link that makes no sense for a date that has
     // already happened.
     public const KEPT_SAME_DAY = 'same-day';
+    // A date on a day BEFORE the first day of the new pattern. "Change the
+    // pattern from 3 January" says nothing about December, but the pattern
+    // produces no December dates, so until this reason existed every December
+    // date fell into "not wanted any more" and was hidden.
+    public const KEPT_BEFORE_NEW_START = 'before-new-start';
 
     /**
      * 🔗 EVERY TABLE THAT POINTS AT AN EVENT, and what a row in it means.
@@ -365,6 +370,14 @@ final class SeriesRepattern
                 $day = $attachedTo === [] ? 'that day' : (string) $attachedTo[0];
                 return 'more than one date of this series falls on ' . $day
                     . ', so which one the pattern means is not clear';
+            case self::KEPT_BEFORE_NEW_START:
+                // The new pattern's first day is passed in `$attachedTo`, as
+                // the day is for KEPT_SAME_DAY.
+                // A date with no time, read in UTC, which cannot move it. Not
+                // `I18n`, because this class is tested with nothing loaded.
+                $first = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($attachedTo[0] ?? ''), new \DateTimeZone('UTC'));
+                return 'Left as it is: it is before '
+                    . ($first === false ? 'the day' : $first->format('j F')) . ', when the new pattern starts.';
             case self::KEPT_UNKNOWN:
                 return 'there is no record of what put this date here, so it is not safe to assume the pattern did';
             default:
@@ -394,6 +407,8 @@ final class SeriesRepattern
      * @param list<array{start:string,end:?string}>                                                          $newDates   What the NEW pattern produces.
      * @param string                                                                                         $nowReading A reading of the organisation's own clock.
      * @param list<string>                                                                                   $oldPatternStarts
+     * @param ?string                                                                                        $firstNewDay The day (`Y-m-d`) the new pattern is to start on. A date of the
+     *        series on an earlier day is never removed. Null means no such limit.
      *
      * @return array{
      *     move:list<array{eventID:int,from:string,to:string,toEnd:?string}>,
@@ -403,7 +418,7 @@ final class SeriesRepattern
      *     sameDay:list<string>
      * }
      */
-    public static function plan(array $events, array $newDates, string $nowReading, array $oldPatternStarts): array
+    public static function plan(array $events, array $newDates, string $nowReading, array $oldPatternStarts, ?string $firstNewDay = null): array
     {
         $plan = ['move' => [], 'add' => [], 'remove' => [], 'keep' => [], 'sameDay' => []];
 
@@ -461,6 +476,17 @@ final class SeriesRepattern
             }
 
             if ($wanted === null) {
+                // Before the new pattern begins, "not one of its dates" means
+                // nothing: the person said what happens FROM that day.
+                if ($firstNewDay !== null && strcmp((string) $day, $firstNewDay) < 0) {
+                    $plan['keep'][] = [
+                        'eventID' => (int) $event['eventID'],
+                        'start'   => (string) $event['start'],
+                        'why'     => self::KEPT_BEFORE_NEW_START,
+                        'words'   => self::reasonWords(self::KEPT_BEFORE_NEW_START, [$firstNewDay]),
+                    ];
+                    continue;
+                }
                 $plan['remove'][] = [
                     'eventID' => (int) $event['eventID'],
                     'start'   => (string) $event['start'],

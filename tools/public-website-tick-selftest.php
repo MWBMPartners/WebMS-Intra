@@ -339,7 +339,7 @@ $startServer = static function () use (&$state, $child, $sep, $port): void {
 };
 
 /** One request: status, Location and body. Redirects are NOT followed: they are facts checked here. */
-$http = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($port, $jar): array {
+$httpPlain = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($port, $jar): array {
     $handle = curl_init('http://127.0.0.1:' . $port . $path);
     $opts   = [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false,
@@ -369,6 +369,38 @@ $http = static function (string $method, string $path, array|string $post = [], 
         // Section S reads the foyer screen's response headers (#493 P2b).
         'head'     => $head,
     ];
+};
+
+// A visitor may only suggest an event while an anti-robot provider is set up
+// (owner, 16 December 2026), and this test sends many visitors' suggestions.
+// So for a request to the suggestion form, and for that request only, a
+// provider is named and the check itself switched off (nothing here may call
+// out to one). Only for that request: a provider also guards the sign-in form.
+$http = static function (string $method, string $path, array|string $post = [], array $headers = [], bool $withJar = true) use ($httpPlain): array {
+    if (str_starts_with($path, '/calendar/submit') === false) {
+        return $httpPlain($method, $path, $post, $headers, $withJar);
+    }
+    $link  = $GLOBALS['db'];
+    $names = "'auth.turnstile.siteKey', 'auth.turnstile.secretKey', 'calendar.publicSubmit.requireCaptcha'";
+    $was   = $link->query("SELECT `settingKey`, `settingValue` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ({$names})")->fetch_all(MYSQLI_ASSOC);
+    $link->query("DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = 'calendar.publicSubmit.requireCaptcha'");
+    $link->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'calendar.publicSubmit.requireCaptcha', 'false', 'true', 0)");
+    $link->query("UPDATE `tblSettings` SET `settingValue` = 'selftest-provider-key' WHERE `siteID` IS NULL AND `settingKey` IN ('auth.turnstile.siteKey', 'auth.turnstile.secretKey')");
+    try {
+        return $httpPlain($method, $path, $post, $headers, $withJar);
+    } finally {
+        $link->query("DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = 'calendar.publicSubmit.requireCaptcha'");
+        foreach ($was as $row) {
+            if ($row['settingKey'] === 'calendar.publicSubmit.requireCaptcha') {
+                $value = $link->real_escape_string((string) $row['settingValue']);
+                $link->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'calendar.publicSubmit.requireCaptcha', '{$value}', 'true', 0)");
+                continue;
+            }
+            $value = $link->real_escape_string((string) $row['settingValue']);
+            $key   = $link->real_escape_string((string) $row['settingKey']);
+            $link->query("UPDATE `tblSettings` SET `settingValue` = '{$value}' WHERE `siteID` IS NULL AND `settingKey` = '{$key}'");
+        }
+    }
 };
 
 $tokenOn = static function (string $html): string {
@@ -2285,6 +2317,11 @@ $qOther   = $poster('PWT Q other organisation', $siteTwo, ['showOnWebsite' => '1
 // Both days count (D-078): a poster whose first or last day IS today is on.
 $qFromTdy  = $poster('PWT Q from today', $siteOne, ['showOnWebsite' => '1', 'websiteFrom' => $tdy]);
 $qUntilTdy = $poster('PWT Q until today', $siteOne, ['showOnWebsite' => '1', 'websiteUntil' => $tdy]);
+// A one-off notice is on for the whole of its own day and off afterwards,
+// ticked or not; a weekly one has no such day (finding 16).
+$qDayTdy  = $poster('PWT Q once today', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => $tdy]);
+$qDayGone = $poster('PWT Q once passed', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => '2000-01-01']);
+$qWeekly  = $poster('PWT Q weekly old date', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'weekly', 'eventDate' => '2000-01-01']);
 $scnPosterRule = static function () use ($child, $sep, $siteOne, $tdy): mixed {
     $probe = $child . $sep . 'q-poster-rule.php';
     file_put_contents($probe, '<?php declare(strict_types=1);'
@@ -2302,8 +2339,8 @@ $scnPosterRule = static function () use ($child, $sep, $siteOne, $tdy): mixed {
 // The organisation is the CALLER's `siteID = ?` (the rule does not carry it);
 // the other organisation's ticked poster checks that the caller's filter is
 // applied alongside the rule, not that the rule itself filters.
-check('Q2 the ONE poster rule lets through only ticked, undeleted posters inside their dates, BOTH days counting (and the caller\'s organisation filter keeps the other organisation\'s out)',
-    $scnPosterRule(), ['PWT Q from today', 'PWT Q on', 'PWT Q until today']);
+check('Q2 the ONE poster rule lets through only ticked, undeleted posters inside their dates, BOTH days counting, and no one-off notice whose day has passed (and the caller\'s organisation filter keeps the other organisation\'s out)',
+    $scnPosterRule(), ['PWT Q from today', 'PWT Q on', 'PWT Q once today', 'PWT Q until today', 'PWT Q weekly old date']);
 
 $scnPosterPage = static function () use ($signIn, $http, $tokenOn, $posterRow, $qOff, $db): array {
     $signIn('orgadmin');
@@ -2365,50 +2402,41 @@ $scnPosterDates = static function () use ($signIn, $http, $tokenOn, $posterRow, 
 };
 check('Q5 a last day before the first is refused and nothing is written', $scnPosterDates(), [0, null]);
 
-// The board's own editor rewrites the whole board: the website fields must
-// survive it, and a poster it creates must start off the website.
-$scnEditorKeeps = static function () use ($signIn, $http, $tokenOn, $api, $posterRow, $qOn, $db): array {
+// The board's own editor saves one notice at a time (#1162): a change to a
+// ticked poster must not touch the website fields, and a poster it creates must
+// start off the website.
+$revisionOf = static function (int $id) use ($db): int {
+    return (int) ($db->query("SELECT `revision` FROM `tblNoticeboardPosters` WHERE `posterID` = {$id}")->fetch_assoc()['revision'] ?? 0);
+};
+$scnEditorKeeps = static function () use ($signIn, $http, $tokenOn, $api, $posterRow, $revisionOf, $qOn, $db): array {
     $signIn('orgadmin');
-    $token = $tokenOn($http('GET', '/noticeboard')['body']);
-    $keep = [];
-    $res = $db->query("SELECT `posterID`, `title` FROM `tblNoticeboardPosters` WHERE `siteID` = {$GLOBALS['siteOne']} AND `isDeleted` = 0");
-    while ($row = $res->fetch_assoc()) {
-        $keep[] = ['id' => 'p' . (int) $row['posterID'], 'title' => (string) $row['title']];
-    }
-    $keep[] = ['id' => 'pnew1', 'title' => 'PWT Q made by the editor'];
-    $r = $api('/api/noticeboard/save', ['posters' => $keep], $token);
+    $r = $api('/api/noticeboard/save', ['poster' => ['id' => 'p' . $qOn, 'revision' => $revisionOf($qOn), 'title' => 'PWT Q on']],
+        $tokenOn($http('GET', '/noticeboard')['body']));
+    $api('/api/noticeboard/save', ['poster' => ['id' => 'pnew1', 'title' => 'PWT Q made by the editor']],
+        $tokenOn($http('GET', '/noticeboard')['body']));
     $made = $db->query("SELECT `showOnWebsite` FROM `tblNoticeboardPosters` WHERE `title` = 'PWT Q made by the editor' ORDER BY `posterID` DESC LIMIT 1")->fetch_assoc();
     return ['status' => $r['status'], 'ticked poster kept on' => (int) ($posterRow($qOn)['showOnWebsite'] ?? -1),
         'new poster' => (int) ($made['showOnWebsite'] ?? -1)];
 };
-check('Q6 a save from the board\'s own editor keeps a ticked poster ON, and a poster it creates starts OFF',
+check('Q6 a change from the board\'s own editor keeps a ticked poster ON, and a poster it creates starts OFF',
     $scnEditorKeeps(), ['status' => 200, 'ticked poster kept on' => 1, 'new poster' => 0]);
-// Round 1: deleting a ticked poster on the board, then a save that names its
-// id again (an editor tab opened before the deletion), must NOT bring it back
-// onto the public website. Deleting takes it off.
-$scnDeleteRevive = static function () use ($signIn, $http, $tokenOn, $api, $posterRow, $poster, $siteOne, $db): array {
+// Round 1: deleting a ticked poster on the board must take it off the public
+// website, and a change that names it again (an editor tab opened before the
+// removal) must NOT bring it back.
+$scnDeleteRevive = static function () use ($signIn, $http, $tokenOn, $api, $posterRow, $revisionOf, $poster, $siteOne): array {
     $rev = $poster('PWT Q revived', $siteOne, ['showOnWebsite' => '1']);
     $signIn('orgadmin');
-    $all = static function () use ($db, $siteOne): array {
-        $out = [];
-        $res = $db->query("SELECT `posterID`, `title` FROM `tblNoticeboardPosters` WHERE `siteID` = {$siteOne} AND `isDeleted` = 0");
-        while ($row = $res->fetch_assoc()) {
-            $out[] = ['id' => 'p' . (int) $row['posterID'], 'title' => (string) $row['title']];
-        }
-        return $out;
-    };
-    $without = array_values(array_filter($all(), static fn (array $x): bool => $x['id'] !== 'p' . $rev));
-    $token = $tokenOn($http('GET', '/noticeboard')['body']);
-    $api('/api/noticeboard/save', ['posters' => $without], $token);
+    $api('/api/noticeboard/save', ['remove' => 'p' . $rev, 'revision' => $revisionOf($rev)], $tokenOn($http('GET', '/noticeboard')['body']));
     $afterDelete = $posterRow($rev);
-    $token = $tokenOn($http('GET', '/noticeboard')['body']);
-    $api('/api/noticeboard/save', ['posters' => array_merge($all(), [['id' => 'p' . $rev, 'title' => 'PWT Q revived']])], $token);
+    $r = $api('/api/noticeboard/save', ['poster' => ['id' => 'p' . $rev, 'revision' => $revisionOf($rev), 'title' => 'PWT Q revived']],
+        $tokenOn($http('GET', '/noticeboard')['body']));
     $afterRevive = $posterRow($rev);
     return ['deleted' => (int) ($afterDelete['isDeleted'] ?? -1), 'off when deleted' => (int) ($afterDelete['showOnWebsite'] ?? -1),
-        'back on the board' => (int) ($afterRevive['isDeleted'] ?? -1), 'still off the website' => (int) ($afterRevive['showOnWebsite'] ?? -1)];
+        'change refused with' => $r['status'], 'still deleted' => (int) ($afterRevive['isDeleted'] ?? -1),
+        'still off the website' => (int) ($afterRevive['showOnWebsite'] ?? -1)];
 };
-check('Q7 deleting a ticked poster on the board takes it off the website, and a save that brings it back leaves it OFF',
-    $scnDeleteRevive(), ['deleted' => 1, 'off when deleted' => 0, 'back on the board' => 0, 'still off the website' => 0]);
+check('Q7 removing a ticked poster on the board takes it off the website, and a change that names it again is refused',
+    $scnDeleteRevive(), ['deleted' => 1, 'off when deleted' => 0, 'change refused with' => 409, 'still deleted' => 1, 'still off the website' => 0]);
 
 // =============================================================================
 echo "S. The foyer screen: a secret link, and what it shows (#493 P2b, D-086)\n";
@@ -2425,8 +2453,10 @@ $foyerSet = static function (string $permitted, ?string $ownOne) use ($db, $site
 };
 $foyerWorld = static function () use ($db, $poster, $siteOne, $siteTwo): void {
     $db->query("DELETE FROM `tblNoticeboardPosters` WHERE `title` LIKE 'PWT S %'");
-    $poster('PWT S on', $siteOne, ['showOnWebsite' => '1']);
+    $poster('PWT S on', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => '2099-11-08', 'eventTime' => '10:45']);
     $poster('PWT S off', $siteOne);
+    // Never on the screen, whichever tier: a one-off whose day has gone.
+    $poster('PWT S passed', $siteOne, ['showOnWebsite' => '1', 'scheduleType' => 'once', 'eventDate' => '2000-01-01']);
     $poster('PWT S deleted', $siteOne, ['showOnWebsite' => '1', 'isDeleted' => '1']);
     $poster('PWT S two on', $siteTwo, ['showOnWebsite' => '1']);
     $poster('PWT S two off', $siteTwo);
@@ -2527,20 +2557,24 @@ $scnFoyerHeaders = static function () use ($http, $foyerToken, $siteOne): array 
         'posters allowed'  => str_contains($csp, "img-src 'self' https: data:") && str_contains($csp, "media-src 'self' https:")
             && str_contains($csp, 'frame-src https://www.canva.com') && str_contains($csp, "connect-src 'self'"),
         'robots meta'      => str_contains($r['body'], '<meta name="robots" content="noindex, nofollow">'),
+        'date in words'    => str_contains($r['body'], 'Sun 8 Nov, 10:45am'),
     ];
 };
 check('S5 the screen tells the browser to send no referrer (the secret is in its address), not to index or store it, and to run only its own script',
-    $scnFoyerHeaders(), ['no referrer' => true, 'not indexed' => true, 'not stored' => true, 'script by nonce' => true, 'nothing else' => true, 'posters allowed' => true, 'robots meta' => true]);
+    $scnFoyerHeaders(), ['no referrer' => true, 'not indexed' => true, 'not stored' => true, 'script by nonce' => true, 'nothing else' => true, 'posters allowed' => true, 'robots meta' => true, 'date in words' => true]);
 
 $scnFoyerReplace = static function () use ($foyerPost, $foyerToken, $foyerShows, $siteOne, $logged, $people): array {
     $old = (string) $foyerToken($siteOne);
+    // Without the second step's "yes" nothing may change (finding 19).
     $foyerPost('orgadmin', ['action' => 'replace']);
+    $unasked = (string) $foyerToken($siteOne);
+    $foyerPost('orgadmin', ['action' => 'replace', 'confirmed' => '1']);
     $new = (string) $foyerToken($siteOne);
-    return ['changed' => $old !== $new, 'old link' => $foyerShows($old), 'new link' => $foyerShows($new),
+    return ['kept without the second step' => $old === $unasked, 'changed' => $old !== $new, 'old link' => $foyerShows($old), 'new link' => $foyerShows($new),
         'recorded' => $logged('NoticeboardFoyerLinkReplaced', (int) $people['orgadmin']['id'], 'organisation ' . $siteOne) > 0];
 };
-check('S6 making a new link stops the old one at once (404) while the new one works, and it is recorded',
-    $scnFoyerReplace(), ['changed' => true, 'old link' => 404, 'new link' => ['PWT S on'], 'recorded' => true]);
+check('S6 making a new link needs a second step, then stops the old one at once (404) while the new one works, and it is recorded',
+    $scnFoyerReplace(), ['kept without the second step' => true, 'changed' => true, 'old link' => 404, 'new link' => ['PWT S on'], 'recorded' => true]);
 
 // S7: one organisation's link shows that organisation's posters and no other's.
 $scnFoyerTwo = static function () use ($db, $foyerWorld, $foyerSet, $foyerShows, $foyerToken, $siteOne, $siteTwo): array {
@@ -4605,31 +4639,28 @@ $p = $plant('_apps/noticeboard/website.php',
     "\$judged = PublicWebsite::judgePosterFields(\$arrived, \$row, true);", $scnPosterRefused);
 check('P44 with the page no longer asking the permission when it saves, a member\'s posted change is stored', [$p['applied'], $p['result']['stored'] ?? null], [true, 1]);
 $db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 0 WHERE `posterID` = {$qOff}");
-$p = $plant('_apps/noticeboard/api/save.php', "'sortOrder=VALUES(sortOrder), updatedByID=VALUES(updatedByID), isDeleted=0'",
-    "'sortOrder=VALUES(sortOrder), updatedByID=VALUES(updatedByID), isDeleted=0, showOnWebsite=0'", $scnEditorKeeps);
-check('P45 with the editor\'s save writing the switch, a ticked poster is taken off by an unrelated save', [$p['applied'], $p['result']['ticked poster kept on'] ?? null], [true, 0]);
+$p = $plant('_apps/noticeboard/api/save.php', '`updatedByID` = ?, `revision` = `revision` + 1 \'',
+    '`updatedByID` = ?, `revision` = `revision` + 1, `showOnWebsite` = 0 \'', $scnEditorKeeps);
+check('P45 with the editor\'s save writing the switch, a ticked poster is taken off by an unrelated change', [$p['applied'], $p['result']['ticked poster kept on'] ?? null], [true, 0]);
 $db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = {$qOn}");
-$p = $plant('_apps/noticeboard/api/save.php',
-    ["\"UPDATE tblNoticeboardPosters SET isDeleted = 1, showOnWebsite = 0 WHERE siteID = ? AND posterID NOT IN (\$in)\""],
-    ["\"UPDATE tblNoticeboardPosters SET isDeleted = 1 WHERE siteID = ? AND posterID NOT IN (\$in)\""], $scnDeleteRevive);
-check('P46 with deleting no longer taking a poster off the website, a revived poster comes back ON with nobody ticking it', [$p['applied'], $p['result']['still off the website'] ?? null], [true, 1]);
-// Round 3: deleting the LAST poster on the board (an empty board saved) runs
-// the soft delete's OTHER branch, which must clear the switch too. Run last,
-// because it empties organisation one's board and the plants above need it.
-$scnLastPoster = static function () use ($signIn, $http, $tokenOn, $api, $posterRow, $poster, $siteOne, $db): array {
+$p = $plant('_apps/noticeboard/api/save.php', '`isDeleted` = 1, `showOnWebsite` = 0,', '`isDeleted` = 1,', $scnDeleteRevive);
+check('P46 with removing no longer taking a poster off the website, the removed poster keeps its tick', [$p['applied'], $p['result']['off when deleted'] ?? null], [true, 1]);
+// Round 3: removing the LAST poster on the board. It used to be a second SQL
+// branch; since #1162 it is the same statement, and this stays as the proof that
+// an emptied board leaves nothing on the website. Run last, because it empties
+// organisation one's board and the plants above need it.
+$scnLastPoster = static function () use ($signIn, $http, $tokenOn, $api, $posterRow, $revisionOf, $poster, $siteOne, $db): array {
     $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteOne}");
     $last = $poster('PWT Q last poster', $siteOne, ['showOnWebsite' => '1']);
     $signIn('orgadmin');
-    $api('/api/noticeboard/save', ['posters' => []], $tokenOn($http('GET', '/noticeboard')['body']));
+    $api('/api/noticeboard/save', ['remove' => 'p' . $last, 'revision' => $revisionOf($last)], $tokenOn($http('GET', '/noticeboard')['body']));
     $row = $posterRow($last);
     return ['deleted' => (int) ($row['isDeleted'] ?? -1), 'off' => (int) ($row['showOnWebsite'] ?? -1)];
 };
-check('Q7b deleting the LAST poster on the board (the soft delete\'s other branch) takes it off the website too',
+check('Q7b removing the LAST poster on the board takes it off the website too',
     $scnLastPoster(), ['deleted' => 1, 'off' => 0]);
-$p = $plant('_apps/noticeboard/api/save.php',
-    "'UPDATE tblNoticeboardPosters SET isDeleted = 1, showOnWebsite = 0 WHERE siteID = ?'",
-    "'UPDATE tblNoticeboardPosters SET isDeleted = 1 WHERE siteID = ?'", $scnLastPoster);
-check('P47 with that branch no longer clearing the switch, the last poster deleted keeps it', [$p['applied'], $p['result']['off'] ?? null], [true, 1]);
+$p = $plant('_apps/noticeboard/api/save.php', '`isDeleted` = 1, `showOnWebsite` = 0,', '`isDeleted` = 1,', $scnLastPoster);
+check('P47 with the removal no longer clearing the switch, the last poster removed keeps it', [$p['applied'], $p['result']['off'] ?? null], [true, 1]);
 // Section Q's posters go, organisation two's included (its foreign key would
 // otherwise stop the organisation being removed at the end, round 1).
 $db->query("DELETE FROM `tblNoticeboardPosters` WHERE `title` LIKE 'PWT Q %'");

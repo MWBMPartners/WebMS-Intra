@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Countries;
 use Portal\Core\DbServer;
 use Portal\Core\Events;
 use Portal\Core\Logger;
@@ -55,6 +56,26 @@ $error    = '';
 $imported = false;
 // The spreadsheet row at which the database connection was lost, or 0 (#790).
 $lostAtRow = 0;
+
+// 📅 WHICH WAY ROUND `03/04/2027` IS READ. The reader below asks `$dateOrder`
+//    ('dmy' or 'mdy') for any cell that starts with a numeric date whose year
+//    comes last. Before this existed such a cell fell to `strtotime()`, which
+//    reads a slash date MONTH FIRST, so a British file's 3 April was imported
+//    as 4 March and reported as a success.
+//
+//    The starting answer comes from the organisation's country and the person
+//    can change it on the upload form. MONTH FIRST ONLY FOR THE COUNTRIES IN
+//    THIS ONE LIST (the United States, the territories that write dates as it
+//    does, the Philippines, Micronesia and the Marshall Islands); anything
+//    else, including no country at all, is day first.
+$monthFirstCountries = ['US', 'AS', 'GU', 'MP', 'PR', 'UM', 'VI', 'PH', 'FM', 'MH'];
+$dateOrder = in_array(Countries::ofOrganisation($siteId), $monthFirstCountries, true) === true ? 'mdy' : 'dmy';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $postedOrder = $_POST['dateOrder'] ?? null;
+    if ($postedOrder === 'dmy' || $postedOrder === 'mdy') {
+        $dateOrder = $postedOrder;
+    }
+}
 
 /** Parse + validate CSV. Returns array{rows:list<array>, errors:list<string>} */
 // 🕐 ONE PLACE PUTS A CELL INTO THE COLUMN'S SHAPE, used by the row CHECK and
@@ -162,9 +183,37 @@ $fmtStore = static function (string $text, ?string &$why = null) use (&$fmtClock
     return $out;
 };
 
-$fmtClockRaw = static function (string $text, ?string &$why = null): ?string {
+$fmtClockRaw = static function (string $text, ?string &$why = null) use (&$dateOrder): ?string {
     $trimmed = trim($text);
     $why = 'cannot be read';
+
+    // ── 0. A NUMERIC DATE WITH THE YEAR LAST IS PUT THE RIGHT WAY ROUND FIRST.
+    //
+    // `31/12/2026`, `31.12.2026 19:30`, `3-4-2027 7pm`. Only the DATE part is
+    // rewritten, to `YYYY-MM-DD`; whatever follows it is left exactly as typed
+    // for the steps below, so their rules about times, fractions and zones
+    // still decide. Which of the first two numbers is the day is the choice on
+    // the upload form (`$dateOrder`); nothing here guesses from the values,
+    // because a guess that is right for 25/12 and wrong for 03/04 is worse
+    // than a refusal.
+    //
+    // A TWO-DIGIT YEAR IS REFUSED: `03/04/27` could be read three ways, and
+    // `strtotime()` would pick one silently.
+    if (preg_match('/^(\d{1,2})([\/.-])(\d{1,2})\2(\d{4})(?=$|[\sT,])/', $trimmed, $numeric) === 1) {
+        $monthFirst = ($dateOrder ?? 'dmy') === 'mdy';
+        $day   = (int) ($monthFirst === true ? $numeric[3] : $numeric[1]);
+        $month = (int) ($monthFirst === true ? $numeric[1] : $numeric[3]);
+        if (checkdate($month, $day, (int) $numeric[4]) === false) {
+            $why = substr($numeric[0], 0) . ' is not a real date (reading the '
+                . ($monthFirst === true ? 'month' : 'day') . ' first)';
+            return null;
+        }
+        $trimmed = sprintf('%04d-%02d-%02d', (int) $numeric[4], $month, $day)
+            . substr($trimmed, strlen($numeric[0]));
+    } elseif (preg_match('/^\d{1,2}([\/-])\d{1,2}\1\d{2}(?=$|[\sT,])/', $trimmed) === 1) {
+        $why = 'writes the year with two digits. Give all four, for example 31/12/2026';
+        return null;
+    }
 
     // ⚠️ READ THIS BEFORE ADDING ANY RULE HERE. This closure has been
     //    rewritten three times and TWO of those rewrites broke formats that
@@ -1895,8 +1944,24 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="portal-data-row">
                         <div class="col-6 col-md-1"><?php echo (int) $r['rowNum']; ?></div>
                         <div class="col-6 col-md-3"><?php echo htmlspecialchars((string) $r['eventName'], ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-6 col-md-2 small"><?php echo htmlspecialchars((string) $r['startDateTime'], ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-6 col-md-2 small"><?php echo htmlspecialchars((string) ($r['endDateTime'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <?php
+                        // Each date as the import will store it, in words, with
+                        // the cell as typed underneath: a file read the wrong
+                        // way round says "4 March" here, before anything is
+                        // saved. A cell that cannot be read shows as typed; its
+                        // reason is in the Validation column.
+                        foreach ([(string) $r['startDateTime'], (string) ($r['endDateTime'] ?? '')] as $typedCell):
+                            $readAs = $typedCell !== '' ? $fmtStore($typedCell) : null;
+                        ?>
+                        <div class="col-6 col-md-2 small">
+                            <?php if ($readAs !== null): ?>
+                                <?php echo htmlspecialchars(I18n::formatClockDateTime($readAs, 'D j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
+                                <span class="d-block text-muted"><?php echo htmlspecialchars($typedCell, ENT_QUOTES, 'UTF-8'); ?></span>
+                            <?php else: ?>
+                                <?php echo htmlspecialchars($typedCell, ENT_QUOTES, 'UTF-8'); ?>
+                            <?php endif; ?>
+                        </div>
+                        <?php endforeach; ?>
                         <div class="col-6 col-md-2 small"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-2 small">
                             <?php if (count($r['errors']) === 0 && ($r['alreadyThere'] ?? null) !== null): ?>
@@ -1912,6 +1977,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <span class="badge bg-danger" title="<?php echo htmlspecialchars(implode('; ', $r['errors']), ENT_QUOTES, 'UTF-8'); ?>">
                                     <?php echo count($r['errors']); ?> error(s)
                                 </span>
+                                <ul class="mb-0 mt-1 ps-3 text-danger">
+                                    <?php foreach ($r['errors'] as $rowReason): ?>
+                                        <li><?php echo htmlspecialchars((string) $rowReason, ENT_QUOTES, 'UTF-8'); ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -1948,6 +2018,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/import'), ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="action" value="confirm">
+        <?php // The order the preview was read in, so Confirm reads it the same way. ?>
+        <input type="hidden" name="dateOrder" value="<?php echo htmlspecialchars($dateOrder, ENT_QUOTES, 'UTF-8'); ?>">
         <?php
         // ☑️ D-100: ONE tick, off unless somebody ticks it. A PHP comment, not
         //    an HTML one, so the note is not sent to the browser. The rows it
@@ -1990,6 +2062,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="mb-3">
             <label for="csv_file" class="form-label">CSV file (max 2 MB)</label>
             <input type="file" id="csv_file" name="csv_file" accept=".csv,text/csv" required class="form-control">
+        </div>
+        <div class="mb-3">
+            <label for="dateOrder" class="form-label">Dates in this file are written</label>
+            <select id="dateOrder" name="dateOrder" class="form-select" style="max-width: 22rem;">
+                <option value="dmy"<?php echo $dateOrder === 'dmy' ? ' selected' : ''; ?>>Day first (31/12/2026)</option>
+                <option value="mdy"<?php echo $dateOrder === 'mdy' ? ' selected' : ''; ?>>Month first (12/31/2026)</option>
+            </select>
+            <div class="form-text">This only matters for dates written with the year last. Dates like 2026-12-31 are always read the same way. The next page shows each date in words before anything is imported.</div>
         </div>
         <button type="submit" class="btn btn-primary">
             <i class="fa-solid fa-upload me-1"></i> Upload &amp; preview

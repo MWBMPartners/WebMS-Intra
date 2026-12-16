@@ -602,6 +602,9 @@ if ($foundBoth === false) {
     //    same reason: loaded before the closure runs.
     require_once PORTAL_CORE . $sep . 'EventDateRange.php';
     // The reader is defined FIRST: the wrapper binds it with `use (&...)`.
+    // It reads the page's choice of date order by reference; day first is the
+    // page's default, and K09 below switches it.
+    $dateOrder = 'dmy';
     eval($grabRaw[0]);
     eval($grabStore[0]);
 
@@ -731,6 +734,14 @@ if ($foundBoth === false) {
         //    so it is gone and the count is 62, not 61 + 2.)
         ['Jan 2026',                      '2026-01-01 00:00:00', 'no day: PHP supplies the 1st, not taken from now'],
         ['June 2026 10:00',               '2026-06-01 10:00:00', 'no day: PHP supplies the 1st, not taken from now'],
+        // A numeric date with the year last, read DAY FIRST (the default).
+        // Before the order was asked for, the slash forms fell to strtotime(),
+        // which reads them month first: 03/04/2027 was stored as 4 March.
+        ['03/04/2027',                    '2027-04-03 00:00:00', 'was stored as 4 March'],
+        ['03/04/2027 19:30',              '2027-04-03 19:30:00', 'was stored as 4 March'],
+        ['28/03/2027 10:30',              '2027-03-28 10:30:00', 'was refused (there is no month 28)'],
+        ['28/03/2027 01:30',              '2027-03-28 01:30:00', 'was refused; and the hour does not exist in London'],
+        ['3-4-2027 7pm',                  '2027-04-03 19:00:00', ''],
     ];
     $storeBad = [];
     foreach ($mustStore as [$cell, $want, $hist]) {
@@ -877,6 +888,10 @@ if ($foundBoth === false) {
         '2026-06-01 10.5 Etc/GMT+1', '2026-06-01 10.5 America/Port-au-Prince',
         '2026-06-01 10.5 Asia/Ust-Nera', '2026-06-01 10.5.',
         'rubbish',
+        // Year last: a day the month does not have, a month that does not
+        // exist in the chosen order, and a two-digit year.
+        '31/02/2027', '31/02/2027 10:00', '03/28/2027',
+        '03/04/27', '3-4-27 19:00',
     ];
     $refuseBad = [];
     foreach ($mustRefuse as $cell) {
@@ -901,8 +916,21 @@ if ($foundBoth === false) {
     //       only thing guarding the fraction and impossible-date rules (see
     //       the note at the head of this section for what else covers the
     //       reader, and what does not).
-    check('K04 the must-store list has not shrunk', count($mustStore), 62);
-    check('K04b the must-refuse list has not shrunk', count($mustRefuse), 100);
+    check('K04 the must-store list has not shrunk', count($mustStore), 67);
+    check('K04b the must-refuse list has not shrunk', count($mustRefuse), 105);
+
+    // ── K09. THE OTHER ORDER. The same cells with "month first" chosen.
+    //    `$dateOrder` is bound into the closure by reference, as on the page.
+    $dateOrder = 'mdy';
+    check('K09 month first: 03/04/2027 is 4 March', $fmtStore('03/04/2027'), '2027-03-04 00:00:00');
+    check('K09b month first: 03/28/2027 10:30 is 28 March', $fmtStore('03/28/2027 10:30'), '2027-03-28 10:30:00');
+    check('K09c month first: 28/03/2027 is refused', $fmtStore('28/03/2027'), null);
+    check('K09d month first: a two-digit year is still refused', $fmtStore('03/04/27'), null);
+    check('K09e an ISO date does not depend on the order', $fmtStore('2027-04-03 10:00'), '2027-04-03 10:00:00');
+    $dateOrder = 'dmy';
+    $k9Why = null;
+    $fmtStore('31/02/2027', $k9Why);
+    check('K09f an impossible day says which date and which way it was read', $k9Why, '31/02/2027 is not a real date (reading the day first)');
 
     // ── K06. A year-less cell is refused EVERY year, for a reason true every year ──
     // ⚠️ THIS USED TO ASSERT THE OPPOSITE, and that was #797's fault being
@@ -1043,7 +1071,10 @@ if ($foundBoth === false) {
     // moves in that zone, or the checks below prove nothing.
     $gapCells = [
         ['Europe/London',    'Sun, 29 Mar 2026 01:30', '2026-03-29 02:30', '2026-03-29 01:30:00'],
-        ['Europe/London',    '03/29/2026 01:30',       '2026-03-29 02:30', '2026-03-29 01:30:00'],
+        // (These three were written `03/29/2026 ...` until a numeric date with
+        // the year last got a day-first/month-first choice and stopped
+        // reaching this step; a month in words still does.)
+        ['Europe/London',    'March 29 2026 01:30',    '2026-03-29 02:30', '2026-03-29 01:30:00'],
         ['Europe/London',    '2026-088 01:30',         '2026-03-29 02:30', '2026-03-29 01:30:00'],
         ['Europe/London',    '2026-W13-7 01:30',       '2026-03-29 02:30', '2026-03-29 01:30:00'],
         ['America/New_York', 'Sun, 8 Mar 2026 2:30am', '2026-03-08 03:30', '2026-03-08 02:30:00'],
@@ -1074,7 +1105,7 @@ if ($foundBoth === false) {
         //      d7, the WEEKDAY left out of the canonical cell;
         //      d1, the `weekdays` rule left out of the canonical cell.
         //    Each cell below needs that part of the canonical cell to match.
-        ['Europe/London',    '03/29/2026 01:30:07.25',       '2026-03-29 02:30', '2026-03-29 01:30:07'],
+        ['Europe/London',    'March 29 2026 01:30:07.25',    '2026-03-29 02:30', '2026-03-29 01:30:07'],
         ['Europe/London',    'sunday 2026-03-28 01:30',      '2026-03-29 02:30', '2026-03-29 01:30:00'],
         ['Europe/London',    'Sun, 28 Mar 2026 01:30',       '2026-03-29 02:30', '2026-03-29 01:30:00'],
         ['Africa/Cairo',     '2027-04-29 00:30 +1 weekday',  '2027-04-30 01:30', '2027-04-30 00:30:00'],
@@ -1085,7 +1116,7 @@ if ($foundBoth === false) {
         //    wrongly said would fall back.
         ['Europe/London',    '2025-03-29 01:30 +1 year',     '2026-03-29 02:30', '2026-03-29 01:30:00'],
         ['Africa/Cairo',     'first day of next month 2014-07-15 00:30', '2014-08-01 01:30', '2014-08-01 00:30:00'],
-        ['Europe/London',    '03/29/2026 01:30:00.9999995',  '2026-03-29 02:30', '2026-03-29 01:30:00'],
+        ['Europe/London',    'March 29 2026 01:30:00.9999995','2026-03-29 02:30', '2026-03-29 01:30:00'],
     ];
     $premiseWrong = [];
     $gapWrong     = [];
@@ -1563,6 +1594,29 @@ check('N03 a month-end rolls over as modify() does, as its docblock says: 31 Jan
         I18n::wallClockMovedOn('2028-02-29 09:00:00', 'years', 1),
     ],
     ['2027-03-03 09:00:00', '2028-03-02 09:00:00', '2029-03-01 09:00:00']);
+
+// ── Section P: an event's span in words (I18n::eventSpanWords()) ────────────
+// The event page printed the first date and two times, so a weekend away read
+// as one evening. Run with PHP's zone set to London on purpose: P07 is a
+// reading inside the hour London skips, and must come out as it went in.
+echo "\nP. When an event is, in words\n";
+date_default_timezone_set('Europe/London');
+$span = static fn (string $a, ?string $b, bool $day = false): string => I18n::eventSpanWords($a, $b, $day, 'H:i');
+$to   = " \u{2013} ";
+check('P01 four whole days in one month say the month and year once', $span('2026-12-28 00:00:00', '2026-12-31 23:59:59', true), "Monday 28{$to}Thursday 31 December 2026 (all day)");
+check('P02 one whole day, its end stored as the next midnight, is one day', $span('2026-12-28 00:00:00', '2026-12-29 00:00:00', true), 'Monday 28 December 2026 (all day)');
+check('P03 whole days over a month end name both months', $span('2027-02-27 00:00:00', '2027-03-02 23:59:59', true), "Saturday 27 February{$to}Tuesday 2 March 2027 (all day)");
+check('P04 whole days over a year end name both years', $span('2026-12-31 00:00:00', '2027-01-02 23:59:59', true), "Thursday 31 December 2026{$to}Saturday 2 January 2027 (all day)");
+check('P05 a weekend away names both days and both times', $span('2027-02-12 18:00:00', '2027-02-14 15:00:00'), "Friday 12 February 2027, 18:00{$to}Sunday 14 February 2027, 15:00");
+check('P06 past midnight, less than a day long', $span('2026-12-31 23:00:00', '2027-01-01 00:30:00'), "Thursday 31 December 2026, 23:00{$to}00:30 on Friday 1 January");
+check('P07 a start and end inside the hour the clocks skip are not moved', $span('2027-03-28 01:15:00', '2027-03-28 01:45:00'), "Sunday 28 March 2027, 01:15{$to}01:45");
+check('P08 over the night the clocks go forward, readings as stored', $span('2027-03-27 23:30:00', '2027-03-28 01:30:00'), "Saturday 27 March 2027, 23:30{$to}01:30 on Sunday 28 March");
+check('P09 over the night the clocks go back, readings as stored', $span('2026-10-24 22:00:00', '2026-10-25 01:30:00'), "Saturday 24 October 2026, 22:00{$to}01:30 on Sunday 25 October");
+check('P10 no end at all gives the start alone', $span('2027-02-12 18:00:00', null), 'Friday 12 February 2027, 18:00');
+check('P11 the same day gives two times', $span('2027-02-12 18:00:00', '2027-02-12 20:00:00'), "Friday 12 February 2027, 18:00{$to}20:00");
+check('P12 the time format handed in is the one used', I18n::eventSpanWords('2027-02-12 18:00:00', '2027-02-12 20:00:00', false, 'g:i A'), "Friday 12 February 2027, 6:00 PM{$to}8:00 PM");
+check('P13 a next-day end more than a day later gives both dates in full', $span('2027-02-12 10:00:00', '2027-02-13 15:00:00'), "Friday 12 February 2027, 10:00{$to}Saturday 13 February 2027, 15:00");
+check('P14 text that is not a reading is handed back', $span('not a date', null), 'not a date');
 
 date_default_timezone_set($wasZoneL);
 

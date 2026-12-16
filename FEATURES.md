@@ -476,6 +476,12 @@ Events, series, RSVP, exports, and seven view modes.
 - Every way of creating an event (the form, its repeating dates, the series pattern page, the public
   suggestion form, the events API and the calendar file import) gives it a web address of the name and the
   start date, with `-2`, `-3` … when that is taken — never refused for a repeated name (#877, #883).
+- Changing a series' pattern from a given date leaves every date before that day in place.
+- The import asks whether dates such as 03/04/2027 are written day first or month first (starting from the
+  organisation's country) and shows each date in words before anything is saved.
+- Cancelled and postponed events stay on every calendar view, struck through and labelled.
+- **Year planner on paper** (`/calendar/year-planner`, members only): PDF or print page, the whole year on one sheet or spread over 2, 3, 4 or 6, on A4, A3, A2 or A1; optional public-noticeboard copy without members-only events.
+- "Suggest an event": members only until an anti-robot check is set up, then open to the public.
 - Bulk import of events from a spreadsheet file (CSV) on Manage Events: preview, then each row is imported
   on its own — the results list shows every row as imported (with its event number), not imported (with the
   reason), or, if the database connection was lost, not known; the activity log records the counts (#790,
@@ -926,13 +932,14 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 **Features:**
 - Poster cards (image / video / Canva embed / text-only) with colour, aspect, and serif toggles
 - Scheduling: one-off event (date) OR weekly recurrence (weekday + time)
-- Manual sort ordering (drag-and-drop persisted); auto-fallback to chronological
+- Notices are shown in date order; there is no control for arranging them by hand
+- Each notice is added, changed or removed on its own: a change somebody else made first is never overwritten (the save is refused and says so), and removing asks first
 - QR share panel — links to poster's deep-link URL, server-encoded via `Portal\Core\Qr` and pinned to the current host
 - Site-admin gated writes; any authenticated user can view
 - Posters on the public website (#493 P2a): a per-poster "Show on the public website" switch with optional first/last day, set on `/noticeboard/website` by whoever holds `website.publish` (D-077). Every poster starts off (migration 260); the board's own editor never puts one on, and deleting a poster takes it off. One rule, `PublicWebsite::posterWhere()`, decides which posters are on the website
 - Posters on the public website are also given to the organisation's own website through the public door's `posters.json` (#493 P4a), once the organisation has turned its door on (Admin → Public website)
 - Foyer screen (#493 P2b, D-086): `/noticeboard/foyer?token=<secret>` plays the posters full-screen with no sign-in; the link (one per organisation, `tblNoticeboardFoyer`, migration 261) is made, replaced and shown with its QR code on `/noticeboard/foyer/setup`. Public posters only, unless the installation permits a choice (`noticeboard.foyer.permitted`) and the organisation's global administrator chose every poster (`noticeboard.foyer.shows`). `NoticeboardFoyer` is the one place for all of it
-- Real media upload pipeline (#363) — finfo-sniffed, size-capped (`noticeboard.upload.maxBytes`, default 15 MB), server-generated filename; served back publicly (no login) via `/noticeboard/media?f=<token>` so posters keep rendering for an anonymous QR scanner. Orphaned uploads (abandoned in the editor, or whose poster was later soft-deleted) are purged automatically after each save.
+- Real media upload pipeline (#363) — finfo-sniffed, size-capped (`noticeboard.upload.maxBytes`, default 15 MB), server-generated filename; served back publicly (no login) via `/noticeboard/media?f=<token>` so posters keep rendering for an anonymous QR scanner. Uploads never attached to a notice are cleared after 24 hours, and a removed notice's uploads after 30 days.
 
 **Tables:** `tblNoticeboardPosters`, `tblNoticeboardUploads`, `tblNoticeboardFoyer`
 
@@ -941,7 +948,7 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 - `GET  /noticeboard/media`       — poster media bytes, by token (PUBLIC, no auth — #363)
 - `GET/POST /noticeboard/website`  — which posters are on the public website (authed; changes need `website.publish`)
 - `GET  /api/noticeboard/list`    — poster feed (authed)
-- `POST /api/noticeboard/save`    — bulk upsert (site-admin, CSRF, cross-site guard)
+- `POST /api/noticeboard/save`    — add, change or remove one notice (site-admin, CSRF, organisation-scoped, refused with 409 if it changed meanwhile)
 - `POST /api/noticeboard/upload`  — media upload (site-admin, CSRF, finfo MIME allowlist — #363)
 - `GET  /api/noticeboard/qr`      — QR PNG/SVG (authed, host-pinned)
 

@@ -149,16 +149,29 @@ if ($hasVenueOverlay === true) {
                     // #777: a reading, printed as it is -- see the bucketing above.
                     $evStart = \Portal\Core\I18n::wallClockReading((string) $ev['startDateTime']);
                     $isAllDay = (int) ($ev['isAllDay'] ?? 0) === 1;
+                    // A timed event over several days shows its start time on
+                    // its first day only; printing "19:00" on the third day of
+                    // a weekend away said it began at 19:00 that day.
+                    $continues  = $k !== substr((string) $ev['startDateTime'], 0, 10);
+                    $statusWord = $eventStatusWord($ev);
                     ?>
                     <a class="portal-cal-month-pill"
                        href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                        style="--ev-color: <?php echo $esc($eventColor($ev)); ?>;"
                        title="<?php echo $esc((string) $ev['eventName']); ?>">
-                        <?php if ($isAllDay === false): ?>
+                        <?php if ($isAllDay === false && $continues === false): ?>
                             <span class="portal-cal-month-pill-time"><?php echo $esc((string) $evStart?->format('H:i')); ?></span>
                         <?php endif; ?>
                         <span class="portal-cal-month-pill-name">
-                            <?php echo $esc((string) $ev['eventName']); ?>
+                            <?php if ($statusWord !== ''): ?>
+                                <s><?php echo $esc((string) $ev['eventName']); ?></s>
+                                <span class="badge <?php echo $statusWord === 'Cancelled' ? 'bg-danger' : 'bg-warning text-dark'; ?>"><?php echo $esc($statusWord); ?></span>
+                            <?php else: ?>
+                                <?php echo $esc((string) $ev['eventName']); ?>
+                            <?php endif; ?>
+                            <?php if ($isAllDay === false && $continues === true): ?>
+                                <span class="text-muted">(continues)</span>
+                            <?php endif; ?>
                         </span>
                     </a>
                 <?php endforeach; ?>

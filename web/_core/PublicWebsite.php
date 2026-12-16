@@ -407,9 +407,14 @@ final class PublicWebsite
         return [
             'sql'    => " AND {$a}.isDeleted = 0 AND {$a}.showOnWebsite = 1"
                 . " AND ({$a}.websiteFrom IS NULL OR {$a}.websiteFrom <= ?)"
-                . " AND ({$a}.websiteUntil IS NULL OR {$a}.websiteUntil >= ?)",
-            'types'  => 'ss',
-            'params' => [$today, $today],
+                . " AND ({$a}.websiteUntil IS NULL OR {$a}.websiteUntil >= ?)"
+                // A one-off notice whose own day has gone is not shown to the
+                // public, ticked or not (D-078). It stays on for the whole of
+                // its day, on the organisation's calendar. A weekly notice, and
+                // a one-off with no date, have no such day.
+                . " AND ({$a}.scheduleType <> 'once' OR {$a}.eventDate IS NULL OR {$a}.eventDate >= ?)",
+            'types'  => 'sss',
+            'params' => [$today, $today, $today],
         ];
     }
 

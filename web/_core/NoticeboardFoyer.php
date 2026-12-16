@@ -240,10 +240,15 @@ final class NoticeboardFoyer
             . 'FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?';
         $types  = 'i';
         $params = [$siteId];
+        $today = (new \DateTimeImmutable('now', new \DateTimeZone(Site::timezone($siteId))))->format('Y-m-d');
         if ($shows === 'all') {
-            $sql .= ' AND p.`isDeleted` = 0';
+            // Every notice on the board, except a one-off whose day has gone:
+            // the same date condition `PublicWebsite::posterWhere()` carries.
+            $sql .= ' AND p.`isDeleted` = 0'
+                . " AND (p.`scheduleType` <> 'once' OR p.`eventDate` IS NULL OR p.`eventDate` >= ?)";
+            $types   .= 's';
+            $params[] = $today;
         } else {
-            $today = (new \DateTimeImmutable('now', new \DateTimeZone(Site::timezone($siteId))))->format('Y-m-d');
             $rule  = PublicWebsite::posterWhere('p', $today);
             $sql   .= $rule['sql'];
             $types .= $rule['types'];

@@ -451,8 +451,6 @@ if ($stmt !== false) {
 //    default zone, so on the morning the clocks go forward a start inside the
 //    missing hour was printed an hour late. `wallClockReading()` gives an
 //    object that cannot move; it must never be compared with a real "now".
-$startDt = \Portal\Core\I18n::wallClockReading((string) $event['startDateTime']);
-$endDt   = $event['endDateTime'] !== null ? \Portal\Core\I18n::wallClockReading((string) $event['endDateTime']) : null;
 
 // 📋 Fetch RSVP data (logged-in users only)
 $userRsvp   = null;
@@ -940,22 +938,16 @@ endif;
             <div class="card mb-4">
                 <div class="card-header"><h5 class="mb-0"><i class="fa-regular fa-clock me-2"></i>When</h5></div>
                 <div class="card-body">
-                    <p class="mb-1">
+                    <?php
+                    // 🗓️ One sentence for the whole span, last day included.
+                    //    This printed the first date and two times, so a
+                    //    weekend away read "Friday, 18:00 - 15:00".
+                    //    eventSpanWords() builds no moment (#777).
+                    ?>
+                    <p class="mb-1" data-event-when>
                         <i class="fa-regular fa-calendar me-1 text-primary"></i>
-                        <?php /* #777: the DATE only. formatDate() runs strtotime(), and handed the time too it moved a reading inside a 23:00 gap (America/Nuuk) onto the next day. */ ?>
-                        <strong><?php echo htmlspecialchars(\Portal\Core\I18n::formatDate((string) $startDt?->format('Y-m-d'), 'long'), ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <strong><?php echo htmlspecialchars(\Portal\Core\I18n::eventSpanWords((string) $event['startDateTime'], $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1), ENT_QUOTES, 'UTF-8'); ?></strong>
                     </p>
-                    <?php if ($event['isAllDay'] !== '1' && (int) $event['isAllDay'] !== 1): ?>
-                        <p class="mb-1">
-                            <i class="fa-regular fa-clock me-1 text-primary"></i>
-                            <?php echo htmlspecialchars((string) $startDt?->format('g:i A'), ENT_QUOTES, 'UTF-8'); ?>
-                            <?php if ($endDt !== null): ?>
-                                &ndash; <?php echo htmlspecialchars($endDt->format('g:i A'), ENT_QUOTES, 'UTF-8'); ?>
-                            <?php endif; ?>
-                        </p>
-                    <?php else: ?>
-                        <p class="mb-1"><span class="badge bg-light text-dark">All Day Event</span></p>
-                    <?php endif; ?>
                     <p class="mb-0 small text-muted">
                         Timezone: <?php echo htmlspecialchars($event['timezone'], ENT_QUOTES, 'UTF-8'); ?>
                     </p>

@@ -21,6 +21,31 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Members can print or download the year planner: the whole year on one sheet or spread over
+  several, on A4, A3, A2 or A1, with a copy for a public noticeboard that leaves out members-only
+  events. It is on the calendar's Year view, under "Print or PDF".
+- Cancelled and postponed events now stay on the calendar, crossed through and marked, instead of disappearing. A cancelled event takes no new RSVPs.
+- An event over several days shows its last day and both times on its page and in the list, and draws sensibly in the month, week and day views.
+- Until an anti-robot check is set up (Admin, Captcha), only signed-in members can suggest an event. Visitors are told so. Once one is set up, the form is open to the public again.
+- "My Events" now links coordinators to the event hub, which they can use, instead of to an editing page that refused them.
+- The form for overriding or cancelling one date of a series has been removed: nothing ever read what it saved. Edit or cancel that date itself. (Database upgrade 309.)
+
+- Changing a repeating event's pattern from a later date no longer removes the dates before that date.
+- Importing events from a spreadsheet now asks whether dates are written day first or month first, and the preview shows
+  each date in words, with the reason beside any row it cannot read. A British 03/04/2027 was being imported as 4 March.
+- The noticeboard saves one notice at a time. Somebody with an old copy of the board open, or whose board did not
+  finish loading, can no longer hide other people's notices or replace them with the example posters.
+- If two people change the same notice, the second is told so instead of silently overwriting the first. Removing a
+  notice asks first, and a form that cannot be saved keeps what was typed and says why.
+- A removed notice's picture is kept for 30 days, and an uploaded picture that was never pinned for 24 hours.
+- Text-only posters are readable on a large screen; the lettering used to shrink to a few pixels.
+- A one-off notice stays on the board for the whole of its day, and comes off the board, the foyer screen and the
+  public website the day after.
+- The foyer screen writes dates in words and shows the name, date and place under a picture. Making a new foyer
+  link asks first, because it stops every screen using the old one.
+- The noticeboard's panels open above the portal's menu bar, its Privacy and Contact links go somewhere, and it no
+  longer asks Google for fonts.
+- For developers: the noticeboard API takes one notice per request. The old request that sent the whole board is refused.
 - Security: a Google sign-in is no longer matched to a member by e-mail address when Google itself says that address is not verified.
 - Security: a username chosen on an invitation can no longer be another member's e-mail address, which could make that member's own sign-in fail.
 - Security: a newsletter button or picture can no longer be given a script address, and the newsletter preview page now refuses to run scripts.

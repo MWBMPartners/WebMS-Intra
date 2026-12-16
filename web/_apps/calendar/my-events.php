@@ -63,8 +63,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="container py-4">
     <h1 class="h3 mb-3"><i class="fa-solid fa-calendar-check me-2 text-primary"></i>My Events</h1>
     <p class="text-muted">
-        Events you coordinate. Each one you can edit, manage RSVPs for, mark attendance on,
-        and assign crews to — without site-wide admin rights.
+        Events you coordinate. From each one's hub you can see RSVPs, mark attendance,
+        run jobs and crews, and message people. To change the event's details, ask an administrator.
     </p>
 
     <?php if (count($rows) === 0): ?>
@@ -101,11 +101,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-row-aside text-end">
                     <span class="badge <?php echo $statusBadge[$r['status']] ?? 'bg-secondary'; ?> mb-2"><?php echo htmlspecialchars(ucfirst((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                     <div>
-                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event/hub'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo (int) $r['eventID']; ?>" class="btn btn-outline-secondary btn-sm" title="Team Hub">
-                            <i class="fa-solid fa-people-roof"></i> Team Hub
-                        </a>
-                        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $r['eventID']; ?>" class="btn btn-outline-primary btn-sm" title="Manage">
-                            <i class="fa-solid fa-pen"></i> Manage
+                        <?php /* The hub is the one page a coordinator can use. A "Manage" button
+                                 stood beside this and led to the administrators' page, which
+                                 refused them. */ ?>
+                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event/hub'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo (int) $r['eventID']; ?>" class="btn btn-outline-primary btn-sm">
+                            <i class="fa-solid fa-people-roof"></i> Event hub
                         </a>
                     </div>
                 </div>

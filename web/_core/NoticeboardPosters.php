@@ -1,0 +1,291 @@
+<?php
+// Path: _core/NoticeboardPosters.php
+/**
+ * -----------------------------------------------------------------------------
+ * Noticeboard — one poster's fields, judged and shaped (#1162)
+ * -----------------------------------------------------------------------------
+ * The ONE place a poster sent to the noticeboard's save address is checked, and
+ * the ONE place a stored row becomes the JSON the board reads. Both
+ * `api/noticeboard/list` and `api/noticeboard/save` use it, so the notice a
+ * save hands back and the notice the next load shows cannot differ.
+ *
+ * WHY THE CHECKS REFUSE RATHER THAN CLEAN UP. The handler used to cut, default
+ * or skip whatever it did not like and answer "saved", so a person could type a
+ * notice, press Pin, be told nothing was wrong, and find it gone after a reload.
+ * Every refusal here names the field in ordinary words, because the message is
+ * shown to the person on the board, above the button they pressed.
+ *
+ * @package   Portal\Core
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @version   1.0.0
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/1162
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+namespace Portal\Core;
+
+final class NoticeboardPosters
+{
+    /** The nine filter words the board's own editor offers. */
+    public const CATEGORIES = [
+        'Music', 'Market', 'Workshop', 'Community', 'Family', 'Sport', 'Arts', 'Fundraiser', 'Other',
+    ];
+
+    /** The five shapes the editor's Shape list offers. */
+    public const ASPECTS = ['4/5', '3/4', '5/7', '1/1', '4/3'];
+
+    /** The columns a poster's JSON is built from, for a SELECT. */
+    public const COLUMNS = '`posterID`, `title`, `kicker`, `category`, `scheduleType`, `eventDate`, `weekday`, '
+        . '`eventTime`, `location`, `link`, `mediaType`, `mediaUrl`, `canvaUrl`, `thumbUrl`, '
+        . '`colorIndex`, `aspect`, `useSerif`, `showOverlay`, `revision`';
+
+    /**
+     * A database row in the shape the board reads.
+     *
+     * @param array<string, mixed> $row A row holding the COLUMNS above.
+     * @return array<string, mixed>
+     */
+    public static function shape(array $row): array
+    {
+        return [
+            'id'         => 'p' . (int) $row['posterID'],
+            'revision'   => (int) $row['revision'],
+            'title'      => $row['title'],
+            'kicker'     => $row['kicker'],
+            'category'   => $row['category'],
+            'schedule'   => $row['scheduleType'],
+            'date'       => $row['eventDate'] ?? '',
+            'weekday'    => $row['weekday'] !== null ? (int) $row['weekday'] : null,
+            'time'       => $row['eventTime'] !== null ? substr((string) $row['eventTime'], 0, 5) : '',
+            'location'   => $row['location'],
+            'link'       => $row['link'],
+            'mediaType'  => $row['mediaType'] === 'text' ? 'image' : $row['mediaType'],
+            'image'      => $row['mediaUrl'],
+            'canva'      => $row['canvaUrl'],
+            'thumb'      => $row['thumbUrl'],
+            'colorIndex' => (int) $row['colorIndex'],
+            'aspect'     => $row['aspect'],
+            'serif'      => (int) $row['useSerif'] === 1,
+            'overlay'    => (int) $row['showOverlay'] === 1,
+        ];
+    }
+
+    /**
+     * Judge one posted poster.
+     *
+     * @param array<mixed> $p The `poster` object from the request body.
+     * @return array{error: string}|array{values: array<string, mixed>}
+     */
+    public static function judge(array $p): array
+    {
+        $text = static function (string $key) use ($p): ?string {
+            $v = $p[$key] ?? '';
+            if ($v === null) {
+                return '';
+            }
+            return is_string($v) === true ? trim($v) : null;
+        };
+
+        $title = $text('title');
+        if ($title === null || $title === '') {
+            return ['error' => 'Give the notice a title.'];
+        }
+        if (mb_strlen($title) > 255) {
+            return ['error' => 'The title is too long: at most 255 characters.'];
+        }
+
+        $kicker = $text('kicker');
+        if ($kicker === null) {
+            return ['error' => 'The sub-label must be text.'];
+        }
+        if (mb_strlen($kicker) > 120) {
+            return ['error' => 'The sub-label is too long: at most 120 characters.'];
+        }
+
+        $location = $text('location');
+        if ($location === null) {
+            return ['error' => 'The location must be text.'];
+        }
+        if (mb_strlen($location) > 255) {
+            return ['error' => 'The location is too long: at most 255 characters.'];
+        }
+
+        $category = $text('category');
+        if ($category === '') {
+            $category = 'Other';
+        }
+        if ($category === null || in_array($category, self::CATEGORIES, true) === false) {
+            return ['error' => 'Choose a category from the list: ' . implode(', ', self::CATEGORIES) . '.'];
+        }
+
+        $schedule = $text('schedule');
+        if ($schedule === '') {
+            $schedule = 'once';
+        }
+        if ($schedule !== 'once' && $schedule !== 'weekly') {
+            return ['error' => 'Choose either a one-off date or a weekly day.'];
+        }
+
+        // A date is checked as TEXT and with checkdate(), and stored as written.
+        // Never strtotime(): that rolls 31 February into March (#777).
+        $date = null;
+        if ($schedule === 'once') {
+            $raw = $text('date');
+            if ($raw === null) {
+                return ['error' => 'The date is not a real date.'];
+            }
+            if ($raw !== '') {
+                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) !== 1
+                    || (int) $m[1] < 1000
+                    || checkdate((int) $m[2], (int) $m[3], (int) $m[1]) === false
+                ) {
+                    return ['error' => 'The date is not a real date.'];
+                }
+                $date = $raw;
+            }
+        }
+
+        $weekday = null;
+        if ($schedule === 'weekly') {
+            $raw = $p['weekday'] ?? null;
+            if (is_string($raw) === true && preg_match('/^[0-6]$/', $raw) === 1) {
+                $raw = (int) $raw;
+            }
+            if (is_int($raw) === false || $raw < 0 || $raw > 6) {
+                return ['error' => 'Choose the day of the week the notice repeats on.'];
+            }
+            $weekday = $raw;
+        }
+
+        // A time written on a form is a reading on a clock: kept as text.
+        $time = null;
+        $raw  = $text('time');
+        if ($raw === null || ($raw !== '' && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $raw) !== 1)) {
+            return ['error' => 'The time must be hours and minutes on the 24-hour clock, such as 19:30.'];
+        }
+        if ($raw !== '') {
+            $time = $raw . ':00';
+        }
+
+        $link = $text('link');
+        if ($link === null) {
+            return ['error' => 'The link must be a web address starting with https://.'];
+        }
+        if ($link !== '' && preg_match('#^https?://[^/\s]+\S*$#i', $link) !== 1) {
+            if (preg_match('#^[a-z0-9-]+(\.[a-z0-9-]+)+(/\S*)?$#i', $link) === 1) {
+                $link = 'https://' . $link;
+            } else {
+                return ['error' => 'The link must be a web address starting with https://.'];
+            }
+        }
+        if (mb_strlen($link) > 1024) {
+            return ['error' => 'The link is too long: at most 1024 characters.'];
+        }
+
+        // The shape: the editor's own five, or the ratio a Canva embed code
+        // gives (the board works that out as a number with four decimals).
+        $aspect = $text('aspect');
+        if ($aspect === '') {
+            $aspect = '4/5';
+        }
+        if ($aspect === null
+            || (in_array($aspect, self::ASPECTS, true) === false && preg_match('/^\d{1,3}\.\d{1,4}$/', $aspect) !== 1)
+        ) {
+            return ['error' => 'Choose a shape from the list.'];
+        }
+
+        $colorIndex = $p['colorIndex'] ?? 0;
+        if (is_string($colorIndex) === true && preg_match('/^[0-7]$/', $colorIndex) === 1) {
+            $colorIndex = (int) $colorIndex;
+        }
+        if (is_int($colorIndex) === false || $colorIndex < 0 || $colorIndex > 7) {
+            return ['error' => 'Choose one of the eight colours.'];
+        }
+
+        $image = $text('image');
+        $canva = $text('canva');
+        $thumb = $text('thumb');
+        if ($image === null || $canva === null || $thumb === null) {
+            return ['error' => 'The picture, video or Canva address must be text.'];
+        }
+        if (str_starts_with($image, 'data:') === true) {
+            return ['error' => 'Upload files via the media library; data: URIs are not accepted here'];
+        }
+
+        // 🛡️ Scheme allowlist for media — http(s) absolute or root-relative only
+        //    (LivePrompt ctaUrl precedent, PR #358). Anything else is stored as
+        //    empty, as it always has been.
+        $safeUrl = static function (string $u): string {
+            return preg_match('#^(https?://|/)#i', $u) === 1 ? $u : '';
+        };
+        $image = $safeUrl($image);
+        $thumb = $safeUrl($thumb);
+        if ($canva !== '' && preg_match('#^https://www\.canva\.com/#i', $canva) !== 1) {
+            $canva = '';
+        }
+        foreach (['picture or video address' => $image, 'Canva address' => $canva, 'thumbnail address' => $thumb] as $what => $v) {
+            if (mb_strlen($v) > 1024) {
+                return ['error' => 'The ' . $what . ' is too long: at most 1024 characters.'];
+            }
+        }
+
+        // mediaType follows what is actually there; the client's word only
+        // decides between a picture and a video.
+        $mediaType = ($p['mediaType'] ?? 'image') === 'video' ? 'video' : 'image';
+        if ($canva !== '') {
+            $mediaType = 'canva';
+        } elseif ($image === '') {
+            $mediaType = 'text';
+        }
+
+        return ['values' => [
+            'title'      => $title,
+            'kicker'     => $kicker,
+            'category'   => $category,
+            'schedule'   => $schedule,
+            'date'       => $date,
+            'weekday'    => $weekday,
+            'time'       => $time,
+            'location'   => $location,
+            'link'       => $link,
+            'mediaType'  => $mediaType,
+            'image'      => $image,
+            'canva'      => $canva,
+            'thumb'      => $thumb,
+            'colorIndex' => $colorIndex,
+            'aspect'     => $aspect,
+            'serif'      => empty($p['serif']) === false ? 1 : 0,
+            'overlay'    => empty($p['overlay']) === false ? 1 : 0,
+        ]];
+    }
+
+    /**
+     * When a notice happens, in words: "Sun 8 Nov, 10:45am", "Every Sunday,
+     * 10:45am", or an empty string when it has neither a day nor a time.
+     *
+     * The stored date and time are readings on a clock, so they are formatted
+     * as text through I18n and never turned into a moment (#777).
+     *
+     * @param array<string,mixed> $row scheduleType, eventDate, weekday, eventTime
+     */
+    public static function whenWords(array $row): string
+    {
+        $time  = substr((string) ($row['eventTime'] ?? ''), 0, 5);
+        $clock = preg_match('/^\d{2}:\d{2}$/', $time) === 1
+            ? I18n::formatClockDateTime('2000-01-01 ' . $time, 'g:ia') : '';
+        $day = '';
+        if (($row['scheduleType'] ?? '') === 'weekly') {
+            $names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            $name  = ($row['weekday'] ?? null) !== null ? ($names[(int) $row['weekday']] ?? '') : '';
+            $day   = $name !== '' ? 'Every ' . $name : '';
+        } elseif ((string) ($row['eventDate'] ?? '') !== '') {
+            $day = I18n::formatClockDateTime((string) $row['eventDate'] . ' 00:00', 'D j M');
+        }
+
+        return $day !== '' && $clock !== '' ? $day . ', ' . $clock : $day . $clock;
+    }
+}

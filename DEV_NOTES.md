@@ -5590,6 +5590,34 @@ a standalone/local deployment with no host) is untouched.
 this rename forward again, or (better) rename the hook to `upload` in the
 source component itself so a regeneration doesn't silently revert it.
 
+### Deliberate hand-edit exception (#1162 — one notice per save)
+
+`dc-runtime` and the Claude Design source are not in this repository, so these edits were made in the generated bundle
+(approved as a marked exception). **A regeneration reverts all of them** unless they are carried into the source first
+(#1106). The note on line 1 of the file lists them; `tools/noticeboard-board-browser-selftest.mjs` checks the ones a
+person would notice (not every line: for example only the title's `maxlength` is read).
+
+1. With a host, the board starts with no posters (`posters: null`): no example posters, no `localStorage` copy.
+2. While the board is loading, Add and Edit do nothing. A failed load leaves Add working: an add cannot touch any other notice.
+3. Saving the form calls `host.savePoster(p)` and closes only on `ok`; the stored notice replaces the temporary one.
+   While the answer is out, `openAdd` and `openEdit` are refused: the answer is applied to the form on screen, and a
+   form opened meanwhile would otherwise be sent as a change to the notice being saved, replacing it.
+4. Removing asks `window.confirm` first and calls `host.removePoster(p)`.
+5. The form shows a refusal in a `role="alert"` line and disables Save while a request is running.
+6. A text poster's padding is `8%`, not `8cqw`: with `cqw` on the container's own element the unit resolved against the
+   page width, so the lettering shrank to about 4px on a wide screen.
+7. A failed upload is reported in the form's error line rather than an `alert()`.
+8. `isPast()`: a one-off notice is past only after 23:59:59 on its date, whatever its time.
+9. The fixed layers use z-index 1030 to 1050: above the portal's top bar (1020), below a Bootstrap modal (1055).
+10. The file picker's `accept` lists only what `api/upload.php` takes, and the line under it says where pictures are kept.
+11. Footer: Privacy and Contact are bound to `props.privacyUrl` / `props.contactUrl`; "Terms of use" is gone.
+12. No Google Fonts links in the template (and no `@import` in `noticeboard.css`, which is also generated); #1093.
+13. 26px under the filter chips: the corkboard's frame is a 17px shadow drawn outside the board.
+14. `maxlength` on title, sub-label, location and link, matching `NoticeboardPosters::judge()`.
+
+The host side is `_apps/noticeboard/index.php` (one request at a time, uploads included, because each spends the form
+token). Field rules and the shape of a notice live once, in `_core/NoticeboardPosters.php`.
+
 ### React hosting
 
 React 18.3.1 UMD is **self-hosted** at `web/public_html/assets/vendor/react/`:
@@ -5610,7 +5638,7 @@ Extensions are per-page — the underlying `default-src / img-src / frame-src` r
 
 ### Typography (#361 — self-hosted)
 
-The generated bundle template still injects a `fonts.googleapis.com` stylesheet (Bricolage Grotesque / Instrument Serif / IBM Plex Mono / IBM Plex Sans) and the generated `noticeboard.css` still carries the matching `@import url(https://fonts.googleapis.com/...)`. The portal CSP does not allowlist Google Fonts (self-hosting stance, PR #356), so both of those remain **dead under CSP** — every request they'd make is blocked. They're left in place rather than hand-edited, per the "generated — do not edit" rule above; harmless once the fonts are self-hosted (below), since a broken/blocked `@import` just does nothing.
+(Superseded by hand-edit 12 above: both Google Fonts requests are removed.) The generated bundle template used to inject a `fonts.googleapis.com` stylesheet (Bricolage Grotesque / Instrument Serif / IBM Plex Mono / IBM Plex Sans) and the generated `noticeboard.css` still carries the matching `@import url(https://fonts.googleapis.com/...)`. The portal CSP does not allowlist Google Fonts (self-hosting stance, PR #356), so both of those remain **dead under CSP** — every request they'd make is blocked. They're left in place rather than hand-edited, per the "generated — do not edit" rule above; harmless once the fonts are self-hosted (below), since a broken/blocked `@import` just does nothing.
 
 As of #361, all four families are **self-hosted** instead of falling back to `system-ui`:
 
@@ -25295,6 +25323,7 @@ D-174 residual: `ErrorMonitor::currentUrl()` sends the page's whole address to a
 
 ### The noticeboard's host keeps the form token current (#1141)
 
+- **Since #1162 the bundle calls `host.savePoster()` / `host.removePoster()`; `host.save()` only refuses.** As it was:
 - The bundle calls `host.save()` and swallows rejections (`Promise.resolve(h.save(posters)).catch(() => {})`), so the host's
   `save()` never rejects and reports through a DOM notice (`#noticeboard-save-failed`, `role=alert`, `textContent` only). A host that
   captures `window.NoticeboardHost.csrf` once is the #768 fault again: copy the nearest pattern (`Portal.csrf` +
@@ -25374,3 +25403,36 @@ has are not proof (files have been renamed and deleted). `Maintenance::recordVer
 because the request's settings may predate a newer package's record; test A6 makes that moment with a trigger. The read
 and the write are still two statements. Not seen: a newer package whose newest file has the same number and the same
 version. Test: section A of `tools/upgrade-pages-selftest.php`.
+
+### The calendar import's date order
+`strtotime()` reads `03/04/2027` month first. Step 0 of `$fmtClockRaw` in `calendar/manage/import.php` rewrites a leading
+`d/m/yyyy` (or `.` or `-`) to `yyyy-mm-dd` in the order chosen on the upload form (`$dateOrder`, bound by reference) and
+refuses a two-digit year; the later steps are unchanged and see an ISO date. Such cells no longer reach the loose
+`strtotime()` step, so K07's skipped-hour cells for that step are written with the month in words.
+
+### A pattern change has a first day
+`SeriesRepattern::plan()` takes `$firstNewDay` (the anchor's day). An unwanted date on an earlier day goes to `keep` with
+`KEPT_BEFORE_NEW_START`; without it every date before the anchor read as "the pattern no longer wants this". Tests: C5 of
+`tools/series-repattern-selftest.php`, R28b of `tools/event-repeat-pages-selftest.php`.
+
+### Calendar pages, December 2026: what was found (C1c)
+
+- `tblEventOccurrenceOverrides` was written by a page and read by nothing. A form whose Save works and whose effect is nil looks finished; the table is kept and the form is gone (migration 309).
+- A robot-check provider protects the sign-in form as well as public forms. A self-test that names a provider to open the suggestion form must name it only for that request, or every later sign-in in the test fails with a 200.
+- `I18n::formatClockTime()` is fixed at "7:00 PM" and does not read `display.timeFormat`. `I18n::eventSpanWords()` reads the setting.
+
+## The year planner on paper
+
+`Portal\Core\YearPlanner` builds one markup that dompdf and a browser both draw; `_apps/calendar/year-planner.php` is
+the only caller and holds the members-only rule. Four things were found by rendering and measuring, not by reading:
+
+- **dompdf adds a cell's padding and border on top of its width** (about 1mm a column), and ignores `<col>` widths. The
+  `.yp-num` / `.yp-day` widths are 1.05mm short of their share for that reason.
+- **dompdf will not make a column narrower than its longest unbroken line**, so lines are cut in PHP to a deliberately
+  generous character width. Too generous a count pushes December off a twelve-month sheet, silently: the PDF still has
+  one page. `tools/year-planner-selftest.php` therefore measures the right-hand and bottom extent of what is drawn,
+  not only the page count.
+- **The table needs its own small font size and line height**, or every line box keeps the body's 12pt strut and rows 30
+  and 31 fall onto a second page.
+- **`@page { size: A1 }` is not CSS a browser knows** (A2 neither); Chromium prints on its default paper. The size is
+  written in millimetres, and `tools/year-planner-print-selftest.mjs` checks the paper as well as the page count.

@@ -24,6 +24,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\EventDateRange;
+use Portal\Core\EventSuggestions;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -116,6 +117,10 @@ $errorCodes = [
 $errorCode   = isset($_GET['err']) === true && is_string($_GET['err']) === true ? $_GET['err'] : '';
 $errorText   = $errorCodes[$errorCode] ?? '';
 
+// 🚪 Members only until an anti-robot check is set up (owner, 16 December
+//    2026). calendar/submit-save asks the same question before it saves.
+$mayUseForm = EventSuggestions::mayUseForm($mysqli, $siteId, $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0);
+
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
 // 📦 The anti-robot provider's own script. Missing entirely until now, so
@@ -157,6 +162,17 @@ if ($captchaOn === true) {
             <?php endif; ?>
         </div>
         <a href="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i> Back to calendar</a>
+    <?php elseif ($mayUseForm === false): ?>
+        <div class="alert alert-info" data-suggest-members-only>
+            Only members can suggest an event at the moment.
+            <?php if ($isLoggedIn === false): ?>
+                If you are a member, please sign in first.
+            <?php endif; ?>
+        </div>
+        <?php if ($isLoggedIn === false): ?>
+            <a href="<?php echo htmlspecialchars(Site::url('login') . '?redirect=' . urlencode(Site::url('calendar/submit')), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">Sign in</a>
+        <?php endif; ?>
+        <a href="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Back to calendar</a>
     <?php else: ?>
         <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/submit-save'), ENT_QUOTES, 'UTF-8'); ?>" autocomplete="off">
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">

@@ -127,7 +127,7 @@
 declare(strict_types=1);
 
 const RESULT_MARK     = '@@time-zones-selftest-result@@';
-const EXPECTED_CHECKS = 328;  // + one in part P (#1029: P19b) on the 327 before: + two in part L (#1041 round 3: L25, L26) on the 325 before: + four in part L (#1041 round 2: L21-L24) on the 321 before: + six in part L (#1041: L15-L20) on the 315 before: + six in part X (#824: X18m-X18r) on the 309 before: + six in part L round 2 (L04a, L04, L05, L06, L10b, L12b) on the 303 before: + nine in part L (#1024: L00-L03; #1028: L10-L14) on the 294 before: + five in part X (#811: X20-X24) and thirteen in part P (#945: P17b-P17n) on the 276 before: + twenty-three in part Q (#942: Q00-Q08, Q09a, Q09, Q10, Q10b, Q10c, Q11-Q19) on the 253 before: + two in part N (#937: N10b, N10c) on the 251 before: + forty-seven in part P (#935, #936: P00-P07, six P08, P09-P41) on the 204 before: + eighteen in part N (#782: N00-N17) on the 186 that follow: 134 + six (r7) + three (r8) + two (r9) + three W09i-W09k (r10) + thirteen in part X (#777 part two, #783) + fourteen in part X (#804, #805, #806: X03b-X03e, X10-X19) + eleven in part X (#812, #819: X18b-X18l)
+const EXPECTED_CHECKS = 331;  // + three W07g-W07i (the date order on the file import) on the 328 before: + one in part P (#1029: P19b) on the 327 before: + two in part L (#1041 round 3: L25, L26) on the 325 before: + four in part L (#1041 round 2: L21-L24) on the 321 before: + six in part L (#1041: L15-L20) on the 315 before: + six in part X (#824: X18m-X18r) on the 309 before: + six in part L round 2 (L04a, L04, L05, L06, L10b, L12b) on the 303 before: + nine in part L (#1024: L00-L03; #1028: L10-L14) on the 294 before: + five in part X (#811: X20-X24) and thirteen in part P (#945: P17b-P17n) on the 276 before: + twenty-three in part Q (#942: Q00-Q08, Q09a, Q09, Q10, Q10b, Q10c, Q11-Q19) on the 253 before: + two in part N (#937: N10b, N10c) on the 251 before: + forty-seven in part P (#935, #936: P00-P07, six P08, P09-P41) on the 204 before: + eighteen in part N (#782: N00-N17) on the 186 that follow: 134 + six (r7) + three (r8) + two (r9) + three W09i-W09k (r10) + thirteen in part X (#777 part two, #783) + fourteen in part X (#804, #805, #806: X03b-X03e, X10-X19) + eleven in part X (#812, #819: X18b-X18l)
 
 // =============================================================================
 // 🧒 THE CHILD PROCESS
@@ -1574,6 +1574,46 @@ $withoutConsumingIds(static function () use ($adminJar, $newest): void {
         'preview ' . said($preview6) . '; made ' . $newest('Selftest zones import mixed backwards')
     );
     @unlink($csvMixedBack);
+
+    // W07g-W07i — a British file, over the real page. `03/04/2028` is 3 April
+    // day first and 4 March month first; before the upload form asked, it was
+    // always stored as 4 March. The preview must say which, in words, and the
+    // confirm must read the file the same way as the preview did.
+    foreach ([
+        ['W07g', 'dmy', '2028-04-03 19:00:00', 'Mon 3 Apr 2028, 19:00'],
+        ['W07h', 'mdy', '2028-03-04 19:00:00', 'Sat 4 Mar 2028, 19:00'],
+    ] as [$label, $order, $wantStored, $wantWords]) {
+        $name     = 'Selftest zones import order ' . $order;
+        $csvOrder = tempnam(sys_get_temp_dir(), 'tzorder') . '.csv';
+        file_put_contents($csvOrder, "eventName,startDateTime,status\n\"" . $name . "\",03/04/2028 19:00,published\n");
+        $orderPage    = req($adminJar, 'GET', '/calendar/manage/import')['body'];
+        $orderPreview = req($adminJar, 'POST', '/calendar/manage/import', ['csrf_token' => token($orderPage), 'action' => 'preview', 'dateOrder' => $order], ['files' => ['csv_file' => $csvOrder]]);
+        $orderConfirm = req($adminJar, 'POST', '/calendar/manage/import', ['csrf_token' => token($orderPreview['body']), 'action' => 'confirm', 'dateOrder' => $order]);
+        $orderId      = $newest($name);
+        $orderStored  = one('SELECT startDateTime FROM tblEvents WHERE eventID = ?', 'i', [$orderId]);
+        ok(
+            $label . ' a file read ' . ($order === 'dmy' ? 'day' : 'month') . ' first: the preview shows the date in words and the confirm stores that date',
+            str_contains($orderPage, 'Dates in this file are written') === true
+                && str_contains($orderPreview['body'], $wantWords) === true
+                && str_contains($orderPreview['body'], 'name="dateOrder" value="' . $order . '"') === true
+                && ($orderStored['startDateTime'] ?? '') === $wantStored,
+            'preview ' . said($orderPreview) . ', confirm ' . said($orderConfirm) . '; stored ' . json_encode($orderStored)
+        );
+        q('DELETE FROM tblEvents WHERE eventID = ?', 'i', [$orderId]);
+        @unlink($csvOrder);
+    }
+
+    $csvBad = tempnam(sys_get_temp_dir(), 'tzbad') . '.csv';
+    file_put_contents($csvBad, "eventName,startDateTime,status\n\"Selftest zones import impossible\",31/02/2028 19:00,published\n");
+    $badPage    = req($adminJar, 'GET', '/calendar/manage/import')['body'];
+    $badPreview = req($adminJar, 'POST', '/calendar/manage/import', ['csrf_token' => token($badPage), 'action' => 'preview', 'dateOrder' => 'dmy'], ['files' => ['csv_file' => $csvBad]]);
+    ok(
+        'W07i an impossible day is refused, and the preview prints the reason rather than only counting it',
+        $newest('Selftest zones import impossible') === 0
+            && str_contains($badPreview['body'], '<li>startDateTime 31/02/2028 is not a real date (reading the day first)</li>') === true,
+        'preview ' . said($badPreview)
+    );
+    @unlink($csvBad);
 });
 
 // ---- the events API ---------------------------------------------------------------
@@ -2856,9 +2896,8 @@ $withoutConsumingIds(static function () use ($adminJar, $xMemberJar, $creds): vo
     $eventPage = req($adminJar, 'GET', '/calendar/event?slug=' . $skipSlug);
     $eventText = words($eventPage['body']);
     ok(
-        'X01 the event page prints the stored 2:30 AM, not the 3:30 AM the old new DateTime() made of it',
-        $eventPage['status'] === 200 && str_contains($eventText, '2:30 AM') === true && str_contains($eventText, '3:30 AM') === false
-            && str_contains($eventText, 'Sunday, 24 September 2028') === true,
+        'X01 the event page prints the stored 02:30, not the 03:30 the old new DateTime() made of it',
+        $eventPage['status'] === 200 && str_contains($eventText, 'Sunday 24 September 2028, 02:30') === true && str_contains($eventText, '03:30') === false,
         said($eventPage) . '; ' . substr($eventText, max(0, (int) strpos($eventText, 'When') - 10), 220)
     );
     $month = req($adminJar, 'GET', '/calendar?view=month&date=2028-09');
@@ -2921,9 +2960,9 @@ $withoutConsumingIds(static function () use ($adminJar, $xMemberJar, $creds): vo
     $list     = req($adminJar, 'GET', '/calendar?view=list&q=' . rawurlencode($skipName));
     $listText = words($list['body']);
     ok(
-        'X04 the list view prints 2:30 AM and the right date',
-        $list['status'] === 200 && str_contains($listText, $skipName) === true && str_contains($listText, '2:30 AM') === true
-            && str_contains($listText, '3:30 AM') === false && str_contains($listText, 'Sunday, 24 September 2028') === true,
+        'X04 the list view prints 02:30 and the right date',
+        $list['status'] === 200 && str_contains($listText, $skipName) === true
+            && str_contains($listText, 'Sunday 24 September 2028, 02:30') === true && str_contains($listText, '03:30') === false,
         said($list) . '; ' . substr($listText, max(0, (int) strpos($listText, $skipName) - 10), 200)
     );
     $landing = req('', 'GET', '/e/' . $landSlug);

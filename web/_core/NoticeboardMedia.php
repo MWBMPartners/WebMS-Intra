@@ -40,8 +40,20 @@ namespace Portal\Core;
 
 class NoticeboardMedia
 {
-    /** Grace window (minutes) before an orphaned upload becomes eligible for cleanup. */
-    private const GRACE_MINUTES = 30;
+    /**
+     * How long an upload that no notice has claimed yet is left alone. A day,
+     * not minutes: somebody filling in the form for a while must not lose their
+     * picture because another administrator saved a different notice (#1162).
+     */
+    private const UNATTACHED_GRACE_HOURS = 24;
+
+    /**
+     * How long a REMOVED notice's picture is kept, counted from `deletedAt`
+     * (UTC). Removing a notice must not destroy the only copy of its poster the
+     * same minute. A notice removed before migration 308 has no `deletedAt`,
+     * and nobody knows how long ago it went, so its file is KEPT.
+     */
+    private const DELETED_KEEP_DAYS = 30;
 
     /**
      * Extract the storedName token from one of our OWN /noticeboard/media
@@ -111,8 +123,8 @@ class NoticeboardMedia
 
     /**
      * Delete files + rows for uploads that are orphaned: unattached
-     * (posterID IS NULL) or attached to a now soft-deleted poster, AND past
-     * the grace window. A live poster's mediaUrl is re-checked directly
+     * (posterID IS NULL) for more than a day, or attached to a poster that was
+     * removed more than 30 days ago (a removal with no recorded moment is kept). A live poster's mediaUrl is re-checked directly
      * before any delete (never remove a file still referenced by a live
      * poster, even if the posterID link is stale for some reason). Every
      * step is best-effort — a failure here is logged, never thrown, so it
@@ -127,15 +139,16 @@ class NoticeboardMedia
         try {
             $db = App::db();
 
-            // 🔍 Candidates: unattached, or attached to a soft-deleted poster —
-            //    either way, past the grace window.
+            // 🔍 Candidates: unattached for over a day, or attached to a poster
+            //    removed over 30 days ago. `deletedAt IS NULL` never qualifies.
             $stmt = $db->prepare(
                 'SELECT u.uploadID, u.storedName '
                 . 'FROM tblNoticeboardUploads u '
                 . 'LEFT JOIN tblNoticeboardPosters p ON p.posterID = u.posterID '
                 . 'WHERE u.siteID = ? '
-                . '  AND (u.posterID IS NULL OR p.isDeleted = 1) '
-                . '  AND u.createdAt < (NOW() - INTERVAL ' . self::GRACE_MINUTES . ' MINUTE)'
+                . '  AND ((u.posterID IS NULL AND u.createdAt < (NOW() - INTERVAL ' . self::UNATTACHED_GRACE_HOURS . ' HOUR)) '
+                . '    OR (p.`isDeleted` = 1 AND p.`deletedAt` IS NOT NULL '
+                . '        AND p.`deletedAt` < (UTC_TIMESTAMP() - INTERVAL ' . self::DELETED_KEEP_DAYS . ' DAY)))'
             );
             if ($stmt === false) {
                 return;

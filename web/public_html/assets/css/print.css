@@ -159,8 +159,16 @@
         page-break-inside: avoid;
     }
 
-    /* 📐 Landscape mode for explicit-landscape pages */
-    .print-landscape @page {
-        size: A4 landscape;
+    /* 🗓️ The calendar's year view, printed straight from the browser: the whole
+       grid across the page instead of the first few months. A better print is
+       at /calendar/year-planner, which chooses the paper and the sheets.
+       (A rule of the form `.some-class @page` used to stand here. It is not
+       valid CSS and never did anything.) */
+    .portal-cal-yearplan-scroll {
+        overflow: visible !important;
+    }
+    .portal-cal-yearplan-grid {
+        min-width: 0 !important;
+        font-size: 6pt !important;
     }
 }

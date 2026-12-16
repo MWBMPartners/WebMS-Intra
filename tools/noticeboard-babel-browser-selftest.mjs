@@ -23,13 +23,14 @@
  * Section B is the SAME run WITHOUT the stub: it must see the unpkg request. That
  * is what proves section A could have failed.
  *
- * Sections C and D (#1141) use the same real index.php for the HOST'S OWN save():
+ * Sections C and D (#1141, #1162) use the same real index.php for the HOST'S OWN
+ * savePoster():
  * the host script is lifted out of the page (PHP echoes replaced by fixed values),
  * run beside the real portal.js against a stand-in save address that answers
  * like api/noticeboard/save (it refuses a token it did not hand out and rotates
- * the token on every accepted post). C does two saves in one visit and asserts
- * both are accepted, the second carrying the replacement; D makes the server
- * refuse and asserts the person is told. The stand-in is NOT the real handler
+ * the token on every accepted post). C does three saves in one visit and asserts
+ * all are accepted, each carrying the replacement; D makes the server refuse and
+ * asserts the host hands the board the reason to show. The stand-in is NOT the real handler
  * (tools/noticeboard-save-selftest.php drives that).
  *
  * `unpkg.com` is mapped to a dead local address with `--host-resolver-rules`, so
@@ -101,6 +102,9 @@ async function hostFromRealPage() {
     if (hit === undefined) { return null; }
     return hit[1]
         .replace(/<\?php echo json_encode\(\$csrf\); \?>/g, '"tok0"')
+        .replace(/<\?php echo json_encode\(\(string\)[\s\S]*?\?>/g, '"Test Church"')
+        .replace(/<\?php echo json_encode\(Site::url\('privacy'\)[\s\S]*?\?>/g, '"/privacy"')
+        .replace(/<\?php\s+\$supportEmail[\s\S]*?\?>/g, '"mailto:office@example.test"')
         .replace(/<\?php echo \$isAdmin === true \? 'true' : 'false'; \?>/g, 'true')
         .replace(/<\?php echo Router::urlForScript\('([^']+)'\); \?>/g, '/$1')
         .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
@@ -131,6 +135,13 @@ ${stub === null ? '' : `<script>${stub}</script>`}
 </body></html>`;
 }
 
+/**
+ * A value written into script text that the browser will evaluate. JSON.stringify
+ * alone leaves `<`, U+2028 and U+2029 as they are, so those are escaped too.
+ */
+const jsValue = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+
 class Browser {
     constructor(ws) {
         this.ws = ws; this.next = 1; this.waiting = new Map(); this.session = null;
@@ -146,7 +157,7 @@ class Browser {
                 this.console.push((msg.params.args ?? []).map((a) => a.value ?? a.description ?? '?').join(' ')); return;
             }
             const resolver = this.waiting.get(msg.id);
-            if (resolver !== undefined) { this.waiting.delete(msg.id); resolver(msg); }
+            if (typeof resolver === 'function') { this.waiting.delete(msg.id); resolver(msg); }
         });
     }
     send(method, params = {}, useSession = true) {
@@ -246,7 +257,7 @@ async function main() {
             for await (const chunk of request) { body += chunk; }
             await new Promise((r) => setTimeout(r, fake.delayMs));
             const sent = request.headers['x-csrf-token'];
-            const titles = (JSON.parse(body).posters ?? []).map((p) => p.title);
+            const titles = [JSON.parse(body).poster?.title];
             const reply = (code, payload) => { fake.inFlight -= 1; answer.writeHead(code, { 'Content-Type': 'application/json' }); answer.end(JSON.stringify(payload)); };
             if (fake.failWith !== null) {
                 fake.seen.push({ sent, titles, accepted: false });
@@ -258,7 +269,7 @@ async function main() {
             }
             fake.n += 1; fake.token = `tok${fake.n}`;
             fake.seen.push({ sent, titles, accepted: true });
-            reply(200, { status: 'ok', data: { saved: true }, meta: { csrfToken: fake.token } }); return;
+            reply(200, { status: 'ok', data: { poster: { id: `p${fake.n}`, revision: 1, title: titles[0] }, clientId: null }, meta: { csrfToken: fake.token } }); return;
         }
         if (pathname === '/with.html' || pathname === '/without.html') {
             answer.writeHead(200, { 'Content-Type': types['.html'] });
@@ -297,7 +308,7 @@ async function main() {
         for (let i = 0; i < 200; i += 1) {
             try {
                 const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${chosen}/json/version`)).json()).webSocketDebuggerUrl;
+                wsUrl = (await (await fetch(`http://127.0.0.1:${Number.parseInt(chosen, 10)}/json/version`)).json()).webSocketDebuggerUrl;
                 break;
             } catch { await new Promise((r) => setTimeout(r, 100)); }
         }
@@ -337,7 +348,7 @@ async function main() {
         await browser.evaluate(`
             window.__done = 0;
             ['one', 'two', 'three'].forEach(function (t) {
-                Promise.resolve(window.NoticeboardHost.save([{ id: 'p' + t, title: t }])).then(function () { window.__done += 1; });
+                window.NoticeboardHost.savePoster({ title: t }).then(function (res) { if (res.ok === true) { window.__done += 1; } });
             });
             return 1;`);
         await browser.waitFor('return window.__done === 3;', 'the three saves to finish');
@@ -346,19 +357,21 @@ async function main() {
         check('C3 each carried the replacement the answer before it handed back', fake.seen.map((x) => x.sent), ['tok0', 'tok1', 'tok2']);
         check('C4 only one save was ever in flight at a time', fake.maxInFlight, 1);
         check('C5 the page now holds the latest token (meta tag)', await browser.evaluate('return window.Portal.csrf();'), 'tok3');
-        check('C6 no failure notice is showing', await browser.evaluate('return document.getElementById("noticeboard-save-failed") === null;'), true);
+        check('C6 no failure notice is showing above the board', await browser.evaluate('return document.getElementById("noticeboard-save-failed") === null;'), true);
 
-        console.log('D. A refused save is told to the person');
-        fake.failWith = 'Could not save noticeboard';
-        await browser.evaluate('window.__done = 0; Promise.resolve(window.NoticeboardHost.save([{ id: "px", title: "x" }])).then(function () { window.__done = 1; }); return 1;');
-        await browser.waitFor('return window.__done === 1;', 'the refused save to finish');
-        const shown = await browser.evaluate('var n = document.getElementById("noticeboard-save-failed"); return n === null ? null : [n.textContent, n.getAttribute("role")];');
-        check('D1 a notice with role=alert appears', shown === null ? null : shown[1], 'alert');
-        check('D2 it says the change could not be saved and why', shown === null ? '' : shown[0].includes('could not be saved') && shown[0].includes('Could not save noticeboard'), true);
+        console.log('D. A refused save hands the board the reason');
+        const ask = async (title) => {
+            await browser.evaluate(`window.__res = null; window.NoticeboardHost.savePoster({ title: ${jsValue(title)} }).then(function (r) { window.__res = r; }); return 1;`);
+            await browser.waitFor('return window.__res !== null;', 'the save to finish');
+            return browser.evaluate('return window.__res;');
+        };
+        fake.failWith = 'Could not save the notice';
+        const refused = await ask('x');
+        check('D1 it resolves as not saved', refused.ok, false);
+        check('D2 the message says what is known and why', refused.message, 'The change may or may not have been saved (Could not save the notice). Reload the page to check before trying again.');
         fake.failWith = null;
-        await browser.evaluate('window.__done = 0; Promise.resolve(window.NoticeboardHost.save([{ id: "py", title: "y" }])).then(function () { window.__done = 1; }); return 1;');
-        await browser.waitFor('return window.__done === 1;', 'the next save to finish');
-        check('D3 a later successful save clears the notice', await browser.evaluate('return document.getElementById("noticeboard-save-failed") === null;'), true);
+        const later = await ask('y');
+        check('D3 a later save is accepted and hands back the stored notice', [later.ok, later.poster?.title], [true, 'y']);
     } finally {
         await stop();
     }

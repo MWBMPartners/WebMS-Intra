@@ -3,6 +3,48 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: the year planner can be printed and downloaded as a PDF
+
+- New page `/calendar/year-planner`, for signed-in members of the organisation only (owner, 16 December 2026): one, two, three, four or six sheets on A4, A3, A2 or A1, landscape or portrait, as a dompdf PDF or a page to print. Without dompdf the PDF address answers with the print page and says so.
+- "Only events everyone can see" asks the calendar's visibility rule as a signed-out visitor; a copy holding members-only events says so in its footer. Route added by migration 309.
+- The year view's grid fits twelve months on a 1280px screen, and an invalid `.print-landscape @page` rule is gone from the print stylesheet.
+- Tests: `tools/year-planner-selftest.php` renders all 40 paper/spread/orientation combinations with dompdf and checks page counts and margins, and drives the page over HTTP; `tools/year-planner-print-selftest.mjs` prints it in a real browser.
+
+### Calendar: cancelled dates shown, multi-day events, suggestions for members until a robot check exists
+
+- Month, week, day, year and list views show cancelled and postponed events, struck through and labelled. `calendar/rsvp` refuses new answers to a cancelled event.
+- New `I18n::eventSpanWords()` writes an event's whole span, in the portal's `display.timeFormat`; the event page and list view use it. A timed multi-day event shows "(continues)" in the month view and uses the all-day strip for its middle days.
+- The suggestion form and its handler accept a visitor only while an anti-robot provider is configured and working (`EventSuggestions::mayUseForm()`; owner, 16 December 2026). The moderation page says when that is the case.
+- "My Events" links to the event hub. The per-occurrence overrides form and `calendar/event-overrides-save.php` are removed (migration 309); the address is a signpost and the table is kept.
+
+- **A series' pattern change no longer hides the dates before the new pattern's first day.** They are listed as left
+  alone; to shorten a series from the front, delete those dates from Manage Events.
+- **The calendar file import reads dates the right way round:** a day-first/month-first choice (default from the
+  organisation's country), each date shown in words on the preview, per-row reasons printed, two-digit years refused.
+
+### Noticeboard: past notices, the foyer screen and smaller faults
+
+- `PublicWebsite::posterWhere()` and the foyer's "every poster" list leave out a one-off notice whose date has passed
+  (D-078); the board treats a one-off as past only after the end of its day.
+- Foyer: dates in words (`NoticeboardPosters::whenWords()`), a caption under picture slides, a favicon; replacing the
+  link needs a confirmed second step, enforced in the handler.
+- Board: fixed layers above the portal's top bar; upload wording, file types and field lengths match the server; the
+  size refusal is in MB; footer links are real; Google Fonts requests removed (#1093); more room under the filter chips.
+- Help page corrected to match the board.
+
+### The noticeboard saves one notice at a time (#1162)
+
+- `POST /api/noticeboard/save` (and `POST /api/v1/noticeboard`) takes `{"poster": {...}}` to add or change one notice and
+  `{"remove": "p42", "revision": 3}` to remove one. The whole-board `{"posters": [...]}` shape is refused with 422: it
+  soft-deleted every notice a browser did not happen to hold.
+- Migration 308 adds `revision`, `showOverlay` and `deletedAt` to `tblNoticeboardPosters`. A change or removal naming an
+  old `revision`, or a removed notice, is refused with 409 and writes nothing.
+- Field values are checked (`Portal\Core\NoticeboardPosters::judge()`) and refused with the field named, instead of
+  being truncated or silently altered. The overlay choice is now stored.
+- Picture clean-up: an upload never attached is kept 24 hours; a removed notice's uploads 30 days.
+- The generated board bundle carries seven marked hand edits (listed in DEV_NOTES). New real-browser test
+  `tools/noticeboard-board-browser-selftest.mjs`.
+
 - **Upgrades between copies with the same version number close the portal (#1189)**, by recording the newest database upgrade file (`portal.schema_newest`).
 - **A global administrator who signs in during a waiting upgrade lands on the Upgrade page (#1190)** instead of a server error.
 - **Folders and a robots.txt left behind by an older release no longer hide or replace pages (#1188).** Nothing is deleted from the server.

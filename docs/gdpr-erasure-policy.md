@@ -61,8 +61,8 @@ table named in this document exists; it cannot check what is said about it.
 
 ### An e-mail address: event suggestions and anonymous-form prayer requests sent with it (#964, D-140; #1009, D-176)
 
-A visitor can suggest an event without signing in, giving a name and an e-mail
-address (`tblEvents.submitterName`, `submitterEmail`), and is e-mailed if it is
+Once an anti-robot check is set up, a visitor can suggest an event without
+signing in, giving a name and an e-mail address (`tblEvents.submitterName`, `submitterEmail`), and is e-mailed if it is
 approved (D-134). The suggestion is not linked to any account (whether or not
 the person has one), so the workflow above cannot reach it. The owner's decision (D-140, 11 November 2026): **erase on request only,
 never automatically.**

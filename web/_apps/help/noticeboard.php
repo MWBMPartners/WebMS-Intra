@@ -108,7 +108,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <i class="fa-solid fa-calendar-day me-1"></i>Once
             </span>
             — a single fixed date (and optional time). Best for one-off events, fairs, and
-            performances. The poster naturally drops off the board once its date has passed.
+            performances. The poster stays up for the whole of its day and drops off the board,
+            the foyer screen and the public website the day after.
         </li>
         <li>
             <span class="badge bg-info-subtle text-info-emphasis">
@@ -149,13 +150,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         Nothing goes there until somebody ticks it: every poster starts off the website, including new ones. Choose
         which posters show on <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard/website'), ENT_QUOTES, 'UTF-8'); ?>">Noticeboard, Public website</a>:
         tick <strong>Show on the public website</strong>, and if you like give a first and a last day (both days count,
-        an empty date means no limit, and the dates follow your organisation's calendar).
+        an empty date means no limit, and the dates follow your organisation's calendar). A one-off poster also
+        comes off the website once its own date has passed.
     </p>
     <p class="text-muted small">
         Your organisation's administrators can change this; the permission &ldquo;Choose what appears on the public
         website&rdquo; on the Roles page can be given to other roles too (the Website Editor role exists for it).
-        Editing a poster on the board never puts it on the public website. Deleting one takes it off, and if a
-        deleted poster is brought back it stays off until somebody ticks it again. A poster's picture or video can
+        Editing a poster on the board never puts it on the public website. Removing one takes it off the website
+        and the foyer screen. A poster's picture or video can
         be opened by anybody who has its link (that is how the QR code works), whether or not it is ticked.
     </p>
 </section>
@@ -172,7 +174,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </p>
     <p class="text-muted small">
         Anybody who has the link can see the screen, so keep it to the screens it is for. If it reaches somebody it
-        should not, press <strong>Make a new link</strong>: the old one stops working, and a screen still showing it
+        should not, press <strong>Make a new link</strong> and confirm: the old one stops working, and a screen still showing it
         stops within half an hour. (Restoring a backup taken before that brings the old link back, so make a new link
         again after such a restore.) Switching the Noticeboard off for your organisation stops the screen too. A
         stopped screen shows &ldquo;Not found&rdquo; and does not start again by itself: open the link on it again
@@ -192,7 +194,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <ul>
         <li>If the poster has a <strong>link</strong>, tapping the enlarged poster again opens the official event page in a new tab.</li>
         <li>Tapping outside the enlarged poster closes it and returns you to the board.</li>
-        <li>A <strong>Share</strong> control on the enlarged view generates a <strong>QR code</strong> that points straight back to that notice — handy for printed flyers, noticeboards in other rooms, or a slide at the front of a meeting.</li>
+        <li>A <strong>Share</strong> button on the enlarged view shares or copies a link to that notice.</li>
+        <li>A <strong>QR</strong> button shows a <strong>QR code</strong> that points straight back to that notice — handy for printed flyers, noticeboards in other rooms, or a slide at the front of a meeting.</li>
     </ul>
 </section>
 
@@ -200,17 +203,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <section id="admins" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-gauge-high me-2"></i>For Admins</h2>
     <p>
-        Site admins see an extra <em>Manage board</em> control on the Noticeboard page. Opening it
-        reveals the admin panel where you can:
+        Site admins see an <em>Add notice</em> button and a <em>Manage</em> button on the Noticeboard page. From there
+        you can:
     </p>
     <ul>
         <li><strong>Pin a new notice</strong> — fill in the title, kicker, category, media, schedule, styling, and optional link, then save it straight to the board.</li>
-        <li><strong>Edit an existing notice</strong> — select any poster from the board to update its details or replace its artwork.</li>
-        <li><strong>Remove a notice</strong> — take a poster down once it's no longer needed.</li>
+        <li><strong>Edit an existing notice</strong> — open <em>Manage</em> and choose Edit beside the notice in the list.</li>
+        <li><strong>Remove a notice</strong> — open <em>Manage</em> and choose Remove. You are asked first, and it comes off the foyer screen and the public website as well.</li>
     </ul>
     <p class="text-muted small mb-0">
-        Changes save immediately for everyone viewing the board on this site — there's no separate
-        publish step. Only site admins can make changes; everyone else sees a read-only board.
+        Each notice is saved on its own, and straight away — there's no separate publish step. If somebody else has
+        changed the same notice since you opened the board, you are told, and nothing of theirs is overwritten. Only site admins can make changes; everyone else sees a read-only board.
     </p>
 </section>
 

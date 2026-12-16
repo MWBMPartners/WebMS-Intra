@@ -1670,6 +1670,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: 'The year planner prints on the paper asked for, in a browser'
+        id: year_planner_print_browser
+        if: always()
+        run: node tools/year-planner-print-selftest.mjs
+
       - name: 'The form token really reaches every carrier, in a browser (#768)'
         id: csrf_carriers_browser
         if: always()
@@ -1706,6 +1711,17 @@ jobs:
         id: page_headers_wrap_browser
         if: always()
         run: node tools/page-headers-wrap-selftest.mjs
+
+      # 📌 The noticeboard in a real browser: adding, changing and removing one
+      #    notice against a stand-in API, a failed load, a refused save and the
+      #    size of a text poster. The board is a generated bundle with marked
+      #    hand edits, so nothing that reads it as text can tell whether it
+      #    still works. Needs a browser and PHP; it REFUSES rather than
+      #    skipping without them.
+      - name: 'The noticeboard saves one notice at a time, in a real browser'
+        id: noticeboard_board_browser
+        if: always()
+        run: node tools/noticeboard-board-browser-selftest.mjs
 
       # 🌍 #942, D-133: the installer's country suggestion promises to send
       #    nothing anywhere. Every installer answer carries a strict Content

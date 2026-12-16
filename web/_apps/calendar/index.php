@@ -231,7 +231,12 @@ if (str_starts_with($visibility['sql'], ' AND ') === false) {
     throw new \LogicException('EventVisibility::where() no longer starts with " AND "; calendar/index.php must be updated.');
 }
 
-$conditions = ["e.isDeleted = 0", "e.status = 'published'", "e.siteID = ?", substr($visibility['sql'], 5)];
+// 🚫 Cancelled and postponed events STAY in these views, marked as such.
+//    This read `e.status = 'published'` until December 2026, so calling a
+//    service off made it vanish from the calendar -- and a member looking
+//    for it could not tell "cancelled" from "never existed". The event's own
+//    page already showed both (#503). Drafts stay out.
+$conditions = ["e.isDeleted = 0", "e.status IN ('published', 'cancelled', 'postponed')", "e.siteID = ?", substr($visibility['sql'], 5)];
 $params     = array_merge([$siteId], $visibility['params']);
 $types      = 'i' . $visibility['types'];
 
@@ -538,6 +543,11 @@ if ($stmtType !== false) {
     }
     $stmtType->close();
 }
+
+// 🏷️ The word a view prints beside a cancelled or postponed event, or ''.
+//    One place, so the month, week, day, year and list views say the same.
+$eventStatusWord = static fn (array $ev): string
+    => ['cancelled' => 'Cancelled', 'postponed' => 'Postponed'][(string) ($ev['status'] ?? '')] ?? '';
 
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';

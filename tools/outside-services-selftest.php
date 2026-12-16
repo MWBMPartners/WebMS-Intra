@@ -2637,7 +2637,7 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 //    the list being tested would pass on a list that had quietly lost an entry.
 $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
-    'named'        => ['what3words', 'addressLookup', 'placeMaps', 'embeddedContent', 'sharedLibraries', 'fontConnection', 'robotCheck', 'errorMonitoring'],
+    'named'        => ['what3words', 'addressLookup', 'placeMaps', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
     'organisation' => ['signIn', 'email', 'textMessages', 'payments', 'videoMeetings', 'videoUploads', 'transcription', 'translation', 'pushNotifications',
                        'webhooks', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
 ];
@@ -2645,7 +2645,7 @@ $wantGroups = [
 //    the first version said "from this portal's own server" of sign-in and payments).
 $wantFrom = [
     'what3words' => 'server', 'addressLookup' => 'server', 'placeMaps' => 'browser', 'embeddedContent' => 'browser',
-    'sharedLibraries' => 'browser', 'fontConnection' => 'browser', 'robotCheck' => 'both', 'errorMonitoring' => 'server',
+    'sharedLibraries' => 'browser', 'robotCheck' => 'both', 'errorMonitoring' => 'server',
     'signIn' => 'both', 'email' => 'server', 'textMessages' => 'server', 'payments' => 'both', 'videoMeetings' => 'both',
     'videoUploads' => 'both', 'transcription' => 'server', 'translation' => 'server', 'pushNotifications' => 'both',
     'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',
@@ -2674,8 +2674,6 @@ $wantSaid = [
     'pushNotifications#contact' => 'Each one the server sends also carries, in a signed header, the contact address this installation gave for its notifications (an e-mail or web address), as the notification standard asks, so the company can tell which portal is sending to your device.',
     'sharedLibraries#web' => 'Your internet address, your browser, and this portal\'s web address. Nothing you type is sent.',
     'errorMonitoring#message' => 'That message can include account numbers (of the person acting, or of the person acted on), request numbers and other details of what was being handled.',
-    'fontConnection#sends' => 'Your internet address and the time. Nothing is asked for over the connection.',
-    'fontConnection#when'  => 'When you open the noticeboard. Its script tells your browser to get ready to fetch fonts from Google, so the browser looks up Google\'s font servers and opens a connection to them. The portal tells your browser not to fetch the fonts themselves, and gives the noticeboard its own copy of them instead.',
     'embeddedContent#web2' => 'and this portal\'s web address unless the page has been set to send none.',
     // #1088: an event's map is drawn only for a place marked not anybody's home, so the sentence pinned here is the new one.
     'placeMaps'       => 'A map of where an event is held is drawn only when whoever set the event marked the place as not anybody\'s home, and only if maps are allowed for the person looking: the installation, the organisation and, when you are signed in, your own choice on Account, Outside services.',

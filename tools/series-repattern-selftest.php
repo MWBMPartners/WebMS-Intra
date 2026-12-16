@@ -353,6 +353,28 @@ check('C3 extending removes nothing and re-times nothing', $plan['remove'] === [
 $plan = SeriesRepattern::plan($weekly, [want('2026-11-08 10:00:00')], $NOW, []);
 check('C4 shortening removes the tail', count($plan['remove']) === 3, (string) count($plan['remove']));
 
+// C5. A pattern that starts LATER than the series does. The dates before its
+//     first day are not its business: they are kept, and said so. The same
+//     date on or after that day, and not wanted, is still removed.
+$plan = SeriesRepattern::plan($weekly, [want('2026-11-22 10:00:00'), want('2026-12-06 10:00:00')], $NOW, [], '2026-11-22');
+check('C5 dates before the new pattern starts are not removed',
+    starts($plan['remove']) === ['2026-11-29 10:00:00'], implode(', ', starts($plan['remove'])));
+check('C5 and are listed as kept, with that reason',
+    array_column($plan['keep'], 'eventID') === [2, 3]
+        && array_unique(array_column($plan['keep'], 'why')) === [SeriesRepattern::KEPT_BEFORE_NEW_START]);
+check('C5 the words name the day',
+    ($plan['keep'][0]['words'] ?? '') === 'Left as it is: it is before 22 November, when the new pattern starts.',
+    (string) ($plan['keep'][0]['words'] ?? ''));
+$plan = SeriesRepattern::plan($weekly, [want('2026-11-22 10:00:00')], $NOW, [], '2026-11-08');
+check('C5 the same date IS removed when it is on or after the first day and not wanted',
+    starts($plan['remove']) === ['2026-11-08 10:00:00', '2026-11-15 10:00:00', '2026-11-29 10:00:00'],
+    implode(', ', starts($plan['remove'])));
+$plan = SeriesRepattern::plan(
+    [ev(1, '2026-10-25 10:00:00')], [want('2026-11-22 10:00:00')], $NOW, [], '2026-11-22'
+);
+check('C5 a date that has already happened still says that it has happened',
+    ($plan['keep'][0]['why'] ?? '') === SeriesRepattern::KEPT_PAST);
+
 // =============================================================================
 // D. The refusals, which are the point of the whole class
 // =============================================================================

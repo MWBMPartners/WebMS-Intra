@@ -623,24 +623,43 @@
           "serif": {
             "type": "boolean",
             "description": "true = editorial serif title font, false = bold sans-serif."
+          },
+          "overlay": {
+            "type": "boolean",
+            "description": "true = the title and details are printed over the poster's picture."
+          },
+          "revision": {
+            "type": "integer",
+            "example": 3,
+            "description": "Which version of the notice this is. It goes up by one on every change and on removal. Send it back with a change or a removal: if somebody else has changed the notice since, the save is refused with 409 and nothing is written."
           }
         }
       },
       "PosterInput": {
         "type": "object",
-        "description": "One poster in the `posters` array sent to POST /api/noticeboard/save. The client always sends the FULL desired board state — any existing poster whose id is missing from the array is soft-deleted.",
+        "description": "One notice, sent as `poster` to POST /api/noticeboard/save. Leave out `id` to add a new notice; send the existing \"p<posterID>\" together with its `revision` to change one. A change replaces the whole notice, so send every field you want to keep. Values that do not fit are refused with 422 and a message naming the field.",
         "required": [
           "title"
         ],
         "properties": {
+          "revision": {
+            "type": "integer",
+            "example": 3,
+            "description": "Required with an existing `id`: the `revision` the list or the last save gave for this notice."
+          },
+          "overlay": {
+            "type": "boolean",
+            "default": false,
+            "description": "Print the title and details over the poster's picture."
+          },
           "id": {
             "type": "string",
             "example": "p42",
-            "description": "Pass the existing \"p<posterID>\" to update that poster. Omit, or use a fresh client-generated id (e.g. \"p<timestamp>\"), to insert a new one — an id that doesn't belong to this site is treated as new rather than overwriting another site's poster."
+            "description": "The existing \"p<posterID>\" to change that notice (with `revision`). Leave out, or send an id that is not \"p\" followed by up to nine digits, to add a new one. A number that is not a notice of this organisation is refused with 404."
           },
           "title": {
             "type": "string",
-            "description": "Required — rows with an empty/whitespace-only title are silently skipped."
+            "description": "Required, up to 255 characters. A blank title is refused with 422."
           },
           "kicker": {
             "type": "string",
@@ -649,7 +668,7 @@
           "category": {
             "type": "string",
             "default": "Other",
-            "description": "A free-text grouping word the board shows and can filter by, such as \"Community\". **Free text, not a fixed list** — nothing checks it against anything. Defaults to `Other`."
+            "description": "The grouping the board shows and can filter by, such as \"Community\". One of the board's own categories; anything else is refused with 422. Defaults to `Other`."
           },
           "schedule": {
             "type": "string",
@@ -658,7 +677,7 @@
               "weekly"
             ],
             "default": "once",
-            "description": "Whether this poster is one dated occasion (`once`, read with `date`) or something that happens every week (`weekly`, read with `weekday`). **Anything that is not exactly `weekly` quietly becomes `once`** rather than being refused."
+            "description": "Whether this poster is one dated occasion (`once`, read with `date`) or something that happens every week (`weekly`, read with `weekday`). Any other value is refused with 422."
           },
           "date": {
             "type": "string",
@@ -2671,24 +2690,27 @@
           "Noticeboard",
           "Legacy Alias"
         ],
-        "summary": "Replace the current site's poster set (site admins only)",
-        "description": "Site admins only (App::isSiteAdmin()) — CSRF-protected via the X-CSRF-TOKEN header. The client sends the FULL desired poster array in one call; posters upsert by their \"p<posterID>\" id (a foreign or new-looking id inserts a fresh row instead of overwriting another tenant's poster), and any existing poster left out of the array is soft-deleted. The whole batch is validated before any row is written, and rolled back together on failure.",
+        "summary": "Add, change or remove one noticeboard notice (site admins only)",
+        "description": "Site admins only (App::isSiteAdmin()) for a session, CSRF-protected via the X-CSRF-TOKEN header. One request adds, changes or removes ONE notice; no other notice is touched. A change or a removal names the notice's `revision`, and is refused with 409 if somebody else has changed or removed it since.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "posters"
-                ],
+                "description": "Exactly one of `poster` (add or change one notice) or `remove` (take one notice off the board). The old whole-board shape `{\"posters\": [...]}` is refused with 422.",
                 "properties": {
-                  "posters": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/PosterInput"
-                    },
-                    "description": "**The whole desired state of the board, not a change set.** Every poster you want to keep must be in this list: any poster of your organisation whose number is missing is hidden. **Sending an empty list therefore hides the entire board.** A poster with a blank title is skipped in silence rather than refused."
+                  "poster": {
+                    "$ref": "#/components/schemas/PosterInput"
+                  },
+                  "remove": {
+                    "type": "string",
+                    "example": "p42",
+                    "description": "The \"p<posterID>\" of the notice to remove. It also comes off the public website. Its uploaded picture is kept for 30 days."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "description": "Required with `remove`: the notice's current `revision`."
                   }
                 }
               }
@@ -2711,10 +2733,18 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "saved": {
-                          "type": "boolean",
-                          "example": true,
-                          "description": "**Always true, and so carries no information beyond the HTTP status** — a failure never reaches this field; it comes back as a refusal instead. Note the reply gives no poster numbers and does not say which posters were skipped or hidden; call `GET /api/noticeboard/list` to see the result."
+                        "poster": {
+                          "$ref": "#/components/schemas/NoticeboardPoster"
+                        },
+                        "clientId": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The `id` the request sent with the poster, if any, so a client can match its temporary id to the stored notice."
+                        },
+                        "removed": {
+                          "type": "string",
+                          "example": "p42",
+                          "description": "Only on a removal: the notice that was removed. `poster` and `clientId` are then absent."
                         }
                       },
                       "description": "The payload for this call. The fields below sit inside it, alongside the envelope's own `status` and `meta`."
@@ -2730,8 +2760,28 @@
           "403": {
             "description": "Admin access required, or endpoint disabled"
           },
+          "404": {
+            "description": "The notice named is not on this organisation's board",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Somebody else changed or removed the notice since the `revision` sent; nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Malformed payload — missing `posters` array, or a poster's image is a data: URI (upload via the media library instead)",
+            "description": "Wrong request shape (including the old `posters` array), a missing `revision`, or a field that does not fit; the message says which",
             "content": {
               "application/json": {
                 "schema": {
@@ -2741,7 +2791,7 @@
             }
           },
           "500": {
-            "description": "Save failed — the whole batch was rolled back",
+            "description": "Save failed — nothing was written",
             "content": {
               "application/json": {
                 "schema": {
@@ -9047,8 +9097,8 @@
         "tags": [
           "Noticeboard"
         ],
-        "summary": "Replace the current site’s poster set (v1; `POST` aliases the `save` action)",
-        "description": "Requires scope `noticeboard:write` (bearer) or a site-admin session. There is no per-poster PUT/PATCH/DELETE in v1 — the client always sends the FULL desired board state in one call; posters upsert by their `\"p<posterID>\"` id, and any existing poster left out of the array is soft-deleted. See `PosterInput`. **Legacy alias:** `POST /api/noticeboard/save`.",
+        "summary": "Add, change or remove one notice (v1; `POST` aliases the `save` action)",
+        "description": "Requires scope `noticeboard:write` (bearer) or a site-admin session. One call adds, changes or removes one notice, exactly as `POST /api/noticeboard/save` does (same handler, same 404, 409 and 422 refusals). There is no PUT/PATCH/DELETE in v1. **Legacy alias:** `POST /api/noticeboard/save`.",
         "security": [
           {
             "bearerAuth": []
@@ -9064,16 +9114,19 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "posters"
-                ],
+                "description": "Exactly one of `poster` (add or change one notice) or `remove` (take one notice off the board). The old whole-board shape `{\"posters\": [...]}` is refused with 422.",
                 "properties": {
-                  "posters": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/PosterInput"
-                    },
-                    "description": "**The whole desired state of the board, not a change set.** Every poster you want to keep must be in this list: any poster of your organisation whose number is missing is hidden. **Sending an empty list therefore hides the entire board.** A poster with a blank title is skipped in silence rather than refused. Identical in every respect to `POST /api/noticeboard/save`, which is the same handler."
+                  "poster": {
+                    "$ref": "#/components/schemas/PosterInput"
+                  },
+                  "remove": {
+                    "type": "string",
+                    "example": "p42",
+                    "description": "The \"p<posterID>\" of the notice to remove. It also comes off the public website. Its uploaded picture is kept for 30 days."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "description": "Required with `remove`: the notice's current `revision`."
                   }
                 }
               }

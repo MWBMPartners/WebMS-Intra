@@ -259,12 +259,13 @@ $cellBg = static function (array $dayEvents, DateTimeImmutable $dt) use ($cleanH
                                     $evColor = $cleanHex($ev['categoryColor'] ?? null);
                                     $evStyle = (string) ($ev['categoryDisplayStyle'] ?? 'background');
                                     $textColored = ($evStyle === 'text' && $evColor !== null);
+                                    $statusWord  = $eventStatusWord($ev);
                                     ?>
                                     <li class="<?php echo $textColored === true ? 'is-text-style' : ''; ?>">
                                         <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/event'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo $esc((string) $ev['eventSlug']); ?>"
                                            <?php if ($evColor !== null): ?>style="--ev-color: <?php echo $esc($evColor); ?>;<?php echo $textColored === true ? ' color: ' . $esc($evColor) . '; font-weight: 600;' : ''; ?>"<?php endif; ?>
                                            title="<?php echo $esc((string) $ev['eventName']); ?>">
-                                            <?php echo $esc((string) $ev['eventName']); ?>
+                                            <?php if ($statusWord !== ''): ?><s><?php echo $esc((string) $ev['eventName']); ?></s> (<?php echo $esc($statusWord); ?>)<?php else: ?><?php echo $esc((string) $ev['eventName']); ?><?php endif; ?>
                                         </a>
                                     </li>
                                 <?php endforeach; ?>
