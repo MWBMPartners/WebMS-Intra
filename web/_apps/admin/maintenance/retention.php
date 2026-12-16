@@ -1269,7 +1269,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
              settings editor (it refuses the key); it is set in the card above.
              The error log's period still is, so that link stays, named for it. */ ?>
     <a href="#activity-log-retention" class="btn btn-outline-secondary">Activity-log period</a>
-    <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Error-log period and other settings</a>
+    <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=errors.retentionDays', ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Error-log period and other settings</a>
 </form>
 
 <div class="card mt-4 border-0 bg-body-tertiary">

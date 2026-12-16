@@ -86,7 +86,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-light border small mb-3">
         <i class="fa-solid fa-circle-info me-1"></i>
         Public sharing is currently OFF for this site. Forms can still be filled in internally.
-        <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">Enable public forms in Settings</a>.
+        <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=forms.allowPublic', ENT_QUOTES, 'UTF-8'); ?>">Enable public forms in Settings</a>.
     </div>
 <?php endif; ?>
 

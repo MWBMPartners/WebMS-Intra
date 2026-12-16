@@ -1236,6 +1236,13 @@ searchInput.addEventListener('input', function () {
         }
     });
 });
+// Other pages link here as ?find=<technical ID>, so "go to Settings and set X"
+// lands on X. Read in the browser and put only into the search box.
+var findSetting = new URLSearchParams(window.location.search).get('find');
+if (findSetting !== null && findSetting !== '') {
+    searchInput.value = findSetting;
+    searchInput.dispatchEvent(new Event('input'));
+}
 </script>
 
 <?php

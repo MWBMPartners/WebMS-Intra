@@ -2,7 +2,8 @@
 // Path: tools/privacy-page-selftest.php
 /**
  * -----------------------------------------------------------------------------
- * The Privacy page does not show its set-up notice to the public (#1138 item 10) 🔒🧪
+ * The Privacy page does not show its set-up notice to the public (#1138 item 10),
+ * and the form that fills in who is responsible for personal data (#1236) 🔒🧪
  * -----------------------------------------------------------------------------
  * REAL MySQL and PHP's built-in web server, driving the real /privacy page.
  *
@@ -14,6 +15,11 @@
  *  C. With a controller name set, everybody sees that name and nobody sees the notice.
  *  D. PLANT: the administrator-only condition removed in a COPY of the page turns
  *     check A red, and the copy is put back byte for byte.
+ *
+ *  E. The form at /admin/settings/privacy-contact: who may open and save it, the
+ *     organisation's name offered when nothing is stored, a stored name kept, each
+ *     kind of contact person on the Privacy page, and nobody named once the person
+ *     is switched off, has left, is erased or the role is vacant.
  *
  * WHAT IT CANNOT PROVE: that the sentence is TRUE or well worded; a person reads
  * the page as rendered at review.
@@ -39,6 +45,8 @@ declare(strict_types=1);
 
 const PP_ADMIN  = 946101;
 const PP_MEMBER = 946102;
+const PP_ORGADMIN = 946103;
+const PP_ROLE = 946110;
 
 $sep    = DIRECTORY_SEPARATOR;
 $repo   = dirname(__DIR__);
@@ -96,13 +104,21 @@ $state['child'] = $child;
 
 /** Put the two privacy settings back as they were, remove the made-up people. */
 $cleanUp = static function () use ($db, &$state): void {
+    $db->query('DELETE FROM `tblLeadershipAssignments` WHERE `roleID` = ' . PP_ROLE);
+    $db->query('DELETE FROM `tblLeadershipRoles` WHERE `roleID` = ' . PP_ROLE);
+    if (isset($state['siteName']) === true) {
+        $stmt = $db->prepare('UPDATE `tblSites` SET `siteName` = ? WHERE `siteID` = ?');
+        $stmt->bind_param('si', $state['siteName'][1], $state['siteName'][0]);
+        $stmt->execute();
+        $stmt->close();
+    }
     // Signing in wrote activity lines that name these people; they go first.
-    $db->query('DELETE FROM `tblActivityLogs` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ')');
-    $db->query('DELETE FROM `tblUserSites` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ')');
-    $db->query('DELETE FROM `tblLocalAccounts` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ')');
-    $db->query('DELETE FROM `tblUsers` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ')');
+    $db->query('DELETE FROM `tblActivityLogs` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ', ' . PP_ORGADMIN . ')');
+    $db->query('DELETE FROM `tblUserSites` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ', ' . PP_ORGADMIN . ')');
+    $db->query('DELETE FROM `tblLocalAccounts` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ', ' . PP_ORGADMIN . ')');
+    $db->query('DELETE FROM `tblUsers` WHERE `userID` IN (' . PP_ADMIN . ', ' . PP_MEMBER . ', ' . PP_ORGADMIN . ')');
     if ($state['saved'] !== null) {
-        $db->query("DELETE FROM `tblSettings` WHERE `settingKey` IN ('privacy.controllerName', 'privacy.contactEmail', 'privacy.policyURL', 'privacy.erasureContact')");
+        $db->query("DELETE FROM `tblSettings` WHERE `settingKey` IN ('privacy.controllerName', 'privacy.contactEmail', 'privacy.policyURL', 'privacy.erasureContact', 'privacy.contactPerson')");
         foreach ($state['saved'] as $row) {
             $stmt = $db->prepare('INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (?, ?, ?, ?, ?)');
             $stmt->bind_param('isssi', $row['siteID'], $row['settingKey'], $row['settingValue'], $row['defaultValue'], $row['isSensitive']);
@@ -233,6 +249,7 @@ $tokenOn = static function (string $html): string {
     return '';
 };
 $jars = ['visitor' => $child . $sep . 'visitor.txt', 'member' => $child . $sep . 'member.txt', 'admin' => $child . $sep . 'admin.txt'];
+$orgAdminJar = $child . $sep . 'orgadmin.txt';
 $answered = false;
 for ($i = 0; $i < 80; $i++) {
     if ($http($jars['visitor'], 'GET', '/login')['status'] > 0) {
@@ -252,11 +269,11 @@ $site     = (int) ($siteRow[0] ?? 0);
 if ($site < 1) {
     pp_refuse('the database holds no organisation');
 }
-foreach ([PP_ADMIN => ['admin', 1], PP_MEMBER => ['member', 0]] as $id => [$who, $isAdmin]) {
+foreach ([PP_ADMIN => ['admin', 1, 1], PP_MEMBER => ['member', 0, 0], PP_ORGADMIN => ['orgadmin', 1, 0]] as $id => [$who, $isAdmin, $isRoot]) {
     $stmt = $db->prepare('INSERT INTO `tblUsers` (`userID`, `fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, ?, ?, 1, ?, ?, NOW())');
     $name = 'Selftest ' . $who;
     $mail = $who . '@pp1.invalid';
-    $stmt->bind_param('issii', $id, $name, $mail, $isAdmin, $isAdmin);
+    $stmt->bind_param('issii', $id, $name, $mail, $isAdmin, $isRoot);
     $stmt->execute();
     $stmt->close();
     $stmt = $db->prepare('INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 1, ?, ?)');
@@ -270,6 +287,7 @@ foreach ([PP_ADMIN => ['admin', 1], PP_MEMBER => ['member', 0]] as $id => [$who,
     $stmt->execute();
     $stmt->close();
 }
+$jars['orgadmin'] = $orgAdminJar;
 $signIn = static function (string $who) use ($http, $tokenOn, $jars, $password): void {
     $token = $tokenOn($http($jars[$who], 'GET', '/login')['body']);
     $in = $http($jars[$who], 'POST', '/login', ['csrf_token' => $token, 'username' => 'pp1-' . $who, 'password' => $password]);
@@ -279,11 +297,14 @@ $signIn = static function (string $who) use ($http, $tokenOn, $jars, $password):
 };
 $signIn('admin');
 $signIn('member');
+$signIn('orgadmin');
+$orgAdmin = $orgAdminJar;
+unset($jars['orgadmin']);
 
 // ⚙️ Remember the privacy settings, then set the three as the tests need them.
-$state['saved'] = $db->query("SELECT `siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive` FROM `tblSettings` WHERE `settingKey` IN ('privacy.controllerName', 'privacy.contactEmail', 'privacy.policyURL', 'privacy.erasureContact')")->fetch_all(MYSQLI_ASSOC);
+$state['saved'] = $db->query("SELECT `siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive` FROM `tblSettings` WHERE `settingKey` IN ('privacy.controllerName', 'privacy.contactEmail', 'privacy.policyURL', 'privacy.erasureContact', 'privacy.contactPerson')")->fetch_all(MYSQLI_ASSOC);
 $setSettings = static function (string $controller, string $email) use ($db): void {
-    $db->query("DELETE FROM `tblSettings` WHERE `settingKey` IN ('privacy.controllerName', 'privacy.contactEmail', 'privacy.policyURL', 'privacy.erasureContact')");
+    $db->query("DELETE FROM `tblSettings` WHERE `settingKey` IN ('privacy.controllerName', 'privacy.contactEmail', 'privacy.policyURL', 'privacy.erasureContact', 'privacy.contactPerson')");
     foreach (['privacy.controllerName' => $controller, 'privacy.contactEmail' => $email, 'privacy.policyURL' => '', 'privacy.erasureContact' => $email] as $key => $value) {
         $stmt = $db->prepare("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, '', 0)");
         $stmt->bind_param('ss', $key, $value);
@@ -375,6 +396,103 @@ if (substr_count($porig, $pfrom) !== 1) {
     pp_check('D2 with the policy page\'s administrator condition gone a member sees the administrator note (so C2a goes red), and the copy is put back byte for byte',
         $red === true && (string) file_get_contents($ppath) === $porig);
 }
+
+echo "\nE. The form that fills these in (#1236)\n";
+$setSettings('', '');
+$db->query("DELETE FROM `tblSettings` WHERE `settingKey` = 'privacy.contactPerson'");
+$db->query("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, 'privacy.contactPerson', '', '', 0)");
+$state['siteName'] = [$site, (string) $db->query('SELECT `siteName` FROM `tblSites` WHERE `siteID` = ' . $site)->fetch_row()[0]];
+$db->query("UPDATE `tblSites` SET `siteName` = 'Selftest Parish' WHERE `siteID` = " . $site);
+
+$form    = '/admin/settings/privacy-contact';
+$stored  = static function (string $key) use ($db): ?string {
+    $stmt = $db->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL');
+    $stmt->bind_param('s', $key);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+
+    return $row === null ? null : (string) $row[0];
+};
+$save = static function (array $fields, ?string $jar = null) use ($http, $tokenOn, $jars, $form): int {
+    $jar   = $jar ?? $jars['admin'];
+    $token = $tokenOn($http($jar, 'GET', $form)['body']);
+    if ($token === '') {
+        $token = $tokenOn($http($jar, 'GET', '/privacy')['body']);
+    }
+
+    return $http($jar, 'POST', $form . '/save', ['csrf_token' => $token] + $fields)['status'];
+};
+$public = static function () use ($http, $jars): string {
+    $page = $http($jars['visitor'], 'GET', '/privacy');
+
+    return $page['status'] === 200 ? (preg_replace('/\s+/', ' ', strip_tags($page['body'])) ?? '') : 'HTTP ' . $page['status'];
+};
+
+$page = $http($jars['admin'], 'GET', $form);
+pp_check('E01 with nothing stored the form opens with the organisation\'s name in the box, and says it is not set yet',
+    $page['status'] === 200 && str_contains($page['body'], 'value="Selftest Parish"') === true && str_contains($page['body'], 'This has not been set yet') === true, (string) $page['status']);
+pp_check('E02 opening the form stored and published nothing', $stored('privacy.controllerName') === '' && str_contains($public(), 'The data controller is the organisation that runs this portal') === true);
+$dash = $http($jars['admin'], 'GET', '/');
+pp_check('E02b the dashboard\'s setup checklist links to this form', $dash['status'] === 200
+    && preg_match('#href="[^"]*/admin/settings/privacy-contact"#', $dash['body']) === 1, (string) $dash['status']);
+pp_check('E03 a member is refused the form', $http($jars['member'], 'GET', $form)['status'] === 403);
+$o = $http($orgAdmin, 'GET', $form);
+pp_check('E04 an administrator of one organisation can read it, with no Save button', $o['status'] === 200 && str_contains($o['body'], '>Save</button>') === false && str_contains($o['body'], 'only an administrator of the whole portal') === true, (string) $o['status']);
+$status = $save(['controllerName' => 'Not theirs to set'], $orgAdmin);
+pp_check('E05 and cannot save it', $status === 403 && $stored('privacy.controllerName') === '', (string) $status);
+$bad = $http($jars['admin'], 'POST', $form . '/save', ['csrf_token' => 'wrong', 'controllerName' => 'Forged']);
+pp_check('E06 a wrong form token saves nothing', $bad['status'] === 400 && $stored('privacy.controllerName') === '');
+
+$save(['controllerName' => 'The trustees of Selftest Parish', 'contactPerson' => 'user:' . PP_MEMBER, 'contactName' => '', 'contactEmail' => '']);
+pp_check('E07 a member can be chosen: stored by account number and organisation, not by name', $stored('privacy.contactPerson') === 'user:' . $site . ':' . PP_MEMBER, (string) $stored('privacy.contactPerson'));
+$t = $public();
+pp_check('E08 the Privacy page names the organisation and that person', str_contains($t, 'The data controller is The trustees of Selftest Parish') === true && str_contains($t, 'Contact person: Selftest member') === true, substr($t, 0, 300));
+pp_check('E09 their e-mail address was only a suggestion: nothing is published until it is in the box and saved', $stored('privacy.contactEmail') === '' && str_contains($t, 'member@pp1.invalid') === false);
+$save(['contactEmail' => 'privacy@pp1.invalid']);
+$t = $public();
+pp_check('E10 a saved address is shown, and fields that were not sent are left alone',
+    str_contains($t, 'privacy@pp1.invalid') === true && $stored('privacy.controllerName') === 'The trustees of Selftest Parish' && $stored('privacy.contactPerson') === 'user:' . $site . ':' . PP_MEMBER);
+$save(['controllerName' => 'Changed', 'contactEmail' => 'not an address']);
+pp_check('E11 an address that is not one refuses the whole save', $stored('privacy.controllerName') === 'The trustees of Selftest Parish' && $stored('privacy.contactEmail') === 'privacy@pp1.invalid');
+$save(['contactPerson' => 'user:999999999']);
+pp_check('E12 a person the form did not offer is refused', $stored('privacy.contactPerson') === 'user:' . $site . ':' . PP_MEMBER);
+$page = $http($jars['admin'], 'GET', $form);
+pp_check('E13 a name already stored comes back in the box unchanged, with no suggestion', str_contains($page['body'], 'value="The trustees of Selftest Parish"') === true && str_contains($page['body'], 'This has not been set yet') === false);
+
+$nobody = static function (string $t): bool {
+    return str_contains($t, 'Contact person') === false && str_contains($t, 'Selftest member') === false
+        && str_contains($t, 'The data controller is The trustees of Selftest Parish') === true && str_contains($t, 'privacy@pp1.invalid') === true;
+};
+$db->query('UPDATE `tblUsers` SET `isActive` = 0 WHERE `userID` = ' . PP_MEMBER);
+pp_check('E14 with their account switched off nobody is named; the organisation and address remain', $nobody($public()));
+$db->query('UPDATE `tblUsers` SET `isActive` = 1 WHERE `userID` = ' . PP_MEMBER);
+pp_check('E15 control: switched back on, they are named again', str_contains($public(), 'Contact person: Selftest member') === true);
+$db->query('UPDATE `tblUserSites` SET `isActive` = 0 WHERE `userID` = ' . PP_MEMBER);
+pp_check('E16 once they have left the organisation nobody is named', $nobody($public()));
+$db->query('UPDATE `tblUserSites` SET `isActive` = 1 WHERE `userID` = ' . PP_MEMBER);
+$db->query("UPDATE `tblUsers` SET `isActive` = 0, `fullName` = '[Deleted User]', `emailAddress` = 'deleted-1@example.invalid' WHERE `userID` = " . PP_MEMBER);
+$t = $public();
+pp_check('E17 once erased nobody is named, not even as "[Deleted User]"', $nobody($t) && str_contains($t, 'Deleted User') === false);
+$db->query("UPDATE `tblUsers` SET `isActive` = 1, `fullName` = 'Selftest member', `emailAddress` = 'member@pp1.invalid' WHERE `userID` = " . PP_MEMBER);
+
+$db->query('INSERT INTO `tblLeadershipRoles` (`roleID`, `siteID`, `roleName`, `roleSlug`) VALUES (' . PP_ROLE . ', ' . $site . ", 'Church Clerk', 'pp1-clerk')");
+$save(['contactPerson' => 'role:' . PP_ROLE]);
+pp_check('E18 a leadership role can be chosen; while it is vacant nobody is named', $stored('privacy.contactPerson') === 'role:' . $site . ':' . PP_ROLE && $nobody($public()));
+$db->query('INSERT INTO `tblLeadershipAssignments` (`siteID`, `roleID`, `userID`) VALUES (' . $site . ', ' . PP_ROLE . ', ' . PP_MEMBER . ')');
+pp_check('E19 once somebody holds it, they are named with the role', str_contains($public(), 'Contact person: Selftest member (Church Clerk)') === true);
+$db->query('UPDATE `tblLeadershipAssignments` SET `endDate` = \'2020-01-01\' WHERE `roleID` = ' . PP_ROLE);
+$db->query('INSERT INTO `tblLeadershipAssignments` (`siteID`, `roleID`, `personName`) VALUES (' . $site . ', ' . PP_ROLE . ", 'Ada Newclerk')");
+$t = $public();
+pp_check('E20 the page follows the role: the new holder is named and the old one is not', str_contains($t, 'Contact person: Ada Newclerk (Church Clerk)') === true && str_contains($t, 'Selftest member') === false);
+$db->query('UPDATE `tblLeadershipRoles` SET `isActive` = 0 WHERE `roleID` = ' . PP_ROLE);
+pp_check('E21 a role that has been switched off names nobody', $nobody($public()));
+
+$save(['contactPerson' => 'name', 'contactName' => 'Grace <b>Typed</b>']);
+$raw = $http($jars['visitor'], 'GET', '/privacy')['body'];
+pp_check('E22 a typed name is shown, escaped', str_contains($raw, 'Grace &lt;b&gt;Typed&lt;/b&gt;') === true && str_contains($raw, '<b>Typed</b>') === false);
+$save(['contactPerson' => 'none']);
+pp_check('E23 "nobody by name" takes the name off', $stored('privacy.contactPerson') === '' && $nobody($public()));
 
 $errors = trim((string) @file_get_contents($child . $sep . 'php-errors.log'));
 pp_check('PHP\'s own error log is empty after all of that', $errors === '', substr($errors, 0, 400));

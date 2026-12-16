@@ -41,6 +41,13 @@
 - A per-organisation choice on Admin, Organisations: "Logo and name" (default) or "Logo only" (`tblSites.headerLogoOnly`, migration 329). Logo only puts the organisation's name in the picture's alt text; with no logo of its own, or a picture that fails to load, the name shows as before.
 - Tests: section G of `tools/organisation-logo-selftest.php`.
 
+### Who is responsible for personal data (#1236)
+
+- New page `admin/settings/privacy-contact` (migration 332), linked from the dashboard setup checklist and the Privacy page notice. Read by administrators, saved by a global administrator, as for any installation-wide setting.
+- The contact person is stored in `privacy.contactPerson` as a role or account number and resolved by `Portal\Core\PrivacyContact` each time the Privacy page is drawn: a vacant role, or a person who is switched off, has left, is erased or merged away, names nobody. A typed name is not tied to an account and stays until removed.
+- The Settings page opens filtered by `?find=<key>`; links that said "set X in Settings" use it. The "first announcement" checklist step opens the manage page.
+- Test: section E of `tools/privacy-page-selftest.php`.
+
 ### Plain English instead of internal names
 
 - `Portal\Core\PlainLabels` words stored machine values (statuses, kinds, methods), activity event types and table names for display only; stored values and form field values are unchanged.

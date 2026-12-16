@@ -12332,3 +12332,19 @@ INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('329_header_logo_only.sq
 -- copyright name, which means "the organisation's name".
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('330_copyright_placeholder.sql');
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('331_logo_for_dark_backgrounds.sql');
+
+-- ── from 332_privacy_contact_page.sql (#1236) ──────────────────────────────
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/privacy-contact',      'admin/settings/privacy-contact/index.php', 1),
+    ('admin/settings/privacy-contact/save', 'admin/settings/privacy-contact/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+SELECT 'privacy.contactPerson', '', 0, ''
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblSettings` WHERE `settingKey` = 'privacy.contactPerson' AND `siteID` IS NULL
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('332_privacy_contact_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

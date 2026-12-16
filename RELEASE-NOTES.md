@@ -34,6 +34,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - In dark mode the logo can be read: the built-in logos switch to a version with light lettering by themselves. You can upload a light version of your own logo at Admin, Organisations, Edit ("Logo for dark backgrounds"); without one, your logo is shown on a light patch in dark mode.
 - The copyright line at the foot of each page now shows your organisation's name. It used to say "Organisation". A different copyright name typed at Admin, Organisations is still used.
 - At the top of every page you can now show your logo on its own, without your organisation's name beside it. Choose it at Admin, Organisations, Edit: "At the top of every page, show". If no logo is uploaded, or it cannot be loaded, the name is shown as before.
+- "Name who is responsible for personal data" in the setup list now opens a short form of its own: the responsible
+  organisation, an optional contact person (a leadership role, one of your people, or a typed name) and the e-mail
+  address shown on the Privacy page. Other "change this in Settings" links open Settings at the right setting.
 - Statuses, payment methods and similar words across the portal now read in plain English (for example "In progress"
   instead of "in_progress"), the activity log and audit trail name their entries in words, and messages that mention
   a setting give its name as well as its technical ID.

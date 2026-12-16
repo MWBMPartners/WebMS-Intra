@@ -554,6 +554,7 @@ $s += [
     'prayer-requests.requireModeration'     => ['Check prayer requests first', 'Whether a new prayer request waits for a moderator before it appears.'],
 
     'privacy.allowAccountDelete'      => ['Members may ask to delete their account', 'Whether members are offered a "delete my account" option.'],
+    'privacy.contactPerson' => ['Contact person for privacy questions', 'Who the Privacy page names as the person to ask about personal data. Change it on "Who is responsible for personal data", not here.'],
     'privacy.contactEmail'            => ['Privacy contact e-mail', 'The e-mail address shown for questions about personal data.'],
     'privacy.controllerName'          => ['Data controller', 'The name of the organisation responsible for members\' personal data, shown in the privacy notice.'],
     'privacy.cookieBannerEnabled'     => ['Cookie banner', 'Whether visitors are shown the banner about cookies.'],

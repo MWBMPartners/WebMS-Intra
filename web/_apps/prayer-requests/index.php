@@ -182,7 +182,7 @@ $renderStatusBadge = static function (string $status): string {
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
         Prayer Requests are disabled for this site.
         <?php if ($isMod === true): ?>
-            Visit <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Site Settings</a> to re-enable.
+            Visit <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=prayer-requests.enabled', ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Site Settings</a> to re-enable.
         <?php endif; ?>
     </div>
 <?php else: ?>

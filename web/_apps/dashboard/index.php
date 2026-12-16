@@ -487,7 +487,7 @@ if ($showFirstRun === true) {
     // their details or where to write about them, and not the other.
     $firstRunSteps['data_controller'] = [
         'label' => 'Name who is responsible for personal data',
-        'href'  => Site::url('settings'),
+        'href'  => Site::url('admin/settings/privacy-contact'),
         'done'  => trim((string) ($SETTINGS['privacy']['controllerName'] ?? '')) !== ''
                 && trim((string) ($SETTINGS['privacy']['contactEmail'] ?? '')) !== '',
     ];
@@ -537,7 +537,7 @@ if ($showFirstRun === true) {
     ];
     $firstRunSteps['first_announcement'] = [
         'label' => 'Post your first announcement',
-        'href'  => Site::url('announcements'),
+        'href'  => Site::url('announcements/manage'),
         'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['first_announcement'] ?? '0') === '1'
                 || count($pinnedAnnouncements) > 0,
     ];

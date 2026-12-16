@@ -119,7 +119,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <option value="both" <?php echo $allowPublicSite === false ? 'disabled' : ''; ?> <?php echo (string) ($form['audience'] ?? '') === 'both' ? 'selected' : ''; ?>>Internal + public</option>
                     </select>
                     <?php if ($allowPublicSite === false): ?>
-                        <div class="form-text">Public sharing is off for this site — <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">enable it in Settings</a> to unlock public/both.</div>
+                        <div class="form-text">Public sharing is off for this site — <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=forms.allowPublic', ENT_QUOTES, 'UTF-8'); ?>">enable it in Settings</a> to unlock public/both.</div>
                         <input type="hidden" name="audience" value="internal">
                     <?php endif; ?>
                 </div>
