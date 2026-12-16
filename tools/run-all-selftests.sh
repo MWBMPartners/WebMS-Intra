@@ -264,6 +264,7 @@ flash|tools/flash-selftest.php|selftest_flash|SELFTEST_WEB_PORT=9973
 app-offers|tools/app-offers-selftest.php|selftest_appoffers|SELFTEST_WEB_PORT=9974
 first-pages|tools/first-pages-selftest.php|selftest_firstpages|SELFTEST_WEB_PORT=9975
 directory-choices|tools/directory-choices-selftest.php|selftest_directorychoices|SELFTEST_WEB_PORT=9976
+admin-two-step|tools/admin-two-step-selftest.php|selftest_admintwostep|SELFTEST_WEB_PORT=9977
 last-admin|tools/last-admin-selftest.php|selftest_lastadmin|SELFTEST_WEB_PORT=9971
 consent-retention|tools/consent-retention-selftest.php|selftest_consent|
 site-modes|tools/site-modes-selftest.php|selftest_sitemodes|web:site-modes SELFTEST_WEB_PORT=9461

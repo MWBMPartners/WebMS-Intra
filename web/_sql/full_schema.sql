@@ -2080,6 +2080,11 @@ INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `default
 VALUES ('auth.allowGoogleLogin', 'false', 0, 'false')
 ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
 
+-- ─── Auth — two-step sign-in for administrators (D-241): off as shipped ────
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+VALUES ('auth.twoStep.requireAdmins', '0', 0, '0')
+ON DUPLICATE KEY UPDATE `settingKey` = `settingKey`;
+
 -- ─── Auth — rate limiting ────────────────────────────────────────────────────
 INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
 VALUES ('auth.rateLimit.maxAttempts', '25', 0, '25')
@@ -12138,6 +12143,11 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('310_sign_in_address_limit.sql'
 -- ── from 311_remove_unread_passkey_setting.sql (people sweep P10) ───────────
 -- `auth.passkeySupport` is no longer seeded. This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('311_remove_unread_passkey_setting.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 312_admin_two_step_setting.sql (D-241) ─────────────────────────────
+-- The seed row is above, with the other sign-in settings. This is the record.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('312_admin_two_step_setting.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

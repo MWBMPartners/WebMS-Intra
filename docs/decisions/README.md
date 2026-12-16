@@ -296,7 +296,8 @@ appended with its real date and a note that it was added later.
 | [D-238](238-an-event-coordinator-may-edit-their-event-some-edits-need-approval.md) | 2026-12-16 | D-238 · An event's coordinator may edit that event, and some edits wait for an administrator | in force |
 | [D-239](239-the-year-planner-pdf-is-for-members-and-can-be-one-large-sheet.md) | 2026-12-16 | D-239 · The year planner PDF is for members only, on several sheets or on one large sheet | in force |
 | [D-240](240-event-suggestions-are-members-only-until-a-robot-check-is-set-up.md) | 2026-12-16 | D-240 · Event suggestions are members only until an anti-robot check is set up | in force |
+| [D-241](241-requiring-two-step-sign-in-for-administrators-is-a-setting-off-at-first.md) | 2026-12-16 | D-241 · Requiring two-step sign-in for administrators is a setting, off at first | in force |
 
-*240 decisions. This index is checked against the folder by
+*241 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

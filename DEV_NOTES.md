@@ -6,6 +6,11 @@
 ---
 
 
+### Requiring two-step sign-in for administrators (D-241)
+
+`AdminTwoStep::enforce()` runs in `index.php` after `SiteGate`. It reads the installation's own row only, leaves the set-up page, the code page, sign-in and sign-out open, and answers `api/*` with 403. Not covered: `error.php` and `api-docs/index.php`, which the web server answers without the router. Test: `tools/admin-two-step-selftest.php`.
+
+
 ### Small items (people sweep P10)
 
 Invitation role options are labelled from `tblRoles.roleName`. Migration 311 deletes `auth.passkeySupport`, which nothing read. An `otpauth://` link on the two-step set-up page was NOT added: check A2d of `tools/two-step-selftest.php` deliberately keeps the key out of every link on that page (#613).
