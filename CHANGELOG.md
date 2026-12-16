@@ -25,6 +25,11 @@
 - Settings sections would not close: a `noscript ~ .accordion .collapse { display: block }` rule in `portal.css` applied with scripts on. Removed; the page's own `<noscript><style>` still opens them without scripts.
 - New browser test `tools/data-list-fits-selftest.mjs` (390, 768, 1024, 1440px, and an accordion opened and closed at 390px).
 
+### The right logo in dark mode
+
+- Every built-in logo has a copy with light lettering (`logo-dark.svg`, the same drawing with only its ink and grey colours changed). `Site::logoImages()` prints the logo for the top bar and the sign-in page, and the stylesheet shows the one that fits the theme in force, following the theme switch and the system setting without a reload. E-mails and PDFs keep the ordinary logo.
+- An organisation can upload an optional "Logo for dark backgrounds" (`tblSites.logoDarkPath`, migration 331). Without one, its logo is shown on a light backing in dark mode.
+
 ### The footer's copyright line names the organisation (#1225)
 
 - `Site::copyrightHolder()` is the one place the name is decided: a typed copyright name, else the organisation's name. The install script no longer seeds the placeholder "Organisation" (migration 330 empties it), and the publisher's name is no longer a fallback.

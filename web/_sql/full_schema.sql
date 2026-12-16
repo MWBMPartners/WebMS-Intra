@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS `tblSites` (
                     COMMENT 'Hostname for subdomain detection',
     `logoPath`      VARCHAR(500) COLLATE utf8mb4_general_ci DEFAULT '/assets/images/logo.svg'
                     COMMENT 'Path to site-specific logo image',
+    `logoDarkPath`   VARCHAR(500)    NULL     DEFAULT NULL COMMENT 'Optional uploaded logo for dark backgrounds. NULL = the ordinary logo is shown on a light backing in dark mode.',
     `headerLogoOnly` TINYINT(1)  NOT NULL DEFAULT 0
                     COMMENT '1 = the top of every page shows the logo without the organisation name. Only while a logo of its own is set.',
     `faviconPath`   VARCHAR(500) COLLATE utf8mb4_general_ci DEFAULT NULL
@@ -12330,3 +12331,4 @@ INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('329_header_logo_only.sq
 -- Nothing to do on a new database: organisation 1 is seeded above with no
 -- copyright name, which means "the organisation's name".
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('330_copyright_placeholder.sql');
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('331_logo_for_dark_backgrounds.sql');

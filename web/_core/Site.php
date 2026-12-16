@@ -492,6 +492,77 @@ class Site
     }
 
     /**
+     * The logo to draw on a light page and on a dark one.
+     *
+     * `light` is the same answer as branding('logo'), which e-mails and PDFs
+     * go on using. `dark` is null when there is no picture made for a dark
+     * background, and the caller then puts the light one on a light backing.
+     *
+     * @return array{light:string, dark:?string}
+     */
+    public static function logoVariants(): array
+    {
+        $site   = self::$currentSite ?? [];
+        $stored = (string) ($site['logoPath'] ?? '');
+        $own    = $stored === self::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($stored);
+        if ($own !== null) {
+            // A dark-background logo only ever goes with a logo of the
+            // organisation's own: beside the product's logo it would swap
+            // one organisation's mark for another picture altogether.
+            $dark = (string) ($site['logoDarkPath'] ?? '');
+
+            return ['light' => $own, 'dark' => $dark === '' ? null : OrganisationLogo::addressFor($dark)];
+        }
+        $light = self::brandLogoPath();
+
+        return ['light' => $light, 'dark' => self::darkSiblingOf($light)];
+    }
+
+    /**
+     * The dark-background copy that ships beside a built-in logo
+     * (logo.svg -> logo-dark.svg), or null when that file is not there.
+     */
+    public static function darkSiblingOf(string $path): ?string
+    {
+        if (substr($path, -9) !== '/logo.svg' || strpos($path, '/assets/') !== 0
+            || defined('PORTAL_WEBROOT') === false) {
+            return null;
+        }
+        $dark = substr($path, 0, -4) . '-dark.svg';
+
+        return is_file(PORTAL_WEBROOT . str_replace('/', DIRECTORY_SEPARATOR, $dark)) === true ? $dark : null;
+    }
+
+    /**
+     * The `<img>` markup for the current logo, right for both themes.
+     *
+     * With a dark-background picture there are two images, and portal.css
+     * shows one according to `data-bs-theme`, so the theme switch and a change
+     * of the system's setting are followed at once, with no reload. The hidden
+     * one is `display: none`, so a screen reader hears the alt text once.
+     * With none, there is one image, which gets a light backing in dark mode.
+     *
+     * @param string $alt        Alt text, unescaped.
+     * @param string $attributes Extra attributes, already safe HTML (e.g. ' width="28"').
+     * @param string $class      Extra class names, already safe.
+     */
+    public static function logoImages(string $alt, string $attributes = '', string $class = ''): string
+    {
+        $logo  = self::logoVariants();
+        $extra = $class === '' ? '' : ' ' . $class;
+        $alt   = htmlspecialchars($alt, ENT_QUOTES, 'UTF-8');
+        $img   = static function (string $src, string $kind) use ($alt, $attributes, $extra): string {
+            return '<img src="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8') . '" alt="' . $alt . '"'
+                . ' class="portal-logo ' . $kind . $extra . '"' . $attributes . '>';
+        };
+        if ($logo['dark'] === null) {
+            return $img($logo['light'], 'portal-logo-backing');
+        }
+
+        return $img($logo['light'], 'portal-logo-light') . $img($logo['dark'], 'portal-logo-dark');
+    }
+
+    /**
      * The logo of the product this installation chose, as a path under
      * /assets/ (a file the web server answers itself, so it carries no
      * organisation's part). The generic logo when that file is not there.

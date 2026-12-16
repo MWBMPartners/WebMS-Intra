@@ -275,6 +275,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             var prefersDark = window.matchMedia
                 && window.matchMedia('(prefers-color-scheme: dark)').matches;
             document.documentElement.setAttribute('data-bs-theme', prefersDark ? 'dark' : 'light');
+            // This page does not load portal.js, which does this everywhere
+            // else: follow the system's setting while the page is open.
+            if (window.matchMedia) {
+                var mq = window.matchMedia('(prefers-color-scheme: dark)');
+                if (mq.addEventListener) {
+                    mq.addEventListener('change', function (e) {
+                        document.documentElement.setAttribute('data-bs-theme', e.matches ? 'dark' : 'light');
+                    });
+                }
+            }
         }
     })();
     </script>
@@ -288,7 +298,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- 🏷️ Site branding -->
     <div class="text-center mb-3">
-        <img src="<?php echo htmlspecialchars(Site::branding('logo') ?? '/assets/images/logo.svg', ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars(Site::branding('name') ?? (string) ($SETTINGS['site']['name'] ?? 'Portal'), ENT_QUOTES, 'UTF-8'); ?>" style="height:48px;" class="mb-2">
+        <?php echo Site::logoImages((string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:48px;max-width:100%;"', 'mb-2'); ?>
         <h1 class="h4 mb-0"><?php echo htmlspecialchars(t('auth.sign_in_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-muted small mb-0"><?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></p>
     </div>

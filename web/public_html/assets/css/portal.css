@@ -390,6 +390,21 @@ textarea:focus-visible,
 }
 [dir="rtl"] .portal-navbar .navbar-brand.portal-navbar-brand-logo-only img { object-position: right center; }
 
+/* ----- The logo in dark mode -----
+   Site::logoImages() prints either two images (one made for each background)
+   or one image to be given a light backing, because dark lettering on a dark
+   page cannot be read. `data-bs-theme` is the theme actually in force, whether
+   it came from the switch or from the system's setting. !important because the
+   logo-only rules above set `display` with a more specific selector. */
+.portal-logo-dark { display: none !important; }
+[data-bs-theme="dark"] .portal-logo-light { display: none !important; }
+[data-bs-theme="dark"] .portal-logo-dark { display: inline-block !important; }
+[data-bs-theme="dark"] img.portal-logo-backing {
+    background-color: #f3f4f8;
+    border-radius: 0.375rem;
+    box-shadow: 0 0 0 2px #f3f4f8;
+}
+
 /* ----- Primary nav links ----- */
 .portal-navbar .nav-link {
     color: var(--portal-text-muted);

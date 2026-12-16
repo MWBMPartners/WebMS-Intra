@@ -82,6 +82,10 @@ $logoPath      = Site::DEFAULT_LOGO_PATH;
 $standardLogo  = isset($_POST['useStandardLogo']);
 $logoFile      = OrganisationLogo::judge($_FILES['logoFile'] ?? null);
 $newLogo       = null; // set only once a new file has really been stored
+// The optional logo for dark backgrounds. Judged by the same rule.
+$removeDark    = isset($_POST['removeDarkLogo']);
+$darkFile      = OrganisationLogo::judge($_FILES['logoDarkFile'] ?? null);
+$newDark       = null; // set only once a new file has really been stored
 $faviconPath  = trim($_POST['faviconPath'] ?? '');
 $primaryColor = trim($_POST['primaryColor'] ?? '#5e6ad2');
 $copyrightOrg = trim($_POST['copyrightOrg'] ?? '');
@@ -101,6 +105,15 @@ if (preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $primaryColor) !== 1) {
 if ($logoFile['why'] !== null || ($logoFile['chosen'] === true && $standardLogo === true)) {
     $_SESSION['flash_msg'] = $logoFile['why']
         ?? 'You chose a logo file and also ticked "Use the standard logo". Do one or the other. Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Site::url('admin/sites'), true, 302);
+    exit();
+}
+
+if ($darkFile['why'] !== null || ($darkFile['chosen'] === true && ($removeDark === true || $standardLogo === true))) {
+    $_SESSION['flash_msg'] = $darkFile['why'] !== null
+        ? 'The logo for dark backgrounds: ' . $darkFile['why']
+        : 'You chose a logo for dark backgrounds and also ticked a box that removes it. Do one or the other. Nothing was saved.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('admin/sites'), true, 302);
     exit();
@@ -406,6 +419,28 @@ if ($siteID > 0) {
         }
         $logoPath = $newLogo;
     }
+    if ($darkFile['chosen'] === true) {
+        $newDark = OrganisationLogo::store((string) $_FILES['logoDarkFile']['tmp_name'], $darkFile['extension']);
+        if ($newDark === null) {
+            if ($newLogo !== null) {
+                OrganisationLogo::discard($newLogo);
+            }
+            Logger::errorPlatform('Sites', 'Error', 'LOGO_STORE_FAILED', 'An organisation logo could not be written to the uploads folder', '');
+            $_SESSION['flash_msg']  = 'The logo file could not be stored on the server, so nothing was saved. Ask whoever looks after the hosting to check that the portal can write to its _uploads folder.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/sites'), true, 302);
+            exit();
+        }
+    }
+    // Written when a new file came, when its removal was ticked, and when the
+    // organisation goes back to the standard logo (otherwise the old dark
+    // picture would come back with the next logo uploaded). Before migration
+    // 331 has run there is no column, and nothing to clear.
+    $writeDark = $newDark !== null || $removeDark === true;
+    if ($writeDark === false && $standardLogo === true) {
+        $darkColumn = $db->query("SHOW COLUMNS FROM `tblSites` LIKE 'logoDarkPath'");
+        $writeDark  = $darkColumn instanceof \mysqli_result && $darkColumn->num_rows > 0;
+    }
 
     $hostPatternVal = ($hostPattern !== '') ? $hostPattern : null;
     $copyrightVal   = ($copyrightOrg !== '') ? $copyrightOrg : null;
@@ -464,6 +499,18 @@ if ($siteID > 0) {
             $headerStmt->close();
         }
 
+        if ($writeDark === true) {
+            $darkStmt = $db->prepare('UPDATE `tblSites` SET `logoDarkPath` = ? WHERE `siteID` = ?');
+            if ($darkStmt === false) {
+                throw new \RuntimeException('tblSites prepare failed: ' . $db->error);
+            }
+            $darkStmt->bind_param('si', $newDark, $siteID);
+            if ($darkStmt->execute() !== true) {
+                throw new \RuntimeException((string) $darkStmt->error);
+            }
+            $darkStmt->close();
+        }
+
         if ($alsoPortalName === true) {
             $nameStmt = $db->prepare(
                 'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
@@ -489,6 +536,9 @@ if ($siteID > 0) {
         $db->rollback();
         if ($newLogo !== null) {
             OrganisationLogo::discard($newLogo);
+        }
+        if ($newDark !== null) {
+            OrganisationLogo::discard($newDark);
         }
         // #973 round 2: the database's own words went to the page here. They
         //    are recorded for whoever investigates, and the page says what
@@ -527,6 +577,19 @@ if ($siteID > 0) {
         }
         $logoPath = $newLogo;
     }
+    if ($darkFile['chosen'] === true) {
+        $newDark = OrganisationLogo::store((string) $_FILES['logoDarkFile']['tmp_name'], $darkFile['extension']);
+        if ($newDark === null) {
+            if ($newLogo !== null) {
+                OrganisationLogo::discard($newLogo);
+            }
+            Logger::errorPlatform('Sites', 'Error', 'LOGO_STORE_FAILED', 'An organisation logo could not be written to the uploads folder', '');
+            $_SESSION['flash_msg']  = 'The logo file could not be stored on the server, so nothing was saved. Ask whoever looks after the hosting to check that the portal can write to its _uploads folder.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/sites'), true, 302);
+            exit();
+        }
+    }
 
     $db->begin_transaction();
     try {
@@ -550,6 +613,16 @@ if ($siteID > 0) {
         $stmt->execute();
         $newSiteId = (int) $stmt->insert_id;
         $stmt->close();
+
+        if ($newDark !== null) {
+            $darkStmt = $db->prepare('UPDATE `tblSites` SET `logoDarkPath` = ? WHERE `siteID` = ?');
+            if ($darkStmt === false) {
+                throw new \RuntimeException('tblSites prepare failed: ' . $db->error);
+            }
+            $darkStmt->bind_param('si', $newDark, $newSiteId);
+            $darkStmt->execute();
+            $darkStmt->close();
+        }
 
         if ($headerLogoOnly === 1) {
             $headerStmt = $db->prepare('UPDATE `tblSites` SET `headerLogoOnly` = 1 WHERE `siteID` = ?');
@@ -645,6 +718,9 @@ if ($siteID > 0) {
         $db->rollback();
         if ($newLogo !== null) {
             OrganisationLogo::discard($newLogo);
+        }
+        if ($newDark !== null) {
+            OrganisationLogo::discard($newDark);
         }
         Logger::errorPlatform('Sites', 'Error', 'ROLE_SEED_FAILED', 'Failed to create site and seed its roles', $e->getMessage());
         // The exception's own words are in the error record just written;
