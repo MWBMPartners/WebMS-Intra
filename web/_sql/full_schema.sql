@@ -720,6 +720,7 @@ CREATE TABLE IF NOT EXISTS `tblExpenseClaims` (
     `fileName`    VARCHAR(255)   COLLATE utf8mb4_general_ci DEFAULT NULL,
     `createdAt`   DATETIME       DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`   DATETIME       DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `approverReminderAt` DATETIME NULL DEFAULT NULL COMMENT 'When the approvers were last reminded that nobody has decided this claim, on the database clock (#1222)',
     PRIMARY KEY (`claimID`),
     KEY `userID` (`userID`),
     KEY `deptID` (`deptID`),
@@ -12170,6 +12171,19 @@ DELETE FROM `tblSettings` WHERE `settingKey` IN (
 );
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('327_visitor_dead_settings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 328_expense_approver_reminder.sql (#1222) ──────────────────────────
+-- The column is in tblExpenseClaims above. The setting comes AFTER 322's
+-- delete on purpose: 322 removed it while nothing read it.
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+SELECT 'expenses.reminder.throttleHours', '48', 0, '48'
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblSettings` WHERE `settingKey` = 'expenses.reminder.throttleHours' AND `siteID` IS NULL
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('328_expense_approver_reminder.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── the two tblEvents venue links that migration 179 adds (#594 item 4) ─────

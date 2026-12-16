@@ -32,6 +32,8 @@ declare(strict_types=1);
 
 namespace Portal\Core;
 
+use mysqli;
+
 class ExpenseMailer
 {
     /**
@@ -227,28 +229,113 @@ class ExpenseMailer
                 return;
         }
 
-        // 🔍 Filter out empty/invalid email addresses
-        $recipients = array_filter(array_unique($recipients), function ($email) {
-            return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
-        });
-
-        if (count($recipients) === 0) {
-            return;
-        }
-
-        // 📧 Send email (with PDF attachment if available)
+        // 📧 Send it (with PDF attachment if available), one message per person
         $attachments = [];
         if ($pdfPath !== null) {
             $attachments[] = $pdfPath;
         }
 
-        try {
-            Mailer::send(array_values($recipients), $subject, $body, $attachments);
-            Logger::activity('ExpenseEmail', 'Sent ' . $event . ' email for claim #' . $claimID . ' to ' . count($recipients) . ' recipients');
-        } catch (\Throwable $e) {
-            // 🔇 Don't let email failure break the workflow
-            Logger::errorPlatform('ExpenseMailer', 'Error', 'SEND_FAIL', 'Failed to send ' . $event . ' email for claim #' . $claimID, $e->getMessage());
+        $given = self::sendToEach($recipients, $subject, $body, $attachments, $siteId, $event, $claimID);
+        if ($given > 0) {
+            Logger::activity('ExpenseEmail', 'Sent ' . $event . ' email for claim #' . $claimID . ' to ' . $given . ' recipients');
         }
+    }
+
+    /**
+     * 📮 Give ONE message to EACH address, separately (#1222).
+     *
+     * These used to go as a single message with every address on the To:
+     * line, so the claimant saw their approvers' addresses and each approver
+     * and treasurer saw everybody else's. One person's failure is logged and
+     * the rest are still tried: one bad mailbox must not stop the others
+     * hearing about a claim.
+     *
+     * @param array<int, mixed> $recipients  Addresses, in any order, maybe repeated.
+     * @param list<string>      $attachments Files to attach to every copy.
+     *
+     * @return int How many messages the mailer took (sent, or kept in the mail queue).
+     */
+    private static function sendToEach(array $recipients, string $subject, string $body, array $attachments, int $siteId, string $event, int $claimID): int
+    {
+        // Capitals do not make a second mailbox, so "A@x" and "a@x" get one copy.
+        $unique = [];
+        foreach ($recipients as $email) {
+            $email = trim((string) $email);
+            $key   = strtolower($email);
+            if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false && isset($unique[$key]) === false) {
+                $unique[$key] = $email;
+            }
+        }
+
+        $given = 0;
+        foreach ($unique as $email) {
+            try {
+                if (Mailer::send($email, $subject, $body, $attachments, ['siteId' => $siteId]) === true) {
+                    $given++;
+                }
+            } catch (\Throwable $e) {
+                // 🔇 Don't let email failure break the workflow
+                Logger::errorPlatform('ExpenseMailer', 'Error', 'SEND_FAIL', 'Failed to send ' . $event . ' email for claim #' . $claimID, $e->getMessage());
+            }
+        }
+
+        return $given;
+    }
+
+    /**
+     * ⏰ Remind the people who can decide a claim that nobody has decided on
+     * yet (#1222). Called by `cron/user-reminders`, which has already decided
+     * that a reminder is due and has already recorded that it is being given.
+     *
+     * The same people the "new claim" message asked: the department's
+     * approvers except the claimant, or, when there are none, the
+     * organisation's administrators except the claimant. No PDF: the
+     * approvers were sent it when the claim arrived.
+     *
+     * @param int $claimID The claim.
+     * @param int $siteId  The claim's organisation. A job has no organisation of its own.
+     *
+     * @return int How many messages the mailer took.
+     */
+    public static function remindApprovers(mysqli $db, int $claimID, int $siteId): int
+    {
+        $stmt = $db->prepare(
+            'SELECT `EC`.`userID`, `EC`.`deptID`, `EC`.`claimTitle`, `EC`.`claimDate`, `EC`.`totalAmount`, `EC`.`currency`, '
+            . '`U`.`fullName` AS `claimantName`, `D`.`deptName` '
+            . 'FROM `tblExpenseClaims` `EC` '
+            . 'JOIN `tblUsers` `U` ON `U`.`userID` = `EC`.`userID` '
+            . 'JOIN `tblDepts` `D` ON `D`.`deptID` = `EC`.`deptID` '
+            . "WHERE `EC`.`claimID` = ? AND `EC`.`siteID` = ? AND `EC`.`status` = 'Pending' LIMIT 1"
+        );
+        $stmt->bind_param('ii', $claimID, $siteId);
+        $stmt->execute();
+        $claim = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($claim === null) {
+            return 0;
+        }
+
+        $recipients = self::getApproverEmails((int) $claim['deptID'], $siteId, (int) $claim['userID'], $db);
+        if ($recipients === []) {
+            foreach (ImportNotifier::recipients($db, $siteId) as $admin) {
+                if ($admin['userID'] !== (int) $claim['userID']) {
+                    $recipients[] = $admin['email'];
+                }
+            }
+        }
+
+        $title   = (string) ($claim['claimTitle'] ?? '');
+        $esc     = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $total   = $esc(Currency::formatMajor((float) $claim['totalAmount'], (string) ($claim['currency'] ?? '')));
+        $date    = $claim['claimDate'] !== null ? date('j M Y', strtotime((string) $claim['claimDate'])) : '';
+        $body    = self::buildHtml(
+            'An expense claim is still waiting',
+            '<p>Nobody has approved or rejected this expense claim yet. If it is for you to decide, please look at it.</p>'
+            . self::claimSummaryHtml($claimID, $esc($title), $esc((string) $claim['claimantName']), $esc((string) $claim['deptName']), $total, $date)
+            . self::linkHtml('expenses/approve', 'Review Claims', $siteId)
+        );
+
+        return self::sendToEach($recipients, 'Reminder: Expense Claim #' . $claimID . ' is waiting for a decision', $body, [], $siteId, 'reminder', $claimID);
     }
 
     /**
@@ -298,9 +385,9 @@ class ExpenseMailer
      * @param int $siteId       The organisation the claim belongs to.
      * @param int $exceptUserId An account to leave out, or 0 for nobody.
      */
-    private static function getApproverEmails(int $deptID, int $siteId, int $exceptUserId = 0): array
+    private static function getApproverEmails(int $deptID, int $siteId, int $exceptUserId = 0, ?mysqli $db = null): array
     {
-        global $mysqli;
+        $mysqli = $db ?? App::db();
         $emails = [];
         $stmt = $mysqli->prepare(
             'SELECT DISTINCT U.emailAddress FROM tblUserDepts UD '
@@ -326,37 +413,31 @@ class ExpenseMailer
     /**
      * 💳 Get email addresses of treasury users FOR ONE ORGANISATION (#516).
      *
-     * Was a bare, portal-wide tblUserRoles/tblRoles join with no
-     * organisation at all — used to email EVERY treasurer on the whole
-     * portal about a single organisation's claim. Now uses a prepared
-     * statement scoped to $siteId, with an active-membership join added
-     * (there was none before), matching what `Roles::has()` itself
-     * requires before it will answer yes for a holding.
+     * Who that is comes from the `expenses.treasury` capability AS THIS
+     * ORGANISATION HAS POINTED IT (#1222, D-017): the same roles the treasury
+     * page opens for and the same roles whose approval counts as the
+     * treasurer's (`ExpenseRules::holdsTreasurerRole()`). This used to match
+     * the role key 'treasurer', so an organisation that gave the treasury to
+     * another role had that role do the work and the old one get the e-mails,
+     * claimants' names and amounts included.
+     *
+     * `Capabilities::holders()` asks for an active account with an active
+     * membership of that organisation, and leaves out a global
+     * administrator's automatic access, which is what is wanted here.
      *
      * @param int $siteId The organisation the claim belongs to.
+     *
+     * @return list<string>
      */
     private static function getTreasuryEmails(int $siteId): array
     {
-        global $mysqli;
         $emails = [];
-        $stmt = $mysqli->prepare(
-            'SELECT DISTINCT U.emailAddress FROM tblUserRoles UR '
-            . 'JOIN tblRoles R ON R.roleID = UR.roleID AND R.siteID = UR.siteID '
-            . 'JOIN tblUsers U ON U.userID = UR.userID '
-            . 'JOIN tblUserSites US ON US.userID = U.userID AND US.siteID = UR.siteID AND US.isActive = 1 '
-            . "WHERE UR.siteID = ? AND R.roleKey = 'treasurer' AND U.isActive = 1"
-        );
-        if ($stmt !== false) {
-            $stmt->bind_param('i', $siteId);
-            $stmt->execute();
-            $result = $stmt->get_result();
-            while ($r = $result->fetch_assoc()) {
-                if ($r['emailAddress'] !== null && $r['emailAddress'] !== '') {
-                    $emails[] = $r['emailAddress'];
-                }
+        foreach (Capabilities::holders(App::db(), $siteId, Capabilities::EXPENSES_TREASURY) as $person) {
+            if ($person['emailAddress'] !== '') {
+                $emails[] = $person['emailAddress'];
             }
-            $stmt->close();
         }
+
         return $emails;
     }
 

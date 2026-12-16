@@ -7,7 +7,13 @@
  * Endpoint expected to be called every 15 minutes by an external scheduler.
  * Clone of `cron/asset-reminders.php` (structure) + `cron/venue-
  * reminders.php` (per-site settings discipline), sweeping three previously
- * shipped-but-never-consumed reminder fields — three families:
+ * shipped-but-never-consumed reminder fields — three families, plus a
+ * fourth added by #1222:
+ *
+ *   expense-approval  — an expense claim nobody has approved or rejected,
+ *                       e-mailed to the people who can decide it, at most
+ *                       once per claim every `expenses.reminder.throttleHours`
+ *                       hours (migration 328; 0 switches it off).
  *
  *   task-reminder     — `tblTasks.reminderDate`/`reminderSent` (migration
  *                       036). Fifteen-minute precision matters here, unlike
@@ -65,7 +71,7 @@
  * genuinely global (siteID=NULL) exceptions, read once via `Settings::get()`
  * before the loop.
  *
- * DEDUPE — three different mechanisms, one per family (see each family's
+ * DEDUPE — one mechanism per family (expense-approval's is beside its code) (see each family's
  * own inline comment for why):
  *   task-reminder    — atomic claim `UPDATE tblTasks SET reminderSent = 1
  *                      WHERE taskID = ? AND reminderSent = 0`.
@@ -110,6 +116,8 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\AppRegistry;
+use Portal\Core\ExpenseMailer;
 use Portal\Core\I18n;
 use Portal\Core\Logger;
 use Portal\Core\MailQueue;
@@ -314,6 +322,7 @@ $grandTotals = [
     'task-reminder'    => ['due' => 0, 'sent' => 0, 'skipped' => 0],
     'rota-slot'        => ['due' => 0, 'sent' => 0, 'skipped' => 0],
     'milestone-digest' => ['due' => 0, 'sent' => 0, 'skipped' => 0],
+    'expense-approval' => ['due' => 0, 'sent' => 0, 'skipped' => 0],
 ];
 
 // 🕰️ No "hour" or "today" is read here, before the loop (#1028). This
@@ -346,6 +355,7 @@ foreach ($siteIds as $siteId) {
         'task-reminder'    => ['due' => 0, 'sent' => 0, 'skipped' => 0],
         'rota-slot'        => ['due' => 0, 'sent' => 0, 'skipped' => 0],
         'milestone-digest' => ['due' => 0, 'sent' => 0, 'skipped' => 0],
+        'expense-approval' => ['due' => 0, 'sent' => 0, 'skipped' => 0],
     ];
 
     // 🕰️ THIS organisation's own clock, read once for the whole of its turn
@@ -672,6 +682,67 @@ foreach ($siteIds as $siteId) {
         }
     }
 
+    // -------------------------------------------------------------------
+    // 💷 Family: expense-approval (#1222). A claim that is still Pending,
+    // has NO decision recorded at all, and has waited at least the
+    // organisation's `expenses.reminder.throttleHours` since it was made.
+    //
+    // NEVER TWICE INSIDE THE THROTTLE. The claim is taken BEFORE anything
+    // is sent, by one UPDATE that writes `approverReminderAt` only while
+    // every condition still holds; only the run whose UPDATE changed the
+    // row sends. A run that dies between the two loses that reminder until
+    // the next throttle is up, which is the better of the two mistakes.
+    //
+    // Both times are the database's own clock compared with itself, so no
+    // time zone comes into it. `updatedAt` is assigned to itself so that
+    // a reminder does not read as somebody having changed the claim.
+    //
+    // Nothing is taken while expense e-mails are off or there is no sender
+    // address, so switching them on later does not find every claim
+    // already marked as reminded.
+    // -------------------------------------------------------------------
+    $throttleHours = (int) (App::settingForSite('expenses.reminder.throttleHours', $siteId) ?? '0');
+    if ($throttleHours > 0
+        && AppRegistry::isEnabledForSite('expenses', $siteId) === true
+        && (string) (App::settingForSite('expenses.emailNotifications', $siteId) ?? 'false') === 'true'
+        && trim((string) (App::settingForSite('mail.defaultFromAddress', $siteId) ?? '')) !== ''
+    ) {
+        // A year, so that a mistyped huge number cannot overflow the date sum.
+        $throttleHours = min($throttleHours, 8784);
+        $stmt = $db->prepare(
+            'SELECT `EC`.`claimID` FROM `tblExpenseClaims` `EC` '
+            . "WHERE `EC`.`siteID` = ? AND `EC`.`status` = 'Pending' "
+            . 'AND `EC`.`createdAt` <= NOW() - INTERVAL ? HOUR '
+            . 'AND (`EC`.`approverReminderAt` IS NULL OR `EC`.`approverReminderAt` <= NOW() - INTERVAL ? HOUR) '
+            . 'AND NOT EXISTS (SELECT 1 FROM `tblExpenseClaimApprovals` `A` WHERE `A`.`claimID` = `EC`.`claimID`) '
+            . 'ORDER BY `EC`.`claimID` LIMIT 100'
+        );
+        $stmt->bind_param('iii', $siteId, $throttleHours, $throttleHours);
+        $stmt->execute();
+        $waitingClaims = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'claimID'));
+        $stmt->close();
+
+        foreach ($waitingClaims as $waitingClaimId) {
+            $siteTotals['expense-approval']['due']++;
+            $claim = $db->prepare(
+                'UPDATE `tblExpenseClaims` `EC` SET `EC`.`approverReminderAt` = NOW(), `EC`.`updatedAt` = `EC`.`updatedAt` '
+                . "WHERE `EC`.`claimID` = ? AND `EC`.`siteID` = ? AND `EC`.`status` = 'Pending' "
+                . 'AND (`EC`.`approverReminderAt` IS NULL OR `EC`.`approverReminderAt` <= NOW() - INTERVAL ? HOUR) '
+                . 'AND NOT EXISTS (SELECT 1 FROM `tblExpenseClaimApprovals` `A` WHERE `A`.`claimID` = `EC`.`claimID`)'
+            );
+            $claim->bind_param('iii', $waitingClaimId, $siteId, $throttleHours);
+            $claim->execute();
+            $claimed = $claim->affected_rows > 0;
+            $claim->close();
+
+            if ($claimed === false) {
+                $siteTotals['expense-approval']['skipped']++;
+                continue;
+            }
+            $siteTotals['expense-approval']['sent'] += ExpenseMailer::remindApprovers($db, $waitingClaimId, $siteId);
+        }
+    }
+
     foreach ($grandTotals as $family => $ignored) {
         $grandTotals[$family]['due']     += $siteTotals[$family]['due'];
         $grandTotals[$family]['sent']    += $siteTotals[$family]['sent'];
@@ -683,10 +754,11 @@ foreach ($siteIds as $siteId) {
     Logger::activity(
         'UserRemindersRun',
         sprintf(
-            'Tasks %d/%d sent, rota %d/%d, milestone-digest %d/%d',
+            'Tasks %d/%d sent, rota %d/%d, milestone-digest %d/%d, expense claims waiting %d (%d reminders)',
             $siteTotals['task-reminder']['sent'], $siteTotals['task-reminder']['due'],
             $siteTotals['rota-slot']['sent'], $siteTotals['rota-slot']['due'],
-            $siteTotals['milestone-digest']['sent'], $siteTotals['milestone-digest']['due']
+            $siteTotals['milestone-digest']['sent'], $siteTotals['milestone-digest']['due'],
+            $siteTotals['expense-approval']['due'], $siteTotals['expense-approval']['sent']
         )
     );
 }

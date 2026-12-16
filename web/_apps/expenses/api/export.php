@@ -16,8 +16,8 @@
  * switch applies — two fewer gates than the folder name implies. The
  * `api/expenses/export` address that ApiRouter WOULD serve answers 403,
  * because that row is deliberately not seeded: a bearer-token client could
- * not use this handler anyway, since it needs a session and reads its
- * anti-forgery token from the query string.
+ * not use this handler anyway, since it needs a session and a form POST
+ * carrying the anti-forgery token (#1222: never in the address).
  *
  * Its own path comment used to say `web/public_html/...`, left behind by the
  * #159 move of app pages out of the web root, and it called itself an
@@ -67,7 +67,18 @@ if (ExpenseRules::mayExportClaims() === false) {
     exit('Forbidden');
 }
 
-// 🛡️ Form-token check on a GET download — deliberately the non-spending one.
+// 📮 A form POST only (#1222). The Export button used to be a link with
+//    `?csrf_token=...` on the end, and an address is copied into server logs,
+//    browser histories and anything pasted to somebody else. An old bookmark
+//    or typed address gets no file and is sent back to the page with the button.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    $_SESSION['flash_msg']  = 'To download the spreadsheet, press the Export button on this page.';
+    $_SESSION['flash_type'] = 'info';
+    header('Location: ' . Router::url('expenses/approve'));
+    exit();
+}
+
+// 🛡️ Form-token check on a download — deliberately the non-spending one.
 //    WHAT WAS WRONG HERE (#634): this used Auth::verifyCsrf(), which REPLACES
 //    the token whenever it accepts one. The approvals page that holds this
 //    export link also holds the form that approves or rejects a claim, built
@@ -78,7 +89,8 @@ if (ExpenseRules::mayExportClaims() === false) {
 //    answer, because the answer is the CSV file itself.
 //    This export only READS, so single use buys nothing here. See the long
 //    note on Auth::verifyCsrfWithoutSpending() for what that gives up.
-if (Auth::verifyCsrfWithoutSpending($_GET['csrf_token'] ?? '') === false) {
+$postedToken = $_POST['csrf_token'] ?? '';
+if (is_string($postedToken) === false || Auth::verifyCsrfWithoutSpending($postedToken) === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
     // ⚠️ WHAT WAS WRONG HERE (#612): this sent the person to 'expenses', which is not

@@ -306,7 +306,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 554; // 551 until #954's round 2 added three (a claim PDF and a receipt each served as a plain file and then swapped for a link in the same running server, with its premise); 527 until #954 added part L5 (twenty-four: who may open a claim's generated PDF, the newest version under the newest stage's name, a Range request, every refusal compared with a made-up claim, D-130's record and the refusal's absent one, the claim page's links, and three file and four number tricks); 521 until #918 and #1014 added six (three Q11b, one per person who downloads the attendance spreadsheet, and H1-H3 on the venues year schedule message); 509 until #867's round 4 added twelve (each kind of list, spreadsheet, API answer and preview showing exactly ONE claim and showing NONE, and the change form of a claim that can no longer be changed); 488 until #867's round 3 added twenty-one (the other organisation's people tried on a claim in EVERY status — ten in place of four — the API list's scope words, the claimant's own looks, the spreadsheet's second refusal, and D-130's lists, change form and reports); 474 until #867's round 2 added fourteen (the other organisation's administrator and treasurer at their own address, a label in another script, and D-130's activity records); 433 until #867 added part L4 (forty-one: who may open a receipt, the refusals compared with a made-up one, the database work, a receipt of another claim, the generated PDF, five stored-path and eight request tricks, the header, and the links); 427 until #529 round 3 added six (a second delete, the list's count, a page delete by an administrator, and an API key both ways); 416 until #529 round 2 added D-114's eight and three coverage pins; 408 until #529 round 1 added D-109's five and a flagged outsider's three; 369 until #529 added part Q (thirty-nine); 361 until #648's round 1 added eight more to L3 (the rest of the existence-leak class); 348 until #648 added part L3 (fifteen) and took two treasurer/lead refusals out of L2 (D-040); 334 until #792 added the api/translation row (two checks); 336 until #834 added part P (twelve)
+const EXPECTED_CHECKS = 557; // 551 until #954's round 2 added three (a claim PDF and a receipt each served as a plain file and then swapped for a link in the same running server, with its premise); 527 until #954 added part L5 (twenty-four: who may open a claim's generated PDF, the newest version under the newest stage's name, a Range request, every refusal compared with a made-up claim, D-130's record and the refusal's absent one, the claim page's links, and three file and four number tricks); 521 until #918 and #1014 added six (three Q11b, one per person who downloads the attendance spreadsheet, and H1-H3 on the venues year schedule message); 509 until #867's round 4 added twelve (each kind of list, spreadsheet, API answer and preview showing exactly ONE claim and showing NONE, and the change form of a claim that can no longer be changed); 488 until #867's round 3 added twenty-one (the other organisation's people tried on a claim in EVERY status — ten in place of four — the API list's scope words, the claimant's own looks, the spreadsheet's second refusal, and D-130's lists, change form and reports); 474 until #867's round 2 added fourteen (the other organisation's administrator and treasurer at their own address, a label in another script, and D-130's activity records); 433 until #867 added part L4 (forty-one: who may open a receipt, the refusals compared with a made-up one, the database work, a receipt of another claim, the generated PDF, five stored-path and eight request tricks, the header, and the links); 427 until #529 round 3 added six (a second delete, the list's count, a page delete by an administrator, and an API key both ways); 416 until #529 round 2 added D-114's eight and three coverage pins; 408 until #529 round 1 added D-109's five and a flagged outsider's three; 369 until #529 added part Q (thirty-nine); 361 until #648's round 1 added eight more to L3 (the rest of the existence-leak class); 348 until #648 added part L3 (fifteen) and took two treasurer/lead refusals out of L2 (D-040); 334 until #792 added the api/translation row (two checks); 336 until #834 added part P (twelve)
 
 function refuse(string $why): never
 {
@@ -2295,7 +2295,7 @@ $approvalsNow = static function (string $who) use (&$jar, $approve): array {
 
 /** Is the Export button drawn on this copy of the approvals page? */
 $buttonDrawn = static fn (string $html): bool
-    => ap_find('#href="[^"]*/expenses/api/export[^"]*"#i', $html) === 1;
+    => ap_find('#<form method="post" action="[^"]*/expenses/api/export"#i', $html) === 1;
 
 // --- who is offered the button -----------------------------------------------
 // An administrator, a global administrator and — since D-040, built with #648 —
@@ -2320,7 +2320,7 @@ foreach (['adm' => true, 'gadm' => true, 'trs' => true, 'lead' => true, 'appr' =
 // the address directly, carrying a perfectly good form token.
 foreach (['appr', 'mem'] as $who) {
     $page   = $approvalsNow($who);
-    $answer = req($jar[$who], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
+    $answer = req($jar[$who], 'POST', $exportAddress, ['csrf_token' => $page['token']]);
     ok(
         sprintf('"%s" asking for the address directly, with a valid token, is still refused 403', $who),
         $answer['status'] === 403,
@@ -2330,7 +2330,7 @@ foreach (['appr', 'mem'] as $who) {
 
 // --- what an administrator actually gets ------------------------------------
 $page = $approvalsNow('adm');
-$csv  = req($jar['adm'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
+$csv  = req($jar['adm'], 'POST', $exportAddress, ['csrf_token' => $page['token']]);
 $type = ap_find('/^Content-Type:\s*(.+)$/mi', $csv['head'], $m) === 1 ? strtolower(trim($m[1])) : '';
 ok('an administrator gets HTTP 200 and a CSV file, not a web page', $csv['status'] === 200 && str_contains($type, 'text/csv') === true, 'HTTP ' . $csv['status'] . ' type: ' . ($type === '' ? 'none' : $type));
 ok('…sent as a download, with a dated file name', ap_find('/^Content-Disposition:[^\n]*attachment[^\n]*expenses-export-\d{4}-\d{2}-\d{2}\.csv/mi', $csv['head']) === 1, 'Content-Disposition: ' . (ap_find('/^Content-Disposition:\s*(.+)$/mi', $csv['head'], $d) === 1 ? trim($d[1]) : 'none'));
@@ -2351,7 +2351,7 @@ q(
     'iiii', [916391, ORG_B, BMEM, 916392]
 );
 $page = $approvalsNow('adm');
-$csv  = req($jar['adm'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
+$csv  = req($jar['adm'], 'POST', $exportAddress, ['csrf_token' => $page['token']]);
 ok('the file holds A\'s claims only: a claim of B\'s is not in it', $csv['status'] === 200 && str_contains($csv['body'], 'ACCESS L2 B-ONLY CLAIM') === false, 'HTTP ' . $csv['status']);
 q('DELETE FROM tblExpenseClaims WHERE claimID = ?', 'i', [916391]);
 q('DELETE FROM tblDepts WHERE deptID = ?', 'i', [916392]);
@@ -2364,7 +2364,7 @@ q('DELETE FROM tblDepts WHERE deptID = ?', 'i', [916392]);
 // API description promised a heading row and a column order. The handler now
 // passes the headings explicitly. B has no claims of its own at this point,
 // which is what makes this testable without inventing anything.
-$bExport = req($jar['badm'], 'GET', ADDR_B . '/expenses/api/export?csrf_token=' . urlencode(token(req($jar['badm'], 'GET', ADDR_B . '/expenses/approve')['body'])));
+$bExport = req($jar['badm'], 'POST', ADDR_B . '/expenses/api/export', ['csrf_token' => token(req($jar['badm'], 'GET', ADDR_B . '/expenses/approve')['body'])]);
 $bFirst  = trim((string) strtok($bExport['body'], "\n"));
 ok(
     'an organisation with no claims gets the heading row, not an empty file',
@@ -2381,8 +2381,8 @@ ok(
 // A download cannot be handed a replacement token, because the answer is the
 // file itself — which is why verifyCsrfWithoutSpending() exists here.
 $page = $approvalsNow('adm');
-$first = req($jar['adm'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
-$again = req($jar['adm'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
+$first = req($jar['adm'], 'POST', $exportAddress, ['csrf_token' => $page['token']]);
+$again = req($jar['adm'], 'POST', $exportAddress, ['csrf_token' => $page['token']]);
 ok('#634: the same token downloads the file twice — the download does not spend it', $first['status'] === 200 && $again['status'] === 200, 'first HTTP ' . $first['status'] . ', again HTTP ' . $again['status']);
 // NOT post(), and this is the whole point of the check. post() reads a FRESH
 // token off the page before submitting, which is a reasonable thing for a
@@ -2396,12 +2396,20 @@ ok('#634: the same token downloads the file twice — the download does not spen
 $decision = req($jar['adm'], 'POST', $approve . '/save', ['csrf_token' => $page['token'], 'claimID' => 916306, 'decision' => 'Approved', 'comments' => 'after the download']);
 ok('#634: …and the approval the SAME page already carried still goes through afterwards', $decision['status'] === 302 && $decision['location'] === $approve && claimState(916306) === 'Pending, 1 approval(s), 0 payment(s)', 'HTTP ' . $decision['status'] . ' Location: ' . $decision['location'] . '; claim: ' . claimState(916306));
 
+// --- #1222: the token is posted, never put in the address --------------------
+$page  = $approvalsNow('adm');
+ok('#1222: no address on the approvals page carries the form token', ap_find('#export[^"]*csrf_token=#i', $page['html']) !== 1);
+$asGet = req($jar['adm'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
+ok('#1222: the old link, a GET with a perfectly good token in the address, gets no file and is sent to the approvals page', $asGet['status'] === 302 && $asGet['location'] === $approve && str_contains($asGet['body'], 'claimID') === false, 'HTTP ' . $asGet['status']);
+$inQuery = req($jar['adm'], 'POST', $exportAddress . '?csrf_token=' . urlencode($page['token']), []);
+ok('#1222: a POST whose token is only in the address gets no file', $inQuery['status'] === 302 && str_contains($inQuery['body'], 'claimID') === false, 'HTTP ' . $inQuery['status']);
+
 // --- a token that is no good -------------------------------------------------
 // #612's lesson: the handler used to send the person to 'expenses', which
 // nothing answers, so an expired token ended in "page not found" instead of the
 // message it had just set. It must land back on a real page, inside A's own
 // address.
-$bad = req($jar['adm'], 'GET', $exportAddress . '?csrf_token=not-a-real-token');
+$bad = req($jar['adm'], 'POST', $exportAddress, ['csrf_token' => 'not-a-real-token']);
 ok('a token that is no good sends an administrator back to A\'s own approvals page, not to a 404', $bad['status'] === 302 && $bad['location'] === $approve, 'HTTP ' . $bad['status'] . ' Location: ' . ($bad['location'] === '' ? 'none' : $bad['location']));
 
 // --- the `approver` role is what counts -------------------------------------
@@ -2411,12 +2419,12 @@ ok('a token that is no good sends an administrator back to A\'s own approvals pa
 q("INSERT INTO tblRoles (roleID, siteID, roleKey, roleName, isStandard) VALUES (916299, ?, 'approver', 'Expense Approver', 1)", 'i', [ORG_A]);
 q('INSERT INTO tblUserRoles (userID, roleID, siteID) VALUES (?, 916299, ?)', 'ii', [APPR, ORG_A]);
 $page  = $approvalsNow('appr');
-$asRole = req($jar['appr'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']));
+$asRole = req($jar['appr'], 'POST', $exportAddress, ['csrf_token' => $page['token']]);
 ok('given the `approver` role, the department approver is offered the button AND the file', $buttonDrawn($page['html']) === true && $asRole['status'] === 200 && str_contains((string) strtok($asRole['body'], "\n"), 'claimID') === true, 'button ' . ($buttonDrawn($page['html']) === true ? 'drawn' : 'NOT drawn') . ', HTTP ' . $asRole['status']);
 q('DELETE FROM tblUserRoles WHERE userID = ? AND roleID = 916299', 'i', [APPR]);
 q('DELETE FROM tblRoles WHERE roleID = 916299');
 $page = $approvalsNow('appr');
-ok('…and taking the role away again puts both back as they were', $buttonDrawn($page['html']) === false && req($jar['appr'], 'GET', $exportAddress . '?csrf_token=' . urlencode($page['token']))['status'] === 403);
+ok('…and taking the role away again puts both back as they were', $buttonDrawn($page['html']) === false && req($jar['appr'], 'POST', $exportAddress, ['csrf_token' => $page['token']])['status'] === 403);
 
 // --- the ApiRouter address stays shut ---------------------------------------
 // The SAME FILE also sits at `api/expenses/export`, which ApiRouter would
@@ -2515,7 +2523,7 @@ $l3Flash = static function (string $who, string $page) use (&$jar): string {
 $l3Csv = static function (string $who) use (&$jar, $approve, $exportAddress): array {
     $page = req($jar[$who], 'GET', $approve);
 
-    return req($jar[$who], 'GET', $exportAddress . '?csrf_token=' . urlencode(token($page['body'])));
+    return req($jar[$who], 'POST', $exportAddress, ['csrf_token' => token($page['body'])]);
 };
 
 // --- the role holder who approves for DEPT ------------------------------------
@@ -3259,7 +3267,7 @@ ok(
 $l4Csv = static function (string $who) use (&$jar, $approve, $exportAddress, $l4LogMark, $l4LogSince): array {
     $tok  = token(req($jar[$who], 'GET', $approve)['body']);
     $mark = $l4LogMark();
-    $answer = req($jar[$who], 'GET', $exportAddress . '?csrf_token=' . urlencode($tok));
+    $answer = req($jar[$who], 'POST', $exportAddress, ['csrf_token' => $tok]);
 
     return [$answer, $l4LogSince($mark)];
 };
@@ -3286,7 +3294,7 @@ ok(
 // The token is fetched FIRST: the Expenses page it comes from records a look
 // of its own (the member's list of claims), which is not the download's.
 $memTok   = token(req($jar['mem'], 'GET', ADDR_A . '/expenses/submit')['body']);
-$refusedX = $traceOf(static fn () => req($jar['mem'], 'GET', $exportAddress . '?csrf_token=' . urlencode($memTok)));
+$refusedX = $traceOf(static fn () => req($jar['mem'], 'POST', $exportAddress, ['csrf_token' => $memTok]));
 ok(
     'L4-38. a REFUSED spreadsheet download writes no expense record',
     $l4Expense($refusedX) === [],
@@ -3355,7 +3363,7 @@ ok(
 // form token that is no good. L4-38's member never got past the first one.
 $badTok = null;
 $badSeen = $l4ExpenseOf(static function () use (&$badTok, &$jar, $exportAddress): void {
-    $badTok = req($jar['trs'], 'GET', $exportAddress . '?csrf_token=' . str_repeat('0', 64));
+    $badTok = req($jar['trs'], 'POST', $exportAddress, ['csrf_token' => str_repeat('0', 64)]);
 });
 ok(
     'L4-43. a treasurer sending a form token that is no good is sent back without the file and writes no expense record',
@@ -3965,7 +3973,7 @@ $api = static function (string $filter) use ($jar): array {
 };
 /** One claim's status in the export an administrator downloads, or a word saying why there is none. */
 $exported = static function (int $id) use ($jar, $approve): string {
-    $answer = req($jar['adm'], 'GET', ADDR_A . '/expenses/api/export?csrf_token=' . token(req($jar['adm'], 'GET', $approve)['body']));
+    $answer = req($jar['adm'], 'POST', ADDR_A . '/expenses/api/export', ['csrf_token' => token(req($jar['adm'], 'GET', $approve)['body'])]);
     foreach ((array) ap_split('/\R/', $answer['body']) as $line) {
         $cells = str_getcsv((string) $line, ',', '"', '');
         if ((string) ($cells[0] ?? '') === (string) $id) {
