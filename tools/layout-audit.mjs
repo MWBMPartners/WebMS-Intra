@@ -245,8 +245,23 @@ const MEASURE = asked => `(() => {
     try { if (sheet.cssRules !== null) sheetsApplied++; }
     catch (e) { sheetsApplied++; }   // cross-origin: it loaded, we cannot read it
   }
+  // A page may mark what it draws only on a phone (data-layout-phone="show")
+  // and what it hides there ("hide"); the calendar views do. Under 576px,
+  // Bootstrap's sm, each is compared with what the browser really drew, and
+  // the other way round at 576px and over. getClientRects() is empty for
+  // anything inside a display:none.
+  const phoneWrong = [];
+  for (const el of document.querySelectorAll('[data-layout-phone]')) {
+    const shown = el.getClientRects().length > 0;
+    const want = (el.dataset.layoutPhone === 'show') === (${asked} < 576);
+    if (shown !== want) {
+      phoneWrong.push((shown ? 'shown: ' : 'hidden: ') + el.tagName.toLowerCase()
+        + '.' + String(el.className).trim().split(/\\s+/).slice(0, 2).join('.'));
+    }
+  }
   const desc = document.querySelector('meta[name="description"]');
   return {
+    phoneWrong: phoneWrong.slice(0, 8),
     scrollWidth: doc.scrollWidth,
     overflows: doc.scrollWidth > ${asked} + 1,
     reportedInnerWidth: window.innerWidth,   // kept only to SHOW the trap, never compared
@@ -448,6 +463,10 @@ async function main() {
         problems.push(`${page} @${asked}: the browser reported ${consoleErrors}`
           + ` JavaScript error(s) — the page may look finished and do nothing`
           + `\n      ${[...new Set(errorTexts)].slice(0, 3).join('\n      ')}`);
+      }
+      if (m.phoneWrong.length > 0) {
+        problems.push(`${page} @${asked}: the ${asked < 576 ? 'phone' : 'wider'} layout is wrong — `
+          + m.phoneWrong.join(', '));
       }
       if (failedReqs > 0) {
         problems.push(`${page} @${asked}: ${failedReqs} request(s) to this portal failed to load`

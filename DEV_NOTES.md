@@ -25612,3 +25612,11 @@ A full refund (from the Payments page, a Stripe `charge.refunded` with `refunded
   `validTo` keeps the day it really ended. `end` still acts on active rows only.
 - `ExpenseRules::whyNoTreasurerCanApprove()` words why an over-threshold claim cannot be finished (no holder
   of the role, or only the claimant). It asks `holdsTreasurerRole()` per person, as the handler does.
+
+## The calendar on a phone
+
+The phone layouts are a second piece of markup switched by Bootstrap's `d-sm-*` classes, drawn from the same
+already-redacted event rows as the grid. Nothing is fetched differently. An element a phone should show carries
+`data-layout-phone="show"` and one it should hide carries `data-layout-phone="hide"`; `tools/layout-audit.mjs`
+compares both with what the browser really drew. The month view's selected day is the page's `date`, so tapping a
+day is an ordinary link and needs no script.

@@ -151,9 +151,25 @@ if (function_exists('render_day_columns') === false) {
             return 'var(--portal-primary)';
         };
 
+        // 📱 More than one column does not fit a phone: under 576px the same
+        //    days are a list, one day after another. A single day keeps the
+        //    timeline, which fits.
+        $asListOnPhone = count($days) > 1;
+
         ob_start();
         ?>
-        <div class="portal-cal-grid">
+        <?php if ($asListOnPhone === true): require_once __DIR__ . DIRECTORY_SEPARATOR . '_phone_list.php'; ?>
+            <div class="portal-cal-phone-days d-sm-none" data-layout-phone="show">
+                <?php foreach ($days as $d): $k = $d->format('Y-m-d'); ?>
+                    <h3 class="h6 mt-3 mb-2"><?php echo $esc($d->format('l j F')); ?><?php if ($k === date('Y-m-d')): ?> <span class="badge bg-primary">Today</span><?php endif; ?></h3>
+                    <?php echo render_phone_day_list(array_merge($allDayByDay[$k], $byDay[$k]), $k); ?>
+                    <?php if ($hasVenueOverlay === true): ?>
+                        <?php echo render_venue_strip($venueOverlay[$k] ?? []); ?>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+        <div class="portal-cal-grid<?php echo $asListOnPhone === true ? ' d-none d-sm-block' : ''; ?>"<?php echo $asListOnPhone === true ? ' data-layout-phone="hide"' : ''; ?>>
 
             <!-- 📌 Header row: weekday + date per column -->
             <div class="portal-cal-headrow" style="--cal-cols: <?php echo count($days); ?>;">

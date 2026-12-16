@@ -2666,6 +2666,51 @@ a:focus > .app-card {
     }
 }
 
+/* ---------- Phones: month dots and day lists (under Bootstrap's sm) ---------- */
+
+.portal-cal-phone-when {
+    flex: 0 0 4.25rem;
+}
+.portal-cal-phone-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 575.98px) {
+    .portal-cal-month-cell {
+        padding: 0 !important;
+        min-height: 48px;
+    }
+    .portal-cal-month-cell > :not(.portal-cal-month-tap) {
+        display: none !important;
+    }
+    .portal-cal-month-tap {
+        display: flex !important;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-height: 48px;
+        height: 100%;
+        color: inherit;
+        text-decoration: none;
+    }
+    .portal-cal-month-cell.is-selected .portal-cal-month-tap {
+        box-shadow: inset 0 0 0 2px var(--portal-primary);
+        border-radius: var(--portal-radius-sm);
+    }
+    .portal-cal-month-dots {
+        display: flex;
+        gap: 3px;
+        height: 6px;
+    }
+    .portal-cal-month-dots i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--portal-primary);
+    }
+}
+
 /* =============================================================================
  * Portal.Tour — "what's new" tour overlay (#253)
  * ============================================================================= */

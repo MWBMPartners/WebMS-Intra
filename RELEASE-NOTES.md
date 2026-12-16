@@ -21,6 +21,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- On a phone the calendar reads properly: the month shows a dot on each busy day with that day's events
+  listed underneath, the week is a day-by-day list, the year is a month-by-month list, and the view buttons
+  are one labelled menu.
 - Members can print or download the year planner: the whole year on one sheet or spread over
   several, on A4, A3, A2 or A1, with a copy for a public noticeboard that leaves out members-only
   events. It is on the calendar's Year view, under "Print or PDF".

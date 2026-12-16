@@ -480,6 +480,7 @@ Events, series, RSVP, exports, and seven view modes.
 - The import asks whether dates such as 03/04/2027 are written day first or month first (starting from the
   organisation's country) and shows each date in words before anything is saved.
 - Cancelled and postponed events stay on every calendar view, struck through and labelled.
+- **Calendar on a phone**: month dots with the selected day's events listed, day-by-day week, month-by-month year, labelled view menu.
 - **Year planner on paper** (`/calendar/year-planner`, members only): PDF or print page, the whole year on one sheet or spread over 2, 3, 4 or 6, on A4, A3, A2 or A1; optional public-noticeboard copy without members-only events.
 - "Suggest an event": members only until an anti-robot check is set up, then open to the public.
 - Bulk import of events from a spreadsheet file (CSV) on Manage Events: preview, then each row is imported

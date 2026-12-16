@@ -166,6 +166,10 @@
        valid CSS and never did anything.) */
     .portal-cal-yearplan-scroll {
         overflow: visible !important;
+        display: block !important;
+    }
+    .portal-cal-yearplan-phone {
+        display: none !important;
     }
     .portal-cal-yearplan-grid {
         min-width: 0 !important;

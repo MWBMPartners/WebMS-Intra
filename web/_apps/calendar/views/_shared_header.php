@@ -178,7 +178,22 @@ $viewMeta = [
 
     <!-- View switcher row -->
     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-        <div class="btn-group btn-group-sm" role="group" aria-label="Calendar view">
+        <?php // 📱 On a phone seven icon-only buttons say nothing; the same
+              //    choices are one labelled drop-down there. ?>
+        <div class="dropdown d-sm-none" data-layout-phone="show">
+            <button class="btn btn-outline-primary dropdown-toggle" type="button"
+                    data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="fa-solid <?php echo htmlspecialchars($viewMeta[$view]['icon'] ?? 'fa-calendar', ENT_QUOTES, 'UTF-8'); ?> me-1"></i>View: <?php echo htmlspecialchars($viewMeta[$view]['label'] ?? '', ENT_QUOTES, 'UTF-8'); ?>
+            </button>
+            <ul class="dropdown-menu">
+                <?php foreach ($viewMeta as $key => $meta): ?>
+                    <li><a class="dropdown-item py-2 <?php echo $key === $view ? 'active' : ''; ?>"
+                           href="<?php echo htmlspecialchars($urlFor(['view' => $key]), ENT_QUOTES, 'UTF-8'); ?>"
+                           data-portal-calendar-view="<?php echo htmlspecialchars($key, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid <?php echo htmlspecialchars($meta['icon'], ENT_QUOTES, 'UTF-8'); ?> fa-fw me-2"></i><?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?></a></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+        <div class="btn-group btn-group-sm d-none d-sm-inline-flex" role="group" aria-label="Calendar view" data-layout-phone="hide">
             <?php foreach ($viewMeta as $key => $meta): ?>
                 <a href="<?php echo htmlspecialchars($urlFor(['view' => $key]), ENT_QUOTES, 'UTF-8'); ?>"
                    class="btn btn-outline-primary <?php echo $key === $view ? 'active' : ''; ?>"

@@ -3,6 +3,11 @@
 
 ## [Unreleased] (alpha)
 
+### Calendar: phone layouts
+
+- Under 576px the month view draws dots and lists the selected day's events (the page's own `date`, no script); week, Mon-Fri and Sat-Sun draw a day-by-day list; the year view draws a month-by-month list; the view switcher becomes a labelled drop-down. `views/_phone_list.php` is the shared list.
+- `tools/layout-audit.mjs` checks elements marked `data-layout-phone` are drawn under 576px and hidden above it, or the reverse.
+
 ### Calendar: the year planner can be printed and downloaded as a PDF
 
 - New page `/calendar/year-planner`, for signed-in members of the organisation only (owner, 16 December 2026): one, two, three, four or six sheets on A4, A3, A2 or A1, landscape or portrait, as a dompdf PDF or a page to print. Without dompdf the PDF address answers with the print page and says so.

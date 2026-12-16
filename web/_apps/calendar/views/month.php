@@ -96,6 +96,12 @@ $eventColor = static function (array $ev): string {
 
 $today = (new DateTimeImmutable('today'))->format('Y-m-d');
 
+// 📱 Under 576px the cells are too narrow for a name, so each shows dots and
+//    is one link that selects the day; the selected day's events are listed
+//    under the grid. No script: the selected day IS the page's `date`.
+require_once __DIR__ . DIRECTORY_SEPARATOR . '_phone_list.php';
+$selectedDay = $cursor->format('Y-m-d');
+
 // 🏛️ Venue Bookings (#429) — $venueOverlay is set by the router ([] when
 // the app is disabled/absent/throwing). Only require the strip renderer
 // when there is actually something to show, so a disabled/empty overlay
@@ -124,8 +130,18 @@ if ($hasVenueOverlay === true) {
             $classes   = ['portal-cal-month-cell'];
             if ($inMonth === false) { $classes[] = 'is-outside'; }
             if ($isToday === true)  { $classes[] = 'is-today'; }
+            if ($k === $selectedDay) { $classes[] = 'is-selected'; }
+            $dayCount = count($dayEvents);
+            $tapWords = $d->format('l j F') . ': '
+                . ($dayCount === 0 ? 'nothing on' : $dayCount . ($dayCount === 1 ? ' event' : ' events'));
         ?>
             <div class="<?php echo implode(' ', $classes); ?>">
+                <a class="portal-cal-month-tap d-sm-none" data-layout-phone="show"
+                   href="<?php echo $esc($urlFor(['date' => $k]) . '#cal-day-list'); ?>"
+                   aria-label="<?php echo $esc($tapWords); ?>">
+                    <span class="portal-cal-month-tap-day"><?php echo $esc($d->format('j')); ?></span>
+                    <span class="portal-cal-month-dots" aria-hidden="true"><?php echo str_repeat('<i></i>', min(3, $dayCount)); ?></span>
+                </a>
                 <div class="portal-cal-month-cell-head">
                     <a class="portal-cal-month-cell-date"
                        href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>?view=day&amp;date=<?php echo $esc($k); ?>"
@@ -189,3 +205,8 @@ if ($hasVenueOverlay === true) {
         ?>
     </div>
 </div>
+
+<section class="portal-cal-month-agenda d-sm-none mt-3" id="cal-day-list" data-layout-phone="show" aria-live="polite">
+    <h3 class="h6 mb-2"><?php echo $esc($cursor->format('l j F')); ?></h3>
+    <?php echo render_phone_day_list($byDate[$selectedDay] ?? [], $selectedDay); ?>
+</section>
