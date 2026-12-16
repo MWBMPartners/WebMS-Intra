@@ -84,8 +84,27 @@ if ($action === 'save-metadata') {
     // 🛡️ If an event is named, verify it belongs to this site AND the actor
     //    has authority over that event (admin or its coordinator). This stops
     //    a non-admin user from binding a plan to an event they don't run.
-    $eventArg = null;
-    if ($eventId > 0) {
+    //
+    //    The event a presentation is ALREADY tied to is kept without being
+    //    judged again (#1221). It may since have been removed, or be an event
+    //    the pick-list no longer offers, and somebody saving a corrected title
+    //    must not untie the presentation, or be refused, because of that.
+    //    A post with no eventID field at all says nothing about the event, and
+    //    somebody who is not an administrator cannot untie: their right to edit
+    //    this presentation comes from the event itself.
+    $eventArg   = null;
+    $keepTie    = false;
+    $tiedTo     = $plan !== null && $plan['eventID'] !== null ? (int) $plan['eventID'] : 0;
+    if ($tiedTo > 0) {
+        if (array_key_exists('eventID', $_POST) === false
+            || $eventId === $tiedTo
+            || ($eventId <= 0 && App::isAdmin() === false)) {
+            $keepTie = true;
+        }
+    }
+    if ($keepTie === true) {
+        $eventArg = $tiedTo;
+    } elseif ($eventId > 0) {
         // Imported events are read-only (#514 D5); this makes an imported event exactly as "not found" as a missing one.
         $stmt = $mysqli->prepare('SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL');
         $stmt->bind_param('ii', $eventId, $siteId);

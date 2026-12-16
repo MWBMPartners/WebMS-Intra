@@ -527,6 +527,8 @@ foreach ([
     Capabilities::VISITORS_FOLLOW_UP => 'Cap Visitors',
     // Who may change and publish service plans. Added HERE with the registry entry (#739's rule).
     Capabilities::SERVICE_PLANS_EDIT => 'Cap Service Plans',
+    // #1221: watching the confidence monitor. Added HERE with the registry entry (#739's rule).
+    Capabilities::SERVICE_CONFIDENCE => 'Cap Confidence',
 ] as $capabilityKey => $personName) {
     $shippedRole = Capabilities::standardRoleKeys($capabilityKey)[0];
     $personId    = $capNewUser($personName, false);
@@ -590,6 +592,8 @@ $OTHERS = [
     Capabilities::VISITORS_FOLLOW_UP,
     // Who may change and publish service plans.
     Capabilities::SERVICE_PLANS_EDIT,
+    // #1221: who may watch the confidence monitor.
+    Capabilities::SERVICE_CONFIDENCE,
 ];
 
 // =============================================================================
@@ -1556,6 +1560,10 @@ $shouldShipWith = [
     // Ships pointing at the new Service Plan Editor role, which migration 315
     // seeds and grants to NOBODY.
     Capabilities::SERVICE_PLANS_EDIT => 'service_plan_editor',
+    // #1221: ships with the role whose holders could already watch the monitor,
+    // so the upgrade opens it to nobody new. NOT `volunteer`: that would open it
+    // to every volunteer on upgrade.
+    Capabilities::SERVICE_CONFIDENCE => 'service_plan_editor',
 ];
 foreach ($shouldShipWith as $capabilityKey => $shippedRole) {
     cap_check(

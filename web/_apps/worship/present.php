@@ -32,6 +32,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\PortalAddress;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -95,9 +96,10 @@ foreach ($items as $idx => $i) {
     if ((int) $i['itemID'] === (int) ($state['currentItemID'] ?? 0)) { $currentIdx = $idx; break; }
 }
 
-$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-$host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-$displayUrl = $scheme . '://' . $host . '/worship/display?t=' . $displayToken;
+// The address somebody copies to the projector's computer. PortalAddress uses
+// the portal's own saved address and adds the organisation's part; building it
+// from the request's host name let the request choose it (#500, #1221).
+$displayUrl = PortalAddress::forPage('worship/display?t=' . $displayToken, $siteId);
 
 $pageTitle = 'Operate — ' . (string) $plan['name'];
 $csrf      = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');

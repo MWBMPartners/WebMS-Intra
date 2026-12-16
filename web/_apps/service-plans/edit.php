@@ -17,6 +17,7 @@ use Portal\Core\Markdown;
 use Portal\Core\PortalAddress;
 use Portal\Core\Router;
 use Portal\Core\ServicePlanLink;
+use Portal\Core\ServicePlanAccess;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -98,6 +99,12 @@ if ($canEditPlans === false) {
         </div>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('service-plans/print'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>&version=congregation" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-print me-1"></i>Print</a>
+    <?php
+    // Sound and stage teams, and anybody presenting, have no other way to find
+    // this screen (#1221). The monitor asks the same question itself.
+    if (ServicePlanAccess::mayWatchMonitor($db, $id, $siteId) === true): ?>
+        <a href="<?php echo htmlspecialchars(Site::url('service-plans/confidence'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-display me-1"></i>Confidence monitor</a>
+    <?php endif; ?>
     <a href="<?php echo htmlspecialchars(Site::url('service-plans'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Back</a>
     <?php
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
