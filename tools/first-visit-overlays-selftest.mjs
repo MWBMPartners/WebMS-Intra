@@ -89,11 +89,14 @@ ${banner ? '<aside id="portal-cookie-banner">Cookies</aside>' : ''}
 
 class Browser {
     constructor(ws) {
-        this.ws = ws; this.next = 1; this.waiting = new Map(); this.session = null;
+        this.ws = ws; this.next = 1; this.replies = new EventTarget(); this.session = null;
+        // An answer is handed to whoever is listening for its number. Nothing
+        // is looked up by a name from the message and then called.
         ws.addEventListener('message', (event) => {
             const msg = JSON.parse(event.data);
-            const resolver = this.waiting.get(msg.id);
-            if (typeof resolver === 'function') { this.waiting.delete(msg.id); resolver(msg); }
+            if (Number.isInteger(msg.id) === true) {
+                this.replies.dispatchEvent(new CustomEvent(`reply:${msg.id}`, { detail: msg }));
+            }
         });
     }
 
@@ -102,12 +105,18 @@ class Browser {
         const frame = { id, method, params };
         if (useSession === true && this.session !== null) { frame.sessionId = this.session; }
         return new Promise((resolve, reject) => {
-            this.waiting.set(id, (msg) => (msg.error !== undefined
-                ? reject(new Error(`${method}: ${msg.error.message}`)) : resolve(msg.result)));
-            this.ws.send(JSON.stringify(frame));
-            setTimeout(() => {
-                if (this.waiting.delete(id) === true) { reject(new Error(`${method}: no answer within 20s`)); }
+            const name = `reply:${id}`;
+            const answered = (event) => {
+                clearTimeout(timer);
+                const msg = event.detail;
+                if (msg.error !== undefined) { reject(new Error(`${method}: ${msg.error.message}`)); } else { resolve(msg.result); }
+            };
+            const timer = setTimeout(() => {
+                this.replies.removeEventListener(name, answered);
+                reject(new Error(`${method}: no answer within 20s`));
             }, 20000);
+            this.replies.addEventListener(name, answered, { once: true });
+            this.ws.send(JSON.stringify(frame));
         });
     }
 
@@ -186,16 +195,18 @@ async function main() {
     const profile = path.join(work, 'profile');
     const child = spawn(browserPath, ['--headless=new', '--remote-debugging-port=0',
         `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu'],
-    { stdio: 'ignore' });
+    { stdio: ['ignore', 'ignore', 'pipe'] });
+    // The browser prints its own debugging address when it is ready. Reading it
+    // from there means nothing read out of a file decides where this connects.
+    let said = '';
+    child.stderr.on('data', (chunk) => { if (said.length < 200000) { said += chunk; } });
 
     let code = 0;
     try {
         let wsUrl = null;
         for (let i = 0; i < 200 && wsUrl === null; i += 1) {
-            try {
-                const chosen = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
-                wsUrl = (await (await fetch(`http://127.0.0.1:${Number.parseInt(chosen, 10)}/json/version`)).json()).webSocketDebuggerUrl;
-            } catch { await wait(100); }
+            const found = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)/.exec(said);
+            if (found !== null) { wsUrl = found[1]; } else { await wait(100); }
         }
         if (wsUrl === null) { throw new Error('the browser never opened its debugging port'); }
         const socket = new WebSocket(wsUrl);

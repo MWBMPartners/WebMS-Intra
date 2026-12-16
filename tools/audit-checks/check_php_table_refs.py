@@ -103,6 +103,23 @@ def strip_php_comments(text: str) -> str:
     return text
 
 
+def is_case_blind_comparison(text: str, m: re.Match, known: set[str]) -> bool:
+    """
+    A database server can report table names in lower case, so a few places
+    compare them in lower case ON PURPOSE. Only those two shapes pass: a key
+    of the installer's lower-cased `$present[...]` list, and a literal compared
+    with `LOWER(`TABLE_NAME`)`. It must still be a real table's name, and a
+    lower-case name anywhere else (in a query, say) is still reported.
+    """
+    name = m.group(0)
+    if name != name.lower() or name not in {t.lower() for t in known}:
+        return False
+    before = text[text.rfind("\n", 0, m.start()) + 1 : m.start()]
+    if re.search(r"LOWER\(`TABLE_NAME`\)\s*=\s*'$", before):
+        return True
+    return re.search(r"isset\((?:\$present\['tbl[a-z0-9_]+'\],\s*)*\$present\['$", before) is not None
+
+
 def scan_php_refs(known: set[str]) -> list[tuple[Path, int, str]]:
     """Return findings: (php_file, line_no, unknown_table_name)."""
     findings: list[tuple[Path, int, str]] = []
@@ -118,6 +135,8 @@ def scan_php_refs(known: set[str]) -> list[tuple[Path, int, str]]:
             for m in TABLE_REF_RE.finditer(text):
                 name = m.group(0)
                 if name in known:
+                    continue
+                if is_case_blind_comparison(text, m, known):
                     continue
                 line_no = text[: m.start()].count("\n") + 1
                 rel = str(php.relative_to(REPO_ROOT))

@@ -102,10 +102,14 @@
         }
     }
 
+    /* innerHTML escapes `&`, `<` and `>` and NOT quote marks, and this is
+       used inside attributes (`value="..."`) as well as in text: without the
+       two replacements a `"` in a value would end the attribute and let the
+       rest of the value add its own. */
     function esc(s) {
         var d = document.createElement('div');
         d.textContent = String(s);
-        return d.innerHTML;
+        return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     /* ------------------------------------------------------------------ */
@@ -336,14 +340,19 @@
         });
         return html;
     }
-    function aggFnOptionsHtml(colKey, selected) {
+    /* The column key is read back out of the page (a select's value), so the
+       options are built as elements and never as a string of HTML: nothing
+       here can be parsed as markup, whatever the key or the list holds
+       (CodeQL js/xss-through-dom, alerts 27 and 28). */
+    function fillAggFnOptions(select, colKey) {
         var aggs = colKey === '' ? ['count'] : ((COLUMNS[colKey] || {}).aggs || []);
-        var html = '';
+        select.replaceChildren();
         aggs.forEach(function (fn) {
-            var sel = fn === selected ? ' selected' : '';
-            html += '<option value="' + fn + '"' + sel + '>' + esc(AGG_LABELS[fn] || fn) + '</option>';
+            var option = document.createElement('option');
+            option.value = fn;
+            option.textContent = AGG_LABELS[fn] || fn;
+            select.appendChild(option);
         });
-        return html;
     }
     // Same "never wipe server-rendered edit-mode values" discipline as
     // the filter rows above.
@@ -353,7 +362,7 @@
         var removeBtn = row.querySelector('.agg-row-remove');
         if (colSelect === null || fnSelect === null) { return; }
         colSelect.addEventListener('change', function () {
-            fnSelect.innerHTML = aggFnOptionsHtml(colSelect.value, '');
+            fillAggFnOptions(fnSelect, colSelect.value);
             refreshSortTargets();
         });
         fnSelect.addEventListener('change', refreshSortTargets);
@@ -367,7 +376,7 @@
         var clone = aggTemplate.content.firstElementChild.cloneNode(true);
         var colSelect = clone.querySelector('.agg-col');
         colSelect.innerHTML = aggColumnOptionsHtml('');
-        clone.querySelector('.agg-fn').innerHTML = aggFnOptionsHtml('', '');
+        fillAggFnOptions(clone.querySelector('.agg-fn'), '');
         aggRowsContainer.appendChild(clone);
         wireAggregateRow(clone);
         refreshSortTargets();

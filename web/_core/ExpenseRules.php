@@ -2210,7 +2210,7 @@ final class ExpenseRules
         //    was then replaced by a link still RESOLVED TO ITSELF from that
         //    cache, the test passed, and `fopen()` followed the link to the key
         //    file outside the folder — served with 200. `is_link()` asks the
-        //    file system (lstat) afresh, and `clearstatcache(true, …)` drops
+        //    file system afresh, and `clearstatcache(true, …)` drops
         //    the cached answer for this one path before `realpath()` is asked.
         //    The portal never writes a link into this folder.
         //
