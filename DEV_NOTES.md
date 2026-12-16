@@ -25521,3 +25521,10 @@ readings and are compared as text; a duty that runs past midnight cannot be ente
 warns once (name only, never a count: D-109). The confirmation carries the type, date and time it was given about. It
 is a warning, not a rule, so two presses at the same moment can still both save. Test:
 `tools/attendance-record-selftest.php`.
+
+### The welcome form and the follow-up team
+
+`visitors/public-form.php` is closed while no bot check is configured, unless `visitors.public_capture_needs_robot_check`
+is `0` (a missing row counts as on). `Capabilities::holders()` lists who holds a permission in an organisation; it
+leaves out the global administrator's automatic access. `Portal\Core\VisitorNotice` e-mails those holders, or the
+organisation's administrators when nobody holds it. `visitors.coordinator_role` is no longer read.

@@ -1908,6 +1908,57 @@ final class Capabilities
     }
 
     /**
+     * The people who hold a capability in one organisation, through the roles
+     * it is pointed at there: active accounts, with an active membership.
+     *
+     * For a page that has to LIST or E-MAIL those people (who can a visitor be
+     * assigned to, who is told that one arrived). It is not a gate: "may this
+     * person?" is App::can(), which also knows about the global
+     * administrator's automatic access. That access is deliberately not
+     * listed here, so a hosting provider's administrator is not offered as a
+     * church's visitor coordinator or e-mailed about its visitors.
+     *
+     * @return list<array{userID:int, fullName:string, emailAddress:string}>
+     */
+    public static function holders(mysqli $db, int $siteId, string $capability): array
+    {
+        $keys = [];
+        foreach (self::roleKeysInForce($db, $siteId, $capability) as $key) {
+            $keys[] = Roles::normaliseKey((string) $key);
+        }
+        if (count($keys) === 0) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $stmt = $db->prepare(
+            'SELECT DISTINCT u.`userID`, u.`fullName`, u.`emailAddress` FROM `tblUsers` u '
+            . 'JOIN `tblUserRoles` ur ON ur.`userID` = u.`userID` '
+            . 'JOIN `tblRoles` r ON r.`roleID` = ur.`roleID` AND r.`siteID` = ur.`siteID` '
+            . 'JOIN `tblUserSites` us ON us.`userID` = ur.`userID` AND us.`siteID` = ur.`siteID` AND us.`isActive` = 1 '
+            . 'WHERE u.`isActive` = 1 AND ur.`siteID` = ? AND r.`roleKey` IN (' . $placeholders . ') '
+            . 'ORDER BY u.`fullName`'
+        );
+        if ($stmt === false) {
+            return [];
+        }
+        $types  = 'i' . str_repeat('s', count($keys));
+        $params = array_merge([$siteId], $keys);
+        $stmt->bind_param($types, ...$params);
+        $stmt->execute();
+        $people = [];
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+            $people[] = [
+                'userID'       => (int) $row['userID'],
+                'fullName'     => (string) $row['fullName'],
+                'emailAddress' => (string) ($row['emailAddress'] ?? ''),
+            ];
+        }
+        $stmt->close();
+
+        return $people;
+    }
+
+    /**
      * Which capabilities would be left with NO roles at all if this role were
      * deleted from this organisation.
      *

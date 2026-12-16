@@ -72,6 +72,16 @@ $statusMeta = [
     </div>
 </div>
 
+<?php if (App::isAdmin() === true
+    && (string) (App::settings()['visitors']['public_capture_enabled'] ?? '0') === '1'
+    && (string) (App::settings()['visitors']['public_capture_needs_robot_check'] ?? '1') !== '0'
+    && \Portal\Core\Captcha::isConfigured() === false): ?>
+    <div class="alert alert-warning" role="alert">
+        The public welcome form is switched on, but it is closed until a robot check is set up
+        (Admin, Captcha; Cloudflare Turnstile is free). Visitors who open it are told it cannot be sent at the moment.
+    </div>
+<?php endif; ?>
+
 <div class="row g-3">
     <?php foreach ($columns as $status => $visitors): $m = $statusMeta[$status]; ?>
         <div class="col-md-3">

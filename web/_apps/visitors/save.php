@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\Logger;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -36,6 +37,14 @@ $db     = App::db();
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
+// 👥 A visitor can be assigned only to somebody who holds "Follow up
+//    first-time visitors" in THIS organisation. The list on the page is a
+//    courtesy; this is the rule, because any account number can be posted.
+$mayBeAssigned = static function (int $who) use ($db, $siteId): bool {
+    return in_array($who, array_column(Capabilities::holders($db, $siteId, Capabilities::VISITORS_FOLLOW_UP), 'userID'), true);
+};
+$notThem = 'A visitor can only be assigned to somebody on the visitor follow-up team. Nothing was saved.';
+
 try {
     if (isset($_POST['updateStatus']) === true) {
         // Status / assignee update from the profile page.
@@ -46,11 +55,30 @@ try {
             $status = 'new';
         }
         $assignee = $assignedToID > 0 ? $assignedToID : null;
-        $stmt = $db->prepare('UPDATE tblVisitor SET status = ?, assignedToID = ? WHERE visitorID = ? AND siteID = ?');
-        if ($stmt !== false) {
-            $stmt->bind_param('siii', $status, $assignee, $id, $siteId);
-            $stmt->execute();
-            $stmt->close();
+        $cur = $db->prepare('SELECT `status`, `assignedToID` FROM `tblVisitor` WHERE `visitorID` = ? AND `siteID` = ?');
+        $cur->bind_param('ii', $id, $siteId);
+        $cur->execute();
+        $was = $cur->get_result()->fetch_assoc();
+        $cur->close();
+        if ($was === null) {
+            header('Location: ' . Site::url('visitors'));
+            exit();
+        }
+        // Leaving the person who already has them is not a new choice.
+        $current = $was['assignedToID'] === null ? null : (int) $was['assignedToID'];
+        if ($assignee !== null && $assignee !== $current && $mayBeAssigned($assignee) === false) {
+            $_SESSION['visitor_flash'] = $notThem;
+            header('Location: ' . Site::url('visitors/profile') . '?id=' . $id);
+            exit();
+        }
+        $stmt = $db->prepare('UPDATE `tblVisitor` SET `status` = ?, `assignedToID` = ? WHERE `visitorID` = ? AND `siteID` = ?');
+        $stmt->bind_param('siii', $status, $assignee, $id, $siteId);
+        $stmt->execute();
+        $changed = $stmt->affected_rows > 0;
+        $stmt->close();
+        if ($changed === true) {
+            // Numbers and fixed words only: nothing the visitor told us.
+            Logger::activity('VisitorUpdated', 'Visitor #' . $id . ' updated (status: ' . $status . ')', $userId);
         }
         header('Location: ' . Site::url('visitors/profile') . '?id=' . $id);
         exit();
@@ -71,17 +99,22 @@ try {
         $source = 'other';
     }
     $assignee = $assignedToID > 0 ? $assignedToID : null;
+    if ($assignee !== null && $mayBeAssigned($assignee) === false) {
+        $_SESSION['visitor_flash'] = $notThem;
+        header('Location: ' . Site::url('visitors/new'));
+        exit();
+    }
     $stmt = $db->prepare(
-        'INSERT INTO tblVisitor (siteID, fullName, email, phone, source, assignedToID, notes, createdByID) '
+        'INSERT INTO `tblVisitor` (`siteID`, `fullName`, `email`, `phone`, `source`, `assignedToID`, `notes`, `createdByID`) '
         . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
-    if ($stmt !== false) {
-        $stmt->bind_param('issssisi', $siteId, $name, $email, $phone, $source, $assignee, $notes, $userId);
-        $stmt->execute();
-        $stmt->close();
-    }
+    $stmt->bind_param('issssisi', $siteId, $name, $email, $phone, $source, $assignee, $notes, $userId);
+    $stmt->execute();
+    $newId = (int) $stmt->insert_id;
+    $stmt->close();
+    Logger::activity('VisitorAdded', 'Visitor #' . $newId . ' added', $userId);
 } catch (\Throwable $e) {
-    \Portal\Core\Logger::errorPlatform('Visitors', 'Warning', 'SAVE', $e->getMessage(), '');
+    Logger::errorPlatform('Visitors', 'Warning', 'SAVE', Logger::withoutAddresses($e->getMessage()), '');
 }
 
 header('Location: ' . Site::url('visitors'));
