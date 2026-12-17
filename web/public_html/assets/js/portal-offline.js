@@ -305,7 +305,7 @@
         pill.setAttribute('aria-live', 'polite');
         pill.hidden = true;
         pill.style.cssText =
-            'position:fixed;left:12px;bottom:12px;z-index:1080;display:flex;' +
+            'position:fixed;top:8px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);z-index:1080;display:flex;' +
             'align-items:center;gap:8px;padding:6px 12px;border-radius:999px;' +
             'font-size:.8125rem;line-height:1.2;color:#fff;background:#b91c1c;' +
             'box-shadow:0 2px 8px rgba(0,0,0,.25);';

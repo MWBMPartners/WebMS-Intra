@@ -24,8 +24,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - This update is version 1.5.0.
 - On Admin, Apps, switching an app on or off now shows the new state straight away. Before, the first press
   looked as if it had done nothing and you had to press again.
-- The small green dot at the bottom of every page is gone. In its place a short message appears at the bottom left
-  only when you are offline or saved changes are waiting to be sent.
+- The small green dot at the bottom of every page is gone. In its place a short message floats at the top of the
+  screen only when you are offline or saved changes are waiting to be sent.
 - The home page now shows your next three events, with buttons to say whether you're going, and the latest notice.
 - Calendar and Noticeboard have their own buttons on the top bar.
 - Dark mode, colour-blind colours and easy-read text are together in one "Display" menu.
