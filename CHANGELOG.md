@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Event form: venue-name suggestions and "add this place" (17 December 2026)
+
+- `calendar/manage/_event_form.php`: the Venue Name box offers a native list built from the venues already loaded for the venue picker (no outside request) and picks the matching venue when one is chosen. `calendar/manage/save.php`: a venue manager's tick-box (`rememberVenue`) adds an unknown place through `Venues::saveVenue()` only for a public-place address with no venue chosen; a known name is linked; a failure is said in the flash, never blocks the event. Test: `tools/event-venue-suggest-selftest.php` (reads the code as text; nothing presses the buttons).
+
 ### Apps, Settings, logos, integrations and help (17 December 2026)
 
 - **"Coming soon" apps (D-251).** An app card may carry `comingSoon`: badge, no Enable button, refused in the handler, always off. Google Meet is listed this way.
