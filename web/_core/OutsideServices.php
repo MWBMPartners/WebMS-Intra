@@ -339,6 +339,39 @@ final class OutsideServices
             'why'       => 'To show where the place is.',
             'hosts'     => ['.tile.openstreetmap.org'],
         ],
+        // 🔗 Files linked into Documents from OneDrive, SharePoint or Google Drive. Checked against
+        //    LinkedFiles.php, documents/link/*.php, account/integrations/files-*.php and the picker script
+        //    on 17 December 2026. `from` is `both`: the administrator's BROWSER goes to the company's sign-in
+        //    page, and (Google) loads Google's picker; the SERVER asks Microsoft Graph and Google Drive.
+        //    A member opening a linked file is sent by their own browser to the company's address for it.
+        'linkedFiles' => [
+            'name'      => 'Files linked into Documents from OneDrive, SharePoint or Google Drive',
+            'companies' => 'Microsoft (its sign-in service, and Microsoft Graph, which holds OneDrive and SharePoint files) or '
+                         . 'Google (its sign-in service, Google Drive, and Google\'s file picker).',
+            'from'      => 'both',
+            'when'      => 'Only if a global administrator has switched this on and set it up. It happens when an administrator '
+                         . 'connects their own account, when they choose a file to link, and when they ask for who can open a '
+                         . 'linked file to be checked again. A member who simply opens a linked file is sent by their browser to '
+                         . 'the company\'s own address for that file.',
+            'sends'     => 'The company learns which of its accounts is connecting and which file is being looked at. For the '
+                         . 'administrator, their browser is sent to the company\'s own sign-in page (and, for Google, loads '
+                         . 'Google\'s picker), so the company receives their internet address, browser and this portal\'s web '
+                         . 'address. This portal\'s server then collects from the company the account\'s name or e-mail address, '
+                         . 'the file\'s name, size, type and web address, and a list of who the file is shared with. It keeps the '
+                         . 'sign-in keys, encrypted, the account\'s name or e-mail address, and for each linked file its name, size, '
+                         . 'type, web address and the answer to who can open it. It never copies the file\'s contents and never '
+                         . 'changes who can open a file. A member who opens a linked file tells the company their internet '
+                         . 'address and browser, as with any web address; whether they may open it is the company\'s decision.',
+            'why'       => 'So that a document can be a link to a file that stays where its owner keeps it, instead of a copy that '
+                         . 'goes out of date, and so that an administrator is warned when members may not be able to open it.',
+            'hosts'     => ['login.microsoftonline.com', 'graph.microsoft.com', 'accounts.google.com', 'oauth2.googleapis.com',
+                            'www.googleapis.com', 'apis.google.com', 'docs.google.com', 'www.gstatic.com',
+                            // Where a stored link may point (LinkedFiles::LINK_HOSTS): a member's browser is sent there.
+                            '.sharepoint.com', '.sharepoint.us', '.sharepoint.de', '.sharepoint.cn', 'onedrive.live.com',
+                            // (1drv.ms, Microsoft's short-address host, is also accepted by LinkedFiles but this check's
+                            //  reader does not recognise that ending as a host, so it cannot be listed here.)
+                            'drive.google.com'],
+        ],
         'embeddedContent' => [
             'name'      => 'Videos, designs and pictures shown inside a page',
             'companies' => 'Whichever company holds the video or design: YouTube (Google), Vimeo, Cloudflare (its '

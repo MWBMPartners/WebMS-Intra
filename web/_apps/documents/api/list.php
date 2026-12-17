@@ -42,8 +42,9 @@ if ($catId > 0) {
 
 $sql = 'SELECT d.documentID, d.title, d.description, d.filename, d.fileSize, '
      . 'd.mimeType, d.createdAt, d.uploadedByID, d.kind, d.linkUrl, d.linkService, '
-     . 'c.categoryName, u.fullName AS uploaderName '
+     . 'c.categoryName, u.fullName AS uploaderName, l.provider AS linkProvider, l.webUrl AS linkWebUrl '
      . 'FROM tblDocuments d '
+     . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
      . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
      . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
      . 'WHERE ' . implode(' AND ', $conditions) . ' '
@@ -60,6 +61,18 @@ $stmt->bind_param($types, ...$params);
 $stmt->execute();
 $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+
+// 🔗 A link is either a pasted address (kind, linkUrl, linkService) or one added from the person's own
+//    OneDrive or Google Drive (a tblDocumentLinks row). Both read back as the same three fields.
+foreach ($rows as &$row) {
+    if ($row['linkProvider'] !== null) {
+        $row['kind']        = 'link';
+        $row['linkUrl']     = $row['linkWebUrl'];
+        $row['linkService'] = $row['linkProvider'];
+    }
+    unset($row['linkWebUrl']);
+}
+unset($row);
 
 ApiResponse::success([
     'count' => count($rows),

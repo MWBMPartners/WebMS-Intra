@@ -85,6 +85,16 @@ hostile('javascript: xlink:href', '<svg ' . $NS . ' xmlns:xlink="http://www.w3.o
 hostile('anchor with javascript:', $svg('<a href="javascript:alert(1)"><rect width="5" height="5"/></a>'), ['javascript', '<a']);
 hostile('external image element', $svg('<image href="https://evil.example/x.png" width="5" height="5"/>'), ['evil.example', '<image']);
 hostile('data: URI image', $svg('<image href="data:image/svg+xml;base64,PHN2Zy8+" width="5" height="5"/>'), ['data:', '<image']);
+// A <use> that loops, chains or is repeated too often is refused outright (it multiplies what is drawn).
+foreach ([
+    'a use that holds itself'   => $svg('<g id="a"><use href="#a"/></g>'),
+    'a use that repeats a use'  => $svg('<g id="a"><use href="#b"/></g><g id="b"><rect width="1" height="1"/></g><use href="#a"/>'),
+    'twenty-one uses'           => $svg('<g id="a"><rect width="1" height="1"/></g>' . str_repeat('<use href="#a"/>', 21)),
+] as $what => $bytes) {
+    $r = SvgSanitiser::sanitise($bytes);
+    check('refused: ' . $what, $r['ok'] === false && str_starts_with((string) $r['why'], 'That ') === true, (string) $r['why']);
+}
+check('a plain use of a plain shape is still accepted', SvgSanitiser::sanitise($svg('<g id="a"><rect width="1" height="1"/></g><use href="#a"/><use href="#a"/>'))['ok'] === true);
 hostile('external use reference', $svg('<use href="https://evil.example/a.svg#x"/>'), ['evil.example']);
 hostile('external fill url()', $svg('<rect width="5" height="5" fill="url(https://evil.example/p.svg#a)"/>'), ['evil.example']);
 hostile('external url() in style attr', $svg('<rect width="5" height="5" style="fill:url(//evil.example/a)"/>'), ['evil.example']);

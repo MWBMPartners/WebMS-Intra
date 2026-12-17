@@ -932,6 +932,7 @@ if ($seriesID !== null) {
 $venueLinkActive = false;
 $eventVenueID    = null;
 $eventRoomID     = null;
+$venueRememberNote = '';
 if (AppRegistry::isEnabled('venues') === true) {
     try {
         $venueLinkActive = true;
@@ -943,6 +944,47 @@ if (AppRegistry::isEnabled('venues') === true) {
                 $eventRoomID = $postedRoom;
             }   // else: silently NULL — never a save-blocking error (advisory feature)
         }       // venue 0/foreign ⇒ both NULL (roomID never survives without its venue)
+
+        // 🏛️ "Add this place to the venue list" — a place typed that the list does not hold.
+        //    Only when ALL of these hold, each one a reason somebody could be hurt by skipping it:
+        //    the box was ticked (nothing is ever added unasked), no venue was already chosen, the
+        //    person may manage venues, the address was marked a PUBLIC place (a venue is a public
+        //    place, D-183, so a member's home must never become one), and a name was typed. A name
+        //    the list already holds is LINKED, not added a second time. A venue that cannot be
+        //    saved (no country known for the organisation) never stops the event: it says why.
+        if ($eventVenueID === null
+            && ($_POST['rememberVenue'] ?? '') === '1'
+            && $notAHomeFlag === 1
+            && $locationName !== ''
+            && Venues::canManage() === true
+        ) {
+            $wantedName = mb_strtolower(trim($locationName));
+            foreach (Venues::listVenues($siteId, false) as $knownVenue) {
+                if (mb_strtolower(trim((string) $knownVenue['venueName'])) === $wantedName) {
+                    $eventVenueID = (int) $knownVenue['venueID'];
+                    break;
+                }
+            }
+            if ($eventVenueID === null) {
+                // The event's one address box becomes the venue's first two address lines.
+                $addressLines = array_values(array_filter(
+                    array_map('trim', preg_split('/\R/', $locationAddress) ?: []),
+                    static fn (string $line): bool => $line !== ''
+                ));
+                $newVenueId = Venues::saveVenue($siteId, 0, [
+                    'venueName'    => $locationName,
+                    'addressLine1' => $addressLines[0] ?? null,
+                    'addressLine2' => count($addressLines) > 1 ? implode(', ', array_slice($addressLines, 1)) : null,
+                    'timezone'     => $timezone,
+                ], (int) $userId);
+                if ($newVenueId > 0) {
+                    $eventVenueID     = $newVenueId;
+                    $venueRememberNote = 'The place was added to the venue list.';
+                } else {
+                    $venueRememberNote = 'The place could not be added to the venue list (the organisation has no country set, or the name was refused), so the event was saved without it.';
+                }
+            }
+        }
     } catch (\Throwable $e) {
         $venueLinkActive = false;
         $eventVenueID    = null;
@@ -958,7 +1000,10 @@ if (AppRegistry::isEnabled('venues') === true) {
 // VALIDATED persisted values above (not raw POST) — validation already
 // happened, so this closure only classifies + messages.
 // -----------------------------------------------------------------------------
-$appendVenueCoverageFlash = function (string $eventStart, ?string $eventEnd, string $eventTz) use ($eventVenueID, $eventRoomID): void {
+$appendVenueCoverageFlash = function (string $eventStart, ?string $eventEnd, string $eventTz) use ($eventVenueID, $eventRoomID, $venueRememberNote): void {
+    if ($venueRememberNote !== '') {
+        $_SESSION['flash_msg'] = (string) ($_SESSION['flash_msg'] ?? '') . ' ' . $venueRememberNote;
+    }
     if ($eventVenueID === null) {
         // 🚪 No resolved venue link ⇒ suppressed — never surface the
         // dormant "no venue configured" sentinel in a save-success flash.

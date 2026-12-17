@@ -23,6 +23,13 @@ tools/audit-checks/check_release_notes.py checks the shape.
 ## Unreleased
 
 - The top navigation bar now stays at the top of the screen while you scroll, so the menus are always in reach. On a phone, a long opened menu scrolls inside itself.
+- Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
+
+- On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
+
+- Connecting Zoom now sends Zoom back to the web address saved for the installation, not to whatever host name the visitor typed. If no address has been saved yet, the connect button says so and stops.
+
+- The page for adding a pasted link in Documents now says plainly that a pasted link is not checked for who can open it, and points to linking from your own account, which does check.
 
 - Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is off unless a global administrator ticks "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
 
@@ -53,6 +60,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
   for a security incident or other emergency, and can first take a copy of the database and of the files. A file named
   .offline on the server does the same without signing in. Only global administrators can still sign in; no e-mail or
   text is sent, and API keys, the public website and scheduled jobs are turned away.
+- Administrators can now add a file from OneDrive or Google Drive to Documents as a link. The portal keeps only the link and
+  title, never a copy, and never changes who the file is shared with: if the file is not open to everyone who can see
+  Documents, you are shown a warning first. Switch it on at Admin, Integrations, Linked files. Administrators can link
+  files; an organisation can also give the new "Link files into Documents" permission (Document Linker role) to others.
 - On Admin, Apps, switching an app on or off now shows the new state straight away. Before, the first press
   looked as if it had done nothing and you had to press again.
 - The small green dot at the bottom of every page is gone. In its place a short message floats at the top of the

@@ -286,6 +286,14 @@ final class Roles
             'description' => 'Holds "Read the API documentation": can open the API documentation page and read how '
                 . 'to use the API',
         ],
+        // 📋 ADDED 17 December 2026, by migration 338 (D-254). The role the
+        //    permission `documents.link` ships pointing at. Granted to NOBODY.
+        //    LAST on purpose, as above.
+        'document_linker' => [
+            'label'       => 'Document Linker',
+            'description' => 'Holds "Link files into Documents": connects their own OneDrive or Google Drive '
+                . 'and adds a link to one of their files to the Documents library',
+        ],
     ];
 
     // =========================================================================

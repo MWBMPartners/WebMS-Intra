@@ -72,6 +72,8 @@
  *                          newsletter, without the unsubscribe code — #813)
  *   tblZoomAccount        (a Zoom account you connected, without its sign-in
  *                          keys — #813)
+ *   tblFileLinkAccount    (a Microsoft or Google account you connected to link
+ *                          files, without its sign-in keys)
  *   tblTeamsAccount       (a Microsoft account you connected for Teams
  *                          meetings, without its sign-in keys)
  *   tblSsoGroupRoleGrant  (roles given to you because of your Microsoft
@@ -390,6 +392,12 @@ $payload = [
         //    allowed to do.
         'zoomAccounts' => $fetchUserRows(
             'SELECT `siteID`, `zoomUserId`, `zoomAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblZoomAccount` WHERE `userID` = ?'
+        ),
+        // 🔗 A Microsoft or Google account you connected to link files into Documents. The two
+        //    keys are left out, as with Zoom: encrypted secrets, and a working key in a downloaded
+        //    file is a key anybody holding it can use. What is handed over is which account it is.
+        'fileLinkAccounts' => $fetchUserRows(
+            'SELECT `siteID`, `provider`, `accountLabel`, `scopes`, `createdAt`, `updatedAt` FROM `tblFileLinkAccount` WHERE `userID` = ?'
         ),
         // 🟪 A Microsoft account you connected for Teams meetings. As for Zoom,
         //    the two keys Microsoft gave the portal are left out: a working key

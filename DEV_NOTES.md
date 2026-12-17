@@ -25695,3 +25695,24 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 ## Packages of 17 December 2026: what was and was not run
 
 Built by parallel agents, each with its own migration range (350 logos, 360 sign-in groups, 370 suggestions, 380 chat alerts, 390 document links, 400 directory sync, 420-421 API docs, 430+ help). **None of the database-backed self-tests or the migration harness ran: the build machine had no MySQL.** Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow before the pull request merges. Each package's limits are in `.claude-work/notes-*.md`. Lessons worth keeping: an agent that commits "only its own hunks" can leave the other half of a feature in the working tree (the Advanced-tabs data hooks were left out of the first commit and found only by reading `git diff`); a directory read that is empty or halved must never switch anybody off; a chat webhook address is a secret and a chat message holds fixed words and a count only; an SVG is re-built from an allow-list, never stored as uploaded.
+
+## Linked files from OneDrive and Google Drive (D-253)
+
+**D-254: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+
+`Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
+(`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of
+four sharing verdicts (`anyone`, `organisation`, `people`, `unknown`). Every request is a GET except the token POST, and
+a file's contents are never asked for; `tools/linked-files-selftest.php` fails if that changes.
+
+- **Google needs the browser.** `drive.file` only covers files the person picks with Google's Picker, so the Google page
+  hands the browser a short-lived access token and the picker settings (never the client secret) and the browser posts
+  back only the file id. The page opts in to Google's script and frame hosts with `$cspScriptExtra` / `$cspFrameExtra`
+  / `$cspConnectExtra`; no other page does. The picker has not been run in a real browser against Google.
+- **A verdict never reassures without evidence.** A failed or unreadable permissions answer is `unknown`, which warns.
+- **The return address comes from `PortalAddress::absolute()`.** `Zoom` builds its own from `HTTP_HOST`, which breaks the
+  no-hard-coded-address rule; found, not changed here.
+- **`1drv.ms` short links are accepted in code but cannot be listed** in `OutsideServices::NAMED` because the host check's
+  reader does not recognise that name as a host (a comment there says so).
+- Under `Files.Read`, SharePoint document libraries outside the person's own drive cannot be listed; the permissions
+  listing for a file is an assumption not yet checked against Microsoft (an error becomes `unknown`).

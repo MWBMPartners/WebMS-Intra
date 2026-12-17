@@ -216,6 +216,7 @@ final class DataKinds
         'tblWebhooks'                    => 'Outgoing notification links you set up',
         'tblWorkflowActions'             => 'Approval steps you acted on',
         'tblWorkflowInstances'           => 'Approvals you started',
+        'tblFileLinkAccount'             => 'A Microsoft or Google account you connected, to link files',
         'tblZoomAccount'                 => 'A Zoom account you connected',
         'tblSsoGroupRoleGrant'           => 'Roles given to you because of your Microsoft sign-in groups',
         'tblSsoGroupRoleMap'             => 'Sign-in group rules you wrote',

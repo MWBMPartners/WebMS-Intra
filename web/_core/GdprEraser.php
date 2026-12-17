@@ -464,6 +464,12 @@ class GdprEraser
             // A meeting they merely created through SOMEBODY ELSE'S
             // connection is kept, and only their number is taken off it.
             ['table' => 'tblZoomAccount',      'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Zoom. The meetings made through it are rooms in their Zoom account and are deleted with it; a meeting they made through somebody else\'s connection is kept'],
+            // 🔗 The person's own connection to Microsoft or Google for linking files (migration 337):
+            //    which account it is and the encrypted keys that let the portal read their files.
+            //    Theirs alone and useless without them, so deleted. The documents they LINKED are
+            //    the organisation's and stay (see tblDocuments / tblDocumentLinks in the catalogue):
+            //    a link is only an address, and the company decides who may open it.
+            ['table' => 'tblFileLinkAccount',  'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Microsoft or Google for linking files: the account it is and the keys that let the portal read their files. Documents they linked stay, as links'],
             // The person's own connection to Microsoft Teams: the same shape as
             // Zoom's above. The links to meetings made through it go with it
             // (`fk_tm_account`, ON DELETE CASCADE): each meeting is in THEIR
