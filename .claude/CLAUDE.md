@@ -563,6 +563,8 @@ Internal portal platform (PHP 8.5, backward-compatible with 8.4, Bootstrap 5.3.3
 
 - **Installer and upgrades, December 2026 (#1187-#1192; D-233, D-234).** `installDescribeDatabase()` in `web/_install/db_state.php` is the ONE judge of what a database holds, and `SchemaAhead::isAhead()` the ONE test of a database ahead of its files. `portal.schema_newest` is written only by `Maintenance::recordVersion()` and the installer's finish (never on a reconnect): the portal closes for an upgrade when the newest upgrade file differs from it and one is waiting, even with the versions equal (this replaces "with the versions equal nothing is asked"). The web `.htaccess` serves only `api-docs` and `offline` as folders; every other folder goes to the router.
 
+- **Emergency shutdown (D-249).** `Maintenance::emergencyState()` is the ONE rule for whether the portal is shut down; either the Admin button (`portal.emergency.active`, page `admin/maintenance/emergency`) or a file named `.offline` beside `_core` switches it on, and `Maintenance::isActive()` follows it. Only global administrators can sign in; `Mailer::send()` and `Sms::send()` refuse; never commit or package the file. A page cannot undo the file. Test: `tools/emergency-offline-selftest.php`.
+
 ## Rules that load only with their folder
 
 Three traps matter only in one part of the code, so they live in `.claude/rules/`, and Claude Code loads each one when it opens a matching file. Here they are in one line each, so that a plan made before any file is opened still sees them:

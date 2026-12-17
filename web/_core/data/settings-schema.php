@@ -378,6 +378,7 @@ $keys = [
     'portal.installed_version'          => $txt(100),
     'portal.schema_newest'              => $txt(255),
     'portal.maintenance.active'         => $oz,
+    'portal.emergency.active'           => $oz,
     'portal.maintenance.message'        => $area(),
     'portal.qr.cuercode.api_endpoint'   => $https,
     'portal.qr.cuercode.api_key'        => $sec,
@@ -576,6 +577,8 @@ $keys = [
     'zoom.enabled'       => $oz,
     'zoom.mode'          => $enum(['org' => 'One Zoom account for the organisation', 'user' => 'Each person connects their own']),
     'zoom.webhookSecret' => $sec,
+    // ── Microsoft Teams (no keys of its own: it uses the Microsoft sign-in app's) ──
+    'teams.enabled'      => $oz,
 
     'activityLog.cleanedThrough' => $txt(100),
 ];

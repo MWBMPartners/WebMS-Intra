@@ -304,7 +304,8 @@ appended with its real date and a note that it was added later.
 | [D-246](246-activity-log-and-audit-trail-share-one-history-page.md) | 2026-12-16 | D-246 · The activity log and the audit trail share one History page | in force |
 | [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
 | [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
+| [D-249](249-an-emergency-shutdown-takes-the-portal-offline-by-button-or-file.md) | 2026-12-17 | D-249 · An emergency shutdown takes the portal offline, by a button or by a file | in force |
 
-*248 decisions. This index is checked against the folder by
+*249 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

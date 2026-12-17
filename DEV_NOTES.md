@@ -25661,3 +25661,15 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 - To see this class of fault at all a test needs a server that is NOT on UTC. `tools/db-session-zone-selftest.php`
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
+
+## Emergency shutdown (D-249, 17 December 2026)
+
+- `Maintenance::emergencyState()` is the ONE rule (pure, tested in `tools/emergency-offline-selftest.php`); `isEmergency()`
+  reads the `.offline` file and the loaded `portal.emergency.active` setting. `isActive()` returns true first when it is on,
+  so every existing consumer of the closing gate (index.php, api-docs, public door, health) follows it.
+- A stored value that is not plainly `1` is OFF; the file wins the label when both are set.
+- `Mailer::send()` and `Sms::send()` refuse while it is on. Nothing is queued, so nothing goes out after reopening.
+- **Not verified here (no running portal or MySQL on the build machine):** the real 503 on a page, the button's three steps in
+  order (close, copies, end sign-ins), and `EmergencyFilesBackup::create()` on a real tree. Check those by hand on a
+  test installation before relying on this.
+- The file switch cannot end sign-ins (it cannot write to the database); the shutdown gate itself blocks them.

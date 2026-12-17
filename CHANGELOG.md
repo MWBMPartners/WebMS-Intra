@@ -3,6 +3,15 @@
 
 ## [Unreleased] (alpha)
 
+### Emergency shutdown (D-249)
+
+- New page Admin, Maintenance, Emergency shutdown, for global administrators. Switching it on closes the portal with the
+  upgrade's closing page, lets only global administrators sign in, stops e-mail and texts, turns away API keys, public
+  website feeds and scheduled-job addresses, and ends every sign-in. It can first copy the database and the files.
+- A file named `.offline` beside `_core` is a second switch that needs no database. Only deleting it reopens the portal
+  by that route.
+- Migration 340 adds the page's address and the `portal.emergency.active` setting.
+
 ### UX update from the first pilot install (#1238)
 
 - Home page shows the next three visible events with RSVP buttons and the newest announcement, then the app tiles.

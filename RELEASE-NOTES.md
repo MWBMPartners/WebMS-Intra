@@ -22,6 +22,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 ## Unreleased
 
 - This update is version 1.5.0.
+- Global administrators have an Emergency shutdown on Admin, Maintenance. It takes the whole portal offline at once,
+  for a security incident or other emergency, and can first take a copy of the database and of the files. A file named
+  .offline on the server does the same without signing in. Only global administrators can still sign in; no e-mail or
+  text is sent, and API keys, the public website and scheduled jobs are turned away.
 - On Admin, Apps, switching an app on or off now shows the new state straight away. Before, the first press
   looked as if it had done nothing and you had to press again.
 - The small green dot at the bottom of every page is gone. In its place a short message floats at the top of the
