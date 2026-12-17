@@ -56,6 +56,7 @@ EXEMPT = {
     '_apps/venues/settings.php': OWN_FORM,
     '_core/ActivityLogCleaner.php': NOT_TYPED,
     '_core/Capabilities.php': OWN_CLASS,
+    '_core/ChatAlerts.php': OWN_CLASS,
     '_core/GeocodeCacheRetention.php': OWN_CLASS,
     '_core/Geocoder.php': NOT_TYPED,
     '_core/GivingRetention.php': OWN_CLASS,

@@ -3,6 +3,17 @@
 
 ## [Unreleased] (alpha)
 
+### Chat alerts (Teams, Slack, Google Chat)
+
+- An administrator pastes one incoming-webhook address per organisation (Admin, Integrations, Chat alerts), chooses
+  which events post (announcements, urgent alerts, rota changes) and has a "Send test" button. Prayer requests and
+  anything personal never post (`ChatAlerts::NEVER`).
+- The address is a secret: stored through `SecretSettings`, never shown again, never logged, sent only through
+  `SafeFetch` to the three companies' own hosts. Failed posts are kept in `tblChatAlerts` (migration 337) and retried
+  by the existing webhook retry job with the webhooks' back-off; no new scheduled job.
+- The three companies are named in `OutsideServices::USED_BY_ORGANISATION`. Test: `tools/chat-alerts-selftest.php`
+  (stand-in server via `tools/https-standin.php --direct`).
+
 ### UX update from the first pilot install (#1238)
 
 - Home page shows the next three visible events with RSVP buttons and the newest announcement, then the app tiles.

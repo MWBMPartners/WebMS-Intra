@@ -2639,7 +2639,7 @@ $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
     'named'        => ['what3words', 'addressLookup', 'placeMaps', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
     'organisation' => ['signIn', 'email', 'textMessages', 'payments', 'videoMeetings', 'videoUploads', 'transcription', 'translation', 'pushNotifications',
-                       'webhooks', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
+                       'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).
@@ -2648,14 +2648,14 @@ $wantFrom = [
     'sharedLibraries' => 'browser', 'robotCheck' => 'both', 'errorMonitoring' => 'server',
     'signIn' => 'both', 'email' => 'server', 'textMessages' => 'server', 'payments' => 'both', 'videoMeetings' => 'both',
     'videoUploads' => 'both', 'transcription' => 'server', 'translation' => 'server', 'pushNotifications' => 'both',
-    'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',
+    'webhooks' => 'server', 'chatAlerts' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',
 ];
 // ✋ Who sets each service up, pinned by hand from the level each settings page writes (#808 round 4).
 $wantSetUp = [
     'signIn' => 'installation', 'email' => 'installation', 'textMessages' => 'installation', 'payments' => 'installation',
     'videoMeetings' => 'both', 'videoUploads' => 'installation', 'transcription' => 'installation',
     'translation' => 'installation', 'pushNotifications' => 'installation', 'webhooks' => 'organisation',
-    'offsiteBackup' => 'installation', 'qrTracking' => 'installation', 'lookupsAboutNobody' => 'both',
+    'chatAlerts' => 'organisation', 'offsiteBackup' => 'installation', 'qrTracking' => 'installation', 'lookupsAboutNobody' => 'both',
 ];
 $setUpWords = [
     'installation' => 'Whoever runs this whole installation, for every organisation on it.',

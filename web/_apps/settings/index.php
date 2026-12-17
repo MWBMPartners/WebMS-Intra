@@ -516,6 +516,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             exit();
         }
 
+        // 💬 Chat alerts: nor the channel's address or the kinds that post. Deleting the row would
+        //    quietly stop the posts, a change nobody recorded. See ChatAlerts::lockedInGeneralEditor().
+        if ($lockedKey !== null && \Portal\Core\ChatAlerts::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" belongs to chat alerts and cannot be deleted here',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\ChatAlerts::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
+
         // 🚪 #615, D-102: nor which port numbers a webhook may use. Deleting the
         //    row would quietly put the installation back to standard ports, a
         //    change nobody recorded. See WebhookPorts::lockedInGeneralEditor().
@@ -965,6 +979,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     $foyerLocked = \Portal\Core\NoticeboardFoyer::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And for which port numbers a webhook may use (#615, D-102).
                                     $webhookPortsLocked = \Portal\Core\WebhookPorts::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 💬 And for chat alerts: the channel's address and the kinds that post.
+                                    $chatAlertsLocked = \Portal\Core\ChatAlerts::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: how long transcripts are kept (#722) and the currency
                                     //    (#966). Both handlers refused them, but this drawing never
                                     //    asked, so the row offered an Edit button (and, to a global
@@ -1008,7 +1024,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         || $versionLocked === true || $capabilityLocksLocked === true || $zoneLocked === true
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
-                                        || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
+                                        || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true || $chatAlertsLocked === true
                                         || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
@@ -1046,6 +1062,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <?php elseif ($copiedRuleLocked === true): ?>
                                         <?php // No link: this viewer cannot change it there (D-085, D-094). Who CAN is said per key, by PublicWebsite::lockedPageFor(). ?>
                                         <span class="small text-secondary" data-locked-page="<?php echo htmlspecialchars((string) ($publicWebsitePage['route'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">Changed by <?php echo htmlspecialchars((string) ($publicWebsitePage['who'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>, at <?php echo htmlspecialchars((string) ($publicWebsitePage['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php elseif ($chatAlertsLocked === true): ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/chat-alerts'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Chat alerts</a>
                                     <?php elseif ($webhookPortsLocked === true): ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/webhooks'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $isRoot === true ? 'Changed at Admin, Integrations, Webhooks' : 'Changed by a global administrator, at Admin, Integrations, Webhooks'; ?></a>
                                     <?php elseif ($foyerLocked === true): ?>

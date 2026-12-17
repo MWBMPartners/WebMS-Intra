@@ -38,6 +38,7 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\ChatAlerts;
 use Portal\Core\ScheduledJobs;
 use Portal\Core\WebhookDispatcher;
 
@@ -67,6 +68,10 @@ header('Content-Type: text/plain; charset=utf-8');
 
 if ((string) (App::settings('webhooks.enabled') ?? 'true') !== 'true') {
     echo 'Webhooks disabled';
+    // 💬 The chat alerts queue is not an outgoing webhook and is not switched by `webhooks.enabled`:
+    //    a note waiting for a retry is the organisation's own choice. It is swept here too, quietly,
+    //    so the line printed above and the job's recorded outcome stay exactly what they were.
+    ChatAlerts::retryDue();
     // ⏰ A FINISH, because a setting switches webhooks off (#775). This path is the job
     //    doing what it was told, not failing to run, and a start
     //    with no finish would report it as having died part-way
@@ -80,6 +85,9 @@ if ((string) (App::settings('webhooks.enabled') ?? 'true') !== 'true') {
 // method's own doc for the full selection/backoff/dead-letter contract.
 // -----------------------------------------------------------------------------
 $summary = WebhookDispatcher::retryDue();
+// 💬 The chat alerts queue is swept by the same job, so there is no second scheduled job to set up.
+//    It never throws, and it is not held back by the webhooks switch (see the early exit above).
+$summary['chatAlerts'] = ChatAlerts::retryDue();
 // ⏰ THE WORK IS DONE, so record the finish (#775). A run that
 //    began and never reached here leaves `finishedAtUtc` empty,
 //    which is how a job dying part-way is told apart from one

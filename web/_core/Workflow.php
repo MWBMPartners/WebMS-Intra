@@ -1102,6 +1102,13 @@ class Workflow
                     $stmt->execute();
                     $affected = $stmt->affected_rows;
                     $stmt->close();
+                    if ($affected > 0) {
+                        // 💬 Chat alerts, but NOT yet: this runs inside the open transaction, and a
+                        //    network post must not hold it open or announce an approval that then
+                        //    rolls back. The post is made when the request ends, and only if the
+                        //    row really is published by then.
+                        ChatAlerts::announcementPublishedAfterCommit($siteId, $recordId);
+                    }
                     if ($affected === 0) {
                         // 🛡️ Row is gone/soft-deleted — the workflow still
                         // completes truthfully; this is a warning, not a

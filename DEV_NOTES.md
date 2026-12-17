@@ -22242,6 +22242,24 @@ and the script are. `renderPage()` is pure (given what `events()` and `posters()
   name server changing its answer mid-request (part A3 fakes it exactly as safefetch part E does).
 - Web Push still does not use SafeFetch (it posts to the push service a browser named; unchanged).
 
+### Chat alerts (Teams, Slack, Google Chat)
+
+`Portal\Core\ChatAlerts` is the ONE place an alert is worded, queued and sent. The address lives in
+`tblSettings` as `chatAlerts.address` (sealed through `SecretSettings`, `isSensitive = 1`), the chosen kinds in
+`chatAlerts.events`; both are the ORGANISATION's own rows only (`settingsFor()` never falls back to the installation's,
+because a hosting provider's channel must not receive another customer's alerts). Only https, standard port, no
+credentials, and a host on the three companies' own lists (`PROVIDERS`). Kinds: announcements (title and link only),
+urgent alerts (urgent announcements and emergency/critical text broadcasts, i.e. `Sms::NEVER_HELD`), rota changes
+(role and day only, never a name). `NEVER` / `NEVER_APPS` record what must not be added; the test scans those apps for
+the class name. Failed posts wait in `tblChatAlerts` and are retried by `cron/webhook-retry.php` (60s doubling to 6h,
+dead after 6 tries, rows removed after 30 days) so no scheduled job was added. A workflow approval publishes inside a
+transaction, so `announcementPublishedAfterCommit()` posts at shutdown after re-reading that the row is published.
+The address is never in an activity record, error or reason word. The general settings editor refuses both keys
+(`lockedInGeneralEditor()`). Not covered: announcements scheduled for later are not posted when they go live; the test
+button's rate limit is per session. Test stand-in: `tools/https-standin.php --direct` answers TLS directly because
+`SafeFetch` ignores proxies; the self-test re-runs itself with the trust-file options because `openssl.cafile` cannot
+be set at run time. Test: `tools/chat-alerts-selftest.php`.
+
 ### Come-back addresses and the one judge (#620)
 
 - `Auth::safeRedirectUrl()` is the ONE judge of an address taken from a

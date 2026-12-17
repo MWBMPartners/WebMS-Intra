@@ -124,6 +124,8 @@ function announcements_workflow_gate_publish(
         $pubStmt->bind_param('ii', $announcementId, $siteId);
         $pubStmt->execute();
         $pubStmt->close();
+        // 💬 Chat alerts: it is visible now, so it posts.
+        \Portal\Core\ChatAlerts::announcementPublished($db, $siteId, $announcementId);
     }
     Logger::errorPlatform(
         'Workflow',

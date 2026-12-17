@@ -245,6 +245,10 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         '_core/Sms.php': 1,
     },
+    '.api.powerplatform.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     '.cloudflarestream.com': {
         '_core/OutsideServices.php': 1,
         '_core/VideoEmbed.php': 2,
@@ -252,11 +256,19 @@ PER_FILE: dict[str, dict[str, int]] = {
     '.googleusercontent.com': {
         '_core/OutsideServices.php': 2,
     },
+    '.logic.azure.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     '.tile.openstreetmap.org': {
         '_apps/admin/settings/organisation/index.php': 1,
         '_apps/venues/venue.php': 1,
         '_core/OutsideServices.php': 2,
         '_core/partials/location-map-assets.php': 1,
+    },
+    '.webhook.office.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
     },
     'accounts.google.com': {
         '_core/Auth.php': 3,
@@ -332,6 +344,10 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         '_core/templates/header.php': 2,
     },
+    'chat.googleapis.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'dash.cloudflare.com': {
         '_apps/admin/captcha/index.php': 1,
     },
@@ -361,6 +377,10 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'hcaptcha.com': {
         '_core/Captcha.php': 3,
+        '_core/OutsideServices.php': 1,
+    },
+    'hooks.slack.com': {
+        '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
     },
     'ico.org.uk': {

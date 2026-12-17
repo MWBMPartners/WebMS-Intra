@@ -21,5 +21,7 @@ The owner has installed the pilot (DreamHost, one organisation) and is reporting
 - The zip's web folder is `public_html`, private folders beside it (D-244).
 - The first update went out as 1.4.1, the same number as the original install.
 
+- Chat alerts (Teams/Slack/Google Chat) built and committed locally on `feat/settings-delegation`, NOT pushed; Codex has not reviewed it. Migration 337. Test: `tools/chat-alerts-selftest.php`.
+
 ## Waiting on the owner (nothing blocks)
 - Whether to delete the old draft release `pilot-alpha-b3cb83f2`.

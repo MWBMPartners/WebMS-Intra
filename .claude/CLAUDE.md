@@ -1471,6 +1471,13 @@ The sections above cover plain English, reviews, planning, the handoff and the d
 - **Narrow checks, then move on** (owner, 28 September 2026), for work built in chunks and committed once: after a chunk's first full check, each later round checks only the latest fix round's changes, still by a new agent; one fresh whole-part check happens once, just before the single commit; each round re-runs its own new planted faults plus a sample of earlier ones, and the full set runs once, before that commit. If a chunk goes past three check rounds, say so plainly in the next report, put the ways to speed up under "Blocked on me", and carry on meanwhile. If the same item fails two rounds running, consider simplifying the design before refining it again. This does not relax the final check before a commit.
 - **Plugins:** the dev-team plugins may be used for any of this, including suggesting fixes and features and routing reviews to a different AI system.
 
+- **Chat alerts (outgoing).** `Portal\Core\ChatAlerts` is the ONE place an alert is worded, queued and sent to a Teams,
+  Slack or Google Chat incoming-webhook address. The address is a sealed secret kept in the organisation's OWN settings
+  row only (never the installation's), never logged, sent only through `SafeFetch` to the three companies' hosts,
+  and named in `OutsideServices::USED_BY_ORGANISATION['chatAlerts']`. Only announcements, urgent alerts and rota
+  changes (role and day, never a name) post; prayer requests and anything personal must never be added
+  (`ChatAlerts::NEVER`). Retries ride on `cron/webhook-retry.php`. Test: `tools/chat-alerts-selftest.php`.
+
 ## GitHub Labels
 
 - `type:` -- feature, enhancement, bug, security, docs, infrastructure, refactor

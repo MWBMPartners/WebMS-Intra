@@ -623,6 +623,28 @@ final class OutsideServices
             'why'       => 'So that another system the organisation uses hears about it straight away.',
             'hosts'     => [],
         ],
+        'chatAlerts' => [
+            'name'      => 'Chat alerts',
+            'setUp'     => 'organisation',
+            'companies' => 'The company that runs the chat channel this organisation\'s administrator chose: Microsoft '
+                         . '(Teams), Slack (Salesforce) or Google (Google Chat).',
+            'from'      => 'server',
+            'when'      => 'Only if this organisation\'s administrator has pasted a channel\'s address, on Admin, '
+                         . 'Integrations, Chat alerts. Then when an announcement is published, an urgent announcement or '
+                         . 'an emergency or critical-alert text is sent, or a duty on the rota is added, moved or swapped, '
+                         . '(whichever of those the administrator ticked), when the administrator presses the test button, '
+                         . 'and again later if a first try failed.',
+            'sends'     => 'A short note: for an announcement, its title and a link to it (not its words); for an urgent alert, '
+                         . 'the words that were broadcast; for the rota, the role and the day and a link (never who is on it). '
+                         . 'Everybody in the channel can read it and the company keeps it. Nothing about a person is sent: prayer '
+                         . 'requests, thanks and praise, pastoral care, children\'s check-in, giving, visitors and the member '
+                         . 'directory can never be posted. The portal keeps a copy of each note, with whether it arrived, and '
+                         . 'deletes it 30 days after it is delivered or given up on (after six tries), once the scheduled retry '
+                         . 'job has been set up. The channel\'s address is kept encrypted and is never written to a log.',
+            'why'       => 'So that the people in the organisation\'s own chat channel hear about it straight away.',
+            'hosts'     => ['.logic.azure.com', '.api.powerplatform.com', '.webhook.office.com', 'hooks.slack.com',
+                            'chat.googleapis.com'],
+        ],
         'offsiteBackup' => [
             'name'      => 'Off-site backup',
             'setUp'     => 'installation',

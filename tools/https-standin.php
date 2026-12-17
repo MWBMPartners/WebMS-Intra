@@ -50,7 +50,14 @@
  *   It is logged with status 0.
  *
  * Usage (by a test, through `tools/https-standin-client.php`, never by hand):
- *   php tools/https-standin.php <empty folder> <name>[,<name>...] [--watch-parent]
+ *   php tools/https-standin.php <empty folder> <name>[,<name>...] [--watch-parent] [--direct]
+ *   --direct (chat alerts): a caller that IGNORES proxies on purpose
+ *   (`SafeFetch::post()` switches them off) cannot be steered by `https_proxy`.
+ *   In this mode the stand-in is not a proxy: the caller connects to its port
+ *   directly (a test points the name there with `SafeFetch::$testResolverOverride`),
+ *   the secure connection is answered at once, and WHICH service was asked
+ *   is read from the request's Host header, so the same answers.json and the
+ *   same log serve both ways.
  *   It writes `ca.pem` and then `port` (the proxy's port, written last, so a
  *   test that sees `port` can rely on `ca.pem`). With --watch-parent it stops
  *   when its standard input closes, which is when the test that started it
@@ -85,7 +92,8 @@ if (PHP_SAPI !== 'cli' || isset($argv[1], $argv[2]) !== true || is_dir($argv[1])
 }
 $dir         = rtrim((string) $argv[1], DIRECTORY_SEPARATOR);
 $names       = array_values(array_filter(array_map('trim', explode(',', (string) $argv[2])), static fn (string $n): bool => preg_match('/^[a-z0-9.-]+$/', $n) === 1));
-$watchParent = ($argv[3] ?? '') === '--watch-parent';
+$watchParent = in_array('--watch-parent', array_slice($argv, 3), true) === true;
+$direct      = in_array('--direct', array_slice($argv, 3), true) === true;
 if ($names === []) {
     fwrite(STDERR, "no server names were given\n");
     exit(2);
@@ -196,21 +204,24 @@ while (true) {
     $until = microtime(true) + 15;
     stream_set_timeout($client, 15);
     try {
-        // 1. The proxy request: "CONNECT name:443 HTTP/1.1".
-        $head = $readHead($client, $until);
-        if ($head === null || preg_match('#^CONNECT ([a-z0-9.-]+):443 HTTP/1\.[01]\r\n#i', $head, $m) !== 1) {
-            fwrite($client, "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            $note(['host' => '', 'method' => 'not CONNECT', 'path' => '', 'status' => 405, 'bytes' => 0]);
-            continue;
+        $host = '';
+        if ($direct === false) {
+            // 1. The proxy request: "CONNECT name:443 HTTP/1.1".
+            $head = $readHead($client, $until);
+            if ($head === null || preg_match('#^CONNECT ([a-z0-9.-]+):443 HTTP/1\.[01]\r\n#i', $head, $m) !== 1) {
+                fwrite($client, "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                $note(['host' => '', 'method' => 'not CONNECT', 'path' => '', 'status' => 405, 'bytes' => 0]);
+                continue;
+            }
+            $host = strtolower($m[1]);
+            if (in_array($host, $names, true) === false) {
+                // A name this run did not make a certificate for: refused, never forwarded.
+                fwrite($client, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                $note(['host' => $host, 'method' => 'CONNECT', 'path' => '', 'status' => 403, 'bytes' => 0]);
+                continue;
+            }
+            fwrite($client, "HTTP/1.1 200 Connection established\r\n\r\n");
         }
-        $host = strtolower($m[1]);
-        if (in_array($host, $names, true) === false) {
-            // A name this run did not make a certificate for: refused, never forwarded.
-            fwrite($client, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            $note(['host' => $host, 'method' => 'CONNECT', 'path' => '', 'status' => 403, 'bytes' => 0]);
-            continue;
-        }
-        fwrite($client, "HTTP/1.1 200 Connection established\r\n\r\n");
 
         // 2. The secure connection, answered here with this run's certificate.
         if (@stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLSv1_2_SERVER | STREAM_CRYPTO_METHOD_TLSv1_3_SERVER) !== true) {
@@ -222,6 +233,15 @@ while (true) {
         $head = $readHead($client, $until);
         if ($head === null || preg_match('#^([A-Z]+) (\S+) HTTP/1\.[01]\r\n#', $head, $r) !== 1) {
             continue;
+        }
+        if ($direct === true) {
+            // No CONNECT said which service this is: the Host header does.
+            $host = preg_match('/^Host:\s*([a-z0-9.-]+)(?::\d+)?\s*$/mi', $head, $hm) === 1 ? strtolower($hm[1]) : '';
+            if (in_array($host, $names, true) === false) {
+                fwrite($client, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                $note(['host' => $host, 'method' => $r[1], 'path' => '', 'status' => 403, 'bytes' => 0]);
+                continue;
+            }
         }
         $method = $r[1];
         $path   = (string) parse_url($r[2], PHP_URL_PATH);

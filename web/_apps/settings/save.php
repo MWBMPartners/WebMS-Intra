@@ -573,6 +573,20 @@ if ($settingId > 0) {
         exit();
     }
 
+    // 💬 Chat alerts: the channel's address is a secret that is checked, encrypted and recorded
+    //    only by Admin, Integrations, Chat alerts. See ChatAlerts::lockedInGeneralEditor().
+    if (\Portal\Core\ChatAlerts::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" belongs to chat alerts and is written only by the Chat alerts page',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\ChatAlerts::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
     // 🚧 The three row refusals (portal-wide, "public", unsafe stored name),
     //    asked of the ONE place that decides them (#1021). The Settings page
     //    asks the same method before it draws Edit, so a refusal here is now
@@ -1242,6 +1256,20 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\WebhookPorts::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
+    // 💬 Chat alerts, the same refusal on the ADD path: a row added here would skip the company
+    //    check, the encryption and the activity log.
+    if (\Portal\Core\ChatAlerts::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsInsertRefused',
+            'Refused: "' . $settingKey . '" belongs to chat alerts and is written only by the Chat alerts page',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\ChatAlerts::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();

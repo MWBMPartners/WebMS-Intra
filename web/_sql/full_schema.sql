@@ -12393,3 +12393,38 @@ WHERE NOT EXISTS (
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('336_first_run_choose_apps.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 337_chat_alerts.sql (chat alerts queue) ─────────────────────────────
+CREATE TABLE IF NOT EXISTS `tblChatAlerts` (
+    `alertID`       BIGINT       NOT NULL AUTO_INCREMENT,
+    `siteID`        INT          NOT NULL,
+    `kind`          VARCHAR(30)  NOT NULL COMMENT 'One of ChatAlerts::KINDS: announcements, urgent_alerts, rota_changes',
+    `title`         VARCHAR(200) NOT NULL,
+    `body`          VARCHAR(1000) NOT NULL DEFAULT '',
+    `linkUrl`       VARCHAR(500) NOT NULL DEFAULT '' COMMENT 'The portal''s own address for the thing; empty when the portal has no address to give',
+    `status`        ENUM('pending','delivered','failed','dead') NOT NULL DEFAULT 'pending',
+    `attemptCount`  INT          NOT NULL DEFAULT 0,
+    `lastAttemptAt` DATETIME     DEFAULT NULL,
+    `nextRetryAt`   DATETIME     DEFAULT NULL COMMENT 'Earliest time the retry sweep may try again (exponential backoff)',
+    `responseCode`  INT          DEFAULT NULL,
+    `reason`        VARCHAR(30)  DEFAULT NULL COMMENT 'Why the last attempt failed: ONE word from SafeFetch::POST_REASONS, or not-set-up. NULL when delivered. Never the reply and never the address',
+    `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`alertID`),
+    KEY `idx_ca_retry` (`status`, `nextRetryAt`),
+    KEY `idx_ca_site`  (`siteID`, `createdAt`),
+    CONSTRAINT `fk_ca_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 🗺️ Admin pages for chat alerts (protected: the pages check for an administrator themselves).
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/chat-alerts',      'admin/integrations/chat-alerts/index.php', 1),
+    ('admin/integrations/chat-alerts/save', 'admin/integrations/chat-alerts/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- 🗺️ The help page for chat alerts (public route, like the other help pages).
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/chat-alerts', 'help/chat-alerts.php', 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('337_chat_alerts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

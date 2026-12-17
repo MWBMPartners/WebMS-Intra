@@ -22,6 +22,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 ## Unreleased
 
 - This update is version 1.5.0.
+- New: chat alerts. An administrator can paste the address of a Microsoft Teams, Slack or Google Chat channel on Admin,
+  Integrations, Chat alerts, choose which things may post there (new announcements, urgent alerts, rota changes) and press
+  "Send a test message". Prayer requests and anything else about a person are never posted. The address is kept encrypted
+  and is never shown again.
 - On Admin, Apps, switching an app on or off now shows the new state straight away. Before, the first press
   looked as if it had done nothing and you had to press again.
 - The small green dot at the bottom of every page is gone. In its place a short message floats at the top of the

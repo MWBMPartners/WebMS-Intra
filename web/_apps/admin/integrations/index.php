@@ -971,6 +971,33 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <!-- ====================================================================== -->
+<!-- 💬 Chat alerts — Teams / Slack / Google Chat channel                    -->
+<!-- ====================================================================== -->
+<?php $chatAlertsNow = \Portal\Core\ChatAlerts::settingsFor($mysqli, Site::id()); ?>
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fa-solid fa-comments me-2" aria-hidden="true"></i>Chat alerts</h5>
+        <?php if ($chatAlertsNow['isSet'] === true && $chatAlertsNow['readable'] === true): ?>
+            <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Set up</span>
+        <?php elseif ($chatAlertsNow['isSet'] === true): ?>
+            <span class="badge bg-danger"><i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>Address cannot be read</span>
+        <?php else: ?>
+            <span class="badge bg-secondary"><i class="fa-solid fa-circle-minus me-1" aria-hidden="true"></i>Not set up</span>
+        <?php endif; ?>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            Post a short note in your Microsoft Teams, Slack or Google Chat channel when an announcement is published,
+            an urgent alert goes out or the rota changes. Never prayer requests or anything about a person. The channel's
+            address is kept encrypted and there is a button to send a test message.
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/chat-alerts'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Chat alerts
+        </a>
+    </div>
+</div>
+
+<!-- ====================================================================== -->
 <!-- 8️⃣ Web Push — "We're live now" + service reminders (#322)              -->
 <!-- ====================================================================== -->
 <div class="card mb-4">

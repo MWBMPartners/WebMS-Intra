@@ -3735,6 +3735,13 @@ codebase answer it?* If not, it is not ready.
 
 ## A few more things worth knowing
 
+- **Chat alerts (outgoing).** `Portal\Core\ChatAlerts` is the ONE place an alert is worded, queued and sent to a Teams,
+  Slack or Google Chat incoming-webhook address. The address is a sealed secret in the organisation's OWN settings row
+  only, never logged, sent only through `SafeFetch` to the three companies' hosts, and named in
+  `OutsideServices::USED_BY_ORGANISATION['chatAlerts']`. Only announcements, urgent alerts and rota changes (role and
+  day, never a name) post; never prayer requests or anything personal (`ChatAlerts::NEVER`). Retries ride on
+  `cron/webhook-retry.php`. Test: `tools/chat-alerts-selftest.php`. (Mirror of `.claude/CLAUDE.md`.)
+
 - **Branches are meant to be promoted through four steps on the way to
   production: `alpha` → `beta` → `release-candidate` → `main`.** `main` is what
   customers actually run. **The third branch is called `release-candidate`
