@@ -224,3 +224,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Many smaller corrections to forms, error messages, the installation guide and pages on phones.
 - Admin, Release Notes now shows these plain-English notes and the installed version number. The developer
   change log is one click away.
+- New: directory sync (Admin, Integrations). Connect your Microsoft 365 or Google Workspace directory and the portal
+  can create accounts for people who join it and switch off, never delete, the people who leave it. It is off until
+  an administrator has looked at a preview of exactly who would change and then turns it on. People who are erased
+  are never created again, and administrators are never switched off.
+- There is one more scheduled job, called once a day. You only need it if you turn directory sync on; Admin, Scheduled jobs gives you the line to paste.

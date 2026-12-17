@@ -1100,6 +1100,33 @@ Read-only JSON list endpoints over `Portal\Core\ApiRouter`.
 
 ---
 
+### 🔄 Directory user sync — `/admin/integrations/directory-sync` ✅ (D-249 to D-254)
+
+Keeps an organisation's accounts in step with its Microsoft 365 or Google Workspace directory.
+
+- Connect Microsoft 365 (Microsoft Graph `/users`, application permission `User.Read.All`) or Google Workspace
+  (Admin SDK Directory, a service account with domain-wide delegation, read-only users scope). Keys are secret settings.
+- **Preview first:** shows who would be created, switched off, brought back or left alone, and why. A preview changes
+  nothing. **Nothing is automatic** until an administrator turns it on, and turning it on needs a preview of the current
+  set-up (changing a key empties the "previewed" mark).
+- New people get an account only when the installation's rule for new Microsoft and Google accounts allows it. No
+  password and no role: the person signs in with Microsoft or Google and is matched by e-mail address.
+- People who leave the directory are **switched off, never deleted**, through `Memberships` (one organisation's
+  membership; the account too if it was their last). Only people the sync has seen in the directory, only after a waiting
+  period (24 hours), and a safety stop holds everything back if more than three people and over 20% would be switched off at once.
+- People come back only if the sync itself switched them off, through `ReturnedMember`. Offboarded people need Rehire.
+- Administrators, erased accounts, merged-away accounts and other organisations' memberships are never touched. An erased
+  person is remembered by a one-way fingerprint with no account, so they are not created again.
+- Scheduled job `/cron/directory-sync`, once a day (03:45), `?key=` `directorysync.cron_token`, reported as stopped after
+  36 hours; recorded through `ScheduledJobs`. One run at a time per organisation.
+- Outside company listed under `OutsideServices::USED_BY_ORGANISATION` (`directorySync`).
+- Not yet: mapping Microsoft/Google groups to portal roles (accounts made by the sync have no roles).
+- Test: `tools/directory-sync-selftest.php`.
+
+**Tables:** `tblDirectorySyncPerson`, `tblDirectorySyncRun` (migration 337)
+
+---
+
 ### ⚙️ Settings — `/settings/` ✅
 
 Generic admin settings editor.

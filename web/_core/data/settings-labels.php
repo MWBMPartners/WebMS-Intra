@@ -54,6 +54,7 @@ $groups = [
     'cfstream'        => ['Video hosting (Cloudflare Stream)', 'Uploading and playing event videos through Cloudflare Stream.'],
     'chat'            => ['Livestream chat', 'The chat box shown beside a livestream.'],
     'directory'       => ['Member directory', 'The member directory app.'],
+    'directorysync'   => ['Directory sync', 'Adding people who join the Microsoft 365 or Google directory and switching off those who leave it.'],
     'discipleship'    => ['Discipleship', 'The discipleship pathways app.'],
     'display'         => ['Dates and times', 'How dates and times are written on screen.'],
     'documents'       => ['Documents', 'The shared documents app.'],
@@ -128,7 +129,7 @@ $appNames = [
     'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
     'assets' => 'Equipment and assets', 'attendance' => 'Attendance', 'calendar' => 'Calendar',
     'care' => 'Care register', 'cfstream' => 'Video hosting (Cloudflare Stream)', 'chat' => 'Livestream chat',
-    'directory' => 'Member directory', 'discipleship' => 'Discipleship', 'documents' => 'Documents',
+    'directory' => 'Member directory', 'directorysync' => 'Directory sync', 'discipleship' => 'Discipleship', 'documents' => 'Documents',
     'expenses' => 'Expense claims', 'forms' => 'Forms', 'giving' => 'Giving', 'invites' => 'Invitations',
     'kids' => 'Children\'s check-in', 'leadership' => 'Leadership', 'livestream' => 'Livestream',
     'milestones' => 'Milestones', 'monitoring' => 'Fault monitoring', 'newsletter' => 'Newsletter',
@@ -168,6 +169,7 @@ foreach (explode(' ', 'announcements attendance calendar discipleship documents 
 // 🔑 Keys a host's scheduler puts in the address of a scheduled job.
 foreach ([
     'assets.cron_token'         => 'equipment reminders',
+    'directorysync.cron_token'  => 'the directory sync',
     'discipleship.cron_token'   => 'discipleship progress',
     'feeds.cron_token'          => 'imported calendars',
     'giving.cron_token'         => 'giving statements',
@@ -180,6 +182,20 @@ foreach ([
 ] as $key => $job) {
     $s[$key] = ['Scheduled job key: ' . $job, 'A secret your host\'s scheduler must include when it runs the job for ' . $job . '.'];
 }
+
+// 🔄 Directory user sync (Admin, Integrations, Directory sync).
+$s['directorysync.enabled']                   = ['Directory sync: on', 'Whether the nightly sync adds people who join the Microsoft 365 or Google directory and switches off those who leave it. It cannot be turned on until a preview has been looked at.'];
+$s['directorysync.provider']                  = ['Directory sync: directory', 'Which directory to read: ms365 (Microsoft 365) or google (Google Workspace). Empty means none.'];
+$s['directorysync.createAccounts']            = ['Directory sync: create accounts', 'Whether people who join the directory are given an account here (true or false).'];
+$s['directorysync.switchOffLeavers']          = ['Directory sync: switch off leavers', 'Whether people who leave the directory are switched off here (true or false). Nobody is ever deleted.'];
+$s['directorysync.graceHours']                = ['Directory sync: waiting period (hours)', 'How long somebody must be missing or disabled in the directory before their account is switched off.'];
+$s['directorysync.maxSwitchOffPercent']       = ['Directory sync: largest share switched off at once (%)', 'If more than this share of the people the sync manages would be switched off in one run (and more than three), nobody is, until an administrator confirms.'];
+$s['directorysync.previewedAtUtc']            = ['Directory sync: last preview', 'When this set-up was last previewed. Written by the preview; emptied when a key changes.'];
+$s['directorysync.ms365.tenantID']            = ['Directory sync: Microsoft tenant', 'The Microsoft 365 tenant (directory) number or domain to read.'];
+$s['directorysync.ms365.clientID']            = ['Directory sync: Microsoft app ID', 'The application (client) ID of the Microsoft app that has the User.Read.All application permission.'];
+$s['directorysync.ms365.clientSecret']        = ['Directory sync: Microsoft app secret', 'The secret of that Microsoft app. Stored scrambled and never shown.'];
+$s['directorysync.google.adminEmail']         = ['Directory sync: Google administrator', 'The Google Workspace administrator the service account acts as.'];
+$s['directorysync.google.serviceAccountJson'] = ['Directory sync: Google service account key', 'The service account key (JSON) with domain-wide delegation. Stored scrambled and never shown.'];
 
 // 🔌 One switch per thing another program may do through the API.
 $apiAreas = [

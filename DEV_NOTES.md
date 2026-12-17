@@ -73,7 +73,7 @@ ONE place it is read.** `tblScheduledJobRun` holds one row per job: the job's
 own address under `cron/`, when it last began, when it last finished, and how
 it ended.
 
-Fifteen addresses under `cron/` are called by whatever runs scheduled tasks on
+Sixteen addresses under `cron/` are called by whatever runs scheduled tasks on
 a customer's hosting. Until #775 only ONE left any trace — the mail queue,
 through `MailRoutes::jobRan()` — so a portal could silently stop sending
 reminders, stop clearing out personal data past its retention period, or stop
@@ -25661,3 +25661,64 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 - To see this class of fault at all a test needs a server that is NOT on UTC. `tools/db-session-zone-selftest.php`
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
+
+## Directory user sync (D-249 to D-254)
+
+Adds people who join an organisation's Microsoft 365 or Google Workspace directory, and switches off (never deletes)
+people who leave it. Migration 337. Admin pages: `_apps/admin/integrations/directory-sync/` (settings, preview, run
+now). Job: `_apps/cron/directory-sync.php`.
+
+**Three classes, three jobs.**
+- `DirectoryFetch` reads the directory and returns ONE shape (`id`, `email`, `altEmail`, `name`, `active`) whichever
+  company it came from. It decides nothing. Any problem (no token, refused request, bad answer, too many pages, an empty
+  directory) throws `DirectoryFetchException` with one fixed word from `DirectorySync::REASONS`; the caller then changes
+  nothing. A failed read must never look like "everybody left".
+- `DirectorySyncPlan` is a pure function: directory list + accounts + remembered rows + options in, a plan out. No
+  database, no clock. The preview prints the plan and apply does exactly the plan, so what an administrator sees and
+  what happens cannot differ. All the rules (never recreate an erased person, never touch an administrator, waiting
+  period, safety stop, bring back only what the sync switched off) are in its header.
+- `DirectorySync` holds the settings, builds the plan's inputs from the database, applies the plan, and records the run.
+  Each person is changed in their own transaction, and `AccountGuard::facts()` is asked again inside it, so an erasure or
+  merge that landed after the plan was made still stops that change.
+
+**The plan/apply split is the thing to keep.** Do not add a rule in `apply()`: add it to the plan, give it a fixed
+reason word, and test it in the plan's own tests.
+
+**Adding a provider.** (1) Add it to `DirectorySync::PROVIDERS`, its settings to `SETTING_KEYS`, `settings()` and
+`isConfigured()`, and its secrets to the migration as `isSensitive` rows (and so to the secret-settings list). (2) Add a
+reader to `DirectoryFetch` that returns the shape above, takes the transport as its last argument, and throws
+`DirectoryFetchException` on every failure. (3) Branch on the provider where `run()` calls the reader. (4) Add the company
+to `OutsideServices::USED_BY_ORGANISATION` and keep `check_outside_hosts_named.py` green. (5) Add a migration, and the
+same rows to `full_schema.sql`. (6) The provider's key for a person is hashed with the provider's name, so the same
+identifier from two providers never collides.
+
+**The transport hook.** A reader takes `callable(string $method, string $url, array $headers, ?string $body):
+array{0:int,1:string}` returning [HTTP status, body]. `curlTransport()` is the real one; the test passes a fake that
+answers from a script, so no test reaches the internet. A "next page" link from Microsoft is followed only if it points
+at `graph.microsoft.com`, because the token is sent to it.
+
+**Two tables.** `tblDirectorySyncPerson` keeps one row per managed person with a ONE-WAY fingerprint (`directoryKey`,
+SHA-256 of provider plus the directory's identifier). When the account is erased the row stays and `userID` is emptied:
+that is what stops the next run creating them again. The catalogue decision is `unlink`, not delete. `tblDirectorySyncRun`
+is the run record: when, kind (`preview`, `scheduled`, `manual`), counts and one fixed word. Never a name, an address or the
+provider's own message (it can quote a secret). The activity log gets fixed words and account NUMBERS only.
+
+**Switching it on.** `directorysync.enabled` ships `false`. A preview writes `directorysync.previewedAtUtc`; saving the
+provider or any credential empties it (`DirectorySync::forgetPreview()`); `run()` refuses with `not_previewed` while it
+is empty, so a row written by hand in the settings editor cannot skip the preview.
+
+**Traps.**
+- Membership switch-off for ONE organisation is `Memberships::SWITCH_OFF_ONE_SQL`; do not write your own `UPDATE`.
+- `ReturnedMember::record()` takes a null acting person, for a job with nobody signed in.
+- One run at a time per organisation (`GET_LOCK`), so the job and "Run now" cannot overlap.
+- Accounts the sync creates have no password and no role. A person signs in with Microsoft or Google and is matched by
+  e-mail address. Mapping directory groups to portal roles is not built.
+
+**The job.** `/cron/directory-sync?key=` with `directorysync.cron_token`, once a day (03:45), reported as stopped after
+36 hours (`ScheduledJobs::OVERDUE_NIGHTLY`, D-253). It is in `PortalCheck::JOB_NEEDS_FEATURE`, so while directory sync is
+off for every active organisation Check this portal neither reports nor counts it. It records its start only after the
+token was accepted (#775).
+
+**Tests.** `tools/directory-sync-selftest.php` (the plan's rules, the readers against a scripted transport, the apply
+step against a real database, and planted faults). The job lists in `tools/scheduled-jobs-selftest.php`,
+`tools/portal-check-selftest.php` and `tools/scheduled-jobs-page-selftest.php` now count sixteen jobs.

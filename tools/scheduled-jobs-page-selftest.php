@@ -473,9 +473,9 @@ $log = (string) json_encode(rows($db, 'SELECT * FROM `tblActivityLogs`'), JSON_I
 check('D10 the replacement is recorded, without either token', str_contains($log, 'Replaced the scheduled job token for: maintenance.cronToken') && str_contains($log, $second) === false);
 
 head('E. Every line is accepted by the job it names');
-check('E1 "make all missing" made the other ten', count($others) === 10);
+check('E1 "make all missing" made the other eleven', count($others) === 11);
 $allLines = array_merge($lines($yes['body']), $lines($all['body']));
-check('E2 fifteen lines, one per job', count($allLines) === 15);
+check('E2 sixteen lines, one per job', count($allLines) === 16);
 run($db, 'DELETE FROM `tblScheduledJobRun`');
 check('F0 tokens set but the mail queue never run: the step is still to do', $open($dashboard(), 'Set up the scheduled jobs'));
 foreach ($allLines as $line) {
@@ -490,7 +490,7 @@ $recorded = array_column(rows($db, 'SELECT `jobKey` FROM `tblScheduledJobRun`'),
 sort($recorded);
 $expected = array_keys(\Portal\Core\ScheduledJobs::JOBS);
 sort($expected);
-check('E3 all fifteen recorded that they began, so each token was really accepted', $recorded === $expected, implode(', ', array_diff($expected, $recorded)));
+check('E3 all sixteen recorded that they began, so each token was really accepted', $recorded === $expected, implode(', ', array_diff($expected, $recorded)));
 
 head('F. The scheduled-jobs step');
 run($db, "UPDATE `tblScheduledJobRun` SET `startedAtUtc` = UTC_TIMESTAMP(), `finishedAtUtc` = UTC_TIMESTAMP(), `lastOutcome` = 'ok' WHERE `jobKey` = 'cron/mail-queue'");

@@ -241,6 +241,10 @@ WHOLE_FILES: dict[str, str] = {
 #    Change a number on purpose, after checking the privacy pages still say
 #    what is true. (Measured on 16 November 2026 with this check's own reader.)
 PER_FILE: dict[str, dict[str, int]] = {
+    'admin.googleapis.com': {
+        '_core/DirectoryFetch.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     '.amazonaws.com': {
         '_core/OutsideServices.php': 1,
         '_core/Sms.php': 1,
@@ -357,7 +361,8 @@ PER_FILE: dict[str, dict[str, int]] = {
     'graph.microsoft.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Mailer.php': 2,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
+        '_core/DirectoryFetch.php': 3,
     },
     'hcaptcha.com': {
         '_core/Captcha.php': 3,
@@ -384,7 +389,8 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 4,
         '_core/Mailer.php': 1,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
+        '_core/DirectoryFetch.php': 1,
     },
     'maps.googleapis.com': {
         '_core/Geocoder.php': 1,
@@ -402,7 +408,8 @@ PER_FILE: dict[str, dict[str, int]] = {
     'oauth2.googleapis.com': {
         '_core/Auth.php': 1,
         '_core/MailerGoogle.php': 2,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
+        '_core/DirectoryFetch.php': 2,
     },
     'player.twitch.tv': {
         '_core/Livestream.php': 1,
@@ -480,6 +487,9 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/Auth.php': 1,
         '_core/MailerGoogle.php': 1,
         '_core/OutsideServices.php': 1,
+        '_core/DirectoryFetch.php': 1,
+        '_apps/admin/integrations/directory-sync/index.php': 1,
+        '_apps/help/directory-sync.php': 1,
     },
     'www.gravatar.com': {
         '_core/OutsideServices.php': 2,

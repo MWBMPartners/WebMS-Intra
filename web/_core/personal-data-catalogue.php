@@ -905,6 +905,23 @@ return [
         'reason'   => 'Holds information about the person themselves',
         'columns'  => ['userID', 'personName', 'personEmail', 'notes', 'createdByID', 'updatedByID'],
     ],
+    // Directory user sync (migration 337).
+    'tblDirectorySyncPerson' => [
+        'decision' => 'unlink',
+        'reason'   => 'One row for each person whose account the directory sync manages. It holds no name and no e-mail '
+                    . 'address: only a one-way fingerprint of the directory\'s own identifier for them (it cannot be turned '
+                    . 'back into anything) and when they were last seen. When an account is erased the row stays and its '
+                    . 'account number is taken off: that is the whole point, because without it the sync would make the '
+                    . 'person an account again the next night while they are still in the directory, undoing their request.',
+        'columns'  => ['userID'],
+    ],
+    // Directory user sync (migration 337): counts and one word per run.
+    'tblDirectorySyncRun' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A record of each directory sync preview or run: when, how many people it created, switched off or left alone, '
+                    . 'and one fixed word if it did not finish. It names nobody.',
+        'columns'  => [],
+    ],
     'tblLinkedAccounts' => [
         'decision' => 'erase',
         'reason'   => 'Holds information about the person themselves',

@@ -273,6 +273,23 @@ must never happen silently, because then nothing independent is checking
 the work at all. Always try the preferred system again on the next new run,
 even if it failed moments ago — limits reset and outages end.
 
+**Directory user sync (17 December 2026) — three traps worth knowing before touching it.**
+Directory sync adds people who join an organisation's Microsoft 365 or Google
+directory and switches off (never deletes) people who leave. (1) Switching
+off a membership for ONE organisation lives in `Memberships::SWITCH_OFF_ONE_SQL`;
+do not write another `UPDATE`, because a person's other organisations must be
+left alone. (2) `ReturnedMember::record()` now takes no acting person (null), so
+a scheduled job with nobody signed in can bring a person back; it still refuses
+an erasure that is under way. (3) The sync keeps only a one-way fingerprint of
+the directory's identifier (`tblDirectorySyncPerson`), never a name or e-mail
+address, and after erasure the row stays with no account so the person is not
+created again; the catalogue decision is `unlink`. Also: a failed or empty
+directory read must never look like "everybody left" (it changes nothing), the
+rules live in the pure `DirectorySyncPlan` and `apply()` adds none of its own,
+and nothing runs until an administrator has seen a preview of the current
+set-up. Groups-to-roles mapping is not built; accounts made get no roles.
+See DEV_NOTES.md, "Directory user sync", and D-249 to D-254.
+
 ## More project facts worth knowing
 
 **A "portal-wide" setting and a "per-site" setting share one database

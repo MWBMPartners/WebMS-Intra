@@ -270,6 +270,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </a>
     </div>
 
+    <!-- Directory sync -->
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
+            <div class="portal-card portal-card-branded h-100 p-4">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-10 text-info" style="width:48px;height:48px;">
+                        <i class="fa-solid fa-people-arrows fa-lg"></i>
+                    </span>
+                    <h5 class="mb-0">Directory sync</h5>
+                </div>
+                <p class="text-secondary mb-0 small">For administrators: keeping accounts in step with your Microsoft 365 or Google Workspace directory, with a preview first.</p>
+            </div>
+        </a>
+    </div>
+
     <!-- Forms Builder -->
     <div class="col-12 col-sm-6 col-lg-4">
         <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/forms'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">

@@ -892,6 +892,30 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <!-- ====================================================================== -->
+<!-- 🔄 Directory sync — Microsoft 365 / Google Workspace people              -->
+<!-- ====================================================================== -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fa-solid fa-people-arrows me-2" aria-hidden="true"></i>Directory sync</h5>
+        <?php $dirSyncOn = ((string) (App::settings('directorysync.enabled') ?? 'false')) === 'true'; ?>
+        <?php if ($dirSyncOn === true): ?>
+            <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Enabled</span>
+        <?php else: ?>
+            <span class="badge bg-secondary"><i class="fa-solid fa-circle-minus me-1" aria-hidden="true"></i>Disabled</span>
+        <?php endif; ?>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            Create accounts for new people in your Microsoft 365 or Google Workspace directory, and switch off (never delete) people who leave it.
+            Nothing happens until you have seen a preview and turned it on.
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Directory sync
+        </a>
+    </div>
+</div>
+
+<!-- ====================================================================== -->
 <!-- 6️⃣b what3words — Location addressing (#456)                            -->
 <!-- ====================================================================== -->
 <div class="card mb-4">

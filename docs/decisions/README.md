@@ -304,7 +304,13 @@ appended with its real date and a note that it was added later.
 | [D-246](246-activity-log-and-audit-trail-share-one-history-page.md) | 2026-12-16 | D-246 · The activity log and the audit trail share one History page | in force |
 | [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
 | [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
+| [D-249](249-directory-sync-is-off-until-it-has-been-previewed-and-turned-on.md) | 2026-12-17 | D-249 · Directory sync is off until an administrator has seen a preview and turned it on | in force |
+| [D-250](250-people-who-leave-the-directory-are-switched-off-never-deleted.md) | 2026-12-17 | D-250 · People who leave the directory are switched off, never deleted, and only if the sync has seen them | in force |
+| [D-251](251-an-erased-person-stays-remembered-by-a-one-way-fingerprint-so-they-are-not-recreated.md) | 2026-12-17 | D-251 · An erased person stays remembered by a one-way fingerprint, with no account, so they are not created again | in force |
+| [D-252](252-directory-sync-brings-back-only-people-it-switched-off-itself.md) | 2026-12-17 | D-252 · Directory sync brings back only the people it switched off itself; offboarded people need Rehire | in force |
+| [D-253](253-directory-sync-runs-once-a-day-and-counts-as-stopped-after-36-hours.md) | 2026-12-17 | D-253 · Directory sync runs once a day and is reported as stopped after 36 hours | in force |
+| [D-254](254-the-outside-companies-directory-sync-reaches-are-listed-with-those-an-organisation-chooses.md) | 2026-12-17 | D-254 · Microsoft and Google, as used for directory sync, are listed with the companies an organisation chooses to use | in force |
 
-*248 decisions. This index is checked against the folder by
+*254 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

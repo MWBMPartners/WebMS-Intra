@@ -476,6 +476,21 @@ final class OutsideServices
             'why'       => 'So that you can sign in with an account you already have.',
             'hosts'     => ['login.microsoftonline.com', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'],
         ],
+        'directorySync' => [
+            'name'      => 'Reading your organisation\'s directory of people',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (Microsoft 365, through Microsoft Graph), or Google (Google Workspace, through its Admin SDK), '
+                         . 'whichever this organisation\'s administrator has chosen',
+            'from'      => 'server',
+            'when'      => 'Only if an administrator has set it up and pressed Preview or turned it on. Then once a day, and each '
+                         . 'time an administrator presses Preview or Run now.',
+            'sends'     => 'This portal\'s server signs in to the company with the keys the administrator entered and asks for the '
+                         . 'list of people in the directory. Nothing about anybody on this portal is sent. The company sends back '
+                         . 'each person\'s name, e-mail address, the directory\'s own identifier and whether the account is '
+                         . 'switched on. The portal keeps no identifier from the directory: only a one-way fingerprint of it.',
+            'why'       => 'So that people who join the directory can be given an account and people who leave it can be switched off.',
+            'hosts'     => ['login.microsoftonline.com', 'graph.microsoft.com', 'oauth2.googleapis.com', 'admin.googleapis.com'],
+        ],
         'email' => [
             'name'      => 'Sending e-mail',
             'setUp'     => 'installation',

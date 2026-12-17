@@ -39,6 +39,20 @@ $https = ['t' => 'url_https'];
 $sec   = ['t' => 'secret'];
 
 $keys = [
+    // ── Directory user sync ──
+    'directorysync.enabled'                   => $tf,
+    'directorysync.provider'                  => $enum(['ms365', 'google'], true),
+    'directorysync.createAccounts'            => $tf,
+    'directorysync.switchOffLeavers'          => $tf,
+    'directorysync.graceHours'                => $int(0, 720, 'hours'),
+    'directorysync.maxSwitchOffPercent'       => $int(1, 100, 'per cent'),
+    'directorysync.previewedAtUtc'            => $txt(30),
+    'directorysync.ms365.tenantID'            => $txt(100),
+    'directorysync.ms365.clientID'            => $txt(100),
+    'directorysync.ms365.clientSecret'        => $sec,
+    'directorysync.google.adminEmail'         => $txt(255),
+    'directorysync.google.serviceAccountJson' => $sec,
+
     // ── AI helper ──
     'ai_assist.anthropic.model'     => $txt(120),
     'ai_assist.audience'            => $txt(60),

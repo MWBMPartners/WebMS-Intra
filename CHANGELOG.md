@@ -3,6 +3,17 @@
 
 ## [Unreleased] (alpha)
 
+### Directory user sync (D-249 to D-254)
+
+- New `Portal\Core\DirectorySync` (settings, database side, run record), `DirectorySyncPlan` (the rules, a pure function) and `DirectoryFetch` (Microsoft Graph `/users` with `User.Read.All`; Google Admin SDK Directory with a domain-wide-delegation service account), with `DirectoryFetchException`. Admin pages under Admin, Integrations, Directory sync (`/admin/integrations/directory-sync`: settings, preview, run now).
+- Preview first; nothing is automatic until an administrator turns it on, and turning on needs a preview of the current set-up.
+- Creates accounts under `SsoNewAccounts` / `AccountGuard` / `Memberships` rules (no password, no role). Switches off, never deletes, people who left the directory, through `Memberships::SWITCH_OFF_ONE_SQL`, after a waiting period, only for people the sync has seen, with a safety stop. Brings back only people the sync switched off, through `ReturnedMember` (which now accepts no acting person). Never touches administrators, erased or merged-away accounts or other organisations' memberships.
+- Migration 337: `tblDirectorySyncPerson` (one-way fingerprint only; kept with no account after erasure), `tblDirectorySyncRun` (counts and one word), settings, `full_schema.sql` parity, catalogue decision "unlink" for the person table. Secrets are `isSensitive` secret settings.
+- New scheduled job `cron/directory-sync` (once a day, 36-hour allowance, `directorysync.cron_token`); sixteen jobs now. `PortalCheck` counts it only while the sync is on.
+- `OutsideServices::USED_BY_ORGANISATION` lists the outside company under `directorySync`.
+- Not done: mapping Microsoft/Google groups to portal roles (that task does not exist yet in this repository).
+- Tests: `tools/directory-sync-selftest.php`; job counts updated in `tools/scheduled-jobs-selftest.php`, `tools/portal-check-selftest.php`, `tools/scheduled-jobs-page-selftest.php`.
+
 ### UX update from the first pilot install (#1238)
 
 - Home page shows the next three visible events with RSVP buttons and the newest announcement, then the app tiles.

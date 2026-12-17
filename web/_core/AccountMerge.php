@@ -163,7 +163,7 @@ final class AccountMerge
             // column for a comparison in PHP as well as in SQL; round 5 had searched SQL only. Moving them
             // is chosen over teaching each permission check about merged numbers: one place, rather than
             // every page that asks, and a page that forgot would quietly lose the person's right.
-            'tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
+            'tblDirectorySyncPerson.userID', 'tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
             'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblTasks.createdByID',
         ],
 
