@@ -198,5 +198,26 @@ check('D22 a person we switched off who is back in the directory is NOT switched
 $p = DirectorySync::plan($dir, 5, 5, [acct(10, '')], [10 => ['state' => 'seen', 'cause' => '']], 20);
 check('D23 an account with no usable address is never decided about, even with a note', $p['matched'] === 0 && $p['candidates'] === [] && $p['notes'] === []);
 
+// E: whose Microsoft details (D-013): shared ones need a global administrator.
+$mk = static fn (string $t, string $c, string $sec): array => ['auth' => ['ms365' => ['tenantID' => $t, 'enduser' => ['clientID' => $c, 'clientSecret' => $sec]]]];
+$install = $mk('tenant-a', 'client-a', 'secret-a');
+check('E1 an organisation with no details of its own inherits the installation\'s: shared', DirectorySync::credentialSource($install, $install) === DirectorySync::CREDS_SHARED);
+check('E2 its own app is its own', DirectorySync::credentialSource($mk('tenant-b', 'client-b', 'secret-b'), $install) === DirectorySync::CREDS_OWN);
+check('E3 its own app in the SAME company tenant is still its own', DirectorySync::credentialSource($mk('tenant-a', 'client-b', 'secret-b'), $install) === DirectorySync::CREDS_OWN);
+check('E4 the installation\'s app with only another tenant typed is still shared', DirectorySync::credentialSource($mk('tenant-b', 'client-a', 'secret-a'), $install) === DirectorySync::CREDS_SHARED);
+check('E5 nothing set up is "none"', DirectorySync::credentialSource([], $install) === DirectorySync::CREDS_NONE);
+check('E6 an installation with no details leaves the organisation\'s own alone', DirectorySync::credentialSource($mk('t', 'c', 's'), []) === DirectorySync::CREDS_OWN);
+check('E7 shared details: an organisation administrator is refused in plain words',
+    str_contains((string) DirectorySync::whyNotAllowed(DirectorySync::CREDS_SHARED, false), 'only a global administrator can run this'));
+check('E8 shared details: a global administrator may; own details: anybody who administers',
+    DirectorySync::whyNotAllowed(DirectorySync::CREDS_SHARED, true) === null && DirectorySync::whyNotAllowed(DirectorySync::CREDS_OWN, false) === null);
+$dsRoot = dirname(__DIR__) . '/web/_apps/admin/integrations/directory-sync/';
+foreach (['run.php', 'save.php', 'index.php'] as $f) {
+    check('E9 ' . $f . ' asks the rule', str_contains((string) file_get_contents($dsRoot . $f), 'DirectorySync::whyNotAllowed('));
+}
+$dsSrc = (string) file_get_contents(dirname(__DIR__) . '/web/_core/DirectorySync.php');
+check('E10 sessions end only when no other organisation remains',
+    str_contains($dsSrc, 'self::hasAnotherOrganisation($db, $userId, $siteId)') === true && str_contains($dsSrc, 'Site::organisationsFor(') === true);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

@@ -298,6 +298,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             from "your Microsoft app has not been set up to send groups", so by default it changes nothing in that case. Tick
             this only once the guide's group step is done and you have seen it work, so that leaving the last group takes the role away.
             If a person is in too many groups for Microsoft to list them, nothing is changed for them either way.
+            Nor is anything changed when the sign-in lists group <em>names</em> instead of group IDs: the portal needs the ID kind (see the Microsoft guide).
         </p>
         <form method="POST" action="<?php echo $e($saveUrl); ?>">
             <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">

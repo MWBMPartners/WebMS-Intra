@@ -179,7 +179,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <dt>A person signs in but has no account / is told to ask for an invitation</dt>
             <dd>See <em>New accounts by Microsoft or Google sign-in</em> on <a href="<?php echo $e(Site::url('admin/integrations')); ?>">Admin, Integrations</a>. An account is matched by e-mail address.</dd>
             <dt>Roles from groups do not change</dt>
-            <dd>Check, in order: Sign-in groups is switched on (not off); the group ID is the group's <em>Object ID</em>; the person's groups appear in Microsoft (Token configuration step); and the person has signed in with Microsoft since. In <em>Preview</em> nothing is changed on purpose.</dd>
+            <dd>Check, in order: Sign-in groups is switched on (not off); the group ID is the group's <em>Object ID</em>; the person's groups appear in Microsoft (Token configuration step); and the person has signed in with Microsoft since. In <em>Preview</em> nothing is changed on purpose.
+                If the activity log says "the token holds names, not group ids", the app is sending group names (usually from an on-site Active Directory option): go back to <em>Token configuration</em> and choose the <em>Group ID</em> type, then sign in again. Until then the portal changes nobody's roles.</dd>
         </dl>
     </div>
 </div>

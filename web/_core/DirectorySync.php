@@ -377,6 +377,61 @@ final class DirectorySync
     // 🌐 Talking to Microsoft
     // =========================================================================
 
+    /** The Microsoft details are this organisation's own. */
+    public const CREDS_OWN = 'own';
+    /** The Microsoft details are the whole installation's, merely inherited. */
+    public const CREDS_SHARED = 'shared';
+    /** No usable Microsoft details at all. */
+    public const CREDS_NONE = 'none';
+
+    /**
+     * Whose Microsoft details would a run use? 🔐 The settings reach a page
+     * already merged, so an organisation with none of its own silently
+     * inherits the INSTALLATION's tenant, and the people list of that tenant
+     * is not the organisation's to read: the installation and the organisation
+     * may be different parties (D-013). The details count as shared when the
+     * client id or the client secret is the installation's own value, because
+     * that is the app's identity; an organisation's own app registered in the
+     * same company tenant is its own. Pure: it asks nothing.
+     *
+     * @param array<string, mixed> $merged The merged settings (App::settings()).
+     * @param array<string, mixed> $layer  The installation-wide rows alone (InstallationSettings::layer()).
+     *
+     * @return string One of the CREDS_ constants.
+     */
+    public static function credentialSource(array $merged, array $layer): string
+    {
+        $mine = Teams::appCredentials($merged);
+        if ($mine === null) {
+            return self::CREDS_NONE;
+        }
+        $theirs = Teams::appCredentials($layer);
+        if ($theirs !== null && ($theirs['clientId'] === $mine['clientId'] || $theirs['clientSecret'] === $mine['clientSecret'])) {
+            return self::CREDS_SHARED;
+        }
+        // A layer with a client id or secret but no complete set still counts when a part is reused.
+        $le = is_array($layer['auth']['ms365']['enduser'] ?? null) === true ? $layer['auth']['ms365']['enduser'] : [];
+        if (trim((string) ($le['clientID'] ?? '')) === $mine['clientId'] || ((string) ($le['clientSecret'] ?? '') !== '' && (string) $le['clientSecret'] === $mine['clientSecret'])) {
+            return self::CREDS_SHARED;
+        }
+
+        return self::CREDS_OWN;
+    }
+
+    /**
+     * Why this person may not preview, run or change directory sync, or null.
+     * Shared details need a global administrator.
+     */
+    public static function whyNotAllowed(string $source, bool $isGlobalAdmin): ?string
+    {
+        if ($source === self::CREDS_SHARED && $isGlobalAdmin === false) {
+            return 'These Microsoft details are shared by the whole installation, so only a global administrator can run this. '
+                . 'To use your own, enter your organisation\'s own Microsoft app details in Admin, Settings.';
+        }
+
+        return null;
+    }
+
     /**
      * Read the whole directory (paged). Answers an outcome word and, when it
      * worked, the addresses and how many people were read. Never logs.
@@ -757,13 +812,46 @@ final class DirectorySync
 
             return false;
         }
+        // 🚪 Sign them out only when this was their LAST active place. On a portal with several
+        //    organisations they stay signed in where they remain active, and the gate (SiteGate)
+        //    refuses the organisation just switched off on their next request there.
+        $stillBelong = false;
         try {
-            Auth::endOtherSessionsOf($db, $userId);
+            $stillBelong = self::hasAnotherOrganisation($db, $userId, $siteId);
         } catch (\Throwable $ignored) {
-            // Their access is already off; a failed sign-out is the lesser fault and is not repeated here.
+            $stillBelong = false;
+        }
+        if ($stillBelong === false) {
+            try {
+                Auth::endOtherSessionsOf($db, $userId);
+            } catch (\Throwable $ignored) {
+                // Their access is already off; a failed sign-out is the lesser fault and is not repeated here.
+            }
         }
 
         return true;
+    }
+
+    /**
+     * Does this person still belong to an organisation OTHER than the one just
+     * switched off? Asks `Site::organisationsFor()`, the one list of "your
+     * organisations"; there is no second membership test here. A question that
+     * cannot be answered counts as "no other", so the sign-out still happens
+     * (the safer way round for a leaver).
+     */
+    private static function hasAnotherOrganisation(mysqli $db, int $userId, int $exceptSiteId): bool
+    {
+        try {
+            foreach (Site::organisationsFor($userId, $db) as $org) {
+                if ((int) $org['siteID'] !== $exceptSiteId) {
+                    return true;
+                }
+            }
+        } catch (\Throwable $ignored) {
+            return false;
+        }
+
+        return false;
     }
 
     /** Store the last run's counts and word, and let go of the claim. */

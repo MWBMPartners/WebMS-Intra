@@ -269,6 +269,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             header('Location: ' . Site::url('settings'));
             exit();
         }
+        // 🔑 The two sign-in group settings (SsoGroupRoles): set only on the Sign-in groups page.
+        if ($lockedKey !== null && \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a sign-in groups setting and can only be changed at Admin, Integrations, Sign-in groups',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\SsoGroupRoles::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
         // 🌍 The country (#967): deleting the installation's row here would leave
         //    every organisation following it with no country, and an
         //    organisation's own with no check at all. Changed only at Admin,
@@ -1010,6 +1022,8 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     $countryLocked    = \Portal\Core\Countries::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the exchange-rate switch (#993), changed on its own page.
                                     $exchangeRatesLocked = \Portal\Core\ExchangeRates::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🔒 And the two sign-in group settings, changed on the Sign-in groups page.
+                                    $ssoGroupsLocked = \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: ONE answer each to "is Edit offered" and "is Delete
                                     //    offered", built from the methods' answers above and nothing
                                     //    else. They used to be two separate chains — the Edit chain
@@ -1042,7 +1056,7 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
                                         || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
-                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $rowRefusal !== null;
+                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
                                     <?php if ($editLocked === true): ?>
@@ -1116,6 +1130,9 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     <?php elseif ($exchangeRatesLocked === true): ?>
                                         <?php /* #993: the switch is the installation's, a global administrator's, set on the rates page. */ ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Exchange rates</a>
+                                    <?php elseif ($ssoGroupsLocked === true): ?>
+                                        <?php /* Each organisation's own choice, set on the Sign-in groups page. */ ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Sign-in groups</a>
                                     <?php elseif ($rowRefusal !== null): ?>
                                         <?php /* #1021: no link — there is no page where this person could change it either. */ ?>
                                         <span class="small text-secondary" data-row-refusal="<?php echo htmlspecialchars($rowRefusal, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(SettingsRowRule::noteWords($rowRefusal), ENT_QUOTES, 'UTF-8'); ?></span>

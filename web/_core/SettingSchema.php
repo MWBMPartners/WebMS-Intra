@@ -446,7 +446,7 @@ final class SettingSchema
      */
     public static function refusalForRow(\mysqli $db, int $settingId, string $key, string $value): string
     {
-        $stmt = $db->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = ?');
+        $stmt = $db->prepare('SELECT `settingValue`, `siteID` FROM `tblSettings` WHERE `settingID` = ?');
         $stmt->bind_param('i', $settingId);
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
@@ -459,7 +459,7 @@ final class SettingSchema
             return $typed['problem'];
         }
         // 🔎 A setting that names roles, people or a venue must name real ones.
-        $pointsAt = SettingPickers::whyRefused($db, $key, $typed['value'], Site::id());
+        $pointsAt = SettingPickers::whyRefused($db, $key, $typed['value'], (is_array($row) === true && $row['siteID'] === null) ? null : Site::id());
         if ($pointsAt !== '') {
             return $pointsAt;
         }

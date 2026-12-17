@@ -250,8 +250,16 @@ final class SettingPickers
      * An empty value is allowed (it means "nobody" or "not chosen"); a venue
      * of 0 means "none". Everything else must name a real record of this
      * organisation.
+     *
+     * `$siteId` null means the row being written is INSTALLATION-WIDE
+     * (`siteID IS NULL`). Such a row belongs to no one organisation, so it
+     * cannot be judged against whichever organisation happens to be open
+     * (that would refuse a valid choice, or accept one that exists only
+     * there): it is judged for SHAPE only, a well-formed role key or a whole
+     * number. Whether it names a real record is then each organisation's
+     * business where it is read.
      */
-    public static function whyRefused(\mysqli $db, string $key, string $value, int $siteId): string
+    public static function whyRefused(\mysqli $db, string $key, string $value, ?int $siteId): string
     {
         $spec = self::forKey($key);
         if ($spec === null) {
@@ -262,6 +270,20 @@ final class SettingPickers
             $parts = array_values(array_filter($parts, static fn (string $p): bool => $p !== '0'));
         }
         if ($parts === []) {
+            return '';
+        }
+        if ($siteId === null) {
+            foreach ($parts as $part) {
+                $good = $spec['kind'] === 'role'
+                    ? preg_match('/\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/', $part) === 1
+                    : preg_match('/\A[1-9][0-9]{0,9}\z/', $part) === 1;
+                if ($good === false) {
+                    return $spec['kind'] === 'role'
+                        ? 'That is not a role key. Use the role\'s key, such as "treasurer".'
+                        : 'That must be a whole number (the record\'s number).';
+                }
+            }
+
             return '';
         }
         $known   = self::knownNames($db, $spec['kind'], $siteId, $parts);

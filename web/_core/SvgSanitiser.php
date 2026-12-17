@@ -385,11 +385,26 @@ final class SvgSanitiser
         return self::urlsAreLocal($css);
     }
 
-    /** Every `url(...)` must be `url(#name)`, optionally quoted. */
+    /**
+     * Every `url(...)` must be `url(#name)`, optionally quoted, and no other
+     * CSS function that can fetch a picture may appear at all.
+     *
+     * Two faults this closes (an independent check found both):
+     * an UNCLOSED `url(` was never looked at once any CLOSED one existed, so
+     * the number of `url(` openings must equal the number of closed calls
+     * examined; and `src(`, `image(`, `image-set(`, `cross-fade(` (with or
+     * without a `-webkit-` style prefix) load pictures too, so they are
+     * refused outright. A refused file is REFUSED, never quietly repaired.
+     */
     private static function urlsAreLocal(string $text): bool
     {
-        if (preg_match_all('/url\s*\(([^)]*)\)/i', $text, $m) < 1) {
-            return preg_match('/url\s*\(/i', $text) !== 1;
+        if (preg_match('/(?<![a-z0-9_-])(?:-[a-z]+-)?(?:src|image|image-set|cross-fade)\s*\(/i', $text) === 1) {
+            return false;
+        }
+        $opened = preg_match_all('/url\s*\(/i', $text);
+        $closed = preg_match_all('/url\s*\(([^)]*)\)/i', $text, $m);
+        if ($opened === false || $closed === false || $opened !== $closed) {
+            return false;
         }
         foreach ($m[1] as $inside) {
             if (preg_match('/\A\s*([\'"]?)#[A-Za-z_][A-Za-z0-9_.:-]*\1\s*\z/', $inside) !== 1) {

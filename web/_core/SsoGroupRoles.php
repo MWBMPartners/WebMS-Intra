@@ -76,6 +76,8 @@ final class SsoGroupRoles
     public const CLAIM_OK      = 'ok';
     public const CLAIM_OVERAGE = 'overage';
     public const CLAIM_ABSENT  = 'absent';
+    /** The token's group list is not empty but holds names, not group ids (the app is set to send names). */
+    public const CLAIM_NAMES   = 'names';
 
     /** The most mappings an organisation may keep (a page nobody can read is not a feature). */
     public const MAX_MAPPINGS = 200;
@@ -120,7 +122,10 @@ final class SsoGroupRoles
      *   status 'overage' the person is in too many groups for the token to
      *                    list them, so the list is NOT known;
      *   status 'absent'  the token said nothing about groups (the app is not
-     *                    asked to send them, or the person is in none).
+     *                    asked to send them, or the person is in none);
+     *   status 'names'   the token listed groups but none parses as a group id
+     *                    (names or DOMAIN\\name were sent): the real list is
+     *                    NOT known, so, like an overage, nothing may change.
      */
     public static function groupsFromClaims(array $payload): array
     {
@@ -148,6 +153,12 @@ final class SsoGroupRoles
                 if (count($ids) >= self::MAX_GROUPS_READ) {
                     break;
                 }
+            }
+
+            // 🧱 A non-empty list where NOTHING parses as a group id is not "in no group":
+            //    it is an app set to send names. Acting on it would strip every role the portal gave.
+            if (count($ids) === 0 && count($raw) > 0) {
+                return ['status' => self::CLAIM_NAMES, 'groups' => []];
             }
 
             return ['status' => self::CLAIM_OK, 'groups' => array_keys($ids)];
@@ -307,6 +318,22 @@ final class SsoGroupRoles
         return $row === null ? null : (string) $row['settingValue'];
     }
 
+    /** What the general settings editor says when it refuses one of the two sign-in group settings. */
+    public const LOCKED_MESSAGE = 'Sign-in groups are set at Admin, Integrations, Sign-in groups. Nothing was changed.';
+
+    /**
+     * Must the general settings editor refuse this key? The two sign-in group
+     * settings are each organisation's OWN decision, read only from its own
+     * row (`ownSetting()`), and are written only by that page, which judges the
+     * values. An installation-wide row, or a row typed into the general editor,
+     * would never be read and would look like a setting that works. Capitals
+     * are ignored, as the database does.
+     */
+    public static function lockedInGeneralEditor(string $key): bool
+    {
+        return strcasecmp($key, self::KEY_MODE) === 0 || strcasecmp($key, self::KEY_ABSENT) === 0;
+    }
+
     /** The organisation's mode: 'off' unless its own row says 'preview' or 'on'. */
     public static function modeFor(mysqli $db, int $siteId): string
     {
@@ -458,7 +485,9 @@ final class SsoGroupRoles
                         'SsoGroupRolesSkipped',
                         $claims['status'] === self::CLAIM_OVERAGE
                             ? 'Sign-in groups: left roles unchanged for account #' . $userId . ' in organisation #' . $siteId . ' because the person is in too many groups for the sign-in to list'
-                            : 'Sign-in groups: left roles unchanged for account #' . $userId . ' in organisation #' . $siteId . ' because the sign-in sent no group list',
+                            : ($claims['status'] === self::CLAIM_NAMES
+                                ? 'Sign-in groups: left roles unchanged for account #' . $userId . ' in organisation #' . $siteId . ' because the token holds names, not group ids'
+                                : 'Sign-in groups: left roles unchanged for account #' . $userId . ' in organisation #' . $siteId . ' because the sign-in sent no group list'),
                         $userId
                     );
                     continue;
@@ -515,7 +544,7 @@ final class SsoGroupRoles
                     if ($roleId === 0) {
                         continue;
                     }
-                    $res = Roles::grant($db, $userId, $roleId, $siteId, null);
+                    $res = Roles::grant($db, $userId, $roleId, $siteId, null, true);
                     if ($res === 'ok') {
                         self::writeNote($db, $siteId, $userId, $roleId, 'applied');
                         $out['granted']++;
@@ -529,7 +558,7 @@ final class SsoGroupRoles
                     if ($roleId === 0) {
                         continue;
                     }
-                    Roles::revoke($db, $userId, $roleId, $siteId, null);
+                    Roles::revoke($db, $userId, $roleId, $siteId, null, true);
                     self::deleteNote($db, $siteId, $userId, $roleId, 'applied');
                     $out['removed']++;
                 }

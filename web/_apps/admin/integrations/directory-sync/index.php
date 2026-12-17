@@ -27,6 +27,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\DirectorySync;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\Teams;
@@ -43,6 +44,9 @@ $siteId  = Site::id();
 $state   = DirectorySync::stateFor($db, $siteId);
 $mode    = $state['mode'];
 $ready   = Teams::appCredentials(is_array($SETTINGS ?? null) === true ? $SETTINGS : []) !== null;
+// 🔐 Whose Microsoft details these are decides who may run it (D-013).
+$source  = DirectorySync::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+$blocked = DirectorySync::whyNotAllowed($source, App::isRootAdmin());
 
 $csrf = Auth::csrfToken();
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
@@ -116,6 +120,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </span>
     </div>
     <div class="card-body">
+        <?php if ($blocked !== null): ?>
+            <div class="alert alert-warning" role="alert"><?php echo $e($blocked); ?></div>
+        <?php elseif ($source === DirectorySync::CREDS_SHARED): ?>
+            <div class="alert alert-info">These Microsoft details are shared by the whole installation. You can run this because you are a global administrator.</div>
+        <?php endif; ?>
         <?php if ($ready === false): ?>
             <div class="alert alert-warning">The Microsoft app for sign-in is not fully set up yet (its tenant ID, client ID or client secret is missing), so a run cannot work.
                 <a href="<?php echo $e(Site::url('admin/integrations/sso-guide/microsoft')); ?>">Follow the Microsoft 365 guide</a>.</div>
@@ -137,7 +146,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <label class="form-check-label" for="dsync-on"><strong>On.</strong> A run also switches off the people Microsoft says are switched off
                     (their place in <em>this</em> organisation only), and signs them out of their other browsers.</label>
             </div>
-            <button type="submit" class="btn btn-primary">Save</button>
+            <button type="submit" class="btn btn-primary"<?php echo $blocked !== null ? ' disabled' : ''; ?>>Save</button>
         </form>
         <hr>
         <form method="POST" action="<?php echo $e($saveUrl); ?>" class="row g-2 align-items-end">
@@ -147,7 +156,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <label class="form-label" for="dsync-cap">Most people one run may switch off</label>
                 <input class="form-control" type="number" id="dsync-cap" name="cap" min="1" max="<?php echo (int) DirectorySync::MAX_CAP; ?>" value="<?php echo (int) $state['cap']; ?>" required>
             </div>
-            <div class="col-auto"><button type="submit" class="btn btn-outline-primary">Save limit</button></div>
+            <div class="col-auto"><button type="submit" class="btn btn-outline-primary"<?php echo $blocked !== null ? ' disabled' : ''; ?>>Save limit</button></div>
             <div class="col-12 form-text">
                 A safety brake. If a run would switch off <em>more</em> people than this, it switches off <strong>nobody</strong> and shows you the list instead.
                 From 1 to <?php echo (int) DirectorySync::MAX_CAP; ?>.
@@ -180,7 +189,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endif; ?>
         <form method="POST" action="<?php echo $e($runUrl); ?>">
             <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-            <button type="submit" class="btn btn-success"<?php echo ($mode === 'off' || $ready === false) ? ' disabled' : ''; ?>>
+            <button type="submit" class="btn btn-success"<?php echo ($mode === 'off' || $ready === false || $blocked !== null) ? ' disabled' : ''; ?>>
                 <i class="fa-solid fa-play me-1" aria-hidden="true"></i>Run now
             </button>
             <span class="small text-secondary ms-2">

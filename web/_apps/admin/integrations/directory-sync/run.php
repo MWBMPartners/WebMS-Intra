@@ -26,6 +26,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\DirectorySync;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -38,6 +39,15 @@ if (App::isAdmin() === false) {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     http_response_code(400);
     exit('Bad request');
+}
+
+// 🔐 Shared installation-wide Microsoft details are not this organisation's to read from (D-013).
+$source = DirectorySync::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+if (DirectorySync::whyNotAllowed($source, App::isRootAdmin()) !== null) {
+    $_SESSION['flash_msg']  = (string) DirectorySync::whyNotAllowed($source, App::isRootAdmin());
+    $_SESSION['flash_type'] = 'warning';
+    header('Location: ' . Site::url('admin/integrations/directory-sync'), true, 302);
+    exit();
 }
 
 $db      = App::db();

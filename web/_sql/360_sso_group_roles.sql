@@ -57,10 +57,7 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/integrations/sso-guide/google',   'admin/integrations/sso-guide/google.php',    1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
-INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'auth.ssoGroups.mode',             'off', 'off', 0),
-    (NULL, 'auth.ssoGroups.absentMeansNone',  '0',   '0',   0)
-ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+-- (No installation-wide rows for auth.ssoGroups.mode / absentMeansNone: each organisation's own row is the only one read.)
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('360_sso_group_roles.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

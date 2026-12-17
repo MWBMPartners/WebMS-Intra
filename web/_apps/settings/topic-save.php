@@ -188,7 +188,7 @@ try {
         }
         // 🔎 A setting that names roles, people or a venue must name real ones
         //    of this organisation. The auto-suggest box is only a courtesy.
-        $pointsAt = \Portal\Core\SettingPickers::whyRefused($db, $key, $check['value'], $siteId);
+        $pointsAt = \Portal\Core\SettingPickers::whyRefused($db, $key, $check['value'], ($own === null && $newOwn === false) ? null : $siteId);
         if ($pointsAt !== '') {
             $errors[$key] = $pointsAt;
             continue;

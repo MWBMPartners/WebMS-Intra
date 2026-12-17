@@ -291,6 +291,19 @@ if ($settingId > 0) {
         header('Location: ' . Site::url('settings'));
         exit();
     }
+    // 🔑 Nor the two sign-in group settings: each organisation's own page sets them, and only
+    //    from that organisation's own row (SsoGroupRoles::lockedInGeneralEditor()).
+    if (\Portal\Core\SsoGroupRoles::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a sign-in groups setting and can only be set at Admin, Integrations, Sign-in groups',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SsoGroupRoles::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
     // 🌍 The country (#967), the same: the organisation settings page accepts
     //    only a country on the portal's list, at either level. This editor
     //    stored any text, and "GBR" there silently became "no country" for
@@ -1007,6 +1020,19 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\ExchangeRates::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // 🔑 Nor the two sign-in group settings: each organisation's own page sets them, and only
+    //    from that organisation's own row (SsoGroupRoles::lockedInGeneralEditor()).
+    if (\Portal\Core\SsoGroupRoles::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a sign-in groups setting and can only be set at Admin, Integrations, Sign-in groups',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SsoGroupRoles::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();

@@ -104,7 +104,26 @@ for ($i = 0; $i < 1500; $i++) {
     $many[] = sprintf('00000000-0000-0000-0000-%012d', $i);
 }
 $r = SsoGroupRoles::groupsFromClaims(['groups' => $many]);
+check('B16 no installation-wide rows are seeded for the two settings (nothing would read them)',
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/web/_sql/full_schema.sql'), "NULL, 'auth.ssoGroups.") === false
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/web/_sql/360_sso_group_roles.sql'), "NULL, 'auth.ssoGroups.") === false);
 check('B10 no more than the stated ceiling is read', count($r['groups']) === SsoGroupRoles::MAX_GROUPS_READ, (string) count($r['groups']));
+$r = SsoGroupRoles::groupsFromClaims(['groups' => ['Finance', 'CONTOSO\\Staff']]);
+check('B11 a list holding only NAMES is not "in no group": it is its own status and changes nothing', $r['status'] === 'names' && SsoGroupRoles::groupsToActOn($r, true) === null && SsoGroupRoles::groupsToActOn($r, false) === null, json_encode($r));
+$r = SsoGroupRoles::groupsFromClaims(['groups' => ['Finance', $G1]]);
+check('B12 one real group id among names is still read', $r['status'] === 'ok' && $r['groups'] === [$G1], json_encode($r));
+check('B13 the sign-in records the names case with its own fixed words',
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/web/_core/SsoGroupRoles.php'), 'because the token holds names, not group ids'));
+$rolesSrc = (string) file_get_contents(dirname(__DIR__) . '/web/_core/Roles.php');
+$ssoSrc   = (string) file_get_contents(dirname(__DIR__) . '/web/_core/SsoGroupRoles.php');
+check('B14 Roles::grant and revoke forget the "given by sign-in groups" note unless SsoGroupRoles is the caller',
+    substr_count($rolesSrc, 'self::forgetGroupNote(') >= 3
+    && str_contains($rolesSrc, "AND `state` = 'applied'") === true
+    && str_contains($ssoSrc, 'Roles::grant($db, $userId, $roleId, $siteId, null, true)') === true
+    && str_contains($ssoSrc, 'Roles::revoke($db, $userId, $roleId, $siteId, null, true)') === true);
+check('B15 the two settings are locked in the general editor, capitals ignored',
+    SsoGroupRoles::lockedInGeneralEditor('AUTH.ssoGroups.MODE') === true && SsoGroupRoles::lockedInGeneralEditor('auth.ssoGroups.absentMeansNone') === true
+    && SsoGroupRoles::lockedInGeneralEditor('auth.ssoGroups.other') === false);
 
 // =============================================================================
 echo "\nC. When anything may change\n";

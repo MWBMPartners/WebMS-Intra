@@ -22,6 +22,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\DirectorySync;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -56,6 +57,13 @@ $field = static function (string $name): ?string {
 };
 
 $action = $field('action') ?? '';
+
+// 🔐 With shared installation-wide Microsoft details only a global administrator may change this.
+$source = DirectorySync::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+$refusal = DirectorySync::whyNotAllowed($source, App::isRootAdmin());
+if ($refusal !== null) {
+    $finish('Nothing was saved. ' . $refusal, 'warning');
+}
 
 if ($action === 'set_mode') {
     $mode = $field('mode');

@@ -179,6 +179,16 @@ hostile('keyframes with http url in quotes', $svg('<style>@keyframes k{from{back
 hostile('@font-face in style', $svg('<style>@font-face{font-family:x;src:url(https://evil.example/f.woff)}</style>'), ['evil.example', '@font-face']);
 hostile('other @ rule next to keyframes', $svg('<style>@keyframes k{to{opacity:1}} @namespace x url(https://evil.example);</style>'), ['evil.example', '@namespace']);
 hostile('style behaviour', $svg('<style>rect{behavior:url(#default#time2)}</style>'), ['behavior']);
+// An UNCLOSED url( next to a closed one was never examined (independent check, December 2026).
+hostile('unclosed url() after a closed one, in <style>', $svg('<style>rect{fill:url(#a)} svg{background:url(http://evil.example/x</style><rect width="5" height="5"/>'), ['evil.example']);
+hostile('unclosed url() after a closed one, in a style attribute', $svg('<rect style="fill:url(#a);background:url(http://evil.example/y" width="5" height="5"/>'), ['evil.example']);
+hostile('unclosed url() alone, in a presentation attribute', $svg('<rect fill="url(#a) url(http://evil.example/z" width="5" height="5"/>'), ['evil.example']);
+// Other CSS functions that load a picture.
+hostile('src() in a style attribute', $svg('<rect style="background:src(&quot;http://evil.example/a&quot;)" width="5" height="5"/>'), ['evil.example']);
+hostile('image() in <style>', $svg('<style>rect{fill:image("http://evil.example/b")}</style><rect width="5" height="5"/>'), ['evil.example']);
+hostile('-webkit-image-set() in a style attribute', $svg('<rect style="background:-webkit-image-set(url(#a) 1x, url(http://evil.example/c) 2x)" width="5" height="5"/>'), ['evil.example']);
+hostile('cross-fade() in <style>', $svg('<style>rect{background:CROSS-FADE(url(http://evil.example/d), #fff, 50%)}</style><rect width="5" height="5"/>'), ['evil.example']);
+hostile('-webkit-cross-fade() in a presentation attribute', $svg('<rect fill="-webkit-cross-fade(url(http://evil.example/e) 50%)" width="5" height="5"/>'), ['evil.example']);
 
 $many = $svg('<rect width="1" height="1">' . str_repeat('<animate attributeName="opacity" to="0" dur="1s"/>', SvgSanitiser::MAX_ANIMATIONS + 1) . '</rect>');
 check('refused: more animations than the limit (' . SvgSanitiser::MAX_ANIMATIONS . ')', SvgSanitiser::sanitise($many)['ok'] === false);

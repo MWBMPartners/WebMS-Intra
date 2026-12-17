@@ -125,6 +125,15 @@ foreach (['web/_apps/settings/topic-save.php', 'web/_apps/settings/save.php', 'w
 }
 $ok('the topic page draws the box for a picker setting', str_contains($code($read('web/_apps/settings/_topics.php')), 'SettingPickers::forKey($key)'));
 
+// --- an installation-wide row is judged for SHAPE only (no database needed: it asks nothing) ---
+$noDb = (new ReflectionClass(mysqli::class))->newInstanceWithoutConstructor();
+$ok('installation-wide: a well-formed role key passes whatever organisation is open', P::whyRefused($noDb, 'invites.default_role', 'treasurer', null) === '');
+$ok('installation-wide: a malformed role key is refused', P::whyRefused($noDb, 'invites.default_role', 'no spaces/allowed', null) !== '');
+$ok('installation-wide: a venue must be a whole number', P::whyRefused($noDb, 'venues.calendar_default_venue', '12', null) === '' && P::whyRefused($noDb, 'venues.calendar_default_venue', 'Main Hall', null) !== '');
+$ok('installation-wide: the saves pass null for a portal-wide row',
+    str_contains($code($read('web/_core/SettingSchema.php')), "\$row['siteID'] === null) ? null : Site::id()")
+    && str_contains($code($read('web/_apps/settings/topic-save.php')), '? null : $siteId'));
+
 // --- the control and the scripts -------------------------------------------------
 $tpl = $read('web/_core/templates/suggest-control.php');
 $ok('the control keeps a plain text box (works without JavaScript)', str_contains($tpl, 'type="text"') && str_contains($tpl, 'data-suggest-store'));

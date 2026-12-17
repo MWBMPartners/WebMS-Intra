@@ -293,6 +293,13 @@ foreach ($callers as $file => $keys) {
     }
 }
 check('G06 every key a caller asks for is one that is offered', count(array_diff(array_keys($seen), array_keys(ChatAlerts::EVENTS))) === 0);
+$er = (string) file_get_contents($root . '/web/_apps/cron/event-reminders.php');
+check('G06b the reminder job never sends a fixed count of 1 (one notice per organisation, with the real count)',
+    preg_match("~notify\\('service\\.reminder',\\s*\\['count' => 1\\]~", $er) !== 1
+    && str_contains($er, "['count' => \$chatCount]") === true);
+check('G06c the reminder notice is sent after the per-event loop, not inside it',
+    strpos($er, "\$stmt->close();\nforeach (\$chatEventCount") !== false
+    && strpos($er, "ChatAlerts::notify('service.reminder'") > strpos($er, "\$stmt->close();\nforeach (\$chatEventCount"));
 $pr = (string) file_get_contents($root . '/web/_apps/prayer-requests/save.php');
 check('G07 a new prayer request is announced only when live, shared with everyone and not anonymous',
     str_contains($pr, "if (\$initialStatus === 'active' && \$visibility === 'congregation' && \$isAnonymous !== 1) {") === true);

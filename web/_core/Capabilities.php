@@ -1378,7 +1378,7 @@ final class Capabilities
             'organisationMayRepoint' => true,
             'userGrantable' => false,
             'emptyMeans' => 'No role will open the API documentation through this setting. Administrators of this '
-                . 'organisation will still be able to read it, and so will a program that sends a valid API key '
+                . 'organisation will still be able to read it while the API documentation app is switched on, and so will a program that sends a valid API key '
                 . 'to the description.',
             'askedAt' => [
                 'web/_core/ApiDescriptionAccess.php',
