@@ -493,6 +493,9 @@ while ($e = $result->fetch_assoc()) {
     // use-by moment is the START.
     $useBy = MailQueue::useBy($ownDayBegun === true ? (string) $e['startDateTime'] : $eventDay, (string) $e['timezone'], $siteZone);
     $stats['24h'] += sendReminderBatch($mysqli, $e, '24h', $subject, $head . $where . $tail, $head . $tail, $useBy);
+    // 💬 Chat alerts: "an event is coming up" for THIS event's organisation. Fixed words and a
+    //    count only (no title, no place). Never throws; sent when the job ends.
+    \Portal\Core\ChatAlerts::notify('service.reminder', ['count' => 1], (int) $e['siteID']);
 }
 $stmt->close();
 

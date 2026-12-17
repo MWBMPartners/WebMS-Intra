@@ -581,6 +581,8 @@ $keys = [
     'teams.enabled'      => $oz,
 
     'activityLog.cleanedThrough' => $txt(100),
+    // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
+    'chatAlerts.enabled' => $oz,
 ];
 
 // ── Families: a key not named above takes the first family it matches. ──

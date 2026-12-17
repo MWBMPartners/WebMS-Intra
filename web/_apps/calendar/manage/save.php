@@ -170,6 +170,8 @@ if ($action === 'publish') {
             'Published event #' . $publishId,
             isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null
         );
+        // 💬 Chat alerts: fixed words and a link only, no event name. Never throws; sends after the page ends.
+        \Portal\Core\ChatAlerts::notify('event.published', [], $publishSite);
         $_SESSION['flash_msg']  = 'Event "' . (string) $publishRow['eventName'] . '" is published.';
         $_SESSION['flash_type'] = 'success';
     } else {
@@ -1773,6 +1775,10 @@ if ($action === 'create') {
     }
 
     Logger::activity('EventCreated', 'Created event: ' . $eventName . ' (ID:' . $newEventId . ')', $userId);
+    if ($status === 'published') {
+        // 💬 Chat alerts: fixed words and a link only, no event name. Never throws; sends after the page ends.
+        \Portal\Core\ChatAlerts::notify('event.published', [], $siteId);
+    }
     \Portal\Core\PublicWebsite::recordChange(
         (int) $newEventId,
         $eventName,
@@ -1916,7 +1922,7 @@ if ($action === 'update') {
     try {
         // `submissionStatus` is read here, under the same lock, for #965 below.
         $lockStmt = $mysqli->prepare(
-            'SELECT `isDeleted`, `seriesID`, `submissionStatus` FROM `tblEvents` '
+            'SELECT `isDeleted`, `seriesID`, `submissionStatus`, `status`, `startDateTime` FROM `tblEvents` '
             . 'WHERE `eventID` = ? AND `siteID` = ? AND `externalFeedID` IS NULL FOR UPDATE'
         );
         $lockStmt->bind_param('ii', $eventID, $siteId);
@@ -1997,6 +2003,17 @@ if ($action === 'update') {
     }
 
     Logger::activity('EventUpdated', 'Updated event #' . $eventID . ': ' . $eventName, $userId);
+    // 💬 Chat alerts: worked out from what the row held BEFORE this save (read under the
+    //    lock above) and what it holds now. Fixed words and a link only; never throws.
+    $wasStatus = (string) ($lockedRow['status'] ?? '');
+    if ($status === 'published' && $wasStatus !== 'published') {
+        \Portal\Core\ChatAlerts::notify('event.published', [], $siteId);
+    } elseif (($status === 'cancelled' || $status === 'postponed') && $wasStatus !== $status) {
+        \Portal\Core\ChatAlerts::notify('event.changed', ['kind' => $status], $siteId);
+    } elseif ($status === 'published' && $wasStatus === 'published'
+        && substr(str_replace('T', ' ', (string) ($lockedRow['startDateTime'] ?? '')), 0, 16) !== substr(str_replace('T', ' ', (string) $startDateTime), 0, 16)) {
+        \Portal\Core\ChatAlerts::notify('event.changed', ['kind' => 'moved'], $siteId);
+    }
     // Recorded only when the row was really found: a change judged against an
     // event that does not exist here (`$storedWebsiteFound` false) was judged
     // from OFF and wrote nothing, and saying it was published would be untrue.

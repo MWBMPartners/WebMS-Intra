@@ -640,6 +640,22 @@ final class OutsideServices
             'why'       => 'So that another system the organisation uses hears about it straight away.',
             'hosts'     => [],
         ],
+        'chatAlerts' => [
+            'name'      => 'Chat alerts (Microsoft Teams, Slack or Google Chat)',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (Teams), Slack, or Google (Google Chat), whichever this organisation\'s administrator '
+                         . 'connected a channel of.',
+            'from'      => 'server',
+            'when'      => 'When something the administrator chose happens, such as a new event, a prayer request shared '
+                         . 'with everyone, an expense claim waiting for approval or a new visitor, and when the '
+                         . 'administrator presses "Send a test message".',
+            'sends'     => 'One short notice in fixed words, such as "A new event was published.", sometimes with a '
+                         . 'number (how many visitors are waiting) and a link to a page of this portal. Never a name, a '
+                         . 'title, an amount or anything a person typed, and never the words of a prayer request. The '
+                         . 'channel\'s secret address is kept scrambled on this server and is used only to send.',
+            'why'       => 'So that the people in a team chat hear about it without opening the portal.',
+            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com'],
+        ],
         'offsiteBackup' => [
             'name'      => 'Off-site backup',
             'setUp'     => 'installation',

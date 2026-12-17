@@ -118,6 +118,7 @@ $groups = [
     'worship'         => ['Worship presentation', 'Song words on screen during a service.'],
     'zoom'            => ['Zoom', 'Creating Zoom meetings for events.'],
     'teams'           => ['Microsoft Teams', 'Creating Microsoft Teams meetings for events, in the account of the person who presses the button.'],
+    'chatAlerts'      => ['Chat alerts', 'Posting short notices into a Teams, Slack or Google Chat channel.'],
 ];
 
 $s = [];
@@ -142,21 +143,21 @@ $appNames = [
     'tasks' => 'Tasks', 'transcription' => 'Transcription', 'translation' => 'Translation',
     'user_reminders' => 'Member reminders', 'venues' => 'Venues', 'visitors' => 'Visitors',
     'w3w' => 'what3words', 'webhooks' => 'Webhooks', 'workflows' => 'Approval workflows',
-    'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams',
+    'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams', 'chatAlerts' => 'Chat alerts',
 ];
 
 $switchable = 'ai_assist announcements approvals assets attendance calendar care cfstream chat directory discipleship'
     . ' documents expenses forms giving invites kids leadership livestream milestones monitoring newsletter'
     . ' noticeboard offboarding payments photos praise prayer-requests projects push reading_plans recordings'
     . ' reminders reports resources rota salvation service_plans small-groups sms tasks transcription translation'
-    . ' user_reminders venues visitors w3w webhooks workflows worship zoom teams';
+    . ' user_reminders venues visitors w3w webhooks workflows worship zoom teams chatAlerts';
 foreach (explode(' ', $switchable) as $app) {
     $s[$app . '.enabled'] = [$appNames[$app] . ': switched on', 'Whether ' . $appNames[$app] . ' is switched on.'];
 }
 
 $named = 'ai_assist announcements approvals attendance calendar care directory discipleship documents expenses giving'
     . ' invites leadership livestream milestones newsletter noticeboard offboarding payments photos praise projects'
-    . ' reading_plans recordings resources rota service_plans small-groups sms tasks transcription translation visitors zoom teams';
+    . ' reading_plans recordings resources rota service_plans small-groups sms tasks transcription translation visitors zoom teams chatAlerts';
 foreach (explode(' ', $named) as $app) {
     $s[$app . '.displayName'] = [$appNames[$app] . ': name in the menu', 'The name people see for this app in the menu and on the dashboard.'];
     $s[$app . '.displayIcon'] = [$appNames[$app] . ': icon', 'The small picture shown beside this app\'s name, written as a Font Awesome icon name.'];

@@ -983,6 +983,11 @@ return [
                 . 'the reason it is not',
         ],
     ],
+    'tblChatAlertChannel' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A team chat channel an organisation posts short notices into (Chat alerts): the organisation, what the administrator calls the channel, which chat service, the channel\'s secret address (kept scrambled), which notices it gets and the one-word result of the last send. It holds no person\'s details and no account number, and the notices sent are fixed words, counts and a link only. Who added or changed a channel is in the activity log, not here.',
+        'columns'  => [],
+    ],
     'tblNoticeboardFoyer' => [
         'decision' => 'not-personal',
         'reason'   => 'The foyer slideshow\'s secret link, one per organisation (#493 P2b): an organisation, a random '

@@ -180,6 +180,7 @@ NOT_ABOUT_ANYBODY: dict[str, tuple[str, str]] = {
     "www.php.net": (LINK, "A help link on a server-information page."),
     # --- names inside a file format ----------------------------------------------
     "www.w3.org": (NAME_ONLY, "XML and SVG namespace names."),
+    "adaptivecards.io": (NAME_ONLY, "The Adaptive Card format's schema name inside a Teams chat message; it is a label in the message, never contacted."),
     "www.inkscape.org": (NAME_ONLY, "The drawing program's namespace name inside old logo files."),
     "www.sitemaps.org": (NAME_ONLY, "The sitemap file format's namespace name."),
     "schema.org": (NAME_ONLY, "The vocabulary named in a page's search-engine description."),
@@ -241,6 +242,30 @@ WHOLE_FILES: dict[str, str] = {
 #    Change a number on purpose, after checking the privacy pages still say
 #    what is true. (Measured on 16 November 2026 with this check's own reader.)
 PER_FILE: dict[str, dict[str, int]] = {
+    'api.powerplatform.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'chat.googleapis.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'hooks.slack.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'logic.azure.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'outlook.office.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'webhook.office.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     '.amazonaws.com': {
         '_core/OutsideServices.php': 1,
         '_core/Sms.php': 1,
