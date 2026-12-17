@@ -566,6 +566,8 @@ Internal portal platform (PHP 8.5, backward-compatible with 8.4, Bootstrap 5.3.3
 
 - **Emergency shutdown (D-249).** `Maintenance::emergencyState()` is the ONE rule for whether the portal is shut down; either the Admin button (`portal.emergency.active`, page `admin/maintenance/emergency`) or a file named `.offline` beside `_core` switches it on, and `Maintenance::isActive()` follows it. Only global administrators can sign in; `Mailer::send()` and `Sms::send()` refuse; never commit or package the file. A page cannot undo the file. Test: `tools/emergency-offline-selftest.php`.
 
+- **Logos, sign-in groups, suggestions, chat alerts, document links, directory sync, API docs (17 December 2026).** One place each: `Site::logoFor()` (with `SvgSanitiser`/`PngInspector`; D-252), `SsoGroupRoles`, `SettingPickers`, `ChatAlerts`, `DocumentLinks`, `DirectorySync`, and `ApiDescriptionAccess` with permission `api.docs` (D-250). An app not built yet carries `comingSoon` (D-251). Details, limits and what was not run: `.claude-work/notes-*.md` and DEV_NOTES.md, "Packages of 17 December 2026".
+
 ## Rules that load only with their folder
 
 Three traps matter only in one part of the code, so they live in `.claude/rules/`, and Claude Code loads each one when it opens a matching file. Here they are in one line each, so that a plan made before any file is opened still sees them:

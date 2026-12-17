@@ -25691,3 +25691,7 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 - **Not verified:** nothing here has talked to a real Microsoft tenant, and the database-backed self-tests (data copy,
   erasure, outside services, series pages) could not run on the build machine (no MySQL).
 
+
+## Packages of 17 December 2026: what was and was not run
+
+Built by parallel agents, each with its own migration range (350 logos, 360 sign-in groups, 370 suggestions, 380 chat alerts, 390 document links, 400 directory sync, 420-421 API docs, 430+ help). **None of the database-backed self-tests or the migration harness ran: the build machine had no MySQL.** Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow before the pull request merges. Each package's limits are in `.claude-work/notes-*.md`. Lessons worth keeping: an agent that commits "only its own hunks" can leave the other half of a feature in the working tree (the Advanced-tabs data hooks were left out of the first commit and found only by reading `git diff`); a directory read that is empty or halved must never switch anybody off; a chat webhook address is a secret and a chat message holds fixed words and a count only; an SVG is re-built from an allow-list, never stored as uploaded.

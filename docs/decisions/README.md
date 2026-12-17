@@ -306,7 +306,9 @@ appended with its real date and a note that it was added later.
 | [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
 | [D-249](249-an-emergency-shutdown-takes-the-portal-offline-by-button-or-file.md) | 2026-12-17 | D-249 · An emergency shutdown takes the portal offline, by a button or by a file | in force |
 | [D-250](250-the-api-documentation-is-an-app-that-designated-people-may-read.md) | 2026-12-17 | D-250 · The API documentation is its own app, and people the organisation designates may read it | in force |
+| [D-251](251-an-app-that-is-not-built-yet-stays-off-and-is-labelled-coming-soon.md) | 2026-12-17 | D-251 · An app that is not built yet stays off and is labelled "Coming soon" | in force |
+| [D-252](252-custom-logos-may-be-animated-and-every-svg-is-cleaned-on-upload.md) | 2026-12-17 | D-252 · Custom logos may be animated, and every SVG is cleaned when it is uploaded | in force |
 
-*250 decisions. This index is checked against the folder by
+*252 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

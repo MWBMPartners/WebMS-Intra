@@ -3,6 +3,22 @@
 
 ## [Unreleased] (alpha)
 
+### Apps, Settings, logos, integrations and help (17 December 2026)
+
+- **"Coming soon" apps (D-251).** An app card may carry `comingSoon`: badge, no Enable button, refused in the handler, always off. Google Meet is listed this way.
+- **Locked settings are shown (not hidden).** Settings topic pages draw topics a person cannot open as locked in the menu, whole read-only sections with a "Locked for you" badge, and each read-only question with the reason.
+- **Apps toggle fixed.** Admin, Apps now redirects after saving, so the card shows the new state at once (the settings array was loaded before the save).
+- **Connection indicator** (`portal-offline.js`) is a floating strip at the top of the page, shown only when offline or when saved changes wait.
+- **Custom logos (D-252, migration 350).** `tblSiteLogos`; `SvgSanitiser` and `PngInspector`; `Site::logoFor()` is the ONE resolver; page `admin/sites/logos`; hard gate `check_logo_one_resolver.py`; test `tools/logo-svg-selftest.php`.
+- **Roles from Microsoft sign-in groups (migration 360).** `Portal\Core\SsoGroupRoles`, page `admin/integrations/sso-groups`, plain guides `admin/integrations/sso-guide/microsoft` and `/google`. Google groups are not built.
+- **Settings suggestions and Advanced tabs (migration 370).** `SettingPickers`, `api/users/suggest`, `suggest-control.php`, `portal-suggest.js`, `portal-settings-tabs.js`.
+- **Chat alerts (migration 380).** `Portal\Core\ChatAlerts` is the ONE sender (Teams, Slack, Google Chat webhooks); app `chat-alerts`, off by default.
+- **Document links (migration 390).** `DocumentLinks` judges SharePoint, OneDrive and Google Drive share addresses; documents gain `kind`, `linkUrl`, `linkService`.
+- **Directory sync (migration 400).** `Portal\Core\DirectorySync`, page `admin/integrations/directory-sync`, run by hand only.
+- **API documentation is an app (D-250, migrations 420-421).** Role `api_user`, permission `api.docs`, app `api-docs`.
+- **Help (migrations 430 and later).** Ten everyday-user guides under `web/_apps/help/`, then the administrator guides.
+- Notes from each package are in `.claude-work/notes-*.md` (limits, what was not run).
+
 ### Microsoft Teams meetings for events
 
 - New `Portal\Core\Teams` (Microsoft identity platform v2 code flow, scopes `offline_access OnlineMeetings.ReadWrite

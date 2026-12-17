@@ -1533,6 +1533,11 @@ Latest additions:
 
 ---
 
+## Added 17 December 2026
+
+Microsoft Teams meetings on events; emergency shutdown (button or `.offline` file); "Coming soon" apps; padlocks on locked settings; animated and light/dark/colour-blind logos in three shapes; roles from Microsoft sign-in groups with step-by-step guides; role and venue suggestion boxes and Advanced-settings tabs; chat alerts to Teams, Slack and Google Chat; document links to SharePoint, OneDrive and Google Drive; directory sync from Microsoft Entra (by hand); API documentation as its own app for designated people; ten everyday-user help guides and administrator guides.
+
+
 ## In-flight PR stack
 
 | PR | Title | Status |
