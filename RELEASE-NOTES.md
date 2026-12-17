@@ -22,6 +22,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Connecting Zoom now sends Zoom back to the web address saved for the installation, not to whatever host name the visitor typed. If no address has been saved yet, the connect button says so and stops.
+
+- The page for adding a pasted link in Documents now says plainly that a pasted link is not checked for who can open it, and points to linking from your own account, which does check.
+
 - Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is off unless a global administrator ticks "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
 
 - Directory sync now refuses an organisation's own administrators when the Microsoft details it would use are shared by the whole installation: only a global administrator can run it then, and the page says so. Sign-in groups also change nothing when Microsoft sends group names instead of group IDs, and a role an administrator gives or removes by hand is no longer taken back by the sign-in groups.

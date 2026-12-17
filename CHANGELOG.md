@@ -3,6 +3,13 @@
 
 ## [Unreleased] (alpha)
 
+### Linked files, follow-up (17 December 2026, #1251)
+
+- **Zoom's return address (D-253 follow-up).** `admin/integrations/zoom/connect.php` and `callback.php` built the address Zoom sends the person back to from `HTTP_HOST`, a host name the visitor chose; both now ask `PortalAddress::absolute()` and stop with a plain message when no address is saved (#500).
+- **A pasted link says it is not checked.** `documents/upload.php` tells the person adding a pasted-address link that the portal cannot tell who can open it, and links to the account-connected way, which can.
+- **`tools/outside-services-selftest.php`'s hand-pinned lists** now include `addressSuggest`, `linkedFiles`, `directorySync`, `documentLinks` and `chatAlerts`; they were stale and failed V02/V03b on every run.
+- Measured on a real MySQL 8.0.46 (unpacked from the Ubuntu package, own port): `data-copy` 3, `account-merge` 303, `document-links` 91 and `linked-files` 68 all pass. `gdpr-eraser` 326 pass, 8 fail, all about files or logs that "cannot be deleted" (running as root can delete anything). `erasure-pages` needs PHP 8.4's `Dom\HTMLDocument` and this machine has 8.3.
+
 ### Apps, Settings, logos, integrations and help (17 December 2026)
 
 - **"Coming soon" apps (D-251).** An app card may carry `comingSoon`: badge, no Enable button, refused in the handler, always off. Google Meet is listed this way.
