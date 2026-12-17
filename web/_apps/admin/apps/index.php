@@ -156,9 +156,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (\Throwable $e) {
                     error_log('The "choose the apps" checklist step could not be ticked.');
                 }
+                // The name is NOT escaped here: flash.php escapes the whole
+                // message when it prints it, and doing it twice would show
+                // "&amp;" to the administrator.
                 $flash = sprintf(
                     '%s %s.',
-                    htmlspecialchars((string) $registry[$slug]['name'], ENT_QUOTES, 'UTF-8'),
+                    (string) $registry[$slug]['name'],
                     $action === 'enable' ? 'enabled' : 'disabled'
                 );
                 $flashType = 'success';
@@ -168,6 +171,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+}
+
+// 🔁 POST, THEN REDIRECT (the fix for "the first click does nothing").
+//    The settings array every page reads (App::settings()) is loaded at
+//    start-up, BEFORE this handler saves. Drawing the cards straight after the
+//    save therefore drew the OLD state: the message said "disabled" while the
+//    card still said "Enabled" with a Disable button, so it looked as though
+//    nothing had happened. Pressing again re-sent the same change (harmless)
+//    and the next request, which loads the new value at start-up, finally
+//    showed it. AppRegistry::invalidate() cannot help: it clears the app list,
+//    not the settings array. Sending the browser to a fresh GET is the
+//    reliable cure, and also stops a browser refresh re-sending the form.
+//    Every outcome (done, refused, expired token) is reported the same way.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $flash !== '') {
+    $_SESSION['flash_msg']  = $flash;
+    $_SESSION['flash_type'] = $flashType;
+    header('Location: ' . Site::url('admin/apps'));
+    exit;
 }
 
 // 🪞 Industry filter — admin can set portal.industry to hide irrelevant apps.
@@ -206,10 +227,6 @@ $csrf = Auth::csrfToken();
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Admin</a>
 </div>
-
-<?php if ($flash !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flash, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <?php if ($mayChangePortalWideSettings === false): ?>
     <!-- 👀 Read-only notice. Shown instead of the Enable / Disable buttons, so

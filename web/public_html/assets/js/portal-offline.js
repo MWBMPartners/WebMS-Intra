@@ -284,41 +284,56 @@
         if (document.getElementById('portal-conn-indicator') !== null) {
             return; // already rendered server-side
         }
+        // 🟢 WHAT THIS IS, AND WHY IT CHANGED. This used to be a bare 10px dot
+        //    appended to the end of <body> that was GREEN whenever all was well,
+        //    so on every page of the portal a small green dot sat at the bottom
+        //    of the screen with no words, and nobody could tell what it meant
+        //    (reported by the owner, 17 December 2026). It still reports the
+        //    connection, but now:
+        //      - while everything is fine it is HIDDEN: a status light that is
+        //        always on tells nobody anything;
+        //      - when offline, or when saved changes are waiting to be sent, it
+        //        shows as a small pill WITH WORDS, fixed to the bottom-left so
+        //        it does not depend on where the page's content ends.
+        //    The words are not colour-only either (red/amber/green cannot be
+        //    told apart by everybody), and a polite live region announces the
+        //    change to a screen reader.
+        var pill = document.createElement('div');
+        pill.id = 'portal-conn-indicator';
+        pill.className = 'portal-conn-indicator';
+        pill.setAttribute('role', 'status');
+        pill.setAttribute('aria-live', 'polite');
+        pill.hidden = true;
+        pill.style.cssText =
+            'position:fixed;left:12px;bottom:12px;z-index:1080;display:flex;' +
+            'align-items:center;gap:8px;padding:6px 12px;border-radius:999px;' +
+            'font-size:.8125rem;line-height:1.2;color:#fff;background:#b91c1c;' +
+            'box-shadow:0 2px 8px rgba(0,0,0,.25);';
         var dot = document.createElement('span');
-        dot.id = 'portal-conn-indicator';
-        dot.className = 'portal-conn-indicator';
-        dot.title = 'Connection status';
-        dot.setAttribute('aria-hidden', 'true'); // decorative — srText below carries the info
-        dot.style.cssText =
-            'display:inline-block;width:10px;height:10px;border-radius:50%;' +
-            'background:#22c55e;margin-left:8px;vertical-align:middle;';
-        document.body.appendChild(dot);
+        dot.setAttribute('aria-hidden', 'true');
+        dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;';
+        var label = document.createElement('span');
+        label.id = 'portal-conn-indicator-status';
+        pill.appendChild(dot);
+        pill.appendChild(label);
+        document.body.appendChild(pill);
 
-        // ♿ Colour-only status is invisible to screen-reader users and
-        // anyone who can't distinguish the red/amber/green hues (#a11y).
-        // A visually-hidden aria-live region announces the same state as
-        // text alongside the dot.
-        var srText = document.createElement('span');
-        srText.id = 'portal-conn-indicator-status';
-        srText.className = 'portal-visually-hidden';
-        srText.setAttribute('aria-live', 'polite');
-        srText.textContent = 'Online';
-        document.body.appendChild(srText);
+        function show(text, colour) {
+            label.textContent = text;
+            pill.title = text;
+            pill.style.background = colour;
+            pill.hidden = false;
+        }
 
         function refresh() {
             list().then(function (entries) {
                 if (navigator.onLine === false) {
-                    dot.style.background = '#ef4444'; // red — offline
-                    dot.title = 'Offline';
-                    srText.textContent = 'Offline';
+                    show('Offline \u2014 changes will be saved and sent when you reconnect', '#b91c1c');
                 } else if (entries.length > 0) {
-                    dot.style.background = '#f59e0b'; // amber — queueing
-                    dot.title = entries.length + ' queued — syncing';
-                    srText.textContent = entries.length + ' item(s) queued — syncing';
+                    show(entries.length + ' saved change(s) waiting to be sent \u2014 syncing', '#b45309');
                 } else {
-                    dot.style.background = '#22c55e'; // green — online
-                    dot.title = 'Online';
-                    srText.textContent = 'Online';
+                    pill.hidden = true; // online and nothing waiting: say nothing
+                    label.textContent = '';
                 }
             });
         }
