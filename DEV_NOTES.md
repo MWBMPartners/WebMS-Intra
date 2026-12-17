@@ -25673,3 +25673,21 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
   order (close, copies, end sign-ins), and `EmergencyFilesBackup::create()` on a real tree. Check those by hand on a
   test installation before relying on this.
 - The file switch cannot end sign-ins (it cannot write to the database); the shutdown gate itself blocks them.
+
+## Microsoft Teams meetings (December 2026)
+
+- `Portal\Core\Teams` is the ONE place that talks to Microsoft about a Teams meeting. Meetings belong to the person who
+  presses the button (owner's choice), so `tblTeamsAccount.userID` is NOT NULL and there is no organisation account.
+- It reuses the sign-in app (`auth.ms365.tenantID`, `auth.ms365.enduser.clientID` / `clientSecret`), read from the merged
+  settings, which already hold the real secret. A missing or unsafe tenant is "not ready", never `common`.
+- Graph's `onlineMeeting` takes a moment with an offset, not a reading plus a zone, so `meetingPayload()` builds each
+  moment on the EVENT's clock with `I18n::wallClockInstant()`. The test pins the clock-change morning beside the naive
+  two-hour answer.
+- The callback refuses unless the stored state is a non-empty string equal to the returned one AND the account that
+  started is the one signed in. Keys that cannot be sealed are refused, never stored readable.
+- The return address is `PortalAddress::absolute('account/integrations/teams/callback')`, shown on the admin page to
+  copy into Entra. Several organisations at different addresses need one entry each (the wider question of provider
+  return addresses is still open on #536).
+- **Not verified:** nothing here has talked to a real Microsoft tenant, and the database-backed self-tests (data copy,
+  erasure, outside services, series pages) could not run on the build machine (no MySQL).
+

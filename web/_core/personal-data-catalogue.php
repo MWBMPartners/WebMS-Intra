@@ -1674,6 +1674,13 @@ return [
         'reason'   => 'The person\'s own connection to Zoom: their Zoom account\'s number and the keys that let the portal act as them. Deleted, and the meetings made through it go with it.',
         'columns'  => ['userID', 'zoomAccountEmail'],
     ],
+    'tblTeamsAccount' => [
+        'decision' => 'erase',
+        // The links to meetings made through this connection are deleted with
+        // it by the database (`fk_tm_account`). On purpose: see tblTeamsMeeting.
+        'reason'   => 'The person\'s own connection to Microsoft Teams: their Microsoft account\'s identifier and e-mail address, and the keys that let the portal create meetings as them. Deleted, and the links to the meetings made through it go with it.',
+        'columns'  => ['userID', 'teamsAccountEmail'],
+    ],
 
     // =========================================================================
     // UNLINK - keep what was made, remove who made it
@@ -2245,6 +2252,17 @@ return [
         // connection is gone. tools/gdpr-eraser-selftest.php names this as
         // the one allowed case of a delete reaching a kept table.
         'reason'   => 'A Zoom meeting set up from the portal. One made through SOMEBODY ELSE\'s Zoom connection stays, and only who created it is detached. One made through the erased person\'s own connection is a room in their Zoom account, and is deleted together with that connection.',
+        'columns'  => ['createdByID'],
+    ],
+    'tblTeamsMeeting' => [
+        'decision' => 'unlink',
+        // Every Teams connection is one person's own, so a meeting made by the
+        // erased person through their own connection is deleted with that
+        // connection (`fk_tm_account`), as Zoom's is. One they somehow made
+        // through another person's connection cannot happen today (the
+        // create handler only ever uses the presser's own), but if such a row
+        // existed only who created it would be detached.
+        'reason'   => 'A Microsoft Teams meeting linked to an event from the portal. One made through the erased person\'s own Microsoft connection is in their account, and its link is deleted together with that connection; otherwise only who created it is detached.',
         'columns'  => ['createdByID'],
     ],
 

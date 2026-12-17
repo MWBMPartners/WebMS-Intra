@@ -72,6 +72,8 @@
  *                          newsletter, without the unsubscribe code — #813)
  *   tblZoomAccount        (a Zoom account you connected, without its sign-in
  *                          keys — #813)
+ *   tblTeamsAccount       (a Microsoft account you connected for Teams
+ *                          meetings, without its sign-in keys)
  *   tblAssetKioskPins     (whether you have an equipment kiosk PIN, never the
  *                          PIN — #813)
  *   tblCareVisit, tblCareCase, tblDbsChecks, tblKidCheckins (only a LIST of
@@ -384,6 +386,12 @@ $payload = [
         //    allowed to do.
         'zoomAccounts' => $fetchUserRows(
             'SELECT `siteID`, `zoomUserId`, `zoomAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblZoomAccount` WHERE `userID` = ?'
+        ),
+        // 🟪 A Microsoft account you connected for Teams meetings. As for Zoom,
+        //    the two keys Microsoft gave the portal are left out: a working key
+        //    in a downloaded file is a key anybody holding the file can use.
+        'teamsAccounts' => $fetchUserRows(
+            'SELECT `siteID`, `teamsUserId`, `teamsAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblTeamsAccount` WHERE `userID` = ?'
         ),
         // 🔢 Whether you have a PIN for the equipment kiosk, and when it was
         //    last used. The PIN itself is stored only scrambled and is never

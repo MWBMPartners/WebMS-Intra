@@ -177,6 +177,15 @@ class AppRegistry
         'account/calendar-feed' => 'calendar',   // the page that hands a member their feed link
         'recordings.rss'        => 'recordings', // the recordings feed
         'visit'                 => 'visitors',   // the public "I'm new" form
+        // A member's own Microsoft Teams connection lives on their account
+        // page, not under the Teams app's admin address. The two calendar
+        // buttons (`calendar/teams-create`, `calendar/teams-remove`) are NOT
+        // listed: their address starts `calendar/`, which the prefix test
+        // gives to Calendar first, so each handler tests `teams.enabled` itself.
+        'account/integrations/teams'            => 'teams',
+        'account/integrations/teams/connect'    => 'teams',
+        'account/integrations/teams/callback'   => 'teams',
+        'account/integrations/teams/disconnect' => 'teams',
     ];
 
     /**

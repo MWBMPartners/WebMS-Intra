@@ -3,6 +3,23 @@
 
 ## [Unreleased] (alpha)
 
+### Microsoft Teams meetings for events
+
+- New `Portal\Core\Teams` (Microsoft identity platform v2 code flow, scopes `offline_access OnlineMeetings.ReadWrite
+  User.Read`; Graph `POST /me/onlineMeetings`). Reuses the "Sign in with Microsoft" app (`auth.ms365.*`); no keys of its
+  own. Keys sealed with `SecretSettings::seal()`.
+- Per-person accounts only (owner's choice): `account/integrations/teams` (+ `connect`, `callback`, `disconnect`),
+  `calendar/teams-create`, `calendar/teams-remove`, and a read-only admin guide at `admin/integrations/teams`. App card
+  `teams` (switch `teams.enabled`, shipped off).
+- Removing a meeting deletes it from Teams only when the person pressing is the account it was made in; otherwise the
+  link is removed and the page says the meeting is still in its creator's calendar.
+- The event page has an "Online meeting" card: add/remove buttons for Zoom and Teams (administrator or the event's
+  coordinator, not on imported events) and the join links for signed-in members who can see the event. The Zoom admin
+  page's "meetings cannot yet be created" notice is removed because that became untrue.
+- Migration 344: `tblTeamsAccount`, `tblTeamsMeeting` (unique on `eventID`), routes and settings. Registered in
+  `SeriesRepattern::ATTACHMENTS`, `AccountMerge`, the personal-data catalogue, `GdprEraser`, `DataKinds`, the data copy
+  and `OutsideServices` (video meetings now names Microsoft). Test: `tools/teams-meetings-selftest.php` (no database).
+
 ### Emergency shutdown (D-249)
 
 - New page Admin, Maintenance, Emergency shutdown, for global administrators. Switching it on closes the portal with the

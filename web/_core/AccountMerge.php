@@ -188,7 +188,7 @@ final class AccountMerge
             'tblEventAttendance.userID', 'tblEventCoordinators.userID', 'tblEventRSVPs.userID',
             'tblPathwayEnrolments.userID', 'tblPathwayProgress.userID', 'tblReadingPlanEnrollment.userID',
             'tblSmallGroupMembers.userID', 'tblUserDepts.userID', 'tblUserSites.userID',
-            'tblUserSmsPreference.userID', 'tblZoomAccount.userID',
+            'tblUserSmsPreference.userID', 'tblZoomAccount.userID', 'tblTeamsAccount.userID',
         ],
 
         // 💷 Money, or a record somebody relies on.
@@ -276,7 +276,7 @@ final class AccountMerge
             'tblVenueInvoicePayments.recordedByID', 'tblVenueInvoices.createdByID',
             'tblVenueUsageTypeWindows.createdByID', 'tblVenues.createdByID', 'tblVisitor.createdByID',
             'tblVisitorContact.contactedByID', 'tblWebhooks.createdByID', 'tblWorkflowActions.actedByID',
-            'tblWorkflowInstances.startedByID', 'tblZoomMeeting.createdByID',
+            'tblWorkflowInstances.startedByID', 'tblZoomMeeting.createdByID', 'tblTeamsMeeting.createdByID',
         ],
 
         // 🔑 Moved only because the person has just proved BOTH accounts, and
@@ -362,6 +362,7 @@ final class AccountMerge
         'tblUserSites.userID'               => ['same' => ['isActive', 'isSiteAdmin', 'isSiteRootAdmin']],
         'tblUserSmsPreference.userID'       => ['same' => ['phoneNumber', 'categories']],
         'tblZoomAccount.userID'             => ['same' => ['zoomUserId']],
+        'tblTeamsAccount.userID'            => ['same' => ['teamsUserId']],
     ];
 
     /**

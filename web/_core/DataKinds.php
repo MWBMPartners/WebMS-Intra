@@ -218,6 +218,8 @@ final class DataKinds
         'tblWorkflowInstances'           => 'Approvals you started',
         'tblZoomAccount'                 => 'A Zoom account you connected',
         'tblZoomMeeting'                 => 'Zoom meetings you created',
+        'tblTeamsAccount'                => 'A Microsoft account you connected for Teams meetings',
+        'tblTeamsMeeting'                => 'Microsoft Teams meetings you created',
     ];
 
     /**

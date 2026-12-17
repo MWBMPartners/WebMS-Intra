@@ -419,7 +419,7 @@ final class OutsideServices
      * Checked against the code on 16 November 2026: Auth.php (Microsoft and
      * Google sign-in), Mailer.php and MailerGoogle.php, Sms.php (Twilio,
      * MessageBird, Amazon SNS), Payments.php (Stripe, PayPal), Zoom.php and
-     * calendar/zoom-create.php, CloudflareStream.php and calendar/event-hub.php,
+     * calendar/zoom-create.php, Teams.php (Microsoft Teams, added December 2026), CloudflareStream.php and calendar/event-hub.php,
      * Transcription.php (AssemblyAI, OpenAI), Translation.php (Anthropic,
      * OpenAI, Google, DeepL, LibreTranslate) and WebPush.php with the push
      * allow-list seeded in full_schema.sql. ExchangeRates.php (the European Central
@@ -526,20 +526,23 @@ final class OutsideServices
         'videoMeetings' => [
             'name'      => 'Video meetings',
             'setUp'     => 'both',
-            'companies' => 'Zoom',
+            'companies' => 'Zoom, or Microsoft (Microsoft Teams)',
             'from'      => 'both',
-            'when'      => 'When a Zoom account is connected, and when a meeting is created for an event. Usually an '
+            'when'      => 'When a Zoom or Microsoft account is connected, and when a meeting is created for an event. Usually an '
                          . 'administrator connects the organisation\'s own Zoom account; where this installation is set '
                          . 'to let each person connect their own Zoom account, any signed-in member can connect theirs on '
-                         . 'their own account page. Either way, the browser of whoever connects is sent to Zoom to agree, '
-                         . 'and the account is connected for one organisation.',
-            'sends'     => 'For a meeting: the event\'s name, when it starts, how long it lasts and its time zone. When '
-                         . 'an account is connected, the portal receives and keeps that Zoom account\'s e-mail address '
-                         . 'and identifier, and the keys that let it act for the account (stored scrambled). When a '
-                         . 'meeting\'s recording is ready, Zoom can tell the portal where it is, if it has been set up '
-                         . 'to. Joining a meeting is between you and Zoom.',
+                         . 'their own account page. A Microsoft Teams meeting is always made in the account of the person '
+                         . 'who creates it, so each person who wants to create one connects their own Microsoft account on '
+                         . 'their own account page. Either way, the browser of whoever connects is sent to Zoom or Microsoft '
+                         . 'to agree, and the account is connected for one organisation.',
+            'sends'     => 'For a meeting: the event\'s name, when it starts, and how long it lasts (to Zoom with its time '
+                         . 'zone, to Microsoft as a start and an end). When an account is connected, the portal receives '
+                         . 'and keeps that account\'s e-mail address and identifier, and the keys that let it act for the '
+                         . 'account (stored scrambled). When a Zoom meeting\'s recording is ready, Zoom can tell the '
+                         . 'portal where it is, if it has been set up to. Joining a meeting is between you and Zoom or '
+                         . 'Microsoft.',
             'why'       => 'To set up the meeting.',
-            'hosts'     => ['api.zoom.us', 'zoom.us'],
+            'hosts'     => ['api.zoom.us', 'zoom.us', 'graph.microsoft.com', 'login.microsoftonline.com', 'teams.microsoft.com', 'teams.live.com'],
         ],
         'videoUploads' => [
             'name'      => 'Uploading a video',

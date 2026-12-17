@@ -458,6 +458,13 @@ class GdprEraser
             // A meeting they merely created through SOMEBODY ELSE'S
             // connection is kept, and only their number is taken off it.
             ['table' => 'tblZoomAccount',      'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Zoom. The meetings made through it are rooms in their Zoom account and are deleted with it; a meeting they made through somebody else\'s connection is kept'],
+            // The person's own connection to Microsoft Teams: the same shape as
+            // Zoom's above. The links to meetings made through it go with it
+            // (`fk_tm_account`, ON DELETE CASCADE): each meeting is in THEIR
+            // Microsoft account, which the portal cannot reach once the keys
+            // are gone. Every Teams connection is one person's (there is no
+            // organisation-wide account), so nothing here reaches anybody else.
+            ['table' => 'tblTeamsAccount',     'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Microsoft Teams. The links to meetings made through it are deleted with it, because each meeting is in their own Microsoft account'],
             ['table' => 'tblUserTranslationPref','userCol' => 'userID', 'action' => 'delete'],
             // 🛂 #778: the person's own choices about outside services. Theirs,
             //    and meaningless once they are gone, so deleted.

@@ -22,6 +22,11 @@ tools/audit-checks/check_release_notes.py checks the shape.
 ## Unreleased
 
 - This update is version 1.5.0.
+- Events can now have a Microsoft Teams meeting. Whoever looks after an event connects their own work or school
+  Microsoft account once (My Account, Microsoft Teams) and presses "Add a Microsoft Teams meeting" on the event; the
+  meeting is made in their account. Members who can see the event get a "Join on Teams" link. An administrator switches
+  it on in Admin, Apps; Admin, Integrations, Microsoft Teams has the step-by-step set-up in Microsoft Entra.
+- The Zoom meeting button is now on the event page too ("Online meeting"), with the join link for members.
 - Global administrators have an Emergency shutdown on Admin, Maintenance. It takes the whole portal offline at once,
   for a security incident or other emergency, and can first take a copy of the database and of the files. A file named
   .offline on the server does the same without signing in. Only global administrators can still sign in; no e-mail or

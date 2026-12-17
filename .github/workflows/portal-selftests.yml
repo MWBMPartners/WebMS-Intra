@@ -251,6 +251,13 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/series-repattern-selftest.php
 
+      # 🟪 Microsoft Teams meetings: the pure parts (the agree address, the key
+      #    forms, the meeting sent to Microsoft and the join address taken
+      #    back). Needs no database and no network.
+      - name: 'Microsoft Teams meetings self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/teams-meetings-selftest.php
+
 
       # 🔳 The portal's own QR pictures (#623). Needs no database and no server.
       #

@@ -357,7 +357,8 @@ PER_FILE: dict[str, dict[str, int]] = {
     'graph.microsoft.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Mailer.php': 2,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
+        '_core/Teams.php': 1,
     },
     'hcaptcha.com': {
         '_core/Captcha.php': 3,
@@ -384,7 +385,8 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 4,
         '_core/Mailer.php': 1,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
+        '_core/Teams.php': 1,
     },
     'maps.googleapis.com': {
         '_core/Geocoder.php': 1,
@@ -497,6 +499,14 @@ PER_FILE: dict[str, dict[str, int]] = {
     'www.youtube.com': {
         '_core/Livestream.php': 2,
         '_core/OutsideServices.php': 1,
+    },
+    'teams.live.com': {
+        '_core/OutsideServices.php': 1,
+        '_core/Teams.php': 1,
+    },
+    'teams.microsoft.com': {
+        '_core/OutsideServices.php': 1,
+        '_core/Teams.php': 1,
     },
     'zoom.us': {
         '_core/OutsideServices.php': 1,
