@@ -825,7 +825,7 @@ $topics = [
 // tools/settings-delegation-selftest.php holds this list to those rules.
 $delegable = [
     'church' => [
-        'site.copyrightStartYear', 'branding.hidePoweredBy',
+        'site.copyrightStartYear',
         'display.dateFormat', 'display.timeFormat', 'display.dateTimeFormat', 'i18n.defaultLocale',
     ],
     'calendar' => [
