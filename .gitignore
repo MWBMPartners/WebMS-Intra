@@ -71,3 +71,6 @@ error_log
 # Python leaves these behind when a script under tools/ is compiled or
 # imported (for example `python3 -m py_compile tools/package/check-package.py`).
 __pycache__/
+
+# Emergency shutdown switch file (created on a server by hand; never committed or packaged)
+web/.offline

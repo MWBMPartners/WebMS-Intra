@@ -191,6 +191,7 @@ TESTS=$(cat <<'LIST'
 gdpr-coverage|tools/gdpr-coverage-selftest.php|-|
 giving-retention|tools/giving-retention-selftest.php|-|
 php-runtime|tools/php-runtime-selftest.php|-|
+logo-svg|tools/logo-svg-selftest.php|-|
 newsletter-url|tools/newsletter-url-selftest.php|-|
 markdown|tools/markdown-selftest.php|-|
 job-tokens-secret|tools/job-tokens-secret-selftest.php|-|
@@ -206,6 +207,11 @@ pdf-write|tools/pdf-write-selftest.php|-|
 asset-identifier|tools/asset-identifier-selftest.php|-|
 event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
+teams-meetings|tools/teams-meetings-selftest.php|-|
+chat-alerts|tools/chat-alerts-selftest.php|-|
+sso-group-roles|tools/sso-group-roles-selftest.php|-|
+directory-sync|tools/directory-sync-selftest.php|-|
+document-links|tools/document-links-selftest.php|-|
 qr|tools/qr-selftest.php|-|QRENCODE
 db-server|tools/db-server-selftest.php|-|
 roles|tools/roles-selftest.php|-|
@@ -298,6 +304,7 @@ settings-locks|tools/settings-locks-selftest.php|selftest_locks|SELFTEST_WEB_POR
 settings-schema|tools/settings-schema-selftest.php|selftest_settingsschema|
 settings-topics|tools/settings-topics-selftest.php|selftest_settingstopics|web:settings-topics SELFTEST_WEB_PORT=9947
 settings-delegation|tools/settings-delegation-selftest.php|selftest_settingsdelegation|web:settings-delegation SELFTEST_WEB_PORT=9949
+settings-pickers|tools/settings-pickers-selftest.php|selftest_settingspickers|
 settings-row-rule-sql|tools/settings-row-rule-sql-selftest.php|selftest_rowrule|
 position-refusal|tools/position-refusal-selftest.php|selftest_position|SELFTEST_WEB_PORT=9030
 currency|tools/currency-selftest.php|selftest_currency|SELFTEST_WEB_PORT=9966

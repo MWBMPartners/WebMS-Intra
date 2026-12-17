@@ -5,7 +5,7 @@
  * The one check every "link a file" page starts with 🚪
  * -----------------------------------------------------------------------------
  * Signed in, an administrator or a holder of the `documents.link` permission
- * (D-250; an administrator always passes), and linking switched on for this
+ * (D-254; an administrator always passes), and linking switched on for this
  * installation. Returns nothing; refuses by showing an error page or by sending
  * the person to where they can fix it, then ends the request. Included, never
  * addressed: it has no route.

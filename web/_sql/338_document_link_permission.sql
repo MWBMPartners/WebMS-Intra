@@ -1,5 +1,5 @@
 -- =============================================================================
--- Migration 338: who may link a file into Documents is a PERMISSION (D-250)
+-- Migration 338: who may link a file into Documents is a PERMISSION (D-254)
 -- =============================================================================
 -- What this changes:
 --

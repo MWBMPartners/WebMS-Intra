@@ -301,6 +301,12 @@ class Sms
      */
     public static function send(int $siteId, string $number, string $body, string $category = 'general', ?int $userId = null, ?string $useBy = null, ?string $bodyToKeep = null): bool
     {
+        // 🚨 Emergency shutdown: no text leaves the portal (see Mailer::send()).
+        if (Maintenance::isEmergency() === true) {
+            self::$lastOutcome = 'off';
+
+            return false;
+        }
         $kept = $bodyToKeep ?? $body;
         $settings = App::settings()['sms'] ?? [];
         if ((string) ($settings['enabled'] ?? '0') !== '1') {

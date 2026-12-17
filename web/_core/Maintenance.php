@@ -370,6 +370,10 @@ class Maintenance
      */
     public static function isActive(): bool
     {
+        // 🚨 An emergency shutdown closes the portal whatever else is true.
+        if (self::isEmergency() === true) {
+            return true;
+        }
         // 🆔 Explicit flag wins — if an admin (or the installer) flipped
         //    it on, we're in maintenance regardless of versions.
         $explicit = App::settings()['portal']['maintenance']['active'] ?? '0';
@@ -936,9 +940,10 @@ class Maintenance
         //    portal's own doing rather than somebody's decision. Only when
         //    NOTHING is waiting is the flag the whole reason, and only then
         //    does the page say an administrator closed it.
-        $upgradeWaits = self::upgradeWaits(self::versionState());
+        $emergency    = self::isEmergency();
+        $upgradeWaits = $emergency === true ? false : self::upgradeWaits(self::versionState());
         $explicitFlag = App::settings()['portal']['maintenance']['active'] ?? '0';
-        $closedByFlag = $upgradeWaits === false
+        $closedByFlag = $emergency === false && $upgradeWaits === false
             && ((string) $explicitFlag === '1' || $explicitFlag === true);
 
         $customMessage = App::settings()['portal']['maintenance']['message'] ?? '';
@@ -1006,20 +1011,116 @@ class Maintenance
            . '<body><div class="card">'
            . '<h1>Portal Maintenance</h1>'
            . $messageHtml
-           . '<p>' . ($closedByFlag === true
+           . '<p>' . ($emergency === true
+                ? $portalName . ' has been taken offline as a security precaution. Nothing has been lost. It will come back when the people looking after it are satisfied it is safe.'
+                : ($closedByFlag === true
                 ? $portalName . ' is closed at the moment. An administrator has'
                     . ' switched it off; it will come back when they switch it on again.'
-                : $portalName . ' is being upgraded. We\'ll be back shortly.')
+                : $portalName . ' is being upgraded. We\'ll be back shortly.'))
              . '</p>'
            . '<p><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>'
            . '<p style="font-size:.85em;color:var(--muted);">'
            . 'This page will reload automatically.<br>'
-           . ($closedByFlag === true
+           . ($emergency === true
+                ? 'A global administrator can <a href="' . $signInAddress . '">sign in</a>.'
+                : ($closedByFlag === true
                 ? 'A global administrator can <a href="' . $signInAddress . '">sign in</a> and switch the portal back on.'
                 : 'A global administrator can <a href="' . $signInAddress . '">sign in</a> to complete the upgrade.'
-                    . ($upgradeWaits === true ? ' After signing in you are taken to the Upgrade page.' : ''))
+                    . ($upgradeWaits === true ? ' After signing in you are taken to the Upgrade page.' : '')))
            . '</p>'
            . '</div></body></html>';
         exit();
+    }
+
+    /* ====================================================================== */
+    /* 🚨 Emergency shutdown                                                  */
+    /* ====================================================================== */
+
+    /** The setting the Admin button writes. Not editable in the general settings editor. */
+    public const EMERGENCY_SETTING = 'portal.emergency.active';
+
+    /**
+     * The file whose mere EXISTENCE is the second switch. It sits beside
+     * `_core` (like `.channel`), is created or deleted over SFTP or the hosting
+     * panel, and is read with no database and no sign-in, so it still works
+     * when the database or an administrator's account is what is in doubt.
+     * Never commit it and never put it in a package.
+     */
+    public const EMERGENCY_FILE = '.offline';
+
+    /** What `emergencyState()` answers. */
+    public const EMERGENCY_NONE   = 'none';
+    public const EMERGENCY_FILE_ON = 'file';
+    public const EMERGENCY_BUTTON = 'switch';
+
+    /**
+     * The ONE rule: is an emergency shutdown on, and which switch says so?
+     * Pure (it asks nothing itself), so a test can drive every combination.
+     * EITHER switch is enough: the file wins the label when both are set,
+     * because only deleting the file brings the portal back by that route.
+     *
+     * A stored value that is not plainly '1' counts as OFF: the file is the
+     * switch that cannot be misread, and a shut-down that switches itself on
+     * from a stray value would lock people out for no reason.
+     *
+     * @param bool  $fileExists    Does the switch file exist?
+     * @param mixed $settingValue  The stored `portal.emergency.active` value.
+     */
+    public static function emergencyState(bool $fileExists, mixed $settingValue): string
+    {
+        if ($fileExists === true) {
+            return self::EMERGENCY_FILE_ON;
+        }
+        if ($settingValue === true || (is_string($settingValue) === true && trim($settingValue) === '1')) {
+            return self::EMERGENCY_BUTTON;
+        }
+
+        return self::EMERGENCY_NONE;
+    }
+
+    /** Where the switch file lives (beside `_core`). */
+    public static function emergencyFilePath(): string
+    {
+        return PORTAL_ROOT . DIRECTORY_SEPARATOR . self::EMERGENCY_FILE;
+    }
+
+    /** Which switch is on right now, read from the file and the loaded settings. */
+    public static function emergencySource(): string
+    {
+        // clearstatcache: a long-running worker must see a file created a moment ago.
+        clearstatcache(true, self::emergencyFilePath());
+        $setting = App::settings()['portal']['emergency']['active'] ?? '0';
+
+        return self::emergencyState(is_file(self::emergencyFilePath()), $setting);
+    }
+
+    /** Is the emergency shutdown on? Asked by isActive(), mail, texts and the admin page. */
+    public static function isEmergency(): bool
+    {
+        return self::emergencySource() !== self::EMERGENCY_NONE;
+    }
+
+    /** Write the button's switch. Never touches the file (only a person with file access may remove that). */
+    public static function setEmergency(bool $on): bool
+    {
+        $db = App::db();
+        try {
+            $stmt = $db->prepare(
+                'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
+                . "VALUES (NULL, 'portal.emergency.active', ?, '0', 0) "
+                . 'ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)'
+            );
+            if ($stmt === false) {
+                return false;
+            }
+            $value = $on === true ? '1' : '0';
+            $stmt->bind_param('s', $value);
+            $stmt->execute();
+            $stmt->close();
+
+            return true;
+        } catch (\mysqli_sql_exception $e) {
+            return false;
+        }
     }
 }

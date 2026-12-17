@@ -218,7 +218,12 @@ final class DataKinds
         'tblWorkflowInstances'           => 'Approvals you started',
         'tblFileLinkAccount'             => 'A Microsoft or Google account you connected, to link files',
         'tblZoomAccount'                 => 'A Zoom account you connected',
+        'tblSsoGroupRoleGrant'           => 'Roles given to you because of your Microsoft sign-in groups',
+        'tblSsoGroupRoleMap'             => 'Sign-in group rules you wrote',
+        'tblDirectorySyncPerson'         => 'A note that your account was matched to your company\'s Microsoft people list',
         'tblZoomMeeting'                 => 'Zoom meetings you created',
+        'tblTeamsAccount'                => 'A Microsoft account you connected for Teams meetings',
+        'tblTeamsMeeting'                => 'Microsoft Teams meetings you created',
     ];
 
     /**

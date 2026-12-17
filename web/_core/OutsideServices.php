@@ -306,6 +306,21 @@ final class OutsideServices
             'why'       => 'To find where the address is, so that a map can be drawn or directions given.',
             'hosts'     => ['maps.googleapis.com', 'nominatim.openstreetmap.org'],
         ],
+        'addressSuggest' => [
+            'name'      => 'Suggesting addresses while you type',
+            'companies' => 'Photon (a look-up service run by komoot that uses OpenStreetMap data)',
+            'from'      => 'server',
+            'when'      => 'Only if a global administrator has switched address suggestions on. It happens while '
+                         . 'somebody types an address into a form that has an address box, after the first few '
+                         . 'letters, and the portal itself makes the request.',
+            'sends'     => 'The letters of the address typed so far and, where the form has one, its country. The '
+                         . 'request also carries this portal\'s privacy contact e-mail address (or, if none is set, '
+                         . 'the address the portal sends e-mail from). Half-typed home addresses are sent too, '
+                         . 'because the portal cannot tell a home from a public place until the form is saved. The '
+                         . 'portal keeps nothing of what was typed.',
+            'why'       => 'To offer matching addresses so they do not have to be typed in full.',
+            'hosts'     => ['photon.komoot.io'],
+        ],
         'placeMaps' => [
             'name'      => 'Maps of venues and of where events are held',
             'companies' => 'OpenStreetMap',
@@ -452,7 +467,7 @@ final class OutsideServices
      * Checked against the code on 16 November 2026: Auth.php (Microsoft and
      * Google sign-in), Mailer.php and MailerGoogle.php, Sms.php (Twilio,
      * MessageBird, Amazon SNS), Payments.php (Stripe, PayPal), Zoom.php and
-     * calendar/zoom-create.php, CloudflareStream.php and calendar/event-hub.php,
+     * calendar/zoom-create.php, Teams.php (Microsoft Teams, added December 2026), CloudflareStream.php and calendar/event-hub.php,
      * Transcription.php (AssemblyAI, OpenAI), Translation.php (Anthropic,
      * OpenAI, Google, DeepL, LibreTranslate) and WebPush.php with the push
      * allow-list seeded in full_schema.sql. ExchangeRates.php (the European Central
@@ -559,20 +574,48 @@ final class OutsideServices
         'videoMeetings' => [
             'name'      => 'Video meetings',
             'setUp'     => 'both',
-            'companies' => 'Zoom',
+            'companies' => 'Zoom, or Microsoft (Microsoft Teams)',
             'from'      => 'both',
-            'when'      => 'When a Zoom account is connected, and when a meeting is created for an event. Usually an '
+            'when'      => 'When a Zoom or Microsoft account is connected, and when a meeting is created for an event. Usually an '
                          . 'administrator connects the organisation\'s own Zoom account; where this installation is set '
                          . 'to let each person connect their own Zoom account, any signed-in member can connect theirs on '
-                         . 'their own account page. Either way, the browser of whoever connects is sent to Zoom to agree, '
-                         . 'and the account is connected for one organisation.',
-            'sends'     => 'For a meeting: the event\'s name, when it starts, how long it lasts and its time zone. When '
-                         . 'an account is connected, the portal receives and keeps that Zoom account\'s e-mail address '
-                         . 'and identifier, and the keys that let it act for the account (stored scrambled). When a '
-                         . 'meeting\'s recording is ready, Zoom can tell the portal where it is, if it has been set up '
-                         . 'to. Joining a meeting is between you and Zoom.',
+                         . 'their own account page. A Microsoft Teams meeting is always made in the account of the person '
+                         . 'who creates it, so each person who wants to create one connects their own Microsoft account on '
+                         . 'their own account page. Either way, the browser of whoever connects is sent to Zoom or Microsoft '
+                         . 'to agree, and the account is connected for one organisation.',
+            'sends'     => 'For a meeting: the event\'s name, when it starts, and how long it lasts (to Zoom with its time '
+                         . 'zone, to Microsoft as a start and an end). When an account is connected, the portal receives '
+                         . 'and keeps that account\'s e-mail address and identifier, and the keys that let it act for the '
+                         . 'account (stored scrambled). When a Zoom meeting\'s recording is ready, Zoom can tell the '
+                         . 'portal where it is, if it has been set up to. Joining a meeting is between you and Zoom or '
+                         . 'Microsoft.',
             'why'       => 'To set up the meeting.',
-            'hosts'     => ['api.zoom.us', 'zoom.us'],
+            'hosts'     => ['api.zoom.us', 'zoom.us', 'graph.microsoft.com', 'login.microsoftonline.com', 'teams.microsoft.com', 'teams.live.com'],
+        ],
+        'directorySync' => [
+            'name'      => 'Comparing accounts with your company\'s Microsoft people list',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (Microsoft Entra ID)',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator presses "Run now" on the Directory sync page of an organisation that has switched it on (preview or on).',
+            'sends'     => 'The portal\'s server sends Microsoft the sign-in app\'s own identity and secret, and asks for each person\'s e-mail address and whether their account is switched on. '
+                         . 'Nothing about any member of this portal is sent. The e-mail addresses that come back are compared here and not kept.',
+            'why'       => 'To show who is in the company\'s list without an account here, and to switch off the account of somebody the company has switched off.',
+            'hosts'     => ['graph.microsoft.com', 'login.microsoftonline.com'],
+        ],
+        'documentLinks' => [
+            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (SharePoint, OneDrive), or Google (Google Drive, Docs, Sheets, Slides)',
+            'from'      => 'browser',
+            'when'      => 'Only when somebody clicks a document in the Documents library that an administrator added as a link '
+                         . 'to a file in one of these services. The portal never contacts these companies itself for a link.',
+            'sends'     => 'Nothing from the portal\'s server. The address of the link is stored in the portal and is opened by '
+                         . 'the clicker\'s own browser, which then sends the company that browser\'s usual details (their internet '
+                         . 'address, browser and sign-in with that company) and that the link was followed; the portal\'s own '
+                         . 'address is not sent along. Who may open the file is decided by the company, not the portal.',
+            'why'       => 'So the library can point to a file that is kept there instead of holding a copy.',
+            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com'],
         ],
         'videoUploads' => [
             'name'      => 'Uploading a video',
@@ -655,6 +698,22 @@ final class OutsideServices
                          . 'given up on, and the further tries need the scheduled retry job.',
             'why'       => 'So that another system the organisation uses hears about it straight away.',
             'hosts'     => [],
+        ],
+        'chatAlerts' => [
+            'name'      => 'Chat alerts (Microsoft Teams, Slack or Google Chat)',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (Teams), Slack, or Google (Google Chat), whichever this organisation\'s administrator '
+                         . 'connected a channel of.',
+            'from'      => 'server',
+            'when'      => 'When something the administrator chose happens, such as a new event, a prayer request shared '
+                         . 'with everyone, an expense claim waiting for approval or a new visitor, and when the '
+                         . 'administrator presses "Send a test message".',
+            'sends'     => 'One short notice in fixed words, such as "A new event was published.", sometimes with a '
+                         . 'number (how many visitors are waiting) and a link to a page of this portal. Never a name, a '
+                         . 'title, an amount or anything a person typed, and never the words of a prayer request. The '
+                         . 'channel\'s secret address is kept scrambled on this server and is used only to send.',
+            'why'       => 'So that the people in a team chat hear about it without opening the portal.',
+            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com'],
         ],
         'offsiteBackup' => [
             'name'      => 'Off-site backup',

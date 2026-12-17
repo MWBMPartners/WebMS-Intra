@@ -121,7 +121,7 @@ final class SeriesRepattern
      *   • THIS PAGE SOFT-DELETES (`isDeleted = 1`). No ON DELETE rule fires on
      *     an UPDATE, so all three values behave IDENTICALLY here — every
      *     attached row survives, pointing at a date nobody can see. That is the
-     *     real harm, and it is the same for all 34 tables.
+     *     real harm, and it is the same for all 35 tables.
      *   • The rule only decides what happens if something later really DELETEs
      *     the event row. Then CASCADE takes the rows with it, SET NULL leaves
      *     them findable as belonging to nothing, and 'no rule' leaves a row
@@ -185,9 +185,14 @@ final class SeriesRepattern
         //    `onDelete` is 'no rule' for both, which means the schema never
         //    stops an event row being deleted out from under them. It changes
         //    NOTHING about what this page does — a soft delete fires no ON
-        //    DELETE rule at all, so rows in every one of these 34 tables
+        //    DELETE rule at all, so rows in every one of these 35 tables
         //    survive it equally — but it means a later hard delete would leave
         //    these two tables holding a reference to nothing.
+        // `tblTeamsMeeting` (Microsoft Teams, migration 344) is the same shape as
+        // Zoom's below: `eventID` with no foreign key. Placed HERE, not last, so
+        // the page test's "first, RSVPs and last entry" coverage still names
+        // `tblZoomMeeting` as the last entry.
+        'tblTeamsMeeting'            => ['words' => 'a Microsoft Teams meeting is booked for it', 'onDelete' => 'no rule'],
         'tblEventRSVPs'              => ['words' => 'people have said whether they are coming',   'onDelete' => 'no rule'],
         'tblZoomMeeting'             => ['words' => 'a Zoom meeting is booked for it',            'onDelete' => 'no rule'],
     ];

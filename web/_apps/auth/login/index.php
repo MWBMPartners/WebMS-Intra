@@ -298,7 +298,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- 🏷️ Site branding -->
     <div class="text-center mb-3">
-        <?php echo Site::logoImages((string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:48px;max-width:100%;"', 'mb-2'); ?>
+        <?php // 🖼️ The sign-in logo is the taller one (64px) when the organisation uploaded one; otherwise its header logo at the usual 48px. ?>
+        <?php echo Site::logoImagesFor('signin', (string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:' . (Site::hasSigninLogo() === true ? '64' : '48') . 'px;max-width:100%;"', 'mb-2'); ?>
         <h1 class="h4 mb-0"><?php echo htmlspecialchars(t('auth.sign_in_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-muted small mb-0"><?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></p>
     </div>

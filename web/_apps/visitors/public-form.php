@@ -112,6 +112,8 @@ if ($closedNotice !== '') {
             // After the row is stored, so nobody is told about a visitor who
             // is not there. It never throws.
             VisitorNotice::formSent($siteId);
+            // 💬 Chat alerts: a count only, no name. Never throws, sends after the page ends.
+            \Portal\Core\ChatAlerts::notify('visitor.waiting', ['count' => 1], $siteId);
             $flash = 'Thanks! Someone will be in touch within the next week.';
             $flashType = 'success';
         } catch (\Throwable $e) {

@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\DocumentLinks;
 use Portal\Core\I18n;
 use Portal\Core\LinkedFiles;
 use Portal\Core\Site;
@@ -119,7 +120,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <i class="fa-solid fa-folder me-1"></i>Categories
             </a>
             <a href="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
-                <i class="fa-solid fa-upload me-1"></i>Upload
+                <i class="fa-solid fa-plus me-1"></i>Add document
             </a>
         </div>
     <?php endif; ?>
@@ -145,6 +146,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
+<?php if (count($documents) > 0 && count(array_filter($documents, static fn (array $d): bool => ($d['kind'] ?? 'file') === 'link')) > 0): ?>
+    <p class="small text-muted"><i class="fa-solid fa-link me-1"></i>Documents marked with a SharePoint, OneDrive or Google Drive icon open in that service. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?></p>
+<?php endif; ?>
+
 <?php if (count($documents) === 0): ?>
     <div class="alert alert-info">
         <i class="fa-solid fa-info-circle me-2"></i>No documents available.
@@ -159,7 +164,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="portal-data-list mb-3">
             <?php foreach ($docs as $doc): ?>
                 <?php
-                $isLink = $doc['linkProvider'] !== null;
+                // 🔗 Two kinds of link: one added from the person's own OneDrive or Google Drive (a
+                //    tblDocumentLinks row, D-253) and one whose address was pasted in (its kind is link).
+                $isAccountLink = $doc['linkProvider'] !== null;
                 $sizeKb = round((int) $doc['fileSize'] / 1024);
                 $sizeDisplay = $sizeKb >= 1024 ? round($sizeKb / 1024, 1) . ' MB' : $sizeKb . ' KB';
                 $iconMap = [
@@ -175,6 +182,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     'text/plain' => 'fa-file-lines text-muted',
                 ];
                 $fileIcon = $iconMap[$doc['mimeType'] ?? ''] ?? 'fa-file text-muted';
+                // 🔗 A linked document (SharePoint / OneDrive / Google Drive): no size, its own icon, and an
+                //    "open" button to the other service. The stored address is judged AGAIN here, so a row edited
+                //    by hand can never become a dangerous link.
+                $isPasted    = ($doc['kind'] ?? 'file') === 'link';
+                $isLink      = $isPasted === true || $isAccountLink === true;
+                $linkOpenUrl = $isPasted === true ? DocumentLinks::openAddress($doc['linkUrl'] ?? null) : null;
+                if ($isPasted === true) {
+                    $fileIcon = DocumentLinks::icon($doc['linkService'] ?? null);
+                    $sizeDisplay = DocumentLinks::serviceName($doc['linkService'] ?? null);
+                }
                 ?>
                 <div class="portal-data-row align-items-center">
                     <div class="col-6 col-md-5">
@@ -201,10 +218,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php endif; ?>
                     </div>
                     <div class="col-3 col-md-2 text-end">
-                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isLink === true ? 'Open the linked file' : 'Download'; ?>"<?php echo $isLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
-                            <i class="fa-solid <?php echo $isLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>"></i>
+                        <?php if ($isPasted === true): ?>
+                            <?php if ($linkOpenUrl !== null): ?>
+                                <a href="<?php echo htmlspecialchars($linkOpenUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"
+                                   class="btn btn-sm btn-outline-primary"
+                                   title="Open in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?>"
+                                   aria-label="Open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?> in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?> (opens in a new tab)">
+                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                </a>
+                            <?php endif; ?>
+                        <?php else: ?>
+                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>"<?php echo $isAccountLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
+                            <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>"></i>
                         </a>
-                        <?php if ($isLink === true && (App::isAdmin() === true || App::can(Capabilities::DOCUMENTS_LINK) === true)): ?>
+                        <?php endif; ?>
+                        <?php if ($isAccountLink === true && (App::isAdmin() === true || App::can(Capabilities::DOCUMENTS_LINK) === true)): ?>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/link/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">

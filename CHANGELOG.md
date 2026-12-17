@@ -3,9 +3,51 @@
 
 ## [Unreleased] (alpha)
 
-### Linking files from OneDrive and Google Drive (D-249, D-250)
+### Apps, Settings, logos, integrations and help (17 December 2026)
 
-**D-250:** who may link a file is the permission `documents.link` (role `document_linker`, migration 338, granted to nobody), not a fixed administrator check. Administrators still always may.
+- **"Coming soon" apps (D-251).** An app card may carry `comingSoon`: badge, no Enable button, refused in the handler, always off. Google Meet is listed this way.
+- **Locked settings are shown (not hidden).** Settings topic pages draw topics a person cannot open as locked in the menu, whole read-only sections with a "Locked for you" badge, and each read-only question with the reason.
+- **Apps toggle fixed.** Admin, Apps now redirects after saving, so the card shows the new state at once (the settings array was loaded before the save).
+- **Connection indicator** (`portal-offline.js`) is a floating strip at the top of the page, shown only when offline or when saved changes wait.
+- **Custom logos (D-252, migration 350).** `tblSiteLogos`; `SvgSanitiser` and `PngInspector`; `Site::logoFor()` is the ONE resolver; page `admin/sites/logos`; hard gate `check_logo_one_resolver.py`; test `tools/logo-svg-selftest.php`.
+- **Roles from Microsoft sign-in groups (migration 360).** `Portal\Core\SsoGroupRoles`, page `admin/integrations/sso-groups`, plain guides `admin/integrations/sso-guide/microsoft` and `/google`. Google groups are not built.
+- **Settings suggestions and Advanced tabs (migration 370).** `SettingPickers`, `api/users/suggest`, `suggest-control.php`, `portal-suggest.js`, `portal-settings-tabs.js`.
+- **Chat alerts (migration 380).** `Portal\Core\ChatAlerts` is the ONE sender (Teams, Slack, Google Chat webhooks); app `chat-alerts`, off by default.
+- **Document links (migration 390).** `DocumentLinks` judges SharePoint, OneDrive and Google Drive share addresses; documents gain `kind`, `linkUrl`, `linkService`.
+- **Directory sync (migration 400).** `Portal\Core\DirectorySync`, page `admin/integrations/directory-sync`, run by hand only.
+- **API documentation is an app (D-250, migrations 420-421).** Role `api_user`, permission `api.docs`, app `api-docs`.
+- **Help (migrations 430 and later).** Ten everyday-user guides under `web/_apps/help/`, then the administrator guides.
+- Notes from each package are in `.claude-work/notes-*.md` (limits, what was not run).
+
+### Microsoft Teams meetings for events
+
+- New `Portal\Core\Teams` (Microsoft identity platform v2 code flow, scopes `offline_access OnlineMeetings.ReadWrite
+  User.Read`; Graph `POST /me/onlineMeetings`). Reuses the "Sign in with Microsoft" app (`auth.ms365.*`); no keys of its
+  own. Keys sealed with `SecretSettings::seal()`.
+- Per-person accounts only (owner's choice): `account/integrations/teams` (+ `connect`, `callback`, `disconnect`),
+  `calendar/teams-create`, `calendar/teams-remove`, and a read-only admin guide at `admin/integrations/teams`. App card
+  `teams` (switch `teams.enabled`, shipped off).
+- Removing a meeting deletes it from Teams only when the person pressing is the account it was made in; otherwise the
+  link is removed and the page says the meeting is still in its creator's calendar.
+- The event page has an "Online meeting" card: add/remove buttons for Zoom and Teams (administrator or the event's
+  coordinator, not on imported events) and the join links for signed-in members who can see the event. The Zoom admin
+  page's "meetings cannot yet be created" notice is removed because that became untrue.
+- Migration 344: `tblTeamsAccount`, `tblTeamsMeeting` (unique on `eventID`), routes and settings. Registered in
+  `SeriesRepattern::ATTACHMENTS`, `AccountMerge`, the personal-data catalogue, `GdprEraser`, `DataKinds`, the data copy
+  and `OutsideServices` (video meetings now names Microsoft). Test: `tools/teams-meetings-selftest.php` (no database).
+
+### Emergency shutdown (D-249)
+
+- New page Admin, Maintenance, Emergency shutdown, for global administrators. Switching it on closes the portal with the
+  upgrade's closing page, lets only global administrators sign in, stops e-mail and texts, turns away API keys, public
+  website feeds and scheduled-job addresses, and ends every sign-in. It can first copy the database and the files.
+- A file named `.offline` beside `_core` is a second switch that needs no database. Only deleting it reopens the portal
+  by that route.
+- Migration 340 adds the page's address and the `portal.emergency.active` setting.
+
+### Linking files from OneDrive and Google Drive (D-253, D-254)
+
+**D-254:** who may link a file is the permission `documents.link` (role `document_linker`, migration 338, granted to nobody), not a fixed administrator check. Administrators still always may.
 
 - Documents can hold a link to a file in an administrator's own OneDrive or Google Drive. Only the address, title and the
   company's file name are stored; the file is never copied, sharing is never changed, and a warning plus a tick box

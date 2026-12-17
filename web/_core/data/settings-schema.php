@@ -213,6 +213,7 @@ $keys = [
 
     // ── Places ──
     'geo.autoGeocode'          => $tf,
+    'geo.addressSuggest'       => $tf,
     'geo.cache.retentionDays'  => $int(0, 36500, 'days'),
     'geo.google.apiKey'        => $sec,
     'geo.nominatim.lastCallAt' => $txt(100),
@@ -378,6 +379,7 @@ $keys = [
     'portal.installed_version'          => $txt(100),
     'portal.schema_newest'              => $txt(255),
     'portal.maintenance.active'         => $oz,
+    'portal.emergency.active'           => $oz,
     'portal.maintenance.message'        => $area(),
     'portal.qr.cuercode.api_endpoint'   => $https,
     'portal.qr.cuercode.api_key'        => $sec,
@@ -576,6 +578,10 @@ $keys = [
     'zoom.enabled'       => $oz,
     'zoom.mode'          => $enum(['org' => 'One Zoom account for the organisation', 'user' => 'Each person connects their own']),
     'zoom.webhookSecret' => $sec,
+    // ── Microsoft Teams (no keys of its own: it uses the Microsoft sign-in app's) ──
+    'teams.enabled'      => $oz,
+    // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
+    'chatAlerts.enabled' => $oz,
 
     'activityLog.cleanedThrough' => $txt(100),
 ];
@@ -585,7 +591,7 @@ $keys = [
 $families = [
     ['/^api\..+\.enabled$/i', $tf],
     ['/^(announcements|approvals|discipleship|leadership|salvation)\.enabled$/i', $tf],
-    ['/^(care|directory|praise|projects|reading_plans|resources|rota|service_plans|small-groups|user_reminders|visitors|workflows|livestream)\.enabled$/i', $oz],
+    ['/^(api-docs|care|directory|praise|projects|reading_plans|resources|rota|service_plans|small-groups|user_reminders|visitors|workflows|livestream)\.enabled$/i', $oz],
     ['/^kids\.enabled$/i', $tf],
     ['/\.displayIcon$/i', ['t' => 'icon_class']],
     ['/\.brandColor$/i', ['t' => 'hex_colour']],

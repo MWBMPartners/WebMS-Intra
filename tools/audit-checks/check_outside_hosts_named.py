@@ -180,6 +180,7 @@ NOT_ABOUT_ANYBODY: dict[str, tuple[str, str]] = {
     "www.php.net": (LINK, "A help link on a server-information page."),
     # --- names inside a file format ----------------------------------------------
     "www.w3.org": (NAME_ONLY, "XML and SVG namespace names."),
+    "adaptivecards.io": (NAME_ONLY, "The Adaptive Card format's schema name inside a Teams chat message; it is a label in the message, never contacted."),
     "www.inkscape.org": (NAME_ONLY, "The drawing program's namespace name inside old logo files."),
     "www.sitemaps.org": (NAME_ONLY, "The sitemap file format's namespace name."),
     "schema.org": (NAME_ONLY, "The vocabulary named in a page's search-engine description."),
@@ -245,10 +246,6 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/LinkedFiles.php': 1,
         '_core/OutsideServices.php': 1,
     },
-    '.sharepoint.com': {
-        '_core/LinkedFiles.php': 1,
-        '_core/OutsideServices.php': 1,
-    },
     '.sharepoint.de': {
         '_core/LinkedFiles.php': 1,
         '_core/OutsideServices.php': 1,
@@ -257,22 +254,33 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/LinkedFiles.php': 1,
         '_core/OutsideServices.php': 1,
     },
+    'api.powerplatform.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'apis.google.com': {
         '_apps/documents/link/google.php': 2,
         '_core/OutsideServices.php': 1,
         'public_html/assets/js/file-link-picker.js': 1,
     },
-    'docs.google.com': {
-        '_apps/documents/link/google.php': 1,
-        '_core/LinkedFiles.php': 1,
+    'chat.googleapis.com': {
+        '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
     },
-    'drive.google.com': {
-        '_core/LinkedFiles.php': 1,
+    'hooks.slack.com': {
+        '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
     },
-    'onedrive.live.com': {
-        '_core/LinkedFiles.php': 1,
+    'logic.azure.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'outlook.office.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'webhook.office.com': {
+        '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
     },
     '.amazonaws.com': {
@@ -291,6 +299,35 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_apps/venues/venue.php': 1,
         '_core/OutsideServices.php': 2,
         '_core/partials/location-map-assets.php': 1,
+    },
+    # Document links (December 2026): the portal only STORES these addresses and a person's browser opens them
+    # on a click, so DocumentLinks.php (the one place that judges an address) and OutsideServices.php (the
+    # privacy-page entry 'documentLinks') are the only places that write them.
+    '.sharepoint.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
+    },
+    '1drv.ms': {
+        '_core/DocumentLinks.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'drive.google.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
+    },
+    'docs.google.com': {
+        '_apps/documents/link/google.php': 1,
+        '_core/DocumentLinks.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
+    },
+    'onedrive.live.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'accounts.google.com': {
         '_core/Auth.php': 3,
@@ -391,9 +428,11 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'graph.microsoft.com': {
         '_apps/admin/integrations/index.php': 1,
+        '_core/DirectorySync.php': 1,
         '_core/LinkedFiles.php': 1,
         '_core/Mailer.php': 2,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 4,
+        '_core/Teams.php': 1,
     },
     'hcaptcha.com': {
         '_core/Captcha.php': 3,
@@ -419,15 +458,21 @@ PER_FILE: dict[str, dict[str, int]] = {
     'login.microsoftonline.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 4,
+        '_core/DirectorySync.php': 1,
         '_core/LinkedFiles.php': 1,
         '_core/Mailer.php': 1,
-        '_core/OutsideServices.php': 3,
+        '_core/OutsideServices.php': 5,
+        '_core/Teams.php': 1,
     },
     'maps.googleapis.com': {
         '_core/Geocoder.php': 1,
         '_core/OutsideServices.php': 1,
     },
     'nominatim.openstreetmap.org': {
+        '_core/Geocoder.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'photon.komoot.io': {
         '_core/Geocoder.php': 1,
         '_core/OutsideServices.php': 1,
     },
@@ -538,6 +583,14 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/Livestream.php': 2,
         '_core/OutsideServices.php': 1,
     },
+    'teams.live.com': {
+        '_core/OutsideServices.php': 1,
+        '_core/Teams.php': 1,
+    },
+    'teams.microsoft.com': {
+        '_core/OutsideServices.php': 1,
+        '_core/Teams.php': 1,
+    },
     'zoom.us': {
         '_core/OutsideServices.php': 1,
         '_core/Zoom.php': 2,
@@ -556,7 +609,7 @@ FILE_ENDINGS = {"php", "lock", "json", "txt", "js", "css", "sql", "html", "htm",
 # A whole quoted string is read as a host only when it ends in one of these.
 REAL_TOP_LEVEL = {"com", "net", "org", "io", "dev", "app", "cloud", "co", "us", "uk", "eu", "tv", "me", "info",
                   "biz", "ai", "gov", "edu", "int", "de", "fr", "nl", "be", "ch", "at", "ie", "au", "nz", "ca",
-                  "za", "in", "jp", "invalid", "example"}
+                  "za", "in", "jp", "ms", "invalid", "example"}
 
 LABEL = r"[^\W_](?:[\w-]*[^\W_])?"
 TOP = r"[^\W\d_]{2,}"

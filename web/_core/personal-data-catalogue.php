@@ -983,6 +983,11 @@ return [
                 . 'the reason it is not',
         ],
     ],
+    'tblChatAlertChannel' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A team chat channel an organisation posts short notices into (Chat alerts): the organisation, what the administrator calls the channel, which chat service, the channel\'s secret address (kept scrambled), which notices it gets and the one-word result of the last send. It holds no person\'s details and no account number, and the notices sent are fixed words, counts and a link only. Who added or changed a channel is in the activity log, not here.',
+        'columns'  => [],
+    ],
     'tblNoticeboardFoyer' => [
         'decision' => 'not-personal',
         'reason'   => 'The foyer slideshow\'s secret link, one per organisation (#493 P2b): an organisation, a random '
@@ -1370,6 +1375,21 @@ return [
         'reason'   => "Which role somebody holds, and in which organisation - that is about them, so it goes. The table also carries grantedByID, saying who gave them the role; that is a separate instruction (#516), and it only removes the name.",
         'columns'  => ['userID'],
     ],
+    'tblSsoGroupRoleGrant' => [
+        'decision' => 'erase',
+        'reason'   => 'The portal\'s note of which roles it gave (or, in preview, would give or take away) this person because of their Microsoft sign-in groups. About the person themselves, so it goes with them.',
+        'columns'  => ['userID'],
+    ],
+    'tblDirectorySyncPerson' => [
+        'decision' => 'erase',
+        'reason'   => 'The portal\'s note that this account was matched to the company\'s Microsoft people list (seen there, switched off because of it, or kept on by an administrator). About the person themselves, so it goes with them. It holds no address or name from the directory.',
+        'columns'  => ['userID'],
+    ],
+    'tblSsoGroupRoleMap' => [
+        'decision' => 'unlink',
+        'reason'   => 'An organisation\'s own rule: which Microsoft group gives which role. It names no member; only who wrote it (createdByID) is detached.',
+        'columns'  => ['createdByID'],
+    ],
     'tblUserRolesUnplaced' => [
         'decision' => 'erase',
         'reason'   => 'A parked role key waiting for a global administrator to place it; about the person themselves',
@@ -1679,6 +1699,13 @@ return [
         // the database (`fk_zm_account`). On purpose: see tblZoomMeeting.
         'reason'   => 'The person\'s own connection to Zoom: their Zoom account\'s number and the keys that let the portal act as them. Deleted, and the meetings made through it go with it.',
         'columns'  => ['userID', 'zoomAccountEmail'],
+    ],
+    'tblTeamsAccount' => [
+        'decision' => 'erase',
+        // The links to meetings made through this connection are deleted with
+        // it by the database (`fk_tm_account`). On purpose: see tblTeamsMeeting.
+        'reason'   => 'The person\'s own connection to Microsoft Teams: their Microsoft account\'s identifier and e-mail address, and the keys that let the portal create meetings as them. Deleted, and the links to the meetings made through it go with it.',
+        'columns'  => ['userID', 'teamsAccountEmail'],
     ],
 
     // =========================================================================
@@ -2251,6 +2278,17 @@ return [
         // connection is gone. tools/gdpr-eraser-selftest.php names this as
         // the one allowed case of a delete reaching a kept table.
         'reason'   => 'A Zoom meeting set up from the portal. One made through SOMEBODY ELSE\'s Zoom connection stays, and only who created it is detached. One made through the erased person\'s own connection is a room in their Zoom account, and is deleted together with that connection.',
+        'columns'  => ['createdByID'],
+    ],
+    'tblTeamsMeeting' => [
+        'decision' => 'unlink',
+        // Every Teams connection is one person's own, so a meeting made by the
+        // erased person through their own connection is deleted with that
+        // connection (`fk_tm_account`), as Zoom's is. One they somehow made
+        // through another person's connection cannot happen today (the
+        // create handler only ever uses the presser's own), but if such a row
+        // existed only who created it would be detached.
+        'reason'   => 'A Microsoft Teams meeting linked to an event from the portal. One made through the erased person\'s own Microsoft connection is in their account, and its link is deleted together with that connection; otherwise only who created it is detached.',
         'columns'  => ['createdByID'],
     ],
 
@@ -2907,6 +2945,11 @@ return [
         'decision' => 'not-personal',
         'reason'   => 'The rooms in a venue, with capacity. About a place.',
         'columns'  => ['roomName', 'description'],
+    ],
+    'tblSiteLogos' => [
+        'decision' => 'not-personal',
+        'reason'   => 'Which logo files an organisation uploaded for its header and sign-in pages (names of stored files, shape and mode). The organisation\'s own branding; it names no person.',
+        'columns'  => ['fileName', 'stillFileName'],
     ],
     'tblNewsletterContent' => [
         'decision' => 'not-personal',

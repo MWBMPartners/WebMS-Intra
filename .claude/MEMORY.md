@@ -134,4 +134,4 @@ its own web folder (the table is in `DEV_NOTES.md`).
 4. Update `.claude/HANDOFF.md` so the session can be picked up again after any
    interruption.
 
-- 17 December 2026 — Linked files (D-249): built on `feat/settings-delegation`, committed locally, not pushed, no pull request. Admin-only gate; a capability is a follow-up. Not tried against real Microsoft or Google.
+- 17 December 2026 — Linked files (D-253, D-254): built on `feat/settings-delegation`, committed locally, not pushed, no pull request. Admin-only gate; a capability is a follow-up. Not tried against real Microsoft or Google.

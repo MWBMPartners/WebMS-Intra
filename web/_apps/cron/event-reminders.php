@@ -167,6 +167,8 @@ if ((string) Settings::get('reminders.enabled', '1') !== '1') {
 
 header('Content-Type: text/plain; charset=utf-8');
 $stats = ['24h' => 0, '1h' => 0, 'day' => 0];
+/** @var array<int,int> Events reminded this run in the 24-hour window, by organisation (for ONE chat notice each). */
+$chatEventCount = [];
 
 // 🕰️ NOW, as the database's own UTC clock gives it, read once for the whole
 //    run so that every event is judged against the same moment. Not PHP's
@@ -493,8 +495,15 @@ while ($e = $result->fetch_assoc()) {
     // use-by moment is the START.
     $useBy = MailQueue::useBy($ownDayBegun === true ? (string) $e['startDateTime'] : $eventDay, (string) $e['timezone'], $siteZone);
     $stats['24h'] += sendReminderBatch($mysqli, $e, '24h', $subject, $head . $where . $tail, $head . $tail, $useBy);
+    // 💬 Chat alerts: "an event is coming up" for THIS event's organisation. Fixed words and a
+    //    count only (no title, no place). Never throws; sent when the job ends.
+    //    Counted here and sent ONCE per organisation after the loop, with the real number.
+    $chatEventCount[(int) $e['siteID']] = ($chatEventCount[(int) $e['siteID']] ?? 0) + 1;
 }
 $stmt->close();
+foreach ($chatEventCount as $chatSiteId => $chatCount) {
+    \Portal\Core\ChatAlerts::notify('service.reminder', ['count' => $chatCount], (int) $chatSiteId);
+}
 
 // ─────────────────────────────────────────────────────────────────────
 // 1h window

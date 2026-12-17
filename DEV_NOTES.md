@@ -25662,9 +25662,43 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
 
-## Linked files from OneDrive and Google Drive (D-249)
+## Emergency shutdown (D-249, 17 December 2026)
 
-**D-250: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+- `Maintenance::emergencyState()` is the ONE rule (pure, tested in `tools/emergency-offline-selftest.php`); `isEmergency()`
+  reads the `.offline` file and the loaded `portal.emergency.active` setting. `isActive()` returns true first when it is on,
+  so every existing consumer of the closing gate (index.php, api-docs, public door, health) follows it.
+- A stored value that is not plainly `1` is OFF; the file wins the label when both are set.
+- `Mailer::send()` and `Sms::send()` refuse while it is on. Nothing is queued, so nothing goes out after reopening.
+- **Not verified here (no running portal or MySQL on the build machine):** the real 503 on a page, the button's three steps in
+  order (close, copies, end sign-ins), and `EmergencyFilesBackup::create()` on a real tree. Check those by hand on a
+  test installation before relying on this.
+- The file switch cannot end sign-ins (it cannot write to the database); the shutdown gate itself blocks them.
+
+## Microsoft Teams meetings (December 2026)
+
+- `Portal\Core\Teams` is the ONE place that talks to Microsoft about a Teams meeting. Meetings belong to the person who
+  presses the button (owner's choice), so `tblTeamsAccount.userID` is NOT NULL and there is no organisation account.
+- It reuses the sign-in app (`auth.ms365.tenantID`, `auth.ms365.enduser.clientID` / `clientSecret`), read from the merged
+  settings, which already hold the real secret. A missing or unsafe tenant is "not ready", never `common`.
+- Graph's `onlineMeeting` takes a moment with an offset, not a reading plus a zone, so `meetingPayload()` builds each
+  moment on the EVENT's clock with `I18n::wallClockInstant()`. The test pins the clock-change morning beside the naive
+  two-hour answer.
+- The callback refuses unless the stored state is a non-empty string equal to the returned one AND the account that
+  started is the one signed in. Keys that cannot be sealed are refused, never stored readable.
+- The return address is `PortalAddress::absolute('account/integrations/teams/callback')`, shown on the admin page to
+  copy into Entra. Several organisations at different addresses need one entry each (the wider question of provider
+  return addresses is still open on #536).
+- **Not verified:** nothing here has talked to a real Microsoft tenant, and the database-backed self-tests (data copy,
+  erasure, outside services, series pages) could not run on the build machine (no MySQL).
+
+
+## Packages of 17 December 2026: what was and was not run
+
+Built by parallel agents, each with its own migration range (350 logos, 360 sign-in groups, 370 suggestions, 380 chat alerts, 390 document links, 400 directory sync, 420-421 API docs, 430+ help). **None of the database-backed self-tests or the migration harness ran: the build machine had no MySQL.** Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow before the pull request merges. Each package's limits are in `.claude-work/notes-*.md`. Lessons worth keeping: an agent that commits "only its own hunks" can leave the other half of a feature in the working tree (the Advanced-tabs data hooks were left out of the first commit and found only by reading `git diff`); a directory read that is empty or halved must never switch anybody off; a chat webhook address is a secret and a chat message holds fixed words and a count only; an SVG is re-built from an allow-list, never stored as uploaded.
+
+## Linked files from OneDrive and Google Drive (D-253)
+
+**D-254: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
 
 `Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
 (`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of

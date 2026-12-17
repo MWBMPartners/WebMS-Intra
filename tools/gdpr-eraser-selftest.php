@@ -692,6 +692,9 @@ const CASCADES_INTO_KEPT_TABLES = [
     'tblZoomAccount -> tblZoomMeeting' => 'A meeting made through the erased person\'s own Zoom connection is a room in '
         . 'THEIR Zoom account, which the portal cannot open once the connection is gone. Salem874 decided on 11 October '
         . '2026 that it goes with the connection. A meeting they made through somebody else\'s connection is kept.',
+    'tblTeamsAccount -> tblTeamsMeeting' => 'The same shape as Zoom\'s: a Teams meeting made through the erased person\'s '
+        . 'own Microsoft connection is in THEIR Microsoft account, which the portal cannot reach once the keys are gone, '
+        . 'so its link goes with the connection. Every Teams connection is one person\'s own.',
     // 🧾 Added by #706 (2 November 2026), and the reason it reads oddly is worth
     //    knowing. Which day of a reading plan somebody finished is a record of
     //    what a NAMED PERSON did, so it should go — and it does. But the row

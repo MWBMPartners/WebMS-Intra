@@ -107,6 +107,7 @@ const SECRETS = [
     'tblPushSubscriptions.authKey', 'tblInvitation.tokenHash', 'tblNewsletterRecipient.unsubToken', 'tblNewsletterSubscription.unsubToken',
     'tblUserSmsPreference.verificationCode', 'tblLocalAccounts.passwordHash', 'tblUsers.totpSecret', 'tblPasswordResets.tokenHash',
     'tblSmsMessage.providerRef', 'tblAssetKioskPins.pinHash', 'tblZoomAccount.accessToken', 'tblZoomAccount.refreshToken',
+    'tblTeamsAccount.accessTokenEnc', 'tblTeamsAccount.refreshTokenEnc',
     // #1135: the payment company's own references for a payment (they can be used to look it up there)
     // and the server's path to a giving statement's file.
     'tblPayment.providerRef', 'tblPayment.idempotencyKey', 'tblGivingStatementLog.pdfPath',

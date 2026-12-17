@@ -21,7 +21,6 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Countries;
-use Portal\Core\OrganisationLogo;
 use Portal\Core\ReservedKeys;
 use Portal\Core\Site;
 
@@ -76,26 +75,7 @@ if (is_array($keptForm) === false || $flashType !== 'danger') {
     $keptForm = null;
 }
 
-// The second logo box is offered only once its column exists (migration 331).
-$darkLogoReady = isset($sites[0]) && array_key_exists('logoDarkPath', $sites[0]);
-
-// 🖼️ Each organisation's logo as an address a browser can load, for the
-//    preview in the box. An uploaded logo is stored as a file name.
-$logoPreviews = [];
-foreach ($sites as $previewSite) {
-    $storedLogo = (string) ($previewSite['logoPath'] ?? '');
-    $logoPreviews[(int) $previewSite['siteID']] = [
-        'url'   => $storedLogo === Site::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($storedLogo),
-        'isSet' => $storedLogo !== '' && $storedLogo !== Site::DEFAULT_LOGO_PATH,
-        'darkUrl'   => OrganisationLogo::addressFor((string) ($previewSite['logoDarkPath'] ?? '')),
-        'darkIsSet' => (string) ($previewSite['logoDarkPath'] ?? '') !== '',
-    ];
-}
 $oneOrganisation = Site::nameIsAlsoPortalName(1);
-// The choice is offered only once its column exists (migration 329): before
-// the upgrade has run there is nowhere to keep it.
-$headerChoiceReady = isset($sites[0]) && array_key_exists('headerLogoOnly', $sites[0]);
-
 // 🎨 Page setup
 // #973: "Organisations", the name every sentence in the portal sends people to
 // ("Admin, Organisations"). It was "Site Management" here and "Sites" in the
@@ -259,6 +239,9 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                 <a href="<?php echo htmlspecialchars(Site::url('admin/sites/users'), ENT_QUOTES, 'UTF-8'); ?>?site=<?php echo $sId; ?>" class="btn btn-sm btn-outline-secondary">
                     <i class="fa-solid fa-users me-1"></i> Users
                 </a>
+                <a href="<?php echo htmlspecialchars(Site::url('admin/sites/logos'), ENT_QUOTES, 'UTF-8'); ?>?site=<?php echo $sId; ?>" class="btn btn-sm btn-outline-secondary">
+                    <i class="fa-solid fa-image me-1"></i> Logos
+                </a>
             </div>
         </div>
     </div>
@@ -284,7 +267,7 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                 <?php if ($keptForm !== null): ?>
                 <div class="alert alert-danger" role="alert" id="formRefusal">
                     <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-                    What you typed is still here. If you had chosen a logo file, choose it again.
+                    What you typed is still here.
                 </div>
                 <?php endif; ?>
                 <div class="mb-3">
@@ -309,43 +292,9 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                         organisations may share one.</div>
                 </div>
                 <div class="mb-3">
-                    <label for="formLogoFile" class="form-label">Logo</label>
-                    <div class="mb-2 d-none" id="formLogoPreviewWrap">
-                        <img id="formLogoPreview" alt="The logo in use now" class="border rounded p-1 bg-white" style="max-height:64px;max-width:100%;">
-                    </div>
-                    <input type="file" class="form-control" id="formLogoFile" name="logoFile"
-                           accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="formLogoFileHelp">
-                    <div class="form-text" id="formLogoFileHelp">A PNG, JPEG or WebP picture, 2 MB at most. It is shown on the sign-in page and at the top of every page. Leave this empty to keep the logo as it is.</div>
-                    <div class="form-check mt-2 d-none" id="formStandardLogoWrap">
-                        <input class="form-check-input" type="checkbox" id="formStandardLogo" name="useStandardLogo" value="1">
-                        <label class="form-check-label" for="formStandardLogo">Use the standard logo</label>
-                    </div>
+                    <span class="form-label d-block">Logos</span>
+                    <div class="form-text" id="formLogosHelp">Logos, including dark mode, colour-blind safe and moving versions, are set on their own page: press <strong>Logos</strong> on the organisation's card. If none is uploaded, WebMS-Intra's own logo is used.</div>
                 </div>
-                <?php if ($darkLogoReady === true): ?>
-                <div class="mb-3">
-                    <label for="formLogoDarkFile" class="form-label">Logo for dark backgrounds (optional)</label>
-                    <div class="mb-2 d-none" id="formLogoDarkPreviewWrap">
-                        <img id="formLogoDarkPreview" alt="The logo in use now in dark mode" class="border rounded p-1 bg-dark" style="max-height:64px;max-width:100%;">
-                    </div>
-                    <input type="file" class="form-control" id="formLogoDarkFile" name="logoDarkFile"
-                           accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="formLogoDarkFileHelp">
-                    <div class="form-text" id="formLogoDarkFileHelp">The same logo with light lettering, shown instead when somebody uses dark mode. Same kinds of picture, 2 MB at most. With none, your logo is shown on a light patch in dark mode so that it can still be read. It is only used when a logo is uploaded above.</div>
-                    <div class="form-check mt-2 d-none" id="formRemoveDarkLogoWrap">
-                        <input class="form-check-input" type="checkbox" id="formRemoveDarkLogo" name="removeDarkLogo" value="1">
-                        <label class="form-check-label" for="formRemoveDarkLogo">Remove the logo for dark backgrounds</label>
-                    </div>
-                </div>
-                <?php endif; ?>
-                <?php if ($headerChoiceReady === true): ?>
-                <div class="mb-3">
-                    <label for="formHeaderBrand" class="form-label">At the top of every page, show</label>
-                    <select class="form-select" id="formHeaderBrand" name="headerBrand" aria-describedby="formHeaderBrandHelp">
-                        <option value="both">Logo and name</option>
-                        <option value="logo">Logo only</option>
-                    </select>
-                    <div class="form-text" id="formHeaderBrandHelp">"Logo only" suits a logo that already has the name in it. The name is still read out to people who use a screen reader. If no logo of your own is uploaded, or the logo cannot be loaded, the name is shown as usual.</div>
-                </div>
-                <?php endif; ?>
                 <div class="mb-3">
                     <label for="formPrimaryColor" class="form-label">Primary Colour</label>
                     <input type="color" class="form-control form-control-color" id="formPrimaryColor"
@@ -431,36 +380,13 @@ function suggestedZone() {
     return '';
 }
 
-// 🖼️ Each organisation's current logo, for the preview. Filled by PHP, because
-//    an uploaded logo's address is worked out on the server.
-var logoPreviews = <?php echo json_encode((object) $logoPreviews, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+// The note that the name is also the portal's name, shown for organisation 1 only.
 function showLogoFor(siteID) {
-    var info = logoPreviews[siteID] || { url: null, isSet: false };
-    var img = document.getElementById('formLogoPreview');
-    if (info.url) { img.setAttribute('src', info.url); } else { img.removeAttribute('src'); }
-    document.getElementById('formLogoPreviewWrap').classList.toggle('d-none', !info.url);
-    document.getElementById('formStandardLogoWrap').classList.toggle('d-none', !info.isSet);
-    document.getElementById('formLogoFile').value = '';
-    document.getElementById('formStandardLogo').checked = false;
-    if (document.getElementById('formLogoDarkFile')) {
-        var darkImg = document.getElementById('formLogoDarkPreview');
-        if (info.darkUrl) { darkImg.setAttribute('src', info.darkUrl); } else { darkImg.removeAttribute('src'); }
-        document.getElementById('formLogoDarkPreviewWrap').classList.toggle('d-none', !info.darkUrl);
-        document.getElementById('formRemoveDarkLogoWrap').classList.toggle('d-none', !info.darkIsSet);
-        document.getElementById('formLogoDarkFile').value = '';
-        document.getElementById('formRemoveDarkLogo').checked = false;
-    }
     var also = document.getElementById('formSiteNameAlso');
     if (also) { also.classList.toggle('d-none', String(siteID) !== '1'); }
 }
 
-function setHeaderBrand(value) {
-    var box = document.getElementById('formHeaderBrand');
-    if (box) { box.value = value === 'logo' ? 'logo' : 'both'; }
-}
-
 function resetSiteForm() {
-    setHeaderBrand('both');
     document.getElementById('formSiteID').value = '';
     document.getElementById('formSiteName').value = '';
     document.getElementById('formSiteKey').value = '';
@@ -483,8 +409,6 @@ function editSite(site) {
     document.getElementById('formSiteKey').value = site.siteKey || '';
     document.getElementById('formHostPattern').value = site.hostPattern || '';
     showLogoFor(site.siteID || '');
-    // A stored row has headerLogoOnly; a form kept after a refusal has headerBrand.
-    setHeaderBrand(site.headerBrand || (String(site.headerLogoOnly) === '1' ? 'logo' : 'both'));
     document.getElementById('formFaviconPath').value = site.faviconPath || '';
     document.getElementById('formPrimaryColor').value = site.primaryColor || '#5e6ad2';
     document.getElementById('formCopyrightOrg').value = site.copyrightOrg || '';

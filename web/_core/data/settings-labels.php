@@ -117,6 +117,9 @@ $groups = [
     'workflows'       => ['Approval workflows', 'Multi-step approval of things such as announcements.'],
     'worship'         => ['Worship presentation', 'Song words on screen during a service.'],
     'zoom'            => ['Zoom', 'Creating Zoom meetings for events.'],
+    'api-docs'        => ['API documentation', 'The page that explains how to use the portal\'s API, and who may read it.'],
+    'teams'           => ['Microsoft Teams', 'Creating Microsoft Teams meetings for events, in the account of the person who presses the button.'],
+    'chatAlerts'      => ['Chat alerts', 'Posting short notices into a Teams, Slack or Google Chat channel.'],
 ];
 
 $s = [];
@@ -125,7 +128,7 @@ $s = [];
 //    menu, its icon and its colour. They are written once here, for a list of
 //    apps given by hand, so only keys that are really seeded get a label.
 $appNames = [
-    'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
+    'api-docs' => 'API documentation', 'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
     'assets' => 'Equipment and assets', 'attendance' => 'Attendance', 'calendar' => 'Calendar',
     'care' => 'Care register', 'cfstream' => 'Video hosting (Cloudflare Stream)', 'chat' => 'Livestream chat',
     'directory' => 'Member directory', 'discipleship' => 'Discipleship', 'documents' => 'Documents',
@@ -141,21 +144,21 @@ $appNames = [
     'tasks' => 'Tasks', 'transcription' => 'Transcription', 'translation' => 'Translation',
     'user_reminders' => 'Member reminders', 'venues' => 'Venues', 'visitors' => 'Visitors',
     'w3w' => 'what3words', 'webhooks' => 'Webhooks', 'workflows' => 'Approval workflows',
-    'worship' => 'Worship presentation', 'zoom' => 'Zoom',
+    'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams', 'chatAlerts' => 'Chat alerts',
 ];
 
-$switchable = 'ai_assist announcements approvals assets attendance calendar care cfstream chat directory discipleship'
+$switchable = 'ai_assist api-docs announcements approvals assets attendance calendar care cfstream chat directory discipleship'
     . ' documents expenses forms giving invites kids leadership livestream milestones monitoring newsletter'
     . ' noticeboard offboarding payments photos praise prayer-requests projects push reading_plans recordings'
     . ' reminders reports resources rota salvation service_plans small-groups sms tasks transcription translation'
-    . ' user_reminders venues visitors w3w webhooks workflows worship zoom';
+    . ' user_reminders venues visitors w3w webhooks workflows worship zoom teams chatAlerts';
 foreach (explode(' ', $switchable) as $app) {
     $s[$app . '.enabled'] = [$appNames[$app] . ': switched on', 'Whether ' . $appNames[$app] . ' is switched on.'];
 }
 
 $named = 'ai_assist announcements approvals attendance calendar care directory discipleship documents expenses giving'
     . ' invites leadership livestream milestones newsletter noticeboard offboarding payments photos praise projects'
-    . ' reading_plans recordings resources rota service_plans small-groups sms tasks transcription translation visitors zoom';
+    . ' reading_plans recordings resources rota service_plans small-groups sms tasks transcription translation visitors zoom teams chatAlerts';
 foreach (explode(' ', $named) as $app) {
     $s[$app . '.displayName'] = [$appNames[$app] . ': name in the menu', 'The name people see for this app in the menu and on the dashboard.'];
     $s[$app . '.displayIcon'] = [$appNames[$app] . ': icon', 'The small picture shown beside this app\'s name, written as a Font Awesome icon name.'];
@@ -200,7 +203,7 @@ $apiAreas = [
     'tasks'           => ['tasks', ['complete' => 'mark as done', 'create' => 'create', 'delete' => 'delete', 'list' => 'read the list of']],
     'tours'           => ['guided tours', ['active' => 'check for', 'complete' => 'record the end of']],
     'translation'     => ['translations', ['content' => 'request']],
-    'users'           => ['user accounts', ['create' => 'create', 'list' => 'read the list of', 'update' => 'change']],
+    'users'           => ['user accounts', ['create' => 'create', 'list' => 'read the list of', 'suggest' => 'suggest names from', 'update' => 'change']],
     'venues'          => ['venues', ['availability' => 'read the availability of', 'check' => 'check bookings of']],
     'worship'         => ['the worship screen', ['advance' => 'move on the slides on', 'state' => 'read what is showing on']],
 ];
@@ -374,6 +377,7 @@ $s += [
     'forms.responseRetentionDays' => ['Keep form answers for', 'A number of days intended for clearing out old form answers.' . $unused],
 
     'geo.autoGeocode'          => ['Find map positions automatically', 'Whether the portal looks up the map position of an address by itself when the address is saved.'],
+    'geo.addressSuggest'       => ['Suggest addresses as people type', 'Whether address boxes offer suggestions while somebody types. This sends the half-typed address to an outside company (Photon, which uses OpenStreetMap data); it is off unless a global administrator switches it on.'],
     'geo.cache.retentionDays'  => ['Remember map look-ups for', 'How many days the answer to an address look-up is remembered before it is deleted.'],
     'geo.google.apiKey'        => ['Google Maps key', 'The secret key for looking up addresses with Google.'],
     'geo.nominatim.lastCallAt' => ['Last OpenStreetMap look-up', 'When the portal last asked OpenStreetMap for an address, so it does not ask too often; the portal looks after this itself.'],
@@ -524,6 +528,7 @@ $s += [
     'portal.installed_version'       => ['Database version', 'The portal version the database was last upgraded to; the portal looks after this itself.'],
     'portal.maintenance.active'      => ['Maintenance mode', 'When on (1), the portal shows a "back shortly" page to everybody except administrators.'],
     'portal.maintenance.message'     => ['Maintenance message', 'The message shown on the "back shortly" page.'],
+    'portal.emergency.active'        => ['Emergency shutdown', 'When on (1), the portal is offline for everybody except global administrators. Switched only from Admin, Maintenance, Emergency shutdown.'],
     'portal.qr.cuercode.api_endpoint' => ['CuerCode address', 'The web address of the CuerCode QR code service.'],
     'portal.qr.cuercode.api_key'     => ['CuerCode key', 'The secret key for the CuerCode QR code service.'],
     'portal.qr.provider'             => ['How QR codes are made', 'Whether QR codes are drawn by the portal itself (local) or by CuerCode.'],

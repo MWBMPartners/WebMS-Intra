@@ -619,7 +619,7 @@ ok('B02 an ordinary member is turned away', in_array($m['status'], [302, 403, 40
 $m = req($member, 'GET', '/account/integrations/files/connect?provider=microsoft');
 ok('B03 an ordinary member cannot start a connection', $m['status'] !== 302 || str_contains($m['location'], 'login.microsoftonline.com') === false, $m['location']);
 
-// D-250: a member holding the Document Linker role (the `documents.link` permission) may link files
+// D-254: a member holding the Document Linker role (the `documents.link` permission) may link files
 // without being an administrator; taken away again at once, because later checks need the plain member.
 $role = one('SELECT roleID FROM tblRoles WHERE siteID = ? AND roleKey = ?', 'is', [$site, 'document_linker']);
 ok('B03a the Document Linker role is seeded for the organisation', $role !== null);
