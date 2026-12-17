@@ -553,7 +553,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 
     <?php echo Asset::sortableJs(); ?>
-    <script src="/assets/js/report-builder.js" defer></script>
+    <script src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/report-builder.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 <?php endif; ?>
 
 <?php

@@ -454,6 +454,8 @@ attendance-report-browser|node tools/attendance-report-browser-selftest.mjs
 noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs
+asset-version|php tools/asset-version-selftest.php
+asset-cache-busting-browser|node tools/asset-cache-busting-selftest.mjs
 page-headers-browser|node tools/page-headers-wrap-selftest.mjs
 conditional-fields-browser|node tools/conditional-fields-selftest.mjs
 data-list-fits-browser|node tools/data-list-fits-selftest.mjs

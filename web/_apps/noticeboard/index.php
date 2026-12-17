@@ -450,8 +450,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
      load BEFORE noticeboard.css so the faces exist before anything renders
      text with them; supersedes the generated CSS's CSP-blocked Google Fonts
      @import (see the fonts-selfhost.css header). -->
-<link rel="stylesheet" href="/assets/noticeboard/fonts-selfhost.css">
-<link rel="stylesheet" href="/assets/noticeboard/noticeboard.css">
+<link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/noticeboard/fonts-selfhost.css'), ENT_QUOTES, 'UTF-8'); ?>">
+<link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/noticeboard/noticeboard.css'), ENT_QUOTES, 'UTF-8'); ?>">
 <!-- 🔒 #575: the bundle below can fetch Babel (a compiler) from a public server
      (unpkg.com) with NO fingerprint, but only when window.Babel is missing and a
      template uses an <x-import> of a .jsx or .tsx file. Nothing in the portal
@@ -472,9 +472,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     }
   };
 </script>
-<script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="/assets/vendor/react/react-18.3.1.production.min.js" defer></script>
-<script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="/assets/vendor/react/react-dom-18.3.1.production.min.js" defer></script>
-<script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="/assets/noticeboard/noticeboard.noeval.js" defer></script>
+<script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/vendor/react/react-18.3.1.production.min.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+<script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/vendor/react/react-dom-18.3.1.production.min.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+<script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/noticeboard/noticeboard.noeval.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 
 <?php
 // 💡🔔 #1257 B4: the member's two small extras under the board — suggest a notice, and the opt-in alerts for THIS board.

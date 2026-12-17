@@ -176,6 +176,9 @@ def stub_problem(page: Path) -> str | None:
     except OSError:
         return f"{page.name}: cannot be read, so the Babel exemption cannot be proved"
     # PHP blocks first (their own comments and the nonce's '>' go with them), then HTML comments.
+    # An address printed through Asset::url() (#1249) is read as the address itself,
+    # or the strip below would take the bundle's file name out of its own tag.
+    raw = re.sub(r"<\?php echo htmlspecialchars\(\\Portal\\Core\\Asset::url\('([^']+)'\), ENT_QUOTES, 'UTF-8'\); \?>", r"\1", raw)
     code = re.sub(r"<\?(?:php|=).*?\?>", "", raw, flags=re.DOTALL)
     code = re.sub(r"<!--.*?-->", "", code, flags=re.DOTALL)
     bundle = re.search(r"<script\b[^>]*" + re.escape(BABEL_BUNDLE_NAME) + r"[^>]*>", code, re.IGNORECASE)

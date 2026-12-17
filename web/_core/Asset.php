@@ -225,6 +225,95 @@ class Asset
     private const CDN_SWAGGER_PRESET =
         'https://cdn.jsdelivr.net/npm/swagger-ui-dist@' . self::SWAGGER_VERSION . '/swagger-ui-standalone-preset.js';
 
+    // 🏷️ ===========================================================================
+    // An address that changes when the file does (#1249)
+    // ===========================================================================
+
+    /** @var array<string,string> What url() has already worked out in this request. */
+    private static array $versioned = [];
+
+    /**
+     * The address of one of the portal's own files, with a short fingerprint of
+     * its contents on the end: /assets/css/portal.css?v=1a2b3c4d5e6f.
+     *
+     * WHY. A browser (and the portal's service worker) keeps a stylesheet or a
+     * script for as long as its address stays the same. After an upgrade the
+     * pages are new and the address is not, so people got new pages drawn with
+     * the old stylesheet until they thought to force a reload. A fingerprint of
+     * the CONTENTS changes exactly when the file does and at no other time, so
+     * it needs no version number to remember and no step at release time.
+     *
+     * TRIED AND REJECTED: the file's modification time (an FTP upload can keep
+     * the old time, or give every file a new one), and the portal's version
+     * number (two builds of one version, which is what a pilot gets).
+     *
+     * A file that is not there, or cannot be read, keeps its address unchanged:
+     * a wrong guess must never turn a working address into a different one.
+     * Every page of the portal calls this for a handful of small files, so the
+     * answer is kept for the rest of the request.
+     *
+     * The .htaccess needs no change: a query string plays no part in deciding
+     * whether a file exists.
+     *
+     * NOT for fonts: a font's address is also written inside its stylesheet,
+     * and a preload for a different address would fetch the font twice.
+     *
+     * @param string $path A web-root-relative path, such as /assets/js/portal.js
+     */
+    public static function url(string $path): string
+    {
+        if (isset(self::$versioned[$path]) === true) {
+            return self::$versioned[$path];
+        }
+        $answer = $path;
+        if (defined('PORTAL_WEBROOT') === true
+            && str_starts_with($path, '/') === true
+            && str_contains($path, '..') === false
+            && strpbrk($path, "?#\0") === false
+        ) {
+            $file = PORTAL_WEBROOT . str_replace('/', DIRECTORY_SEPARATOR, $path);
+            $hash = (is_file($file) === true && is_readable($file) === true) ? @hash_file('xxh3', $file) : false;
+            if (is_string($hash) === true) {
+                $answer = $path . '?v=' . substr($hash, 0, 12);
+            }
+        }
+        return self::$versioned[$path] = $answer;
+    }
+
+    /**
+     * The address the service worker is registered at.
+     *
+     * A browser installs a service worker again when its file or its address
+     * changes, and the worker names its store after the fingerprint here. The
+     * fingerprint covers sw.js AND the files it stores when it installs, so
+     * changing any of them gives a new worker with a new, empty store. Keep
+     * the list in step with PRECACHE_ASSETS in web/public_html/sw.js; the
+     * manifest is left out because it is written per organisation by PHP.
+     */
+    public static function serviceWorkerUrl(): string
+    {
+        if (defined('PORTAL_WEBROOT') === false) {
+            return '/sw.js';
+        }
+        $all = '';
+        foreach ([
+            '/sw.js',
+            '/offline/index.php',
+            '/assets/css/portal.css',
+            '/assets/js/portal.js',
+            '/assets/images/logo.svg',
+            '/assets/images/avatar-placeholder.svg',
+        ] as $path) {
+            $file = PORTAL_WEBROOT . str_replace('/', DIRECTORY_SEPARATOR, $path);
+            $hash = is_file($file) === true ? @hash_file('xxh3', $file) : false;
+            if ($path === '/sw.js' && is_string($hash) === false) {
+                return '/sw.js';
+            }
+            $all .= $path . ':' . (is_string($hash) === true ? $hash : '-') . "\n";
+        }
+        return '/sw.js?v=' . substr(hash('xxh3', $all), 0, 12);
+    }
+
     // 🏗️ ===========================================================================
     // Public API – generic tag builders
     // ===========================================================================
@@ -260,7 +349,7 @@ class Asset
         // 🔄 Name the local copy. This was an onerror="..." handler, which
         //    browsers refuse on a page with the standard header (#625, and
         //    the file heading). The listener reads this attribute instead.
-        $tag .= ' data-asset-fallback="' . self::esc($localPath) . '"';
+        $tag .= ' data-asset-fallback="' . self::esc(self::url($localPath)) . '"';
 
         $tag .= '>';
 
@@ -316,7 +405,7 @@ class Asset
         if ($localPath === '') {
             return $tag . '></script>';
         }
-        $tag .= ' data-asset-fallback="' . self::esc($localPath) . '"';
+        $tag .= ' data-asset-fallback="' . self::esc(self::url($localPath)) . '"';
         if ($testGlobal !== '') {
             $tag .= ' data-asset-global="' . self::esc($testGlobal) . '"';
         }
@@ -470,7 +559,7 @@ class Asset
      */
     public static function portalCss(): string
     {
-        return '<link rel="stylesheet" href="' . self::esc(self::LOCAL_PORTAL_CSS) . '">';
+        return '<link rel="stylesheet" href="' . self::esc(self::url(self::LOCAL_PORTAL_CSS)) . '">';
     }
 
     /**
@@ -489,7 +578,7 @@ class Asset
     {
         return '<link rel="preload" href="' . self::esc(self::LOCAL_BRAND_FONT_PRELOAD)
              . '" as="font" type="font/woff2" crossorigin="anonymous">'
-             . '<link rel="stylesheet" href="' . self::esc(self::LOCAL_BRAND_FONTS_CSS) . '">';
+             . '<link rel="stylesheet" href="' . self::esc(self::url(self::LOCAL_BRAND_FONTS_CSS)) . '">';
     }
 
     /**
@@ -604,9 +693,9 @@ class Asset
     public static function swaggerUiLocalTags(): array
     {
         return [
-            'css'    => '<link rel="stylesheet" href="' . self::esc(self::LOCAL_SWAGGER_CSS) . '">',
-            'js'     => '<script src="' . self::esc(self::LOCAL_SWAGGER_JS) . '"></script>',
-            'preset' => '<script src="' . self::esc(self::LOCAL_SWAGGER_PRESET) . '"></script>',
+            'css'    => '<link rel="stylesheet" href="' . self::esc(self::url(self::LOCAL_SWAGGER_CSS)) . '">',
+            'js'     => '<script src="' . self::esc(self::url(self::LOCAL_SWAGGER_JS)) . '"></script>',
+            'preset' => '<script src="' . self::esc(self::url(self::LOCAL_SWAGGER_PRESET)) . '"></script>',
         ];
     }
 
@@ -620,17 +709,17 @@ class Asset
      */
     public static function portalJs(): string
     {
-        return '<script src="' . self::esc(self::LOCAL_PORTAL_JS) . '" defer></script>'
+        return '<script src="' . self::esc(self::url(self::LOCAL_PORTAL_JS)) . '" defer></script>'
              . "\n"
              // 🪟 Portal.Confirm — themed confirm modal replacement (#244).
              //    Loaded AFTER Bootstrap JS (which is required) and before
              //    custom page scripts so data-confirm form interception is
              //    in place by the time any handler binds.
-             . '<script src="/assets/js/portal-confirm.js" defer></script>'
+             . '<script src="' . self::esc(self::url('/assets/js/portal-confirm.js')) . '" defer></script>'
              . "\n"
              // 🎯 Portal.Tour — "what's new" tour playback (#253). Auto-fetches
              //    the active tour for the user on authenticated pages.
-             . '<script src="/assets/js/portal-tour.js" defer></script>';
+             . '<script src="' . self::esc(self::url('/assets/js/portal-tour.js')) . '" defer></script>';
     }
 
     // 🛡️ ===========================================================================

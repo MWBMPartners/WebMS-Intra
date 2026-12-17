@@ -104,14 +104,14 @@ $productName   = Site::productName();
 
 <!-- 📥 Offline queue (#233) — IndexedDB-backed write buffer for forms with
      data-offline-queueable. Auto-drains on `online` event + visibilitychange. -->
-<script defer src="/assets/js/portal-offline.js"></script>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-offline.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
 <!-- 🖱️ Small actions asked for by a data- attribute (#625): "send this form
      when the choice changes" and "select this text on click". They used to be
      handlers written on the element (onchange="...", onclick="..."), which
      browsers have refused on every page with this header since #144. A script
      file from the portal's own address is allowed. -->
-<script defer src="/assets/js/portal-actions.js"></script>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-actions.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
 <!-- 💾 Saved drafts for signed-in members, and "you have unsaved changes" (#1263 M27, A20;
      D-273, D-277). Does nothing unless a form carries data-portal-draft or
@@ -135,7 +135,7 @@ $productName   = Site::productName();
 //    for a name in a page can be answered by a comment mentioning it. Keep
 //    notes for developers out of what is served.
 ?>
-<script defer src="/assets/js/portal-translate.js"></script>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-translate.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
 <?php
 // 🐛 Debug panel (only renders for admins with ?debug=true)
@@ -295,12 +295,12 @@ if (($pageSection ?? '') === 'calendar') {
     </div>
 </aside>
 </div><?php // closes .portal-bottom-notices, opened above the cookie banner ?>
-<script defer src="/assets/js/pwa-install.js"></script>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/pwa-install.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
 <!-- 📱 PWA: Service Worker registration -->
 <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    navigator.serviceWorker.register(<?php echo json_encode(\Portal\Core\Asset::serviceWorkerUrl(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>, { scope: '/' }).catch(function () {});
 }
 </script>
 

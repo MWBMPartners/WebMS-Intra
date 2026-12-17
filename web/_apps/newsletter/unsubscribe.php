@@ -87,7 +87,7 @@ if ($userId > 0 && $siteId > 0) {
     ?>
 
 <meta name="robots" content="noindex, nofollow">
-<link rel="stylesheet" href="/assets/css/print.css">
+<link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/css/print.css'), ENT_QUOTES, 'UTF-8'); ?>">
 <style>
 body { font-family: Arial, sans-serif; max-width: 480px; margin: 80px auto; padding: 24px; text-align: center; color: #1b2330; }
 h1 { color: #5e6ad2; }

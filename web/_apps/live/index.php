@@ -60,7 +60,7 @@ if ($livePushPublicKey !== ''):
 <div class="mb-3" data-push-optin
      data-vapid-key="<?php echo htmlspecialchars($livePushPublicKey, ENT_QUOTES, 'UTF-8'); ?>"
      data-channels="livestream"></div>
-<script src="/assets/js/push-subscribe.js" defer></script>
+<script src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/push-subscribe.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 <?php endif; ?>
 
 <?php if ($live !== null):
@@ -179,7 +179,7 @@ if ($widgetEventId > 0) {
     $eventOk = LiveChat::eventOpenToViewer($mysqli, $siteId, $widgetEventId, false);
     if ($eventOk === true): ?>
     <div class="mt-3" data-livechat-widget data-event-id="<?php echo (int) $widgetEventId; ?>"></div>
-    <script src="/assets/js/livechat-widget.js" defer></script>
+    <script src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/livechat-widget.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 <?php endif;
 }
 ?>

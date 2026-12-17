@@ -2163,6 +2163,14 @@ jobs:
         if: always()
         run: python3 -I tools/audit-checks/check_clock_time_not_a_moment.py
 
+      # 🏷️ #1249. A stylesheet or script address without the fingerprint of its
+      #    contents works in every test and goes wrong only after an upgrade,
+      #    as a new page drawn with the old file.
+      - name: 'Stylesheets and scripts carry their fingerprint (hard gate, #1249)'
+        id: assets_versioned
+        if: always()
+        run: python3 -I tools/audit-checks/check_assets_versioned.py
+
       # 🕐 #785. The same mistake on the way IN, which is the worse direction:
       #    a reader shows a wrong hour until somebody fixes it, a writer stores
       #    it for ever. A handler that builds a moment from a posted reading,

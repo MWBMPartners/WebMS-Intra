@@ -1136,8 +1136,8 @@ if ($only === []) {
     ok('F05 every address in the page head, the menu and the footer keeps the part, or is a real file with none (' . $verdict['judged'] . ' read)', $verdict['judged'] >= 40 && wrong($verdict) === '', $verdict['judged'] . ' read; ' . wrong($verdict));
     ok('F06 the header prints the organisation\'s front address once, for the script files', substr_count($front['body'], '<meta name="portal-base" content="' . B . '/">') === 1 && substr_count($front['body'], 'name="portal-base"') === 1,
         'found ' . substr_count($front['body'], 'name="portal-base"') . ' such tag(s)');
-    ok('F07 the files the web server answers itself keep their plain addresses (the stylesheet, portal.js, the service worker)', str_contains($front['body'], '"/assets/js/portal-confirm.js"') === true
-        && str_contains($front['body'], "register('/sw.js'") === true && str_contains($front['body'], B . '/assets/') === false && str_contains($front['body'], B . '/sw.js') === false);
+    ok('F07 the files the web server answers itself keep their plain addresses (the stylesheet, portal.js, the service worker)', str_contains($front['body'], '"/assets/js/portal-confirm.js?v=') === true
+        && str_contains($front['body'], 'register("/sw.js?v=') === true && str_contains($front['body'], B . '/assets/') === false && str_contains($front['body'], B . '/sw.js') === false);
     $manifest = '<link rel="manifest" href="/manifest.json">';
     ok('F08 the installable-app description keeps its one plain address, as the header\'s note says', substr_count($front['body'], $manifest) === 1 && in_array('/manifest.json', array_column($excusedLines, 'address'), true) === true
         && in_array('/manifest.json', addressesIn($front['body']), true) === false, 'printed ' . substr_count($front['body'], $manifest) . ' time(s)');

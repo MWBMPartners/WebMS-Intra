@@ -170,7 +170,7 @@ $serviceDate   = htmlspecialchars(date('l, j F Y', strtotime((string) $plan['ser
          shared by the church itself, not content meant for search engines. -->
     <meta name="robots" content="noindex, nofollow, noai, noimageai">
     <meta http-equiv="Cache-Control" content="no-cache">
-    <link rel="stylesheet" href="/assets/css/portal.css">
+    <link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/css/portal.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <style>
         body { margin: 0; font-family: Georgia, "Times New Roman", serif; background: #f8f9fa; color: #1b2330; }
         .os-hero { background: #0d6efd; color: #fff; padding: 2.5rem 1rem; text-align: center; }

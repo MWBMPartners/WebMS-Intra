@@ -80,7 +80,7 @@ $portalName = (string) (App::settings()['site']['name'] ?? 'Portal');
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title><?php echo htmlspecialchars((string) $plan['title'], ENT_QUOTES, 'UTF-8'); ?></title>
-<link rel="stylesheet" href="/assets/css/print.css">
+<link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/css/print.css'), ENT_QUOTES, 'UTF-8'); ?>">
 <style>
 body { font-family: Georgia, "Times New Roman", serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1b2330; line-height: 1.5; }
 h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }

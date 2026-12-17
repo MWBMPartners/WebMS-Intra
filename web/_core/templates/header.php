@@ -381,7 +381,7 @@ header("Content-Security-Policy: default-src 'self'; "
     </script>
 
     <!-- 🖨️ Print stylesheet (#241). Activated by @media print + .print-view body class. -->
-    <link rel="stylesheet" href="/assets/css/print.css" media="print">
+    <link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/css/print.css'), ENT_QUOTES, 'UTF-8'); ?>" media="print">
 <?php
 // The second link below is switched off (`disabled`), so a browser never
 // fetches it. It carried onload="this.media='not all'" until #625. That
@@ -392,7 +392,7 @@ header("Content-Security-Policy: default-src 'self'; "
 // link itself is left exactly as it was. This note is a PHP comment so that
 // it is not sent to every browser.
 ?>
-    <link rel="stylesheet" href="/assets/css/print.css" media="screen" disabled>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/css/print.css'), ENT_QUOTES, 'UTF-8'); ?>" media="screen" disabled>
 </head>
 <body data-portal-name="<?php echo htmlspecialchars((string) ($SETTINGS['site']['name'] ?? 'Portal'), ENT_QUOTES, 'UTF-8'); ?>" data-print-date="<?php echo htmlspecialchars(date('Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>" data-portal-authenticated="<?php echo \Portal\Core\Auth::check() === true ? '1' : '0'; ?>">
 

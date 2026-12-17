@@ -257,10 +257,11 @@ async function main() {
         process.exit(2);
     }
     const swSource = await readFile(swPath, 'utf8');
-    /* The cache name sw.js uses, READ OUT OF sw.js rather than typed here, so
+    /* The cache name sw.js uses when registered with no ?v= (which is how
+       this test registers it, #1249), READ OUT OF sw.js rather than typed here, so
        a future version bump cannot leave this test looking in an empty store
        and reporting "nothing kept" for the wrong reason. */
-    const cacheName = (swSource.match(/var CACHE_VERSION = '([^']+)'/) || [])[1];
+    const cacheName = (swSource.match(/return match \? 'portal-a-' \+ match\[1\] : '([^']+)';/) || [])[1];
     if (typeof cacheName !== 'string') {
         console.error(`REFUSED: could not read CACHE_VERSION out of ${swPath}.`);
         process.exit(2);

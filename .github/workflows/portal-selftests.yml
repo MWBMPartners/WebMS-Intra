@@ -2931,6 +2931,20 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_pagerule < web/_sql/full_schema.sql > /dev/null
           php -d memory_limit=512M tools/page-rule-selftest.php
 
+      # 🏷️ Stylesheets and scripts carry a fingerprint of their contents (#1249).
+      #    The browser half starts from the service worker a pilot installation
+      #    had, which it reads out of git, so that one commit is fetched first
+      #    (the checkout is shallow).
+      - name: 'Asset fingerprints (#1249)'
+        if: ${{ !cancelled() }}
+        run: php tools/asset-version-selftest.php
+
+      - name: 'A browser gets the new stylesheet after an upgrade (#1249)'
+        if: ${{ !cancelled() && steps.node_topbar.outcome == 'success' }}
+        run: |
+          git fetch --no-tags --depth=1 origin f9858d79fc43929072a10b62b3f54e4989e66bd2
+          node tools/asset-cache-busting-selftest.mjs
+
 
       # 📊 Always runs, even when the job is cancelled, so a stall leaves its
       #    own evidence: how full the disks and memory were, and how big each

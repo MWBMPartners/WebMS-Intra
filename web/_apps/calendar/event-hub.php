@@ -680,5 +680,5 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>
 <?php if ($canManage === true && $cfConfigured === true): ?>
-<script src="/assets/js/event-hub-upload.js" defer></script>
+<script src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/event-hub-upload.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 <?php endif; ?>

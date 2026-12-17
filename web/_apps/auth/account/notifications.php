@@ -492,6 +492,6 @@ $switchRow = static function (string $key, string $label, string $helpText, stri
 </form>
 
 <?php if ($pushPublicKey !== ''): ?>
-<script src="/assets/js/push-subscribe.js" defer></script>
+<script src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/push-subscribe.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 <?php endif; ?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

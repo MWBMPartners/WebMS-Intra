@@ -9,7 +9,8 @@
  *   - HTML pages: Network-first with cache fallback
  *   - Offline fallback page shown when network unavailable and no cache match
  *
- * Cache is versioned via CACHE_VERSION — bump to invalidate old caches on deploy.
+ * Cache is versioned via CACHE_VERSION, which comes from the fingerprint in the
+ * address this file is registered at (#1249). Nothing has to be bumped by hand.
  *
  * -----------------------------------------------------------------------------
  * 🔒 WHAT THIS WORKER IS ALLOWED TO KEEP (#507)
@@ -96,9 +97,9 @@
  * how the Service Workers standard decides there is an update; it was not
  * measured here). So an edit to web/public_html/offline/index.php alone never
  * reaches a browser that already has the worker: it goes on showing its old
- * copy. #865 made the offline page try again by itself once a minute, and
- * this note, with the version number below, is the change that makes every
- * installed worker fetch that page again.
+ * copy. #865 made the offline page try again by itself once a minute. Since
+ * #1249 the offline page is part of the fingerprint the worker is registered
+ * with, so changing it makes every browser install the worker again by itself.
  *
  * What is guarded by a test: tools/offline-page-selftest.mjs drives this
  * file and the offline page in a real browser. For mayKeepCopy() it sends
@@ -123,7 +124,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.10.0
+ * @version   0.11.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/507
  * =============================================================================
  */
@@ -138,7 +139,19 @@
 //    PRE_507_STORES there). Reusing one of those two names for a CURRENT
 //    worker's store would wrongly apply that relaxed, pre-#507 handling to
 //    it.
-var CACHE_VERSION = 'portal-v5';
+//
+//    THE NAME COMES FROM THE ADDRESS THIS FILE WAS REGISTERED AT (#1249). The
+//    portal registers it as /sw.js?v=<fingerprint>, where the fingerprint
+//    changes whenever this file or a file it stores changes (see
+//    Asset::serviceWorkerUrl() in web/_core/Asset.php). So an upgrade gives a
+//    new worker, a new empty store, and the activate handler below deletes the
+//    old one, with nobody having to remember a number. The "a-" in the name is
+//    there so that no address anybody types can produce one of the two names
+//    above. 'portal-v5' is what a registration with no fingerprint gets.
+var CACHE_VERSION = (function () {
+    var match = /[?&]v=([a-z0-9.-]{1,40})(?:&|$)/.exec(self.location.search || '');
+    return match ? 'portal-a-' + match[1] : 'portal-v5';
+}());
 
 // 📋 The offline page's address WITH the trailing slash (#507 follow-up).
 //    WHAT WAS WRONG: this used to be '/offline'. On Apache (our own hosting,
@@ -263,7 +276,10 @@ self.addEventListener('install', function (event) {
         //    gives no visibility into how often it happens in practice.
         caches.open(CACHE_VERSION).then(function (cache) {
             return Promise.all(PRECACHE_ASSETS.map(function (address) {
-                return cache.add(address).catch(function (err) {
+                // 'reload' goes to the server and not to the browser's own
+                // download cache, which may still hold the file from before
+                // the upgrade that brought this worker here (#1249).
+                return cache.add(new Request(address, { cache: 'reload' })).catch(function (err) {
                     console.warn('[SW] Could not store ' + address + ' for offline use:', err);
                 });
             }));
@@ -504,6 +520,21 @@ function cacheFirst(request) {
             // 📋 Fire and forget: the page should not wait for the write.
             keepCopy(request, response.clone()).catch(function () {});
             return response;
+        }).catch(function (err) {
+            // 📋 Offline, and nothing is stored under this exact address
+            //    (#1249). Pages ask for portal.css?v=<fingerprint>, while the
+            //    install step stored portal.css with no fingerprint, so take
+            //    a stored copy of the same file whatever follows the "?".
+            //    Only here, and only when the network has failed: online, a
+            //    new fingerprint must always reach the server.
+            return caches.open(CACHE_VERSION).then(function (cache) {
+                return cache.match(request, { ignoreSearch: true });
+            }).then(function (other) {
+                if (other) {
+                    return other;
+                }
+                throw err;
+            });
         });
     });
 }

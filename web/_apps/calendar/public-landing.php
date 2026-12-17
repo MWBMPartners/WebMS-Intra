@@ -224,7 +224,7 @@ $eventNameSafe = htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF
         : (string) $event['eventName'];
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
     ?>
-    <link rel="stylesheet" href="/assets/css/portal.css">
+    <link rel="stylesheet" href="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/css/portal.css'), ENT_QUOTES, 'UTF-8'); ?>">
     <style>
         body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8f9fa; }
         .landing-hero {
