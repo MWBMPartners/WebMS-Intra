@@ -21,6 +21,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Admin, Apps can now show an app as "Coming soon": it has a badge, no Enable button, and cannot be switched on until it is built. Google Meet is listed this way.
+- In Settings, topics and questions you do not have access to now show a padlock and a plain "Locked for you" label instead of being hidden or looking editable.
+
 - This update is version 1.5.0.
 - Events can now have a Microsoft Teams meeting. Whoever looks after an event connects their own work or school
   Microsoft account once (My Account, Microsoft Teams) and presses "Add a Microsoft Teams meeting" on the event; the

@@ -32,6 +32,7 @@
  *     'requires'    => [],                           (other app slugs)
  *     'version'     => '1.0.0',
  *     'isCore'      => false,                        (core apps can't be disabled)
+ *     'comingSoon'  => false,                        (true = not built yet: shown as "Coming soon", can never be switched on)
  *   ]
  *
  * @package   Portal\Core
@@ -399,6 +400,7 @@ class AppRegistry
                         'requires'    => [],
                         'version'     => '1.0.0',
                         'isCore'      => false,
+                        'comingSoon'  => false,
                     ];
                 }
             }
@@ -497,6 +499,12 @@ class AppRegistry
         if (($meta['isCore'] ?? false) === true) {
             return true;
         }
+        // 🚧 An app marked "coming soon" has no working pages yet, so it is
+        //    off whatever a stored setting says (a row left by hand, or a
+        //    restore, must not open a door onto nothing).
+        if (($meta['comingSoon'] ?? false) === true) {
+            return false;
+        }
         // 🪞 Setting lookup honours the dot-notation path stored in
         //    `settingKey` — e.g. 'rota.enabled' → $SETTINGS['rota']['enabled'].
         $keyPath = explode('.', (string) $meta['settingKey']);
@@ -543,6 +551,9 @@ class AppRegistry
         }
         if (($all[$slug]['isCore'] ?? false) === true) {
             return true;
+        }
+        if (($all[$slug]['comingSoon'] ?? false) === true) {
+            return false;
         }
         $value = App::settingForSite((string) $all[$slug]['settingKey'], $siteId);
 
