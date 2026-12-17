@@ -129,7 +129,9 @@ $keys = [
     'auth.turnstile.siteKey'        => $sec,
     'auth.twoFactor.trustedDeviceDays' => $int(0, 365, 'days'),
     'auth.twoStep.requireAdmins'    => $oz,
-    'auth.webauthn.rpID'            => $of('hostname'),
+    // Judged by PasskeyAddress::check(), the one test of this value, in the
+    // editor itself. A second rule here could disagree with it.
+    'auth.webauthn.rpID'            => $txt(255),
     'auth.webauthn.rpName'          => $txt(100),
 
     // ── Backups ──

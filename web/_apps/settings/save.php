@@ -1321,32 +1321,6 @@ if ($settingId > 0) {
     //    they can see it does not, letter for letter.
     //    (For one of the mail queue's four numbers the installation's row
     //    is left out of this lookup: see $onlyOwnRowClashes above.)
-    // 🧪 THE KIND OF VALUE, for a new row (#1240). A name the portal knows is
-    //    checked like an edit. A name it does not know has nothing to be
-    //    checked against, so only a global administrator may invent one.
-    if ($isSensitive !== 1) {
-        $typeRefusal = '';
-        if (SettingSchema::isDeclared($settingKey) === false && $isGlobalAdmin === false) {
-            $typeRefusal = 'The portal has no setting called "' . $settingKey . '". Only a global administrator can add a setting with a new name.';
-        } else {
-            $typed = SettingSchema::check($settingKey, $settingVal, true);
-            if ($typed['ok'] !== true) {
-                $typeRefusal = $typed['problem'];
-            }
-        }
-        if ($typeRefusal !== '') {
-            Logger::activity(
-                'SettingsInsertRefused',
-                'Refused: "' . $settingKey . '" was not added, because what was typed is not a setting or value the portal accepts',
-                $_SESSION['user_id'] ?? null
-            );
-            $_SESSION['flash_msg']  = 'Nothing was saved. ' . $typeRefusal;
-            $_SESSION['flash_type'] = 'danger';
-            header('Location: ' . Site::url('settings'));
-            exit();
-        }
-    }
-
     $stmt = $mysqli->prepare('SELECT settingKey FROM tblSettings WHERE settingKey = ? AND (siteID = ? OR (siteID IS NULL AND ? = 0)) LIMIT 1');
     if ($stmt !== false) {
         $stmt->bind_param('sii', $settingKey, $siteId, $onlyOwnRowClashes);
@@ -1449,6 +1423,33 @@ if ($settingId > 0) {
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();
+    }
+
+    // 🧪 THE KIND OF VALUE, for a new row (#1240). A name the portal knows is
+    //    checked like an edit. It comes after the duplicate and name
+    //    refusals, which are the more useful answer when they apply. A name it does not know has nothing to be
+    //    checked against, so only a global administrator may invent one.
+    if ($isSensitive !== 1) {
+        $typeRefusal = '';
+        if (SettingSchema::isDeclared($settingKey) === false && $isGlobalAdmin === false) {
+            $typeRefusal = 'The portal has no setting called "' . $settingKey . '". Only a global administrator can add a setting with a new name.';
+        } else {
+            $typed = SettingSchema::check($settingKey, $settingVal, true);
+            if ($typed['ok'] !== true) {
+                $typeRefusal = $typed['problem'];
+            }
+        }
+        if ($typeRefusal !== '') {
+            Logger::activity(
+                'SettingsInsertRefused',
+                'Refused: "' . $settingKey . '" was not added, because what was typed is not a setting or value the portal accepts',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = 'Nothing was saved. ' . $typeRefusal;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
     }
 
     // 🔐 A new secret is encrypted here, after every refusal above. An empty
