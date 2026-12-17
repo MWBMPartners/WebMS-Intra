@@ -1331,7 +1331,9 @@ $noCanonical = static function (string $path) use ($fetchAsAdmin, $tag): string 
     return implode("\n", $wrong);
 };
 
-$settingsMarker  = 'id="settingsAccordion"';
+// The topic pages are what /settings shows since #1240; the accordion moved to
+// ?topic=advanced, so the marker is something only a topic page draws.
+$settingsMarker  = 'portal-settings-section';
 $dashboardMarker = 'portal-dashboard-hero-title';
 $missingAddress  = '/no-such-page-' . bin2hex(random_bytes(4));
 $i8Checks = [

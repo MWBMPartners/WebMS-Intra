@@ -110,9 +110,11 @@ $pageTitle = 'Settings: ' . (string) $topic['title'];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
+<?php // No justify-content-end on the search form: its hidden label is positioned
+      // absolutely, and there it would sit 1px past the right-hand edge. ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <h1 class="mb-0"><i class="fa-solid fa-gear me-2" aria-hidden="true"></i>Settings</h1>
-    <form method="get" action="<?php echo $h($settingsUrl); ?>" role="search" class="d-flex gap-2 flex-grow-1 justify-content-end portal-settings-search">
+    <form method="get" action="<?php echo $h($settingsUrl); ?>" role="search" class="d-flex gap-2 flex-grow-1 portal-settings-search">
         <label class="visually-hidden" for="settings-q">Search the settings</label>
         <input type="search" class="form-control" id="settings-q" name="q" value="<?php echo $h($query); ?>" placeholder="Search, for example password">
         <button type="submit" class="btn btn-outline-primary">Search</button>

@@ -251,8 +251,8 @@ echo 'Emptied ' . count($secrets) . " stored secret(s) for the run; they are wri
 //    members and 299 extra sessions are deliberately made-up fillers, there
 //    only to make the page lists long (see their own comments). The browser half
 //    is told a piece of each to look for (`--wide-pages`), so a page that came
-//    back empty or refused cannot pass. /settings needs nothing added: the
-//    install script's own allow-list of push services is one long comma list
+//    back empty or refused cannot pass. /settings?topic=advanced (the raw
+//    list, since #1240) needs nothing added: the install script's own allow-list of push services is one long comma list
 //    with no spaces, and that is what overflowed.
 //    REMOVED at the end, and checked: the sessions (with their counts), the
 //    service types and the albums first, then each member's organisation rows
@@ -375,7 +375,7 @@ $seedSites = static function (mysqli $db) use (&$seeded, $tag, $typeName, $album
     $sites->free();
 };
 $seedSites($db);
-$widePages = '/settings|push.apple.com;/attendance|' . $typeName . ';/photos|' . $albumName
+$widePages = '/settings|h1:Settings;/settings?topic=advanced|push.apple.com;/attendance|' . $typeName . ';/photos|' . $albumName
     . ';/attendance?page=6|' . $typeName
     . ';/admin/users|northfellowshipregionalpartnership;/admin/users?page=4|' . PAGE_FILLER . ';/admin/users?page=5|' . PAGE_FILLER
     // 📱 #848: two pages whose HEADER alone was wider than a phone — seven
