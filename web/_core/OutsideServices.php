@@ -306,6 +306,21 @@ final class OutsideServices
             'why'       => 'To find where the address is, so that a map can be drawn or directions given.',
             'hosts'     => ['maps.googleapis.com', 'nominatim.openstreetmap.org'],
         ],
+        'addressSuggest' => [
+            'name'      => 'Suggesting addresses while you type',
+            'companies' => 'Photon (a look-up service run by komoot that uses OpenStreetMap data)',
+            'from'      => 'server',
+            'when'      => 'Only if a global administrator has switched address suggestions on. It happens while '
+                         . 'somebody types an address into a form that has an address box, after the first few '
+                         . 'letters, and the portal itself makes the request.',
+            'sends'     => 'The letters of the address typed so far and, where the form has one, its country. The '
+                         . 'request also carries this portal\'s privacy contact e-mail address (or, if none is set, '
+                         . 'the address the portal sends e-mail from). Half-typed home addresses are sent too, '
+                         . 'because the portal cannot tell a home from a public place until the form is saved. The '
+                         . 'portal keeps nothing of what was typed.',
+            'why'       => 'To offer matching addresses so they do not have to be typed in full.',
+            'hosts'     => ['photon.komoot.io'],
+        ],
         'placeMaps' => [
             'name'      => 'Maps of venues and of where events are held',
             'companies' => 'OpenStreetMap',

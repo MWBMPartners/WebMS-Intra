@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is off unless a global administrator ticks "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
+
 - Directory sync now refuses an organisation's own administrators when the Microsoft details it would use are shared by the whole installation: only a global administrator can run it then, and the page says so. Sign-in groups also change nothing when Microsoft sends group names instead of group IDs, and a role an administrator gives or removes by hand is no longer taken back by the sign-in groups.
 - The Help Centre has ten new plain-English guides for administrators (shown only to administrators under "For administrators"): people, roles and groups; the settings topic pages and locked settings; apps and organisations; name, colours and logos; signing in and accounts; e-mail, Teams, Zoom and document links; the API, webhooks, push and texts; health, backups, upgrades and emergency shutdown; privacy, retention and erasure; and running the portal day to day. The older Admin Guide now points to them.
 - Admin, Integrations, Directory sync compares the portal's accounts with your company's Microsoft people list: it

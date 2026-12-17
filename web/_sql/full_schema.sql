@@ -9803,6 +9803,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'w3w.apiKey',               '',      '',      1),
     (NULL, 'geo.google.apiKey',        '',      '',      1),
     (NULL, 'geo.autoGeocode',          'false', 'false', 0),
+    (NULL, 'geo.addressSuggest',       'false', 'false', 0),
     (NULL, 'geo.nominatim.lastCallAt', '',      '',      0),
     (NULL, 'org.address.line1',        '',      '',      0),
     (NULL, 'org.address.line2',        '',      '',      0),
@@ -9826,7 +9827,8 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/settings/organisation',        'admin/settings/organisation/index.php',   1),
     ('admin/settings/organisation/save',   'admin/settings/organisation/save.php',    1),
     ('geo/w3w-suggest',                    'geo/w3w-suggest.php',                     1),
-    ('geo/lookup',                         'geo/lookup.php',                          1)
+    ('geo/lookup',                         'geo/lookup.php',                          1),
+    ('geo/suggest',                        'geo/suggest.php',                         1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('180_location_geocoding.sql')
@@ -12615,6 +12617,11 @@ UPDATE `tblRoles` r
    AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('420_api_user_role.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 450_address_suggest.sql ─────────────────────────────────────────────
+-- (the setting and route are seeded above; this block carries only the mark)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('450_address_suggest.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── from 421_api_docs_app.sql (D-250) ────────────────────────────────────────

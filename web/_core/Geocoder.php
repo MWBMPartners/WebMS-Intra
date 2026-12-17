@@ -95,6 +95,13 @@ class Geocoder
     /** @var string Nominatim/OSM base — /search and /reverse appended per call. */
     private const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 
+    /**
+     * @var string Photon (OpenStreetMap data), the look-up service built for
+     * suggestions while somebody types. Nominatim's own rules forbid that use,
+     * which is why suggestions do not go there.
+     */
+    private const PHOTON_BASE = 'https://photon.komoot.io/api/';
+
     /** @var int Minimum microseconds between Nominatim calls (>=1.1s -- policy is <=1 rps). */
     private const NOMINATIM_MIN_INTERVAL_US = 1100000;
 
@@ -261,6 +268,100 @@ class Geocoder
         }
 
         return ['formatted' => $result['formatted'], 'source' => $result['source']];
+    }
+
+    /**
+     * 💡 Is "suggest addresses as you type" switched on? (`geo.addressSuggest`,
+     * installation-wide, OFF unless a global administrator ticks it on the
+     * Geocoding page.) It sends half-typed addresses to an outside company, so
+     * it is never on by itself and a form draws no suggestion wiring while it
+     * is off.
+     */
+    public static function suggestEnabled(): bool
+    {
+        return (string) Settings::get('geo.addressSuggest', 'false') === 'true';
+    }
+
+    /**
+     * 💡 Address suggestions for what has been typed so far. Best-effort: an
+     * empty list on any failure, never throws. NOTHING IS REMEMBERED — no cache
+     * row, no log line carries the text, because a half-typed home address is
+     * personal data and the answer is only useful for the next second.
+     *
+     * Each suggestion is `{label, line1, city, region, postcode, countryCode,
+     * lat, lng}`; a position outside the real range is dropped (#1034's rule).
+     * `$countryCode` (two letters), when given, keeps only that country.
+     *
+     * @return list<array{label:string,line1:string,city:string,region:string,postcode:string,countryCode:string,lat:float,lng:float}>
+     */
+    public static function suggest(string $text, ?string $countryCode = null): array
+    {
+        $text = trim(mb_substr($text, 0, 200));
+        if (mb_strlen($text) < 4 || self::suggestEnabled() === false) {
+            return [];
+        }
+        $country = $countryCode !== null ? strtoupper(trim($countryCode)) : '';
+        if (preg_match('/^[A-Z]{2}$/', $country) !== 1) {
+            $country = '';
+        }
+
+        $contact = (string) Settings::get('privacy.contactEmail', '');
+        if ($contact === '') {
+            $contact = (string) Settings::get('mail.defaultFromAddress', '');
+        }
+        $userAgent = Site::productName() . '/' . PORTAL_VERSION . ($contact !== '' ? ' (' . $contact . ')' : '');
+
+        $ch = curl_init(self::PHOTON_BASE . '?' . http_build_query(['q' => $text, 'limit' => '8']));
+        if ($ch === false) {
+            return [];
+        }
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 4);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
+        $raw  = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if (is_string($raw) === false || $code !== 200) {
+            return [];
+        }
+        $json = json_decode($raw, true);
+        if (is_array($json) === false || is_array($json['features'] ?? null) === false) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($json['features'] as $f) {
+            if (is_array($f) === false) {
+                continue;
+            }
+            $props = is_array($f['properties'] ?? null) ? $f['properties'] : [];
+            $coord = is_array($f['geometry']['coordinates'] ?? null) ? $f['geometry']['coordinates'] : [];
+            $pos = self::answer($coord[1] ?? null, $coord[0] ?? null, null, 'photon');
+            if ($pos === null) {
+                continue;
+            }
+            $str = static fn (string $k): string => is_string($props[$k] ?? null) ? trim($props[$k]) : '';
+            $cc  = strtoupper($str('countrycode'));
+            if ($country !== '' && $cc !== $country) {
+                continue;
+            }
+            $street = $str('street');
+            $line1  = trim($str('housenumber') . ' ' . ($street !== '' ? $street : $str('name')));
+            $city   = $str('city') !== '' ? $str('city') : ($str('town') !== '' ? $str('town') : $str('county'));
+            $parts  = array_values(array_filter([$line1, $city, $str('state'), $str('postcode'), $str('country')], static fn ($v) => $v !== ''));
+            if ($parts === []) {
+                continue;
+            }
+            $out[] = [
+                'label' => mb_substr(implode(', ', $parts), 0, 300), 'line1' => mb_substr($line1, 0, 255),
+                'city' => mb_substr($city, 0, 100), 'region' => mb_substr($str('state'), 0, 100),
+                'postcode' => mb_substr($str('postcode'), 0, 20),
+                'countryCode' => preg_match('/^[A-Z]{2}$/', $cc) === 1 ? $cc : '',
+                'lat' => $pos['lat'], 'lng' => $pos['lng'],
+            ];
+        }
+        return $out;
     }
 
     /** Save handlers consult this before auto-geocoding; default OFF (contract §4). */

@@ -238,10 +238,68 @@ if (function_exists('portal_location_map_assets') === false) {
         });
     }
 
+    // 💡 Address suggestions — debounced fetch to /geo/suggest for the first
+    //    address line (only drawn while a global administrator has switched it
+    //    on). Choosing a suggestion fills the other address boxes and the
+    //    position. Text only: an option's value is plain text, never markup.
+    function bindAddressSuggest() {
+        document.querySelectorAll('input[data-address-suggest]').forEach(function (input) {
+            if (input.dataset.portalSuggestBound === '1') { return; }
+            input.dataset.portalSuggestBound = '1';
+            var form = input.closest('form');
+            var datalist = document.getElementById(input.getAttribute('list'));
+            if (!form || !datalist) { return; }
+            var found = {};
+            var timer = null;
+            var field = function (attr) {
+                var n = input.dataset[attr];
+                return n ? form.querySelector('[name="' + n + '"]') : null;
+            };
+            input.addEventListener('input', function () {
+                clearTimeout(timer);
+                var q = input.value;
+                if (found[q]) { return; }
+                if (q.length < 4) { return; }
+                timer = setTimeout(function () {
+                    var country = field('sCountry');
+                    post('<?php echo Router::urlForScript('geo/suggest'); ?>', function () {
+                        var body = new URLSearchParams();
+                        body.set('q', q);
+                        if (country && country.value) { body.set('countryCode', country.value); }
+                        return body;
+                    }).then(function (data) {
+                        if (!data || data.ok !== true) { return; }
+                        datalist.innerHTML = '';
+                        found = {};
+                        (data.suggestions || []).forEach(function (s) {
+                            var opt = document.createElement('option');
+                            opt.value = s.label;
+                            found[s.label] = s;
+                            datalist.appendChild(opt);
+                        });
+                    }).catch(function () { /* best-effort: silent */ });
+                }, 450);
+            });
+            // Picking an option sets the box to the whole label, which is
+            // recognised here and swapped for the street line plus the rest.
+            input.addEventListener('change', function () {
+                var s = found[input.value];
+                if (!s) { return; }
+                input.value = s.line1 || input.value;
+                [['sCity', s.city], ['sRegion', s.region], ['sPostcode', s.postcode], ['sCountry', s.countryCode],
+                 ['sLat', s.lat], ['sLng', s.lng]].forEach(function (pair) {
+                    var el = field(pair[0]);
+                    if (el && pair[1] !== '' && pair[1] !== null && pair[1] !== undefined) { el.value = pair[1]; }
+                });
+                found = {};
+            });
+        });
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { initMaps(); bindLookupButtons(); bindW3wSuggest(); });
+        document.addEventListener('DOMContentLoaded', function () { initMaps(); bindLookupButtons(); bindW3wSuggest(); bindAddressSuggest(); });
     } else {
-        initMaps(); bindLookupButtons(); bindW3wSuggest();
+        initMaps(); bindLookupButtons(); bindW3wSuggest(); bindAddressSuggest();
     }
 })();
 </script>

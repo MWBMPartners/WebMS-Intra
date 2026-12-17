@@ -446,6 +446,10 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/Geocoder.php': 1,
         '_core/OutsideServices.php': 1,
     },
+    'photon.komoot.io': {
+        '_core/Geocoder.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'notify.windows.com': {
         '_core/OutsideServices.php': 1,
         '_sql/177_web_push_sender.sql': 2,

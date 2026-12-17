@@ -213,6 +213,7 @@ $keys = [
 
     // ── Places ──
     'geo.autoGeocode'          => $tf,
+    'geo.addressSuggest'       => $tf,
     'geo.cache.retentionDays'  => $int(0, 36500, 'days'),
     'geo.google.apiKey'        => $sec,
     'geo.nominatim.lastCallAt' => $txt(100),

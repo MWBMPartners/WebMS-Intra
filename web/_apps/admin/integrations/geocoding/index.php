@@ -43,6 +43,7 @@ if (App::isAdmin() === false) {
 //    switch, pressed Save without touching anything, and made it every organisation's.
 $hasGoogleKey = ((string) (InstallationSettings::value('geo.google.apiKey') ?? '')) !== '';
 $autoGeocode  = (string) (InstallationSettings::value('geo.autoGeocode') ?? 'false') === 'true';
+$addressSuggest = (string) (InstallationSettings::value('geo.addressSuggest') ?? 'false') === 'true';
 // 🔎 Said on the page when this organisation uses something else (names only).
 $installWideDiffering = InstallationSettings::differsHere('geo');
 // 📮 The contact Nominatim is told is the EFFECTIVE one for this organisation:
@@ -136,6 +137,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         Automatically look up coordinates when a venue/event address is saved without coordinates
                     </label>
                     <div class="form-text">Best-effort — a failed or slow geocode never blocks the save. The manual "Look up coordinates" button always works regardless of this setting.</div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="geoSuggest" name="addressSuggest" value="1" <?php echo $addressSuggest === true ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="geoSuggest">
+                        Suggest addresses while people type
+                    </label>
+                    <div class="form-text">Off unless you tick it. While somebody types an address, what they have typed so far is sent to an outside company (Photon, which uses OpenStreetMap data) so it can offer matching addresses. Nothing typed is stored by the portal. This applies to every organisation on this installation.</div>
                 </div>
             </div>
 
