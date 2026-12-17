@@ -1381,7 +1381,7 @@
           },
           "createdAt": {
             "type": "string",
-            "description": "When the record was created. Returned as `YYYY-MM-DD HH:MM:SS` on the server's own clock, with no offset — **not RFC 3339**, despite what `format` said here until 30 October 2026."
+            "description": "When the record was created. Returned as `YYYY-MM-DD HH:MM:SS` in UTC, with no offset — **not RFC 3339**, despite what `format` said here until 30 October 2026."
           },
           "updatedAt": {
             "type": "string",
@@ -3805,12 +3805,12 @@
                   "publishAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
+                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
                   },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.**"
+                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.**"
                   }
                 }
               }
@@ -3904,13 +3904,13 @@
                     "type": "string",
                     "format": "date-time",
                     "nullable": true,
-                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Send null to clear it.**"
+                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Send null to clear it.**"
                   },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
                     "nullable": true,
-                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.** **Send null to clear it.**"
+                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.** **Send null to clear it.**"
                   }
                 }
               }
@@ -4059,7 +4059,7 @@
                   "dueDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The day the task is due. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". Leave it out for no due date."
+                    "description": "The day the task is due. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". Leave it out for no due date."
                   }
                 }
               }
@@ -4408,12 +4408,12 @@
                   "startDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The first day of this person's term in the role. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
+                    "description": "The first day of this person's term in the role. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
                   },
                   "endDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The last day of the term. Leave it out to mark the term as still running. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not compared with `startDate`**, and setting it here does not stop the assignment being created as current."
+                    "description": "The last day of the term. Leave it out to mark the term as still running. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not compared with `startDate`**, and setting it here does not stop the assignment being created as current."
                   },
                   "notes": {
                     "type": "string",
@@ -4485,7 +4485,7 @@
                   "endDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The last day of the term being ended. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Defaults to today.** Note a future date does NOT postpone the end: the assignment is marked as finished at once whatever date you give."
+                    "description": "The last day of the term being ended. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Defaults to today.** Note a future date does NOT postpone the end: the assignment is marked as finished at once whatever date you give."
                   }
                 }
               }
@@ -5384,12 +5384,12 @@
                   "publishAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
+                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
                   },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.**"
+                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.**"
                   }
                 }
               }
@@ -5541,12 +5541,12 @@
                   "publishAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Send null to clear it.**"
+                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Send null to clear it.**"
                   },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.** **Send null to clear it.**"
+                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.** **Send null to clear it.**"
                   }
                 }
               }
@@ -5813,12 +5813,12 @@
                   "publishAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Send null to clear it.**"
+                    "description": "When the announcement should start being shown. Leave it out for straight away. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Send null to clear it.**"
                   },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.** **Send null to clear it.**"
+                    "description": "When it should stop being shown. Leave it out for never. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not checked against `publishAt`.** **Send null to clear it.**"
                   }
                 }
               }
@@ -8129,12 +8129,12 @@
                   "startDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The first day of this person's term in the role. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
+                    "description": "The first day of this person's term in the role. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\"."
                   },
                   "endDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The last day of the term. Leave it out to mark the term as still running. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not compared with `startDate`**, and setting it here does not stop the assignment being created as current."
+                    "description": "The last day of the term. Leave it out to mark the term as still running. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Not compared with `startDate`**, and setting it here does not stop the assignment being created as current."
                   },
                   "notes": {
                     "type": "string",
@@ -8264,7 +8264,7 @@
                   "endDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The last day of the term being ended. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Defaults to today.** Note a future date does NOT postpone the end: the assignment is marked as finished at once whatever date you give."
+                    "description": "The last day of the term being ended. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". **Defaults to today.** Note a future date does NOT postpone the end: the assignment is marked as finished at once whatever date you give."
                   }
                 }
               }
@@ -8544,7 +8544,7 @@
                   "dueDate": {
                     "type": "string",
                     "format": "date",
-                    "description": "The day the task is due. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is stored as a reading on the clock of the organisation the ADDRESS resolved to — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". Leave it out for no due date."
+                    "description": "The day the task is due. A calendar day, not a moment. Any date text the portal can read is accepted, not only ISO 8601, and an unreadable value is refused with 400. **It is read on the clock of the organisation the ADDRESS resolved to, and stored as UTC — which for a bearer API key is not necessarily the key's own organisation.** On an installation serving several organisations, send an unambiguous value rather than relying on \"today\". Leave it out for no due date."
                   }
                 }
               }
