@@ -2637,15 +2637,19 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 //    the list being tested would pass on a list that had quietly lost an entry.
 $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
-    'named'        => ['what3words', 'addressLookup', 'placeMaps', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
-    'organisation' => ['signIn', 'email', 'textMessages', 'payments', 'videoMeetings', 'videoUploads', 'transcription', 'translation', 'pushNotifications',
-                       'webhooks', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
+    'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
+    'organisation' => ['signIn', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'documentLinks', 'videoUploads', 'transcription', 'translation',
+                       'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).
 $wantFrom = [
     'what3words' => 'server', 'addressLookup' => 'server', 'placeMaps' => 'browser', 'embeddedContent' => 'browser',
     'sharedLibraries' => 'browser', 'robotCheck' => 'both', 'errorMonitoring' => 'server',
+    // Added since this list was last pinned: the address suggestions and the chat alerts and the directory sync are
+    // all the portal's server talking; a pasted document link is only ever opened by the browser; and linking a
+    // file from a connected account is both (the server reads the listing, Google's own picker runs in the browser).
+    'addressSuggest' => 'server', 'linkedFiles' => 'both', 'directorySync' => 'server', 'documentLinks' => 'browser', 'chatAlerts' => 'server',
     'signIn' => 'both', 'email' => 'server', 'textMessages' => 'server', 'payments' => 'both', 'videoMeetings' => 'both',
     'videoUploads' => 'both', 'transcription' => 'server', 'translation' => 'server', 'pushNotifications' => 'both',
     'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',

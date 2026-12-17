@@ -310,7 +310,7 @@ final class OutsideServices
             'name'      => 'Suggesting addresses while you type',
             'companies' => 'Photon (a look-up service run by komoot that uses OpenStreetMap data)',
             'from'      => 'server',
-            'when'      => 'Only if a global administrator has switched address suggestions on. It happens while '
+            'when'      => 'Unless a global administrator has switched address suggestions off. It happens while '
                          . 'somebody types an address into a form that has an address box, after the first few '
                          . 'letters, and the portal itself makes the request.',
             'sends'     => 'The letters of the address typed so far and, where the form has one, its country. The '

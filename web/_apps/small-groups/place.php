@@ -42,6 +42,7 @@ use Portal\Core\Site;
 use Portal\Core\SmallGroups;
 
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-input.php';
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-lookup-assets.php';
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'place-map-agreement.php';
 
 Auth::ensureSession();
@@ -208,5 +209,6 @@ $values = $place ?? [];
 <?php endif; ?>
 
 <?php
+portal_location_lookup_assets(App::cspNonce());
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
 ?>

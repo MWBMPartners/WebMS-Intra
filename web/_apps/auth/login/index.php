@@ -268,6 +268,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- 🌙 Prevent FOUC: apply saved theme before first paint -->
     <script>
     (function(){
+        // The colour-blind-safe palette, and with it the colour-blind-safe logo
+        // when the organisation uploaded one (portal.css shows it for this mark).
+        // This page prints its own <head>, so header.php's copy of this never runs here.
+        try {
+            if (localStorage.getItem('portal-cb') === 'on') { document.documentElement.setAttribute('data-portal-cb', 'on'); }
+        } catch (e) { /* storage refused: the ordinary colours */ }
         var t = localStorage.getItem('portal-theme');
         if (t === 'dark' || t === 'light') {
             document.documentElement.setAttribute('data-bs-theme', t);

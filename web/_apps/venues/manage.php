@@ -36,6 +36,7 @@ use Portal\Core\Site;
 use Portal\Core\Venues;
 
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-input.php';
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-lookup-assets.php';
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -410,4 +411,5 @@ foreach ($venues as $listed) {
 })();
 </script>
 
+<?php portal_location_lookup_assets(App::cspNonce()); ?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

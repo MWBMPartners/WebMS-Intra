@@ -276,6 +276,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     The portal only keeps the link. It does not copy the file and cannot change who is allowed to open it over there.
                     <strong>People also need access in SharePoint or Google Drive itself</strong>: showing the link in the portal does not give them that.
                     Choose a sharing setting that suits the people who should open it.
+                    A pasted link is <strong>not checked</strong> either: the portal cannot tell who can open it.
+                    To have the portal check this and warn you when the file is not shared widely enough, use
+                    <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>">Link a file from your own account</a> instead.
                 </div>
             </div>
 

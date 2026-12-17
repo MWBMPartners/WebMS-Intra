@@ -185,6 +185,31 @@ final class SvgSanitiser
                 . self::MAX_NODES . ' elements, ' . self::MAX_DEPTH . ' levels, ' . self::MAX_ANIMATIONS . ' animations).');
         }
         $out->appendChild($new);
+        // A <use> that points at something holding another <use> (or at itself) lets a
+        // tiny file multiply into an enormous drawing, and the node cap above counts the
+        // file, not what it draws. No logo needs a <use> inside a <use>'s target, so refuse
+        // it, and keep the number of <use> elements small. (Found by running the earlier
+        // brand-kit checker's planted faults against this one: the only gap it showed.)
+        $uses = $out->getElementsByTagNameNS(self::SVG_NS, 'use');
+        if ($uses->length > 20) {
+            return $no('That SVG repeats parts with too many <use> elements to be a logo (20 at most).');
+        }
+        foreach ($uses as $use) {
+            $ref = $use->getAttribute('href') !== '' ? $use->getAttribute('href') : $use->getAttributeNS(self::XLINK_NS, 'href');
+            $target = null;
+            if (str_starts_with($ref, '#') === true && strlen($ref) > 1) {
+                foreach ($out->getElementsByTagName('*') as $candidate) {
+                    if ($candidate->getAttribute('id') === substr($ref, 1)) {
+                        $target = $candidate;
+                        break;
+                    }
+                }
+            }
+            if ($target instanceof \DOMElement
+                && ($target->localName === 'use' || $target->getElementsByTagNameNS(self::SVG_NS, 'use')->length > 0)) {
+                return $no('That SVG has parts that use each other in a loop or a chain, which a logo may not have. Simplify the drawing and export it again.');
+            }
+        }
         $text = $out->saveXML($new);
         if (is_string($text) === false || $text === '') {
             return $no('That SVG could not be re-written safely.');
