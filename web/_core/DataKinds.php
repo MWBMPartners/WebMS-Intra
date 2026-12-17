@@ -217,6 +217,8 @@ final class DataKinds
         'tblWorkflowActions'             => 'Approval steps you acted on',
         'tblWorkflowInstances'           => 'Approvals you started',
         'tblZoomAccount'                 => 'A Zoom account you connected',
+        'tblSsoGroupRoleGrant'           => 'Roles given to you because of your Microsoft sign-in groups',
+        'tblSsoGroupRoleMap'             => 'Sign-in group rules you wrote',
         'tblZoomMeeting'                 => 'Zoom meetings you created',
         'tblTeamsAccount'                => 'A Microsoft account you connected for Teams meetings',
         'tblTeamsMeeting'                => 'Microsoft Teams meetings you created',

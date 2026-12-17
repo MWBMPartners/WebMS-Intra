@@ -410,6 +410,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             These settings control end-user login via Microsoft 365. Configure them in
             <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a>.
         </p>
+        <p class="small mb-3">
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-guide/microsoft'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-book-open me-1" aria-hidden="true"></i>Step-by-step guide: set up sign-in with Microsoft 365</a>
+            &middot;
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-users-gear me-1" aria-hidden="true"></i>Sign-in groups: roles from Microsoft groups</a>
+        </p>
         <div class="portal-data-list">
             <?php foreach ($ms365OAuthStatus as $item): ?>
                 <div class="portal-data-row">
@@ -730,6 +735,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <p class="text-secondary small mb-3">
             Google Workspace OAuth settings for user login. Configure in
             <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a>.
+        </p>
+        <p class="small mb-3">
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-guide/google'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-book-open me-1" aria-hidden="true"></i>Step-by-step guide: set up sign-in with Google Workspace</a>
         </p>
         <div class="portal-data-list">
             <?php foreach ($googleStatus as $item): ?>

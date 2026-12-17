@@ -7,6 +7,7 @@ what appears on each GitHub release and is carried inside every package.
 
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
+
     per change, starting "- "; a long one carries on with an indented line.
   - Say what somebody using or running the portal will notice. No file names,
     table names or code.
@@ -21,6 +22,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The Help Centre has ten new plain-English guides for everyday users: signing in and two-step sign-in, My account, phone and offline use, finding your way around, news and live streams, people and community, serving and planning, files and media, giving and pledges, and children, visitors and care. The Help home page is now grouped under headings and only lists guides for the parts of the portal that are switched on.
 - New app, Chat alerts (Admin, Integrations, Chat alerts; off until switched on): post short notices into a Microsoft Teams, Slack or Google Chat channel when an event is published, cancelled or moved, a prayer request is shared with everyone, an expense claim is waiting, a new visitor is waiting, or events are coming up. Each channel chooses its own notices (all off to start), the page explains how to make the address in each chat tool and has a "Send a test message" button. A notice is a few fixed words, sometimes a number, and a link: never a name, title, amount or the words of a prayer request.
 - Microsoft 365 sign-in can now give people their roles from the groups they belong to in Microsoft (Admin, Integrations, Sign-in groups). It is off until an organisation switches it on, has a preview mode that changes nothing, and only ever takes away roles it gave itself; roles you gave by hand, and roles that only a person should hand out (such as setting up the public website), are never touched. Groups in an on-site Active Directory work once Microsoft's Entra Connect has copied them to Microsoft 365. Google groups are not supported yet.
 - New step-by-step guides on Admin, Integrations for setting up sign-in with Microsoft 365 and with Google Workspace, showing the exact return address to copy.

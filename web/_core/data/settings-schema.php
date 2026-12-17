@@ -123,6 +123,8 @@ $keys = [
     'auth.recaptcha.v3.threshold'   => ['t' => 'decimal', 'min' => 0, 'max' => 1],
     'auth.recaptcha.version'        => $enum(['v2' => 'Version 2 (a tick box)', 'v3' => 'Version 3 (invisible)']),
     'auth.sso.createAccounts'       => $oz,
+    'auth.ssoGroups.absentMeansNone' => $tf,
+    'auth.ssoGroups.mode'           => $enum(['off' => 'Off', 'preview' => 'Preview only', 'on' => 'On']),
     'auth.totpEnabled'              => $tf,
     'auth.totpIssuer'               => $txt(100),
     'auth.turnstile.secretKey'      => $sec,
@@ -579,10 +581,10 @@ $keys = [
     'zoom.webhookSecret' => $sec,
     // ── Microsoft Teams (no keys of its own: it uses the Microsoft sign-in app's) ──
     'teams.enabled'      => $oz,
-
-    'activityLog.cleanedThrough' => $txt(100),
     // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
     'chatAlerts.enabled' => $oz,
+
+    'activityLog.cleanedThrough' => $txt(100),
 ];
 
 // ── Families: a key not named above takes the first family it matches. ──

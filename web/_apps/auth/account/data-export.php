@@ -74,6 +74,8 @@
  *                          keys — #813)
  *   tblTeamsAccount       (a Microsoft account you connected for Teams
  *                          meetings, without its sign-in keys)
+ *   tblSsoGroupRoleGrant  (roles given to you because of your Microsoft
+ *                          sign-in groups, or noted as a preview)
  *   tblAssetKioskPins     (whether you have an equipment kiosk PIN, never the
  *                          PIN — #813)
  *   tblCareVisit, tblCareCase, tblDbsChecks, tblKidCheckins (only a LIST of
@@ -392,6 +394,11 @@ $payload = [
         //    in a downloaded file is a key anybody holding the file can use.
         'teamsAccounts' => $fetchUserRows(
             'SELECT `siteID`, `teamsUserId`, `teamsAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblTeamsAccount` WHERE `userID` = ?'
+        ),
+        // 🔑👥 Roles the portal gave you because of your Microsoft sign-in groups
+        //    (or, in an organisation's preview, would give or take away).
+        'signInGroupRoles' => $fetchUserRows(
+            'SELECT `siteID`, `roleID`, `state`, `seenAt` FROM `tblSsoGroupRoleGrant` WHERE `userID` = ?'
         ),
         // 🔢 Whether you have a PIN for the equipment kiosk, and when it was
         //    last used. The PIN itself is stored only scrambled and is never

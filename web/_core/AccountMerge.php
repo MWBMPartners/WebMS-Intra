@@ -174,7 +174,7 @@ final class AccountMerge
         //    the duplicate's can mean one repeated notice e-mail.
         self::KEEP_KEPT_ON_CLASH => [
             'tblExternalApprovalNotices.userID', 'tblSmallGroupMeetingAttendance.userID',
-            'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID',
+            'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID', 'tblSsoGroupRoleGrant.userID',
             'tblCapabilityUserGrant.userID',
         ],
 
@@ -270,7 +270,7 @@ final class AccountMerge
             'tblSmallGroupMeetings.recordedByID', 'tblSmallGroupMembers.addedByID',
             'tblSmallGroupPlaces.placeEnteredByID', 'tblSmallGroups.createdByID', 'tblSmallGroups.placeEnteredByID',
             'tblSmsMessage.recipientUserID', 'tblSongs.createdByID', 'tblUserDepts.addedByID',
-            'tblUserGroups.addedByID', 'tblUserRoles.grantedByID', 'tblVenueAgreementFiles.uploadedByID',
+            'tblUserGroups.addedByID', 'tblUserRoles.grantedByID', 'tblSsoGroupRoleMap.createdByID', 'tblVenueAgreementFiles.uploadedByID',
             'tblVenueAgreements.createdByID', 'tblVenueBookingGroups.createdByID', 'tblVenueBookings.createdByID',
             'tblVenueBookings.updatedByID', 'tblVenueImportBatches.createdByID',
             'tblVenueInvoicePayments.recordedByID', 'tblVenueInvoices.createdByID',

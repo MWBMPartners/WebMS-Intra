@@ -347,6 +347,10 @@ class GdprEraser
             ['table' => 'tblPasswordResets',   'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblUserSites',        'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblUserRoles',        'userCol' => 'userID', 'action' => 'delete'],
+            // Roles the portal handed out (or would hand out, in preview) from Microsoft sign-in groups: a note about the holder, so it goes with them.
+            ['table' => 'tblSsoGroupRoleGrant', 'userCol' => 'userID', 'action' => 'delete'],
+            // A mapping an administrator wrote stays; only who wrote it is detached.
+            ['table' => 'tblSsoGroupRoleMap',  'userCol' => 'createdByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the mapping is the organisation\'s own rule, not about the person who wrote it; who wrote it is detached'],
             // #516 — a role holding names WHO GRANTED IT (grantedByID) as
             // well as who holds it. The row above already removes every
             // holding belonging to the erased person; this second entry
