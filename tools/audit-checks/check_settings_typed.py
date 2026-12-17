@@ -24,6 +24,48 @@ labelled = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(labelled)
 
 
+def locked_topic_keys(php: str) -> list:
+    """A topic page saves without asking the general editor's locks, so a
+    question for a locked key would be a way round its own page. The lock
+    methods are found by reading web/_core, so a new one is included by itself.
+    """
+    code = r'''
+        $core = $argv[1];
+        spl_autoload_register(static function (string $c) use ($core): void {
+            $f = $core . '/' . substr($c, strlen('Portal\\Core\\')) . '.php';
+            if (str_starts_with($c, 'Portal\\Core\\') && is_file($f)) { require $f; }
+        });
+        $d = require $core . '/data/settings-schema.php';
+        $methods = [];
+        foreach (glob($core . '/*.php') as $file) {
+            if (preg_match_all('/public static function (\w*[lL]ockedInGeneralEditor)\(/', (string) file_get_contents($file), $m)) {
+                foreach ($m[1] as $name) { $methods[] = new ReflectionMethod('Portal\\Core\\' . basename($file, '.php'), $name); }
+            }
+        }
+        if (count($methods) < 15) { echo "only " . count($methods) . " lock methods were found: the reader has stopped working\n"; }
+        $asked = 0;
+        foreach ($d['topics'] as $topic) {
+            foreach ($topic['sections'] as $section) {
+                foreach ($section['fields'] ?? [] as $field) {
+                    $asked++;
+                    foreach ($methods as $method) {
+                        $args = array_slice([$field['key'], true, true], 0, $method->getNumberOfParameters());
+                        if ($method->invokeArgs(null, $args) !== false) {
+                            echo $field['key'] . ' is on a topic page and is locked in the general editor by '
+                                . $method->class . '::' . $method->name . "()\n";
+                        }
+                    }
+                }
+            }
+        }
+        if ($asked < 40) { echo "only $asked topic questions were found: the reader has stopped working\n"; }
+    '''
+    out = subprocess.run([php, '-r', code, '--', str(ROOT / 'web/_core')], capture_output=True, text=True)
+    if out.returncode != 0:
+        return ['the locks on topic questions could not be checked: ' + (out.stderr or out.stdout).strip()[:800]]
+    return [line for line in out.stdout.splitlines() if line.strip()]
+
+
 def main() -> int:
     php = shutil.which('php')
     if php is None:
@@ -48,6 +90,7 @@ def main() -> int:
     for k in data['keys'] + data['unused']:
         if k.lower() not in known:
             problems.append(f'{k} is named in settings-schema.php but is not a seeded setting')
+    problems += locked_topic_keys(php)
     if len(seeded) < 500:
         problems.append(f'only {len(seeded)} seeded settings were read: the reader has stopped working')
     if problems:

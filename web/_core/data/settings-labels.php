@@ -237,7 +237,7 @@ $s += [
     'assets.found_report_retention_days'    => ['Keep "I found this" reports for', 'How many days reports from people who found a lost item are kept.'],
     'assets.gepir_endpoint'                 => ['Barcode registry address', 'The web address of the GS1 service used to check a barcode\'s owner.'],
     'assets.gepir_verify_enabled'           => ['Check barcodes against GS1', 'Whether barcodes may be checked against the GS1 registry.'],
-    'assets.kiosk_auto_checkout'            => ['Kiosk: borrow on scan', 'Whether scanning an available item at the self-service kiosk checks it out straight away.'],
+    'assets.kiosk_auto_checkout'            => ['Kiosk: start again when idle', 'Whether the self-service kiosk shows a countdown and starts its screen again when nobody is using it. It does not check equipment out or in.'],
     'assets.kiosk_enabled'                  => ['Self-service kiosk', 'Whether the equipment self-service kiosk screen can be used.'],
     'assets.kiosk_idle_timeout_seconds'     => ['Kiosk idle time', 'How many seconds the kiosk waits with nobody using it before it resets.'],
     'assets.license_seat_block'             => ['Stop over-allocating licences', '1 refuses to give out more seats on a software licence than it has; 0 allows it.'],
@@ -361,7 +361,7 @@ $s += [
 
     'expenses.approvalThreshold'       => ['Large claim threshold', 'The claim total, in your currency (500.00 is five hundred), used to decide when a claim counts as large and may need a treasurer.'],
     'expenses.emailNotifications'      => ['Expense e-mails', 'Whether the portal sends e-mails about expense claims.'],
-    'expenses.followUpDays'            => ['Expense follow-up after', 'The number of days used for following up an expense claim that is still waiting.'],
+    'expenses.followUpDays'            => ['Expense payment: wait before asking', 'The number of working days the "claim paid" e-mail asks people to wait before asking where the money is.'],
     'expenses.reminder.throttleHours'  => ['Gap between expense reminders', 'The fewest hours between two reminders about waiting expense claims.'],
     'expenses.requireTreasuryApproval' => ['Large claims need a treasurer', 'Whether a claim over the large claim threshold must also be approved by somebody with the Treasurer role.'],
 
@@ -437,7 +437,7 @@ $s += [
     'maintenance.cronToken' => ['Scheduled job key: housekeeping', 'A secret your host\'s scheduler must include when it runs housekeeping jobs such as backups and clear-outs.'],
 
     'milestones.digest_enabled'    => ['Milestones summary e-mail', 'Whether a summary e-mail of upcoming birthdays and anniversaries is sent.'],
-    'milestones.digest_recipients' => ['Milestones summary goes to', 'Who receives the milestones summary e-mail, separated by commas.'],
+    'milestones.digest_recipients' => ['Milestones summary goes to', 'The short names of the roles whose holders receive the milestones summary e-mail, separated by commas.'],
 
     'monitoring.environment' => ['Monitoring: environment name', 'The name this copy of the portal reports itself as, such as live or test.'],
     'monitoring.sampleRate'  => ['Monitoring: share of faults reported', 'What share of faults is sent to the monitoring service, from 0 (none) to 1 (all).'],

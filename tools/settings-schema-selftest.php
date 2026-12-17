@@ -84,6 +84,7 @@ $refused = [
     ['hymns.remote.baseUrl', 'http://example.org'], ['hymns.remote.baseUrl', 'https://127.0.0.1/'],
     ['assets.gepir_endpoint', 'https://169.254.169.254/'],
     ['calendar.brandColor', 'red'], ['calendar.displayIcon', '"><script>'],
+    ['privacy.policyURL', '/privacy'], ['privacy.policyURL', '/Privacy/?x=1'], ['milestones.digest_recipients', 'office@example.org'], ['calendar.defaultView', 'agenda'],
     ['privacy.policyURL', 'javascript:alert(1)'], ['privacy.policyURL', '//evil.example'], ['site.brandLogoURL', 'http://x.example/a.png'],
     ['portal.headers.permissions_policy', "camera=()\r\nSet-Cookie: a=b"], ['portal.headers.x_frame_options', 'ALLOWALL'],
     ['worship.song_verse_separator', '/(unclosed'], ['privacy.erasureContact', 'not an address'],
@@ -100,7 +101,7 @@ foreach ($refused as [$key, $value]) {
 $accepted = [
     ['auth.password.minLength', '14'], ['api.events.list.enabled', 'false'], ['rota.enabled', '0'],
     ['portal.trustedProxies', '203.0.113.7, 2001:db8::/32'], ['ai_assist.local.baseUrl', 'http://localhost:11434'],
-    ['translation.libre.baseUrl', 'http://127.0.0.1:5000'], ['privacy.policyURL', '/privacy'],
+    ['translation.libre.baseUrl', 'http://127.0.0.1:5000'], ['privacy.policyURL', '/our-privacy-policy'], ['milestones.digest_recipients', 'treasurer, care_team'], ['calendar.defaultView', 'weekend'],
     ['feeds.maxEventsPerFeed', ''], ['giving.retention.years', ''], ['expenses.approvalThreshold', '750'],
     ['display.dateFormat', 'd/m/Y'], ['some.brand.new.key', 'anything at all'],
 ];

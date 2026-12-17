@@ -888,15 +888,44 @@ $changeLocked = static function (array $row, bool $globalAdmin = true) use ($met
 $lastLog = static function () use ($db): int {
     return (int) (rows($db, 'SELECT COALESCE(MAX(`logID`), 0) AS `n` FROM `tblActivityLogs`')[0]['n'] ?? 0);
 };
-/** Was a refusal of one of these types, naming this key, recorded since $since? */
+/**
+ * Was a refusal of one of these types, naming this key, recorded since $since?
+ * A refusal because the VALUE was the wrong kind (#1240) does not count: it
+ * names the key too, so counting it would let a lock be removed unnoticed.
+ */
 $refusalNamed = static function (int $since, array $types, string $key, int $who = SL_ADMIN) use ($db): bool {
     foreach (rows($db, 'SELECT `activityType` AS `t`, `activityDescription` AS `d` FROM `tblActivityLogs` WHERE `logID` > ? AND `userID` = ?', 'ii', [$since, $who]) as $log) {
-        if (in_array((string) $log['t'], $types, true) === true && str_contains((string) $log['d'], '"' . $key . '"') === true) {
+        $d = (string) $log['d'];
+        if (str_contains($d, 'not a value it can hold') === true || str_contains($d, 'not a setting or value the portal accepts') === true) {
+            continue;
+        }
+        if (in_array((string) $log['t'], $types, true) === true && str_contains($d, '"' . $key . '"') === true) {
             return true;
         }
     }
 
     return false;
+};
+/**
+ * A value this setting can really hold, different from $current. The presses
+ * that prove a LOCK must type one: text typed at a yes/no or number setting is
+ * refused by the check of its kind, whether or not the lock is there.
+ */
+$valueItCanHold = static function (string $key, string $current): string {
+    $spec  = \Portal\Core\SettingSchema::spec($key) ?? [];
+    $tries = match ((string) ($spec['t'] ?? '')) {
+        'bool'  => array_reverse($spec['spell']),
+        'enum'  => array_map('strval', array_keys($spec['values'])),
+        'int'   => [(string) $spec['min'], (string) $spec['max'], (string) ((int) $spec['min'] + 1)],
+        default => [],
+    };
+    $tries = array_merge($tries, ['selftest836-changed', '7', '0.5', 'selftest836@example.org', 'https://example.org/', 'example.org', '#123456', 'Europe/London', 'en']);
+    foreach ($tries as $try) {
+        if ($try !== $current && \Portal\Core\SettingSchema::check($key, $try)['ok'] === true) {
+            return $try;
+        }
+    }
+    return 'selftest836-changed';
 };
 /** A fresh form token: the editor replaces it on every accepted post. */
 $freshToken = static function () use ($http, $tokenOn): string {
@@ -1106,7 +1135,7 @@ foreach ($snapshot as $row) {
             . ($result['logged'] === true ? ', and it was REFUSED' : ''));
         continue;
     }
-    $result = $pressChange($row, 'selftest836-changed');
+    $result = $pressChange($row, $valueItCanHold((string) $row['settingKey'], (string) $row['settingValue']));
     check(
         'B3 CHANGE "' . $row['settingKey'] . '", ' . $level . ': refused, unchanged, and recorded',
         $result['unchanged'] === true && $result['logged'] === true,
@@ -1116,7 +1145,7 @@ foreach ($snapshot as $row) {
 $restore();
 
 foreach (array_keys($locked) as $key) {
-    $result = $pressAdd((string) $key);
+    $result = $pressAdd((string) $key, $valueItCanHold((string) $key, ''));
     check('B4 ADD "' . $key . '" (with both its rows taken away first): refused, nothing created, and recorded',
         $result['created'] === false && $result['logged'] === true,
         ($result['created'] === true ? 'a row was CREATED' : 'nothing created') . ($result['logged'] === true ? '' : '; no refusal naming it was recorded'));

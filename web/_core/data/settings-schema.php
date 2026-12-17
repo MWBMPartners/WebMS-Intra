@@ -127,7 +127,7 @@ $keys = [
     'auth.totpIssuer'               => $txt(100),
     'auth.turnstile.secretKey'      => $sec,
     'auth.turnstile.siteKey'        => $sec,
-    'auth.twoFactor.trustedDeviceDays' => $int(0, 365, 'days'),
+    'auth.twoFactor.trustedDeviceDays' => $int(1, 365, 'days'),
     'auth.twoStep.requireAdmins'    => $oz,
     // Judged by PasskeyAddress::check(), the one test of this value, in the
     // editor itself. A second rule here could disagree with it.
@@ -147,7 +147,7 @@ $keys = [
     'branding.hidePoweredBy' => $tf,
 
     // ── Calendar and events ──
-    'calendar.defaultView'                  => $enum(['month' => 'Month', 'week' => 'Week', 'day' => 'Day', 'list' => 'List', 'agenda' => 'Agenda']),
+    'calendar.defaultView'                  => $enum(['day' => 'Day', 'week' => 'Week', 'weekdays' => 'Weekdays only', 'weekend' => 'Weekend', 'month' => 'Month', 'year' => 'Year', 'list' => 'List']),
     'calendar.enabled'                      => $tf,
     'calendar.publicSubmit.allowAnonymous'  => $tf,
     'calendar.publicSubmit.enabled'         => $tf,
@@ -280,7 +280,7 @@ $keys = [
     'maintenance.cronToken'              => $sec,
 
     'milestones.digest_enabled'    => $oz,
-    'milestones.digest_recipients' => $of('email_list'),
+    'milestones.digest_recipients' => $of('role_list'),
     'milestones.enabled'           => $oz,
 
     'monitoring.enabled'     => $oz,
@@ -460,7 +460,7 @@ $keys = [
     'reports.builder.pageSize'  => $int(1, 1000, 'rows'),
     'reports.enabled'           => $tf,
 
-    'resources.default_buffer' => $int(0, 1440, 'minutes'),
+    'resources.default_buffer' => $int(0, 240, 'minutes'),
     'resources.lookahead_days' => $int(1, 3650, 'days'),
 
     'rota.allow_open_swap'        => $oz,
@@ -602,7 +602,7 @@ $unused = [
     'giving.hmrcRef', 'i18n.enabled', 'mail.sendFromSharedMailbox', 'mail.useGraphAPI',
     'notifications.allowEmail', 'notifications.allowSMS', 'notifications.enableDigestMode', 'notifications.senderName',
     'portal.rollout.pilot_mode', 'reading_plans.daily_reminder', 'site.footerText', 'webhooks.maxRetries',
-    'preachingplan.enabled',
+    'preachingplan.enabled', 'notifications.digestEnabled', 'notifications.digestDay',
 ];
 
 // ── The topic pages. ──
@@ -617,18 +617,17 @@ $topics = [
         'intro' => 'The name people see and how the portal presents itself.',
         'sections' => [
             ['title' => 'Name and look', 'fields' => [
-                $f('site.name', 'What is the portal called?'),
-                $f('site.tagline', 'What line appears under the name?', 'Leave it empty for no line.'),
                 $f('site.copyrightStartYear', 'Which year does the copyright line start from?'),
                 $f('branding.hidePoweredBy', 'Hide the "Powered by" line at the bottom of pages?'),
             ], 'links' => [
+                $l('admin/sites', 'Our church\'s name', 'The name at the top of every page is changed with the organisation\'s other details.'),
                 $l('admin/settings/organisation', 'Address, country, currency and support e-mail', 'These have their own page.'),
             ]],
             ['title' => 'Dates and times', 'fields' => [
-                $f('display.dateFormat', 'How should dates be written?'),
+                $f('display.dateFormat', 'How should dates be written?', 'Only some pages follow this. Many write dates their own way.'),
                 $f('display.timeFormat', 'How should times be written?'),
-                $f('display.dateTimeFormat', 'How should a date and time together be written?'),
-                $f('i18n.defaultLocale', 'Which language do people see first?', 'Each person can still choose their own.'),
+                $f('display.dateTimeFormat', 'How should a date and time together be written?', 'Only some pages follow this. Many write them their own way.'),
+                $f('i18n.defaultLocale', 'Which language do people see if their web browser does not ask for one we have?', 'A person\'s own choice comes first, then the language their web browser asks for.'),
             ]],
             ['title' => 'Search engines', 'fields' => [
                 $f('site.allowIndexing', 'May search engines such as Google list the portal?'),
@@ -650,7 +649,7 @@ $topics = [
             ]],
             ['title' => 'Two-step sign-in', 'fields' => [
                 $f('auth.twoStep.requireAdmins', 'Must administrators use a second step (a code from their phone)?'),
-                $f('auth.twoFactor.trustedDeviceDays', 'How long may a trusted computer skip the code?', '0 means it is asked for every time.'),
+                $f('auth.twoFactor.trustedDeviceDays', 'How long may a trusted computer skip the code?'),
                 $f('auth.totpIssuer', 'What name should the phone app show for our codes?'),
             ]],
             ['title' => 'Joining and the sign-in page', 'fields' => [
@@ -662,7 +661,7 @@ $topics = [
                 $l('admin/users', 'People and their accounts'),
             ]],
             ['title' => 'Invitations', 'app' => 'invites', 'fields' => [
-                $f('invites.default_expiry_days', 'How long does an invitation link work?'),
+                $f('invites.default_expiry_days', 'How long does an invitation link work?', 'This is the usual length. It can be changed for each invitation.'),
             ]],
         ]],
     'calendar' => ['title' => 'Calendar and rotas', 'icon' => 'fa-solid fa-calendar-days',
@@ -674,9 +673,9 @@ $topics = [
                 $f('public_landing.show_countdown', 'Show a countdown on an event\'s public page?'),
             ]],
             ['title' => 'Events suggested by visitors', 'app' => 'calendar', 'fields' => [
-                $f('calendar.publicSubmit.enabled', 'May visitors suggest an event?'),
-                $f('calendar.publicSubmit.allowAnonymous', 'May they suggest one without giving their name?'),
-                $f('calendar.publicSubmit.requireCaptcha', 'Ask them to prove they are not a robot?'),
+                $f('calendar.publicSubmit.enabled', 'Switch on the "suggest an event" form?', 'No switches the form off for everybody, members included.'),
+                $f('calendar.publicSubmit.allowAnonymous', 'May they suggest one without signing in?', 'They are still asked for their name.'),
+                $f('calendar.publicSubmit.requireCaptcha', 'Ask them to prove they are not a robot?', 'If this is Yes and no robot check has been set up, only signed-in members can use the form.'),
             ]],
             ['title' => 'Rotas', 'app' => 'rota', 'fields' => [
                 $f('rota.allow_open_swap', 'May someone ask anybody at all to swap a duty with them?'),
@@ -684,23 +683,21 @@ $topics = [
                 $f('rota.reminder_days_before', 'How many days before?'),
             ]],
             ['title' => 'Room and equipment bookings', 'app' => 'resources', 'fields' => [
-                $f('resources.default_buffer', 'How much time to leave between two bookings?'),
-                $f('resources.lookahead_days', 'How far ahead can people book?'),
+                $f('resources.default_buffer', 'When we add a new room or item, how much time should we suggest leaving between bookings?', 'This is only the figure filled in for you. Each room or item has its own, and existing ones do not change.'),
+                $f('resources.lookahead_days', 'How many days of upcoming bookings should a room or item\'s page list?', 'It does not limit how far ahead people can book.'),
             ]],
             ['title' => 'Venues we hire', 'app' => 'venues', 'fields' => [
-                $f('venues.reminders_enabled', 'Send reminders about venue agreements and invoices?'),
+                $f('venues.reminders_enabled', 'Send reminders about venue agreements, invoices and unconfirmed bookings?'),
                 $f('venues.renewal_lead_days', 'How long before an agreement ends should we be reminded?'),
                 $f('venues.invoice_due_lead_days', 'How long before an invoice is due should we be reminded?'),
-                $f('venues.unagreed_lead_days', 'How long before a booking with no agreement should we be warned?'),
+                $f('venues.unagreed_lead_days', 'How long before a booking that has not been confirmed should we be warned?'),
             ]],
         ]],
     'communication' => ['title' => 'E-mails and messages', 'icon' => 'fa-solid fa-envelope',
         'intro' => 'What the portal sends to people, and when.',
         'sections' => [
-            ['title' => 'Weekly summary', 'fields' => [
-                $f('notifications.digestEnabled', 'Send people a weekly summary e-mail?'),
-                $f('notifications.digestDay', 'Which day should it go out?'),
-                $f('user_reminders.enabled', 'Let people set themselves reminders?'),
+            ['title' => 'Reminders', 'fields' => [
+                $f('user_reminders.enabled', 'Send the portal\'s automatic reminders?', 'No stops all of these at once: rota reminders, task reminders, the list of birthdays and anniversaries, and reminders to approve expense claims.'),
             ], 'links' => [
                 $l('admin/integrations/email', 'How the portal sends e-mail', 'The mail account, the sender and the server have their own page.'),
             ]],
@@ -709,13 +706,13 @@ $topics = [
                 $f('tasks.reminder_lookback_days', 'If a reminder was missed, how many days late may it still go?'),
             ]],
             ['title' => 'Birthdays and anniversaries', 'app' => 'milestones', 'fields' => [
-                $f('milestones.digest_enabled', 'Send a list of birthdays and anniversaries coming up?'),
-                $f('milestones.digest_recipients', 'Who should get that list?', 'E-mail addresses, separated by commas.'),
+                $f('milestones.digest_enabled', 'E-mail a list of that day\'s birthdays and anniversaries?'),
+                $f('milestones.digest_recipients', 'Which roles should get that list?', 'Short names of roles, separated by commas, for example treasurer, care_team. Only people who hold one of those roles get it. Leave it empty to send it to nobody.'),
             ]],
             ['title' => 'Prayer requests', 'app' => 'prayer-requests', 'fields' => [
                 $f('prayer-requests.allowAnonymous', 'May people send a prayer request without their name?'),
                 $f('prayer-requests.allowCongregationFeed', 'May a request be shared with the whole congregation?'),
-                $f('prayer-requests.allowTestimony', 'May people add how a prayer was answered?'),
+                $f('prayer-requests.allowTestimony', 'May we record how a prayer was answered?', 'The person looking after prayer requests writes it in when they mark a request as answered.'),
                 $f('prayer-requests.requireModeration', 'Must someone check a request before others can see it?'),
                 $f('prayer-requests.autoAssign', 'Give new requests to someone on the prayer team automatically?'),
                 $f('prayer-requests.notifyOnAssign', 'E-mail the person a request is given to?'),
@@ -744,8 +741,8 @@ $topics = [
                 $l('admin/settings/attendance', 'Attendance counts and how long details are kept'),
             ]],
             ['title' => 'Safeguarding checks', 'fields' => [
-                $f('safeguarding.dbs_required_for_coordinators', 'Must coordinators have a current DBS check?'),
-                $f('safeguarding.dbs_renewal_warning_days', 'How long before a DBS check runs out should we be warned?'),
+                $f('safeguarding.dbs_required_for_coordinators', 'Must coordinators have a current DBS check?', 'If Yes, somebody without one loses their access as a coordinator.'),
+                $f('safeguarding.dbs_renewal_warning_days', 'How long before a DBS check runs out should it be marked as expiring soon?', 'It is marked on the safeguarding pages. No e-mail is sent.'),
             ]],
         ]],
     'apps' => ['title' => 'Apps', 'icon' => 'fa-solid fa-grip',
@@ -755,11 +752,11 @@ $topics = [
                 $l('admin/apps', 'Choose which apps we use'),
             ]],
             ['title' => 'Expense claims', 'app' => 'expenses', 'fields' => [
-                $f('expenses.requireTreasuryApproval', 'Must the treasurer approve a claim before it is paid?'),
-                $f('expenses.approvalThreshold', 'Above what amount does a claim need extra approval?'),
+                $f('expenses.requireTreasuryApproval', 'Must the treasurer also approve large claims?', 'Large means over the amount in the next question, or in another currency.'),
+                $f('expenses.approvalThreshold', 'Above what amount must the treasurer also approve a claim?'),
                 $f('expenses.emailNotifications', 'E-mail people as their claim moves along?'),
-                $f('expenses.followUpDays', 'After how many days should a waiting claim be followed up?'),
-                $f('expenses.reminder.throttleHours', 'What is the shortest gap between two reminders about one claim?'),
+                $f('expenses.followUpDays', 'When a claim has been paid, how many working days should we tell people to wait before asking where the money is?', 'This number is written into the e-mail that says the claim has been paid. It sends nothing by itself.'),
+                $f('expenses.reminder.throttleHours', 'How long should a claim wait with no decision before its approvers are reminded?', 'The same time is left between one reminder and the next.'),
             ]],
             ['title' => 'Giving', 'app' => 'giving', 'fields' => [
                 $f('giving.charityName', 'What is our charity name, as it should appear on statements?'),
@@ -769,26 +766,27 @@ $topics = [
                 $f('giving.statements.emailSubject', 'What should the subject of a giving statement e-mail say?', '{year} is replaced by the year.'),
             ]],
             ['title' => 'Visitors', 'app' => 'visitors', 'fields' => [
-                $f('visitors.followup_initial_days', 'How many days after a first visit should we follow up?'),
+                $f('visitors.followup_initial_days', 'After how many days with no contact should a visitor be shown as overdue for a follow-up?'),
                 $f('visitors.public_capture_enabled', 'May visitors fill in the "I came to visit" form themselves?'),
                 $f('visitors.public_capture_needs_robot_check', 'Ask them to prove they are not a robot?'),
             ]],
             ['title' => 'Small groups', 'app' => 'small-groups', 'fields' => [
                 $f('small-groups.directory_visible', 'Show members the list of small groups?'),
                 $f('small-groups.open_enrolment', 'May people ask to join a group themselves?'),
-                $f('small-groups.push_attendance', 'Count group attendance in the attendance records?'),
+                $f('small-groups.push_attendance', 'Count group attendance in the attendance records?', 'This only happens for a group that has been linked to a type of service.'),
             ]],
             ['title' => 'Photos', 'app' => 'photos', 'fields' => [
-                $f('photos.defaultVisibility', 'Who can see a new photo album unless we say otherwise?'),
+                $f('photos.defaultVisibility', 'Who can see a photo that is not in an album, if nobody chose?', 'Each album has its own choice of who can see it.'),
             ]],
             ['title' => 'Recordings', 'app' => 'recordings', 'fields' => [
                 $f('recordings.max_upload_mb', 'How big may one recording be?'),
                 $f('recordings.podcast_author', 'Whose name goes on our podcast?'),
+                $f('site.tagline', 'How should our podcast be described?', 'Leave it empty to say "Recordings from" and our name.'),
             ]],
             ['title' => 'Equipment register', 'app' => 'assets', 'fields' => [
                 $f('assets.public_page_enabled', 'Show a page to anyone who scans a label on our equipment?'),
                 $f('assets.kiosk_enabled', 'Allow a tablet where people sign equipment out themselves?'),
-                $f('assets.kiosk_auto_checkout', 'At that tablet, sign an item out as soon as it is scanned?'),
+                $f('assets.kiosk_auto_checkout', 'At that tablet, show a countdown and start the screen again when nobody is using it?', 'It does not sign any equipment out or in.'),
                 $f('assets.reminders_enabled', 'Send reminders about servicing, insurance and warranties?'),
                 $f('assets.reminder_lead_days_maintenance', 'How long before servicing is due?'),
                 $f('assets.reminder_lead_days_insurance', 'How long before insurance runs out?'),
@@ -801,7 +799,7 @@ $topics = [
                 $f('worship.ccli_account_number', 'What is our CCLI licence number?'),
             ]],
             ['title' => 'Reports', 'app' => 'reports', 'fields' => [
-                $f('reports.builder.pageSize', 'How many lines should one page of a report show?'),
+                $f('reports.builder.pageSize', 'How many lines should one page of a report we have built ourselves show?'),
             ]],
             ['title' => 'Leavers', 'app' => 'offboarding', 'fields' => [
                 $f('offboarding.undo_window_days', 'For how many days can we undo marking someone as having left?'),

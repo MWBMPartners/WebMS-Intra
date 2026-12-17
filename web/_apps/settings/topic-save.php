@@ -103,8 +103,10 @@ try {
         if (is_string($values[$key] ?? null) === false) {
             continue;
         }
-        $new   = trim($values[$key]);
-        $drawn = is_string($was[$key] ?? null) === true ? trim($was[$key]) : null;
+        // A browser posts every line break as CR LF, whatever was drawn, so
+        // line breaks are made the same before anything is compared or stored.
+        $new   = trim(str_replace("\r\n", "\n", $values[$key]));
+        $drawn = is_string($was[$key] ?? null) === true ? trim(str_replace("\r\n", "\n", $was[$key])) : null;
         $typed[$key] = $new;
         $wantsSame = ($same[$key] ?? '') === '1';
         if ($drawn !== null && $new === $drawn && $wantsSame === false) {
@@ -129,7 +131,7 @@ try {
             $errors[$key] = 'This one is kept secret and cannot be changed on this page.';
             continue;
         }
-        $storedNow = $target === null ? '' : trim((string) $target['settingValue']);
+        $storedNow = $target === null ? '' : trim(str_replace("\r\n", "\n", (string) $target['settingValue']));
         if ($drawn === null || $storedNow !== $drawn) {
             $errors[$key] = 'Somebody else changed this while you had the page open. Reload the page and look at it again.';
             continue;

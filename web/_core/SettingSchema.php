@@ -238,6 +238,21 @@ final class SettingSchema
                 }
                 return self::ok($text);
 
+            case 'role_list':
+                // Short names of roles, not people: the reader matches each
+                // one against `tblRoles`.`roleKey`. An e-mail address here
+                // would match nobody and the message would never be sent.
+                if ($empty === true) {
+                    return self::ok('');
+                }
+                foreach (explode(',', $text) as $one) {
+                    $one = trim($one);
+                    if ($one !== '' && preg_match('/^[A-Za-z0-9_.-]{1,100}$/', $one) !== 1) {
+                        return self::no($value, 'Type the short names of roles, with a comma between each, for example treasurer, care_team. An e-mail address does not work here.');
+                    }
+                }
+                return self::ok($text);
+
             case 'url_https':
                 if ($empty === true) {
                     return self::ok('');
@@ -264,6 +279,11 @@ final class SettingSchema
             case 'url_or_path':
                 if ($empty === true) {
                     return self::ok('');
+                }
+                // /privacy is the page that FORWARDS to this setting, so
+                // pointing it there would send visitors round for ever.
+                if (strcasecmp($key, 'privacy.policyURL') === 0 && preg_match('#^/+(?:[^/?\#]+/)?privacy/*(?:[?\#].*)?$#i', $text) === 1) {
+                    return self::no($value, 'That is the portal\'s own privacy page, which would then send people to itself. Leave this empty to use the portal\'s own page.');
                 }
                 if (preg_match('#^/(?![/\\\\])[^\s\\\\]*$#', $text) === 1) {
                     return self::ok($text);
@@ -405,7 +425,7 @@ final class SettingSchema
             }
         }
         if ($rule === 'going_live' && $value === '0' && $stored($key) !== '0' && $confirmed === false) {
-            return 'Switching test payments off means real money is taken from people\'s cards. Do this on the Payments page, which asks you to confirm it.';
+            return 'Switching test payments off means real money is taken from people\'s cards. Do this on the Payments page.';
         }
         return '';
     }

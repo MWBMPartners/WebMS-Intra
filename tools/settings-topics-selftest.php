@@ -754,7 +754,7 @@ setInstall('auth.password.minLength', '12');
 setInstall('auth.password.maxLength', '128');
 setInstall('invites.enabled', '1');
 $p = req($jar, 'GET', '/settings');
-ok('the Settings page opens on a topic', $p['status'] === 200 && str_contains($p['body'], 'What is the portal called?'), 'status ' . $p['status']);
+ok('the Settings page opens on a topic', $p['status'] === 200 && str_contains($p['body'], 'Which year does the copyright line start from?'), 'status ' . $p['status']);
 ok('it has no pencils or edit box', str_contains($p['body'], 'fa-pen"') === false && str_contains($p['body'], 'editModal') === false);
 $p = req($jar, 'GET', '/settings?topic=people');
 ok('People asks how short a password may be', str_contains($p['body'], 'How short may a password be?'));
@@ -808,6 +808,24 @@ ok('an answer somebody else changed meanwhile is not overwritten', installValue(
 setInstall('auth.password.minLength', '12');
 req($jar, 'POST', '/settings/topic-save', encodePairs([['csrf_token', str_repeat('0', 64)], ['topic', 'people'], ['was[auth.password.minLength]', '12'], ['v[auth.password.minLength]', '20']]));
 ok('a wrong form token is refused', installValue('auth.password.minLength') === '12');
+
+head('An answer on more than one line');
+// A browser posts a text box's line breaks as CR LF, both in the answer and
+// in the hidden copy of what was drawn.
+// One plain visit first: the refused Save above left its message and what
+// was typed to be shown once, and that must not be posted again below.
+req($jar, 'GET', '/settings?topic=people');
+foreach (['LF' => "\n", 'CRLF' => "\r\n"] as $how => $break) {
+    $old = 'First line.' . $break . 'Second line.';
+    setInstall('portal.signin.notice', $old);
+    $r = $press($jar, 'people', ['was[portal.signin.notice]' => "First line.\r\nSecond line.", 'v[portal.signin.notice]' => "First line.\r\nA new second line."]);
+    ok("a message of two lines stored with {$how} can be changed", installValue('portal.signin.notice') === "First line.\nA new second line.", json_encode(installValue('portal.signin.notice')));
+}
+$lines = $snap();
+$r = $press($jar, 'people', ['was[portal.signin.notice]' => "First line.\r\nA new second line.", 'v[portal.signin.notice]' => "First line.\r\nA new second line."]);
+ok('and an untouched one writes nothing', $snap() === $lines && str_contains($r['after'], 'Nothing had changed'));
+setInstall('portal.signin.notice', '');
+$before = $snap();
 
 head('Apps that are switched off');
 setInstall('invites.enabled', '0');
