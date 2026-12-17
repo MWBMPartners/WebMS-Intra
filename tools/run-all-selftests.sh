@@ -207,6 +207,7 @@ asset-identifier|tools/asset-identifier-selftest.php|-|
 event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
 teams-meetings|tools/teams-meetings-selftest.php|-|
+document-links|tools/document-links-selftest.php|-|
 qr|tools/qr-selftest.php|-|QRENCODE
 db-server|tools/db-server-selftest.php|-|
 roles|tools/roles-selftest.php|-|

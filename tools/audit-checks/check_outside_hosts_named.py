@@ -283,6 +283,29 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         '_core/Transcription.php': 3,
     },
+    # Document links (December 2026): the portal only STORES these addresses and a person's browser opens them
+    # on a click, so DocumentLinks.php (the one place that judges an address) and OutsideServices.php (the
+    # privacy-page entry 'documentLinks') are the only places that write them.
+    '.sharepoint.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '1drv.ms': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'drive.google.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'docs.google.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'onedrive.live.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'api.cloudflare.com': {
         '_core/CloudflareStream.php': 1,
         '_core/OutsideServices.php': 1,
@@ -526,7 +549,7 @@ FILE_ENDINGS = {"php", "lock", "json", "txt", "js", "css", "sql", "html", "htm",
 # A whole quoted string is read as a host only when it ends in one of these.
 REAL_TOP_LEVEL = {"com", "net", "org", "io", "dev", "app", "cloud", "co", "us", "uk", "eu", "tv", "me", "info",
                   "biz", "ai", "gov", "edu", "int", "de", "fr", "nl", "be", "ch", "at", "ie", "au", "nz", "ca",
-                  "za", "in", "jp", "invalid", "example"}
+                  "za", "in", "jp", "ms", "invalid", "example"}
 
 LABEL = r"[^\W_](?:[\w-]*[^\W_])?"
 TOP = r"[^\W\d_]{2,}"

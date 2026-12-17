@@ -1193,7 +1193,7 @@ endif;
                                         <div class="small text-muted mt-1"><?php echo htmlspecialchars(mb_substr((string) $doc['description'], 0, 200), ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                     <div class="small text-muted">
-                                        <?php if ($doc['fileSize'] !== null): ?>
+                                        <?php if ($doc['fileSize'] !== null && (int) $doc['fileSize'] > 0): ?>
                                             <i class="fa-solid fa-database me-1"></i><?php echo round((int) $doc['fileSize'] / 1024); ?> KB
                                             &middot;
                                         <?php endif; ?>

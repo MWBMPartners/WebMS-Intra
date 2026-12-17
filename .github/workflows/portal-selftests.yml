@@ -258,6 +258,14 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/teams-meetings-selftest.php
 
+      # 🔗 Links to files in SharePoint, OneDrive or Google Drive: which addresses
+      #    are accepted, the look-alikes that are refused, and that a linked
+      #    document obeys the same rules as an upload and never reads the disk.
+      #    Needs no database and no network.
+      - name: 'Document links self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/document-links-selftest.php
+
 
       # 🔳 The portal's own QR pictures (#623). Needs no database and no server.
       #

@@ -21,6 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Documents can now be a link to a file or folder in SharePoint, OneDrive or Google Drive instead of an uploaded copy. On the Add a Document page choose "Link to a file", paste the share link and save; the library shows the service's icon and opens it in a new tab. The portal only stores the link: it does not copy the file or change who can open it, so people also need access in SharePoint or Google Drive itself.
 - Admin, Apps can now show an app as "Coming soon": it has a badge, no Enable button, and cannot be switched on until it is built. Google Meet is listed this way.
 - In Settings, topics and questions you do not have access to now show a padlock and a plain "Locked for you" label instead of being hidden or looking editable.
 

@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 use Portal\Core\Auth;
+use Portal\Core\DocumentLinks;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -49,6 +50,33 @@ $doc = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if ($doc === null) {
+    Router::renderError(404);
+    return;
+}
+
+// 🔗 A LINKED document has no file here: send the person on to the other service, but only to an
+//    address that still passes DocumentLinks (the stored text is judged again), and count the open.
+//    Every check above (signed in, this organisation, published, not deleted) has already applied.
+if (($doc['kind'] ?? 'file') === 'link') {
+    $target = DocumentLinks::openAddress($doc['linkUrl'] ?? null);
+    if ($target === null) {
+        Router::renderError(404);
+        return;
+    }
+    $cnt = $mysqli->prepare('UPDATE tblDocuments SET downloadCount = downloadCount + 1 WHERE documentID = ?');
+    if ($cnt !== false) {
+        $cnt->bind_param('i', $documentId);
+        $cnt->execute();
+        $cnt->close();
+    }
+    header('Referrer-Policy: no-referrer');
+    header('Cache-Control: no-store');
+    header('Location: ' . $target, true, 302);
+    exit();
+}
+
+// A file row must name a file: an empty name would point at the folder itself.
+if ((string) $doc['filePath'] === '') {
     Router::renderError(404);
     return;
 }

@@ -1696,6 +1696,9 @@ CREATE TABLE IF NOT EXISTS `tblDocuments` (
     `siteID`        INT          NOT NULL DEFAULT 1,
     `categoryID`    INT          DEFAULT NULL,
     `eventID`       INT          DEFAULT NULL COMMENT 'Optional FK → tblEvents — scope this document to a single event (#351, migration 113)',
+    `kind`          ENUM('file','link') NOT NULL DEFAULT 'file' COMMENT 'file = an uploaded copy; link = a share address in SharePoint, OneDrive or Google Drive (migration 390)',
+    `linkUrl`       VARCHAR(1000) DEFAULT NULL COMMENT 'Share address when kind = link; judged again by DocumentLinks::openAddress() every time it is shown',
+    `linkService`   VARCHAR(20)  DEFAULT NULL COMMENT 'sharepoint, onedrive, googledrive or googledocs when kind = link',
     `title`         VARCHAR(255) NOT NULL,
     `description`   TEXT         DEFAULT NULL,
     `fileName`      VARCHAR(255) NOT NULL COMMENT 'Original upload filename',
@@ -12467,4 +12470,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('340_emergency_shutdown.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('390_document_links.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

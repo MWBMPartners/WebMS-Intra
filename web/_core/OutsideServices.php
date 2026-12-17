@@ -544,6 +544,20 @@ final class OutsideServices
             'why'       => 'To set up the meeting.',
             'hosts'     => ['api.zoom.us', 'zoom.us', 'graph.microsoft.com', 'login.microsoftonline.com', 'teams.microsoft.com', 'teams.live.com'],
         ],
+        'documentLinks' => [
+            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (SharePoint, OneDrive), or Google (Google Drive, Docs, Sheets, Slides)',
+            'from'      => 'browser',
+            'when'      => 'Only when somebody clicks a document in the Documents library that an administrator added as a link '
+                         . 'to a file in one of these services. The portal never contacts these companies itself for a link.',
+            'sends'     => 'Nothing from the portal\'s server. The address of the link is stored in the portal and is opened by '
+                         . 'the clicker\'s own browser, which then sends the company that browser\'s usual details (their internet '
+                         . 'address, browser and sign-in with that company) and that the link was followed; the portal\'s own '
+                         . 'address is not sent along. Who may open the file is decided by the company, not the portal.',
+            'why'       => 'So the library can point to a file that is kept there instead of holding a copy.',
+            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com'],
+        ],
         'videoUploads' => [
             'name'      => 'Uploading a video',
             'setUp'     => 'installation',

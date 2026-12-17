@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\DocumentLinks;
 use Portal\Core\I18n;
 use Portal\Core\Site;
 
@@ -110,7 +111,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <i class="fa-solid fa-folder me-1"></i>Categories
             </a>
             <a href="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
-                <i class="fa-solid fa-upload me-1"></i>Upload
+                <i class="fa-solid fa-plus me-1"></i>Add document
             </a>
         </div>
     <?php endif; ?>
@@ -127,6 +128,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </a>
         <?php endforeach; ?>
     </div>
+<?php endif; ?>
+
+<?php if (count($documents) > 0 && count(array_filter($documents, static fn (array $d): bool => ($d['kind'] ?? 'file') === 'link')) > 0): ?>
+    <p class="small text-muted"><i class="fa-solid fa-link me-1"></i>Documents marked with a SharePoint, OneDrive or Google Drive icon open in that service. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?></p>
 <?php endif; ?>
 
 <?php if (count($documents) === 0): ?>
@@ -158,6 +163,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     'text/plain' => 'fa-file-lines text-muted',
                 ];
                 $fileIcon = $iconMap[$doc['mimeType'] ?? ''] ?? 'fa-file text-muted';
+                // 🔗 A linked document (SharePoint / OneDrive / Google Drive): no size, its own icon, and an
+                //    "open" button to the other service. The stored address is judged AGAIN here, so a row edited
+                //    by hand can never become a dangerous link.
+                $isLink      = ($doc['kind'] ?? 'file') === 'link';
+                $linkOpenUrl = $isLink === true ? DocumentLinks::openAddress($doc['linkUrl'] ?? null) : null;
+                if ($isLink === true) {
+                    $fileIcon = DocumentLinks::icon($doc['linkService'] ?? null);
+                    $sizeDisplay = DocumentLinks::serviceName($doc['linkService'] ?? null);
+                }
                 ?>
                 <div class="portal-data-row align-items-center">
                     <div class="col-6 col-md-5">
@@ -177,9 +191,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php endif; ?>
                     </div>
                     <div class="col-3 col-md-2 text-end">
+                        <?php if ($isLink === true): ?>
+                            <?php if ($linkOpenUrl !== null): ?>
+                                <a href="<?php echo htmlspecialchars($linkOpenUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"
+                                   class="btn btn-sm btn-outline-primary"
+                                   title="Open in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?>"
+                                   aria-label="Open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?> in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?> (opens in a new tab)">
+                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                </a>
+                            <?php endif; ?>
+                        <?php else: ?>
                         <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="Download">
                             <i class="fa-solid fa-download"></i>
                         </a>
+                        <?php endif; ?>
                         <?php if (App::isAdmin() === true): ?>
                             <!-- ✏️ Edit metadata (#gap-fix D6) — opens the shared #docEditModal below,
                                  populated from these data-* attributes; index.php previously exposed
