@@ -404,8 +404,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'graph.microsoft.com': {
         '_apps/admin/integrations/index.php': 1,
+        '_core/DirectorySync.php': 1,
         '_core/Mailer.php': 2,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
         '_core/Teams.php': 1,
     },
     'hcaptcha.com': {
@@ -432,8 +433,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     'login.microsoftonline.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 4,
+        '_core/DirectorySync.php': 1,
         '_core/Mailer.php': 1,
-        '_core/OutsideServices.php': 3,
+        '_core/OutsideServices.php': 4,
         '_core/Teams.php': 1,
     },
     'maps.googleapis.com': {

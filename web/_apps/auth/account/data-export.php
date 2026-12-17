@@ -76,6 +76,8 @@
  *                          meetings, without its sign-in keys)
  *   tblSsoGroupRoleGrant  (roles given to you because of your Microsoft
  *                          sign-in groups, or noted as a preview)
+ *   tblDirectorySyncPerson (a note that your account was matched to your
+ *                          company's Microsoft people list)
  *   tblAssetKioskPins     (whether you have an equipment kiosk PIN, never the
  *                          PIN — #813)
  *   tblCareVisit, tblCareCase, tblDbsChecks, tblKidCheckins (only a LIST of
@@ -399,6 +401,11 @@ $payload = [
         //    (or, in an organisation's preview, would give or take away).
         'signInGroupRoles' => $fetchUserRows(
             'SELECT `siteID`, `roleID`, `state`, `seenAt` FROM `tblSsoGroupRoleGrant` WHERE `userID` = ?'
+        ),
+        // 🗂️ Whether your account was matched to your company's Microsoft
+        //    people list, and what the portal did because of it.
+        'directorySyncNotes' => $fetchUserRows(
+            'SELECT `siteID`, `syncState`, `cause`, `changedAt` FROM `tblDirectorySyncPerson` WHERE `userID` = ?'
         ),
         // 🔢 Whether you have a PIN for the equipment kiosk, and when it was
         //    last used. The PIN itself is stored only scrambled and is never

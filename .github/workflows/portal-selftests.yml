@@ -278,6 +278,14 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/sso-group-roles-selftest.php
 
+      # 🗂️ Directory sync from Microsoft Entra ID: reading a page of Graph's answer,
+      #    and the plan (never an administrator, never on an empty or halved read,
+      #    never past the cap, never against a person switched back on by hand).
+      #    Needs no database and no network.
+      - name: 'Directory sync self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/directory-sync-selftest.php
+
       # 🔗 Links to files in SharePoint, OneDrive or Google Drive: which addresses
       #    are accepted, the look-alikes that are refused, and that a linked
       #    document obeys the same rules as an upload and never reads the disk.

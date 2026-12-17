@@ -156,6 +156,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <div class="card mb-4">
+    <div class="card-header"><strong>Optional: spot leavers and people not yet invited</strong></div>
+    <div class="card-body">
+        <p class="mb-2"><a href="<?php echo $e(Site::url('admin/integrations/directory-sync')); ?>">Admin, Integrations, Directory sync</a> compares the portal's accounts with your Microsoft people list.
+           It uses this same app, plus one extra permission that your Microsoft administrator grants once. The page has the step-by-step instructions.</p>
+        <p class="small text-muted mb-0">It is run by hand, starts in "Preview" so nothing changes, and never deletes anybody.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
     <div class="card-header"><strong>If something goes wrong</strong></div>
     <div class="card-body">
         <dl class="mb-0">

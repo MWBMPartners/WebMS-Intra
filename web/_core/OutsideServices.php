@@ -544,6 +544,17 @@ final class OutsideServices
             'why'       => 'To set up the meeting.',
             'hosts'     => ['api.zoom.us', 'zoom.us', 'graph.microsoft.com', 'login.microsoftonline.com', 'teams.microsoft.com', 'teams.live.com'],
         ],
+        'directorySync' => [
+            'name'      => 'Comparing accounts with your company\'s Microsoft people list',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (Microsoft Entra ID)',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator presses "Run now" on the Directory sync page of an organisation that has switched it on (preview or on).',
+            'sends'     => 'The portal\'s server sends Microsoft the sign-in app\'s own identity and secret, and asks for each person\'s e-mail address and whether their account is switched on. '
+                         . 'Nothing about any member of this portal is sent. The e-mail addresses that come back are compared here and not kept.',
+            'why'       => 'To show who is in the company\'s list without an account here, and to switch off the account of somebody the company has switched off.',
+            'hosts'     => ['graph.microsoft.com', 'login.microsoftonline.com'],
+        ],
         'documentLinks' => [
             'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',
             'setUp'     => 'organisation',

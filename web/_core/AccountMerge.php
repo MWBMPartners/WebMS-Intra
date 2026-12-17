@@ -174,7 +174,7 @@ final class AccountMerge
         //    the duplicate's can mean one repeated notice e-mail.
         self::KEEP_KEPT_ON_CLASH => [
             'tblExternalApprovalNotices.userID', 'tblSmallGroupMeetingAttendance.userID',
-            'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID', 'tblSsoGroupRoleGrant.userID',
+            'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID', 'tblSsoGroupRoleGrant.userID', 'tblDirectorySyncPerson.userID',
             'tblCapabilityUserGrant.userID',
         ],
 

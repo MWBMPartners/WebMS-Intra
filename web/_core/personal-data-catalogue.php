@@ -1380,6 +1380,11 @@ return [
         'reason'   => 'The portal\'s note of which roles it gave (or, in preview, would give or take away) this person because of their Microsoft sign-in groups. About the person themselves, so it goes with them.',
         'columns'  => ['userID'],
     ],
+    'tblDirectorySyncPerson' => [
+        'decision' => 'erase',
+        'reason'   => 'The portal\'s note that this account was matched to the company\'s Microsoft people list (seen there, switched off because of it, or kept on by an administrator). About the person themselves, so it goes with them. It holds no address or name from the directory.',
+        'columns'  => ['userID'],
+    ],
     'tblSsoGroupRoleMap' => [
         'decision' => 'unlink',
         'reason'   => 'An organisation\'s own rule: which Microsoft group gives which role. It names no member; only who wrote it (createdByID) is detached.',

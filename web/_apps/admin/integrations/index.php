@@ -414,6 +414,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-guide/microsoft'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-book-open me-1" aria-hidden="true"></i>Step-by-step guide: set up sign-in with Microsoft 365</a>
             &middot;
             <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-users-gear me-1" aria-hidden="true"></i>Sign-in groups: roles from Microsoft groups</a>
+            &middot;
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-address-book me-1" aria-hidden="true"></i>Directory sync: leavers and people not yet invited</a>
         </p>
         <div class="portal-data-list">
             <?php foreach ($ms365OAuthStatus as $item): ?>
