@@ -12146,6 +12146,25 @@ UPDATE `tblRoles` r
 INSERT INTO `tblMigrations` (`filename`) VALUES ('315_service_plan_editor_permission.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 338_document_link_permission.sql (D-250) ─────────────────────────────
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'document_linker', 'Document Linker',
+       'Holds "Link files into Documents": connects their own OneDrive or Google Drive and adds a link to one of their files to the Documents library',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'document_linker'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'document_linker' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('338_document_link_permission.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- ── from 320_project_pledge_cancel.sql (money sweep P5) ─────────────────────
 -- The two columns and their key are in tblProjectPledge above. This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('320_project_pledge_cancel.sql')

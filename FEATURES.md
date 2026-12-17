@@ -973,7 +973,7 @@ File library with categories.
   not by behaviour (#725), and whether `move_uploaded_file()` can report success after a partial write
   is not established either way (#726).
 - Category management.
-- **Linked files (D-249).** An administrator connects their own OneDrive or Google Drive (Admin, Integrations, Linked
+- **Linked files (D-249, D-250).** An administrator, or anybody holding the `documents.link` permission (Document Linker role, granted to nobody by default), connects their own OneDrive or Google Drive (Admin, Integrations, Linked
   files, switched off by default) and links a file instead of uploading one. Only the address and titles are kept; the
   portal asks the company how the file is shared and warns (with a tick box) unless anybody with the link can open it.
   Not tried against the real companies yet; SharePoint libraries outside a person's own OneDrive are not reachable.

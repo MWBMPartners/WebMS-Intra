@@ -25664,6 +25664,8 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 
 ## Linked files from OneDrive and Google Drive (D-249)
 
+**D-250: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+
 `Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
 (`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of
 four sharing verdicts (`anyone`, `organisation`, `people`, `unknown`). Every request is a GET except the token POST, and

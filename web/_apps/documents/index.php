@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\I18n;
 use Portal\Core\LinkedFiles;
 use Portal\Core\Site;
@@ -109,17 +110,24 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="mb-0"><i class="fa-solid fa-folder-open me-2"></i>Documents</h1>
     <?php if (App::isAdmin() === true): ?>
         <div class="d-flex gap-2">
+            <?php if (LinkedFiles::readyProviders() !== []): ?>
+                <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary order-last">
+                    <i class="fa-solid fa-link me-1"></i>Link a file
+                </a>
+            <?php endif; ?>
             <a href="<?php echo htmlspecialchars(Site::url('documents/categories'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
                 <i class="fa-solid fa-folder me-1"></i>Categories
             </a>
             <a href="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
                 <i class="fa-solid fa-upload me-1"></i>Upload
             </a>
-            <?php if (LinkedFiles::readyProviders() !== []): ?>
-                <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
-                    <i class="fa-solid fa-link me-1"></i>Link a file
-                </a>
-            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+    <?php if (App::isAdmin() === false && App::can(Capabilities::DOCUMENTS_LINK) === true && LinkedFiles::readyProviders() !== []): ?>
+        <div class="d-flex gap-2">
+            <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
+                <i class="fa-solid fa-link me-1"></i>Link a file
+            </a>
         </div>
     <?php endif; ?>
 </div>
@@ -196,7 +204,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isLink === true ? 'Open the linked file' : 'Download'; ?>"<?php echo $isLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
                             <i class="fa-solid <?php echo $isLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>"></i>
                         </a>
-                        <?php if ($isLink === true && App::isAdmin() === true): ?>
+                        <?php if ($isLink === true && (App::isAdmin() === true || App::can(Capabilities::DOCUMENTS_LINK) === true)): ?>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/link/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">

@@ -3771,6 +3771,8 @@ codebase answer it?* If not, it is not ready.
 
 ## Linked files from OneDrive and Google Drive (D-249)
 
+**D-250: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+
 `Portal\Core\LinkedFiles` is the ONE place that talks to OneDrive or Google Drive for linking a file into Documents. It
 stores a link and titles only, never a copy; scopes are `Files.Read offline_access` and `drive.file`; every request is a
 GET except the token POST, and a file's contents are never asked for. A sharing verdict other than `anyone` shows a

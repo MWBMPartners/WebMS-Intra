@@ -56,7 +56,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <li>The portal asks the company who can already open the file and shows you the answer. If anybody with the link can open it, you just add it. Otherwise you see a warning, and must tick a box to say you have read it.</li>
         <li>Give it a title and a category, and add it.</li>
     </ol>
-    <p>Only administrators can link files, the same people who can upload. A link can be deleted like any document.</p>
+    <p>Administrators can link files, and so can anybody holding the "Link files into Documents" permission (the Document Linker role, which nobody holds until an organisation grants it; see Admin, Roles). Each person connects their own account. A link can be deleted like any document, by an administrator.</p>
 </section>
 
 <section class="mb-5">

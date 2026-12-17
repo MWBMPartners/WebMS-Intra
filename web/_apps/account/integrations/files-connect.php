@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Capabilities;
 use Portal\Core\LinkedFiles;
 use Portal\Core\PortalAddress;
 use Portal\Core\Router;
@@ -30,7 +31,7 @@ use Portal\Core\Site;
 
 Auth::ensureSession();
 Auth::requireLogin();
-if (App::isAdmin() === false) {
+if (App::isAdmin() === false && App::can(Capabilities::DOCUMENTS_LINK) === false) {
     Router::renderError(403);
     return;
 }

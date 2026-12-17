@@ -305,7 +305,8 @@ appended with its real date and a note that it was added later.
 | [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
 | [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
 | [D-249](249-linking-files-from-onedrive-and-google-drive.md) | 2026-12-17 | D-249 · Linking files from OneDrive and Google Drive | in force |
+| [D-250](250-linking-files-is-a-capability.md) | 2026-12-17 | D-250 · Linking files into Documents is a capability | in force |
 
-*249 decisions. This index is checked against the folder by
+*250 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

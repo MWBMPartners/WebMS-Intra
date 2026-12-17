@@ -245,6 +245,8 @@ LATER_STANDARD_ROLES = {
     "attendance_coordinator": "271_attendance_reports_permission.sql",
     # The role the permission `serviceplans.edit` ships at.
     "service_plan_editor": "315_service_plan_editor_permission.sql",
+    # D-250: the role the permission `documents.link` ships at.
+    "document_linker": "338_document_link_permission.sql",
 }
 
 

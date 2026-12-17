@@ -1,7 +1,8 @@
 # D-249 · Linking files from OneDrive and Google Drive
 
 **Date:** 2026-12-17  
-**Status:** in force
+**Status:** in force, in part superseded  
+**Superseded in part by:** D-250 (the "Gate" bullet only)
 
 **Question:** how should the portal let an administrator add a file that lives in Microsoft OneDrive or Google Drive to Documents, without copying it and without widening who can open it?
 

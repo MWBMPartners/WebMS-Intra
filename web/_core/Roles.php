@@ -272,6 +272,14 @@ final class Roles
             'description' => 'Holds "Edit and publish service plans": creates and changes the run sheet for a '
                 . 'service, and can put it on the public web',
         ],
+        // 📋 ADDED 17 December 2026, by migration 338 (D-250). The role the
+        //    permission `documents.link` ships pointing at. Granted to NOBODY.
+        //    LAST on purpose, as above.
+        'document_linker' => [
+            'label'       => 'Document Linker',
+            'description' => 'Holds "Link files into Documents": connects their own OneDrive or Google Drive '
+                . 'and adds a link to one of their files to the Documents library',
+        ],
     ];
 
     // =========================================================================

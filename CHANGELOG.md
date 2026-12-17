@@ -3,7 +3,9 @@
 
 ## [Unreleased] (alpha)
 
-### Linking files from OneDrive and Google Drive (D-249)
+### Linking files from OneDrive and Google Drive (D-249, D-250)
+
+**D-250:** who may link a file is the permission `documents.link` (role `document_linker`, migration 338, granted to nobody), not a fixed administrator check. Administrators still always may.
 
 - Documents can hold a link to a file in an administrator's own OneDrive or Google Drive. Only the address, title and the
   company's file name are stored; the file is never copied, sharing is never changed, and a warning plus a tick box

@@ -619,6 +619,21 @@ ok('B02 an ordinary member is turned away', in_array($m['status'], [302, 403, 40
 $m = req($member, 'GET', '/account/integrations/files/connect?provider=microsoft');
 ok('B03 an ordinary member cannot start a connection', $m['status'] !== 302 || str_contains($m['location'], 'login.microsoftonline.com') === false, $m['location']);
 
+// D-250: a member holding the Document Linker role (the `documents.link` permission) may link files
+// without being an administrator; taken away again at once, because later checks need the plain member.
+$role = one('SELECT roleID FROM tblRoles WHERE siteID = ? AND roleKey = ?', 'is', [$site, 'document_linker']);
+ok('B03a the Document Linker role is seeded for the organisation', $role !== null);
+if ($role !== null) {
+    q('INSERT INTO tblUserRoles (userID, roleID, siteID, grantedAt) VALUES (?, ?, ?, NOW())', 'iii', [MEMBER, (int) $role['roleID'], $site]);
+    $m = req($member, 'GET', '/account/integrations/files');
+    ok('B03b a member holding the permission may open the connect page', $m['status'] === 200 && str_contains($m['body'], 'Microsoft') === true, 'HTTP ' . $m['status']);
+    $m = req($member, 'GET', '/documents/link');
+    ok('B03c ...and the link-a-file page', $m['status'] === 200, 'HTTP ' . $m['status']);
+    q('DELETE FROM tblUserRoles WHERE userID = ? AND roleID = ?', 'ii', [MEMBER, (int) $role['roleID']]);
+    $m = req($member, 'GET', '/account/integrations/files');
+    ok('B03d with the role taken away, the member is turned away again', in_array($m['status'], [302, 403, 404], true), 'HTTP ' . $m['status']);
+}
+
 $go = req($admin, 'GET', '/account/integrations/files/connect?provider=microsoft');
 $url = $go['location'];
 parse_str((string) parse_url($url, PHP_URL_QUERY), $qs);

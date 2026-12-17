@@ -326,6 +326,15 @@ final class Capabilities
     public const SERVICE_PLANS_EDIT = 'serviceplans.edit';
 
     /**
+     * D-250: who, beside administrators, may link a file from their own
+     * OneDrive or Google Drive into Documents. Ships pointing at
+     * `document_linker`, which migration 338 seeds and grants to NOBODY, so out
+     * of the box only administrators link files (as only they upload). The
+     * installation's own client settings stay a global administrator's.
+     */
+    public const DOCUMENTS_LINK = 'documents.link';
+
+    /**
      * #1221: who, beside administrators, service plan editors and the people
      * presenting in a plan, may watch a service's CONFIDENCE MONITOR (the
      * full-screen clock and the operator's messages). For sound, projection
@@ -1225,6 +1234,30 @@ final class Capabilities
                 'web/_apps/service-plans/share.php',
                 'web/_apps/worship/plan.php',
                 'web/_apps/worship/plan-link.php',
+            ],
+        ],
+
+        // 🔗 D-250: linking a file from OneDrive or Google Drive into Documents.
+        self::DOCUMENTS_LINK => [
+            'label' => 'Link files into Documents',
+            'opens' => 'Connecting your own OneDrive or Google Drive, choosing a file there and adding a '
+                . 'link to it in the Documents library, and checking again who can open a linked file. '
+                . 'It stores only the link and the title, never the file. It does not allow uploading '
+                . 'files, editing or deleting documents, or changing the installation\'s Microsoft and '
+                . 'Google settings.',
+            'standard' => ['document_linker'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => false,
+            'emptyMeans' => 'No role will link files. Administrators of this organisation will still be '
+                . 'able to, because the gate lets an administrator in as well. Everybody who can open '
+                . 'Documents can still open files already linked.',
+            'askedAt' => [
+                'web/_apps/documents/link/_gate.php',
+                'web/_apps/documents/index.php',
+                'web/_apps/account/integrations/files.php',
+                'web/_apps/account/integrations/files-connect.php',
+                'web/_apps/account/integrations/files-callback.php',
             ],
         ],
 
