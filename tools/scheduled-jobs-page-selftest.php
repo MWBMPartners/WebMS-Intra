@@ -385,7 +385,7 @@ $make('member', 0, 0);
 check('A14 a second active account ticks it too', $struck($dashboard(), 'Invite your first people'));
 
 $label = 'Name who is responsible for personal data';
-check('A15 the data controller step is to do while neither setting is filled, and links to Settings', str_contains($dashboard(), '<a href="/settings">' . $label . '</a>'));
+check('A15 the data controller step is to do while neither setting is filled, and links to the form for it', str_contains($dashboard(), '<a href="/admin/settings/privacy-contact">' . $label . '</a>'));
 $setting('privacy.controllerName', 'Grace Church Trust');
 check('A16 the name alone does not tick it', $open($dashboard(), $label));
 $setting('privacy.controllerName', '');
