@@ -98,7 +98,7 @@ $csrf = Auth::csrfToken();
 
 <h1 class="mb-1"><?php echo htmlspecialchars((string) $v['fullName'], ENT_QUOTES, 'UTF-8'); ?></h1>
 <p class="text-muted">
-    First visited <?php echo htmlspecialchars(date('j M Y', strtotime((string) $v['firstVisitedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+    First visited <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $v['firstVisitedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
     &middot; source: <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $v['source']), ENT_QUOTES, 'UTF-8'); ?>
 </p>
 
@@ -187,7 +187,7 @@ $csrf = Auth::csrfToken();
         <?php else: foreach ($contacts as $c): ?>
             <div class="border-bottom py-2">
                 <p class="mb-1 small text-muted">
-                    <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $c['contactedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $c['contactedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                     &middot; <strong><?php echo htmlspecialchars((string) ($c['byName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></strong>
                     &middot; <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['method']), ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($c['nextContactAt'] !== null): ?>

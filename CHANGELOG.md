@@ -60,6 +60,14 @@
 - The list and the edit box show the name and description, with the key underneath; search covers all three. Locks, row rules and secret handling are unchanged.
 - New hard gate `tools/audit-checks/check_settings_labelled.py`: fails when a seeded key has no name, and when a name is left behind after its key is removed.
 
+### Times on the organisation's clock, whatever zone the database server is in (#1232)
+
+- `DbServer::connect()` sets the session time zone to `+00:00`, so `NOW()` and `CURRENT_TIMESTAMP` are UTC on every host. Only `DbServer` and `DbBackup` may set it (new hard check `check_one_session_time_zone.py`), and the health report checks it.
+- Stored moments are shown through `I18n::formatMoment()` in the organisation's zone, on pages, exports and e-mails. Moments PHP makes are written in UTC, and "publish at" / "expires at" boxes are read and offered back on the organisation's clock.
+- Event and booking times, TIME columns and date-only columns are unchanged.
+- Rows written before this on a server not set to UTC are not converted and read out by that server's offset.
+- Test: `tools/db-session-zone-selftest.php`, on a server set to America/Los_Angeles for the run.
+
 ### Calendar: registration switch and small gaps
 
 - Registration switch, opening and closing times on Manage Events (stored on the first date of a new series). Both registration addresses judge the window on the event's own clock and answer a refusal page instead of bare text.

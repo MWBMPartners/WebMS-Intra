@@ -2097,6 +2097,13 @@ jobs:
       #    gate's own reasoned list, AND on a listed entry that no longer
       #    matches what is there. It reads PHP with PHP's tokeniser, so a
       #    comment recording the old fault is never mistaken for it.
+      # Every stored moment is UTC only while nothing but DbServer (and
+      # DbBackup, for a snapshot) sets the connection's time zone.
+      - name: 'One place sets the database time zone (hard gate, #1232)'
+        id: one_session_time_zone
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_session_time_zone.py
+
       - name: 'No time zone is built in (hard gate, #782)'
         id: no_built_in_time_zone
         if: always()

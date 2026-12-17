@@ -127,7 +127,7 @@ if (isset($_SESSION['kids_badge_issued']) === true) {
                     <?php if (!empty($o['allergies'])): ?>
                         <span class="badge bg-danger ms-1" aria-label="Allergy alert" title="Allergy on file"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
                     <?php endif; ?>
-                    <div class="small text-muted">in @ <?php echo htmlspecialchars(date('H:i', strtotime((string) $o['checkedInAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="small text-muted">in @ <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $o['checkedInAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?></div>
                 </div>
             </div>
         <?php endforeach; ?>

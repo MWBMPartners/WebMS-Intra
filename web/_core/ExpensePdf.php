@@ -195,7 +195,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
                 </span>
             </td>
             <td><?php echo htmlspecialchars($ap['comments'] ?? '', ENT_QUOTES, 'UTF-8'); ?></td>
-            <td><?php echo date('d M Y H:i', strtotime($ap['decidedAt'])); ?></td>
+            <td><?php echo \Portal\Core\I18n::formatMoment((string) $ap['decidedAt'], 'd M Y H:i'); ?></td>
         </tr>
     <?php endforeach; ?>
     </tbody>
@@ -212,7 +212,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0;p
         <tr>
             <td><?php echo htmlspecialchars($py['payReference'], ENT_QUOTES, 'UTF-8'); ?></td>
             <td><?php echo htmlspecialchars($py['paidByName'] ?? 'N/A', ENT_QUOTES, 'UTF-8'); ?></td>
-            <td><?php echo date('d M Y H:i', strtotime($py['addedAt'])); ?></td>
+            <td><?php echo \Portal\Core\I18n::formatMoment((string) $py['addedAt'], 'd M Y H:i'); ?></td>
         </tr>
     <?php endforeach; ?>
     </tbody>

@@ -107,7 +107,7 @@ if ($isMember === true) {
 }
 
 $days      = max(1, min(90, (int) (App::settings('invites.default_expiry_days') ?? 7)));
-$expiresAt = date('Y-m-d H:i:s', strtotime('+' . $days . ' days'));
+$expiresAt = gmdate('Y-m-d H:i:s', time() + ((int) $days * 86400));
 $plaintext = bin2hex(random_bytes(32));
 $hash      = hash('sha256', $plaintext);
 $oldHash   = (string) $invite['tokenHash'];

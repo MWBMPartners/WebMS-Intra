@@ -866,7 +866,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 </div>
                                 <div class="col-12 col-md-2 small text-secondary">
                                     <span class="d-md-none fw-semibold">Updated: </span>
-                                    <?php echo htmlspecialchars($row['updatedAt'] ?? '', ENT_QUOTES, 'UTF-8'); ?>
+                                    <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($row['updatedAt'] ?? '', 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                                 </div>
                                 <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">
                                     <?php

@@ -59,7 +59,7 @@ if (isset($body['publishAt']) === true && trim((string) $body['publishAt']) !== 
     if ($ts === false) {
         ApiResponse::error('publishAt is not a valid timestamp', 400);
     }
-    $publishAt = date('Y-m-d H:i:s', $ts);
+    $publishAt = gmdate('Y-m-d H:i:s', $ts);
 }
 $expiresAt = null;
 if (isset($body['expiresAt']) === true && trim((string) $body['expiresAt']) !== '') {
@@ -67,7 +67,7 @@ if (isset($body['expiresAt']) === true && trim((string) $body['expiresAt']) !== 
     if ($ts === false) {
         ApiResponse::error('expiresAt is not a valid timestamp', 400);
     }
-    $expiresAt = date('Y-m-d H:i:s', $ts);
+    $expiresAt = gmdate('Y-m-d H:i:s', $ts);
 }
 
 $slug = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', '-', $title), '-'));

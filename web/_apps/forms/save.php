@@ -101,7 +101,7 @@ if ($allowPublicSite === false) {
 $allowMultiple = isset($_POST['allowMultiple']) ? 1 : 0;
 
 /**
- * Parse a `datetime-local` value ('Y-m-d\TH:i') into 'Y-m-d H:i:s', or
+ * Parse a `datetime-local` value ('Y-m-d\TH:i') into a UTC 'Y-m-d H:i:s', or
  * null for a blank/invalid input.
  */
 $parseDatetimeLocal = static function (string $raw): ?string {
@@ -109,11 +109,8 @@ $parseDatetimeLocal = static function (string $raw): ?string {
     if ($raw === '') {
         return null;
     }
-    $dt = \DateTime::createFromFormat('Y-m-d\TH:i', $raw);
-    if ($dt === false) {
-        return null;
-    }
-    return $dt->format('Y-m-d H:i:s');
+    // Typed on the organisation's clock, stored as a UTC moment (#1232).
+    return \Portal\Core\I18n::momentFromLocalInput($raw);
 };
 
 $opensAt  = $parseDatetimeLocal((string) ($_POST['opensAt'] ?? ''));

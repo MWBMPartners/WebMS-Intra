@@ -121,10 +121,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <p class="text-secondary mb-0">
             Scope: <?php echo htmlspecialchars($scopeLabel, ENT_QUOTES, 'UTF-8'); ?>
             &middot; Started by <?php echo htmlspecialchars($stocktake['startedByName'] !== null ? (string) $stocktake['startedByName'] : 'Unknown', ENT_QUOTES, 'UTF-8'); ?>
-            on <?php echo htmlspecialchars(date('d M Y H:i', strtotime((string) $stocktake['startedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+            on <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $stocktake['startedAt'], 'd M Y H:i'), ENT_QUOTES, 'UTF-8'); ?>
             <?php if ($isOpen === false && $stocktake['closedAt'] !== null): ?>
                 &middot; Closed by <?php echo htmlspecialchars($stocktake['closedByName'] !== null ? (string) $stocktake['closedByName'] : 'Unknown', ENT_QUOTES, 'UTF-8'); ?>
-                on <?php echo htmlspecialchars(date('d M Y H:i', strtotime((string) $stocktake['closedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                on <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $stocktake['closedAt'], 'd M Y H:i'), ENT_QUOTES, 'UTF-8'); ?>
             <?php endif; ?>
         </p>
     </div>
@@ -247,7 +247,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-3 small text-muted">
                     <?php if ($item['scannedByName'] !== null && $item['scannedAt'] !== null): ?>
                         <?php echo htmlspecialchars((string) $item['scannedByName'], ENT_QUOTES, 'UTF-8'); ?>
-                        <br><?php echo htmlspecialchars(date('d M H:i', strtotime((string) $item['scannedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <br><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $item['scannedAt'], 'd M H:i'), ENT_QUOTES, 'UTF-8'); ?>
                     <?php else: ?>
                         &mdash;
                     <?php endif; ?>

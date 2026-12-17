@@ -94,7 +94,7 @@ $csrf = Auth::csrfToken();
                                     Requested by <?php echo htmlspecialchars((string) $r['bookedByName'], ENT_QUOTES, 'UTF-8'); ?>
                                     (<?php echo htmlspecialchars((string) $r['bookedByEmail'], ENT_QUOTES, 'UTF-8'); ?>)
                                 <?php endif; ?>
-                                &middot; <?php echo htmlspecialchars(date('j M', strtotime((string) $r['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                &middot; <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['createdAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?>
                             </span>
                             <?php if (($r['purpose'] ?? '') !== ''): ?>
                                 <p class="mb-1 mt-1"><strong>Purpose:</strong> <?php echo htmlspecialchars((string) $r['purpose'], ENT_QUOTES, 'UTF-8'); ?></p>

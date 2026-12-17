@@ -141,7 +141,7 @@ $csrf = Auth::csrfToken();
                         <div class="col-md-2"><span class="text-muted small"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['category']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 small"><?php echo htmlspecialchars((string) $c['summary'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 small text-muted">
-                            <?php echo $c['lastVisit'] !== null ? 'Last contact: ' . htmlspecialchars(date('j M', strtotime((string) $c['lastVisit'])), ENT_QUOTES, 'UTF-8') : 'No contact yet'; ?>
+                            <?php echo $c['lastVisit'] !== null ? 'Last contact: ' . htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $c['lastVisit'], 'j M'), ENT_QUOTES, 'UTF-8') : 'No contact yet'; ?>
                         </div>
                     </div>
                 <?php endforeach; ?>

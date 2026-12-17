@@ -161,7 +161,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <i class="fa-solid fa-calendar-day me-1"></i>
                         <?php echo htmlspecialchars((string) $m['eventName'], ENT_QUOTES, 'UTF-8'); ?>
                         &middot;
-                        <?php echo htmlspecialchars(date('j M H:i', strtotime((string) $m['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $m['createdAt'], 'j M H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($m['senderIP'] !== null && (string) $m['senderIP'] !== ''): ?>
                             &middot; <code><?php echo htmlspecialchars((string) $m['senderIP'], ENT_QUOTES, 'UTF-8'); ?></code>
                         <?php endif; ?>

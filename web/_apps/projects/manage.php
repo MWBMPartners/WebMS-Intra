@@ -189,7 +189,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-3"><?php echo htmlspecialchars((string) $p['title'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3"><?php echo htmlspecialchars($donor, ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $p['amountPence'], (string) $p['currency']), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('j M', (int) strtotime((string) $p['pledgedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['pledgedAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 text-end">
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('projects/fulfil'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">

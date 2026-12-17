@@ -93,7 +93,7 @@ $streak = 0;
 if ($enrollment !== null && count($recent) > 0) {
     $expected = strtotime('today');
     foreach ($recent as $r) {
-        $completed = strtotime((string) $r['completedAt']);
+        $completed = (int) \Portal\Core\I18n::momentTimestamp((string) $r['completedAt']);
         if (date('Y-m-d', $completed) === date('Y-m-d', $expected)) {
             $streak++;
             $expected = strtotime('-1 day', $expected);
@@ -164,7 +164,7 @@ $progressPct = $enrollment !== null
                     <?php elseif ($enrollment['completedAt'] !== null): ?>
                         <div class="alert alert-success mt-3">
                             <i class="fa-solid fa-trophy me-1"></i>You've completed this plan! Finished
-                            <?php echo htmlspecialchars(date('j M Y', strtotime((string) $enrollment['completedAt'])), ENT_QUOTES, 'UTF-8'); ?>.
+                            <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $enrollment['completedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>.
                         </div>
                     <?php endif; ?>
                 </div>
@@ -185,7 +185,7 @@ $progressPct = $enrollment !== null
                                 <li>
                                     <i class="fa-solid fa-check-circle text-success me-1"></i>
                                     Day <?php echo (int) $r['dayNumber']; ?> &middot;
-                                    <span class="text-muted"><?php echo htmlspecialchars(date('j M', strtotime((string) $r['completedAt'])), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <span class="text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['completedAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?></span>
                                 </li>
                             <?php endforeach; ?>
                         </ul>

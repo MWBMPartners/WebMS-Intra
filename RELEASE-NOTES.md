@@ -41,6 +41,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
   instead of "in_progress"), the activity log and audit trail name their entries in words, and messages that mention
   a setting give its name as well as its technical ID.
 - The Settings page now gives every setting a plain-English name and a sentence saying what it does, with the technical ID in small type underneath. You can search by name, description or ID.
+- Times are shown on your organisation's clock. On hosting whose database runs on another time zone (DreamHost runs on Californian time) the activity log and other pages showed times hours out. Times recorded before this update on such hosting still read a few hours out.
 - Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
 - Saving a worship presentation no longer unties it from its event when that event has since been removed
   from the calendar or came from another calendar.

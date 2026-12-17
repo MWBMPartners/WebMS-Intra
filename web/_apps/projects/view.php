@@ -119,7 +119,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($updates as $u): ?>
                 <div class="card mb-2"><div class="card-body">
                     <div class="small text-muted mb-2">
-                        <?php echo htmlspecialchars(date('j M Y', (int) strtotime((string) $u['postedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $u['postedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (($u['fullName'] ?? '') !== ''): ?> · <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                     </div>
                     <?php echo Markdown::render((string) $u['content'], ['allow_links' => true]); ?>

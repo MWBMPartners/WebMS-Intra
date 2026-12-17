@@ -125,7 +125,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php endif; ?>
                         <?php if ($done === true && $s['completedAt'] !== null): ?>
                             <div class="small text-muted">
-                                Completed <?php echo htmlspecialchars(date('j M Y', (int) strtotime((string) $s['completedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                Completed <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $s['completedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                             </div>
                         <?php elseif (empty($s['completionHint']) === false): ?>
                             <div class="small text-muted fst-italic"><?php echo htmlspecialchars((string) $s['completionHint'], ENT_QUOTES, 'UTF-8'); ?></div>

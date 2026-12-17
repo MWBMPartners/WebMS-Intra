@@ -369,7 +369,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card shadow-sm">
             <div class="card-body text-center">
                 <small class="text-muted d-block">Submitted</small>
-                <strong><?php echo htmlspecialchars(\Portal\Core\I18n::formatDate($claim['createdAt']), ENT_QUOTES, 'UTF-8'); ?></strong>
+                <strong><?php echo htmlspecialchars(\Portal\Core\I18n::formatMomentDate($claim['createdAt']), ENT_QUOTES, 'UTF-8'); ?></strong>
             </div>
         </div>
     </div>
@@ -514,7 +514,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-3">
                         <span class="d-md-none fw-semibold">Uploaded: </span>
-                        <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatDateTime($f['uploadedAt']), ENT_QUOTES, 'UTF-8'); ?></small>
+                        <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatMomentDateTime($f['uploadedAt']), ENT_QUOTES, 'UTF-8'); ?></small>
                     </div>
                 </div>
             <?php endforeach; ?>
@@ -576,7 +576,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                         <div class="col-12 col-md-2">
                             <span class="d-md-none fw-semibold">Date: </span>
-                            <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatDateTime($a['decidedAt']), ENT_QUOTES, 'UTF-8'); ?></small>
+                            <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatMomentDateTime($a['decidedAt']), ENT_QUOTES, 'UTF-8'); ?></small>
                         </div>
                         <div class="col-12 col-md-3">
                             <span class="d-md-none fw-semibold">Comments: </span>
@@ -631,7 +631,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-3">
                         <span class="d-md-none fw-semibold">Date: </span>
-                        <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatDateTime($p['addedAt']), ENT_QUOTES, 'UTF-8'); ?></small>
+                        <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatMomentDateTime($p['addedAt']), ENT_QUOTES, 'UTF-8'); ?></small>
                     </div>
                 </div>
             <?php endforeach; ?>

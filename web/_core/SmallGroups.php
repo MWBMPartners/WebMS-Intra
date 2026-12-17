@@ -354,8 +354,8 @@ final class SmallGroups
             }
         }
 
-        $joinedAt = $status === 'active' ? date('Y-m-d H:i:s') : null;
-        $endedAt  = $status === 'ended' ? date('Y-m-d H:i:s') : null;
+        $joinedAt = $status === 'active' ? gmdate('Y-m-d H:i:s') : null;
+        $endedAt  = $status === 'ended' ? gmdate('Y-m-d H:i:s') : null;
 
         $sql = 'INSERT INTO tblSmallGroupMembers '
             . '(siteID, groupID, userID, memberRole, status, joinedAt, endedAt, requestNote, addedByID) '

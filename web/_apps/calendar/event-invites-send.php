@@ -58,7 +58,7 @@ $stmt->close();
 if ($event === null) { http_response_code(404); exit('Event not found'); }
 
 $token     = bin2hex(random_bytes(32));
-$expiresAt = date('Y-m-d H:i:s', strtotime('+60 days'));
+$expiresAt = gmdate('Y-m-d H:i:s', time() + (60 * 86400));
 $displayArg = $display !== '' ? $display : null;
 
 $stmt = $mysqli->prepare(

@@ -665,7 +665,7 @@ class Venues
             if ($verifiedCoords !== null) {
                 if ($coords === null) {
                     $coords = $verifiedCoords;
-                    $geocodedAt = date('Y-m-d H:i:s');
+                    $geocodedAt = gmdate('Y-m-d H:i:s');
                     $geocodeSource = 'w3w';
                 }
             }
@@ -688,7 +688,7 @@ class Venues
                 $geocoded = Geocoder::forward($addressForGeocode, $countryCode, Geocoder::KIND_PUBLIC);
                 if ($geocoded !== null) {
                     $coords = ['lat' => $geocoded['lat'], 'lng' => $geocoded['lng']];
-                    $geocodedAt = date('Y-m-d H:i:s');
+                    $geocodedAt = gmdate('Y-m-d H:i:s');
                     $geocodeSource = $geocoded['source'];
                 }
             }

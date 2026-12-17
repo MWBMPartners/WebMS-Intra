@@ -70,8 +70,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card-body">
             <div class="portal-data-list">
                 <?php foreach ($rows as $r):
-                    $lastContact = $r['lastContactedAt'] !== null ? strtotime((string) $r['lastContactedAt']) : null;
-                    $firstVisit  = strtotime((string) $r['firstVisitedAt']);
+                    $lastContact = $r['lastContactedAt'] !== null ? \Portal\Core\I18n::momentTimestamp((string) $r['lastContactedAt']) : null;
+                    $firstVisit  = (int) \Portal\Core\I18n::momentTimestamp((string) $r['firstVisitedAt']);
                     $overdue = false;
                     if ($lastContact === null) {
                         // 🚨 #549's mistake 3: a day is 23 or 25 hours twice a

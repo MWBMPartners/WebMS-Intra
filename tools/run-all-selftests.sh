@@ -314,6 +314,7 @@ install-wide-prefill|tools/install-wide-prefill-selftest.php|selftest_installwid
 settings-secrets|tools/settings-secrets-selftest.php|selftest_settingssecrets|web:settings-secrets SELFTEST_WEB_PORT=9640 SELFTEST_MAIL_PORT=9641
 sign-in-limits|tools/sign-in-limits-selftest.php|selftest_signinlimits|web:sign-in-limits SELFTEST_WEB_PORT=9520 SELFTEST_MAIL_PORT=9521
 time-zones|tools/time-zones-selftest.php|selftest_timezones|web:time-zones SELFTEST_WEB_PORT=9861
+db-session-zone|tools/db-session-zone-selftest.php|selftest_dbzone|SELFTEST_WEB_PORT=9979
 upgrade-pages|tools/upgrade-pages-selftest.php|selftest_upgradepages|web:upgrade-pages SELFTEST_WEB_PORT=9850 SELFTEST_WEB_PORT_2=9851
 two-step|tools/two-step-selftest.php|selftest_twostep|web:two-step SELFTEST_WEB_PORT=9740
 live-chat-moderation|tools/live-chat-moderation-selftest.php|selftest_livechat|web:live-chat SELFTEST_WEB_PORT=9760

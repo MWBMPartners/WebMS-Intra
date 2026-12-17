@@ -77,7 +77,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 : (string) $r['submitterName'];
                             echo htmlspecialchars($author, ENT_QUOTES, 'UTF-8');
                             ?>
-                            &middot; <?php echo htmlspecialchars(date('j M Y', strtotime((string) $r['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            &middot; <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         </p>
                         <div class="portal-markdown">
                             <?php echo Markdown::render((string) $r['body'], ['allow_links' => true]); ?>

@@ -280,7 +280,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-12 col-md-2">
                         <span class="d-md-none fw-semibold">Submitted: </span>
-                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatDate((string) ($own['createdAt'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMomentDate((string) ($own['createdAt'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>
                     </div>
                     <div class="col-12 col-md-2 text-md-end">
                         <span class="d-md-none fw-semibold">Total: </span>

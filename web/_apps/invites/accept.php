@@ -69,7 +69,7 @@ if (preg_match('/^[a-f0-9]{64}$/i', $token) === 1) {
 $valid = $invite !== null
        && $invite['acceptedAt'] === null
        && $invite['revokedAt'] === null
-       && strtotime((string) $invite['expiresAt']) > time();
+       && (int) \Portal\Core\I18n::momentTimestamp((string) $invite['expiresAt']) > time();
 
 if ($valid === false) {
     http_response_code(410);

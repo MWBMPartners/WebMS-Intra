@@ -329,11 +329,14 @@ $pdfAttempted = false;
 App::beginTransaction();
 try {
     // 1. 📋 Insert claim header
-    $stmt = $mysqli->prepare('INSERT INTO tblExpenseClaims (userID, deptID, claimTitle, claimDate, totalAmount, siteID, `currency`) VALUES (?, ?, ?, CURDATE(), ?, ?, ?)');
+    //    The claim's day is today on the organisation's calendar. CURDATE() is
+    //    today in UTC, which is yesterday or tomorrow for part of the day (#1232).
+    $claimDay = (new \DateTimeImmutable('now', new \DateTimeZone(\Portal\Core\Site::timezone($siteId))))->format('Y-m-d');
+    $stmt = $mysqli->prepare('INSERT INTO tblExpenseClaims (userID, deptID, claimTitle, claimDate, totalAmount, siteID, `currency`) VALUES (?, ?, ?, ?, ?, ?, ?)');
     if ($stmt === false) {
         throw new \RuntimeException('Failed to prepare claim insert: ' . $mysqli->error);
     }
-    $stmt->bind_param('iissis', $userId, $deptID, $claimTitle, $totalAmt, $siteId, $claimCurrency);
+    $stmt->bind_param('iisssis', $userId, $deptID, $claimTitle, $claimDay, $totalAmt, $siteId, $claimCurrency);
     $stmt->execute();
     $claimID = $stmt->insert_id;
     $stmt->close();

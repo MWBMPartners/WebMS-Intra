@@ -1529,6 +1529,126 @@ class I18n
         return date($phpFormat, $timestamp);
     }
 
+    // =============================================================================
+    // 🕰️ Stored MOMENTS (#1232)
+    // =============================================================================
+    //
+    // A moment is something that happened or will happen at one instant: when a
+    // row was written, when a link expires, when an announcement goes live.
+    // Every moment in the database is UTC, because DbServer::connect() puts
+    // every connection into '+00:00'. The methods below are how such a value is
+    // read, shown and taken from a form.
+    //
+    // They are NOT for wall-clock readings (an event's start and finish, a room
+    // booking, a task reminder) nor for date-only columns. Those have no zone
+    // to convert from and go through formatClockDateTime() and friends above.
+
+    /**
+     * A stored moment as a UTC date object, or null when there is none
+     * (NULL, '', a zero date, or text that is not a date and time).
+     */
+    public static function momentFromDb(?string $utc): ?\DateTimeImmutable
+    {
+        $text = trim((string) $utc);
+        if (preg_match('/\A(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\z/', $text, $m) !== 1) {
+            return null;
+        }
+        if (checkdate((int) $m[2], (int) $m[3], (int) $m[1]) === false) {
+            return null;
+        }
+        $h = (int) ($m[4] ?? 0);
+        $i = (int) ($m[5] ?? 0);
+        $sec = (int) ($m[6] ?? 0);
+        if ($h > 23 || $i > 59 || $sec > 59) {
+            return null;
+        }
+
+        return (new \DateTimeImmutable('@0'))
+            ->setTimezone(new \DateTimeZone('UTC'))
+            ->setDate((int) $m[1], (int) $m[2], (int) $m[3])
+            ->setTime($h, $i, $sec);
+    }
+
+    /**
+     * A stored moment as a Unix time, for comparing with time(). Null when
+     * there is none. Never use strtotime() for this: it reads the text in
+     * PHP's default zone, which is the organisation's.
+     */
+    public static function momentTimestamp(?string $utc): ?int
+    {
+        return self::momentFromDb($utc)?->getTimestamp();
+    }
+
+    /**
+     * A stored moment in words, on the organisation's clock.
+     *
+     * The zone is asked for when this is CALLED, not remembered: a scheduled
+     * job moves between organisations with Site::forceContext(), which does
+     * not change PHP's default zone.
+     *
+     * @param string             $format A PHP date() format.
+     * @param \DateTimeZone|null $zone   Null for the current organisation's.
+     *
+     * @return string '' when there is no moment to show.
+     */
+    public static function formatMoment(?string $utc, string $format = 'j M Y, H:i', ?\DateTimeZone $zone = null): string
+    {
+        $moment = self::momentFromDb($utc);
+        if ($moment === null) {
+            return '';
+        }
+
+        return $moment->setTimezone($zone ?? new \DateTimeZone(Site::timezone()))->format($format);
+    }
+
+    /** formatDate(), for a stored moment: the date it was on the organisation's calendar. */
+    public static function formatMomentDate(?string $utc, string $format = 'medium'): string
+    {
+        $local = self::formatMoment($utc, 'Y-m-d H:i:s');
+
+        return $local === '' ? '' : self::formatDate($local, $format);
+    }
+
+    /** formatDateTime(), for a stored moment. */
+    public static function formatMomentDateTime(?string $utc, string $format = 'medium'): string
+    {
+        $local = self::formatMoment($utc, 'Y-m-d H:i:s');
+
+        return $local === '' ? '' : self::formatDateTime($local, $format);
+    }
+
+    /**
+     * What a person typed into a `datetime-local` box, as the UTC moment to
+     * store. The box is read on the organisation's clock. Null when the text
+     * is empty or not a date and time.
+     *
+     * A reading in the hour that is skipped when the clocks go forward becomes
+     * the moment an hour later (PHP's own rule); there is no such moment to
+     * store otherwise.
+     */
+    public static function momentFromLocalInput(string $posted, ?\DateTimeZone $zone = null): ?string
+    {
+        $text = trim($posted);
+        if (preg_match('/\A(\d{4})-(\d{2})-(\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\z/', $text, $m) !== 1) {
+            return null;
+        }
+        if (checkdate((int) $m[2], (int) $m[3], (int) $m[1]) === false) {
+            return null;
+        }
+        $moment = (new \DateTimeImmutable('@0'))
+            ->setTimezone($zone ?? new \DateTimeZone(Site::timezone()))
+            ->setDate((int) $m[1], (int) $m[2], (int) $m[3])
+            ->setTime((int) $m[4], (int) $m[5], (int) ($m[6] ?? 0));
+
+        return $moment->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
+
+    /** A stored moment as the value of a `datetime-local` box, on the organisation's clock. */
+    public static function momentToLocalInput(?string $utc, ?\DateTimeZone $zone = null): string
+    {
+        return self::formatMoment($utc, 'Y-m-d\TH:i', $zone);
+    }
+
     /**
      * Format a number according to the current locale.
      *

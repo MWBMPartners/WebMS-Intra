@@ -206,7 +206,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-12 col-md-2">
                 <span class="d-md-none fw-semibold">Created: </span>
-                <small class="text-muted"><?php echo htmlspecialchars((string) $account['createdAt'], ENT_QUOTES, 'UTF-8'); ?></small>
+                <small class="text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $account['createdAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
             </div>
             <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">
                 <?php if (count($organisations) === 0): ?>

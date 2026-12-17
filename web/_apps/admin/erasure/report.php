@@ -84,10 +84,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p><strong>Subject:</strong> <?php echo htmlspecialchars((string) ($req['subjectName'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
         &lt;<?php echo htmlspecialchars((string) $req['subjectEmail'], ENT_QUOTES, 'UTF-8'); ?>&gt;</p>
     <p><strong>Status:</strong> <?php echo htmlspecialchars(str_replace('_', ' ', (string) $req['status']), ENT_QUOTES, 'UTF-8'); ?></p>
-    <p><strong>Requested:</strong> <?php echo htmlspecialchars((string) $req['requestedAt'], ENT_QUOTES, 'UTF-8'); ?>
-        &middot; <strong>Due by:</strong> <?php echo htmlspecialchars((string) $req['dueBy'], ENT_QUOTES, 'UTF-8'); ?>
+    <p><strong>Requested:</strong> <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['requestedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
+        &middot; <strong>Due by:</strong> <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['dueBy'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
         <?php if (($req['processedAt'] ?? '') !== ''): ?>
-            &middot; <strong>Processed:</strong> <?php echo htmlspecialchars((string) $req['processedAt'], ENT_QUOTES, 'UTF-8'); ?>
+            &middot; <strong>Processed:</strong> <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['processedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
         <?php endif; ?>
     </p>
     <p>
@@ -113,7 +113,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <tbody>
                     <?php foreach ($audit as $a): ?>
                         <tr>
-                            <td><?php echo htmlspecialchars((string) $a['loggedAt'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $a['loggedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $a['action']), ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?php echo htmlspecialchars((string) $a['tableName'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?php echo htmlspecialchars((string) ($a['recordKey'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>

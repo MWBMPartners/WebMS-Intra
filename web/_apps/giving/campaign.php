@@ -140,7 +140,7 @@ $pledgeRows      = [];
 foreach ($openPledges as $p) {
     // pledgeStart = max(campaign.startDate, DATE(pledge.createdAt)) — a
     // pledge made after the campaign opened only owes from when it was made.
-    $pledgeStart = max((string) $campaign['startDate'], date('Y-m-d', (int) strtotime((string) $p['createdAt'])));
+    $pledgeStart = max((string) $campaign['startDate'], \Portal\Core\I18n::formatMoment((string) $p['createdAt'], 'Y-m-d'));
     $expected    = Giving::pledgeExpectedToDate((int) $p['amountPence'], (string) $p['paymentSchedule'], $pledgeStart, $asOf);
     $paid        = $paidByPledge[(int) $p['pledgeID']] ?? 0;
     $onSchedule  = $paid >= $expected;
@@ -169,7 +169,7 @@ $perScheduleSums       = ['one-off' => 0, 'weekly' => 0, 'monthly' => 0];
 if ($campaign['endDate'] !== null) {
     $sum = 0;
     foreach ($openPledges as $p) {
-        $pledgeStart = max((string) $campaign['startDate'], date('Y-m-d', (int) strtotime((string) $p['createdAt'])));
+        $pledgeStart = max((string) $campaign['startDate'], \Portal\Core\I18n::formatMoment((string) $p['createdAt'], 'Y-m-d'));
         $sum += Giving::pledgeExpectedToDate((int) $p['amountPence'], (string) $p['paymentSchedule'], $pledgeStart, (string) $campaign['endDate']);
     }
     $totalPledgedByEndDate = $sum;

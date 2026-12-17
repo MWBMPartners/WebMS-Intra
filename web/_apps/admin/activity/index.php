@@ -256,7 +256,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="portal-data-row">
                 <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Time: </span>
-                    <small><?php echo htmlspecialchars($row['timestamp'] ?? '', ENT_QUOTES, 'UTF-8'); ?></small>
+                    <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($row['timestamp'] ?? '', 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
                 </div>
                 <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Type: </span>

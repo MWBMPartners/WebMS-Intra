@@ -75,7 +75,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="small text-muted">
                         <?php if (!empty($r['email'])): ?><?php echo htmlspecialchars((string) $r['email'], ENT_QUOTES, 'UTF-8'); ?> &middot;<?php endif; ?>
                         <?php if (!empty($r['phone'])): ?><?php echo htmlspecialchars((string) $r['phone'], ENT_QUOTES, 'UTF-8'); ?> &middot;<?php endif; ?>
-                        <?php echo htmlspecialchars(date('j M Y', strtotime((string) $r['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($r['assigneeName'])): ?> &middot; → <?php echo htmlspecialchars((string) $r['assigneeName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                     </div>
                 </div>

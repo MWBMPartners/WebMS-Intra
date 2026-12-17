@@ -448,7 +448,7 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                     <span class="badge bg-secondary"><i class="fa-solid fa-ban me-1"></i>Inactive</span>
                 <?php endif; ?>
                 <?php if ($user['lastLogin'] !== null): ?>
-                    <br><small class="text-muted">Last login: <?php echo htmlspecialchars($user['lastLogin'], ENT_QUOTES, 'UTF-8'); ?></small>
+                    <br><small class="text-muted">Last login: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($user['lastLogin'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
                 <?php endif; ?>
             </div>
             <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">

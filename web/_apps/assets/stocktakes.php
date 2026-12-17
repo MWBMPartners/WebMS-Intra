@@ -175,7 +175,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-2 small text-muted">
                     <?php echo htmlspecialchars($st['startedByName'] !== null ? (string) $st['startedByName'] : 'Unknown', ENT_QUOTES, 'UTF-8'); ?>
-                    <br><?php echo htmlspecialchars(date('d M Y H:i', strtotime((string) $st['startedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                    <br><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $st['startedAt'], 'd M Y H:i'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-1 text-end">
                     <a href="<?php echo htmlspecialchars(Site::url('assets/stocktake'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $st['stocktakeID']; ?>" class="btn btn-sm btn-outline-primary" title="View">

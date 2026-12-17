@@ -266,7 +266,7 @@ if ($invite !== null) {
 if ($invite === null) {
     http_response_code(404); exit('Invitation not found.');
 }
-if (strtotime((string) $invite['expiresAt']) < time()) {
+if ((int) \Portal\Core\I18n::momentTimestamp((string) $invite['expiresAt']) < time()) {
     http_response_code(410); exit('Invitation has expired.');
 }
 

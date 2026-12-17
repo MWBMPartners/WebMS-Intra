@@ -186,7 +186,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ?>
             <div class="portal-data-row">
                 <div class="col-2 small">
-                    <?php echo htmlspecialchars(I18n::formatDate($entry['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(I18n::formatMomentDate($entry['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-2 small">
                     <?php echo htmlspecialchars($entry['userName'] ?? 'System', ENT_QUOTES, 'UTF-8'); ?>

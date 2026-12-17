@@ -217,7 +217,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
             $autoApprove = (int) $r['requiresApproval'] === 0 || App::isAdmin() === true;
             $status = $autoApprove === true ? 'approved' : 'pending';
             $approvedBy = $autoApprove === true ? $userId : null;
-            $approvedAt = $autoApprove === true ? date('Y-m-d H:i:s') : null;
+            $approvedAt = $autoApprove === true ? gmdate('Y-m-d H:i:s') : null;
 
             $purposeVal = $purpose !== '' ? $purpose : null;
             $notesVal   = $notes   !== '' ? $notes   : null;

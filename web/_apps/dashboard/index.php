@@ -378,7 +378,7 @@ foreach ($SETTINGS as $key => $arr) {
 /* 📢 Pinned announcements for dashboard                                      */
 /* -------------------------------------------------------------------------- */
 $pinnedAnnouncements = [];
-$now = date('Y-m-d H:i:s');
+$now = gmdate('Y-m-d H:i:s');
 $pnStmt = $mysqli->prepare(
     'SELECT announcementID, title, slug, body, priority, createdAt FROM tblAnnouncements '
     . 'WHERE siteID = ? AND isPinned = 1 AND isPublished = 1 AND isDeleted = 0 '

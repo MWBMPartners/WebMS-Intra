@@ -125,9 +125,9 @@ $newsletterRoute = strtolower(trim((string) Settings::get('newsletter.provider',
                         <div class="col-md-2"><span class="badge bg-<?php echo $statusCls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2 small text-muted">
                             <?php if ($r['sentAt'] !== null): ?>
-                                Sent <?php echo htmlspecialchars(date('j M, H:i', (int) strtotime((string) $r['sentAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                Sent <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['sentAt'], 'j M, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php elseif ($r['scheduledFor'] !== null): ?>
-                                For <?php echo htmlspecialchars(date('j M, H:i', (int) strtotime((string) $r['scheduledFor'])), ENT_QUOTES, 'UTF-8'); ?>
+                                For <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['scheduledFor'], 'j M, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php else: ?>
                                 —
                             <?php endif; ?>

@@ -138,7 +138,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 &middot; <?php echo htmlspecialchars((string) $p['description'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                             <br>
-                            updated <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $p['updatedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            updated <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['updatedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if (empty($p['creatorName']) === false): ?>
                                 &middot; created by <?php echo htmlspecialchars((string) $p['creatorName'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>

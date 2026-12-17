@@ -148,7 +148,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <input type="datetime-local" class="form-control" name="opensAt"
                            value="<?php
                                 $opensAtRaw = (string) ($form['opensAt'] ?? '');
-                                echo $opensAtRaw !== '' ? htmlspecialchars(str_replace(' ', 'T', substr($opensAtRaw, 0, 16)), ENT_QUOTES, 'UTF-8') : '';
+                                echo htmlspecialchars(\Portal\Core\I18n::momentToLocalInput($opensAtRaw), ENT_QUOTES, 'UTF-8');
                            ?>">
                 </div>
                 <div class="col-md-4">
@@ -156,7 +156,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <input type="datetime-local" class="form-control" name="closesAt"
                            value="<?php
                                 $closesAtRaw = (string) ($form['closesAt'] ?? '');
-                                echo $closesAtRaw !== '' ? htmlspecialchars(str_replace(' ', 'T', substr($closesAtRaw, 0, 16)), ENT_QUOTES, 'UTF-8') : '';
+                                echo htmlspecialchars(\Portal\Core\I18n::momentToLocalInput($closesAtRaw), ENT_QUOTES, 'UTF-8');
                            ?>">
                 </div>
             </div>

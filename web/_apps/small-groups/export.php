@@ -90,8 +90,8 @@ foreach ($members as $m) {
         'Email'     => $m['emailAddress'],
         'Role'      => $m['memberRole'],
         'Status'    => $m['status'],
-        'Joined'    => $m['joinedAt'] ?? '',
-        'Ended'     => $m['endedAt'] ?? '',
+        'Joined'    => \Portal\Core\I18n::formatMoment($m['joinedAt'] ?? null, 'Y-m-d H:i:s'),
+        'Ended'     => \Portal\Core\I18n::formatMoment($m['endedAt'] ?? null, 'Y-m-d H:i:s'),
     ];
 }
 CsvExporter::download('small-groups-' . $slug . '-roster.csv', $rows);

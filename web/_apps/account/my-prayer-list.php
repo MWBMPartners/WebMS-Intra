@@ -90,10 +90,10 @@ $csrf = Auth::csrfToken();
         <?php foreach ($rows as $r):
             $statusBadge = $r['status'] === 'active' ? 'bg-warning' : 'bg-secondary';
             $assignedAtFmt = $r['assignedAt'] !== null
-                ? date('j M Y', strtotime((string) $r['assignedAt']))
+                ? \Portal\Core\I18n::formatMoment((string) $r['assignedAt'], 'j M Y')
                 : '—';
             $lastPrayedFmt = $r['partnerLastPrayedAt'] !== null
-                ? date('j M Y, H:i', strtotime((string) $r['partnerLastPrayedAt']))
+                ? \Portal\Core\I18n::formatMoment((string) $r['partnerLastPrayedAt'], 'j M Y, H:i')
                 : null;
             $requestId = (int) $r['requestID'];
         ?>

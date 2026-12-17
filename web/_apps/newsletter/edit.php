@@ -121,7 +121,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-md-3">
                 <label class="form-label">Schedule for</label>
-                <input type="datetime-local" class="form-control" name="scheduledFor" value="<?php echo htmlspecialchars((string) ($newsletter['scheduledFor'] !== null ? date('Y-m-d\TH:i', (int) strtotime((string) $newsletter['scheduledFor'])) : ''), ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="datetime-local" class="form-control" name="scheduledFor" value="<?php echo htmlspecialchars((string) ($newsletter['scheduledFor'] !== null ? \Portal\Core\I18n::momentToLocalInput((string) $newsletter['scheduledFor']) : ''), ENT_QUOTES, 'UTF-8'); ?>">
             </div>
             <div class="col-md-3 d-flex align-items-end">
                 <button class="btn btn-primary w-100" type="submit">Save</button>

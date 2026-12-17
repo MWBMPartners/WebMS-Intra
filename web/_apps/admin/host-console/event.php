@@ -227,7 +227,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php if (!empty($c['email'])): ?>
                             <?php echo htmlspecialchars((string) $c['email'], ENT_QUOTES, 'UTF-8'); ?> &middot;
                         <?php endif; ?>
-                        <?php echo htmlspecialchars(date('H:i', strtotime((string) $c['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $c['createdAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($c['assigneeName'])): ?>
                             &middot; → <?php echo htmlspecialchars((string) $c['assigneeName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
@@ -348,7 +348,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 status.innerHTML = '<span class="text-danger">' + String(msg).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'})[c]) + '</span>';
                 return;
             }
-            status.innerHTML = '<span class="text-success">✅ Prompt pushed (id ' + (j.data.prompt.promptID || '?') + ', expires ' + (j.data.prompt.expiresAt || '?') + ').</span>';
+            status.innerHTML = '<span class="text-success">✅ Prompt pushed (id ' + (j.data.prompt.promptID || '?') + ', expires ' + (j.data.prompt.expiresAtLocal || '?') + ').</span>';
             form.elements['title'].value = '';
             form.elements['body'].value = '';
             form.elements['ctaLabel'].value = '';

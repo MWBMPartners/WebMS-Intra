@@ -193,7 +193,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="small text-muted mt-1">
                             <?php echo $completed; ?> of <?php echo $required; ?> required step<?php echo $required === 1 ? '' : 's'; ?>
                             <?php if (empty($m['lastCompletedAt']) === false): ?>
-                                &middot; last completion <?php echo htmlspecialchars(date('j M Y', (int) strtotime((string) $m['lastCompletedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                &middot; last completion <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $m['lastCompletedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                         </div>
                     </div>

@@ -1096,7 +1096,7 @@ $csrf = Auth::csrfToken();
     <?php // 🧾 #922: the last whole restore, from its activity-log line. See where $lastRestore is read. ?>
     <div class="alert alert-<?php echo $lastRestore['activityType'] === 'BackupRestored' ? 'info' : 'danger'; ?>" id="last-whole-restore" role="status">
         <strong>The last whole restore</strong>
-        (<?php echo htmlspecialchars((string) $lastRestore['timestamp'], ENT_QUOTES, 'UTF-8'); ?><?php if (($lastRestore['fullName'] ?? '') !== ''): ?>, by <?php echo htmlspecialchars((string) $lastRestore['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>):
+        (<?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $lastRestore['timestamp'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?><?php if (($lastRestore['fullName'] ?? '') !== ''): ?>, by <?php echo htmlspecialchars((string) $lastRestore['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>):
         <?php echo htmlspecialchars((string) $lastRestore['activityDescription'], ENT_QUOTES, 'UTF-8'); ?>
         <?php // A FAILED restore changed nothing and signed nobody out, so it is never given the signing-out sentence (#922 round 3). ?>
         <?php if ($lastRestore['activityType'] === 'BackupRestored'): ?>

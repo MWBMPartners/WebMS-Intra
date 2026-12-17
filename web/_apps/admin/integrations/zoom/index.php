@@ -154,7 +154,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <p class="mb-2">
                 <i class="fa-solid fa-check-circle text-success me-1"></i>
                 Connected: <strong><?php echo htmlspecialchars((string) ($orgAccount['zoomAccountEmail'] ?? $orgAccount['zoomUserId']), ENT_QUOTES, 'UTF-8'); ?></strong>
-                <span class="small text-muted ms-2">last refresh: <?php echo htmlspecialchars((string) $orgAccount['updatedAt'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <span class="small text-muted ms-2">last refresh: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $orgAccount['updatedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></span>
             </p>
             <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/zoom/disconnect'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
@@ -178,7 +178,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-2 border-bottom">
                         <div class="col-md-4"><strong><?php echo htmlspecialchars((string) $ua['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
                         <div class="col-md-5 small text-muted"><?php echo htmlspecialchars((string) ($ua['zoomAccountEmail'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-3 small text-muted text-end"><?php echo htmlspecialchars((string) $ua['updatedAt'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-3 small text-muted text-end"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $ua['updatedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>
                 <?php endforeach; ?>
             </div>

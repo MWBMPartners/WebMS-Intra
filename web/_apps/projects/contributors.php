@@ -76,7 +76,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-4"><strong><?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?></strong></div>
                     <div class="col-md-2"><?php echo $sym . number_format(((int) $r['amountPence']) / 100, 2); ?></div>
                     <div class="col-md-4 small text-muted"><?php echo htmlspecialchars((string) ($r['message'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
-                    <div class="col-md-2 small text-muted text-end"><?php echo htmlspecialchars(date('j M', (int) strtotime((string) $r['pledgedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="col-md-2 small text-muted text-end"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['pledgedAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?></div>
                 </div>
             <?php endforeach; ?>
         </div>

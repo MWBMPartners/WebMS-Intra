@@ -1286,18 +1286,20 @@ class Payments
                     // to null so attributeGift never mistakes it for a real
                     // donor row.
                     $donorForAttr = $userId > 0 ? $userId : null;
-                    $giftDate     = date('Y-m-d');
+                    // Today on the organisation's calendar, for the campaign match
+                    // and for the gift's own date alike (#1232).
+                    $giftDate     = (new \DateTimeImmutable('now', new \DateTimeZone(Site::timezone($siteId))))->format('Y-m-d');
                     $attr         = Giving::attributeGift($siteId, $donorForAttr, $giftDate, 0);
                     $campBind     = $attr['campaignID'];
                     $pledgeBind   = $attr['pledgeID'];
 
                     $ins = $db->prepare(
                         'INSERT INTO tblGivingEntry (siteID, donorID, categoryID, amountPence, currency, donatedAt, method, reference, recordedByID, campaignID, pledgeID) '
-                        . 'VALUES (?, ?, ?, ?, ?, CURDATE(), "card", ?, ?, ?, ?)'
+                        . 'VALUES (?, ?, ?, ?, ?, ?, "card", ?, ?, ?, ?)'
                     );
                     if ($ins !== false) {
                         $reference = 'payment:' . $paymentId;
-                        $ins->bind_param('iiiissiii', $siteId, $userId, $categoryId, $amount, $currency, $reference, $userId, $campBind, $pledgeBind);
+                        $ins->bind_param('iiiisssiii', $siteId, $userId, $categoryId, $amount, $currency, $giftDate, $reference, $userId, $campBind, $pledgeBind);
                         $ins->execute();
                         $ins->close();
                     }

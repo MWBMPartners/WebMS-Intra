@@ -145,7 +145,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-row">
                     <div class="col-12 col-md-2">
                         <span class="d-md-none fw-semibold">Imported: </span>
-                        <?php echo htmlspecialchars(date('d/m/Y H:i', (int) strtotime((string) $imp['importedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $imp['importedAt'], 'd/m/Y H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <div class="small text-muted"><?php echo htmlspecialchars((string) ($imp['importerName'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>
                     <div class="col-12 col-md-3">

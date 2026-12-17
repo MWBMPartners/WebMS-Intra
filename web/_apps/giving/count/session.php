@@ -193,7 +193,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-success">
         <i class="fa-solid fa-circle-check me-1"></i>
         Closed by <strong><?php echo htmlspecialchars((string) ($session['closedByName'] ?? 'a user'), ENT_QUOTES, 'UTF-8'); ?></strong>
-        on <?php echo htmlspecialchars(date('d/m/Y H:i', (int) strtotime((string) $session['closedAt'])), ENT_QUOTES, 'UTF-8'); ?>.
+        on <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $session['closedAt'], 'd/m/Y H:i'), ENT_QUOTES, 'UTF-8'); ?>.
         The gift log has been written for this service date.
     </div>
 <?php endif; ?>

@@ -106,7 +106,7 @@ if ((string) $video['provider'] !== 'cloudflare' || in_array($status, ['external
 }
 
 // 🚦 Throttle — at most one Cloudflare call per ~5s per video.
-$lastCheckedTs = $video['lastCheckedAt'] !== null ? strtotime((string) $video['lastCheckedAt']) : false;
+$lastCheckedTs = $video['lastCheckedAt'] !== null ? \Portal\Core\I18n::momentTimestamp((string) $video['lastCheckedAt']) : false;
 if ($lastCheckedTs !== false && $lastCheckedTs > 0 && (time() - $lastCheckedTs) < 5) {
     echo json_encode(['ok' => true, 'status' => $status, 'errorDetail' => $errorDetail, 'csrfToken' => Auth::csrfToken()]);
     exit();

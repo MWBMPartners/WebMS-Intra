@@ -109,7 +109,7 @@ if (count($emails) === 0) {
     exit();
 }
 
-$expiresAt = date('Y-m-d H:i:s', strtotime('+' . $days . ' days'));
+$expiresAt = gmdate('Y-m-d H:i:s', time() + ((int) $days * 86400));
 
 // 🔗 No address, no invitations (see the file header). Asked once, before
 //    anything is stored, so a refusal leaves nothing behind. The form page

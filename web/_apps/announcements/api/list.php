@@ -29,7 +29,7 @@ $siteId = Site::id();
 $page   = max(1, (int) ($_GET['page'] ?? 1));
 $limit  = min(100, max(1, (int) ($_GET['limit'] ?? 20)));
 $offset = ($page - 1) * $limit;
-$now    = date('Y-m-d H:i:s');
+$now    = gmdate('Y-m-d H:i:s');
 
 $cntStmt = $db->prepare(
     'SELECT COUNT(*) AS total FROM tblAnnouncements '

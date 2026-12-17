@@ -99,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
                 if ($verified !== null && $resLat === null) {
                     $resLat = $verified['lat'];
                     $resLng = $verified['lng'];
-                    $geocodedAt = date('Y-m-d H:i:s');
+                    $geocodedAt = gmdate('Y-m-d H:i:s');
                     $geocodeSource = 'w3w';
                 }
             }

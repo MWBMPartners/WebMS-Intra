@@ -156,6 +156,21 @@ function maintenance_health_probes(\mysqli $db): array
             . ($strictness['state'] === 'ok' ? '' : ' — see Admin → Server Information'),
     ];
 
+    // 1c. Database time zone (#1232)
+    //    Every moment the portal stores is UTC, which is only true while each
+    //    connection is in '+00:00'. DbServer::connect() asks for that; this
+    //    reads it BACK. Anything else means times are being written on the
+    //    database server's clock right now, so it changes the light.
+    try {
+        $zoneRow     = $db->query('SELECT @@session.time_zone AS `z`')->fetch_assoc();
+        $sessionZone = (string) ($zoneRow['z'] ?? '');
+        $probes['Database time zone'] = $sessionZone === '+00:00'
+            ? ['state' => 'ok', 'label' => 'UTC', 'detail' => 'This connection stores and reads times in UTC (+00:00).']
+            : ['state' => 'crit', 'label' => 'NOT UTC', 'detail' => 'This connection is running in ' . ($sessionZone !== '' ? $sessionZone : '(unknown)') . ' instead of +00:00, so times are being stored wrongly.'];
+    } catch (\Throwable $e) {
+        $probes['Database time zone'] = ['state' => 'warn', 'label' => 'Check failed', 'detail' => 'The database would not say which time zone this connection is in.'];
+    }
+
     // 2. Disk — _backups + _uploads
     $diskState = 'ok';
     $diskDetail = '';

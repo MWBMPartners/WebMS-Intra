@@ -140,7 +140,7 @@ if (array_key_exists('publishAt', $body) === true) {
         }
         $updates[] = 'publishAt = ?';
         $types    .= 's';
-        $params[]  = date('Y-m-d H:i:s', $ts);
+        $params[]  = gmdate('Y-m-d H:i:s', $ts);
     }
 }
 if (array_key_exists('expiresAt', $body) === true) {
@@ -153,7 +153,7 @@ if (array_key_exists('expiresAt', $body) === true) {
         }
         $updates[] = 'expiresAt = ?';
         $types    .= 's';
-        $params[]  = date('Y-m-d H:i:s', $ts);
+        $params[]  = gmdate('Y-m-d H:i:s', $ts);
     }
 }
 

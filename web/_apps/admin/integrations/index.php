@@ -598,7 +598,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </span>
                         <span class="text-muted small ms-2">
                             <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $lastSend['provider']), ENT_QUOTES, 'UTF-8'); ?>
-                            &middot; <?php echo htmlspecialchars((string) $lastSend['sentAt'], ENT_QUOTES, 'UTF-8'); ?>
+                            &middot; <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $lastSend['sentAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ((string) $lastSend['status'] === 'failed' && (string) $lastSend['errorCode'] !== ''): ?>
                                 &middot; <code><?php echo htmlspecialchars((string) $lastSend['errorCode'], ENT_QUOTES, 'UTF-8'); ?></code>
                             <?php endif; ?>

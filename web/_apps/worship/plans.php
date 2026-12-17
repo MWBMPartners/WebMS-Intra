@@ -127,7 +127,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                     <div class="small text-muted">
                         <?php echo (int) $p['itemCount']; ?> slide<?php echo (int) $p['itemCount'] === 1 ? '' : 's'; ?>
-                        &middot; updated <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $p['updatedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        &middot; updated <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['updatedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($p['creatorName'])): ?>
                             &middot; by <?php echo htmlspecialchars((string) $p['creatorName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>

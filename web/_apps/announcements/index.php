@@ -34,7 +34,7 @@ $pageSection = 'announcements';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Announcements' => ''];
 
 $siteId = Site::id();
-$now    = date('Y-m-d H:i:s');
+$now    = gmdate('Y-m-d H:i:s');
 
 // 📊 Pagination
 $page    = max(1, (int) ($_GET['page'] ?? 1));
@@ -125,7 +125,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="mt-2 small text-muted">
                     <i class="fa-regular fa-clock me-1"></i>
-                    <?php echo htmlspecialchars(I18n::formatDate($ann['createdAt'], 'long'), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(I18n::formatMomentDate($ann['createdAt'], 'long'), ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($ann['authorName'] !== null): ?>
                         <span class="ms-2"><i class="fa-regular fa-user me-1"></i><?php echo htmlspecialchars($ann['authorName'], ENT_QUOTES, 'UTF-8'); ?></span>
                     <?php endif; ?>

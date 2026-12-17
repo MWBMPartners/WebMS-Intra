@@ -897,7 +897,7 @@ mail_queue_page_draw($mysqli, [
                             // which is shown as it is and labelled.
                             echo is_string($row['sentAtUtc'] ?? null) === true
                                 ? $esc($showMoment($row['sentAtUtc']))
-                                : $esc((string) $row['sentAt']) . ' (the database server&rsquo;s clock)';
+                                : $esc(\Portal\Core\I18n::formatMoment((string) $row['sentAt'], 'Y-m-d H:i:s'));
                             ?>
                             <?php if ($wasSent === false && $isGlobalAdmin === true && (string) $row['errorCode'] !== ''): ?>
                                 <br><code class="small"><?php echo $esc((string) $row['errorCode']); ?></code>

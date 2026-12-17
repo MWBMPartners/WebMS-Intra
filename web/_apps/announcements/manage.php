@@ -166,13 +166,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-4">
                         <label for="publishAt" class="form-label">Publish Date</label>
                         <input type="datetime-local" class="form-control" id="publishAt" name="publishAt"
-                               value="<?php echo $editing !== null && $editing['publishAt'] !== null ? htmlspecialchars(date('Y-m-d\TH:i', strtotime($editing['publishAt'])), ENT_QUOTES, 'UTF-8') : ''; ?>">
+                               value="<?php echo $editing !== null && $editing['publishAt'] !== null ? htmlspecialchars(\Portal\Core\I18n::momentToLocalInput((string) $editing['publishAt']), ENT_QUOTES, 'UTF-8') : ''; ?>">
                         <small class="text-muted">Leave blank to publish immediately</small>
                     </div>
                     <div class="col-md-4">
                         <label for="expiresAt" class="form-label">Expires</label>
                         <input type="datetime-local" class="form-control" id="expiresAt" name="expiresAt"
-                               value="<?php echo $editing !== null && $editing['expiresAt'] !== null ? htmlspecialchars(date('Y-m-d\TH:i', strtotime($editing['expiresAt'])), ENT_QUOTES, 'UTF-8') : ''; ?>">
+                               value="<?php echo $editing !== null && $editing['expiresAt'] !== null ? htmlspecialchars(\Portal\Core\I18n::momentToLocalInput((string) $editing['expiresAt']), ENT_QUOTES, 'UTF-8') : ''; ?>">
                         <small class="text-muted">Leave blank to never expire</small>
                     </div>
                 </div>
@@ -260,7 +260,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                 </div>
                 <div class="col-2 small">
-                    <?php echo htmlspecialchars(I18n::formatDate($ann['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(I18n::formatMomentDate($ann['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-1 text-end">
                     <a href="<?php echo htmlspecialchars(Site::url('announcements/manage'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $ann['announcementID']; ?>" class="btn btn-sm btn-outline-primary" title="Edit">

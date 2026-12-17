@@ -79,8 +79,8 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$startedAt = $plan['startedAt'] !== null ? (int) strtotime((string) $plan['startedAt']) : 0;
-$closedAt  = $plan['closedAt']  !== null ? (int) strtotime((string) $plan['closedAt'])  : 0;
+$startedAt = $plan['startedAt'] !== null ? (int) \Portal\Core\I18n::momentTimestamp((string) $plan['startedAt']) : 0;
+$closedAt  = $plan['closedAt']  !== null ? (int) \Portal\Core\I18n::momentTimestamp((string) $plan['closedAt'])  : 0;
 $isLive    = ($startedAt > 0 && $closedAt === 0);
 $csrf      = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 

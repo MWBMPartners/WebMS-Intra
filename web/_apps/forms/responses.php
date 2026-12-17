@@ -167,7 +167,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             data-bs-target="#<?php echo $collapseId; ?>"
                             aria-expanded="false"
                             aria-controls="<?php echo $collapseId; ?>">
-                        <?php echo htmlspecialchars(date('Y-m-d H:i', strtotime((string) $resp['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $resp['createdAt'], 'Y-m-d H:i'), ENT_QUOTES, 'UTF-8'); ?>
                     </button>
                 </div>
                 <div class="col-6 col-md-2">

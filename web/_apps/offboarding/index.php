@@ -130,7 +130,7 @@ $csrf = Auth::csrfToken();
                     // (an older return by the Active tick left the row unmarked); no Rehire for it.
                     $isBack  = (int) ($r['accountIsActive'] ?? 0) === 1;
                     $canUndo = $r['rehiredAt'] === null && $isErased === false && $isBack === false &&
-                        strtotime((string) $r['offboardedAt']) > (time() - $undoWindowDays * 86400);
+                        (int) \Portal\Core\I18n::momentTimestamp((string) $r['offboardedAt']) > (time() - $undoWindowDays * 86400);
                 ?>
                     <div class="row py-2 border-bottom align-items-center">
                         <div class="col-md-3">
@@ -138,7 +138,7 @@ $csrf = Auth::csrfToken();
                             <br><span class="small text-muted"><?php echo htmlspecialchars((string) $r['emailAddress'], ENT_QUOTES, 'UTF-8'); ?></span>
                         </div>
                         <div class="col-md-2 small">
-                            <?php echo htmlspecialchars(date('j M Y', strtotime((string) $r['offboardedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['offboardedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                             <br><span class="text-muted">by <?php echo htmlspecialchars((string) ($r['byName'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
                         </div>
                         <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $r['dataDisposition'], ENT_QUOTES, 'UTF-8'); ?></span></div>

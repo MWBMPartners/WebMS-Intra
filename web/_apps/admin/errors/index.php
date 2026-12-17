@@ -309,7 +309,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <small class="text-muted text-nowrap ms-2">
                             #<?php echo (int) $row['errorID']; ?>
                             &middot;
-                            <?php echo htmlspecialchars($row['createdAt'], ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($row['createdAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                         </small>
                     </div>
 

@@ -214,7 +214,7 @@ $csrf = Auth::csrfToken();
                     <?php endif; ?>
                 </div>
                 <div class="col-6 col-md-2 small text-muted">
-                    <?php echo htmlspecialchars(date('Y-m-d H:i', strtotime((string) $req['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['createdAt'], 'Y-m-d H:i'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-6 col-md-2 text-end">
                     <div class="btn-group btn-group-sm" role="group">

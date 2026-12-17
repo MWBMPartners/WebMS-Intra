@@ -133,7 +133,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars((string) $r['reminderType'], ENT_QUOTES, 'UTF-8'); ?></span>
                     &middot; <?php echo (int) $r['recipientCount']; ?> recipient<?php echo (int) $r['recipientCount'] === 1 ? '' : 's'; ?>
                 </div>
-                <div class="portal-data-row-aside small text-muted"><?php echo htmlspecialchars((string) $r['sentAt'], ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="portal-data-row-aside small text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['sentAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></div>
             </div>
         <?php endforeach; ?>
         </div>

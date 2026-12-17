@@ -130,7 +130,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             $waitingSince = $row['currentStepStartedAt'] ?? $row['startedAt'];
             $overdue = false;
             if ($row['timeoutHours'] !== null && $waitingSince !== null) {
-                $dueTs = strtotime((string) $waitingSince) + ((int) $row['timeoutHours'] * 3600);
+                $dueTs = (int) \Portal\Core\I18n::momentTimestamp((string) $waitingSince) + ((int) $row['timeoutHours'] * 3600);
                 $overdue = $dueTs < time();
             }
             ?>
@@ -214,7 +214,7 @@ if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === true) {
                 <div class="col-2 small"><?php echo htmlspecialchars((string) $h['workflowName'], ENT_QUOTES, 'UTF-8'); ?></div>
                 <div class="col-2"><span class="badge bg-<?php echo $outcomeColor; ?>"><?php echo htmlspecialchars(ucfirst($outcome), ENT_QUOTES, 'UTF-8'); ?></span></div>
                 <div class="col-2 small">
-                    <?php echo $h['completedAt'] !== null ? htmlspecialchars(I18n::formatDate((string) $h['completedAt'], 'short'), ENT_QUOTES, 'UTF-8') : '—'; ?>
+                    <?php echo $h['completedAt'] !== null ? htmlspecialchars(I18n::formatMomentDate((string) $h['completedAt'], 'short'), ENT_QUOTES, 'UTF-8') : '—'; ?>
                 </div>
                 <div class="col-2 text-end">
                     <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#wfHist<?php echo $hid; ?>">
@@ -229,7 +229,7 @@ if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === true) {
                             <strong><?php echo htmlspecialchars((string) $act['stepName'], ENT_QUOTES, 'UTF-8'); ?></strong>
                             — <?php echo htmlspecialchars(ucfirst((string) $act['action']), ENT_QUOTES, 'UTF-8'); ?>
                             by <?php echo htmlspecialchars((string) ($act['actorName'] ?? 'System'), ENT_QUOTES, 'UTF-8'); ?>
-                            (<?php echo htmlspecialchars(I18n::formatDate((string) $act['actedAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>)
+                            (<?php echo htmlspecialchars(I18n::formatMomentDate((string) $act['actedAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>)
                             <?php if (($act['comment'] ?? '') !== ''): ?>
                                 <div class="text-muted">"<?php echo htmlspecialchars((string) $act['comment'], ENT_QUOTES, 'UTF-8'); ?>"</div>
                             <?php endif; ?>

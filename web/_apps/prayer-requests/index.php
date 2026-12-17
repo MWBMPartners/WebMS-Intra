@@ -236,7 +236,7 @@ $renderStatusBadge = static function (string $status): string {
                             <?php echo $renderStatusBadge((string) $req['status']); ?>
                         </div>
                         <div class="portal-data-cell col-12 col-md-2 small text-muted" data-label="Submitted">
-                            <?php echo htmlspecialchars(date('Y-m-d', strtotime((string) $req['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['createdAt'], 'Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>
                         </div>
                         <div class="portal-data-cell col-12 col-md-1 text-md-end" data-label="">
                             <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $req['requestID']; ?>"
@@ -283,7 +283,7 @@ $renderStatusBadge = static function (string $status): string {
                                         <i class="fa-solid fa-user me-1"></i>
                                         <?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>
                                         &middot;
-                                        <?php echo htmlspecialchars(date('Y-m-d', strtotime((string) $req['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['createdAt'], 'Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>
                                     </p>
                                     <p class="card-text small">
                                         <?php

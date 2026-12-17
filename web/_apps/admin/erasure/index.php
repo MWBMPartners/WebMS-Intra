@@ -167,9 +167,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-2"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars(str_replace('_', ' ', (string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                     <div class="col-md-3 <?php echo $slaCls; ?>">
                         <?php if ((string) $r['status'] === 'completed'): ?>
-                            done <?php echo htmlspecialchars((string) ($r['processedAt'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+                            done <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) ($r['processedAt'] ?? ''), 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php else: ?>
-                            due <?php echo htmlspecialchars((string) $r['dueBy'], ENT_QUOTES, 'UTF-8'); ?>
+                            due <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['dueBy'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ($days < 0): ?>(<?php echo abs($days); ?>d OVERDUE)<?php else: ?>(<?php echo $days; ?>d left)<?php endif; ?>
                         <?php endif; ?>
                     </div>
