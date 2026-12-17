@@ -12647,6 +12647,24 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 INSERT INTO `tblMigrations` (`filename`) VALUES ('430_help_user_guides.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 440_help_admin_guides.sql ───────────────────────────────────────────
+-- Ten in-app help guides written for administrators. Protected, like help/admin-first-steps.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/admin-people-and-roles',    'help/admin-people-and-roles.php',    1),
+    ('help/admin-settings',            'help/admin-settings.php',            1),
+    ('help/admin-apps',                'help/admin-apps.php',                1),
+    ('help/admin-branding',            'help/admin-branding.php',            1),
+    ('help/admin-sign-in',             'help/admin-sign-in.php',             1),
+    ('help/admin-integrations',        'help/admin-integrations.php',        1),
+    ('help/admin-api-and-alerts',      'help/admin-api-and-alerts.php',      1),
+    ('help/admin-safety',              'help/admin-safety.php',              1),
+    ('help/admin-privacy',             'help/admin-privacy.php',             1),
+    ('help/admin-running-the-portal',  'help/admin-running-the-portal.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('440_help_admin_guides.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- ── from 400_directory_sync.sql ─────────────────────────────────────────────
 -- 🗂️ Directory sync (migration 400). `tblDirectorySync` is one row per
 --    organisation: whether the sync is off, preview only or on, the most

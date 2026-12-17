@@ -97,8 +97,18 @@ $helpGroups = [
         ['support', 'Getting Support', 'fa-headset', 'secondary', 'How to report a problem, what information to include, and what happens next.', []],
     ],
     'For administrators' => [
-        ['admin', 'Admin Guide', 'fa-gear', 'danger', 'For administrators: managing settings, user roles, Gatekeeper access, and viewing logs.', []],
         ['admin-first-steps', 'Admin First Steps', 'fa-screwdriver-wrench', 'danger', 'For a brand-new portal: the order to set things up in.', []],
+        ['admin-people-and-roles', 'People, Roles and Access', 'fa-users-gear', 'danger', 'Adding people, inviting them, choosing roles and who can open what, merging duplicates, and leavers.', []],
+        ['admin-settings', 'How Settings Works', 'fa-sliders', 'danger', 'Finding and changing settings, locked items, handing a page to somebody else, and Advanced.', []],
+        ['admin-apps', 'Apps and Organisations', 'fa-cubes', 'danger', 'Switching parts of the portal on and off, and running more than one organisation.', []],
+        ['admin-branding', 'Branding and Logos', 'fa-palette', 'danger', 'Your name, colour and logos, including dark-mode and moving logos.', []],
+        ['admin-sign-in', 'Sign-in and Who Gets In', 'fa-right-to-bracket', 'danger', 'Password rules, two-step sign-in, Microsoft 365 and Google, roles from groups, directory sync.', []],
+        ['admin-integrations', 'Connecting Other Services', 'fa-plug', 'danger', 'E-mail, Microsoft Teams, Zoom, chat alerts and links to SharePoint and Google Drive files.', []],
+        ['admin-api-and-alerts', 'API, Webhooks and Notifications', 'fa-code', 'danger', 'API keys and documentation, webhooks, phone notifications and text messages.', []],
+        ['admin-safety', 'Keeping the Portal Safe', 'fa-life-ring', 'danger', 'Backups, upgrades, scheduled jobs, health pages and the emergency shutdown button.', []],
+        ['admin-privacy', 'Privacy, Keeping Data and Erasure', 'fa-user-shield', 'danger', 'How long things are kept, erasure requests, outside companies and your Privacy page.', []],
+        ['admin-running-the-portal', 'Day-to-Day Running', 'fa-list-check', 'danger', 'A tour of the other administrator screens: moderation, workflows, reports, care and the public website.', []],
+        ['admin', 'Admin Guide', 'fa-gear', 'danger', 'The longer reference: groups and departments, giving records and erasure, SMTP and Microsoft 365 mail, and more.', []],
         ['calendar-imports', 'Outside Calendars', 'fa-file-import', 'primary', 'For administrators: copying events in from outside calendars.', ['calendar']],
         ['disaster-recovery', 'Disaster Recovery', 'fa-life-ring', 'warning', 'What to do if something goes badly wrong: backups, restoring, and who to contact.', []],
     ],
@@ -106,6 +116,12 @@ $helpGroups = [
 ?>
 <!-- Help Topic Cards, under headings -->
 <?php foreach ($helpGroups as $helpGroupTitle => $helpTopics):
+    // 🪞 The administrator guides describe screens members cannot open, so their cards are shown to
+    //    administrators only. (The pages themselves tell a member who opens one that it is for
+    //    administrators; this is a courtesy, not the lock.)
+    if ($helpGroupTitle === 'For administrators' && \Portal\Core\App::isAdmin() === false) {
+        continue;
+    }
     $helpShown = array_values(array_filter($helpTopics, static function (array $t) use ($helpIsOn): bool {
         if ($t[5] === []) {
             return true;

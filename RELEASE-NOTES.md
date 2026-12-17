@@ -22,6 +22,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The Help Centre has ten new plain-English guides for administrators (shown only to administrators under "For administrators"): people, roles and groups; the settings topic pages and locked settings; apps and organisations; name, colours and logos; signing in and accounts; e-mail, Teams, Zoom and document links; the API, webhooks, push and texts; health, backups, upgrades and emergency shutdown; privacy, retention and erasure; and running the portal day to day. The older Admin Guide now points to them.
 - Admin, Integrations, Directory sync compares the portal's accounts with your company's Microsoft people list: it
   shows people with no account yet (with an Invite button) and, once switched on, switches off the place of anybody
   Microsoft says is switched off. It starts in preview, is run by hand, and never touches an administrator.
