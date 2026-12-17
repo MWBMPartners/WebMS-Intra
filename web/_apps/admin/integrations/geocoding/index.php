@@ -43,7 +43,7 @@ if (App::isAdmin() === false) {
 //    switch, pressed Save without touching anything, and made it every organisation's.
 $hasGoogleKey = ((string) (InstallationSettings::value('geo.google.apiKey') ?? '')) !== '';
 $autoGeocode  = (string) (InstallationSettings::value('geo.autoGeocode') ?? 'false') === 'true';
-$addressSuggest = (string) (InstallationSettings::value('geo.addressSuggest') ?? 'false') === 'true';
+$addressSuggest = (string) (InstallationSettings::value('geo.addressSuggest') ?? 'true') === 'true';
 // 🔎 Said on the page when this organisation uses something else (names only).
 $installWideDiffering = InstallationSettings::differsHere('geo');
 // 📮 The contact Nominatim is told is the EFFECTIVE one for this organisation:
@@ -146,7 +146,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <label class="form-check-label" for="geoSuggest">
                         Suggest addresses while people type
                     </label>
-                    <div class="form-text">Off unless you tick it. While somebody types an address, what they have typed so far is sent to an outside company (Photon, which uses OpenStreetMap data) so it can offer matching addresses. Nothing typed is stored by the portal. This applies to every organisation on this installation.</div>
+                    <div class="form-text">On unless you untick it. While somebody types an address, what they have typed so far is sent to an outside company (Photon, which uses OpenStreetMap data) so it can offer matching addresses. Nothing typed is stored by the portal. This applies to every organisation on this installation.</div>
                 </div>
             </div>
 

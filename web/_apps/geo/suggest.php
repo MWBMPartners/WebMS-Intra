@@ -5,8 +5,8 @@
  * Geo — "suggest addresses as you type" AJAX proxy 💡
  * -----------------------------------------------------------------------------
  * Session-authed UI helper outside `api/*`, the same shape as `w3w-suggest.php`.
- * Answers only while a global administrator has switched
- * `geo.addressSuggest` on (Admin, Integrations, Geocoding); otherwise
+ * Answers unless a global administrator has switched
+ * `geo.addressSuggest` off (Admin, Integrations, Geocoding, D-256); then
  * `{ok:false, reason:'disabled'}` and nothing leaves the portal. The text typed
  * is passed to `Geocoder::suggest()` and is NEVER stored or logged.
  *
