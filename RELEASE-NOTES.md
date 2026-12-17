@@ -56,6 +56,13 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- This update is version 1.6.1.
+- Updating the portal is now as simple as installing it. Upload the new files over the old ones and the portal
+  notices when they have all arrived, saves a safety copy of the database, updates itself and opens again, usually
+  within a minute or two. If anything stops it, an administrator sees why and gets one button. It can be switched
+  off on the Upgrade page.
+- After an update, people's browsers fetch the new design and scripts straight away, without anybody having to
+  clear their cache.
 - This update is version 1.6.0.
 - Admin, Organisations: a save from a second tab or an old page now says "Nothing was saved" and keeps what you typed in the box, ready to press Save again.
 - Two-step verification: switching it off now also forgets your remembered devices.

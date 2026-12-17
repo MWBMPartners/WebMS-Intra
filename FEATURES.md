@@ -1193,7 +1193,9 @@ the portal. Made for somebody with only a hosting panel (#499, #500).
   Installing and upgrading from the zip with only a hosting panel's file manager is written up in
   `docs/INSTALL.md` (shipped as `INSTALL.md`) and was proved by doing it on MySQL 8.0.36 and 8.4.11 (13 October
   2026), not yet on a real hosting panel or under Apache. A package carries no `.channel` file; the installer
-  writes the installation's own. The portal closes for an upgrade only while a database upgrade is waiting. The
+  writes the installation's own. The portal closes for an upgrade only while a database upgrade is waiting, and
+  finishes the upgrade by itself once every file in the package has arrived: safety copy, database changes, new
+  version, open again. A global administrator gets a reason and one button if it cannot (#1248, D-303). The
   workflow that builds a package (`package.yml`) IS in the repository — see the deployment section below
   for what it does and for the `PACKAGE_PUBLISH_ENABLED` switch that decides whether anything is published.
   This sentence said it was "proposed only and is not in the repository" until 27 October 2026.

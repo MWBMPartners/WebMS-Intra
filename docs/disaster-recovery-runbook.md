@@ -301,8 +301,8 @@ Closing it shows everybody a holding page while you work. Global
 administrators can still sign in and use every page. `/login` and
 `/forgot-password` stay open to everyone.
 
-The holding page always says the portal "is being upgraded". Type your own
-message so people are not misled.
+Without a message of your own, the holding page says only that an
+administrator has switched the portal off. Type a message so people know why.
 
 ### 4.1 From the portal
 

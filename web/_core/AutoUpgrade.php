@@ -1,0 +1,422 @@
+<?php
+// Path: _core/AutoUpgrade.php
+/**
+ * -----------------------------------------------------------------------------
+ * The upgrade the portal finishes by itself (#1248, D-303)
+ * -----------------------------------------------------------------------------
+ * Installing asks nobody to understand databases, and upgrading should not
+ * either. So: somebody uploads the files of a newer package over the old ones,
+ * and the next time anybody opens the portal it takes its safety copy, applies
+ * the database changes, records the new version and opens again.
+ *
+ * This class is the ONE place that decides whether that may happen. The run
+ * itself is Portal\Core\Upgrader's, the same run the Upgrade page's button
+ * starts.
+ *
+ * IT STARTS ONLY WHEN ALL OF THESE ARE TRUE, and otherwise changes nothing and
+ * leaves a button and a reason for a global administrator:
+ *   - an upgrade step is owed, and the database is not ahead of the files;
+ *   - automatic updates are not switched off (portal.upgrade.automatic);
+ *   - nobody closed the portal by hand, or left it closed after a failure;
+ *   - the package's list of files is there, is for this version, and every
+ *     file on it is present with the listed contents (Portal\Core\PackageFiles).
+ *     Without this, a version number could be recorded for half an upload;
+ *   - every waiting database change is one of the package's own;
+ *   - this target has not already failed, and has not twice been started
+ *     without ever finishing.
+ *
+ * WHAT STARTS IT: a small script on the holding page (and, when a newer package
+ * has no database change in it and so never closes the portal, on ordinary
+ * pages) sends POST /upgrade/continue. See web/public_html/index.php. A request
+ * that only LOOKS at a page never upgrades anything, and nor does a scheduled
+ * job.
+ *
+ * WHAT IT REMEMBERS: one installation-wide setting, portal.upgrade.auto_state,
+ * holding JSON: what it was upgrading to, how many times it started, when, and
+ * how that ended. It is read straight from the installation's own row, never
+ * from the merged settings, so no organisation's row can stand in for it.
+ *
+ * @package   Portal\Core
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/1248
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+namespace Portal\Core;
+
+final class AutoUpgrade
+{
+    public const STATE_SETTING  = 'portal.upgrade.auto_state';
+    public const SWITCH_SETTING = 'portal.upgrade.automatic';
+
+    /** The address the page script posts to. */
+    public const ADDRESS = 'upgrade/continue';
+
+    /** How long an attempt that has not finished is left alone before it counts as abandoned. */
+    private const ABANDONED_AFTER_SECONDS = 1800;
+
+    /** How many attempts may be abandoned before it is left to a person. */
+    private const MAX_ATTEMPTS = 2;
+
+    /** While files are still arriving, how long one look at them stands before another is taken. */
+    private const RECHECK_FILES_AFTER_SECONDS = 10;
+
+    /**
+     * May this key be touched by the general settings editor? No. The switch
+     * has its own control on the Upgrade page; the state is the portal's own.
+     */
+    public static function owns(string $key): bool
+    {
+        return strcasecmp($key, self::STATE_SETTING) === 0 || strcasecmp($key, self::SWITCH_SETTING) === 0;
+    }
+
+    /** What is being upgraded to: the files' version and their newest database change. */
+    private static function target(): string
+    {
+        return (string) PORTAL_VERSION . '|' . (string) Migrator::newestFile();
+    }
+
+    /**
+     * The installation's own rows of the given settings, read now.
+     *
+     * @param list<string> $keys Constants of this portal, never anything typed.
+     * @return array<string, string>|null null when the database would not answer.
+     */
+    private static function rows(\mysqli $db, array $keys): ?array
+    {
+        try {
+            $stmt = $db->prepare(
+                'SELECT `settingKey`, `settingValue` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ('
+                . implode(', ', array_fill(0, count($keys), '?')) . ')'
+            );
+            $stmt->bind_param(str_repeat('s', count($keys)), ...$keys);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $found  = [];
+            while (is_array($row = $result->fetch_assoc()) === true) {
+                $found[strtolower((string) $row['settingKey'])] = (string) $row['settingValue'];
+            }
+            $stmt->close();
+            return $found;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private static function write(\mysqli $db, string $key, string $value): bool
+    {
+        try {
+            $stmt = $db->prepare(
+                'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
+                . "VALUES (NULL, ?, ?, '', 0) ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+            );
+            $stmt->bind_param('ss', $key, $value);
+            $stmt->execute();
+            $stmt->close();
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * What is remembered about the current target, or [] for nothing.
+     *
+     * @return array<string, mixed>
+     */
+    private static function stateFrom(?string $json): array
+    {
+        $state = $json === null ? null : json_decode($json, true);
+        return is_array($state) === true ? $state : [];
+    }
+
+    /** @param array<string, mixed> $state */
+    private static function saveState(\mysqli $db, array $state): bool
+    {
+        $json = json_encode($state, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        return is_string($json) === true && self::write($db, self::STATE_SETTING, $json);
+    }
+
+    /** Are automatic updates on? A missing row is ON: the row arrives with a database change. */
+    public static function isSwitchedOn(\mysqli $db): bool
+    {
+        $rows = self::rows($db, [self::SWITCH_SETTING]);
+        return $rows !== null && ($rows[self::SWITCH_SETTING] ?? '1') !== '0';
+    }
+
+    /** Switch automatic updates on or off. For the Upgrade page. */
+    public static function setSwitch(\mysqli $db, bool $on): bool
+    {
+        return self::write($db, self::SWITCH_SETTING, $on === true ? '1' : '0');
+    }
+
+    /**
+     * Where the upgrade stands, for a page to draw. Changes nothing and opens
+     * none of the package's files, so it is cheap enough for the holding page.
+     *
+     * `screen` is one of:
+     *   none     nothing is owed.
+     *   updating it is running, or will start when the page's script asks.
+     *   files    the new files are not all there yet; `count` is how many, 0 if unknown.
+     *   button   a person has to press the button; `reason` says why.
+     *   failed   it was tried and stopped; `reason`, `snapshot`, `file` say how.
+     *
+     * @return array{screen: string, reason: string, count: int, snapshot: string, file: string}
+     */
+    public static function status(\mysqli $db): array
+    {
+        $answer = ['screen' => 'none', 'reason' => '', 'count' => 0, 'snapshot' => '', 'file' => ''];
+        if (Maintenance::versionIsBehind() === false || Maintenance::databaseIsAhead() === true) {
+            return $answer;
+        }
+        $rows = self::rows($db, [self::STATE_SETTING, self::SWITCH_SETTING, 'portal.maintenance.active', 'portal.maintenance.message']);
+        if ($rows === null || Maintenance::whyUpgradeUnknown() !== '') {
+            return array_replace($answer, ['screen' => 'button', 'reason' => 'The portal could not check what the database needs.']);
+        }
+
+        $state = self::stateFrom($rows[self::STATE_SETTING] ?? null);
+        $mine  = ($state['target'] ?? '') === self::target();
+        $how   = $mine === true ? (string) ($state['outcome'] ?? '') : '';
+        if ($how === 'failed') {
+            return array_replace($answer, [
+                'screen'   => 'failed',
+                'reason'   => (string) ($state['reason'] ?? ''),
+                'snapshot' => (string) ($state['snapshot'] ?? ''),
+                'file'     => (string) ($state['file'] ?? ''),
+            ]);
+        }
+        if ($how === 'running') {
+            if (time() - (int) ($state['started'] ?? 0) < self::ABANDONED_AFTER_SECONDS) {
+                return array_replace($answer, ['screen' => 'updating']);
+            }
+            if ((int) ($state['attempts'] ?? 0) >= self::MAX_ATTEMPTS) {
+                return array_replace($answer, [
+                    'screen' => 'button',
+                    'reason' => 'The portal started the update twice and neither attempt finished. The hosting may be stopping it before it is done.',
+                ]);
+            }
+        }
+
+        if (($rows[self::SWITCH_SETTING] ?? '1') === '0') {
+            return array_replace($answer, ['screen' => 'button', 'reason' => 'Updating by itself is switched off for this portal.']);
+        }
+        if (($rows['portal.maintenance.active'] ?? '0') === '1'
+            && ($rows['portal.maintenance.message'] ?? '') !== Upgrader::RUNNING_MESSAGE
+        ) {
+            return array_replace($answer, [
+                'screen' => 'button',
+                'reason' => 'The portal is closed for another reason as well (it was closed by hand, a backup was restored, or an earlier update stopped).',
+            ]);
+        }
+
+        $list = PackageFiles::read();
+        if ($list['state'] === 'none') {
+            return array_replace($answer, [
+                'screen' => 'button',
+                'reason' => 'These files did not come with the list the portal uses to check that an upload is complete.',
+            ]);
+        }
+        if ($list['state'] !== 'ok') {
+            // The list itself is still on its way: it is for the old version, or cut short.
+            return array_replace($answer, ['screen' => 'files']);
+        }
+        $missing = 0;
+        foreach (array_keys($list['files']) as $listed) {
+            if (is_file(PackageFiles::onDisk((string) $listed)) === false) {
+                $missing++;
+            }
+        }
+        if ($how === 'files') {
+            return array_replace($answer, ['screen' => 'files', 'count' => max($missing, (int) ($state['count'] ?? 0))]);
+        }
+        if ($missing > 0) {
+            return array_replace($answer, ['screen' => 'files', 'count' => $missing]);
+        }
+
+        return array_replace($answer, ['screen' => 'updating']);
+    }
+
+    /**
+     * Do the next thing that may be done, and say in one word how it stands:
+     * done, working, waiting or admin. This is the whole of what the address
+     * /upgrade/continue answers, to anybody.
+     */
+    public static function continueRun(\mysqli $db): string
+    {
+        // ⚠️ NOTHING RUNS during an emergency shutdown (D-249). The portal was
+        //    taken offline because something is wrong, and this address is
+        //    answered before the maintenance gate and can be sent by anybody,
+        //    so the refusal has to be HERE and not only on the holding page. A
+        //    global administrator can still use the Upgrade page's button.
+        if (Maintenance::isEmergency() === true) {
+            return 'waiting';
+        }
+        $status = self::status($db);
+        if ($status['screen'] === 'none') {
+            return Maintenance::databaseIsAhead() === true ? 'admin' : 'done';
+        }
+        if ($status['screen'] === 'button' || $status['screen'] === 'failed') {
+            return 'admin';
+        }
+        $rows  = self::rows($db, [self::STATE_SETTING]);
+        $state = self::stateFrom($rows[self::STATE_SETTING] ?? null);
+        if (($state['target'] ?? '') === self::target() && ($state['outcome'] ?? '') === 'files'
+            && time() - (int) ($state['checked'] ?? 0) < self::RECHECK_FILES_AFTER_SECONDS
+        ) {
+            return 'waiting';
+        }
+
+        if (Upgrader::lock($db) === false) {
+            return 'working';
+        }
+        try {
+            // Asked again now that nobody else can be running: the settings in
+            // memory are from the start of this request, and another request
+            // may have finished the whole thing since.
+            $now = self::rows($db, ['portal.installed_version', 'portal.schema_newest', self::STATE_SETTING]);
+            if ($now === null) {
+                return 'admin';
+            }
+            if (($now['portal.installed_version'] ?? '') === (string) PORTAL_VERSION
+                && ($now['portal.schema_newest'] ?? '') === (string) Migrator::newestFile()
+            ) {
+                return 'done';
+            }
+            $state = self::stateFrom($now[self::STATE_SETTING] ?? null);
+            $mine  = ($state['target'] ?? '') === self::target();
+            $how   = $mine === true ? (string) ($state['outcome'] ?? '') : '';
+            if ($how === 'failed') {
+                return 'admin';
+            }
+            $attempts = $mine === true ? (int) ($state['attempts'] ?? 0) : 0;
+            if ($how === 'running') {
+                if (time() - (int) ($state['started'] ?? 0) < self::ABANDONED_AFTER_SECONDS) {
+                    return 'working';
+                }
+                if ($attempts >= self::MAX_ATTEMPTS) {
+                    return 'admin';
+                }
+            }
+
+            $list = PackageFiles::read();
+            if ($list['state'] === 'none') {
+                return 'admin';
+            }
+            TimeLimit::atLeast(900);
+            $notReady = $list['state'] === 'ok' ? PackageFiles::countNotReady($list['files']) : 0;
+            if ($list['state'] !== 'ok' || $notReady > 0) {
+                self::saveState($db, ['target' => self::target(), 'outcome' => 'files', 'attempts' => $attempts, 'count' => $notReady, 'checked' => time()]);
+                return 'waiting';
+            }
+
+            $migrator = new Migrator($db);
+            $pending  = $migrator->pending();
+            $started  = time();
+            if (PackageFiles::lists($list['files'], array_values($pending)) === false) {
+                self::saveState($db, [
+                    'target' => self::target(), 'outcome' => 'failed', 'attempts' => $attempts, 'snapshot' => '', 'file' => '',
+                    'reason' => 'The folder _sql holds a database change that is not part of this update, so nothing was run.',
+                ]);
+                return 'admin';
+            }
+
+            $state = ['target' => self::target(), 'outcome' => 'running', 'attempts' => $attempts + 1, 'started' => $started];
+            if (self::saveState($db, $state) === false) {
+                // Without this record a run that dies could be started for ever.
+                return 'admin';
+            }
+
+            // The browser that happened to ask may go away at any moment.
+            ignore_user_abort(true);
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+
+            try {
+                $run = Upgrader::run($db, $migrator, $pending, null, false);
+            } catch (\Throwable $e) {
+                self::saveState($db, array_replace($state, [
+                    'outcome' => 'failed', 'snapshot' => '', 'file' => '',
+                    'reason'  => 'The update stopped on an error: ' . rtrim(Logger::withoutAddresses($e->getMessage()), '. ') . '.',
+                ]));
+                return 'admin';
+            }
+
+            if ($run['status'] !== 'ran') {
+                self::saveState($db, array_replace($state, ['outcome' => 'failed', 'snapshot' => '', 'file' => '', 'reason' => $run['message']]));
+                return 'admin';
+            }
+            foreach ($run['results'] as $one) {
+                if (($one['success'] ?? false) === false) {
+                    self::saveState($db, array_replace($state, [
+                        'outcome'  => 'failed',
+                        'snapshot' => $run['snapshot'],
+                        'file'     => (string) ($one['filename'] ?? ''),
+                        'reason'   => (string) ($one['error'] ?? ''),
+                    ]));
+                    return 'admin';
+                }
+            }
+            if ($run['versionRecorded'] !== true) {
+                self::saveState($db, array_replace($state, [
+                    'outcome' => 'failed', 'snapshot' => $run['snapshot'], 'file' => '',
+                    'reason'  => 'The database changes ran, but the new version number could not be written to the database.',
+                ]));
+                return 'admin';
+            }
+
+            self::saveState($db, array_replace($state, ['outcome' => 'done', 'finished' => time(), 'snapshot' => $run['snapshot'], 'shown' => false]));
+            return 'done';
+        } finally {
+            Upgrader::unlock($db);
+        }
+    }
+
+    /**
+     * The good news, once: what the Upgrade page says the first time it is
+     * opened after the portal upgraded itself. Null when there is none, or it
+     * has been shown.
+     */
+    public static function takeSuccessMessage(\mysqli $db): ?string
+    {
+        $rows  = self::rows($db, [self::STATE_SETTING]);
+        $state = self::stateFrom($rows[self::STATE_SETTING] ?? null);
+        if (($state['outcome'] ?? '') !== 'done' || ($state['shown'] ?? true) !== false
+            || ($state['target'] ?? '') !== self::target()
+        ) {
+            return null;
+        }
+        self::saveState($db, array_replace($state, ['shown' => true]));
+        $at = (new \DateTimeImmutable('@' . (int) ($state['finished'] ?? 0)))->setTimezone(new \DateTimeZone(Site::timezone()));
+        return 'Updated to version ' . (string) PORTAL_VERSION . ' at ' . $at->format('H:i') . '.'
+            . ((string) ($state['snapshot'] ?? '') !== '' ? ' A safety copy was saved first.' : '');
+    }
+
+    /**
+     * The script that asks the portal to get on with it, for a page to print.
+     *
+     * @param bool $reload True on a page that is only waiting (the holding
+     *                     page, the Upgrade page's waiting screens): it reloads
+     *                     itself about every 15 seconds, and at once when the
+     *                     upgrade is done. False on an ordinary page, which
+     *                     asks once and never moves under whoever is reading it.
+     */
+    public static function script(bool $reload): string
+    {
+        $address = json_encode(Site::url(self::ADDRESS), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        $after   = $reload === true
+            ? 'var t=setTimeout(go,15000);'
+              . 'function go(){clearTimeout(t);window.location.replace(window.location.href);}'
+              . 'ask.then(function(a){return a.json();}).then(function(j){if(j&&j.status==="done"){go();}},function(){});'
+            : 'ask.catch(function(){});';
+        return '<script nonce="' . htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8') . '">(function(){'
+            . 'if(!window.fetch){return;}'
+            . 'var ask=fetch(' . $address . ',{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"X-Portal-Upgrade":"1"}});'
+            . $after
+            . '})();</script>';
+    }
+}

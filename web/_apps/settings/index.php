@@ -1053,7 +1053,7 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
     <style nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
         .portal-settings-tabs-on .portal-settings-group[data-tab]:not([data-tab-active]) { display: none; }
     </style>
-    <script defer src="/assets/js/portal-settings-tabs.js"></script>
+    <script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-settings-tabs.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <?php endif; ?>
 
 <!-- 📋 Grouped settings accordion -->

@@ -116,7 +116,7 @@ $productName   = Site::productName();
 <!-- 💾 Saved drafts for signed-in members, and "you have unsaved changes" (#1263 M27, A20;
      D-273, D-277). Does nothing unless a form carries data-portal-draft or
      data-portal-warn-unsaved. -->
-<script defer src="/assets/js/portal-form-keep.js"></script>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-form-keep.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
 <?php
 // 🌐 The "Translate" control (#485, #761). Does nothing at all unless the
@@ -297,6 +297,18 @@ if (($pageSection ?? '') === 'calendar') {
 </div><?php // closes .portal-bottom-notices, opened above the cookie banner ?>
 <script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/pwa-install.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
+<?php
+// 🔄 A newer package with no database change in it never closes the portal, so
+//    no holding page is ever drawn to finish it (#1248). While the new version
+//    is not recorded, ordinary pages ask once, quietly. On an ordinary day
+//    versionIsBehind() is false and nothing is printed.
+if (\Portal\Core\Maintenance::versionIsBehind() === true
+    && \Portal\Core\Maintenance::isActive() === false
+    && \Portal\Core\PackageFiles::read()['state'] === 'ok'
+) {
+    echo \Portal\Core\AutoUpgrade::script(false);
+}
+?>
 <!-- 📱 PWA: Service Worker registration -->
 <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 if ('serviceWorker' in navigator) {

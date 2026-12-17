@@ -67,6 +67,7 @@ EXEMPT = {
     '_core/Geocoder.php': NOT_TYPED,
     '_core/GivingRetention.php': OWN_CLASS,
     '_core/MailRoutes.php': OWN_CLASS,
+    '_core/AutoUpgrade.php': OWN_CLASS,
     '_core/Maintenance.php': OWN_CLASS,
     '_core/NoticeboardFoyer.php': OWN_CLASS,
     '_core/OsKey.php': 'the one place the Ordnance Survey key is written: judged by its own rules (whyRefused) and sealed (D-290)',

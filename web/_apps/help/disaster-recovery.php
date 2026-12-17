@@ -50,19 +50,11 @@ must-know shortcuts.</p>
         <h5><i class="fa-solid fa-1 me-1"></i>Stop the bleeding</h5>
         <p class="small">Switch maintenance mode on straight away. Everybody else then sees a
             holding page while you work; you can still sign in and use every page.</p>
-        <?php /* 🛟 #583. This used to promise "a friendly 'we'll be back' page" and stop
-                 there, which left out the one thing somebody closing the portal after a
-                 break-in needs to know: `Maintenance::renderHoldingPage()` always prints
-                 "<portal> is being upgraded", whatever the real reason, AFTER whatever
-                 message has been stored. So a portal closed because of an intrusion tells
-                 its members it is being upgraded unless the administrator types something
-                 of their own. The hard-coded sentence is #583 item (f) and is not fixed —
-                 it lives in `web/_core/Maintenance.php`, not on this page — so this page
-                 says what is true today rather than implying the message is chosen for
-                 you. Runbook section 4 says the same thing. */ ?>
-        <p class="small"><strong>Type your own message when you do</strong> &mdash; under the
-            message you type, the holding page always says the portal is being upgraded,
-            whatever the real reason.</p>
+        <?php /* 🛟 #583. The holding page adds its own sentence under whatever message is
+                 stored. Closed by hand, it says an administrator has switched the portal
+                 off (Maintenance::renderAndExit()), and nothing about why. */ ?>
+        <p class="small"><strong>Type your own message when you do</strong> &mdash; without one,
+            the holding page says only that an administrator has switched the portal off.</p>
         <?php /* The toggle lives on Admin, Settings, Maintenance. This button pointed at
                  admin/maintenance/health until 27 October 2026 — the health page has no
                  toggle on it at all, so the first step of a recovery led nowhere. */ ?>

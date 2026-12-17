@@ -43,6 +43,7 @@ define('PORTAL_WEBROOT', __DIR__);
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'bootstrap.php';
 
 use Portal\Core\Auth;
+use Portal\Core\AutoUpgrade;
 use Portal\Core\Gatekeeper;
 // ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and the
 //    line only fails when it RUNS — `php -l` is happy without it (#536).
@@ -175,6 +176,27 @@ if (isset($_GET['lang']) === true && is_string($_GET['lang']) === true && $_GET[
     //    have sent the switch to the front page from every such page.
     $redirect = Auth::safeRedirectUrl($path . ($newQuery !== '' ? '?' . $newQuery : ''));
     header('Location: ' . $redirect, true, 302);
+    exit();
+}
+
+// 🔄 "Get on with the upgrade" (#1248, D-303): POST /upgrade/continue.
+//    Sent by the script on the holding page, and by ordinary pages after a
+//    newer package with no database change in it. Answered HERE, before the
+//    maintenance gate (it must work while the portal is closed, signed in or
+//    not) and before the router (a database from before the upgrade has no
+//    route for it). The answer is one word and nothing else. Whether anything
+//    is run at all is Portal\Core\AutoUpgrade's decision; somebody sending
+//    this by hand can only make happen what was going to happen anyway.
+//    The header keeps a form on another website from sending it.
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && ($_SERVER['HTTP_X_PORTAL_UPGRADE'] ?? '') === '1'
+    && Router::extractPath() === AutoUpgrade::ADDRESS
+) {
+    $upgradeAnswer = AutoUpgrade::continueRun($mysqli);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex');
+    echo json_encode(['status' => $upgradeAnswer]);
     exit();
 }
 

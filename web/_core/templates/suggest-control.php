@@ -64,5 +64,5 @@ $scNote = [
     .portal-suggest-list { z-index: 1050; max-height: 14rem; overflow-y: auto; margin: 0; padding: 0; }
     .portal-suggest-list li { cursor: pointer; }
 </style>
-<script defer src="/assets/js/portal-suggest.js"></script>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-suggest.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 <?php endif; ?>

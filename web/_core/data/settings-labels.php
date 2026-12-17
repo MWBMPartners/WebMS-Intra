@@ -585,6 +585,7 @@ $s += [
     'portal.tours.welcome_active'    => ['Welcome tour', 'Whether people are offered the guided welcome tour (1 is on, 0 is off).'],
     'portal.trustedProxies'          => ['Trusted proxy addresses', 'Network addresses of servers in front of the portal that may say who a visitor is; leave it alone unless your host tells you.'],
     'portal.trustedProxyHeader'      => ['Trusted proxy header', 'Which header a trusted proxy uses to pass on a visitor\'s network address; leave it alone unless your host tells you.'],
+    'portal.upgrade.automatic'       => ['Finish updates by itself', 'Whether the portal finishes an update by itself once the new files are uploaded (1 is on). Changed on the Upgrade page.'],
     'portal.upgrade.backup.enabled'  => ['Back up before an upgrade', 'Whether the portal takes a backup before it upgrades its database (1 is on).'],
     'portal.upgrade.backup.keep_last_n' => ['Upgrade backups to keep', 'How many of the backups taken before upgrades are kept.'],
     'portal.upgrade.fresh_required_below' => ['Oldest version that can upgrade', 'Versions older than this need a fresh installation; empty means any version may upgrade.'],

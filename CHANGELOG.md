@@ -3,6 +3,19 @@
 
 ## [Unreleased] (alpha)
 
+### The portal upgrades itself, and assets change address when they change (#1248, #1249, D-303)
+
+- A package carries `_core/package-files.sha256`, a list of its own files with checksums. When newer files are
+  uploaded and every listed file is present and matches, the holding page's script posts to `/upgrade/continue`,
+  and the portal takes its safety copy, runs the waiting migrations, records the version and reopens. One run at a
+  time (a named database lock shared with the Upgrade page's button). A failure, or two attempts that never
+  finished, is not retried: a global administrator sees the reason and a button. Switch: "Update by itself" on the
+  Upgrade page (`portal.upgrade.automatic`, migration 519).
+- The Upgrade page leads with what to do in plain words; the list of migrations is under "Technical details".
+- Stylesheets and scripts are linked with `?v=` and a hash of the file (`Asset::url()`), and the service worker is
+  registered as `/sw.js?v=...` and names its cache after it, so an update reaches browsers without a hard reload.
+During an emergency shutdown nothing upgrades by itself.
+
 ### Version 1.6.0 and the build name (26 December 2026; D-287, D-300)
 
 - `version.php` says 1.6.0.

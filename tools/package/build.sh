@@ -331,6 +331,22 @@ git -C "$REPO_ROOT" show "$COMMIT:CHANGELOG.md" > "$STAGE/CHANGELOG.md"
 git -C "$REPO_ROOT" show "$COMMIT:docs/INSTALL.md" > "$STAGE/INSTALL.md"
 git -C "$REPO_ROOT" show "$COMMIT:RELEASE-NOTES.md" > "$STAGE/RELEASE-NOTES.md"
 
+# 🧾 The list of the package's own files (#1248). The portal finishes an upgrade
+# by itself only once every file on it is present with the listed contents, so
+# an upload that is half done is never taken for a new version. Written last,
+# when nothing more will be added. Not listed: the list itself; .htaccess files,
+# which hosting panels rewrite; and the four documents at the top, which nobody
+# has to upload. Paths are as they are in the zip. check-package.py holds its
+# own copy of these rules and checks the list against the finished folder.
+LIST_NAME="_core/package-files.sha256"
+{
+    echo "# version $VERSION"
+    (cd "$STAGE" && find . -type f ! -name '.htaccess' ! -path "./$LIST_NAME" \
+        ! -path ./VERSION.txt ! -path ./CHANGELOG.md ! -path ./INSTALL.md ! -path ./RELEASE-NOTES.md -print0 \
+        | LC_ALL=C sort -z | xargs -0 shasum -a 256 | sed 's|  \./|  |')
+} > "$WORK/package-files.sha256"
+mv "$WORK/package-files.sha256" "$STAGE/$LIST_NAME"
+
 echo "== 6. Setting the same permission bits whoever builds"
 # What a customer's "extract" gives each file comes from the bits stored in
 # the zip, and those come from this folder. Left alone they depend on who

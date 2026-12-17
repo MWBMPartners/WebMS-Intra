@@ -101,6 +101,10 @@ public-door-6-configurable-domains-and-package.md` section 6.6)
        No switch lets a package through without it.
   --   No one file is larger than 16 MB, and all of them together are no
        larger than 150 MB (a real package is about 29 MB unpacked).
+  G15  `_core/package-files.sha256` is there, is for this version, and names
+       every file of the portal the package holds with its real checksum (#1248).
+       The portal upgrades itself only when every file on it has arrived, so a
+       list that left a file out would let half an upload through.
   G11-G13 (zip only) The zip matches its .sha256 file, is not damaged, has no
        unsafe entry names, no link, no entry writable by group or others, and
        is between 5 MB and 80 MB. It carries no comment, and every byte of it
@@ -275,6 +279,10 @@ REMOVED_FILE_NAMES = (".gitkeep",)
 CODE_FOLDERS = ("_apps", "_core", "_install", "_lang", "_sql", "_vendor", "_libraries")
 # No ".channel" here: a package must not carry one (see G9 at the top).
 ROOT_FILES = ("VERSION.txt", "CHANGELOG.md", "INSTALL.md", "RELEASE-NOTES.md")
+
+# The list of the package's own files and their checksums, which the build
+# writes (#1248). guard_file_list checks it against the package itself.
+FILE_LIST = "_core/package-files.sha256"
 CHANNEL_FILE = ".channel"
 DOMPDF_FOLDER = "_libraries/dompdf/"
 DOMPDF_LIST = HERE / "dompdf-files.sha256"
@@ -761,7 +769,7 @@ class Package:
         the two files the build writes into _libraries/ (G1, G8)."""
         return (
             set(ROOT_FILES) | {path for path, _pinned in self.fallbacks} | set(self.dompdf_files)
-            | {DOMPDF_FOLDER + "VERSION.txt", "_libraries/.htaccess"}
+            | {DOMPDF_FOLDER + "VERSION.txt", "_libraries/.htaccess", FILE_LIST}
         )
 
 
@@ -797,7 +805,7 @@ def guard_listing(pkg: Package, report: Report) -> None:
     fallback_paths = {path for path, _pinned in pkg.fallbacks}
     added = 0
     for rel in sorted(set(pkg.files) - set(pkg.from_git) - set(pkg.dompdf_files)):
-        if rel in ROOT_FILES or rel in fallback_paths or rel == DOMPDF_FOLDER + "VERSION.txt":
+        if rel in ROOT_FILES or rel in fallback_paths or rel in (DOMPDF_FOLDER + "VERSION.txt", FILE_LIST):
             added += 1
         elif rel == "_libraries/.htaccess":
             added += 1
@@ -1781,6 +1789,55 @@ def expected_version(pkg: Package, channel: str, tag: str | None, problems: list
     return tag[1:]
 
 
+def guard_file_list(pkg: Package, report: Report) -> None:
+    """The portal finishes an upgrade by itself only when every file on this
+    list has arrived (#1248). A file missing from the list could be missing
+    from a server and nobody would know; a wrong checksum would stop every
+    upgrade from ever starting by itself. So the list is held to the package,
+    both ways."""
+    guard = "G15 the list of the package's own files"
+    problems: list[str] = []
+    listed_file = pkg.files.get(FILE_LIST)
+    version_file = pkg.files.get("_core/version.php")
+    match = re.search(r"^return '([^']+)';", version_file.read_text(encoding="utf-8"), re.M) if version_file else None
+    if listed_file is None:
+        problems.append(f"{FILE_LIST} — missing; without it no upgrade can start by itself")
+    elif match is None:
+        problems.append("_core/version.php — no version could be read from it")
+    else:
+        lines = listed_file.read_text(encoding="utf-8").split("\n")
+        if lines[-1] != "":
+            problems.append(f"{FILE_LIST} — does not end with a line end; the portal reads that as cut short")
+        if lines[0] != f"# version {match.group(1)}":
+            problems.append(f"{FILE_LIST} — its first line is {lines[0]!r}; it must be '# version {match.group(1)}'")
+        listed: dict[str, str] = {}
+        for line in lines[1:]:
+            if line == "":
+                continue
+            found = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+            if found is None:
+                problems.append(f"{FILE_LIST} — not a checksum line: {line[:120]!r}")
+            elif found.group(2) in listed:
+                problems.append(f"{found.group(2)} — listed twice")
+            else:
+                listed[found.group(2)] = found.group(1)
+        wanted = {
+            rel for rel in pkg.files
+            if rel != FILE_LIST and rel not in ROOT_FILES and rel.rsplit("/", 1)[-1] != ".htaccess"
+        }
+        for rel in sorted(wanted - set(listed)):
+            problems.append(f"{rel} — in the package and not on the list")
+        for rel in sorted(set(listed) - wanted):
+            problems.append(f"{rel} — on the list, and either not in the package or a file the list must leave out")
+        for rel in sorted(wanted & set(listed)):
+            if hashlib.sha256(pkg.files[rel].read_bytes()).hexdigest() != listed[rel]:
+                problems.append(f"{rel} — its checksum on the list is not the file's")
+    if problems:
+        report.failed(guard, f"{len(problems)} problem(s)", problems[:40])
+    else:
+        report.passed(guard, "every file of the portal in the package is listed with its own checksum, and nothing else is")
+
+
 def guard_labels(pkg: Package, report: Report, channel: str, tag: str | None) -> None:
     guard = "G9 channel, version and tag"
     problems: list[str] = []
@@ -1885,6 +1942,7 @@ def check_folder(root: Path, args: argparse.Namespace, repo: Path, report: Repor
     guard_php_lint(pkg, report)
     guard_dompdf(pkg, report)
     guard_fallbacks(pkg, report)
+    guard_file_list(pkg, report)
     guard_labels(pkg, report, args.channel, args.tag)
     guard_guide(pkg, report)
 

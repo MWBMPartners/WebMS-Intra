@@ -14155,3 +14155,10 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VAL
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('518_liturgical_calendar.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 519_upgrade_automatic.sql (#1248) ─────────────────────────────────
+INSERT IGNORE INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`)
+VALUES (NULL, 'portal.upgrade.automatic', '1', '1', 0);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('519_upgrade_automatic.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

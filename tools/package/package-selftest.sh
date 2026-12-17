@@ -1250,6 +1250,22 @@ if wanted C13; then
     fresh C13c; printf '# Installing\n\nPoint your address at the web folder.\n' > "$CASE/INSTALL.md"
     folder_case C13c "a guide that never names the web folder this package has" "FAIL — G10 the installation guide: INSTALL.md never mentions $WEB_FOLDER"
 fi
+if wanted C40; then
+    # THE LIST OF THE PACKAGE'S OWN FILES (#1248): the portal finishes an
+    # upgrade by itself from this list, so a list that is missing, short or
+    # wrong must not ship.
+    LIST="_core/package-files.sha256"
+    need_pass_build; fresh C40; rm -f "$CASE/$LIST"
+    folder_case C40 "a package with no list of its own files" "$LIST — missing; without it no upgrade can start by itself"
+    fresh C40b; grep -v '  _core/version.php$' "$PASS_BUILT/stage/$LIST" > "$CASE/$LIST"
+    folder_case C40b "a list that leaves one file out" "_core/version.php — in the package and not on the list"
+    fresh C40c; sed 's|^[0-9a-f]\{64\}  _core/version.php$|0000000000000000000000000000000000000000000000000000000000000000  _core/version.php|' "$PASS_BUILT/stage/$LIST" > "$CASE/$LIST"
+    folder_case C40c "a list with a wrong checksum for one file" "_core/version.php — its checksum on the list is not the file's"
+    fresh C40d; sed '1s/.*/# version 0.0.1/' "$PASS_BUILT/stage/$LIST" > "$CASE/$LIST"
+    folder_case C40d "a list that says it is for another version" "its first line is '# version 0.0.1'"
+    fresh C40e; printf '%064d  _core/never-shipped.php\n' 0 >> "$CASE/$LIST"
+    folder_case C40e "a list naming a file that is not in the package" "_core/never-shipped.php — on the list, and either not in the package"
+fi
 if wanted C27; then
     # THE WEB FOLDER'S NAME (D-244): public_html, and nothing else. Two ways it
     # could go wrong. First: a package whose folder was renamed, read by the

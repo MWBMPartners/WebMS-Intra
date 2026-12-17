@@ -947,7 +947,7 @@ $nonce = App::cspNonce();
      script only ever uses textContent. -->
 <script type="application/json" id="attendance-report-data" nonce="<?php echo $e($nonce); ?>"><?php echo $chartJson; ?></script>
 <?php echo Asset::chartJs(); ?>
-<script src="/assets/js/attendance-report.js" defer></script>
+<script src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/attendance-report.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 
 <?php
 // 📄 Include shared footer template

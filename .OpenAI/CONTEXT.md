@@ -1612,10 +1612,13 @@ The dates it adds are **published from the series' BULK EDIT page**, which the h
     guards it, and `docs/INSTALL.md` (shipped as `INSTALL.md`) is the
     customer's guide to installing AND upgrading. **The portal is closed for
     an upgrade only while a database upgrade is really waiting:** that is
-    decided in ONE place, `Maintenance::isActive()`. **The portal never
-    records the version by itself**: `Maintenance::recordVersion()` is the
-    one statement that records it and only the Upgrade page's button calls
-    it; until then every request asks `Migrator::waiting()` once (about half
+    decided in ONE place, `Maintenance::isActive()`. **The portal finishes an
+    upgrade by itself once every file on the package's own list
+    (`_core/package-files.sha256`) has arrived (#1248, D-303):** `AutoUpgrade`
+    decides whether it may start, `Upgrader` is the one run (shared with the
+    Upgrade page's button), and opening a page records nothing.
+    `Maintenance::recordVersion()` is the one statement that records the
+    version; until it has, every request asks `Migrator::waiting()` once (about half
     a millisecond), and with the versions equal nothing is asked. A page
     that only asks uses `Maintenance::versionIsBehind()` or
     `upgradeNotice()`. Admin, Migrations runs nothing while the version is

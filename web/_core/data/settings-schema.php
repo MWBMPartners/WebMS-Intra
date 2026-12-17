@@ -411,6 +411,7 @@ $keys = [
     'portal.tours.welcome_active'       => $oz,
     'portal.trustedProxies'             => $of('cidr_list'),
     'portal.trustedProxyHeader'         => $enum(['x-forwarded-for' => 'X-Forwarded-For', 'cf-connecting-ip' => 'CF-Connecting-IP (Cloudflare)']),
+    'portal.upgrade.automatic'          => $oz,
     'portal.upgrade.backup.enabled'     => $oz,
     'portal.upgrade.backup.keep_last_n' => $int(1, 1000, 'backups'),
     'portal.upgrade.fresh_required_below' => $txt(50),

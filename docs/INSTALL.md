@@ -567,27 +567,24 @@ read the line "Web server". Your hosting company's help pages say it too.
 
 ## Upgrading to a newer package
 
-An upgrade is: read the new version's notes, make a backup, unpack the new package over the old one, and open
-the portal's Upgrade page once. Your database, your key file, your uploads, your backups and the file that says
+An upgrade is: read the new version's notes, make a backup, and unpack the new package over the old one. **The
+portal does the rest by itself.** Your database, your key file, your uploads, your backups and the file that says
 which copy this is (`.channel`) stay as they are: no package holds any of them.
 
-**Whether the portal closes during an upgrade depends on what the new version brings.**
+What happens once the new files are there:
 
-- If it brings a **database upgrade**, everybody except a global administrator sees a holding page that says the
-  portal is being upgraded. That begins when the new files are in place and ends when the Upgrade page's button
-  has been pressed.
-- If it brings **none**, the portal does not close and people can go on using it. The new version is still not
-  recorded until you press **"Finish the upgrade"** on the Upgrade page, and until you do, the portal asks its
-  database one small question on every request. So open the Upgrade page all the same.
+- The package carries a list of its own files. Nothing starts until every file on that list has arrived, so an
+  upload that is half finished changes nothing.
+- The next time anybody opens the portal, it saves a safety copy of the database, makes any database changes the
+  new version needs, records the new version and opens again. This usually takes a minute or two. Meanwhile people
+  see a page saying **"Updating to version …"** that refreshes by itself. (A version with no database changes does
+  not close the portal at all.)
+- **If something stops it**, people see "This update needs an administrator to finish it", and a global
+  administrator who opens the Upgrade page sees why, with one button to press. It does not keep trying by itself
+  after a failure.
+- If you would rather press the button yourself every time, switch off "Update by itself" on the Upgrade page.
 
-A package that brings a database upgrade always carries a higher version number than the one you run, and that
-is how the portal knows to close itself. **Test copies (pre-releases) are the exception:** they keep the same version
-number from one to the next, so after unpacking one, always open the Upgrade page yourself. If step 10 below shows the same version as before while database
-upgrades are listed as waiting, run them before anybody uses the portal: open Admin, then the "Open the Upgrade page" card, and press the
-"Run … Pending Migration" button. The portal takes a safety copy of the database first.
-
-The notes do not always say which it will be, so plan for the first: choose a quiet time, and do the steps from
-"Unpack" to "Open the Upgrade page" in one sitting.
+Choose a quiet time all the same, and do the steps from "Unpack" to the end in one sitting.
 
 These steps are for a portal whose web folder is called `public_html`, as a package makes it. **If yours has
 another name** (`httpdocs`, say, or `admin_html` from a package made before 16 December 2026), read "If your portal's web folder
@@ -656,15 +653,15 @@ holds them: `_auth_keys`, `_uploads`, `_backups`, the file `.channel`, anything 
 **If you upload the unpacked files by FTP instead of using Extract**, the upload takes minutes, not seconds,
 and for that time some folders hold the new version and others the old. Choose a quiet time: a page opened in
 those minutes can show an error. The folders may be uploaded in any order. While the files are arriving the
-portal records nothing about the new version; if the new version brings a database upgrade, the holding page
-goes up by itself on the first request after that file has arrived in `_sql`.
+portal changes nothing and records nothing about the new version; the update starts by itself once the last file
+is there.
 
 ### If your portal's web folder has another name
 
 A package's web folder is called `public_html`. If the folder your website is served from is called something else
 (`httpdocs`, say, or `admin_html` from an older package), a package unpacked over it upgrades everything **except**
 the web folder: a new folder `public_html` appears beside yours, and the folder your website really uses is left
-as it was. Straight after step 7, before you open the Upgrade page:
+as it was. Straight after step 7:
 
 1. Open the new folder `public_html`. With "show hidden files" switched on, select everything in it, including
    `.htaccess`.
@@ -688,50 +685,31 @@ name is what tells the portal which copy it is.
 
 If your web folder is not beside `_core` at all, stop and ask whoever supports your portal.
 
-### Open the Upgrade page
+### Let it finish
 
-9. Open the portal's address followed by `/admin/upgrade`, for example
-   `https://portal.example.org/admin/upgrade`. A global administrator's Admin page has a card headed "Upgrade" with
-   the button "Open the Upgrade page"; or type the address. It asks you to sign in if you
-   are not signed in; signing in still works while the holding page is up. Only a global administrator can open
-   it.
-10. Read **"Current Version"**. It shows the version of the files you have just unpacked and how many database
-    upgrades are waiting. The line **"Which copy this is"** should say what it said before the upgrade. If it
-    does not, the package did not change it (no package holds a `.channel` file): the line itself says what
-    decided, which is the file `.channel`, the server's `PORTAL_ENV` setting, or the name of the web folder. Put
-    that right before you go on.
-11. What the page offers next depends on what it found:
-    - **A card headed "Pending Migrations"** (a migration is one step of a database upgrade). Press its button,
-      **"Run … Pending Migration"**, once, and wait. The portal first takes a snapshot of the database into
-      `_backups`, then runs each step, and then shows a card headed **"Migration Results"** with a line for
-      every step, each of which should say OK, and a green box saying **"The upgrade is finished"**. The portal
-      is open again from that moment.
-    - **A card headed "Finish the upgrade".** The new version brought no database upgrade, so the portal was
-      never closed. The new version still has to be recorded, and only this button does that: press
-      **"Finish the upgrade"**. It takes no snapshot, because no database upgrade runs. It does two things: it
-      stores encrypted any saved password or key that was still kept as readable text (the secret itself stays
-      the same, and the card in step 12 names each one), and it records the version. A green box then says
-      **"The upgrade is finished"**. Until it is pressed the portal works, but asks its database one small
-      question on every request; the health page (Admin, Maintenance, Health, the line "Migrations") says so
-      until it is done.
-    - **"Pending migrations: None — schema is up to date", and no button.** The upgrade is already finished:
-      the files and the database are at the same version. There is nothing to press.
-    - **A yellow box saying the portal "could not tell whether a database upgrade is waiting".** The box says
-      why, and what to do about that cause. Most often the folder `_sql` did not arrive whole: unpack the
-      package again and open the page again. If the box says the database's list of upgrades (the table
-      `tblMigrations`) is missing, the page has made it again and offers a button under the box: press it. If it
-      says that table is there but could not be read, there is no button: in the hosting panel, check that the
-      portal's database user still has full rights to its database, or put the table back from a backup. The
-      portal stays closed until it can tell.
+9. Open the portal's address, for example `https://portal.example.org`. If the new version has database changes
+   you see **"Updating to version …"**. Leave the page open; it becomes the portal again when the update is done,
+   usually within a minute or two.
+10. Then open the Upgrade page: the portal's address followed by `/admin/upgrade` (global administrators only; a
+    global administrator's Admin page has a card headed "Upgrade"). The first time you open it after an update it
+    says **"Updated to version … at …"**. The line **"Which copy this is"** should say what it said before the
+    upgrade; if it does not, the line itself says what decided, and that should be put right.
+11. **Only if the Upgrade page shows something else**, do what it says:
+    - **"Waiting for the new files".** Some files have not arrived. If your upload has finished, unpack the zip
+      again. The update starts by itself when they are all there.
+    - **"Finish updating to version …"**, with a line beginning "Why this wasn't done by itself". Read the reason,
+      then press **Finish update** once and wait. The portal saves a safety copy first.
+    - **"The update to … stopped".** It names the database change that failed and the safety copy that was saved
+      first. **Try again** runs it once more; if it stops again, do not keep pressing: see "If the upgrade goes
+      wrong" below, and tell whoever supports your portal what the page says, word for word.
+    - **A yellow box saying the portal "could not tell whether a database upgrade is waiting".** The box says why,
+      and what to do about that cause. Most often the folder `_sql` did not arrive whole: unpack the package again.
 
-    **Do not use Admin, Migrations for an upgrade.** The Admin dashboard's "Pending Migrations" card and its
-    "Run Migrations" button lead there. While an upgrade is waiting, that page runs nothing and points you to
-    the Upgrade page, because only the Upgrade page takes the snapshot first and records the new version
-    afterwards.
-12. Read the rest of the page. A card headed **"Stored secrets"** names any saved password or key it has just
-    encrypted, and anything it could not. If a box says **"A missing safety file has been put back"**, one of the
-    three private folders had lost the file that refuses every request, and the page has written it again. A
-    rules file of your own in one of those folders is left as it is.
+    The list of individual database changes, and the other controls, are under **"Technical details"** on the same
+    page. **Do not use Admin, Migrations for an upgrade**: only the Upgrade page takes the safety copy first.
+12. A card headed **"Stored secrets"** names any saved password or key the update has just encrypted, and anything
+    it could not. If a box says **"A missing safety file has been put back"**, one of the three private folders had
+    lost the file that refuses every request, and the page has written it again.
 
 ### Afterwards
 
@@ -777,5 +755,5 @@ Then tell whoever supports your portal what the Upgrade page said, word for word
 ## Notes on upgrading over an older copy
 
 - Older packages had a folder `admin/integrations/monitoring` and a file `robots.txt` in the web folder. Unpacking over them leaves both behind. The portal ignores them, so you do not need to do anything; you may delete them once the upgrade is done.
-- If newer database upgrades are waiting, the portal closes by itself until a global administrator runs them on the Upgrade page, even when the version number has not changed.
+- If newer database upgrades are waiting, the portal closes until they have run, even when the version number has not changed. It runs them by itself when the package's files are all there; otherwise a global administrator runs them on the Upgrade page.
 - If you put **older** files over a database a newer package has already upgraded, nothing is run or recorded and the Upgrade page says so. Upload the newer package (or a later one) again. The portal is left open, but parts of it may not work meanwhile.

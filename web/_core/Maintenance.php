@@ -46,7 +46,15 @@
  * when a database upgrade was waiting. The portal is now closed for an
  * upgrade only while one is actually waiting.
  *
- * THE PORTAL NEVER RECORDS THE VERSION BY ITSELF. For a few hours on
+ * WHAT MAY RECORD THE VERSION (changed by #1248, D-303). Opening a page never
+ * records anything. Two things do: the Upgrade page's button, and the upgrade
+ * the portal finishes by itself, which starts only after every file on the
+ * installation package's own list is present with the listed contents (see
+ * Portal\Core\AutoUpgrade and Portal\Core\PackageFiles). That condition is
+ * what closes the hole described below, which is why an earlier rule said the
+ * portal must never record the version by itself at all.
+ *
+ * THE HOLE. THE PORTAL USED TO RECORD THE VERSION ON THE WAY THROUGH THE GATE. For a few hours on
  * 13 October 2026 (commit 81b359b, never released) it did: with the version
  * behind and nothing waiting, the first request recorded the files' version
  * and the question was never asked again. That opened a hole the old rule
@@ -301,10 +309,9 @@ class Maintenance
     public const NEWEST_SETTING = 'portal.schema_newest';
 
     /** What the general settings editor says when it refuses either setting. */
-    public const LOCKED_MESSAGE = 'That setting records how far the database has been upgraded (its version, or the newest '
-        . 'upgrade file it has had), and the portal decides from it whether to close for an upgrade. It cannot be added, '
-        . 'changed or deleted here. The installer writes it, and after that only the button on the Upgrade page does: a '
-        . 'global administrator opens that page to record it. Nothing was changed.';
+    public const LOCKED_MESSAGE = 'That setting belongs to the upgrade: it records how far the database has been upgraded, or how '
+        . 'the portal upgrades itself. It cannot be added, changed or deleted here. The installer and the upgrade write it, '
+        . 'and a global administrator manages it from the Upgrade page. Nothing was changed.';
 
     /**
      * 🔒 May the general settings editor (Admin, Settings) touch this
@@ -334,8 +341,11 @@ class Maintenance
      */
     public static function lockedInGeneralEditor(string $key): bool
     {
+        // The two settings of the upgrade the portal finishes by itself
+        // (#1248) are locked here too: the switch has its own control on the
+        // Upgrade page, and the other is the portal's own record.
         return strcasecmp($key, self::VERSION_SETTING) === 0 || strcasecmp($key, self::NEWEST_SETTING) === 0
-            || strcasecmp($key, self::EMERGENCY_SETTING) === 0;
+            || strcasecmp($key, self::EMERGENCY_SETTING) === 0 || AutoUpgrade::owns($key) === true;
     }
 
     /**
@@ -642,10 +652,12 @@ class Maintenance
      * (#1189). The ONE statement that writes either after installation. When
      * the folder cannot be listed, only the version is written.
      *
-     * ONLY THE UPGRADE PAGE'S BUTTON CALLS THIS. It must never be called on
-     * the way through the gate: see "THE PORTAL NEVER RECORDS THE VERSION BY
-     * ITSELF" at the top of this file. tools/upgrade-pages-selftest.php fails
-     * if a visitor's request records anything.
+     * ONLY Portal\Core\Upgrader CALLS THIS: for the Upgrade page's button, and
+     * for the upgrade the portal finishes by itself once every file of the
+     * package has arrived (#1248, D-303). It must never be called on the way
+     * through the gate: see "WHAT MAY RECORD THE VERSION" at the top of this
+     * file. tools/upgrade-pages-selftest.php fails if a visitor merely opening
+     * pages records anything.
      *
      * SAFE WHEN PRESSED TWICE AT ONCE: the database changes the row for the
      * first and reports "nothing changed" to the second, so the line in the
@@ -659,13 +671,14 @@ class Maintenance
      * read and the write are two statements: a newer package recording
      * itself between the two is not caught.
      *
-     * @param int $byUserId The administrator who pressed the button.
+     * @param int|null $byUserId The administrator who pressed the button;
+     *                           null when the portal finished the upgrade itself.
      *
      * @return bool True when the version is recorded now, by this call or
      *              already; false when the database refused, could not be
      *              read, or is ahead of these files.
      */
-    public static function recordVersion(int $byUserId): bool
+    public static function recordVersion(?int $byUserId): bool
     {
         if (defined('PORTAL_VERSION') === false) {
             return false;
@@ -715,7 +728,8 @@ class Maintenance
             // goes to PHP's own error log instead.
             Logger::activity(
                 'PortalVersionRecorded',
-                'The database is now recorded at version ' . $version . ', by the Upgrade page.',
+                'The database is now recorded at version ' . $version
+                    . ($byUserId === null ? ', by the portal itself, after the new files were uploaded.' : ', by the Upgrade page.'),
                 $byUserId
             );
         }
@@ -947,9 +961,30 @@ class Maintenance
         $closedByFlag = $emergency === false && $upgradeWaits === false
             && ((string) $explicitFlag === '1' || $explicitFlag === true);
 
+        // 🔄 A closure for an upgrade has its own two sets of words (#1248).
+        //    Either it is being finished (or will be, by the script below), or
+        //    it is waiting for an administrator. A visitor is told no more
+        //    than which of the two.
+        $upgradeScreen = '';
+        // ⚠️ NEVER during an emergency shutdown (D-249): the portal was taken
+        //    offline because something is wrong, so it changes nothing by itself.
+        if ($emergency === false && ($closedByFlag === false || self::versionIsBehind() === true)) {
+            $upgradeScreen = AutoUpgrade::status(App::db())['screen'];
+            if ($upgradeScreen === 'none') {
+                $upgradeScreen = '';
+            } else {
+                $closedByFlag = false;
+            }
+        }
+        $updating = $upgradeScreen === 'updating' || $upgradeScreen === 'files';
+        $heading  = 'Portal Maintenance';
+        if ($updating === true) {
+            $heading = 'Updating to version ' . htmlspecialchars((string) PORTAL_VERSION, ENT_QUOTES, 'UTF-8');
+        }
+
         $customMessage = App::settings()['portal']['maintenance']['message'] ?? '';
         $messageHtml = '';
-        if (is_string($customMessage) && trim($customMessage) !== '') {
+        if (is_string($customMessage) && trim($customMessage) !== '' && $customMessage !== Upgrader::RUNNING_MESSAGE) {
             $messageHtml = '<p>' . htmlspecialchars(
                 trim($customMessage),
                 ENT_QUOTES,
@@ -981,7 +1016,9 @@ class Maintenance
            . $portalName . '</title>'
            . '<meta charset="utf-8">'
            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
-           . '<meta http-equiv="refresh" content="60">'
+           . ($updating === true
+                ? '<noscript><meta http-equiv="refresh" content="15"></noscript>'
+                : '<meta http-equiv="refresh" content="60">')
            . '<style>'
            . ':root{'
            .   '--bg:#f7f8fa;--surface:#ffffff;--text:#1b2330;--muted:#6b7280;'
@@ -1010,18 +1047,19 @@ class Maintenance
            . 'a:hover,a:focus{color:var(--primary-hover);text-decoration:underline;}'
            . '</style></head>'
            . '<body><div class="card">'
-           . '<h1>Portal Maintenance</h1>'
+           . '<h1>' . $heading . '</h1>'
            . $messageHtml
-           . '<p>' . ($emergency === true
-                ? $portalName . ' has been taken offline as a security precaution. Nothing has been lost. It will come back when the people looking after it are satisfied it is safe.'
-                : ($closedByFlag === true
-                ? $portalName . ' is closed at the moment. An administrator has'
-                    . ' switched it off; it will come back when they switch it on again.'
-                : $portalName . ' is being upgraded. We\'ll be back shortly.'))
-             . '</p>'
-           . '<p><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>'
+           . '<p>' . match (true) {
+                $emergency === true    => $portalName . ' has been taken offline as a security precaution. Nothing has been lost. It will come back when the people looking after it are satisfied it is safe.',
+                $updating === true     => 'This usually takes a minute or two. This page will refresh by itself.',
+                $upgradeScreen !== ''  => 'This update needs an administrator to finish it. Please try again later.',
+                $closedByFlag === true => $portalName . ' is closed at the moment. An administrator has'
+                    . ' switched it off; it will come back when they switch it on again.',
+                default                => $portalName . ' is being upgraded. We\'ll be back shortly.',
+             } . '</p>'
+           . ($upgradeScreen !== '' && $updating === false ? '' : '<p><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>')
            . '<p style="font-size:.85em;color:var(--muted);">'
-           . 'This page will reload automatically.<br>'
+           . ($updating === true || $upgradeScreen !== '' ? '' : 'This page will reload automatically.<br>')
            . ($emergency === true
                 ? 'A global administrator can <a href="' . $signInAddress . '">sign in</a>.'
                 : ($closedByFlag === true
@@ -1029,7 +1067,7 @@ class Maintenance
                 : 'A global administrator can <a href="' . $signInAddress . '">sign in</a> to complete the upgrade.'
                     . ($upgradeWaits === true ? ' After signing in you are taken to the Upgrade page.' : '')))
            . '</p>'
-           . '</div></body></html>';
+           . '</div>' . ($updating === true ? AutoUpgrade::script(true) : '') . '</body></html>';
         exit();
     }
 

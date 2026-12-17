@@ -1242,7 +1242,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <ul class="mb-0">
         <li>Changing an organisation&rsquo;s zone does not move its events: each keeps the zone it was saved with.</li>
         <li>It does not decide when an erased donor&rsquo;s name is cleared (Giving Records and Erasure). That date is taken at the last place on Earth to reach it, whatever your zone, so a name is never cleared early. It is cleared later instead: about half a day later for an organisation on London&rsquo;s clock, and up to 26 hours later for one in the countries furthest ahead of it. The &ldquo;Confirmed on&rdquo; date shown on the Giving Records page is your own organisation&rsquo;s date on the day the box was ticked.</li>
-        <li>While new files are in place and their database upgrade has not been run, neither this box nor the Settings page takes a time zone: run the upgrade first.</li>
+        <li>While new files are in place and their database upgrade has not been run, neither this box nor the Settings page takes a time zone: wait for the portal to finish updating, or finish it on the Upgrade page.</li>
         <li>A start time inside the hour that happens twice on the night the clocks go back can mean either of two moments. The portal takes one and uses it for the reminder as well, so the two agree, but it cannot know which you meant. Avoid starting an event in that hour.</li>
     </ul>
 </div>

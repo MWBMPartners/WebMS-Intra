@@ -1,0 +1,134 @@
+<?php
+// Path: _core/PackageFiles.php
+/**
+ * -----------------------------------------------------------------------------
+ * Have all the files of an installation package arrived? (#1248)
+ * -----------------------------------------------------------------------------
+ * A package built by tools/package/build.sh carries `_core/package-files.sha256`:
+ * a first line `# version X.Y.Z`, then one `<sha256>  <path>` line for every
+ * file of the portal that the package holds, with paths as they are in the zip
+ * (the web folder is `public_html/`). Somebody upgrading uploads those files
+ * over the old ones, often one at a time over several minutes. The portal may
+ * only start an upgrade by itself once EVERY listed file is there with the
+ * listed contents, and this class is the one place that is asked.
+ *
+ * WHY THE CONTENTS AND NOT ONLY THE NAMES. During an upload nearly every name
+ * already exists, holding the old file, or the first half of the new one.
+ *
+ * WHAT IS NOT LISTED, on purpose (build.sh decides): the list itself;
+ * `.htaccess` files, which hosting panels rewrite (a PHP version handler, for
+ * one); and the documents at the top of the zip, which need not be uploaded.
+ *
+ * WHAT IT CANNOT DO: notice an EXTRA file left behind by an older version. The
+ * one kind of extra file that could do harm, a database change nobody listed,
+ * is what lists() is for.
+ *
+ * @package   Portal\Core
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/1248
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+namespace Portal\Core;
+
+final class PackageFiles
+{
+    public const NAME = 'package-files.sha256';
+
+    /** Where the list is, on this installation. */
+    public static function path(): string
+    {
+        return PORTAL_CORE . DIRECTORY_SEPARATOR . self::NAME;
+    }
+
+    /**
+     * Read the list without opening any of the files it names.
+     *
+     * @return array{state: string, files: array<string, string>} state is one of
+     *   'none' (no list: a copy from git, or an older package), 'other-version'
+     *   (a list for a version that is not these files'), 'unreadable' (cut
+     *   short or not a list), or 'ok'. files maps a path as listed to its sha256.
+     */
+    public static function read(): array
+    {
+        $file = self::path();
+        clearstatcache(true, $file);
+        if (is_file($file) === false) {
+            return ['state' => 'none', 'files' => []];
+        }
+        $text = @file_get_contents($file);
+        if (is_string($text) === false || str_ends_with($text, "\n") === false) {
+            return ['state' => 'unreadable', 'files' => []];
+        }
+        $lines = explode("\n", rtrim($text, "\n"));
+        $first = (string) array_shift($lines);
+        if (preg_match('/^# version (\S+)$/', $first, $m) !== 1) {
+            return ['state' => 'unreadable', 'files' => []];
+        }
+        if ($m[1] !== (string) PORTAL_VERSION) {
+            return ['state' => 'other-version', 'files' => []];
+        }
+        $files = [];
+        foreach ($lines as $line) {
+            if (preg_match('/^([0-9a-f]{64})  ([^\0]+)$/', $line, $parts) !== 1
+                || str_contains($parts[2], '..') === true || str_starts_with($parts[2], '/') === true
+            ) {
+                return ['state' => 'unreadable', 'files' => []];
+            }
+            $files[$parts[2]] = $parts[1];
+        }
+        return $files === [] ? ['state' => 'unreadable', 'files' => []] : ['state' => 'ok', 'files' => $files];
+    }
+
+    /** Where a listed path is on this server. The web folder may have another name here. */
+    public static function onDisk(string $listed): string
+    {
+        $native = str_replace('/', DIRECTORY_SEPARATOR, $listed);
+        if (str_starts_with($listed, 'public_html/') === true) {
+            return PORTAL_WEBROOT . DIRECTORY_SEPARATOR . substr($native, strlen('public_html/'));
+        }
+        return PORTAL_ROOT . DIRECTORY_SEPARATOR . $native;
+    }
+
+    /**
+     * How many listed files are missing, or are not the listed file yet.
+     * Reads and hashes every one, so it is asked only while an upgrade is owed
+     * and by the one request holding the upgrade lock.
+     *
+     * @param array<string, string> $files From read().
+     */
+    public static function countNotReady(array $files): int
+    {
+        $notReady = 0;
+        foreach ($files as $listed => $sha) {
+            $path = self::onDisk((string) $listed);
+            clearstatcache(true, $path);
+            $hash = is_file($path) === true ? @hash_file('sha256', $path) : false;
+            if ($hash !== $sha) {
+                $notReady++;
+            }
+        }
+        return $notReady;
+    }
+
+    /**
+     * Is every waiting database change one of the package's own? A change left
+     * in _sql by an older test build is not, and must not run unattended.
+     *
+     * @param array<string, string> $files   From read().
+     * @param list<string>          $waiting File names, without a folder.
+     */
+    public static function lists(array $files, array $waiting): bool
+    {
+        foreach ($waiting as $name) {
+            if (isset($files['_sql/' . $name]) === false) {
+                return false;
+            }
+        }
+        return true;
+    }
+}

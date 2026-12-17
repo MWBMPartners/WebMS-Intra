@@ -52,10 +52,11 @@
  * in the database changes. A check on 13 October 2026 watched a row change,
  * with no snapshot taken.)
  *
- * THIS BUTTON IS THE ONLY THING THAT RECORDS THE VERSION after installation.
- * The portal never records it by itself (it did for a few hours, and that
- * opened a hole: see the top of Portal\Core\Maintenance, where the holding
- * page's rule and the one statement that records the version live). With
+ * THE RUN ITSELF IS Portal\Core\Upgrader's, and since #1248 the portal usually
+ * starts it by itself once every file of a new package has arrived
+ * (Portal\Core\AutoUpgrade, D-249). This page says where that stands, and has
+ * the button for when it cannot. Opening a page never records anything (it
+ * once did, and that opened a hole: see the top of Portal\Core\Maintenance). With
  * nothing waiting the portal is open all the same, and until this button is
  * pressed every request asks the database whether an upgrade is waiting; the
  * page says so.
@@ -103,12 +104,14 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'install_common.php';
 use Portal\Core\ActivityLogCleaner;
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\AutoUpgrade;
 use Portal\Core\FeedAdmin;
 use Portal\Core\Maintenance;
 use Portal\Core\Migrator;
 use Portal\Core\Router;
 use Portal\Core\SecretSettings;
 use Portal\Core\Site;
+use Portal\Core\Upgrader;
 
 // Require authentication and admin access
 Auth::requireLogin();
@@ -235,6 +238,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $userId = (int) ($_SESSION['user_id'] ?? 0);
 
+    // 🔀 #1248: may the portal finish upgrades by itself? This control is the
+    //    only place the switch is changed (the general Settings page refuses it).
+    $switchTo = is_string($_POST['set_automatic'] ?? null) === true ? $_POST['set_automatic'] : '';
+    if ($switchTo === '0' || $switchTo === '1') {
+        if (AutoUpgrade::setSwitch($mysqli, $switchTo === '1') === true) {
+            \Portal\Core\Logger::activity('UpgradeAutomaticChanged', 'Updating by itself was switched ' . ($switchTo === '1' ? 'on.' : 'off.'), $userId);
+            $_SESSION['flash_msg']  = $switchTo === '1' ? 'The portal will finish updates by itself.' : 'The portal will wait for you to press the button after each update.';
+            $_SESSION['flash_type'] = 'success';
+        } else {
+            $_SESSION['flash_msg']  = 'That could not be saved. Please try again.';
+            $_SESSION['flash_type'] = 'danger';
+        }
+        header('Location: ' . Site::url('admin/upgrade'));
+        exit();
+    }
+
     // 🧹 #622: "Clean the old records". It runs the cleaner and NOTHING else
     //    on this page: the portal is not closed, no snapshot is taken, no
     //    upgrade file runs and no version is recorded. What it did is shown
@@ -285,192 +304,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
-    // 🚧 Maintenance gate: lock public access for the duration of the
-    //    migration run. Non-admin requests will see the maintenance page;
-    //    admins (and the routes on the allow-list) can still reach the
-    //    upgrader / backup UI. Clearing happens at the end of this block,
-    //    AND we update portal.installed_version on success so the
-    //    version-drift check also stops firing.
-    \Portal\Core\Maintenance::setActive(
-        true,
-        'Applying database migrations — please wait.'
-    );
-
-    // 📦 A snapshot is taken before any migration runs, one file per table,
-    //    in web/_backups/upgrade-YYYYMMDD-HHMMSS/. See DbBackup.php. It is
-    //    taken unless the portal.upgrade.backup.enabled setting is 0
-    //    (default: on).
-    //
-    //    IF THE SNAPSHOT FAILS, THE UPGRADE STOPS. Nothing is migrated, the
-    //    portal is reopened, and the reason is stored and shown at the top
-    //    of this page when it is drawn again (see "Show, once, the message"
-    //    further down). Until October 2026 the reason was stored and NEVER
-    //    shown: the page simply came back with the migration still waiting.
-    //    (This comment also used to say a failed backup did not block the
-    //    upgrade. The code below has always blocked it, and that is the
-    //    right way round: an upgrade with no way back is the thing the
-    //    snapshot exists to prevent.)
-    //
-    //    ⏱️ A snapshot of a large database takes longer than PHP's ordinary
-    //    limit of 30 seconds, and until #579 nothing here asked for more.
-    //    TimeLimit never lowers a limit. What it cannot do is stop the HOST
-    //    ending the request; if that happens no migration has run, and the
-    //    unfinished snapshot folder is listed as unfinished and removed by a
-    //    later upgrade once it is a day old.
-    //
-    //    NOT TAKEN WHEN NOTHING IS WAITING (#499): no migration is about to
-    //    run. WHAT THAT LEAVES WITHOUT A SNAPSHOT: the stored-secrets step
-    //    further down still runs, and it rewrites, in place, any secret kept
-    //    as readable text. The secret is the same afterwards; the row is not.
-    $backupSetting = (string) (\Portal\Core\App::settings()['portal']['upgrade']['backup']['enabled'] ?? '1');
-    $backupResult  = null;
-    if ($backupSetting === '1' && $pending !== []) {
-        \Portal\Core\TimeLimit::atLeast(900);
-        $backup = new \Portal\Core\DbBackup($mysqli);
-        $backupResult = $backup->snapshot('pre-upgrade-' . PORTAL_VERSION);
-        if ($backupResult['success'] === false) {
-            // 💬 What went wrong, and what to do about the CAUSE. This used
-            //    to end by naming the setting that skips the backup. That
-            //    invited the one thing the backup is there to prevent, an
-            //    upgrade with no way back, at the very moment somebody was
-            //    stuck and in a hurry. The recovery guide is where that
-            //    switch is described, with when it is acceptable to use it.
-            //    (The reason can name a folder on the server. Only a global
-            //    administrator reaches this page, and they need it.)
-            $reason = rtrim((string) ($backupResult['error'] ?? 'The backup gave no reason.'));
-            if (in_array(substr($reason, -1), ['.', '!', '?'], true) === false) {
-                $reason .= '.';
-            }
-            $_SESSION['flash_msg']  = 'Backup failed, so the upgrade was not started. Nothing has been changed. '
-                                    . 'The reason: ' . $reason . ' What to do: put that right, then press the '
-                                    . 'button again. If the reason names a folder, check that the folder exists, '
-                                    . 'that the portal is allowed to write to it, and that the disk is not full. '
-                                    . 'The recovery guide covers the other causes.';
-            $_SESSION['flash_type'] = 'danger';
-            // '' takes the words "Applying database migrations" away again
-            // with the switch: see where the run ends, further down.
-            \Portal\Core\Maintenance::setActive(false, '');
-            header('Location: ' . Site::url('admin/upgrade'));
-            exit();
-        }
-
-        // 🚩 A SNAPSHOT THAT CANNOT BE PUT BACK WHOLE STOPS THE UPGRADE TOO.
-        //
-        //    The snapshot was taken, but it holds a value that is not on its
-        //    column's list of choices, and a restore refuses such a value
-        //    (DbBackup::unlistedWarning() explains). So if a migration went
-        //    wrong there would be NO way back, which is the one thing this
-        //    snapshot is taken to prevent, and until October 2026 nobody
-        //    would have known until they tried to put it back. The upgrade
-        //    stops here, nothing is migrated, and the page says which table
-        //    and column, how many values, and what to do.
-        //
-        //    A global administrator may go on all the same, deliberately: the
-        //    page then offers a second button that sends
-        //    `go_on_without_way_back=1`. That is for somebody who has another
-        //    backup they trust (the host's own, say) and cannot mend the rows
-        //    first. It is written to the activity log and said on the page.
-        //    (What is acted on is that field in a request carrying a valid
-        //    form token from a global administrator, not the session mark
-        //    that makes the button appear: the mark only decides what the
-        //    page shows.)
-        //    Carrying on with only a warning was considered and not done: a
-        //    warning shown AFTER the migrations have run is too late to act
-        //    on. Refusing with no way forward was not done either: the mend
-        //    needs a database tool some customers do not have to hand.
-        if ($backupResult['warnings'] !== []) {
-            $cannotGoBack = implode(' ', $backupResult['warnings']);
-            $snapshotName = basename((string) $backupResult['directory']);
-            if ((string) (is_string($_POST['go_on_without_way_back'] ?? null) === true ? $_POST['go_on_without_way_back'] : '') !== '1') {
-                $_SESSION['flash_msg']  = 'The upgrade was NOT started, and nothing has been changed. The snapshot taken '
-                                        . 'just now (' . $snapshotName . ') is meant to be the way back if the upgrade goes '
-                                        . 'wrong, and it could not be used for that. ' . $cannotGoBack . ' Once the rows '
-                                        . 'are mended, press the upgrade button again: it takes a new snapshot of its own. '
-                                        . 'If you have another backup of the database that you trust, you may go on '
-                                        . 'without this one: use the second button below.';
-                $_SESSION['flash_type'] = 'danger';
-                // Shown once, like the message: the second button appears
-                // only on the page this refusal leads to.
-                $_SESSION['upgrade_may_go_on'] = true;
-                \Portal\Core\Maintenance::setActive(false, '');
-                header('Location: ' . Site::url('admin/upgrade'));
-                exit();
-            }
-            // Going on, deliberately. Recorded first, so that the record does
-            // not depend on how the migrations end; a failure to record must
-            // not be what stops (or seems to stop) the upgrade.
-            $ranWithoutWayBack = 'This upgrade was run WITHOUT a way back, because a global administrator chose to go on. '
-                               . 'Its snapshot (' . $snapshotName . ') was taken, but: ' . $cannotGoBack;
-            try {
-                \Portal\Core\Logger::activity(
-                    'UpgradeWithoutWayBack',
-                    'The upgrade was run although its own snapshot (' . $snapshotName . ') cannot be put back whole. '
-                    . $cannotGoBack,
-                    $userId
-                );
-            } catch (\Throwable $ignored) {
-                unset($ignored);
-            }
-        } else {
-            // 🗄️ Keep the newest N FINISHED snapshots and remove older ones.
-            //    The one just taken is the newest, so it is always kept.
-            //    Unfinished folders are not counted and are removed only once
-            //    nothing in them has changed for 24 hours (see DbBackup::prune()).
-            //
-            //    NOT done when the new snapshot cannot be put back whole (the
-            //    branch above): an older snapshot must never be removed to
-            //    make room for one that is no use as a way back.
-            $keepN = (int) (\Portal\Core\App::settings()['portal']['upgrade']['backup']['keep_last_n'] ?? 10);
-            $backup->prune($keepN);
-        }
+    // 🏃 The run itself (safety copy, database changes, stored secrets,
+    //    recording the version, opening the portal) is Portal\Core\Upgrader's,
+    //    since #1248: the portal can also start the same run by itself. One
+    //    run at a time, whoever started it.
+    if (Upgrader::lock($mysqli) === false) {
+        $_SESSION['flash_msg']  = 'An update is already running, or the database did not answer. Nothing was started by this press. '
+                                . 'Wait a minute, then reload this page to see how it went.';
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . Site::url('admin/upgrade'));
+        exit();
     }
-
-    // 🔐 #497: which settings are readable text because they are not marked
-    //    as secrets at all? Taken BEFORE the migrations, because migration 214
-    //    puts the mark back on the secrets the old Settings page took it
-    //    from, and after that a long token of hex digits cannot be told from
-    //    text encrypted with another key. Fingerprints only. See
-    //    SecretSettings::readableBefore().
-    $readableBefore = SecretSettings::readableBefore($mysqli);
-
-    $results = $migrator->runAll($userId);
-    $ranMigrations = true;
-    $pending = $migrator->pending(); // Refresh pending list
-    // 🧹 What the gate found out at the START of this request ("one database
-    //    upgrade is waiting") is no longer true. Left in place, the card
-    //    below once said that sentence beside "nothing is waiting".
-    Maintenance::forgetVersionState();
-
-    // 🔐 #497: encrypt, in place, every secret still stored as readable text.
-    //    AFTER the migrations, so that it sees the marks migration 214 has
-    //    just put back; and whether or not every migration succeeded, because
-    //    it only ever touches rows that ARE marked. It never throws and never
-    //    stops for one row (see SecretSettings::repairStoredRows()), so it
-    //    cannot be what leaves the portal closed. What it did is shown below,
-    //    by name, and written to the activity log, by name.
-    $secretRepair = SecretSettings::repairStoredRows($mysqli, $readableBefore);
     try {
-        \Portal\Core\Logger::activity(
-            'SecretSettingsRepaired',
-            sprintf(
-                'Stored secrets after the upgrade: %d encrypted now (%s); %d already encrypted; %d left as readable text (%s); '
-                . '%d that cannot be read (%s); %d changed while the upgrade ran (%s)%s',
-                count($secretRepair['encrypted']),
-                implode(', ', $secretRepair['encrypted']),
-                $secretRepair['alreadyProtected'],
-                count($secretRepair['leftReadable']),
-                implode(', ', $secretRepair['leftReadable']),
-                count($secretRepair['cannotBeRead']),
-                implode(', ', $secretRepair['cannotBeRead']),
-                count($secretRepair['changedMeanwhile']),
-                implode(', ', $secretRepair['changedMeanwhile']),
-                $secretRepair['keyFileMissing'] === true ? '; the key file is missing, empty or unreadable, so nothing was encrypted' : ''
-            ),
-            $userId
+        $run = Upgrader::run(
+            $mysqli,
+            $migrator,
+            $pending,
+            $userId,
+            (string) (is_string($_POST['go_on_without_way_back'] ?? null) === true ? $_POST['go_on_without_way_back'] : '') === '1'
         );
-    } catch (\Throwable $ignored) {
-        unset($ignored);
+    } finally {
+        Upgrader::unlock($mysqli);
     }
+    if ($run['status'] !== 'ran') {
+        // Nothing was migrated. The words say why and what to do.
+        $_SESSION['flash_msg']  = $run['message'];
+        $_SESSION['flash_type'] = 'danger';
+        if ($run['status'] === 'no-way-back') {
+            // Shown once, like the message: the second button appears
+            // only on the page this refusal leads to.
+            $_SESSION['upgrade_may_go_on'] = true;
+        }
+        header('Location: ' . Site::url('admin/upgrade'));
+        exit();
+    }
+    $results           = $run['results'];
+    $ranMigrations     = true;
+    $ranWithoutWayBack = $run['ranWithoutWayBack'];
+    $secretRepair      = $run['secretRepair'];
+    $versionRecorded   = $run['versionRecorded'];
+    $pending = $migrator->pending(); // Refresh pending list
 
     // 🛡️ #533: how many accounts, across the WHOLE installation, still
     //    belong to no organisation after migration 199 has had its chance
@@ -528,45 +401,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 🪞 Mark every migration as successful → record current version and
-    //    release maintenance. If any migration failed, keep maintenance
-    //    on so the admin's next request still routes here.
-    $allOk = true;
-    foreach ($results as $r) {
-        if (($r['success'] ?? false) === false) {
-            $allOk = false;
-            break;
-        }
-    }
-    if ($allOk === true) {
-        // ✍️ The statement that records the version is Maintenance's own.
-        //    Nothing else calls it. If the database refuses, nothing is
-        //    lost: with nothing waiting the portal is open all the same, and
-        //    this page goes on offering the button.
-        $versionRecorded = Maintenance::recordVersion($userId);
-        // 🧽 The switch off, AND the words taken away. The words "Applying
-        //    database migrations — please wait." were written when this run
-        //    began, and setActive(false) alone left them stored: they were
-        //    shown again the next time the portal closed, for an upgrade
-        //    nobody had started.
-        \Portal\Core\Maintenance::setActive(false, '');
-
-        // 🧹 #622: now, and only now, start on the old activity records. The
-        //    version is recorded and the portal is open again, so a request
-        //    that is cut off during the cleaning leaves a finished upgrade
-        //    and some records still to clean, which the page then says.
-        //    Not run after a FAILED upgrade file: the portal is still closed
-        //    then, and the next press runs the files again first.
-        //    Nor on a press of "Finish the upgrade", when no upgrade file
-        //    ran: that card says the button does two things, and it does
-        //    those two. The cleaning has its own button on this page.
-        if ($results !== []) {
-            $cleanResult = $cleanOldRecords($userId);
-        }
-    } else {
-        // A migration failed: the portal stays closed, as before, but no
-        // longer under words that say something is being applied.
-        \Portal\Core\Maintenance::setActive(true, '');
+    // 🧹 #622: only now, when the version is recorded and the portal is open
+    //    again, start on the old activity records, so a request that is cut
+    //    off during the cleaning leaves a finished upgrade. Not after a failed
+    //    upgrade file, and not on a press of "Finish the upgrade" (no upgrade
+    //    file ran): the cleaning has its own button on this page.
+    if ($run['allOk'] === true && $results !== []) {
+        $cleanResult = $cleanOldRecords($userId);
     }
 
     // 🔁 What the cards below go by, asked afresh now that the run is over.
@@ -676,6 +517,84 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
     <?php endif; ?>
 
+    <?php
+    // 🧑 #1248: the plain answer first. What an administrator needs to know,
+    //    and at most one button. Everything that was on this page before is
+    //    still here, under "Technical details" below.
+    $plain   = ($whyUnknown === '' && $migrator !== null) ? AutoUpgrade::status($mysqli) : ['screen' => 'none'];
+    $screen  = $plain['screen'];
+    $updated = AutoUpgrade::takeSuccessMessage($mysqli);
+    $version = htmlspecialchars(App::version(), ENT_QUOTES, 'UTF-8');
+    $waitingCount = count($pending);
+    ?>
+    <?php if ($updated !== null): ?>
+        <div class="alert alert-success" id="upgrade-done-by-itself"><?php echo htmlspecialchars($updated, ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php endif; ?>
+    <?php if ($screen !== 'none'): ?>
+        <div class="card mb-4<?php echo $screen === 'failed' ? ' border-danger' : ''; ?>" id="upgrade-simple" data-screen="<?php echo htmlspecialchars($screen, ENT_QUOTES, 'UTF-8'); ?>">
+            <div class="card-body">
+                <?php if ($screen === 'updating'): ?>
+                    <h2 class="h5">Updating to version <?php echo $version; ?></h2>
+                    <p class="mb-0">This usually takes a minute or two. This page will refresh by itself.</p>
+                    <?php echo AutoUpgrade::script(true); ?>
+                <?php elseif ($screen === 'files'): ?>
+                    <h2 class="h5">Waiting for the new files</h2>
+                    <p class="mb-0">
+                        <?php echo $plain['count'] === 1 ? '1 file is' : ($plain['count'] > 1 ? (int) $plain['count'] . ' files are' : 'Some files are'); ?>
+                        not uploaded yet, or <?php echo $plain['count'] === 1 ? 'is' : 'are'; ?> still being written. The update starts by itself
+                        when they are all there. If your upload has finished, upload the zip again.
+                    </p>
+                    <?php echo AutoUpgrade::script(true); ?>
+                <?php elseif ($screen === 'failed'): ?>
+                    <h2 class="h5">The update to <?php echo $version; ?> stopped</h2>
+                    <?php if ($plain['file'] !== ''): ?>
+                        <p>The database change that failed: <code class="text-break"><?php echo htmlspecialchars($plain['file'], ENT_QUOTES, 'UTF-8'); ?></code></p>
+                    <?php endif; ?>
+                    <?php if ($plain['reason'] !== ''): ?>
+                        <p class="text-break"><?php echo htmlspecialchars($plain['reason'], ENT_QUOTES, 'UTF-8'); ?></p>
+                    <?php endif; ?>
+                    <p>The portal stays closed to everybody else until this is finished. It will not try again by itself.</p>
+                    <form method="post" class="mb-3">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="submit" class="btn btn-primary">Try again</button>
+                    </form>
+                    <p class="small text-muted mb-0">
+                        <?php if ($plain['snapshot'] !== ''): ?>
+                            A safety copy of the database was saved first: <code><?php echo htmlspecialchars($plain['snapshot'], ENT_QUOTES, 'UTF-8'); ?></code>.
+                            If trying again does not help, you can put it back from
+                            <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Maintenance, Backup</a>,
+                            then upload the files of the version you had before.
+                        <?php else: ?>
+                            If trying again does not help, ask whoever looks after your hosting, and show them this message.
+                        <?php endif; ?>
+                    </p>
+                <?php else: ?>
+                    <h2 class="h5">Finish updating to version <?php echo $version; ?></h2>
+                    <p>
+                        <?php if ($waitingCount > 0): ?>
+                            The portal will save a safety copy of the database, apply <?php echo $waitingCount === 1 ? '1 database change' : $waitingCount . ' database changes'; ?>,
+                            then open again for everybody.
+                        <?php else: ?>
+                            There are no database changes to apply. The portal will record the new version.
+                        <?php endif; ?>
+                    </p>
+                    <form method="post" class="mb-3">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="submit" class="btn btn-primary">Finish update</button>
+                    </form>
+                    <p class="small text-muted mb-0">Why this wasn&rsquo;t done by itself: <?php echo htmlspecialchars($plain['reason'], ENT_QUOTES, 'UTF-8'); ?></p>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php
+    // Open by itself whenever there is something in it that needs reading now.
+    $technicalOpen = $screen === 'none' || $ranMigrations === true || $mayGoOn === true || $flashMsg !== ''
+        || $versionRecorded === true || $cleanResult !== null || $privateFolders['problems'] !== [];
+    ?>
+    <details id="upgrade-technical"<?php echo $technicalOpen === true ? ' open' : ''; ?>>
+    <summary class="mb-3">Technical details</summary>
     <div class="row">
         <div class="col-lg-8">
 
@@ -1134,10 +1053,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <ol class="small">
                         <li class="mb-2"><strong>Back up</strong> your database before upgrading</li>
                         <li class="mb-2"><strong>Unpack</strong> the new package over the old one on your server, as the installation guide (<code>INSTALL.md</code>) describes under &ldquo;Upgrading to a newer package&rdquo;</li>
-                        <li class="mb-2"><strong>Run migrations</strong> using this page</li>
-                        <li class="mb-2"><strong>Verify</strong> the portal is working correctly</li>
-                        <li><strong>Clear</strong> your browser cache if styles look wrong</li>
+                        <li class="mb-2"><strong>Open the portal</strong>. It finishes the update by itself once every file has arrived. If it cannot, this page shows one button to press</li>
+                        <li><strong>Verify</strong> the portal is working correctly</li>
                     </ol>
+                    <?php $automaticOn = AutoUpgrade::isSwitchedOn($mysqli); ?>
+                    <form method="post" id="upgrade-automatic">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="set_automatic" value="<?php echo $automaticOn === true ? '0' : '1'; ?>">
+                        <p class="small mb-2">Finishing updates by itself is <strong><?php echo $automaticOn === true ? 'on' : 'off'; ?></strong>.</p>
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Switch it <?php echo $automaticOn === true ? 'off' : 'on'; ?></button>
+                    </form>
 
                     <hr>
 
@@ -1152,6 +1077,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+    </details>
 </div>
 
 <?php

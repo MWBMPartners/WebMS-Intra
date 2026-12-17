@@ -358,7 +358,8 @@ appended with its real date and a note that it was added later.
 | [D-300](300-next-build-is-named-1-6-0-alpha-4.md) | 2026-12-26 | D-300 · The next build is named 1.6.0-alpha.4 | in force |
 | [D-301](301-only-the-uploader-is-sent-a-stored-photo.md) | 2026-12-26 | D-301 · Photos: only the person who uploaded one is sent the stored file | in force |
 | [D-302](302-one-handoff-at-docs-handoff-md.md) | 2026-12-27 | D-302 · One handoff, at docs/HANDOFF.md, for every AI tool | in force |
+| [D-303](303-the-portal-finishes-an-upgrade-by-itself.md) | 2026-12-17 | D-303 · The portal finishes an upgrade by itself | in force |
 
-*302 decisions. This index is checked against the folder by
+*303 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
