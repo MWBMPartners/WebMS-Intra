@@ -414,6 +414,21 @@ textarea:focus-visible,
     box-shadow: 0 0 0 2px #f3f4f8;
 }
 
+/* ----- The colour-blind-safe logo -----
+   Printed only when the organisation uploaded one. Hidden until the
+   colour-blind setting is on; then it replaces the other looks (marked
+   `portal-has-cb`). It has no dark copy, so in dark mode it gets the same
+   light backing as a logo with no dark version. The `img` in these selectors
+   keeps them more specific than the dark-mode rules above. */
+.portal-logo-cb { display: none !important; }
+[data-portal-cb="on"] img.portal-has-cb { display: none !important; }
+[data-portal-cb="on"] img.portal-logo-cb { display: inline-block !important; }
+[data-bs-theme="dark"] img.portal-logo-cb {
+    background-color: #f3f4f8;
+    border-radius: 0.375rem;
+    box-shadow: 0 0 0 2px #f3f4f8;
+}
+
 /* ----- Primary nav links ----- */
 .portal-navbar .nav-link {
     color: var(--portal-text-muted);

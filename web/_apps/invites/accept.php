@@ -566,7 +566,7 @@ $orgColour = '';
 $orgLogo   = '';
 try {
     $orgSiteId = (int) $invite['siteID'];
-    $stmt = App::db()->prepare('SELECT `siteName`, `logoPath`, `primaryColor` FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
+    $stmt = App::db()->prepare('SELECT `siteName`, `primaryColor` FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
     $stmt->bind_param('i', $orgSiteId);
     $stmt->execute();
     $orgRow = $stmt->get_result()->fetch_assoc();
@@ -579,7 +579,7 @@ try {
         if ($orgSiteId === Site::id()) {
             $orgLogo = Site::logoImages('', '', 'portal-invite-logo');
         } else {
-            $orgLogoAddress = \Portal\Core\OrganisationLogo::addressFor((string) ($orgRow['logoPath'] ?? ''));
+            $orgLogoAddress = Site::headerLogoOfSite($orgSiteId);
             if ($orgLogoAddress !== null) {
                 $orgLogo = '<img src="' . htmlspecialchars($orgLogoAddress, ENT_QUOTES, 'UTF-8') . '" alt="" class="portal-logo portal-logo-backing portal-invite-logo">';
             }

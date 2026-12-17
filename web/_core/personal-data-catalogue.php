@@ -1375,6 +1375,16 @@ return [
         'reason'   => "Which role somebody holds, and in which organisation - that is about them, so it goes. The table also carries grantedByID, saying who gave them the role; that is a separate instruction (#516), and it only removes the name.",
         'columns'  => ['userID'],
     ],
+    'tblSsoGroupRoleGrant' => [
+        'decision' => 'erase',
+        'reason'   => 'The portal\'s note of which roles it gave (or, in preview, would give or take away) this person because of their Microsoft sign-in groups. About the person themselves, so it goes with them.',
+        'columns'  => ['userID'],
+    ],
+    'tblSsoGroupRoleMap' => [
+        'decision' => 'unlink',
+        'reason'   => 'An organisation\'s own rule: which Microsoft group gives which role. It names no member; only who wrote it (createdByID) is detached.',
+        'columns'  => ['createdByID'],
+    ],
     'tblUserRolesUnplaced' => [
         'decision' => 'erase',
         'reason'   => 'A parked role key waiting for a global administrator to place it; about the person themselves',
@@ -2913,6 +2923,11 @@ return [
         'decision' => 'not-personal',
         'reason'   => 'The rooms in a venue, with capacity. About a place.',
         'columns'  => ['roomName', 'description'],
+    ],
+    'tblSiteLogos' => [
+        'decision' => 'not-personal',
+        'reason'   => 'Which logo files an organisation uploaded for its header and sign-in pages (names of stored files, shape and mode). The organisation\'s own branding; it names no person.',
+        'columns'  => ['fileName', 'stillFileName'],
     ],
     'tblNewsletterContent' => [
         'decision' => 'not-personal',
