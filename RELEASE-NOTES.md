@@ -22,6 +22,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
+
+- On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
+
 - Connecting Zoom now sends Zoom back to the web address saved for the installation, not to whatever host name the visitor typed. If no address has been saved yet, the connect button says so and stops.
 
 - The page for adding a pasted link in Documents now says plainly that a pasted link is not checked for who can open it, and points to linking from your own account, which does check.

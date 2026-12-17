@@ -247,6 +247,7 @@ webhook-retention|tools/webhook-retention-selftest.php|selftest_webhookret|
 webhook-delivery|tools/webhook-delivery-selftest.php|selftest_webhookdelivery|SELFTEST_WEB_PORT=10930 WEBHOOK_SELFTEST_RECEIVER_PORT=10931
 reserved-words-live|tools/reserved-words-live-selftest.php|selftest_reservedwords|
 event-visibility|tools/event-visibility-selftest.php|selftest_visibility|
+event-venue-suggest|tools/event-venue-suggest-selftest.php||
 feed-resolver|tools/feed-resolver-selftest.php|selftest_resolver|
 import-notifier|tools/import-notifier-selftest.php|selftest_notifier|
 feed-admin|tools/feed-admin-selftest.php|selftest_feedadmin|web:feed-admin

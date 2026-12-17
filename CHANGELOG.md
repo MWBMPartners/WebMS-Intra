@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Event form: venue-name suggestions and "add this place" (17 December 2026)
+
+- `calendar/manage/_event_form.php`: the Venue Name box offers a native list built from the venues already loaded for the venue picker (no outside request) and picks the matching venue when one is chosen. `calendar/manage/save.php`: a venue manager's tick-box (`rememberVenue`) adds an unknown place through `Venues::saveVenue()` only for a public-place address with no venue chosen; a known name is linked; a failure is said in the flash, never blocks the event. Test: `tools/event-venue-suggest-selftest.php` (reads the code as text; nothing presses the buttons).
+
 ### Linked files, follow-up (17 December 2026, #1251)
 
 - **Zoom's return address (D-253 follow-up).** `admin/integrations/zoom/connect.php` and `callback.php` built the address Zoom sends the person back to from `HTTP_HOST`, a host name the visitor chose; both now ask `PortalAddress::absolute()` and stop with a plain message when no address is saved (#500).
