@@ -12646,3 +12646,21 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('430_help_user_guides.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 430_help_user_guides.sql ────────────────────────────────────────────
+-- Ten in-app help guides written for everyday users. Open, like the other help pages.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/signing-in',                'help/signing-in.php',                0),
+    ('help/my-account',                'help/my-account.php',                0),
+    ('help/phone-and-offline',         'help/phone-and-offline.php',         0),
+    ('help/finding-things',            'help/finding-things.php',            0),
+    ('help/news-and-updates',          'help/news-and-updates.php',          0),
+    ('help/people-and-community',      'help/people-and-community.php',      0),
+    ('help/serving-and-planning',      'help/serving-and-planning.php',      0),
+    ('help/files-and-media',           'help/files-and-media.php',           0),
+    ('help/giving-and-pledges',        'help/giving-and-pledges.php',        0),
+    ('help/children-visitors-and-care','help/children-visitors-and-care.php',0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('430_help_user_guides.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
