@@ -52,6 +52,7 @@ use Portal\Core\MailRoutes;
 use Portal\Core\PasskeyAddress;
 use Portal\Core\Router;
 use Portal\Core\SecretSettings;
+use Portal\Core\SettingSchema;
 use Portal\Core\SettingsRowRule;
 use Portal\Core\Site;
 
@@ -79,6 +80,11 @@ if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
 // 📋 Collect and validate form fields
 // -----------------------------------------------------------------------------
 $settingId   = (int) ($_POST['settingID'] ?? 0);
+// 🧭 This page belongs to the Advanced view of the Settings area (#1240), so
+//    whatever it answers, the person comes back to Advanced and not to the
+//    plain topic pages. index.php reads this once and clears it.
+$_SESSION['settings_last_view'] = 'advanced';
+
 $settingKey  = trim($_POST['settingKey'] ?? '');
 $settingVal  = trim($_POST['settingValue'] ?? '');
 // 🔒 The "this is a secret" tick. It is honoured ONLY when a setting is
@@ -669,6 +675,27 @@ if ($settingId > 0) {
             exit();
         }
         $settingVal = $passkeyCheck['id'];
+    }
+
+    // 🧪 THE KIND OF VALUE (#1240). A number must be a number in its range,
+    //    an on/off setting must be in the spelling its reader understands, an
+    //    address must be an address. SettingSchema is the ONE check. A value
+    //    that is exactly what is already stored is let through, so a row that
+    //    held something odd before this existed can still be re-saved, and a
+    //    secret is left to the handling below, which never looks at it here.
+    if (SecretSettings::isMarked($existing['isSensitive']) === false) {
+        $typeRefusal = SettingSchema::refusalForRow($mysqli, $settingId, $storedKey, $settingVal);
+        if ($typeRefusal !== '') {
+            Logger::activity(
+                'SettingsUpdateRefused',
+                'Refused: "' . $storedKey . '" was not saved, because what was typed is not a value it can hold',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = 'Nothing was saved. ' . $typeRefusal;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
     }
 
     // 🔐 A secret is stored encrypted, and stays a secret (#597).
@@ -1396,6 +1423,33 @@ if ($settingId > 0) {
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();
+    }
+
+    // 🧪 THE KIND OF VALUE, for a new row (#1240). A name the portal knows is
+    //    checked like an edit. It comes after the duplicate and name
+    //    refusals, which are the more useful answer when they apply. A name it does not know has nothing to be
+    //    checked against, so only a global administrator may invent one.
+    if ($isSensitive !== 1) {
+        $typeRefusal = '';
+        if (SettingSchema::isDeclared($settingKey) === false && $isGlobalAdmin === false) {
+            $typeRefusal = 'The portal has no setting called "' . $settingKey . '". Only a global administrator can add a setting with a new name.';
+        } else {
+            $typed = SettingSchema::check($settingKey, $settingVal, true);
+            if ($typed['ok'] !== true) {
+                $typeRefusal = $typed['problem'];
+            }
+        }
+        if ($typeRefusal !== '') {
+            Logger::activity(
+                'SettingsInsertRefused',
+                'Refused: "' . $settingKey . '" was not added, because what was typed is not a setting or value the portal accepts',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = 'Nothing was saved. ' . $typeRefusal;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
     }
 
     // 🔐 A new secret is encrypted here, after every refusal above. An empty

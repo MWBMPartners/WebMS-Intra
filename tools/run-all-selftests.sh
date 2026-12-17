@@ -293,6 +293,8 @@ public-website-tick|tools/public-website-tick-selftest.php|selftest_pwtick|SELFT
 public-door|tools/public-door-selftest.php|selftest_pubdoor|SELFTEST_WEB_PORT=9497
 htaccess-apache|tools/htaccess-apache-selftest.php|-|HTACCESS_SELFTEST_PORT=9499
 settings-locks|tools/settings-locks-selftest.php|selftest_locks|SELFTEST_WEB_PORT=9836
+settings-schema|tools/settings-schema-selftest.php|selftest_settingsschema|
+settings-topics|tools/settings-topics-selftest.php|selftest_settingstopics|web:settings-topics SELFTEST_WEB_PORT=9947
 settings-row-rule-sql|tools/settings-row-rule-sql-selftest.php|selftest_rowrule|
 position-refusal|tools/position-refusal-selftest.php|selftest_position|SELFTEST_WEB_PORT=9030
 currency|tools/currency-selftest.php|selftest_currency|SELFTEST_WEB_PORT=9966
@@ -314,6 +316,7 @@ install-wide-prefill|tools/install-wide-prefill-selftest.php|selftest_installwid
 settings-secrets|tools/settings-secrets-selftest.php|selftest_settingssecrets|web:settings-secrets SELFTEST_WEB_PORT=9640 SELFTEST_MAIL_PORT=9641
 sign-in-limits|tools/sign-in-limits-selftest.php|selftest_signinlimits|web:sign-in-limits SELFTEST_WEB_PORT=9520 SELFTEST_MAIL_PORT=9521
 time-zones|tools/time-zones-selftest.php|selftest_timezones|web:time-zones SELFTEST_WEB_PORT=9861
+db-session-zone|tools/db-session-zone-selftest.php|selftest_dbzone|SELFTEST_WEB_PORT=9979
 upgrade-pages|tools/upgrade-pages-selftest.php|selftest_upgradepages|web:upgrade-pages SELFTEST_WEB_PORT=9850 SELFTEST_WEB_PORT_2=9851
 two-step|tools/two-step-selftest.php|selftest_twostep|web:two-step SELFTEST_WEB_PORT=9740
 live-chat-moderation|tools/live-chat-moderation-selftest.php|selftest_livechat|web:live-chat SELFTEST_WEB_PORT=9760
@@ -357,6 +360,8 @@ noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs
 page-headers-browser|node tools/page-headers-wrap-selftest.mjs
+conditional-fields-browser|node tools/conditional-fields-selftest.mjs
+data-list-fits-browser|node tools/data-list-fits-selftest.mjs
 package|bash tools/package/package-selftest.sh
 pilot-draft|bash tools/package/pilot-draft-selftest.sh'
 

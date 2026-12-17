@@ -3328,7 +3328,7 @@ class AssetRegister
             $verified = What3Words::convertToCoordinates($w3w);
             if ($verified !== null && $coords === null) {
                 $coords = $verified;
-                $geocodedAt = date('Y-m-d H:i:s');
+                $geocodedAt = gmdate('Y-m-d H:i:s');
                 $geocodeSource = 'w3w';
             }
         }
@@ -8737,7 +8737,7 @@ class AssetRegister
     {
         $result = [];
         for ($i = $days - 1; $i >= 0; $i--) {
-            $d = date('Y-m-d', strtotime('-' . $i . ' days'));
+            $d = gmdate('Y-m-d', time() - ($i * 86400));
             $result[] = ['date' => $d, 'count' => $counts[$d] ?? 0];
         }
         return $result;

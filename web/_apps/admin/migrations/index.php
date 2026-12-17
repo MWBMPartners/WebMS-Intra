@@ -254,7 +254,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <span class="d-md-none fw-semibold">Applied: </span>
                 <?php if ($detail !== null): ?>
                     <small>
-                        <?php echo htmlspecialchars($detail['executedAt'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($detail['executedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($detail['executedBy'] !== null): ?>
                             <br>by <?php echo htmlspecialchars($detail['executedBy'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>

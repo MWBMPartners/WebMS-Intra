@@ -88,7 +88,7 @@ foreach ($scopeList as $tok) {
 
 $expiresAt = null;
 if ($exp !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $exp) === 1) {
-    $expiresAt = new DateTimeImmutable($exp . ' 23:59:59');
+    $expiresAt = new DateTimeImmutable($exp . ' 23:59:59', new DateTimeZone(\Portal\Core\Site::timezone()));
 }
 
 $result = ApiKey::mint($siteId, $name, $scopeList, $expiresAt, $userId);

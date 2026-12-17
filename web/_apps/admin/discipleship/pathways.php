@@ -46,7 +46,7 @@ if ($enabled !== '1' && $enabled !== 'true') {
     echo '<h1 class="h4 mb-2"><i class="fa-solid fa-route me-2 text-primary"></i>Discipleship Pathways</h1>';
     echo '<div class="alert alert-info">';
     echo '<p class="mb-2">The Discipleship Pathway Tracker is currently disabled.</p>';
-    echo '<p class="mb-0 small">Enable it under <a href="' . htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8') . '">Settings</a> by setting <code>discipleship.enabled</code> to <code>true</code>.</p>';
+    echo '<p class="mb-0 small">Enable it under <a href="' . htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8') . '">Settings</a> by switching on &ldquo;Discipleship: switched on&rdquo; <code class="small">discipleship.enabled</code> (set it to <code>true</code>).</p>';
     echo '</div></div>';
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
     exit();
@@ -138,7 +138,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 &middot; <?php echo htmlspecialchars((string) $p['description'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                             <br>
-                            updated <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $p['updatedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            updated <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['updatedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if (empty($p['creatorName']) === false): ?>
                                 &middot; created by <?php echo htmlspecialchars((string) $p['creatorName'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>

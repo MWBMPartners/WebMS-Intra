@@ -177,7 +177,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="mb-1"><i class="fa-solid fa-money-bill-transfer me-2"></i>Count Session — <?php echo htmlspecialchars(date('D, j M Y', (int) strtotime((string) $session['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-secondary mb-0"><?php echo htmlspecialchars((string) $session['categoryName'], ENT_QUOTES, 'UTF-8'); ?></p>
     </div>
-    <span class="badge bg-<?php echo $statusClass; ?> fs-6"><?php echo htmlspecialchars((string) $session['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+    <span class="badge bg-<?php echo $statusClass; ?> fs-6"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $session['status']), ENT_QUOTES, 'UTF-8'); ?></span>
 </div>
 
 <?php if ($session['status'] === 'discrepancy'): ?>
@@ -193,7 +193,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-success">
         <i class="fa-solid fa-circle-check me-1"></i>
         Closed by <strong><?php echo htmlspecialchars((string) ($session['closedByName'] ?? 'a user'), ENT_QUOTES, 'UTF-8'); ?></strong>
-        on <?php echo htmlspecialchars(date('d/m/Y H:i', (int) strtotime((string) $session['closedAt'])), ENT_QUOTES, 'UTF-8'); ?>.
+        on <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $session['closedAt'], 'd/m/Y H:i'), ENT_QUOTES, 'UTF-8'); ?>.
         The gift log has been written for this service date.
     </div>
 <?php endif; ?>
@@ -363,7 +363,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 ?>
                     <div class="portal-data-row">
                         <div class="col-12 col-md-5"><?php echo htmlspecialchars($giverLabel, ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-12 col-md-2 text-muted small"><?php echo htmlspecialchars((string) $e['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-12 col-md-2 text-muted small"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $e['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-12 col-md-2 text-md-end"><?php echo htmlspecialchars(\Portal\Core\Currency::prefix((string) $session['currency']), ENT_QUOTES, 'UTF-8'), number_format((float) $e['amount'], 2); ?></div>
                         <div class="col-12 col-md-3 text-md-end">
                             <?php if ($session['status'] !== 'closed'): ?>

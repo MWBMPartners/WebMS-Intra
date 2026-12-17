@@ -72,7 +72,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="portal-data-list">
         <?php foreach ($invites as $i):
             $isUsed    = $i['usedAt'] !== null;
-            $isExpired = strtotime((string) $i['expiresAt']) < time();
+            $isExpired = (int) \Portal\Core\I18n::momentTimestamp((string) $i['expiresAt']) < time();
             $badge = $isUsed
                 ? ['bg' => 'bg-success', 'text' => 'Responded: ' . ucfirst((string) $i['response'])]
                 : ($isExpired ? ['bg' => 'bg-secondary', 'text' => 'Expired'] : ['bg' => 'bg-info text-dark', 'text' => 'Awaiting response']);
@@ -82,7 +82,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <strong><?php echo htmlspecialchars((string) ($i['displayName'] ?? $i['email']), ENT_QUOTES, 'UTF-8'); ?></strong>
                     <div class="text-muted small">
                         <?php echo htmlspecialchars((string) $i['email'], ENT_QUOTES, 'UTF-8'); ?>
-                        &middot; sent <?php echo htmlspecialchars(date('j M Y', strtotime((string) $i['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        &middot; sent <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $i['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                     </div>
                 </div>
                 <div class="portal-data-row-aside">

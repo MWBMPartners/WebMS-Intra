@@ -3,7 +3,7 @@
  * =============================================================================
  * Path: web/public_html/assets/js/portal-actions.js
  *
- * Three things pages need, each asked for by ONE attribute on the element:
+ * Four things pages need, each asked for by an attribute on the element:
  *
  *   data-portal-submit-on-change
  *       On a <select>, a tick box or a date box. When its value changes, the
@@ -24,6 +24,27 @@
  *       ordinary text and can always be selected by hand.
  *           <button type="button" data-portal-copy="embed-code" hidden>Copy</button>
  *           <pre id="embed-code"><code>...</code></pre>
+ *
+ *   data-portal-show-when="status=cancelled,postponed"
+ *       On the wrapper (the column or card) of a field that only applies for
+ *       a particular choice. It is shown only while the control of that NAME,
+ *       in the same form, has one of the listed values. Several conditions
+ *       are joined with ";" and must all hold:
+ *           data-portal-show-when="repeatFrequency=monthly; repeatMonthlyMode=weekday"
+ *       A tick box counts as its value when ticked and as empty when not.
+ *       Add data-portal-show-when-filled where hiding text somebody typed
+ *       would leave them unable to see what is being sent: the wrapper then
+ *       stays on the page while any box in it holds text.
+ *
+ *       The page is written with the wrapper VISIBLE and this script hides
+ *       it, so with no JavaScript every field is there. Hiding changes
+ *       nothing that is sent: the fields are not disabled or emptied, so
+ *       typed text survives switching back and forth, and the server decides
+ *       what to keep exactly as before. `required` is lifted while hidden and
+ *       put back when shown; a hidden box the browser refuses for another
+ *       reason (a number below its `min`, say) shows its wrapper again.
+ *       Do not put it on an element with a Bootstrap d-* display class: those
+ *       are !important and beat the `hidden` attribute.
  *
  * WHY THIS FILE EXISTS (#625). These used to be written on the element itself:
  * onchange="this.form.submit()" and onclick="this.select()". Since 3 June 2026
@@ -60,7 +81,7 @@
  * @package    Portal\Assets
  * @author     MWBM Partners Ltd (t/a MWservices)
  * @copyright  2026-present MWBM Partners Ltd (t/a MWservices). All Rights Reserved.
- * @version    1.4.0
+ * @version    1.5.0
  * @see        https://github.com/MWBMPartners/WebMS-Intra/issues/625
  * ============================================================================= */
 (function () {
@@ -103,6 +124,92 @@
             el.select();
         }
     });
+
+    // 🙈 Show a field only while the choice it belongs to is made.
+    function valueOfControl(form, name) {
+        var found = form.elements.namedItem(name);
+        if (found === null) {
+            return null;
+        }
+        if (found.type === 'checkbox' || found.type === 'radio') {
+            return found.checked ? found.value : '';
+        }
+        // A select, a box, or a set of radio buttons (a RadioNodeList, whose
+        // value is the ticked one's, or empty).
+        return found.value;
+    }
+
+    function holdsText(block) {
+        var boxes = block.querySelectorAll('textarea, input:not([type]), input[type="text"], input[type="url"]');
+        return Array.prototype.some.call(boxes, function (box) {
+            return box.value.trim() !== '';
+        });
+    }
+
+    function shouldShow(block, form) {
+        var wanted = block.getAttribute('data-portal-show-when').split(';').every(function (condition) {
+            var parts = condition.split('=');
+            var value = valueOfControl(form, parts[0].trim());
+            // A control that is not there cannot say "hide": show.
+            return value === null || (parts[1] || '').split(',').indexOf(value) !== -1;
+        });
+        return wanted || (block.hasAttribute('data-portal-show-when-filled') && holdsText(block));
+    }
+
+    function setShown(block, show) {
+        block.hidden = !show;
+        if (show) {
+            Array.prototype.forEach.call(block.querySelectorAll('[data-portal-was-required]'), function (field) {
+                // Not while another wrapper around it is still hidden.
+                if (field.closest('[data-portal-show-when][hidden]') === null) {
+                    field.required = true;
+                    field.removeAttribute('data-portal-was-required');
+                }
+            });
+        } else {
+            Array.prototype.forEach.call(block.querySelectorAll('[required]'), function (field) {
+                field.required = false;
+                field.setAttribute('data-portal-was-required', '');
+            });
+        }
+    }
+
+    function showWhatApplies(root) {
+        Array.prototype.forEach.call(root.querySelectorAll('[data-portal-show-when]'), function (block) {
+            var form = block.closest('form');
+            if (form !== null) {
+                setShown(block, shouldShow(block, form));
+            }
+        });
+    }
+
+    showWhatApplies(document);
+    document.addEventListener('change', function (event) {
+        var el = elementOf(event);
+        if (el !== null && el.form) {
+            showWhatApplies(el.form);
+        }
+    });
+    // A browser coming Back to a page puts the old choices into the form.
+    if (typeof window !== 'undefined') {
+        window.addEventListener('pageshow', function () {
+            showWhatApplies(document);
+        });
+    }
+    // The values change only after the reset event has finished.
+    document.addEventListener('reset', function () {
+        setTimeout(function () { showWhatApplies(document); }, 0);
+    });
+    // A box the browser refuses must be on the page for it to say why.
+    // `invalid` does not bubble, hence the capture.
+    document.addEventListener('invalid', function (event) {
+        var el = elementOf(event);
+        var block = el === null ? null : el.closest('[data-portal-show-when][hidden]');
+        while (block !== null) {
+            setShown(block, true);
+            block = block.closest('[data-portal-show-when][hidden]');
+        }
+    }, true);
 
     // 📋 Copy the text of another element, where the browser can.
     var clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;

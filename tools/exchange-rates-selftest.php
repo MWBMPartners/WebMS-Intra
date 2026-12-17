@@ -1072,10 +1072,10 @@ $wipe();
 // The general settings editor.
 $rowId = (int) (rows($db, "SELECT `settingID` FROM `tblSettings` WHERE `settingKey` = 'exchangeRates.fetch' AND `siteID` IS NULL")[0]['settingID'] ?? 0);
 $refusedBefore = $logged(ER_ADMIN, 'SettingsUpdateRefused');
-$httpRoot('POST', '/settings/save', ['csrf_token' => $tokenOn($httpRoot('GET', '/settings')['body']), 'settingID' => (string) $rowId, 'settingKey' => 'exchangeRates.fetch', 'settingValue' => '0']);
+$httpRoot('POST', '/settings/save', ['csrf_token' => $tokenOn($httpRoot('GET', '/settings?topic=advanced')['body']), 'settingID' => (string) $rowId, 'settingKey' => 'exchangeRates.fetch', 'settingValue' => '0']);
 check('F25 the general settings editor REFUSES to change the switch (the row is premise-checked first), and records the refusal',
     $rowId > 0 && $switchValue() === '1' && $logged(ER_ADMIN, 'SettingsUpdateRefused') === $refusedBefore + 1, 'row ' . $rowId . ' value ' . var_export($switchValue(), true));
-$httpRoot('POST', '/settings/save', ['csrf_token' => $tokenOn($httpRoot('GET', '/settings')['body']), 'settingID' => '0', 'siteID' => (string) $site, 'settingKey' => 'exchangeRates.fetch', 'settingValue' => '0']);
+$httpRoot('POST', '/settings/save', ['csrf_token' => $tokenOn($httpRoot('GET', '/settings?topic=advanced')['body']), 'settingID' => '0', 'siteID' => (string) $site, 'settingKey' => 'exchangeRates.fetch', 'settingValue' => '0']);
 check('F26 ...and to ADD an organisation row for it (which the fetch would ignore)',
     (int) rows($db, "SELECT COUNT(*) AS `n` FROM `tblSettings` WHERE `settingKey` = 'exchangeRates.fetch' AND `siteID` IS NOT NULL")[0]['n'] === 0);
 

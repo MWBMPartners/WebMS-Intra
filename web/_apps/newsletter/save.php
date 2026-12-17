@@ -36,7 +36,7 @@ $schedFor  = trim((string) ($_POST['scheduledFor'] ?? ''));
 
 if ($id > 0 && $title !== '') {
     $segOrNull = $segmentId > 0 ? $segmentId : null;
-    $schedOrNull = $schedFor !== '' && strtotime($schedFor) !== false ? date('Y-m-d H:i:s', (int) strtotime($schedFor)) : null;
+    $schedOrNull = \Portal\Core\I18n::momentFromLocalInput($schedFor);
     $status = $schedOrNull !== null ? 'scheduled' : 'draft';
     $stmt = $db->prepare('UPDATE tblNewsletter SET title = ?, subject = ?, segmentID = ?, scheduledFor = ?, status = ? WHERE newsletterID = ? AND siteID = ? AND status IN ("draft","scheduled")');
     if ($stmt !== false) {

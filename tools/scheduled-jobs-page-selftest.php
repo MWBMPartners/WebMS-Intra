@@ -385,7 +385,7 @@ $make('member', 0, 0);
 check('A14 a second active account ticks it too', $struck($dashboard(), 'Invite your first people'));
 
 $label = 'Name who is responsible for personal data';
-check('A15 the data controller step is to do while neither setting is filled, and links to Settings', str_contains($dashboard(), '<a href="/settings">' . $label . '</a>'));
+check('A15 the data controller step is to do while neither setting is filled, and links to the form for it', str_contains($dashboard(), '<a href="/admin/settings/privacy-contact">' . $label . '</a>'));
 $setting('privacy.controllerName', 'Grace Church Trust');
 check('A16 the name alone does not tick it', $open($dashboard(), $label));
 $setting('privacy.controllerName', '');
@@ -443,7 +443,7 @@ $later = $http('GET', '/admin/scheduled-jobs');
 check('C16 it is absent from a later load of the page', $later['status'] === 200 && str_contains($later['body'], $first) === false);
 check('C17 which now says the token is set, for its five jobs', substr_count($later['body'], 'Token set') === 5);
 check('C18 opening the save address again shows nothing', ($again = $http('GET', '/admin/scheduled-jobs/save'))['status'] === 302 && str_contains($again['body'], $first) === false);
-check('C19 it is absent from the Settings page', str_contains($http('GET', '/settings')['body'], $first) === false);
+check('C19 it is absent from the Settings page', str_contains($http('GET', '/settings?topic=advanced')['body'], $first) === false);
 $log = json_encode(rows($db, 'SELECT * FROM `tblActivityLogs`'), JSON_INVALID_UTF8_SUBSTITUTE);
 check('C20 the activity record names the setting', str_contains((string) $log, 'Made a scheduled job token for: maintenance.cronToken'));
 check('C21 and holds no token', str_contains((string) $log, $first) === false);

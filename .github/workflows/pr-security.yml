@@ -1186,6 +1186,25 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_role_keys.py
 
+      # Every seeded setting has a plain-English name and description for the
+      # Settings page, and no name is left behind after its setting goes.
+      - name: 'Every setting has a plain-English name (hard gate)'
+        id: settings_labelled
+        if: always()
+        run: python3 tools/audit-checks/check_settings_labelled.py
+
+      # Every seeded setting says what kind of value it holds, and every file
+      # that writes a setting checks the value or says why it need not (#1240).
+      - name: 'Every setting has a type (hard gate, #1240)'
+        id: settings_typed
+        if: always()
+        run: python3 tools/audit-checks/check_settings_typed.py
+
+      - name: 'Settings writers check what they store (hard gate, #1240)'
+        id: settings_writers_validated
+        if: always()
+        run: python3 tools/audit-checks/check_settings_writers_validated.py
+
       # Never store `session_id()` or the whole `$_SESSION` in a record (#622).
       - name: 'No record stores a session identifier or a whole session (hard gate, #646)'
         id: session_id_not_stored
@@ -1724,6 +1743,16 @@ jobs:
         if: always()
         run: node tools/page-headers-wrap-selftest.mjs
 
+      # 📋 The list component's last column (usually the buttons) was cut off
+      #    at every desktop width. Lists and the other shapes found cut off are
+      #    drawn in a real browser at 390, 768, 1024 and 1440px with the real
+      #    portal.css. Needs a browser, PHP and the internet (Bootstrap comes
+      #    from its CDN); it REFUSES rather than skipping without them.
+      - name: 'Lists are not cut off on the right, in a real browser'
+        id: data_list_fits_browser
+        if: always()
+        run: node tools/data-list-fits-selftest.mjs
+
       # 📌 The noticeboard in a real browser: adding, changing and removing one
       #    notice against a stand-in API, a failed load, a refused save and the
       #    size of a text poster. The board is a generated bundle with marked
@@ -2080,6 +2109,13 @@ jobs:
       #    gate's own reasoned list, AND on a listed entry that no longer
       #    matches what is there. It reads PHP with PHP's tokeniser, so a
       #    comment recording the old fault is never mistaken for it.
+      # Every stored moment is UTC only while nothing but DbServer (and
+      # DbBackup, for a snapshot) sets the connection's time zone.
+      - name: 'One place sets the database time zone (hard gate, #1232)'
+        id: one_session_time_zone
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_session_time_zone.py
+
       - name: 'No time zone is built in (hard gate, #782)'
         id: no_built_in_time_zone
         if: always()

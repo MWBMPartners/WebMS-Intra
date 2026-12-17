@@ -106,7 +106,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="portal-data-row">
                         <div class="portal-data-cell col-12 col-md-2 small text-muted" data-label="Date"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $e['donatedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="portal-data-cell col-12 col-md-4" data-label="Category"><strong><?php echo htmlspecialchars((string) $e['categoryName'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
-                        <div class="portal-data-cell col-12 col-md-2 small text-muted" data-label="Method"><?php echo htmlspecialchars((string) $e['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="portal-data-cell col-12 col-md-2 small text-muted" data-label="Method"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $e['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="portal-data-cell col-12 col-md-2 small text-muted" data-label="Reference"><?php echo htmlspecialchars((string) ($e['reference'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="portal-data-cell col-12 col-md-2 text-md-end" data-label="Amount"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $e['amountPence'], (string) ($e['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                     </div>

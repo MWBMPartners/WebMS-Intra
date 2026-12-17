@@ -247,7 +247,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <a href="<?php echo htmlspecialchars(Site::url('service-plans/edit'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $runSheetLink['planID']; ?>" class="text-decoration-none fw-semibold">
                                 <?php echo htmlspecialchars((string) $runSheetLink['title'], ENT_QUOTES, 'UTF-8'); ?>
                             </a>
-                            <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars((string) $runSheetLink['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $runSheetLink['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                             <div class="small text-muted mt-1">
                                 <?php echo htmlspecialchars(date('l j F Y', strtotime((string) $runSheetLink['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>
                                 &middot; <?php echo (int) $runSheetLink['itemCount']; ?> section<?php echo (int) $runSheetLink['itemCount'] === 1 ? '' : 's'; ?>
@@ -285,7 +285,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <?php foreach ($runSheetCandidates as $c): ?>
                                     <option value="<?php echo (int) $c['planID']; ?>">
                                         <?php echo htmlspecialchars((string) $c['title'], ENT_QUOTES, 'UTF-8'); ?>
-                                        (<?php echo htmlspecialchars(date('j M Y', strtotime((string) $c['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>, <?php echo htmlspecialchars((string) $c['status'], ENT_QUOTES, 'UTF-8'); ?>)
+                                        (<?php echo htmlspecialchars(date('j M Y', strtotime((string) $c['serviceDate'])), ENT_QUOTES, 'UTF-8'); ?>, <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $c['status']), ENT_QUOTES, 'UTF-8'); ?>)
                                     </option>
                                 <?php endforeach; ?>
                             </select>

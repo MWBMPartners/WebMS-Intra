@@ -3,12 +3,78 @@
 
 ## [Unreleased] (alpha)
 
+### A plain-English Settings area (#1240, step 1)
+
+- `/settings` opens on topic pages (Our church, People and signing in, Calendar and rotas, E-mails and messages, Privacy, Apps). Each setting is a question with a switch, a list or a bounded number; one Save per topic; search; a menu on a desktop and a dropdown on a phone. Questions belonging to a switched-off app are not shown.
+- The row-by-row editor is now **Advanced** (`/settings?topic=advanced`; `?find=` links still land there). Yes/no and choice settings get a list to pick from, and settings nothing reads say so (#1241).
+- `Portal\Core\SettingSchema` and `web/_core/data/settings-schema.php` hold the type of every seeded setting. The general editor, the topic pages and Admin's grouped settings pages check a value against it before storing it. Admin's grouped pages used to store 0 for a number they could not read and the first option for a choice they did not know.
+- An administrator of one organisation can still change only their own organisation's existing rows; the topic pages never create one.
+- Migration 334 adds the `settings/topic-save` address. Hard gates `check_settings_typed.py` and `check_settings_writers_validated.py`; tests `tools/settings-schema-selftest.php` and `tools/settings-topics-selftest.php`.
+
 ### The installation zip's web folder is called `public_html` (D-244)
 
 - `tools/package/build.sh` no longer renames `web/public_html` to `admin_html`. `check-package.py` holds its own copy of the required name, so a change to `build.sh` alone cannot alter it; self-test case C27.
 - A folder named `public_html` with no `.channel` file is read as the live portal, so the installer's checks page now takes the words for a beta or alpha package from the package's `VERSION.txt`, and says the files behave as live until the finish writes `.channel`. The channel decision itself is unchanged. Tests: A18 to A21, S21 and I39 of `tools/installer-selftest.php`.
 - `docs/INSTALL.md` rewritten for the layout, with a diagram at the top.
 - The SFTP deploy's own folder name is not changed.
+
+### Fields that only apply to one choice are shown only for that choice
+
+- New `data-portal-show-when` attribute, read by `assets/js/portal-actions.js`. Fields stay in the form while hidden, so what is sent and stored is unchanged; with JavaScript off they are all shown.
+- Used for the cancellation reason on Manage Events (and on a series' bulk edit), the repeat options on Create Event and on a series' pattern page, an event resource's URL or note, a livestream channel's custom embed code, the CueRCode credentials, the venue booking generator's pattern fields and a task's recurrence fields.
+- Test: `tools/conditional-fields-selftest.mjs` (real headless browser).
+
+### Layout: lists and other shapes that were cut off
+
+- `portal-data-list`: from 768px the row's 16px gap came on top of `col-md-N` widths that already add up to 100% and could not shrink, so `overflow: hidden` on the list cut off the last column at every desktop width. Cells may now shrink (never below their longest word; code and e-mail links may break), and the list scrolls sideways rather than clipping if a row still cannot fit.
+- Below 768px, cells sized with a bare `col-N` take the full width of the stacked row.
+- Also in `portal.css`: badges may wrap at spaces, `.form-select.w-auto` is capped at its space, a `.table` directly in a card can be scrolled to, and rows of buttons and button groups wrap on small screens.
+- Page fixes for long values: users, settings, error log, asset organisations, account sign-in methods, worship presenter's display address, the DBS record form, off-site backup, and the prayer requests Partner control.
+- Settings sections would not close: a `noscript ~ .accordion .collapse { display: block }` rule in `portal.css` applied with scripts on. Removed; the page's own `<noscript><style>` still opens them without scripts.
+- New browser test `tools/data-list-fits-selftest.mjs` (390, 768, 1024, 1440px, and an accordion opened and closed at 390px).
+
+### The right logo in dark mode
+
+- Every built-in logo has a copy with light lettering (`logo-dark.svg`, the same drawing with only its ink and grey colours changed). `Site::logoImages()` prints the logo for the top bar and the sign-in page, and the stylesheet shows the one that fits the theme in force, following the theme switch and the system setting without a reload. E-mails and PDFs keep the ordinary logo.
+- Beside the organisation's name, the top bar shows the product's square emblem instead of squeezing its wide wordmark into 28 pixels; an uploaded logo keeps its own shape.
+- An organisation can upload an optional "Logo for dark backgrounds" (`tblSites.logoDarkPath`, migration 331). Without one, its logo is shown on a light backing in dark mode.
+
+### The footer's copyright line names the organisation (#1225)
+
+- `Site::copyrightHolder()` is the one place the name is decided: a typed copyright name, else the organisation's name. The install script no longer seeds the placeholder "Organisation" (migration 330 empties it), and the publisher's name is no longer a fallback.
+- Tests: section H of `tools/organisation-logo-selftest.php`.
+
+### Logo only, in place of the name, at the top of every page
+
+- A per-organisation choice on Admin, Organisations: "Logo and name" (default) or "Logo only" (`tblSites.headerLogoOnly`, migration 329). Logo only puts the organisation's name in the picture's alt text; with no logo of its own, or a picture that fails to load, the name shows as before.
+- Tests: section G of `tools/organisation-logo-selftest.php`.
+
+### Who is responsible for personal data (#1236)
+
+- New page `admin/settings/privacy-contact` (migration 332), linked from the dashboard setup checklist and the Privacy page notice. Read by administrators, saved by a global administrator, as for any installation-wide setting.
+- The contact person is stored in `privacy.contactPerson` as a role or account number and resolved by `Portal\Core\PrivacyContact` each time the Privacy page is drawn: a vacant role, or a person who is switched off, has left, is erased or merged away, names nobody. A typed name is not tied to an account and stays until removed.
+- The Settings page opens filtered by `?find=<key>`; links that said "set X in Settings" use it. The "first announcement" checklist step opens the manage page.
+- Test: section E of `tools/privacy-page-selftest.php`.
+
+### Plain English instead of internal names
+
+- `Portal\Core\PlainLabels` words stored machine values (statuses, kinds, methods), activity event types and table names for display only; stored values and form field values are unchanged.
+- Messages that named a setting by its key use `SettingLabels::mention()`: the name, with the key muted beside it.
+- Two pinned test expectations follow the new wording (the Retention page card and its error-log heading).
+
+### Settings page: plain-English names
+
+- Every seeded setting and group has a name and a one-sentence description in `web/_core/data/settings-labels.php`, read through `Portal\Core\SettingLabels`. A key with no entry shows as the raw key.
+- The list and the edit box show the name and description, with the key underneath; search covers all three. Locks, row rules and secret handling are unchanged.
+- New hard gate `tools/audit-checks/check_settings_labelled.py`: fails when a seeded key has no name, and when a name is left behind after its key is removed.
+
+### Times on the organisation's clock, whatever zone the database server is in (#1232)
+
+- `DbServer::connect()` sets the session time zone to `+00:00`, so `NOW()` and `CURRENT_TIMESTAMP` are UTC on every host. Only `DbServer` and `DbBackup` may set it (new hard check `check_one_session_time_zone.py`), and the health report checks it.
+- Stored moments are shown through `I18n::formatMoment()` in the organisation's zone, on pages, exports and e-mails. Moments PHP makes are written in UTC, and "publish at" / "expires at" boxes are read and offered back on the organisation's clock.
+- Event and booking times, TIME columns and date-only columns are unchanged.
+- Rows written before this on a server not set to UTC are not converted and read out by that server's offset.
+- Test: `tools/db-session-zone-selftest.php`, on a server set to America/Los_Angeles for the run.
 
 ### Calendar: registration switch and small gaps
 

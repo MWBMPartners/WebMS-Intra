@@ -318,11 +318,11 @@ class Site
      */
     private static function loadSiteRow(\mysqli $db): void
     {
-        $stmt = $db->prepare(
-            'SELECT siteID, siteName, siteKey, hostPattern, logoPath, faviconPath, '
-            . 'primaryColor, copyrightOrg, timezone, isActive '
-            . 'FROM tblSites WHERE siteID = ? LIMIT 1'
-        );
+        // `*` and not a list of columns: this runs on every page, including
+        // between new files arriving and "Run the upgrade" being pressed, and
+        // naming a column a waiting migration adds (headerLogoOnly, 329)
+        // would stop every page until it had run.
+        $stmt = $db->prepare('SELECT * FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
         if ($stmt === false) {
             self::$currentSite = null;
             return;
@@ -435,11 +435,163 @@ class Site
     }
 
     /**
+     * Should the top bar show the current organisation's logo WITHOUT its name?
+     *
+     * Only when the organisation chose "Logo only" AND has a logo of its own
+     * that can be addressed now. With none (never set, or the uploaded file
+     * has gone) the answer is no, so the bar never loses the name in favour of
+     * the product's logo, which says nothing about whose portal this is. A
+     * picture that exists and then fails to load is handled in the browser
+     * (nav.php).
+     */
+    public static function headerShowsLogoOnly(): bool
+    {
+        $site = self::$currentSite;
+        if ($site === null || (int) ($site['headerLogoOnly'] ?? 0) !== 1 || trim((string) $site['siteName']) === '') {
+            return false;
+        }
+        $logo = (string) ($site['logoPath'] ?? '');
+
+        return $logo !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($logo) !== null;
+    }
+
+    /** What the install script used to store as the first organisation's copyright name. Nobody typed it. */
+    public const COPYRIGHT_PLACEHOLDER = 'Organisation';
+
+    /**
+     * Whose name goes in the "(c)" line at the foot of every page (#1225).
+     *
+     * The ONE place that decides it. A copyright name an administrator typed
+     * at Admin, Organisations is always used. An empty one, or the word the
+     * install script used to store there ("Organisation"), means the
+     * organisation's own name, read now, so a rename is followed.
+     *
+     * The setting `site.copyrightOrg` is deliberately not asked: it is seeded
+     * with the software publisher's name, and it used to put that name on a
+     * customer's pages whenever their copyright box was empty.
+     */
+    public static function copyrightHolder(): string
+    {
+        $site  = self::$currentSite ?? [];
+        $typed = trim((string) ($site['copyrightOrg'] ?? ''));
+        if ($typed !== '' && self::isCopyrightPlaceholder($typed) === false) {
+            return $typed;
+        }
+        foreach ([$site['siteName'] ?? '', App::settings('site.name') ?? ''] as $name) {
+            if (is_string($name) === true && trim($name) !== '') {
+                return trim($name);
+            }
+        }
+
+        return self::productName();
+    }
+
+    public static function isCopyrightPlaceholder(string $stored): bool
+    {
+        return trim($stored) === '' || trim($stored) === self::COPYRIGHT_PLACEHOLDER;
+    }
+
+    /**
+     * The logo to draw on a light page and on a dark one.
+     *
+     * `light` is the same answer as branding('logo'), which e-mails and PDFs
+     * go on using. `dark` is null when there is no picture made for a dark
+     * background, and the caller then puts the light one on a light backing.
+     *
+     * @return array{light:string, dark:?string}
+     */
+    public static function logoVariants(): array
+    {
+        $site   = self::$currentSite ?? [];
+        $stored = (string) ($site['logoPath'] ?? '');
+        $own    = $stored === self::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($stored);
+        if ($own !== null) {
+            // A dark-background logo only ever goes with a logo of the
+            // organisation's own: beside the product's logo it would swap
+            // one organisation's mark for another picture altogether.
+            $dark = (string) ($site['logoDarkPath'] ?? '');
+
+            return ['light' => $own, 'dark' => $dark === '' ? null : OrganisationLogo::addressFor($dark)];
+        }
+        $light = self::brandLogoPath();
+
+        return ['light' => $light, 'dark' => self::darkSiblingOf($light)];
+    }
+
+    /**
+     * The dark-background copy that ships beside a built-in logo
+     * (logo.svg -> logo-dark.svg), or null when that file is not there.
+     */
+    public static function darkSiblingOf(string $path): ?string
+    {
+        if (substr($path, -9) !== '/logo.svg' || strpos($path, '/assets/') !== 0
+            || defined('PORTAL_WEBROOT') === false) {
+            return null;
+        }
+        $dark = substr($path, 0, -4) . '-dark.svg';
+
+        return is_file(PORTAL_WEBROOT . str_replace('/', DIRECTORY_SEPARATOR, $dark)) === true ? $dark : null;
+    }
+
+    /**
+     * The `<img>` markup for the current logo, right for both themes.
+     *
+     * With a dark-background picture there are two images, and portal.css
+     * shows one according to `data-bs-theme`, so the theme switch and a change
+     * of the system's setting are followed at once, with no reload. The hidden
+     * one is `display: none`, so a screen reader hears the alt text once.
+     * With none, there is one image, which gets a light backing in dark mode.
+     *
+     * @param string $alt        Alt text, unescaped.
+     * @param string $attributes Extra attributes, already safe HTML (e.g. ' width="28"').
+     * @param string $class      Extra class names, already safe.
+     */
+    public static function logoImages(string $alt, string $attributes = '', string $class = ''): string
+    {
+        $logo  = self::logoVariants();
+        $extra = $class === '' ? '' : ' ' . $class;
+        $alt   = htmlspecialchars($alt, ENT_QUOTES, 'UTF-8');
+        $img   = static function (string $src, string $kind) use ($alt, $attributes, $extra): string {
+            return '<img src="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8') . '" alt="' . $alt . '"'
+                . ' class="portal-logo ' . $kind . $extra . '"' . $attributes . '>';
+        };
+        if ($logo['dark'] === null) {
+            return $img($logo['light'], 'portal-logo-backing');
+        }
+
+        return $img($logo['light'], 'portal-logo-light') . $img($logo['dark'], 'portal-logo-dark');
+    }
+
+    /** Is the current organisation showing a logo of its own, rather than the product's? */
+    public static function hasOwnLogo(): bool
+    {
+        $stored = (string) ((self::$currentSite ?? [])['logoPath'] ?? '');
+
+        return $stored !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($stored) !== null;
+    }
+
+    /**
+     * The square emblem that ships beside the product's logo, for places too
+     * small for the wordmark. Drawn to suit a light and a dark page alike, so
+     * it has no dark copy.
+     */
+    public static function brandIconPath(): string
+    {
+        $icon = dirname(self::brandLogoPath()) . '/icon.svg';
+        if (defined('PORTAL_WEBROOT') === true
+            && is_file(PORTAL_WEBROOT . str_replace('/', DIRECTORY_SEPARATOR, $icon)) === true) {
+            return $icon;
+        }
+
+        return '/assets/images/icon.svg';
+    }
+
+    /**
      * The logo of the product this installation chose, as a path under
      * /assets/ (a file the web server answers itself, so it carries no
      * organisation's part). The generic logo when that file is not there.
      */
-    private static function brandLogoPath(): string
+    public static function brandLogoPath(): string
     {
         $industry = (string) (App::settings('portal.industry') ?? '');
         $presets  = (array) (require PORTAL_CORE . DIRECTORY_SEPARATOR . 'brand-defaults.php');
@@ -1057,9 +1209,8 @@ class Site
     public static function all(\mysqli $db): array
     {
         $result = $db->query(
-            'SELECT siteID, siteName, siteKey, hostPattern, logoPath, faviconPath, '
-            . 'primaryColor, copyrightOrg, timezone, isActive, createdAt, updatedAt '
-            . 'FROM tblSites ORDER BY siteID ASC'
+            // `*`, for the reason given in loadSiteRow().
+            'SELECT * FROM `tblSites` ORDER BY `siteID` ASC'
         );
         if ($result === false) {
             return [];

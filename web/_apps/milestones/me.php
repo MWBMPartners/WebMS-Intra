@@ -90,7 +90,7 @@ $csrf = Auth::csrfToken();
                 <?php foreach ($rows as $r): ?>
                     <div class="row py-2 border-bottom align-items-center">
                         <div class="col-md-2"><strong><?php echo htmlspecialchars(date('j M', strtotime(date('Y') . '-' . (string) $r['monthDay'])), ENT_QUOTES, 'UTF-8'); ?></strong></div>
-                        <div class="col-md-2"><?php echo htmlspecialchars(ucfirst((string) $r['kind']), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['kind']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3 small text-muted"><?php echo htmlspecialchars((string) ($r['label'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $r['privacy'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 text-end">

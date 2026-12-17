@@ -433,7 +433,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 by account #<?php echo (int) $item['decidedBy']; ?>
                             <?php endif; ?>
                             <?php if ((string) $item['decidedAt'] !== ''): ?>
-                                at <?php echo htmlspecialchars((string) $item['decidedAt'], ENT_QUOTES, 'UTF-8'); ?> UTC
+                                at <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $item['decidedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                             &mdash; it can still be emptied.
                         </span>
@@ -473,7 +473,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 account not named
                             <?php endif; ?>
                             <?php if ((string) $d['decidedAt'] !== ''): ?>
-                                &mdash; <?php echo htmlspecialchars((string) $d['decidedAt'], ENT_QUOTES, 'UTF-8'); ?> UTC
+                                &mdash; <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $d['decidedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                         </div>
                     </div>

@@ -128,7 +128,7 @@ $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5
                         </p>
                         <span class="badge bg-secondary mb-2"><?php echo $esc(ucwords(str_replace('-', ' ', (string) $g['memberRole']))); ?></span>
                         <?php if (($g['joinedAt'] ?? null) !== null): ?>
-                            <p class="small text-muted mb-2">Member since <?php echo $esc(date('j M Y', strtotime((string) $g['joinedAt']))); ?></p>
+                            <p class="small text-muted mb-2">Member since <?php echo $esc(\Portal\Core\I18n::formatMoment((string) $g['joinedAt'], 'j M Y')); ?></p>
                         <?php endif; ?>
                         <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/join'), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">

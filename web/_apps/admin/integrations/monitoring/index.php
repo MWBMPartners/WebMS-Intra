@@ -118,7 +118,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body small">
         <p>
             Every call to <code>Portal\Core\Logger::errorPlatform()</code> writes a row to
-            <code>tblErrors</code> first, then (best-effort) fires the event to the
+            the portal's own error log first, then (best-effort) fires the event to the
             configured monitor's <code>store</code> endpoint. The store call uses
             cURL with a 5-second timeout and a 2-second connect timeout — under no
             circumstances should monitoring slow down user-facing response time.

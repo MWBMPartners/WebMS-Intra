@@ -71,11 +71,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-row-main">
                     <strong><?php echo htmlspecialchars((string) $r['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong>
                     <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars((string) $r['decision'], ENT_QUOTES, 'UTF-8'); ?></span>
-                    <span class="badge <?php echo $badge; ?> ms-1"><?php echo ucfirst((string) $r['status']); ?></span>
+                    <span class="badge <?php echo $badge; ?> ms-1"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                     <div class="small text-muted">
                         <?php if (!empty($r['email'])): ?><?php echo htmlspecialchars((string) $r['email'], ENT_QUOTES, 'UTF-8'); ?> &middot;<?php endif; ?>
                         <?php if (!empty($r['phone'])): ?><?php echo htmlspecialchars((string) $r['phone'], ENT_QUOTES, 'UTF-8'); ?> &middot;<?php endif; ?>
-                        <?php echo htmlspecialchars(date('j M Y', strtotime((string) $r['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($r['assigneeName'])): ?> &middot; → <?php echo htmlspecialchars((string) $r['assigneeName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                     </div>
                 </div>

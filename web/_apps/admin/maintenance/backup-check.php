@@ -127,12 +127,12 @@ $badgeClass = match ($state) {
         <p>To enable automated alerting, add the following to your cron schedule:</p>
         <pre class="bg-body-tertiary p-2 rounded"><code>0 9 * * * curl -fsS "https://<?php echo htmlspecialchars($_SERVER['HTTP_HOST'] ?? 'portal', ENT_QUOTES, 'UTF-8'); ?>/cron/backup-check?token=YOUR_TOKEN" &gt; /dev/null</code></pre>
         <p class="small text-muted mb-2">
-            Use the token saved in <code>maintenance.cronToken</code>. The old address, this page with <code>?cron=1</code> added,
+            Use the token saved in <?php echo \Portal\Core\SettingLabels::mention('maintenance.cronToken'); ?>. The old address, this page with <code>?cron=1</code> added,
             no longer works: this page now always asks for a sign-in, and no alert would be sent.
         </p>
         <p class="small text-muted mb-0">
-            Threshold: <strong><?php echo $thresholdHours; ?> hours</strong> (setting: <code>portal.backups.max_age_hours</code>)<br>
-            Recipients: <strong><?php echo count($recipients); ?> address(es)</strong> (setting: <code>portal.backups.alert_recipients</code>)
+            Threshold: <strong><?php echo $thresholdHours; ?> hours</strong> (setting: <?php echo \Portal\Core\SettingLabels::mention('portal.backups.max_age_hours'); ?>)<br>
+            Recipients: <strong><?php echo count($recipients); ?> address(es)</strong> (setting: <?php echo \Portal\Core\SettingLabels::mention('portal.backups.alert_recipients'); ?>)
         </p>
     </div>
 </div>

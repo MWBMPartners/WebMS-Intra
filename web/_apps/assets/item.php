@@ -1086,7 +1086,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                             <?php endif; ?>
                         </div>
                         <div class="col-4 col-md-4 small text-muted">
-                            Linked <?php echo htmlspecialchars((string) $la['linkedAt'], ENT_QUOTES, 'UTF-8'); ?>
+                            Linked <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $la['linkedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ($la['linkedByName'] !== null): ?>
                                 by <?php echo htmlspecialchars((string) $la['linkedByName'], ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
@@ -1122,9 +1122,9 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                                 <?php endif; ?>
                             </div>
                             <div class="col-6 col-md-8 small">
-                                Linked <?php echo htmlspecialchars((string) $la['linkedAt'], ENT_QUOTES, 'UTF-8'); ?>
+                                Linked <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $la['linkedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                                 <?php if ($la['linkedByName'] !== null): ?> by <?php echo htmlspecialchars((string) $la['linkedByName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
-                                <br>Released <?php echo $la['releasedAt'] !== null ? htmlspecialchars((string) $la['releasedAt'], ENT_QUOTES, 'UTF-8') : '—'; ?>
+                                <br>Released <?php echo $la['releasedAt'] !== null ? htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $la['releasedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8') : '—'; ?>
                                 <?php if ($la['releasedByName'] !== null): ?> by <?php echo htmlspecialchars((string) $la['releasedByName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                             </div>
                         </div>
@@ -1430,8 +1430,8 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                                 <?php endif; ?>
                             </div>
                             <div class="col-3 col-md-5 small text-muted">
-                                <?php if ($loan['dateOut'] !== null): ?>Out: <?php echo htmlspecialchars((string) $loan['dateOut'], ENT_QUOTES, 'UTF-8'); ?><br><?php endif; ?>
-                                <?php if ($loan['dateIn'] !== null): ?>In: <?php echo htmlspecialchars((string) $loan['dateIn'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
+                                <?php if ($loan['dateOut'] !== null): ?>Out: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $loan['dateOut'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?><br><?php endif; ?>
+                                <?php if ($loan['dateIn'] !== null): ?>In: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $loan['dateIn'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                                 <?php if ($loan['conditionIn'] !== null): ?> (<?php echo htmlspecialchars(ucwords((string) $loan['conditionIn']), ENT_QUOTES, 'UTF-8'); ?>)<?php endif; ?>
                             </div>
                         </div>
@@ -1546,7 +1546,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                                         <label class="form-label small">Status</label>
                                         <select class="form-select form-select-sm" name="status">
                                             <?php foreach (AssetRegister::MAINTENANCE_STATUSES as $ms): ?>
-                                                <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo (string) $m['status'] === $ms ? ' selected' : ''; ?>><?php echo htmlspecialchars(ucwords($ms), ENT_QUOTES, 'UTF-8'); ?></option>
+                                                <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo (string) $m['status'] === $ms ? ' selected' : ''; ?>><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $ms), ENT_QUOTES, 'UTF-8'); ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
@@ -1603,7 +1603,7 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                     <label class="form-label small" for="status">Status</label>
                     <select class="form-select form-select-sm" id="status" name="status">
                         <?php foreach (AssetRegister::MAINTENANCE_STATUSES as $ms): ?>
-                            <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $ms === 'completed' ? ' selected' : ''; ?>><?php echo htmlspecialchars(ucwords($ms), ENT_QUOTES, 'UTF-8'); ?></option>
+                            <option value="<?php echo htmlspecialchars($ms, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $ms === 'completed' ? ' selected' : ''; ?>><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $ms), ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -2080,11 +2080,11 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
                                     <span class="badge bg-warning text-dark" title="Primary identifier for this asset"><i class="fa-solid fa-star"></i></span>
                                 <?php endif; ?>
                                 <?php if ((int) $ident['isVerified'] === 1): ?>
-                                    <span class="badge bg-success" title="Verified — format/check-digit confirmed<?php echo $identHasVerifyRun === true ? ' (last checked ' . htmlspecialchars(date('j M Y', strtotime((string) $ident['verifiedAt'])), ENT_QUOTES, 'UTF-8') . ')' : ''; ?>">
+                                    <span class="badge bg-success" title="Verified — format/check-digit confirmed<?php echo $identHasVerifyRun === true ? ' (last checked ' . htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $ident['verifiedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8') . ')' : ''; ?>">
                                         <i class="fa-solid fa-check me-1"></i>Verified
                                     </span>
                                 <?php elseif ($identHasVerifyRun === true): ?>
-                                    <span class="badge bg-danger" title="Verification failed — last checked <?php echo htmlspecialchars(date('j M Y', strtotime((string) $ident['verifiedAt'])), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <span class="badge bg-danger" title="Verification failed — last checked <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $ident['verifiedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>">
                                         <i class="fa-solid fa-triangle-exclamation me-1"></i>Unverified
                                     </span>
                                 <?php endif; ?>
@@ -2385,9 +2385,9 @@ $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
             <ul class="list-unstyled mb-0 small">
                 <?php foreach ($auditRows as $row): ?>
                     <li class="mb-1">
-                        <span class="text-muted"><?php echo htmlspecialchars((string) $row['createdAt'], ENT_QUOTES, 'UTF-8'); ?></span>
+                        <span class="text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $row['createdAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></span>
                         — <?php echo htmlspecialchars(ucwords(str_replace('-', ' ', (string) $row['entityType'])), ENT_QUOTES, 'UTF-8'); ?>
-                        <?php echo htmlspecialchars((string) $row['action'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $row['action']), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($row['fullName'] !== null): ?>
                             by <?php echo htmlspecialchars((string) $row['fullName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php elseif ((string) $row['actorType'] !== 'user'): ?>

@@ -52,6 +52,22 @@ $stmt->execute();
 $row = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
+// Or it is some organisation's logo for dark backgrounds. Asked second and on
+// its own, because that column does not exist until migration 331 has run.
+if ($row === null) {
+    try {
+        $darkStmt = $db->prepare('SELECT `logoDarkPath` AS `logoPath` FROM `tblSites` WHERE `logoDarkPath` = ? LIMIT 1');
+        if ($darkStmt !== false) {
+            $darkStmt->bind_param('s', $stored);
+            $darkStmt->execute();
+            $row = $darkStmt->get_result()->fetch_assoc();
+            $darkStmt->close();
+        }
+    } catch (\mysqli_sql_exception $e) {
+        $row = null;
+    }
+}
+
 // The column ignores capitals when it compares, so the answer is compared
 // again here, character for character.
 if ($row === null || (string) $row['logoPath'] !== $stored) {

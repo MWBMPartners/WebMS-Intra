@@ -204,22 +204,33 @@ if ($isValidPost === true && $mayChangePortalWideSettings === false) {
     //    token was checked once, above; checking it again here is what used to
     //    make this branch unreachable (see the note above $isValidPost).
     $db = App::db();
+
+    // 🧪 Every value is checked BEFORE any is written (#1240), so a bad one
+    //    stops the whole save instead of leaving half a page stored. This
+    //    used to turn "abc" into 0 for a number and pick the first option for
+    //    a choice it did not recognise, both without a word.
+    $toWrite  = [];
+    $problems = [];
+    foreach ($group['fields'] as $key => $def) {
+        // Field name in the form is the key with dots → underscores.
+        $formName = str_replace('.', '_', $key);
+        if ($def['type'] === 'toggle') {
+            $value = isset($_POST[$formName]) ? '1' : '0';
+        } else {
+            $value = trim((string) ($_POST[$formName] ?? ''));
+        }
+        $typed = \Portal\Core\SettingSchema::check($key, $value);
+        if ($typed['ok'] !== true) {
+            $problems[] = $def['label'] . ': ' . $typed['problem'];
+        }
+        $toWrite[$key] = $typed['value'];
+    }
+
     try {
-        foreach ($group['fields'] as $key => $def) {
-            // Field name in the form is the key with dots → underscores.
-            $formName = str_replace('.', '_', $key);
-            if ($def['type'] === 'toggle') {
-                $value = isset($_POST[$formName]) ? '1' : '0';
-            } else {
-                $value = trim((string) ($_POST[$formName] ?? ''));
-                if ($def['type'] === 'number') {
-                    $value = (string) ((int) $value);
-                }
-                if ($def['type'] === 'select' && isset($def['options'][$value]) === false) {
-                    // Reject values not in the option set.
-                    $value = (string) array_key_first($def['options']);
-                }
-            }
+        if ($problems !== []) {
+            throw new \DomainException(implode(' ', $problems));
+        }
+        foreach ($toWrite as $key => $value) {
             $stmt = $db->prepare(
                 'INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) '
                 . 'VALUES (NULL, ?, ?, ?, 0) '
@@ -233,6 +244,9 @@ if ($isValidPost === true && $mayChangePortalWideSettings === false) {
         }
         $flash = $group['title'] . ' settings saved.';
         $flashType = 'success';
+    } catch (\DomainException $e) {
+        $flash = 'Nothing was saved. ' . $e->getMessage();
+        $flashType = 'danger';
     } catch (\Throwable $e) {
         $flash = 'Save failed: ' . $e->getMessage();
         $flashType = 'danger';

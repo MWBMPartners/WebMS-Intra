@@ -19,6 +19,13 @@
  *     save that does not change the name leaves `site.name` alone.
  *  F. Two organisations: a changed name leaves `site.name` alone, and each
  *     organisation's logo works signed out at that organisation's address.
+ *  G. "Logo only" in the top bar: stored only as one of its two values, kept
+ *     by a save that does not send it, and drawn only while the organisation
+ *     has a logo of its own. (What the browser does when the picture fails to
+ *     load is script, and this test does not run script.)
+ *  H. The copyright line in the footer (#1225): the organisation's name while
+ *     no copyright name has been typed (empty, or the word the install script
+ *     used to store), following a rename; a typed one is always kept.
  *
  * The harness is the one tools/last-admin-selftest.php uses.
  *
@@ -336,6 +343,8 @@ register_shutdown_function(static function () use ($db, $wipe, $setting, $settin
         foreach ($settingsBefore as $key => $value) {
             $setting($key, $value);
         }
+        run($db, 'UPDATE `tblSites` SET `headerLogoOnly` = ? WHERE `siteID` = 1', 'i', [(int) $siteBefore['headerLogoOnly']]);
+        run($db, 'UPDATE `tblSites` SET `logoDarkPath` = NULL WHERE `siteID` = 1');
         run($db, 'UPDATE `tblSites` SET `siteName` = ?, `logoPath` = ?, `copyrightOrg` = ?, `timezone` = ?, `faviconPath` = ?, `primaryColor` = ? WHERE `siteID` = 1',
             'ssssss', [$siteBefore['siteName'], $siteBefore['logoPath'], $siteBefore['copyrightOrg'], $siteBefore['timezone'], $siteBefore['faviconPath'], $siteBefore['primaryColor']]);
     } catch (Throwable $e) {
@@ -345,7 +354,7 @@ register_shutdown_function(static function () use ($db, $wipe, $setting, $settin
 $wipe();
 $setting('multisite.enabled', 'false');
 $setting('site.name', 'Before The Test');
-run($db, "UPDATE `tblSites` SET `siteName` = 'Before The Test', `timezone` = 'Europe/London', `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
+run($db, "UPDATE `tblSites` SET `siteName` = 'Before The Test', `timezone` = 'Europe/London', `logoPath` = '/assets/images/logo.svg', `logoDarkPath` = NULL, `headerLogoOnly` = 0 WHERE `siteID` = 1");
 
 $password = 'Ol' . bin2hex(random_bytes(8)) . '!9x';
 run($db, "INSERT INTO `tblUsers` (`userID`, `fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, 'Selftest ada', 'ada@ol.invalid', 1, 1, 1, NOW())", 'i', [OL_ADA]);
@@ -478,6 +487,157 @@ $save(1, ['siteName' => 'St Selftest Church']);
 check('E2 a changed name changes the organisation', $row(1)['siteName'] === 'St Selftest Church');
 check('E3 and the portal\'s name with it', $portalName() === 'St Selftest Church', $portalName());
 check('E4 which the sign-in page then shows', str_contains($signedOut('/login')['body'], 'St Selftest Church'));
+
+head('G. Logo only, or logo and name, in the top bar');
+$brand = static function () use ($http): string {
+    preg_match('#<a class="navbar-brand.*?</a>#s', $http('GET', '/admin/sites')['body'], $m);
+
+    return $m[0] ?? '';
+};
+$choice = static fn (): int => one($db, 'SELECT `headerLogoOnly` FROM `tblSites` WHERE `siteID` = 1');
+$box = $http('GET', '/admin/sites')['body'];
+check('G0 the box offers the choice and says what happens without a logo', str_contains($box, 'name="headerBrand"')
+    && str_contains($box, 'If no logo of your own is uploaded'));
+check('G1 logo and name is the default', $choice() === 0 && str_contains($brand(), 'alt=""') && str_contains($brand(), ' hidden>') === false);
+$save(1, ['headerBrand' => 'logo']);
+check('G2 "Logo only" is stored', $choice() === 1);
+check('G3 with no logo of its own the name still shows', $brand() !== '' && str_contains($brand(), 'logo-only') === false && str_contains($brand(), ' hidden>') === false, $brand());
+$save(1, [], $fixture('header.png', $png));
+$html = $brand();
+check('G4 with a logo the bar shows the picture, named by its alt text', str_contains($html, 'portal-navbar-brand-logo-only') && str_contains($html, 'alt="St Selftest Church"'), $html);
+check('G5 and the visible name is hidden, so it is not read twice', preg_match('#<span class="portal-navbar-name[^"]*" hidden>#', $html) === 1, $html);
+check('G6 a save that does not send the choice keeps it', $choice() === 1);
+$page = $save(1, ['headerBrand' => 'name-only', 'copyrightOrg' => 'Must Not Land']);
+check('G7 any other value is refused and nothing is saved', str_contains($page, 'Nothing was saved') && $choice() === 1 && $row(1)['copyrightOrg'] !== 'Must Not Land');
+run($db, "UPDATE `tblSites` SET `logoPath` = ? WHERE `siteID` = 1", 's', ['upload:' . str_repeat('d', 32) . '.png']);
+check('G8 an uploaded logo whose file has gone shows the name', str_contains($brand(), 'logo-only') === false && str_contains($brand(), ' hidden>') === false);
+run($db, "UPDATE `tblSites` SET `logoPath` = '/assets/images/logo.svg' WHERE `siteID` = 1");
+$save(1, ['headerBrand' => 'both']);
+check('G9 "Logo and name" puts it back', $choice() === 0);
+
+head('H. Whose name is in the copyright line');
+$foot = static function () use ($http): string {
+    preg_match('#<footer class="portal-footer">.*?</footer>#s', $http('GET', '/admin/sites')['body'], $m);
+
+    return preg_replace('/\s+/', ' ', strip_tags(html_entity_decode($m[0] ?? '', ENT_QUOTES, 'UTF-8'))) ?? '';
+};
+$holds = static function (?string $value) use ($db): void {
+    run($db, 'UPDATE `tblSites` SET `copyrightOrg` = ? WHERE `siteID` = 1', 's', [$value]);
+};
+$schema = (string) file_get_contents($repo . $sep . 'web' . $sep . '_sql' . $sep . 'full_schema.sql');
+check('H0 the install script seeds no copyright name for the first organisation', str_contains($schema, "SELECT 1, 'Portal', 'default', NULL, 'UTC'"));
+$holds(null);
+check('H1 with none stored the footer names the organisation', str_contains($foot(), 'St Selftest Church.'), $foot());
+$holds('Organisation');
+check('H2 with the old placeholder stored it names the organisation', str_contains($foot(), 'St Selftest Church.') && str_contains($foot(), 'Organisation.') === false, $foot());
+$holds('');
+check('H3 with an empty one it names the organisation, not the publisher', str_contains($foot(), 'St Selftest Church.') && str_contains($foot(), 'MWBM') === false, $foot());
+$holds(null);
+$save(1, ['siteName' => 'St Renamed Church', 'copyrightOrg' => '']);
+check('H4 a rename is followed', str_contains($foot(), 'St Renamed Church.'), $foot());
+$save(1, ['copyrightOrg' => 'Renamed Trustees Ltd']);
+check('H5 a typed copyright name is shown', str_contains($foot(), 'Renamed Trustees Ltd.'), $foot());
+$save(1, ['siteName' => 'St Selftest Church']);
+check('H6 and kept through a rename', str_contains($foot(), 'Renamed Trustees Ltd.'), $foot());
+$migration = (string) file_get_contents($repo . $sep . 'web' . $sep . '_sql' . $sep . '330_copyright_placeholder.sql');
+$runMigration = static function () use ($db, $migration): void {
+    $db->multi_query($migration);
+    do {
+        $r = $db->store_result();
+        if ($r instanceof mysqli_result) {
+            $r->free();
+        }
+    } while ($db->more_results() && $db->next_result());
+};
+$runMigration();
+check('H7 the upgrade leaves a typed name alone', $row(1)['copyrightOrg'] === 'Renamed Trustees Ltd');
+$holds('Organisation');
+$runMigration();
+$once = $row(1)['copyrightOrg'];
+$runMigration();
+check('H8 the upgrade empties the placeholder, and is safe to run twice', $once === null && $row(1)['copyrightOrg'] === null);
+
+head('I. The logo in dark mode');
+$images = $repo . $sep . 'web' . $sep . 'public_html' . $sep . 'assets' . $sep . 'images';
+$builtIn = array_merge([$images . $sep . 'logo.svg'], glob($images . $sep . 'brandkit' . $sep . 'assets' . $sep . '*' . $sep . 'logo.svg') ?: []);
+$wrong = [];
+$withoutColours = static fn (string $svg): string => (string) preg_replace('/stop-color="#[0-9a-f]{6}"/', '', $svg);
+foreach ($builtIn as $file) {
+    $dark = substr($file, 0, -4) . '-dark.svg';
+    $made = is_file($dark) === true ? (string) file_get_contents($dark) : '';
+    if ($made === '' || $withoutColours($made) !== $withoutColours((string) file_get_contents($file))
+        || preg_match('/stop-color="#(23263a|8b90a0)"/', $made) === 1) {
+        $wrong[] = $dark;
+    }
+}
+check('I0 every built-in logo has a dark copy that differs only in its colours, with no dark lettering left', count($builtIn) >= 7 && $wrong === [], implode(', ', $wrong));
+$login = $signedOut('/login')['body'];
+check('I1 the sign-in page has the built-in logo for each theme',
+    preg_match('#<img src="(/assets/images/[^"]*)logo\.svg" alt="[^"]+" class="portal-logo portal-logo-light mb-2"[^>]*><img src="\1logo-dark\.svg" alt="[^"]+" class="portal-logo portal-logo-dark mb-2"#', $login) === 1, substr($login, (int) strpos($login, '<img'), 500));
+$html = $brand();
+check('I2 the top of every page, with the name, shows the square emblem and not the wordmark', substr_count($html, '<img') === 1
+    && preg_match('#<img src="/assets/images/[^"]*icon\.svg" alt="" width="28" height="28">#', $html) === 1
+    && str_contains($html, 'logo.svg') === false && str_contains($html, 'logo-dark.svg') === false, $html);
+$css = (string) file_get_contents($repo . $sep . 'web' . $sep . 'public_html' . $sep . 'assets' . $sep . 'css' . $sep . 'portal.css');
+check('I3 the stylesheet picks between them by the theme in force', str_contains($css, '.portal-logo-dark { display: none !important; }')
+    && str_contains($css, '[data-bs-theme="dark"] .portal-logo-light { display: none !important; }')
+    && str_contains($css, '[data-bs-theme="dark"] .portal-logo-dark { display: inline-block !important; }')
+    && str_contains($css, '[data-bs-theme="dark"] img.portal-logo-backing'));
+check('I4 the box offers a logo for dark backgrounds', str_contains($http('GET', '/admin/sites')['body'], 'name="logoDarkFile"'));
+$darkOf = static function () use ($db): ?string {
+    $v = rows($db, 'SELECT `logoDarkPath` FROM `tblSites` WHERE `siteID` = 1')[0]['logoDarkPath'];
+
+    return $v === null ? null : (string) $v;
+};
+$save(1, [], $fixture('ours.png', $png));
+$lightName = $nameOf((string) $row(1)['logoPath']);
+$login = $signedOut('/login')['body'];
+check('I5 an uploaded logo with no dark one is shown once, on the light backing', $lightName !== ''
+    && substr_count($login, 'brand/logo?f=') === 1 && str_contains($login, 'portal-logo-backing') && str_contains($login, 'logo-dark.svg') === false);
+$html = $brand();
+check('I5b beside the name, an uploaded logo keeps its own shape', str_contains($html, 'brand/logo?f=' . $lightName) && str_contains($html, 'portal-navbar-logo-own')
+    && str_contains($html, 'width="28"') === false
+    && preg_match('#img\.portal-navbar-logo-own \{\s*height: 1\.75rem;\s*width: auto;\s*max-width: 6rem;\s*object-fit: contain;#', $css) === 1, $html);
+$held = $stored();
+$page = $save(1, ['logoDarkFile' => $fixture('evil-dark.svg', $svg), 'copyrightOrg' => 'Must Not Land']);
+check('I6 an SVG as the dark logo is refused and nothing is saved', str_contains($page, 'The logo for dark backgrounds: ')
+    && $darkOf() === null && $stored() === $held && $row(1)['copyrightOrg'] !== 'Must Not Land');
+$page = $save(1, ['logoDarkFile' => $fixture('words-dark.png', "not a picture\n")]);
+check('I7 so is a text file called .png', str_contains($page, 'is not a PNG, JPEG or WebP picture') && $darkOf() === null && $stored() === $held);
+$page = $save(1, ['logoDarkFile' => $fixture('dark.png', $png), 'removeDarkLogo' => '1']);
+check('I8 a file and "remove" together are refused', str_contains($page, 'Do one or the other') && $darkOf() === null && $stored() === $held);
+$page = $save(1, ['logoDarkFile' => $fixture('dark.png', $png), 'timezone' => 'Nowhere/Nothing']);
+check('I9 a refusal for another reason leaves no orphan file behind', str_contains($page, 'Nothing was saved') && $darkOf() === null && $stored() === $held);
+$page = $save(1, ['logoDarkFile' => $fixture('dark.png', $png)]);
+$darkName = $nameOf((string) $darkOf());
+check('I10 a PNG is stored as the dark logo, and the ordinary logo is kept', $darkName !== '' && $darkName !== $lightName
+    && $nameOf((string) $row(1)['logoPath']) === $lightName && in_array($darkName, $stored(), true));
+check('I11 its address answers somebody who is not signed in', $signedOut('/brand/logo?f=' . $darkName)['status'] === 200);
+$login = $signedOut('/login')['body'];
+check('I12 the sign-in page has both, and no backing', preg_match('#f=' . preg_quote($lightName, '#') . '" alt="[^"]+" class="portal-logo portal-logo-light#', $login) === 1
+    && preg_match('#f=' . preg_quote((string) $darkName, '#') . '" alt="[^"]+" class="portal-logo portal-logo-dark#', $login) === 1
+    && str_contains($login, 'portal-logo-backing') === false);
+$save(1, ['headerBrand' => 'logo']);
+$html = $brand();
+check('I13 "Logo only" has both pictures, each named, and the name hidden', str_contains($html, 'portal-navbar-brand-logo-only')
+    && substr_count($html, 'alt="St Selftest Church"') === 2 && str_contains($html, 'portal-logo-dark')
+    && preg_match('#<span class="portal-navbar-name[^"]*" hidden>#', $html) === 1, $html);
+check('I14 an unrelated save kept the dark logo', $nameOf((string) $darkOf()) === $darkName);
+$save(1, ['removeDarkLogo' => '1', 'headerBrand' => 'both']);
+check('I15 "Remove the logo for dark backgrounds" removes it and nothing else', $darkOf() === null && $nameOf((string) $row(1)['logoPath']) === $lightName);
+check('I16 and its address stops answering', $signedOut('/brand/logo?f=' . $darkName)['status'] === 404);
+$save(1, ['logoDarkFile' => $fixture('dark2.png', $png)]);
+$save(1, ['useStandardLogo' => '1']);
+check('I17 "Use the standard logo" clears the dark one too', $darkOf() === null && $row(1)['logoPath'] === '/assets/images/logo.svg');
+$migration = (string) file_get_contents($repo . $sep . 'web' . $sep . '_sql' . $sep . '331_logo_for_dark_backgrounds.sql');
+$threw = '';
+try {
+    $runMigration();
+    $runMigration();
+} catch (Throwable $e) {
+    $threw = $e->getMessage();
+}
+check('I18 the upgrade is safe to run where the column already exists', $threw === '', $threw);
 
 head('F. Two organisations');
 run($db, "INSERT INTO `tblSites` (`siteName`, `siteKey`, `timezone`, `isActive`) VALUES ('Selftest second organisation', 'ol-other', 'Europe/London', 1)");

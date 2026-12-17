@@ -140,7 +140,7 @@ function portalSitemapDate(?string $stamp): string
     if ($stamp === null || trim($stamp) === '') {
         return '';
     }
-    $time = strtotime($stamp);
+    $time = \Portal\Core\I18n::momentTimestamp($stamp) ?? false;
     if ($time === false) {
         return '';
     }

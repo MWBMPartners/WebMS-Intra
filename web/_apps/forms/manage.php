@@ -86,7 +86,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-light border small mb-3">
         <i class="fa-solid fa-circle-info me-1"></i>
         Public sharing is currently OFF for this site. Forms can still be filled in internally.
-        <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">Enable public forms in Settings</a>.
+        <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=forms.allowPublic', ENT_QUOTES, 'UTF-8'); ?>">Enable public forms in Settings</a>.
     </div>
 <?php endif; ?>
 
@@ -131,7 +131,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-6 col-md-2 small text-capitalize"><?php echo htmlspecialchars($audience, ENT_QUOTES, 'UTF-8'); ?></div>
                 <div class="col-6 col-md-1"><?php echo (int) $form['responseCount']; ?></div>
                 <div class="col-6 col-md-2 small text-muted">
-                    <?php echo htmlspecialchars(date('Y-m-d H:i', strtotime((string) $form['updatedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $form['updatedAt'], 'Y-m-d H:i'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-12 col-md-2 text-md-end">
                     <div class="btn-group btn-group-sm" role="group">

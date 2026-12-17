@@ -93,6 +93,8 @@ $result = $stmt->get_result();
 
 $rows = [];
 while ($row = $result->fetch_assoc()) {
+    // Stored in UTC; the file says what the Activity page says (#1232).
+    $row['Timestamp'] = \Portal\Core\I18n::formatMoment($row['Timestamp'] ?? null, 'Y-m-d H:i:s');
     $rows[] = $row;
 }
 $stmt->close();

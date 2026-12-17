@@ -178,7 +178,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <a href="<?php echo htmlspecialchars(Site::url('assets/item'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $reportAssetId; ?>" class="text-decoration-none">
                         <strong><?php echo htmlspecialchars((string) $report['assetName'], ENT_QUOTES, 'UTF-8'); ?></strong>
                     </a>
-                    <br><small class="text-muted"><?php echo htmlspecialchars((string) $report['createdAt'], ENT_QUOTES, 'UTF-8'); ?></small>
+                    <br><small class="text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $report['createdAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
                 </div>
                 <div class="col-6 col-md-3">
                     <?php echo $report['reporterName'] !== null

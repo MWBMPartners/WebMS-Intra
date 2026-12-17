@@ -21,8 +21,31 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Settings has been redesigned. It now opens on a few topics (Our church, People and signing in, Calendar and rotas
+  and so on), and each setting is a plain question with a switch, a list or a number box, with one Save button per
+  topic and a search box. Every setting is still there under Advanced. A value that cannot work, such as a shortest
+  password of "twelve", is refused with a sentence saying what to type instead.
 - The public folder inside the installation zip is now called public_html, as hosting companies usually call it,
   and the installation guide starts with a picture of which folders are public and which are private.
+- "Reason for cancelling or postponing" now appears only when the event is being cancelled or postponed. Some
+  other boxes that only apply to one choice (repeat options, recurring task details and the like) now appear
+  only for that choice.
+- The sections on the Settings page open and close again when you tap their headings.
+- Lists no longer cut off their last column (usually the buttons) on a computer screen, for example on Admin,
+  Migrations and on Settings. Several other places where long names, e-mail addresses, rows of buttons or tables
+  were cut off or made a page scroll sideways are fixed as well.
+- The small logo beside your organisation's name at the top of each page is no longer squashed: the built-in logos show their square emblem there, and your own logo keeps its shape.
+- In dark mode the logo can be read: the built-in logos switch to a version with light lettering by themselves. You can upload a light version of your own logo at Admin, Organisations, Edit ("Logo for dark backgrounds"); without one, your logo is shown on a light patch in dark mode.
+- The copyright line at the foot of each page now shows your organisation's name. It used to say "Organisation". A different copyright name typed at Admin, Organisations is still used.
+- At the top of every page you can now show your logo on its own, without your organisation's name beside it. Choose it at Admin, Organisations, Edit: "At the top of every page, show". If no logo is uploaded, or it cannot be loaded, the name is shown as before.
+- "Name who is responsible for personal data" in the setup list now opens a short form of its own: the responsible
+  organisation, an optional contact person (a leadership role, one of your people, or a typed name) and the e-mail
+  address shown on the Privacy page. Other "change this in Settings" links open Settings at the right setting.
+- Statuses, payment methods and similar words across the portal now read in plain English (for example "In progress"
+  instead of "in_progress"), the activity log and audit trail name their entries in words, and messages that mention
+  a setting give its name as well as its technical ID.
+- The Settings page now gives every setting a plain-English name and a sentence saying what it does, with the technical ID in small type underneath. You can search by name, description or ID.
+- Times are shown on your organisation's clock. On hosting whose database runs on another time zone (DreamHost runs on Californian time) the activity log and other pages showed times hours out. Times recorded before this update on such hosting still read a few hours out.
 - Security hardening in the report builder: values are no longer put into the page as HTML where they could have been read as markup.
 - Saving a worship presentation no longer unties it from its event when that event has since been removed
   from the calendar or came from another calendar.

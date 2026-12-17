@@ -142,6 +142,6 @@ We handle personal data under the UK GDPR and the Data Protection Act 2018.</p>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'outside-services-notice.php'; ?>
 
 <h3>Contact</h3>
-<p>Data protection enquiries: <?php if ($contact !== ''): ?><a href="mailto:<?php echo htmlspecialchars($contact, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($contact, ENT_QUOTES, 'UTF-8'); ?></a><?php elseif (App::isAdmin() === true): ?><em>Only administrators see this: no erasure contact is set. Set it in Admin, Settings.</em><?php else: ?>please ask the organisation that runs this portal.<?php endif; ?></p>
+<p>Data protection enquiries: <?php if ($contact !== ''): ?><a href="mailto:<?php echo htmlspecialchars($contact, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($contact, ENT_QUOTES, 'UTF-8'); ?></a><?php elseif (App::isAdmin() === true): ?><em>Only administrators see this: no erasure contact is set. <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('settings') . '?find=privacy.erasureContact', ENT_QUOTES, 'UTF-8'); ?>">Set it in Admin, Settings</a>.</em><?php else: ?>please ask the organisation that runs this portal.<?php endif; ?></p>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

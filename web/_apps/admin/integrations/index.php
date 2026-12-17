@@ -408,7 +408,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body">
         <p class="text-secondary small mb-3">
             These settings control end-user login via Microsoft 365. Configure them in
-            <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a> or <code>tblSettings</code>.
+            <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a>.
         </p>
         <div class="portal-data-list">
             <?php foreach ($ms365OAuthStatus as $item): ?>
@@ -569,7 +569,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h6 class="border-bottom pb-2 mb-3 mt-4"><i class="fa-solid fa-users-rectangle me-2" aria-hidden="true"></i>Shared-Mailbox Sending</h6>
         <p class="text-secondary small mb-3">
             When set, Graph <code>sendMail</code> is routed through this shared mailbox instead of
-            <code>mail.defaultFromAddress</code> — same app-only client-credentials token, with an
+            <?php echo \Portal\Core\SettingLabels::mention('mail.defaultFromAddress'); ?> — same app-only client-credentials token, with an
             explicit <code>from</code> identity. Leave the mailbox blank to keep today's direct-send
             behaviour (this feature is OFF by default — empty mailbox = off, no separate toggle).
         </p>
@@ -597,8 +597,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php echo htmlspecialchars(strtoupper((string) $lastSend['status']), ENT_QUOTES, 'UTF-8'); ?>
                         </span>
                         <span class="text-muted small ms-2">
-                            <?php echo htmlspecialchars((string) $lastSend['provider'], ENT_QUOTES, 'UTF-8'); ?>
-                            &middot; <?php echo htmlspecialchars((string) $lastSend['sentAt'], ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $lastSend['provider']), ENT_QUOTES, 'UTF-8'); ?>
+                            &middot; <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $lastSend['sentAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ((string) $lastSend['status'] === 'failed' && (string) $lastSend['errorCode'] !== ''): ?>
                                 &middot; <code><?php echo htmlspecialchars((string) $lastSend['errorCode'], ENT_QUOTES, 'UTF-8'); ?></code>
                             <?php endif; ?>
@@ -622,14 +622,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="email" class="form-control form-control-sm" id="ms365_shared_mailbox" name="sharedMailbox"
                        placeholder="office@example.org"
                        value="<?php echo htmlspecialchars($sharedMailboxAddr, ENT_QUOTES, 'UTF-8'); ?>">
-                <div class="form-text small">Blank keeps sending from <code>mail.defaultFromAddress</code> (today's behaviour).</div>
+                <div class="form-text small">Blank keeps sending from <?php echo \Portal\Core\SettingLabels::mention('mail.defaultFromAddress'); ?> (today's behaviour).</div>
             </div>
             <div class="col-12 col-md-6">
                 <label for="ms365_shared_mailbox_name" class="form-label small fw-semibold">Display name</label>
                 <input type="text" class="form-control form-control-sm" id="ms365_shared_mailbox_name" name="sharedMailboxName"
                        placeholder="Church Office"
                        value="<?php echo htmlspecialchars($sharedMailboxName, ENT_QUOTES, 'UTF-8'); ?>">
-                <div class="form-text small">Falls back to <code>mail.defaultFromName</code> when left blank.</div>
+                <div class="form-text small">Falls back to <?php echo \Portal\Core\SettingLabels::mention('mail.defaultFromName'); ?> when left blank.</div>
             </div>
             <div class="col-12 col-md-6">
                 <div class="form-check mt-2">
@@ -1004,7 +1004,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <p class="mb-2">For <strong>end-user OAuth login</strong>, the Azure AD app registration needs:</p>
             <ul class="mb-3">
                 <li>API Permissions: <code>openid</code>, <code>email</code>, <code>profile</code>, <code>offline_access</code>, <code>User.Read</code> (Delegated)</li>
-                <li>Redirect URI configured to match <code>auth.ms365.enduser.redirectURI</code></li>
+                <li>Redirect URI configured to match <?php echo \Portal\Core\SettingLabels::mention('auth.ms365.enduser.redirectURI'); ?></li>
             </ul>
             <p class="mb-2">For <strong>app-level Graph API email</strong> (#234 — direct or shared-mailbox), the Azure AD app needs:</p>
             <ul class="mb-3">
@@ -1016,7 +1016,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         Application Access Policy</a> (or its RBAC-for-Applications successor) scoped to the shared
                     mailbox is strongly recommended once one is configured below</li>
                 <li>Set the <strong>Shared-Mailbox Sending</strong> fields above (in the MS365 Graph API card) to
-                    route through a dedicated shared mailbox instead of <code>mail.defaultFromAddress</code> — see
+                    route through a dedicated shared mailbox instead of <?php echo \Portal\Core\SettingLabels::mention('mail.defaultFromAddress'); ?> — see
                     <a href="<?php echo htmlspecialchars(Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>#ms365-shared-mailbox">the admin guide</a> for the full owner runbook</li>
             </ul>
             <p class="mb-2">For <strong>Google Workspace email sending</strong> (Gmail API via service account):</p>
@@ -1026,7 +1026,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <li>Enable domain-wide delegation on the service account</li>
                 <li>In Google Workspace Admin Console, authorise the service account client ID with scope: <code>https://www.googleapis.com/auth/gmail.send</code></li>
                 <li>Upload the JSON key file to <code>_auth_keys/</code> on the server</li>
-                <li>Set <code>mail.google.serviceAccountKeyFile</code> to the filename and <code>mail.google.delegateUser</code> to the sender address</li>
+                <li>Set <?php echo \Portal\Core\SettingLabels::mention('mail.google.serviceAccountKeyFile'); ?> to the filename and <?php echo \Portal\Core\SettingLabels::mention('mail.google.delegateUser'); ?> to the sender address</li>
             </ul>
         </div>
     </div>

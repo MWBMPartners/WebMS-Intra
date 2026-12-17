@@ -287,7 +287,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ?>
             <div class="portal-data-row <?php echo $isResolved ? 'opacity-50' : ''; ?>">
                 <div class="col-12">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div class="d-flex flex-wrap gap-1 justify-content-between align-items-start mb-2">
                         <div>
                             <span class="badge bg-<?php echo $severityClass; ?> me-1">
                                 <?php echo htmlspecialchars($row['errorSeverity'], ENT_QUOTES, 'UTF-8'); ?>
@@ -309,12 +309,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <small class="text-muted text-nowrap ms-2">
                             #<?php echo (int) $row['errorID']; ?>
                             &middot;
-                            <?php echo htmlspecialchars($row['createdAt'], ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($row['createdAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                         </small>
                     </div>
 
                     <!-- 📝 Error title -->
-                    <div class="fw-semibold mb-1">
+                    <div class="fw-semibold mb-1 text-break">
                         <?php echo htmlspecialchars($row['errorTitle'] ?? '(no title)', ENT_QUOTES, 'UTF-8'); ?>
                     </div>
 
@@ -340,7 +340,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <span><i class="fa-solid fa-globe me-1"></i><?php echo htmlspecialchars($row['visitorIP'], ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>
                         <?php if ($row['requestURL'] !== null && $row['requestURL'] !== ''): ?>
-                            <span><i class="fa-solid fa-link me-1"></i><?php echo htmlspecialchars($row['requestURL'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="text-break"><i class="fa-solid fa-link me-1"></i><?php echo htmlspecialchars($row['requestURL'], ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>
                     </div>
 

@@ -1080,7 +1080,7 @@ $csrf = Auth::csrfToken();
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
         <h1 class="mb-1"><i class="fa-solid fa-database me-2"></i>Backup Management</h1>
-        <p class="text-secondary mb-0">Snapshots of every <code>tbl*</code> table, kept in the private <code>_backups</code> folder, which sits beside the web folder rather than inside it.</p>
+        <p class="text-secondary mb-0">Snapshots of the whole database, kept in the private <code>_backups</code> folder, which sits beside the web folder rather than inside it.</p>
     </div>
     <div>
         <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup-check'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm me-1">Freshness check</a>
@@ -1096,7 +1096,7 @@ $csrf = Auth::csrfToken();
     <?php // 🧾 #922: the last whole restore, from its activity-log line. See where $lastRestore is read. ?>
     <div class="alert alert-<?php echo $lastRestore['activityType'] === 'BackupRestored' ? 'info' : 'danger'; ?>" id="last-whole-restore" role="status">
         <strong>The last whole restore</strong>
-        (<?php echo htmlspecialchars((string) $lastRestore['timestamp'], ENT_QUOTES, 'UTF-8'); ?><?php if (($lastRestore['fullName'] ?? '') !== ''): ?>, by <?php echo htmlspecialchars((string) $lastRestore['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>):
+        (<?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $lastRestore['timestamp'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?><?php if (($lastRestore['fullName'] ?? '') !== ''): ?>, by <?php echo htmlspecialchars((string) $lastRestore['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>):
         <?php echo htmlspecialchars((string) $lastRestore['activityDescription'], ENT_QUOTES, 'UTF-8'); ?>
         <?php // A FAILED restore changed nothing and signed nobody out, so it is never given the signing-out sentence (#922 round 3). ?>
         <?php if ($lastRestore['activityType'] === 'BackupRestored'): ?>

@@ -99,7 +99,7 @@ class Zoom
         }
 
         $access = $row['accessTokenEnc'] !== null ? decrypt_setting((string) $row['accessTokenEnc']) : '';
-        $expiresAt = $row['accessTokenExpiresAt'] !== null ? (int) strtotime((string) $row['accessTokenExpiresAt']) : 0;
+        $expiresAt = $row['accessTokenExpiresAt'] !== null ? (int) I18n::momentTimestamp((string) $row['accessTokenExpiresAt']) : 0;
 
         // 60-second skew margin so we never present a token that's about to expire mid-request.
         if ($access === '' || $expiresAt - time() < 60) {

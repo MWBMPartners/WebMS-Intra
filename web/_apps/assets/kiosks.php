@@ -166,7 +166,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-4">
                     <strong><?php echo htmlspecialchars((string) $t['label'], ENT_QUOTES, 'UTF-8'); ?></strong>
                     <br><small class="text-muted">
-                        Registered <?php echo htmlspecialchars(date('d M Y', strtotime((string) $t['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        Registered <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $t['createdAt'], 'd M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($t['createdByName'])): ?>
                             by <?php echo htmlspecialchars((string) $t['createdByName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
@@ -179,7 +179,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-3 small text-muted">
                     <?php echo $t['lastSeenAt'] !== null
-                        ? htmlspecialchars(date('d M Y H:i', strtotime((string) $t['lastSeenAt'])), ENT_QUOTES, 'UTF-8')
+                        ? htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $t['lastSeenAt'], 'd M Y H:i'), ENT_QUOTES, 'UTF-8')
                         : 'Never'; ?>
                 </div>
                 <div class="col-3 text-end">

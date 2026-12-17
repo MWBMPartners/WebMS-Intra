@@ -175,7 +175,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-12 col-md-2">
                 <span class="d-md-none fw-semibold">Added: </span>
-                <small><?php echo htmlspecialchars($member['addedAt'], ENT_QUOTES, 'UTF-8'); ?></small>
+                <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($member['addedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
             </div>
             <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">
                 <?php if (AccountGuard::verdict((int) $member['userID'], AccountGuard::REACH_THIS_ORG) === AccountGuard::ALLOW): ?>

@@ -399,6 +399,27 @@ final class DbServer
 
         self::makeStrict($db);
 
+        // 🕰️ Every connection speaks UTC (#1232). A DATETIME column filled by
+        //    NOW() or DEFAULT CURRENT_TIMESTAMP holds the SESSION's clock, so
+        //    without this it holds whatever zone the hosting company set the
+        //    database server to — on DreamHost that is America/Los_Angeles,
+        //    and a UK organisation saw 14:32 for something done at 22:32.
+        //
+        //    The rule that follows: a moment in the database is UTC, and it is
+        //    turned into the organisation's clock only when it is shown
+        //    (I18n::formatMoment()). NEVER set this to an organisation's zone:
+        //    one database serves many organisations, a scheduled job works for
+        //    several in one run, and rows written under different zones could
+        //    never be told apart afterwards.
+        //
+        //    A refusal is fatal rather than logged. Carrying on would write
+        //    moments in the server's zone beside moments in UTC, silently and
+        //    for ever. '+00:00' needs no time-zone tables, so every MySQL and
+        //    MariaDB accepts it.
+        if ($db->query("SET time_zone = '+00:00'") === false) {
+            throw new \RuntimeException('The database would not set this connection\'s time zone to UTC');
+        }
+
         return $db;
     }
 

@@ -90,10 +90,10 @@ $csrf = Auth::csrfToken();
         <?php foreach ($rows as $r):
             $statusBadge = $r['status'] === 'active' ? 'bg-warning' : 'bg-secondary';
             $assignedAtFmt = $r['assignedAt'] !== null
-                ? date('j M Y', strtotime((string) $r['assignedAt']))
+                ? \Portal\Core\I18n::formatMoment((string) $r['assignedAt'], 'j M Y')
                 : '—';
             $lastPrayedFmt = $r['partnerLastPrayedAt'] !== null
-                ? date('j M Y, H:i', strtotime((string) $r['partnerLastPrayedAt']))
+                ? \Portal\Core\I18n::formatMoment((string) $r['partnerLastPrayedAt'], 'j M Y, H:i')
                 : null;
             $requestId = (int) $r['requestID'];
         ?>
@@ -149,7 +149,7 @@ $csrf = Auth::csrfToken();
                 </div>
                 <div class="portal-data-row-aside">
                     <span class="badge <?php echo $statusBadge; ?>">
-                        <?php echo htmlspecialchars(ucfirst((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?>
                     </span>
                 </div>
             </div>

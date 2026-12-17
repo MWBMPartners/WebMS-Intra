@@ -317,12 +317,12 @@ if (isset($_SESSION['webhook_secret_minted']) === true) {
                         <br>
                         events: <code><?php echo htmlspecialchars((string) $w['eventTypes'], ENT_QUOTES, 'UTF-8'); ?></code>
                         &middot;
-                        created <?php echo htmlspecialchars(date('j M Y', strtotime((string) $w['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        created <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $w['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (empty($w['creatorName']) === false): ?>
                             by <?php echo htmlspecialchars((string) $w['creatorName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
                         <?php if (empty($w['lastDeliveryAt']) === false): ?>
-                            <br>last delivery <?php echo htmlspecialchars(date('j M, H:i', strtotime((string) $w['lastDeliveryAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            <br>last delivery <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $w['lastDeliveryAt'], 'j M, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php else: ?>
                             <br><span class="text-muted">no deliveries yet</span>
                         <?php endif; ?>
@@ -376,9 +376,9 @@ if (isset($_SESSION['webhook_secret_minted']) === true) {
                             &middot; HTTP <?php echo (int) $d['responseCode']; ?>
                         <?php endif; ?>
                         <?php if (empty($d['lastAttemptAt']) === false): ?>
-                            &middot; last attempt <?php echo htmlspecialchars(date('j M, H:i', strtotime((string) $d['lastAttemptAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            &middot; last attempt <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $d['lastAttemptAt'], 'j M, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
-                        &middot; queued <?php echo htmlspecialchars(date('j M, H:i', strtotime((string) $d['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        &middot; queued <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $d['createdAt'], 'j M, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php
                         // Only a word from the fixed list above; never the column's own text.
                         $reasonKey = (string) ($d['responseSnippet'] ?? '');

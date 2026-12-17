@@ -189,7 +189,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="col-md-3"><?php echo htmlspecialchars((string) $p['title'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3"><?php echo htmlspecialchars($donor, ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $p['amountPence'], (string) $p['currency']), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('j M', (int) strtotime((string) $p['pledgedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['pledgedAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2 text-end">
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('projects/fulfil'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
@@ -229,7 +229,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             ?>
                 <div class="row py-2 border-bottom align-items-center small">
                     <div class="col-md-4"><a href="<?php echo htmlspecialchars(Site::url('projects/manage'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo urlencode((string) $r['slug']); ?>"><strong><?php echo htmlspecialchars((string) $r['title'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
-                    <div class="col-md-2"><span class="badge bg-secondary"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                    <div class="col-md-2"><span class="badge bg-secondary"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                     <div class="col-md-3">
                         <div class="progress" style="height:6px;"><div class="progress-bar bg-success" style="width: <?php echo $pct; ?>%;"></div></div>
                         <small class="text-muted"><?php echo $pct; ?>% · <?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $r['raised'], (string) $r['currency']), ENT_QUOTES, 'UTF-8'); ?> of <?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $target, (string) $r['currency']), ENT_QUOTES, 'UTF-8'); ?></small>

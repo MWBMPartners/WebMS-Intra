@@ -69,7 +69,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="card-body d-flex flex-column">
                         <h2 class="h6 mb-1"><?php echo htmlspecialchars((string) $p['name'], ENT_QUOTES, 'UTF-8'); ?></h2>
                         <p class="small text-muted mb-2">
-                            <?php echo htmlspecialchars((string) $p['kind'], ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $p['kind']), ENT_QUOTES, 'UTF-8'); ?>
                             &middot; <?php echo (int) $p['totalDays']; ?> days
                         </p>
                         <?php if (($p['description'] ?? '') !== ''): ?>

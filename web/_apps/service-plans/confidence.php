@@ -53,8 +53,8 @@ if (ServicePlanAccess::mayWatchMonitor($mysqli, $planId, $siteId) === false) {
     exit();
 }
 
-$startedAt = $plan['startedAt'] !== null ? (int) strtotime((string) $plan['startedAt']) : 0;
-$closedAt  = $plan['closedAt']  !== null ? (int) strtotime((string) $plan['closedAt'])  : 0;
+$startedAt = $plan['startedAt'] !== null ? (int) \Portal\Core\I18n::momentTimestamp((string) $plan['startedAt']) : 0;
+$closedAt  = $plan['closedAt']  !== null ? (int) \Portal\Core\I18n::momentTimestamp((string) $plan['closedAt'])  : 0;
 $title     = (string) $plan['title'];
 $nonce     = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
 ?><!doctype html>

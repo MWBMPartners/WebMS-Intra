@@ -1113,7 +1113,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <tr>
                                         <td><?php echo $i + 1; ?></td>
                                         <td><code><?php echo htmlspecialchars($m['filename'], ENT_QUOTES, 'UTF-8'); ?></code></td>
-                                        <td class="text-muted"><?php echo htmlspecialchars($m['executedAt'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td class="text-muted"><?php echo htmlspecialchars($m['executedAt'] . ' UTC', ENT_QUOTES, 'UTF-8'); ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>

@@ -96,7 +96,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-lg-8">
         <h1 class="mb-2"><?php echo htmlspecialchars((string) $project['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
         <?php if ((string) $project['status'] !== 'active'): ?>
-            <span class="badge bg-secondary mb-3"><?php echo htmlspecialchars((string) $project['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+            <span class="badge bg-secondary mb-3"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $project['status']), ENT_QUOTES, 'UTF-8'); ?></span>
         <?php endif; ?>
         <?php if (($project['coverImagePath'] ?? '') !== ''): ?>
             <img src="<?php echo htmlspecialchars((string) $project['coverImagePath'], ENT_QUOTES, 'UTF-8'); ?>" class="img-fluid rounded mb-3" alt="">
@@ -119,7 +119,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($updates as $u): ?>
                 <div class="card mb-2"><div class="card-body">
                     <div class="small text-muted mb-2">
-                        <?php echo htmlspecialchars(date('j M Y', (int) strtotime((string) $u['postedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $u['postedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (($u['fullName'] ?? '') !== ''): ?> · <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
                     </div>
                     <?php echo Markdown::render((string) $u['content'], ['allow_links' => true]); ?>

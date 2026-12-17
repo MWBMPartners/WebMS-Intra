@@ -204,7 +204,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($activityTypes as $t): ?>
                 <option value="<?php echo htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); ?>"
                     <?php echo ($filterType === $t) ? 'selected' : ''; ?>>
-                    <?php echo htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\PlainLabels::eventType((string) $t), ENT_QUOTES, 'UTF-8'); ?>
                 </option>
             <?php endforeach; ?>
         </select>
@@ -256,12 +256,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="portal-data-row">
                 <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Time: </span>
-                    <small><?php echo htmlspecialchars($row['timestamp'] ?? '', ENT_QUOTES, 'UTF-8'); ?></small>
+                    <small><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($row['timestamp'] ?? '', 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
                 </div>
                 <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Type: </span>
                     <span class="badge bg-<?php echo $typeClass; ?>">
-                        <?php echo htmlspecialchars($row['activityType'] ?? '', ENT_QUOTES, 'UTF-8'); ?>
+                        <span title="<?php echo htmlspecialchars($row['activityType'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::eventType((string) ($row['activityType'] ?? '')), ENT_QUOTES, 'UTF-8'); ?></span>
                     </span>
                 </div>
                 <div class="col-12 col-md-2">

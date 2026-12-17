@@ -1049,7 +1049,7 @@ function fingerprintOnPage(string $page): string
 /** The general Settings page as one browser sees it. */
 function settingsPage(string $jar, string $ip): string
 {
-    return req($jar, 'GET', '/settings', null, $ip)['body'];
+    return req($jar, 'GET', '/settings?topic=advanced', null, $ip)['body'];
 }
 
 /** What the general Settings page says at its top after a save or a delete: [kind, words]. ['', ''] when it says nothing. */

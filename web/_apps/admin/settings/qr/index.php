@@ -320,7 +320,7 @@ $readOnlyAttr = $mayChangePortalWideSettings === false ? ' disabled' : '';
                 </div>
             </div>
 
-            <div class="card mb-3">
+            <div class="card mb-3" data-portal-show-when="provider=cuercode">
                 <div class="card-body">
                     <h2 class="h6">CueRCode credentials</h2>
                     <p class="form-text mb-2">Required only when provider = CueRCode.</p>

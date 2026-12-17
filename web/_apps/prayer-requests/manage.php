@@ -163,7 +163,8 @@ $csrf = Auth::csrfToken();
             $anonContactName  = (string) ($req['submitterName']  ?? '');
             $anonContactEmail = (string) ($req['submitterEmail'] ?? '');
             ?>
-            <div class="portal-data-row">
+            <?php // `flex-md-wrap gap-md-0`: the Partner control below the columns takes a line of its own. ?>
+            <div class="portal-data-row flex-md-wrap gap-md-0">
                 <div class="col-12 col-md-4">
                     <strong>
                         <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $req['requestID']; ?>">
@@ -213,7 +214,7 @@ $csrf = Auth::csrfToken();
                     <?php endif; ?>
                 </div>
                 <div class="col-6 col-md-2 small text-muted">
-                    <?php echo htmlspecialchars(date('Y-m-d H:i', strtotime((string) $req['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $req['createdAt'], 'Y-m-d H:i'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
                 <div class="col-6 col-md-2 text-end">
                     <div class="btn-group btn-group-sm" role="group">

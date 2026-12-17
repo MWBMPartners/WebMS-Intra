@@ -140,7 +140,7 @@ $pledgeRows      = [];
 foreach ($openPledges as $p) {
     // pledgeStart = max(campaign.startDate, DATE(pledge.createdAt)) — a
     // pledge made after the campaign opened only owes from when it was made.
-    $pledgeStart = max((string) $campaign['startDate'], date('Y-m-d', (int) strtotime((string) $p['createdAt'])));
+    $pledgeStart = max((string) $campaign['startDate'], \Portal\Core\I18n::formatMoment((string) $p['createdAt'], 'Y-m-d'));
     $expected    = Giving::pledgeExpectedToDate((int) $p['amountPence'], (string) $p['paymentSchedule'], $pledgeStart, $asOf);
     $paid        = $paidByPledge[(int) $p['pledgeID']] ?? 0;
     $onSchedule  = $paid >= $expected;
@@ -169,7 +169,7 @@ $perScheduleSums       = ['one-off' => 0, 'weekly' => 0, 'monthly' => 0];
 if ($campaign['endDate'] !== null) {
     $sum = 0;
     foreach ($openPledges as $p) {
-        $pledgeStart = max((string) $campaign['startDate'], date('Y-m-d', (int) strtotime((string) $p['createdAt'])));
+        $pledgeStart = max((string) $campaign['startDate'], \Portal\Core\I18n::formatMoment((string) $p['createdAt'], 'Y-m-d'));
         $sum += Giving::pledgeExpectedToDate((int) $p['amountPence'], (string) $p['paymentSchedule'], $pledgeStart, (string) $campaign['endDate']);
     }
     $totalPledgedByEndDate = $sum;
@@ -396,7 +396,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="portal-data-row">
                             <div class="col-12 col-md-2"><?php echo htmlspecialchars(date('d/m/Y', (int) strtotime((string) $g['donatedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-12 col-md-4"><?php echo htmlspecialchars((string) $g['donor'], ENT_QUOTES, 'UTF-8'); ?></div>
-                            <div class="col-12 col-md-3 text-muted"><?php echo htmlspecialchars((string) $g['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                            <div class="col-12 col-md-3 text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $g['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                             <div class="col-12 col-md-3 text-md-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $g['amountPence'], (string) ($g['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                         </div>
                     <?php endforeach; ?>

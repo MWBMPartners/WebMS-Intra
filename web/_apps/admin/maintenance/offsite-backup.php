@@ -548,8 +548,8 @@ if ($scriptExists === true && $scriptReadsSettings === false):
         <?php if ($last !== null): ?>
             <div class="h4 mb-0">
                 <?php $cls = match ((string) $last['status']) { 'success' => 'success', 'skipped' => 'secondary', default => 'danger' }; ?>
-                <span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $last['status'], ENT_QUOTES, 'UTF-8'); ?></span>
-                <small class="text-muted"><?php echo htmlspecialchars((string) $last['runAt'], ENT_QUOTES, 'UTF-8'); ?></small>
+                <span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $last['status']), ENT_QUOTES, 'UTF-8'); ?></span>
+                <small class="text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $last['runAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></small>
             </div>
         <?php else: ?>
             <div class="h4 mb-0 text-muted">never</div>
@@ -740,7 +740,7 @@ if ($scriptExists === true && $scriptReadsSettings === false):
                     </div>
                 <?php endif; ?>
             </div>
-            <div class="col-md-2 d-flex align-items-end">
+            <div class="col-md-2 d-flex flex-wrap align-items-end">
                 <div class="form-check me-3">
                     <input type="checkbox" class="form-check-input" id="osEnabled" name="enabled" value="1" <?php echo $enabled === true ? 'checked' : ''; ?><?php echo $readOnlyAttr; ?>>
                     <label class="form-check-label" for="osEnabled">Enabled</label>
@@ -813,12 +813,12 @@ if ($scriptExists === true && $scriptReadsSettings === false):
                             $cls = match ((string) $r['status']) { 'success' => 'success', 'skipped' => 'secondary', default => 'danger' };
                         ?>
                             <tr>
-                                <td><?php echo htmlspecialchars((string) $r['runAt'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['runAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php echo htmlspecialchars((string) $r['triggeredBy'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><code><?php echo htmlspecialchars((string) ($r['snapshotName'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code></td>
                                 <td><?php echo $r['bundleSize'] !== null ? round(((int) $r['bundleSize']) / (1024 * 1024), 1) . ' MB' : '—'; ?></td>
                                 <td><?php echo $r['durationSec'] !== null ? ((int) $r['durationSec']) . 's' : '—'; ?></td>
-                                <td><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                <td><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                                     <?php if (($r['errorMsg'] ?? '') !== ''): ?>
                                         <div class="small text-muted"><?php echo htmlspecialchars((string) $r['errorMsg'], ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>

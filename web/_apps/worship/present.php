@@ -108,7 +108,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="container-fluid py-2">
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h1 class="h5 mb-0"><i class="fa-solid fa-tv me-1 text-primary"></i><?php echo htmlspecialchars((string) $plan['name'], ENT_QUOTES, 'UTF-8'); ?></h1>
-        <div class="small text-muted">
+        <div class="small text-muted text-break">
             Display URL:
             <code class="bg-light p-1"><?php echo htmlspecialchars($displayUrl, ENT_QUOTES, 'UTF-8'); ?></code>
             <button type="button" class="btn btn-sm btn-link p-0 ms-1" id="copyDisplayUrl" data-copy-text="<?php echo htmlspecialchars($displayUrl, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-copy"></i></button>

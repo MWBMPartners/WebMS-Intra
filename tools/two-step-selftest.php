@@ -2544,9 +2544,9 @@ ok('K40b ...and so are the options for ADDING a passkey, for a member signed in,
 $rpRowId  = (int) (one("SELECT settingID FROM tblSettings WHERE settingKey = 'auth.webauthn.rpID' AND siteID IS NULL")['settingID'] ?? 0);
 [$vicJar] = passwordStep('vic', ip(131));
 $k41Save  = static function (string $value) use ($vicJar, $rpRowId): array {
-    $page = req($vicJar, 'GET', '/settings', null, ip(131));
+    $page = req($vicJar, 'GET', '/settings?topic=advanced', null, ip(131));
     $save = req($vicJar, 'POST', '/settings/save', ['csrf_token' => token($page['body']), 'settingID' => (string) $rpRowId, 'settingKey' => 'auth.webauthn.rpID', 'settingValue' => $value], ip(131));
-    $back = req($vicJar, 'GET', '/settings', null, ip(131));
+    $back = req($vicJar, 'GET', '/settings?topic=advanced', null, ip(131));
 
     return ['save' => $save, 'flash' => $back['body'], 'stored' => (string) (one('SELECT settingValue FROM tblSettings WHERE settingID = ?', 'i', [$rpRowId])['settingValue'] ?? '?')];
 };
@@ -2689,9 +2689,9 @@ ok('K52 PLANT, an organisation\'s row allowed to win over the installation\'s: t
 //     only this refusal produces, and K54 proves the message goes without it.
 //     The case where the installation-wide row has been removed is not driven.
 $k53Add = static function () use ($vicJar): array {
-    $page = req($vicJar, 'GET', '/settings', null, ip(131));
+    $page = req($vicJar, 'GET', '/settings?topic=advanced', null, ip(131));
     $save = req($vicJar, 'POST', '/settings/save', ['csrf_token' => token($page['body']), 'settingKey' => 'auth.webauthn.rpID', 'settingValue' => 'passkeys.example.org'], ip(131));
-    $back = req($vicJar, 'GET', '/settings', null, ip(131));
+    $back = req($vicJar, 'GET', '/settings?topic=advanced', null, ip(131));
 
     return ['save' => $save, 'flash' => $back['body'], 'orgRows' => (int) (one("SELECT COUNT(*) AS n FROM tblSettings WHERE settingKey = 'auth.webauthn.rpID' AND siteID IS NOT NULL")['n'] ?? -1)];
 };

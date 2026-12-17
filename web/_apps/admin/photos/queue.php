@@ -83,7 +83,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-md-9">
                     <div class="row mb-2 small">
                         <div class="col-md-6"><strong>By:</strong> <?php echo htmlspecialchars((string) ($p['fullName'] ?? 'unknown'), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-6"><strong>Uploaded:</strong> <?php echo htmlspecialchars((string) $p['createdAt'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-6"><strong>Uploaded:</strong> <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['createdAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-6"><strong>File:</strong> <?php echo htmlspecialchars((string) ($p['originalFilename'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> · <?php echo (int) ($p['widthPx'] ?? 0); ?>×<?php echo (int) ($p['heightPx'] ?? 0); ?></div>
                         <div class="col-md-6"><strong>Taken:</strong> <?php echo htmlspecialchars((string) ($p['takenAt'] ?? 'unknown'), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>

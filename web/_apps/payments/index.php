@@ -267,11 +267,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     };
                 ?>
                     <div class="row py-1 border-bottom small">
-                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('d/m H:i', (int) strtotime((string) $p['createdAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-2 text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $p['createdAt'], 'd/m H:i'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3"><?php echo htmlspecialchars((string) ($p['fullName'] ?? 'anon'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $p['purpose'], ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-2"><?php echo htmlspecialchars(\Portal\Core\Currency::format((int) $p['amountPence'], (string) ($p['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-2"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $p['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $p['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-1 text-end">
                             <?php if ((string) $p['status'] === 'succeeded'): ?>
                                 <form method="post" action="<?php echo htmlspecialchars(Site::url('payments/refund'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">

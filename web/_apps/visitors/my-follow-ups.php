@@ -70,8 +70,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card-body">
             <div class="portal-data-list">
                 <?php foreach ($rows as $r):
-                    $lastContact = $r['lastContactedAt'] !== null ? strtotime((string) $r['lastContactedAt']) : null;
-                    $firstVisit  = strtotime((string) $r['firstVisitedAt']);
+                    $lastContact = $r['lastContactedAt'] !== null ? \Portal\Core\I18n::momentTimestamp((string) $r['lastContactedAt']) : null;
+                    $firstVisit  = (int) \Portal\Core\I18n::momentTimestamp((string) $r['firstVisitedAt']);
                     $overdue = false;
                     if ($lastContact === null) {
                         // 🚨 #549's mistake 3: a day is 23 or 25 hours twice a
@@ -85,7 +85,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 ?>
                     <div class="row py-2 border-bottom align-items-center">
                         <div class="col-md-3"><a href="<?php echo htmlspecialchars(Site::url('visitors/profile'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $r['visitorID']; ?>"><strong><?php echo htmlspecialchars((string) $r['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
-                        <div class="col-md-2"><span class="badge bg-info text-dark"><?php echo htmlspecialchars((string) $r['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-info text-dark"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 small text-muted">
                             <?php
                             if ($r['lastContactedAt'] !== null) {

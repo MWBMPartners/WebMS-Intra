@@ -109,11 +109,12 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
     //    status is Cancelled or Postponed, emptied otherwise, at most
     //    `EventCancelReason::MAX_LENGTH` characters — lives in
     //    `Portal\Core\EventCancelReason`; this box only collects the words.
-    //    It is always drawn (no script hides it), so it works with scripts
-    //    off and the hint says when it is used. `maxlength` is a courtesy to
+    //    It is always drawn, and portal-actions.js hides it while the status is
+    //    anything else (`data-portal-show-when`). It is still sent while
+    //    hidden, and with scripts off it is simply shown. `maxlength` is a courtesy to
     //    whoever types; the handler refuses a longer one with the reason.
     ?>
-    <div class="col-12">
+    <div class="col-12" data-portal-show-when="status=cancelled,postponed">
         <label class="form-label" for="eventCancelReason">Reason for cancelling or postponing</label>
         <textarea class="form-control" id="eventCancelReason" name="cancelReason" rows="2"
                   maxlength="<?php echo (int) \Portal\Core\EventCancelReason::MAX_LENGTH; ?>"
@@ -292,13 +293,11 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
     //    bulk and is its own piece of work (#669); it is not offered here
     //    rather than half-offered.
     //
-    //    NO JAVASCRIPT, deliberately. Showing and hiding these boxes by
-    //    frequency would need a script, and a script written into a page must
-    //    carry the answer's own nonce or the browser refuses it silently and
-    //    the control does nothing while the page looks finished (#625). Every
-    //    box is shown instead, each saying which frequency it applies to, and
-    //    the save handler ignores the ones that do not apply. Plainer, and it
-    //    cannot fail quietly.
+    //    The boxes that only apply to some choices carry
+    //    `data-portal-show-when`, read by portal-actions.js (a script FILE, so
+    //    the nonce rule of #625 does not bite). With scripts off every box is
+    //    shown, each saying which frequency it applies to. Either way all of
+    //    them are sent, and the save handler ignores the ones that do not apply.
     $weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
     // 🧢 The two ceilings in force HERE. They are settings, not constants
@@ -359,20 +358,20 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
         </select>
     </div>
 
-    <div class="col-12 col-md-4">
+    <div class="col-12 col-md-4" data-portal-show-when="repeatFrequency=weekly,fortnightly,monthly,quarterly,yearly">
         <label class="form-label" for="repeatCount">Stop after this many dates</label>
         <input type="number" class="form-control" name="repeatCount" id="repeatCount" min="1"
                max="<?php echo (int) $repeatLimits['occurrences']; ?>" placeholder="e.g. 12">
         <div class="form-text">Leave empty to use the date below instead.</div>
     </div>
 
-    <div class="col-12 col-md-4">
+    <div class="col-12 col-md-4" data-portal-show-when="repeatFrequency=weekly,fortnightly,monthly,quarterly,yearly">
         <label class="form-label" for="repeatUntil">Or stop after this date</label>
         <input type="date" class="form-control" name="repeatUntil" id="repeatUntil">
         <div class="form-text">Leave both empty and dates are made up to the limits above.</div>
     </div>
 
-    <div class="col-12">
+    <div class="col-12" data-portal-show-when="repeatFrequency=weekly,fortnightly,monthly,quarterly,yearly">
         <label class="form-label">Which days &mdash; for every week or every two weeks</label>
         <div class="d-flex flex-wrap gap-3">
             <?php foreach ($weekdayNames as $dayNumber => $dayName): ?>
@@ -389,7 +388,7 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
         <div class="form-text">Tick none and it repeats on the same day of the week as the first date.</div>
     </div>
 
-    <div class="col-12 col-md-6">
+    <div class="col-12 col-md-6" data-portal-show-when="repeatFrequency=monthly,quarterly,yearly">
         <label class="form-label" for="repeatMonthlyMode">Which day of the month &mdash; for every month, three months or year</label>
         <select name="repeatMonthlyMode" id="repeatMonthlyMode" class="form-select">
             <option value="day">The same date each time (the 15th, say)</option>
@@ -401,7 +400,7 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
         </div>
     </div>
 
-    <div class="col-12 col-md-6">
+    <div class="col-12 col-md-6" data-portal-show-when="repeatFrequency=monthly,quarterly,yearly; repeatMonthlyMode=weekday">
         <label class="form-label" for="repeatWeekOfMonth">Which one, if you chose the same weekday</label>
         <select name="repeatWeekOfMonth" id="repeatWeekOfMonth" class="form-select">
             <option value="1">The first</option>

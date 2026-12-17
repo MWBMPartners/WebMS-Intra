@@ -75,7 +75,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="row py-2 border-bottom">
                     <div class="col-md-5"><a href="<?php echo htmlspecialchars(Site::url('projects/view'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo urlencode((string) $r['slug']); ?>"><strong><?php echo htmlspecialchars((string) $r['title'], ENT_QUOTES, 'UTF-8'); ?></strong></a></div>
                     <div class="col-md-2"><?php echo $sym . number_format(((int) $r['amountPence']) / 100, 2); ?></div>
-                    <div class="col-md-3 small text-muted"><?php echo htmlspecialchars(date('j M Y', (int) strtotime((string) $r['pledgedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="col-md-3 small text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['pledgedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-md-2 small">
                         <?php if ($r['fulfilledAt'] !== null): ?>
                             <span class="badge bg-success">Fulfilled</span>

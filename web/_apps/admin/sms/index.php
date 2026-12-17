@@ -207,9 +207,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="row py-1 border-bottom small">
                         <div class="col-md-2 text-muted"><?php echo htmlspecialchars(date('d/m H:i', (int) strtotime($shownAt)), ENT_QUOTES, 'UTF-8'); ?></div>
                         <div class="col-md-3"><?php echo htmlspecialchars((string) ($m['fullName'] ?? $m['recipientNumber']), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $m['category'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $m['category']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 text-truncate" title="<?php echo htmlspecialchars((string) $m['body'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(mb_substr((string) $m['body'], 0, 80), ENT_QUOTES, 'UTF-8'); ?></div>
-                        <div class="col-md-1"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars((string) $m['status'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-1"><span class="badge bg-<?php echo $cls; ?>"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $m['status']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-1 text-end small text-muted"><?php echo htmlspecialchars(\Portal\Core\ProviderSpend::spendWords($m['costCurrency'] === null ? null : (string) $m['costCurrency'], $m['costMillionths'] === null ? null : (int) $m['costMillionths']), ENT_QUOTES, 'UTF-8'); ?></div>
                     </div>
                 <?php endforeach; ?>

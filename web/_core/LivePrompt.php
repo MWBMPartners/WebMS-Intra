@@ -112,7 +112,7 @@ class LivePrompt
 
         $expirySeconds ??= (int) Settings::get('chat.promptDefaultExpirySecs', '300');
         $expirySeconds = max(30, min(3600, $expirySeconds));
-        $expiresAt = (new \DateTimeImmutable())->modify('+' . $expirySeconds . ' seconds')->format('Y-m-d H:i:s');
+        $expiresAt = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify('+' . $expirySeconds . ' seconds')->format('Y-m-d H:i:s');
 
         $bodyArg     = $body !== '' ? $body : null;
         $ctaLabelArg = $ctaLabel !== '' ? $ctaLabel : null;
@@ -146,6 +146,8 @@ class LivePrompt
             'ctaLabel'    => $ctaLabel,
             'ctaUrl'      => $ctaUrlValidated,
             'expiresAt'   => $expiresAt,
+            // What the Host Console shows: `expiresAt` itself is UTC (#1232).
+            'expiresAtLocal' => I18n::formatMoment($expiresAt, 'H:i'),
             'createdByID' => $createdById,
         ];
     }

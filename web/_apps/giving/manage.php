@@ -341,7 +341,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <span class="badge text-bg-info"><?php echo htmlspecialchars((string) $e['campaignName'], ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>
                     </div>
-                    <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) $e['method'], ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="col-md-2 text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $e['method']), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-md-2 text-muted"><?php echo htmlspecialchars((string) ($e['reference'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                     <div class="col-md-1 text-end"><strong><?php echo htmlspecialchars(Giving::formatAmount((int) $e['amountPence'], (string) ($e['currency'] ?? $currency)), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                     <div class="col-md-1 text-end">

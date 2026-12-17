@@ -212,7 +212,7 @@ $csrf = Auth::csrfToken();
 <div class="card mb-4">
     <div class="card-body">
         <h2 class="h6 mb-2">Organisation profile</h2>
-        <p class="small text-muted mb-2">Setting your organisation's industry filters the app list to relevant apps only. Setting key: <code>portal.industry</code>.</p>
+        <p class="small text-muted mb-2">Setting your organisation's industry filters the app list to relevant apps only.</p>
         <p class="mb-0">
             <strong>Current:</strong>
             <code><?php echo $orgIndustry !== '' ? htmlspecialchars($orgIndustry, ENT_QUOTES, 'UTF-8') : '(unset — all apps shown)'; ?></code>

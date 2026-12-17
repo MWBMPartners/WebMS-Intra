@@ -25638,3 +25638,26 @@ or a copied link would otherwise carry members-only events depending on who was 
 with `I18n::wallClockNow(Site::zoneFor(...))`, never with the server's now. The event form sends a hidden
 `registrationFields` marker; `save.php` writes the three columns only when the marker arrived, so a post from a form
 without the section cannot switch registration off (#667, #677).
+
+## The database session is UTC, and a moment is converted when it is shown (#1232)
+
+A MySQL session takes the server's zone unless told otherwise, and DreamHost's server is on
+America/Los_Angeles. `NOW()` wrote Californian times into `DATETIME` columns and pages printed them raw, so a UK
+organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server, where the two agree.
+
+- `DbServer::connect()` runs `SET time_zone = '+00:00'` and refuses the connection if it cannot. It is never set per
+  organisation: one connection serves several (a scheduled job), and stored values must mean one thing.
+- A MOMENT (when something happened or falls due) is UTC in the database. Show it with `I18n::formatMoment()`; read it
+  in PHP with `I18n::momentTimestamp()`, never a bare `strtotime()`, because PHP's default zone is the organisation's.
+  Write one with `gmdate()` or `NOW()`. A `datetime-local` box that sets one goes through
+  `I18n::momentFromLocalInput()` and `I18n::momentToLocalInput()`.
+- A TIME ON A CLOCK (an event's start, a booking, a registration window, a task reminder) is none of those things and
+  is untouched. A DATE column is untouched.
+- `CURDATE()` is now the UTC date. Where that would put the wrong date on something a person reads as theirs (an
+  expense claim's date, an online gift's date) the organisation's date is bound instead. Day groupings in reports,
+  daily caps and "still in date" comparisons are still UTC days.
+- **No migration converts existing rows.** A column does not say which zone wrote it, and there is one pilot. Its rows
+  from before this update read 8 hours out (7 in summer). Accepted.
+- To see this class of fault at all a test needs a server that is NOT on UTC. `tools/db-session-zone-selftest.php`
+  sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
+  zone looks right, so its main check compares with the real time, not with what was stored.

@@ -531,7 +531,7 @@ if ($latitude === null && $addressLine1 !== null && Geocoder::autoEnabled() === 
             (int) $placeNotAHome === 1 ? Geocoder::KIND_PUBLIC : Geocoder::KIND_HOME
         );
         if ($geo !== null) {
-            $geocodedAt    = date('Y-m-d H:i:s');
+            $geocodedAt    = gmdate('Y-m-d H:i:s');
             $geocodeSource = (string) ($geo['source'] ?? 'unknown');
             $gLat = (float) $geo['lat'];
             $gLng = (float) $geo['lng'];

@@ -754,7 +754,7 @@ head('C. Each page the fault was found on: reached, the control is drawn, and no
 $id = (string) BASE;
 // [address, who, what must be on the page (proof that the control or script this fault broke is really drawn)]
 $affected = [
-    ['/admin/settings', 'admin', 'id="settingsSearch"'], ['/admin/users', 'admin', 'id="rolesModal"'], ['/admin/roles', 'admin', 'id="editRoleModal"'],
+    ['/admin/settings?topic=advanced', 'admin', 'id="settingsSearch"'], ['/admin/users', 'admin', 'id="rolesModal"'], ['/admin/roles', 'admin', 'id="editRoleModal"'],
     ['/admin/departments', 'admin', 'id="editDeptModal"'], ['/admin/groups', 'admin', 'id="editGroupModal"'], ['/admin/sites', 'admin', 'data-site-edit="'],
     ['/admin/captcha', 'admin', 'id="captchaPriorityList"'], ['/admin/hymns', 'admin', 'id="publicShareEnabled"'],
     ['/admin/discipleship/pathways/edit?id=' . $id, 'admin', 'discipleship-autorule'], ['/admin/host-console/event?id=' . $id, 'admin', 'id="hostPromptForm"'],
@@ -885,16 +885,16 @@ $core = $child . $sep . 'web' . $sep . '_core' . $sep;
 $foot = "require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';";
 // [label, file in the scratch copy, text to find, what to put in its place, the page that shows it, the words the reader must use]
 $plants = [
-    ['E01 a bare script written into a page', $apps . 'settings' . $sep . 'index.php', $foot, "?><script>var planted = 1;</script><?php\n" . $foot, '/admin/settings', 'a script with no nonce'],
-    ['E02 a handler written on an element of a page', $apps . 'settings' . $sep . 'index.php', $foot, "?><button type=\"button\" onclick=\"planted()\">x</button><?php\n" . $foot, '/admin/settings', 'a handler on an element: <button onclick'],
-    ['E03 a script with a nonce that is not this answer\'s', $apps . 'settings' . $sep . 'index.php', $foot, "?><script nonce=\"0123456789abcdef0123456789abcdef\">var planted = 1;</script><?php\n" . $foot, '/admin/settings', 'not the one in this answer'],
+    ['E01 a bare script written into a page', $apps . 'settings' . $sep . 'index.php', $foot, "?><script>var planted = 1;</script><?php\n" . $foot, '/admin/settings?topic=advanced', 'a script with no nonce'],
+    ['E02 a handler written on an element of a page', $apps . 'settings' . $sep . 'index.php', $foot, "?><button type=\"button\" onclick=\"planted()\">x</button><?php\n" . $foot, '/admin/settings?topic=advanced', 'a handler on an element: <button onclick'],
+    ['E03 a script with a nonce that is not this answer\'s', $apps . 'settings' . $sep . 'index.php', $foot, "?><script nonce=\"0123456789abcdef0123456789abcdef\">var planted = 1;</script><?php\n" . $foot, '/admin/settings?topic=advanced', 'not the one in this answer'],
     // Planted just before the partial's own script, in the page's own text. (The first draft put it in front of the
     // file's first line, which pushed `declare(strict_types=1)` out of first place and broke the partial instead.)
     ['E04 a bare script printed by `echo` inside a partial that another page includes', $apps . 'calendar' . $sep . 'manage' . $sep . '_event_form.php', '<script nonce="',
         "<?php echo '<scr' . 'ipt>var planted = 1;</scr' . 'ipt>'; ?>\n<script nonce=\"", '/calendar/manage', 'a script with no nonce'],
     ['E05 the nonce taken off the script that _core/Asset.php writes into every page', $core . 'Asset.php', "'<script nonce=\"' . self::esc(App::cspNonce()) . '\">'", "'<script>'", '/', 'a script with no nonce'],
     ['E06 a "send on change" attribute turned back into a handler', $apps . 'venues' . $sep . 'generate.php', 'data-portal-submit-on-change', 'onchange="this.form.submit()"', '/venues/generate', 'a handler on an element: <select onchange'],
-    ['E07 a javascript: link written into a page', $apps . 'settings' . $sep . 'index.php', $foot, "?><a href=\"javascript:void(0)\">x</a><?php\n" . $foot, '/admin/settings', 'an address that starts "javascript:"'],
+    ['E07 a javascript: link written into a page', $apps . 'settings' . $sep . 'index.php', $foot, "?><a href=\"javascript:void(0)\">x</a><?php\n" . $foot, '/admin/settings?topic=advanced', 'an address that starts "javascript:"'],
 ];
 $jar = signIn('admin');
 foreach ($plants as [$label, $path, $find, $put, $address, $words]) {

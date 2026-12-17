@@ -588,9 +588,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php
                 // ✍️ #998. Empty means "no change", like every box on this
                 //    card; how it is read is explained beside the handler
-                //    above, and the rule itself is `EventCancelReason`'s.
+                //    above, and the rule itself is `EventCancelReason`'s. Shown
+                //    for Cancelled or Postponed, and also while it holds text:
+                //    the handler refuses text with any other choice, so the
+                //    box must be in sight to be emptied.
                 ?>
-                <div class="col-12">
+                <div class="col-12" data-portal-show-when="bulkStatus=cancelled,postponed" data-portal-show-when-filled>
                     <label class="form-label" for="bulkCancelReason">Reason for cancelling or postponing</label>
                     <textarea name="bulkCancelReason" id="bulkCancelReason" class="form-control form-control-sm" rows="2"
                               maxlength="<?php echo (int) EventCancelReason::MAX_LENGTH; ?>"

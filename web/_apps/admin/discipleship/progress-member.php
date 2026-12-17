@@ -183,7 +183,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <div class="small text-muted">Evidence: <code><?php echo htmlspecialchars((string) $s['autoRef'], ENT_QUOTES, 'UTF-8'); ?></code></div>
                         <?php endif; ?>
                         <?php if ($isDone === true && $s['completedAt'] !== null): ?>
-                            <div class="small text-muted">Completed <?php echo htmlspecialchars(date('j M Y, H:i', (int) strtotime((string) $s['completedAt'])), ENT_QUOTES, 'UTF-8'); ?></div>
+                            <div class="small text-muted">Completed <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $s['completedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php endif; ?>
                         <?php if (empty($s['notes']) === false): ?>
                             <div class="small text-muted">Note: <?php echo htmlspecialchars((string) $s['notes'], ENT_QUOTES, 'UTF-8'); ?></div>

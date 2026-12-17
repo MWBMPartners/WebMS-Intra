@@ -225,7 +225,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-1">
                     <span class="badge bg-<?php echo (string) $a['status'] === 'active' ? 'success' : ((string) $a['status'] === 'draft' ? 'secondary' : 'warning'); ?>">
-                        <?php echo htmlspecialchars((string) $a['status'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $a['status']), ENT_QUOTES, 'UTF-8'); ?>
                     </span>
                 </div>
                 <div class="col-1 small"><?php echo (int) ($fileCounts[(int) $a['agreementID']] ?? 0); ?></div>

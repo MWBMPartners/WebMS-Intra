@@ -500,6 +500,10 @@ final class ReportBuilder
         }
         $stmt->close();
 
+        foreach ($rows as $i => $one) {
+            $rows[$i] = self::momentsOnOrgClock($one, (array) ($compiled['columns'] ?? []));
+        }
+
         $hasMore = count($rows) > $limit;
         if ($hasMore === true) {
             array_pop($rows);
@@ -551,6 +555,7 @@ final class ReportBuilder
 
         $outRows = [];
         while (($row = $result->fetch_assoc()) !== null) {
+            $row = self::momentsOnOrgClock($row, (array) $compiled['columns']);
             $mapped = [];
             foreach ((array) $compiled['columns'] as $meta) {
                 $mapped[(string) $meta['label']] = $row[(string) $meta['key']] ?? '';
@@ -560,6 +565,39 @@ final class ReportBuilder
         $stmt->close();
 
         CsvExporter::download($filename, $outRows, $headers);
+    }
+
+    /**
+     * 🕰️ A stored moment is UTC (#1232), so a datetime cell is put on the
+     * organisation's clock before it is shown or exported. An event's start
+     * and finish are wall-clock readings and are left exactly as stored; so
+     * is anything a bucket transform has already shortened to a day or month.
+     *
+     * @param array<string,mixed> $row
+     * @param array<int,mixed>    $columns
+     *
+     * @return array<string,mixed>
+     */
+    private static function momentsOnOrgClock(array $row, array $columns): array
+    {
+        foreach ($columns as $meta) {
+            if (is_array($meta) === false || ($meta['type'] ?? '') !== 'datetime') {
+                continue;
+            }
+            $key   = (string) ($meta['key'] ?? '');
+            $value = $row[$key] ?? null;
+            if (is_string($value) === false || strlen($value) < 19
+                || str_contains($key, 'startDateTime') === true || str_contains($key, 'endDateTime') === true
+            ) {
+                continue;
+            }
+            $shown = I18n::formatMoment($value, 'Y-m-d H:i:s');
+            if ($shown !== '') {
+                $row[$key] = $shown;
+            }
+        }
+
+        return $row;
     }
 
     // =========================================================================

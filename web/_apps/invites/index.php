@@ -53,7 +53,7 @@ $status = static function (array $r) use ($now): array {
     if ($r['revokedAt'] !== null) {
         return ['Revoked', 'secondary'];
     }
-    if (strtotime((string) $r['expiresAt']) < $now) {
+    if ((int) \Portal\Core\I18n::momentTimestamp((string) $r['expiresAt']) < $now) {
         return ['Expired', 'warning'];
     }
     return ['Pending', 'info'];
@@ -140,12 +140,12 @@ if ($inviteMessage !== ''): ?>
                         <div class="col-md-2"><span class="badge bg-<?php echo $cls; ?>"><?php echo $label; ?></span></div>
                         <div class="col-md-2 small text-muted">
                             <?php if ($r['acceptedAt'] !== null): ?>
-                                Accepted <?php echo htmlspecialchars(date('j M', strtotime((string) $r['acceptedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                Accepted <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['acceptedAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?>
                                 <?php if ($r['acceptedByName'] !== null): ?>
                                     <br>→ <?php echo htmlspecialchars((string) $r['acceptedByName'], ENT_QUOTES, 'UTF-8'); ?>
                                 <?php endif; ?>
                             <?php else: ?>
-                                Expires <?php echo htmlspecialchars(date('j M', strtotime((string) $r['expiresAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                                Expires <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['expiresAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php endif; ?>
                         </div>
                         <div class="col-md-2 text-end">

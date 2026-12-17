@@ -52,6 +52,7 @@ use Portal\Core\Logger;
 use Portal\Core\MailRoutes;
 use Portal\Core\Router;
 use Portal\Core\SecretSettings;
+use Portal\Core\SettingLabels;
 use Portal\Core\SettingsRowRule;
 use Portal\Core\Site;
 
@@ -113,6 +114,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
         header('Location: ' . Site::url('settings'));
         exit();
     }
+    // 🧭 Deleting belongs to the Advanced view (#1240): come back to it.
+    $_SESSION['settings_last_view'] = 'advanced';
     // -------------------------------------------------------------------------
     // 🚧 THE REFUSALS THAT MATCH THE SAVE HANDLER
     // -------------------------------------------------------------------------
@@ -624,6 +627,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
 }
 
 // -----------------------------------------------------------------------------
+// 🧭 Topic pages or Advanced? (#1240)
+// -----------------------------------------------------------------------------
+// The plain-English topic pages are what /settings shows. Everything below
+// this block is the Advanced view: every stored setting, one row each. It is
+// shown for ?topic=advanced, for the ?find= links other pages make, and once
+// after a save or delete that was made from it.
+$lastView = (string) ($_SESSION['settings_last_view'] ?? '');
+unset($_SESSION['settings_last_view']);
+$askedTopic = is_string($_GET['topic'] ?? null) === true ? $_GET['topic'] : '';
+$isAdvancedView = $askedTopic === 'advanced'
+    || isset($_GET['find']) === true
+    || ($lastView === 'advanced' && $askedTopic === '' && isset($_GET['q']) === false);
+if ($isAdvancedView === false) {
+    require __DIR__ . DIRECTORY_SEPARATOR . '_topics.php';
+    return;
+}
+
+// -----------------------------------------------------------------------------
 // 📋 Fetch settings list
 // -----------------------------------------------------------------------------
 // 🌐 Multi-site: show settings for this site (siteID = current) plus global defaults (siteID IS NULL)
@@ -710,8 +731,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 //    page is translated.)
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Settings</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Settings <small class="text-body-secondary fs-5">Advanced</small></h1>
     <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars(Site::url('settings?topic=church'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>All topics</a>
         <span class="badge bg-secondary align-self-center"><?php echo $settingsCount; ?> settings</span>
         <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addModal">
             <i class="fa-solid fa-plus me-1"></i> Add Setting
@@ -778,8 +800,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- 🔍 Search filter -->
 <div class="mb-4">
-    <input type="text" class="form-control" id="settingsSearch" placeholder="Search settings by key or value..." aria-label="Search settings">
-    <div class="form-text">A secret's value is never on this page, so it cannot be searched for. Search for its name.</div>
+    <input type="text" class="form-control" id="settingsSearch" placeholder="Search settings by name, description or value..." aria-label="Search settings">
+    <div class="form-text">You can also search by the setting's technical ID, shown in small type under its name. A secret's value is never on this page, so it cannot be searched for. Search for its name.</div>
 </div>
 
 <!-- ⚠️ No-JS: expand all accordion panels and show search note -->
@@ -798,8 +820,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <button class="accordion-button <?php echo ($groupIndex > 1) ? 'collapsed' : ''; ?>" type="button"
                         data-bs-toggle="collapse" data-bs-target="#group-<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>"
                         aria-expanded="<?php echo ($groupIndex === 1) ? 'true' : 'false'; ?>">
-                    <strong class="text-uppercase"><?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?></strong>
-                    <span class="badge bg-secondary ms-2"><?php echo count($groupRows); ?></span>
+                    <span class="me-2">
+                        <strong><?php echo htmlspecialchars(SettingLabels::groupName((string) $groupName), ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <?php if (SettingLabels::groupDescription((string) $groupName) !== ''): ?>
+                            <span class="d-block small text-secondary"><?php echo htmlspecialchars(SettingLabels::groupDescription((string) $groupName), ENT_QUOTES, 'UTF-8'); ?></span>
+                        <?php endif; ?>
+                    </span>
+                    <span class="badge bg-secondary"><?php echo count($groupRows); ?></span>
                 </button>
             </h2>
             <div id="group-<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>"
@@ -809,7 +836,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="portal-data-list">
                         <!-- 🏷️ Header row -->
                         <div class="portal-data-row portal-data-header d-none d-md-flex">
-                            <div class="col-md-4">Key</div>
+                            <div class="col-md-4">Setting</div>
                             <div class="col-md-4">Value</div>
                             <div class="col-md-2">Updated</div>
                             <div class="col-md-2 text-end">Actions</div>
@@ -821,16 +848,31 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                  data-setting-id="<?php echo (int) $row['settingID']; ?>"
                                  data-setting-key="<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <div class="col-12 col-md-4">
-                                    <span class="d-md-none fw-semibold">Key: </span>
-                                    <code class="small"><?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?></code>
+                                    <?php
+                                    // 🏷️ The plain-English name and what the setting does, with the
+                                    //    stored key small underneath for whoever is talking to
+                                    //    support. A key with no label shows as the key alone.
+                                    $settingName  = SettingLabels::name((string) $row['settingKey']);
+                                    $settingAbout = SettingLabels::description((string) $row['settingKey']);
+                                    ?>
+                                    <span class="fw-semibold text-break" data-setting-name="1"><?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php if (\Portal\Core\SettingSchema::isUnused((string) $row['settingKey']) === true): ?>
+                                        <span class="badge text-bg-secondary ms-1">Has no effect at present</span>
+                                    <?php endif; ?>
                                     <?php if ($isSensitive === true): ?>
                                         <span class="badge bg-warning text-dark ms-1" title="A secret: never shown on this page">
                                             <i class="fa-solid fa-lock" aria-hidden="true"></i>
                                             <span class="visually-hidden">A secret: never shown on this page</span>
                                         </span>
                                     <?php endif; ?>
+                                    <?php if ($settingAbout !== ''): ?>
+                                        <span class="d-block small text-secondary"><?php echo htmlspecialchars($settingAbout, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($settingName !== (string) $row['settingKey']): ?>
+                                        <code class="d-block small text-secondary text-break"><?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?></code>
+                                    <?php endif; ?>
                                 </div>
-                                <div class="col-12 col-md-4">
+                                <div class="col-12 col-md-4 text-break">
                                     <span class="d-md-none fw-semibold">Value: </span>
                                     <?php if ($row['stateHidden'] === true): ?>
                                         <span class="small text-secondary">Not shown. A global administrator looks after this one.</span>
@@ -848,7 +890,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 </div>
                                 <div class="col-12 col-md-2 small text-secondary">
                                     <span class="d-md-none fw-semibold">Updated: </span>
-                                    <?php echo htmlspecialchars($row['updatedAt'] ?? '', ENT_QUOTES, 'UTF-8'); ?>
+                                    <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment($row['updatedAt'] ?? '', 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
                                 </div>
                                 <div class="col-12 col-md-2 text-md-end mt-2 mt-md-0">
                                     <?php
@@ -1042,7 +1084,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                             data-key="<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>"
                                             data-value="<?php echo htmlspecialchars($row['shownValue'], ENT_QUOTES, 'UTF-8'); ?>"
                                             data-sensitive="<?php echo $isSensitive === true ? '1' : '0'; ?>"
-                                            aria-label="Edit <?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>">
+                                            data-choices="<?php echo htmlspecialchars((string) json_encode($isSensitive === true ? null : \Portal\Core\SettingSchema::choicesFor((string) $row['settingKey'])), ENT_QUOTES, 'UTF-8'); ?>"
+                                            data-name="<?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>"
+                                            data-about="<?php echo htmlspecialchars($settingAbout, ENT_QUOTES, 'UTF-8'); ?>"
+                                            aria-label="Edit <?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">
                                         <i class="fa-solid fa-pen"></i>
                                     </button>
                                     <?php endif; ?>
@@ -1055,7 +1100,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="settingID" value="<?php echo (int) $row['settingID']; ?>">
                                             <button type="submit" class="btn btn-sm btn-outline-danger"
-                                                    data-confirm="Delete setting: <?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>?" data-confirm-destructive="true"
+                                                    data-confirm="Delete the setting &quot;<?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>&quot; (<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>)?" data-confirm-destructive="true"
                                                     title="Delete">
                                                 <i class="fa-solid fa-trash"></i>
                                             </button>
@@ -1084,12 +1129,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label">Key</label>
-                        <input type="text" class="form-control" name="settingKey" id="edit-settingKey" readonly>
+                        <div class="fw-semibold text-break" id="edit-settingName"></div>
+                        <div class="small text-secondary" id="edit-settingAbout"></div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Value</label>
+                        <label class="form-label small text-secondary" for="edit-settingKey">Technical ID</label>
+                        <input type="text" class="form-control form-control-sm font-monospace text-secondary" name="settingKey" id="edit-settingKey" readonly>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="edit-settingValue">Value</label>
                         <textarea class="form-control" name="settingValue" id="edit-settingValue" rows="4"></textarea>
+                        <?php // Shown instead of the box for an on/off or a choice. It only fills the box in; the box is what is sent. ?>
+                        <select class="form-select d-none" id="edit-settingChoice" aria-label="Value"></select>
                         <div class="form-text portal-sensitive-only d-none">
                             <i class="fa-solid fa-lock me-1"></i> This is a secret. It is stored encrypted and is never shown,
                             so this box starts empty. Type a new value to replace the stored one, or leave the box empty to keep it.
@@ -1161,6 +1212,9 @@ editModal.addEventListener('show.bs.modal', function (event) {
     document.getElementById('edit-settingID').value    = button.getAttribute('data-id');
     document.getElementById('edit-settingKey').value   = button.getAttribute('data-key');
     document.getElementById('edit-settingValue').value = button.getAttribute('data-value');
+    // textContent, never innerHTML: an unknown setting's name is its stored key.
+    document.getElementById('edit-settingName').textContent  = button.getAttribute('data-name');
+    document.getElementById('edit-settingAbout').textContent = button.getAttribute('data-about');
 
     // 🔐 The two parts that only apply to a secret: the hint, and the
     //    "Remove the stored value" tick. The tick is cleared every time the
@@ -1173,6 +1227,37 @@ editModal.addEventListener('show.bs.modal', function (event) {
     editModal.querySelectorAll('.portal-sensitive-only').forEach(function (part) {
         part.classList.toggle('d-none', !isSecret);
     });
+
+    // 🎛️ An on/off setting or a choice gets a list to pick from (#1240). The
+    //    stored value stays selected, even when it is not one of the choices.
+    var box    = document.getElementById('edit-settingValue');
+    var choice = document.getElementById('edit-settingChoice');
+    var choices = null;
+    try { choices = JSON.parse(button.getAttribute('data-choices') || 'null'); } catch (e) { choices = null; }
+    var hasChoices = !isSecret && Array.isArray(choices);
+    box.classList.toggle('d-none', hasChoices);
+    choice.classList.toggle('d-none', !hasChoices);
+    choice.textContent = '';
+    if (hasChoices) {
+        var found = false;
+        choices.forEach(function (pair) {
+            var option = document.createElement('option');
+            option.value = pair[0];
+            option.textContent = pair[1];
+            if (pair[0] === box.value) { option.selected = true; found = true; }
+            choice.appendChild(option);
+        });
+        if (!found) {
+            var odd = document.createElement('option');
+            odd.value = box.value;
+            odd.textContent = 'Current value isn\'t one of the choices: ' + (box.value === '' ? '(empty)' : box.value);
+            odd.selected = true;
+            choice.insertBefore(odd, choice.firstChild);
+        }
+    }
+});
+document.getElementById('edit-settingChoice').addEventListener('change', function () {
+    document.getElementById('edit-settingValue').value = this.value;
 });
 
 // 🔍 Search/filter settings
@@ -1203,12 +1288,26 @@ searchInput.addEventListener('input', function () {
             if (query !== '') {
                 var collapse = group.querySelector('.accordion-collapse');
                 if (collapse !== null) {
-                    collapse.classList.add('show');
+                    // Through Bootstrap, so the heading's own open/closed
+                    // state follows. Adding the class by hand left a phone
+                    // needing two taps to close the group again.
+                    if (window.bootstrap && window.bootstrap.Collapse) {
+                        window.bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
+                    } else {
+                        collapse.classList.add('show');
+                    }
                 }
             }
         }
     });
 });
+// Other pages link here as ?find=<technical ID>, so "go to Settings and set X"
+// lands on X. Read in the browser and put only into the search box.
+var findSetting = new URLSearchParams(window.location.search).get('find');
+if (findSetting !== null && findSetting !== '') {
+    searchInput.value = findSetting;
+    searchInput.dispatchEvent(new Event('input'));
+}
 </script>
 
 <?php

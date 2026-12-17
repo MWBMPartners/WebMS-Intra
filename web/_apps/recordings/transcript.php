@@ -69,7 +69,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endif; ?>
     </div>
 <?php else: ?>
-    <p class="text-muted small">Generated <?php echo htmlspecialchars((string) ($row['generatedAt'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+    <p class="text-muted small">Generated <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) ($row['generatedAt'] ?? ''), 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?>
         · Language <?php echo htmlspecialchars((string) ($row['language'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></p>
 
     <p><a href="<?php echo htmlspecialchars(Site::url('recordings/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>" class="btn btn-outline-secondary btn-sm">← Back to player</a></p>

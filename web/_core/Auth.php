@@ -4494,7 +4494,7 @@ class Auth
         $token = bin2hex(random_bytes(32));
         $hash  = hash('sha256', $token);
 
-        $expires = date('Y-m-d H:i:s', time() + ($days * 86400));
+        $expires = gmdate('Y-m-d H:i:s', time() + ($days * 86400));
         $label   = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
         $ip      = self::clientIpForCookie();
 

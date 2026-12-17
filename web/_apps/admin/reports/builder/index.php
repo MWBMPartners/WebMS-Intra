@@ -130,7 +130,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                 </div>
                 <div class="col-2 small text-muted">
-                    <?php echo $r['lastRunAt'] !== null ? htmlspecialchars((string) $r['lastRunAt'], ENT_QUOTES, 'UTF-8') : 'Never'; ?>
+                    <?php echo $r['lastRunAt'] !== null ? htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['lastRunAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8') : 'Never'; ?>
                 </div>
                 <div class="col-1"><?php echo (int) $r['runCount']; ?></div>
                 <div class="col-3 text-end">

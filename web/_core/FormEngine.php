@@ -192,7 +192,7 @@ final class FormEngine
 
         $opensAt = $form['opensAt'] ?? null;
         if ($opensAt !== null && $opensAt !== '') {
-            $opensTs = strtotime((string) $opensAt);
+            $opensTs = I18n::momentTimestamp((string) $opensAt) ?? false;
             if ($opensTs !== false && $now < $opensTs) {
                 return false;
             }
@@ -200,7 +200,7 @@ final class FormEngine
 
         $closesAt = $form['closesAt'] ?? null;
         if ($closesAt !== null && $closesAt !== '') {
-            $closesTs = strtotime((string) $closesAt);
+            $closesTs = I18n::momentTimestamp((string) $closesAt) ?? false;
             if ($closesTs !== false && $now > $closesTs) {
                 return false;
             }
@@ -874,7 +874,7 @@ final class FormEngine
             $answers = self::decodeAnswers((string) $r['answersJson']);
             $row = [
                 'Response ID' => (string) $r['responseID'],
-                'Submitted'   => (string) $r['createdAt'],
+                'Submitted'   => I18n::formatMoment((string) $r['createdAt'], 'Y-m-d H:i:s'),
                 'Channel'     => (string) $r['channel'],
                 'Submitter'   => $r['submitterID'] !== null ? (string) ($r['fullName'] ?? ('#' . $r['submitterID'])) : 'Public',
                 'Status'      => (string) $r['status'],

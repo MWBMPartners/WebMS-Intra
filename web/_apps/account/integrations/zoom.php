@@ -57,7 +57,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card">
         <div class="card-body">
             <p class="mb-2"><i class="fa-solid fa-check-circle text-success me-1"></i>Connected: <strong><?php echo htmlspecialchars((string) ($account['zoomAccountEmail'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></strong></p>
-            <p class="small text-muted">Last refresh: <?php echo htmlspecialchars((string) $account['updatedAt'], ENT_QUOTES, 'UTF-8'); ?></p>
+            <p class="small text-muted">Last refresh: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $account['updatedAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></p>
             <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/zoom/disconnect'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="accountID" value="<?php echo (int) $account['accountID']; ?>">

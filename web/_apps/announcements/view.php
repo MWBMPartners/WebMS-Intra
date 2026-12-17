@@ -37,7 +37,7 @@ if ($slug === '') {
 }
 
 $siteId = Site::id();
-$now    = date('Y-m-d H:i:s');
+$now    = gmdate('Y-m-d H:i:s');
 
 $announcement = null;
 $stmt = $mysqli->prepare(
@@ -92,12 +92,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <p class="text-muted small mb-0">
                 <i class="fa-regular fa-clock me-1"></i>
-                <?php echo htmlspecialchars(I18n::formatDate($announcement['createdAt'], 'long'), ENT_QUOTES, 'UTF-8'); ?>
+                <?php echo htmlspecialchars(I18n::formatMomentDate($announcement['createdAt'], 'long'), ENT_QUOTES, 'UTF-8'); ?>
                 <?php if ($announcement['authorName'] !== null): ?>
                     <span class="ms-3"><i class="fa-regular fa-user me-1"></i><?php echo htmlspecialchars($announcement['authorName'], ENT_QUOTES, 'UTF-8'); ?></span>
                 <?php endif; ?>
                 <?php if ($announcement['updatedAt'] !== null && $announcement['updatedAt'] !== $announcement['createdAt']): ?>
-                    <span class="ms-3"><i class="fa-solid fa-pen me-1"></i>Updated <?php echo htmlspecialchars(I18n::formatDate($announcement['updatedAt'], 'long'), ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="ms-3"><i class="fa-solid fa-pen me-1"></i>Updated <?php echo htmlspecialchars(I18n::formatMomentDate($announcement['updatedAt'], 'long'), ENT_QUOTES, 'UTF-8'); ?></span>
                 <?php endif; ?>
             </p>
         </div>

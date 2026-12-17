@@ -86,8 +86,8 @@ $body           = trim((string) ($_POST['body'] ?? ''));
 $priority       = $_POST['priority'] ?? 'normal';
 $isPinned       = isset($_POST['isPinned']) === true ? 1 : 0;
 $isPublished    = isset($_POST['isPublished']) === true ? 1 : 0;
-$publishAt      = trim($_POST['publishAt'] ?? '') !== '' ? $_POST['publishAt'] : null;
-$expiresAt      = trim($_POST['expiresAt'] ?? '') !== '' ? $_POST['expiresAt'] : null;
+$publishAt      = \Portal\Core\I18n::momentFromLocalInput(is_string($_POST['publishAt'] ?? null) === true ? $_POST['publishAt'] : '');
+$expiresAt      = \Portal\Core\I18n::momentFromLocalInput(is_string($_POST['expiresAt'] ?? null) === true ? $_POST['expiresAt'] : '');
 
 // 🔍 Validate
 if ($title === '' || $body === '') {

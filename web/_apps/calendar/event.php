@@ -744,7 +744,7 @@ endif;
                 <p class="mb-1"><?php echo nl2br(htmlspecialchars((string) $event['cancelReason'], ENT_QUOTES, 'UTF-8')); ?></p>
             <?php endif; ?>
             <?php if (!empty($event['statusChangedAt'])): ?>
-                <p class="small text-muted mb-0">Updated <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $event['statusChangedAt'])), ENT_QUOTES, 'UTF-8'); ?>.</p>
+                <p class="small text-muted mb-0">Updated <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $event['statusChangedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>.</p>
             <?php endif; ?>
         </div>
     <?php elseif ($event['status'] === 'postponed'): ?>
@@ -754,7 +754,7 @@ endif;
                 <p class="mb-1"><?php echo nl2br(htmlspecialchars((string) $event['cancelReason'], ENT_QUOTES, 'UTF-8')); ?></p>
             <?php endif; ?>
             <?php if (!empty($event['statusChangedAt'])): ?>
-                <p class="small text-muted mb-0">Updated <?php echo htmlspecialchars(date('j M Y, H:i', strtotime((string) $event['statusChangedAt'])), ENT_QUOTES, 'UTF-8'); ?>. Check back for the new date.</p>
+                <p class="small text-muted mb-0">Updated <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $event['statusChangedAt'], 'j M Y, H:i'), ENT_QUOTES, 'UTF-8'); ?>. Check back for the new date.</p>
             <?php endif; ?>
         </div>
     <?php endif; ?>

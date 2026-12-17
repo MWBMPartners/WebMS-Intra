@@ -90,12 +90,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php if (!empty($r['grade'])): ?>
                         <span class="badge bg-secondary ms-1">Grade <?php echo htmlspecialchars((string) $r['grade'], ENT_QUOTES, 'UTF-8'); ?></span>
                     <?php endif; ?>
-                    <span class="badge <?php echo $statusClass; ?> ms-1"><?php echo htmlspecialchars(ucfirst((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="badge <?php echo $statusClass; ?> ms-1"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                     <div class="small text-muted">
                         <?php if (!empty($r['parentEmail'])): ?>
                             <?php echo htmlspecialchars((string) $r['parentEmail'], ENT_QUOTES, 'UTF-8'); ?> &middot;
                         <?php endif; ?>
-                        <?php echo htmlspecialchars(date('j M Y', strtotime((string) $r['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($r['allergies'])): ?>
                             <br><span class="text-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>Allergies: <?php echo htmlspecialchars(mb_substr((string) $r['allergies'], 0, 80), ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>

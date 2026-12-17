@@ -1703,7 +1703,7 @@ $csrf = Auth::csrfToken();
         </p>
         <p class="mb-0">
             To switch it on, a global administrator sets the portal-wide setting
-            <code>portal.demo_mode.enabled</code> to <code>1</code> in
+            <?php echo \Portal\Core\SettingLabels::mention('portal.demo_mode.enabled'); ?> to <code>1</code> in
             <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings</a>. A value saved for a single
             organisation is ignored on purpose, because this page acts on the
             database every organisation shares.

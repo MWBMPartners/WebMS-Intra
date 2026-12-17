@@ -90,6 +90,9 @@ CREATE TABLE IF NOT EXISTS `tblSites` (
                     COMMENT 'Hostname for subdomain detection',
     `logoPath`      VARCHAR(500) COLLATE utf8mb4_general_ci DEFAULT '/assets/images/logo.svg'
                     COMMENT 'Path to site-specific logo image',
+    `logoDarkPath`   VARCHAR(500)    NULL     DEFAULT NULL COMMENT 'Optional uploaded logo for dark backgrounds. NULL = the ordinary logo is shown on a light backing in dark mode.',
+    `headerLogoOnly` TINYINT(1)  NOT NULL DEFAULT 0
+                    COMMENT '1 = the top of every page shows the logo without the organisation name. Only while a logo of its own is set.',
     `faviconPath`   VARCHAR(500) COLLATE utf8mb4_general_ci DEFAULT NULL
                     COMMENT 'Path or URL to per-site favicon; NULL falls back to default',
     `primaryColor`  VARCHAR(7)   COLLATE utf8mb4_general_ci DEFAULT '#5e6ad2'
@@ -1966,7 +1969,7 @@ COMMENT='Recurring tasks and reminders';
 --    when the migrations were consolidated into this file — restored
 --    here. Idempotent: re-runs skip via `WHERE NOT EXISTS`.
 INSERT INTO `tblSites` (`siteID`, `siteName`, `siteKey`, `copyrightOrg`, `timezone`)
-SELECT 1, 'Portal', 'default', 'Organisation', 'UTC'
+SELECT 1, 'Portal', 'default', NULL, 'UTC'
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tblSites` WHERE `siteID` = 1);
 
@@ -12318,3 +12321,38 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('324_organisation_logo_route.sql');
+
+-- ── from 329_header_logo_only.sql ───────────────────────────────────────────
+-- The column is inline in CREATE TABLE `tblSites` above; an existing database
+-- gets it from the migration, which the installer replays.
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('329_header_logo_only.sql');
+
+-- ── from 330_copyright_placeholder.sql (#1225) ──────────────────────────────
+-- Nothing to do on a new database: organisation 1 is seeded above with no
+-- copyright name, which means "the organisation's name".
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('330_copyright_placeholder.sql');
+INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES ('331_logo_for_dark_backgrounds.sql');
+
+-- ── from 332_privacy_contact_page.sql (#1236) ──────────────────────────────
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/privacy-contact',      'admin/settings/privacy-contact/index.php', 1),
+    ('admin/settings/privacy-contact/save', 'admin/settings/privacy-contact/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+SELECT 'privacy.contactPerson', '', 0, ''
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblSettings` WHERE `settingKey` = 'privacy.contactPerson' AND `siteID` IS NULL
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('332_privacy_contact_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 334_settings_topic_pages.sql (#1240) ──────────────────────────────
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('settings/topic-save', 'settings/topic-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('334_settings_topic_pages.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

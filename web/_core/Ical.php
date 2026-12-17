@@ -157,7 +157,7 @@ class Ical
             }
             $lines[] = 'SEQUENCE:' . (int) ($e['sequence'] ?? 0);
             if (isset($e['lastModified']) === true && $e['lastModified'] !== null) {
-                $lines[] = 'LAST-MODIFIED:' . gmdate('Ymd\THis\Z', strtotime((string) $e['lastModified']));
+                $lines[] = 'LAST-MODIFIED:' . gmdate('Ymd\THis\Z', (int) I18n::momentTimestamp((string) $e['lastModified']));
             }
             $lines[] = 'END:VEVENT';
         }

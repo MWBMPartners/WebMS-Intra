@@ -92,7 +92,7 @@ class HostConsole
         // 📅 Zero-fill missing days so the sparkline doesn't have gaps.
         $out = [];
         for ($i = 6; $i >= 0; $i--) {
-            $d = date('Y-m-d', strtotime('-' . $i . ' days'));
+            $d = gmdate('Y-m-d', time() - ($i * 86400));
             $out[] = ['date' => $d, 'count' => $byDate[$d] ?? 0];
         }
         return $out;

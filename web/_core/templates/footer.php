@@ -31,8 +31,8 @@ use Portal\Core\Debug;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
-// 📌 Copyright information — site branding overrides global setting
-$copyrightOrg  = Site::branding('copyright') ?? App::settings('site.copyrightOrg') ?? 'MWBM Partners Ltd';
+// 📌 Copyright information: see Site::copyrightHolder() for whose name it is.
+$copyrightOrg  = Site::copyrightHolder();
 $copyrightYear = App::settings('site.copyrightStartYear') ?? '2025';
 $currentYear   = date('Y');
 

@@ -118,7 +118,7 @@ if ($o['rehiredAt'] !== null) {
 // #549 mistake 3: a day is 23 or 25 hours twice a year, so dividing a span
 // by 86,400 counts EXACT days where this wants CALENDAR days. `diff()->days`
 // is zone-aware and counts whole days between two moments.
-$ageDays = (int) (new DateTimeImmutable('@' . strtotime((string) $o['offboardedAt'])))
+$ageDays = (int) (new DateTimeImmutable('@' . (int) \Portal\Core\I18n::momentTimestamp((string) $o['offboardedAt'])))
     ->diff(new DateTimeImmutable('@' . time()))->days;
 if ($ageDays > $undoWindowDays) {
     $_SESSION['flash_msg']  = 'Undo window has passed.';

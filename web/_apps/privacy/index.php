@@ -36,6 +36,9 @@ Auth::ensureSession();
 $controllerName  = (string) (App::settings('privacy.controllerName')    ?? '');
 $contactEmail    = (string) (App::settings('privacy.contactEmail')      ?? '');
 $externalURL     = (string) (App::settings('privacy.policyURL')         ?? '');
+// 🪪 #1236: looked up each time, so a role that changes hands, or a person who
+//    has left or been erased, changes what is shown. '' means nobody is named.
+$contactPerson   = \Portal\Core\PrivacyContact::publicWords($mysqli, (string) (App::settings(\Portal\Core\PrivacyContact::SETTING) ?? ''));
 $allowDelete     = (App::settings('privacy.allowAccountDelete') ?? 'true') === 'true';
 
 // 🔀 If the admin has set an external policy URL, just redirect.
@@ -61,8 +64,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-warning small">
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
         <strong>Admin notice:</strong> only administrators see this. The Privacy page cannot name
-        your organisation as the data controller until <code>privacy.controllerName</code> and
-        <code>privacy.contactEmail</code> are set in Admin, Settings.
+        your organisation as the data controller, or say who to write to, until you have filled in
+        <a href="<?php echo htmlspecialchars(Site::url('admin/settings/privacy-contact'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Who is responsible for personal data</a>.
     </div>
 <?php endif; ?>
 
@@ -82,6 +85,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </a>.
     <?php endif; ?>
 </p>
+<?php if ($contactPerson !== ''): ?>
+    <p data-privacy-contact-person>Contact person: <strong><?php echo htmlspecialchars($contactPerson, ENT_QUOTES, 'UTF-8'); ?></strong></p>
+<?php endif; ?>
 
 <h2 class="h4 mt-4">What we store</h2>
 <ul>
@@ -204,8 +210,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <p class="text-muted small mt-5">
     This page is auto-generated from the portal's privacy settings. To customise
-    the wording further, point <code>privacy.policyURL</code> at an external
-    page and that will replace this one.
+    the wording further, an administrator can enter the web address of your own
+    privacy policy in Settings, and that will replace this one.
 </p>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

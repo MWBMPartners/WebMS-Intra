@@ -256,7 +256,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <label class="form-check-label" for="isRecurring">Recurring</label>
                         </div>
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-3" data-portal-show-when="isRecurring=1">
                         <label for="recurrenceType" class="form-label">Frequency</label>
                         <select class="form-select" id="recurrenceType" name="recurrenceType">
                             <option value="">—</option>
@@ -267,12 +267,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-3" data-portal-show-when="isRecurring=1">
                         <label for="recurrenceInterval" class="form-label">Every N</label>
                         <input type="number" class="form-control" id="recurrenceInterval" name="recurrenceInterval"
                                min="1" value="<?php echo (int) ($editing['recurrenceInterval'] ?? 1); ?>">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-3" data-portal-show-when="isRecurring=1">
                         <label for="recurrenceEndDate" class="form-label">End Date</label>
                         <input type="date" class="form-control" id="recurrenceEndDate" name="recurrenceEndDate"
                                value="<?php echo htmlspecialchars($editing['recurrenceEndDate'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">

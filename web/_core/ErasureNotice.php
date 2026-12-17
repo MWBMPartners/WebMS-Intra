@@ -67,12 +67,11 @@ final class ErasureNotice
             // handling of its own (gdpr-coverage-selftest pins that for
             // "Delete my account").
             $db = App::db();
-            // The use-by moment is worked out by the database: dueBy is a
-            // reading on its own clock, and the queue wants UTC. The offset
-            // between the database's two clocks is added to UTC_TIMESTAMP(),
-            // so the result does not depend on the session's time zone.
+            // `dueBy` is a moment in UTC (#1232); the day named in the message
+            // is that moment on the organisation's calendar. The use-by sum
+            // below gives the same answer whatever the session's time zone.
             $stmt = $db->prepare(
-                'SELECT `userID`, DATE_FORMAT(`dueBy`, \'%e %M %Y\') AS `dueText`, '
+                'SELECT `userID`, `dueBy` AS `dueText`, '
                 . 'DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL TIMESTAMPDIFF(SECOND, NOW(), `dueBy`) SECOND, \'%Y-%m-%d %H:%i:%s\') AS `useBy` '
                 . 'FROM `tblErasureRequest` WHERE `requestID` = ? AND `siteID` = ? AND `status` = \'pending_review\' LIMIT 1'
             );
@@ -96,7 +95,7 @@ final class ErasureNotice
             $link = PortalAddress::absolute('admin/erasure-requests', $siteId);
 
             $body = 'Somebody in ' . $name . ' has asked for their personal details to be erased, and the request is now '
-                . "waiting for an administrator. The law allows one month to act on it; this one is due by " . $row['dueText'] . ".\n\n"
+                . "waiting for an administrator. The law allows one month to act on it; this one is due by " . I18n::formatMoment((string) $row['dueText'], 'j F Y', new \DateTimeZone(Site::timezone($siteId))) . ".\n\n"
                 . ($link !== '' ? 'Open the erasure requests page to review it: ' . $link . "\n\n" : "Open Admin, Erasure requests to review it.\n\n")
                 . 'This message does not say who asked; the page does.';
             $subject = 'An erasure request is waiting in ' . $name;
@@ -174,7 +173,7 @@ final class ErasureNotice
     {
         try {
             $stmt = $db->prepare(
-                'SELECT COUNT(*) AS `n`, DATE_FORMAT(MIN(`dueBy`), \'%e %M %Y\') AS `first` '
+                'SELECT COUNT(*) AS `n`, MIN(`dueBy`) AS `first` '
                 . 'FROM `tblErasureRequest` WHERE `siteID` = ? AND `status` = \'pending_review\''
             );
             if ($stmt === false) {
@@ -188,7 +187,7 @@ final class ErasureNotice
                 return ['count' => null, 'earliestDue' => null];
             }
 
-            return ['count' => (int) $row['n'], 'earliestDue' => $row['first'] === null ? null : (string) $row['first']];
+            return ['count' => (int) $row['n'], 'earliestDue' => $row['first'] === null ? null : I18n::formatMoment((string) $row['first'], 'j F Y', new \DateTimeZone(Site::timezone($siteId)))];
         } catch (\Throwable $e) {
             return ['count' => null, 'earliestDue' => null];
         }

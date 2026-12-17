@@ -406,7 +406,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="card-header">This booking is part of a run</div>
             <div class="card-body small">
                 <p class="mb-1"><strong><?php echo $esc($group['label'] ?? ucfirst((string) $group['groupType'])); ?></strong>
-                    (<?php echo $esc((string) $group['groupType']); ?><?php echo $group['frequency'] !== null ? ', ' . $esc((string) $group['frequency']) : ''; ?>)
+                    (<?php echo $esc(\Portal\Core\PlainLabels::value((string) $group['groupType'])); ?><?php echo $group['frequency'] !== null ? ', ' . $esc(\Portal\Core\PlainLabels::value((string) $group['frequency'])) : ''; ?>)
                 </p>
                 <p class="mb-2 text-muted"><?php echo $esc($group['dateFrom'] . ' → ' . $group['dateTo']); ?></p>
                 <div class="d-flex flex-wrap gap-2">

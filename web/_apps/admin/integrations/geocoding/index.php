@@ -111,7 +111,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     Nominatim's usage policy requires a descriptive User-Agent identifying this install and an admin
     contact. That contact currently resolves to
     <code><?php echo $contactEmail !== '' ? htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8') : 'not set'; ?></code>
-    (<a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">privacy.contactEmail</a>, falling back to <code>mail.defaultFromAddress</code>).
+    (<a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Privacy contact e-mail</a>, falling back to <?php echo \Portal\Core\SettingLabels::mention('mail.defaultFromAddress'); ?>).
 </div>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'install-wide-notice.php'; ?>

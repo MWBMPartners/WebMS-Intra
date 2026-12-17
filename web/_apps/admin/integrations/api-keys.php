@@ -166,7 +166,7 @@ if (isset($_SESSION['api_key_minted']) === true) {
         <div class="portal-data-list">
         <?php foreach ($keys as $k):
             $isActive = (int) $k['isActive'] === 1;
-            $isExpired = $k['expiresAt'] !== null && strtotime((string) $k['expiresAt']) < time();
+            $isExpired = $k['expiresAt'] !== null && (int) \Portal\Core\I18n::momentTimestamp((string) $k['expiresAt']) < time();
             $isRotated = $k['rotatedToID'] !== null && $isActive === true;
 
             // 🔍 Split the stored CSV into recognised-vocabulary vs legacy free-text
@@ -211,15 +211,15 @@ if (isset($_SESSION['api_key_minted']) === true) {
                             &middot;
                         <?php endif; ?>
                         <?php if (!empty($k['expiresAt'])): ?>
-                            expires <?php echo htmlspecialchars(date('j M Y', strtotime((string) $k['expiresAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            expires <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $k['expiresAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                             &middot;
                         <?php endif; ?>
-                        created <?php echo htmlspecialchars(date('j M Y', strtotime((string) $k['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        created <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $k['createdAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if (!empty($k['creatorName'])): ?>
                             by <?php echo htmlspecialchars((string) $k['creatorName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>
                         <?php if (!empty($k['lastUsedAt'])): ?>
-                            <br>last used <?php echo htmlspecialchars(date('j M, H:i', strtotime((string) $k['lastUsedAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                            <br>last used <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $k['lastUsedAt'], 'j M, H:i'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if (!empty($k['lastUsedIP'])): ?> from <code><?php echo htmlspecialchars((string) $k['lastUsedIP'], ENT_QUOTES, 'UTF-8'); ?></code><?php endif; ?>
                         <?php endif; ?>
                     </div>

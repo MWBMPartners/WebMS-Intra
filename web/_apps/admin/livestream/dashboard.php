@@ -134,8 +134,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-row-main">
                     <strong><?php echo htmlspecialchars((string) $r['eventName'], ENT_QUOTES, 'UTF-8'); ?></strong>
                     <div class="small text-muted">
-                        First: <?php echo htmlspecialchars(date('j M H:i', strtotime((string) $r['firstJoin'])), ENT_QUOTES, 'UTF-8'); ?>
-                        &middot; Last ping: <?php echo htmlspecialchars(date('j M H:i', strtotime((string) $r['lastPing'])), ENT_QUOTES, 'UTF-8'); ?>
+                        First: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['firstJoin'], 'j M H:i'), ENT_QUOTES, 'UTF-8'); ?>
+                        &middot; Last ping: <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['lastPing'], 'j M H:i'), ENT_QUOTES, 'UTF-8'); ?>
                     </div>
                 </div>
                 <div class="portal-data-row-aside">

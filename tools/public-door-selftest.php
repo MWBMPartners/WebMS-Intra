@@ -2151,7 +2151,7 @@ register_shutdown_function(static function () use (&$state, $db): void {
     foreach ($state['nIds'] ?? [] as $id) {
         $db->query('DELETE FROM `tblEvents` WHERE `eventID` = ' . (int) $id);
     }
-    $db->query("DELETE FROM `tblSettings` WHERE (`settingKey` = 'public.events.noEndListedFor' AND `siteID` IS NOT NULL) OR `settingKey` = 'selftest.p882.probe'");
+    $db->query("DELETE FROM `tblSettings` WHERE (`settingKey` = 'public.events.noEndListedFor' AND `siteID` IS NOT NULL) OR `settingKey` = 'selftest882.probe.displayName'");
 });
 /** Tick the named N events (or none), run $then, untick them again. */
 $nShow = static function (array $names, callable $then) use ($setEv, &$nIds): mixed {
@@ -3114,10 +3114,10 @@ $hKeys = ['portal.headers.strict_transport_security', 'portal.headers.permission
     'portal.headers.referrer_policy', 'portal.headers.x_frame_options', 'branding.hidePoweredBy', 'product.name'];
 $hAdd = static function (string $key) use ($http, $tokenOn, $people): string {
     $jar   = $people['root']['jar'];
-    $token = $tokenOn($http('GET', '/settings', ['jar' => $jar])['body']);
+    $token = $tokenOn($http('GET', '/settings?topic=advanced', ['jar' => $jar])['body']);
     $http('POST', '/settings/save', ['jar' => $jar, 'post' => ['csrf_token' => $token, 'settingID' => '0', 'settingKey' => $key,
         'settingValue' => 'selftest-882']]);
-    $page = $http('GET', '/settings', ['jar' => $jar])['body'];
+    $page = $http('GET', '/settings?topic=advanced', ['jar' => $jar])['body'];
     return preg_match('#<div class="alert alert-[a-z]+[^"]*"[^>]*>(.*?)</div>#s', $page, $m) === 1
         ? trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) : '';
 };
@@ -3129,12 +3129,12 @@ $hSaid = [];
 foreach ($hKeys as $k) {
     $hSaid[$k] = $hAdd($k);
 }
-$hProbe = $hAdd('selftest.p882.probe');
+$hProbe = $hAdd('selftest882.probe.displayName');
 check('H06 (#882) no organisation can hold its own row for a setting start-up turns into a header on the door\'s answers: adding each of the eight as A\'s global administrator is refused ("already exists") and stores nothing, while a key the installation does not hold IS added — so the door\'s refusals need no fixed headers of their own',
     [array_values(array_unique(array_map(static fn (string $s): bool => str_contains($s, 'already exists'), $hSaid))), $hOwnRows($hKeys),
-        $hOwnRows(['selftest.p882.probe']) === 1, $hProbe !== ''],
+        $hOwnRows(['selftest882.probe.displayName']) === 1, $hProbe !== ''],
     [[true], 0, true, true]);
-$db->query("DELETE FROM `tblSettings` WHERE `settingKey` = 'selftest.p882.probe'");
+$db->query("DELETE FROM `tblSettings` WHERE `settingKey` = 'selftest882.probe.displayName'");
 
 // =============================================================================
 echo "R. Every refusal is byte-identical\n";

@@ -251,21 +251,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="form-text">Multi-day: every day in the range. Recurring: pick a pattern below.</div>
                     </div>
 
-                    <div class="col-md-3">
+                    <div class="col-md-3" data-portal-show-when="groupType=recurring">
                         <label class="form-label" for="frequency">Frequency (recurring only)</label>
                         <select class="form-select" id="frequency" name="frequency">
                             <?php foreach (Venues::FREQUENCIES as $f): ?>
-                                <option value="<?php echo $esc($f); ?>" <?php echo $params['frequency'] === $f ? 'selected' : ''; ?>><?php echo ucfirst($esc($f)); ?></option>
+                                <option value="<?php echo $esc($f); ?>" <?php echo $params['frequency'] === $f ? 'selected' : ''; ?>><?php echo $esc(\Portal\Core\PlainLabels::value((string) $f)); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-3" data-portal-show-when="groupType=recurring; frequency=weekly">
                         <label class="form-label" for="intervalVal">Every N weeks (weekly only)</label>
                         <input type="number" min="1" max="52" class="form-control" id="intervalVal" name="intervalVal" value="<?php echo (int) $params['intervalVal']; ?>">
                         <div class="form-text">Fortnightly always uses 2, regardless of this value.</div>
                     </div>
 
-                    <div class="col-12">
+                    <div class="col-12" data-portal-show-when="groupType=recurring; frequency=weekly,fortnightly">
                         <label class="form-label">Days of week (weekly/fortnightly)</label><br>
                         <?php foreach (['0' => 'Sun', '1' => 'Mon', '2' => 'Tue', '3' => 'Wed', '4' => 'Thu', '5' => 'Fri', '6' => 'Sat'] as $dow => $label): ?>
                             <div class="form-check form-check-inline">
@@ -275,7 +275,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php endforeach; ?>
                     </div>
 
-                    <div class="col-md-6">
+                    <div class="col-md-6" data-portal-show-when="groupType=recurring; frequency=custom">
                         <label class="form-label" for="customDates">Custom dates (one per line, "custom" frequency only)</label>
                         <textarea class="form-control" id="customDates" name="customDates" rows="3" placeholder="2026-01-05&#10;2026-01-19"></textarea>
                     </div>

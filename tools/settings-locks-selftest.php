@@ -888,19 +888,48 @@ $changeLocked = static function (array $row, bool $globalAdmin = true) use ($met
 $lastLog = static function () use ($db): int {
     return (int) (rows($db, 'SELECT COALESCE(MAX(`logID`), 0) AS `n` FROM `tblActivityLogs`')[0]['n'] ?? 0);
 };
-/** Was a refusal of one of these types, naming this key, recorded since $since? */
+/**
+ * Was a refusal of one of these types, naming this key, recorded since $since?
+ * A refusal because the VALUE was the wrong kind (#1240) does not count: it
+ * names the key too, so counting it would let a lock be removed unnoticed.
+ */
 $refusalNamed = static function (int $since, array $types, string $key, int $who = SL_ADMIN) use ($db): bool {
     foreach (rows($db, 'SELECT `activityType` AS `t`, `activityDescription` AS `d` FROM `tblActivityLogs` WHERE `logID` > ? AND `userID` = ?', 'ii', [$since, $who]) as $log) {
-        if (in_array((string) $log['t'], $types, true) === true && str_contains((string) $log['d'], '"' . $key . '"') === true) {
+        $d = (string) $log['d'];
+        if (str_contains($d, 'not a value it can hold') === true || str_contains($d, 'not a setting or value the portal accepts') === true) {
+            continue;
+        }
+        if (in_array((string) $log['t'], $types, true) === true && str_contains($d, '"' . $key . '"') === true) {
             return true;
         }
     }
 
     return false;
 };
+/**
+ * A value this setting can really hold, different from $current. The presses
+ * that prove a LOCK must type one: text typed at a yes/no or number setting is
+ * refused by the check of its kind, whether or not the lock is there.
+ */
+$valueItCanHold = static function (string $key, string $current): string {
+    $spec  = \Portal\Core\SettingSchema::spec($key) ?? [];
+    $tries = match ((string) ($spec['t'] ?? '')) {
+        'bool'  => array_reverse($spec['spell']),
+        'enum'  => array_map('strval', array_keys($spec['values'])),
+        'int'   => [(string) $spec['min'], (string) $spec['max'], (string) ((int) $spec['min'] + 1)],
+        default => [],
+    };
+    $tries = array_merge($tries, ['selftest836-changed', '7', '0.5', 'selftest836@example.org', 'https://example.org/', 'example.org', '#123456', 'Europe/London', 'en']);
+    foreach ($tries as $try) {
+        if ($try !== $current && \Portal\Core\SettingSchema::check($key, $try)['ok'] === true) {
+            return $try;
+        }
+    }
+    return 'selftest836-changed';
+};
 /** A fresh form token: the editor replaces it on every accepted post. */
 $freshToken = static function () use ($http, $tokenOn): string {
-    $token = $tokenOn($http('GET', '/settings')['body']);
+    $token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
     if ($token === '') {
         refuse('the Settings page carried no form token');
     }
@@ -963,14 +992,17 @@ $pressChange = static function (array $row, string $value) use ($http, $freshTok
  *
  * @return array{created: bool, logged: bool, status: int}
  */
-$pressAdd = static function (string $key) use ($http, $freshToken, $lastLog, $refusalNamed, $db, $restore, $site): array {
+// The value typed is text unless a plant needs one the setting can really
+// hold: with its lock taken out, a number setting would otherwise still be
+// refused, by the check of what kind of value it takes (#1240).
+$pressAdd = static function (string $key, string $value = 'selftest836-added') use ($http, $freshToken, $lastLog, $refusalNamed, $db, $restore, $site): array {
     $token = $freshToken();
     // Only the two rows the snapshot holds (the installation's and this
     // organisation's), never another organisation's row of the same name,
     // which nothing here would put back.
     run($db, 'DELETE FROM `tblSettings` WHERE `settingKey` = ? AND (`siteID` IS NULL OR `siteID` = ?)', 'si', [$key, $site]);
     $since  = $lastLog();
-    $answer = $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => '0', 'settingKey' => $key, 'settingValue' => 'selftest836-added']);
+    $answer = $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => '0', 'settingKey' => $key, 'settingValue' => $value]);
     $made   = rows($db, 'SELECT `settingID` FROM `tblSettings` WHERE `settingKey` = ? AND (`siteID` IS NULL OR `siteID` = ?)', 'si', [$key, $site]) !== [];
     $logged = $refusalNamed($since, ['SettingsInsertRefused', 'SettingsUpdateRefused'], $key);
     $restore();
@@ -996,7 +1028,7 @@ $pressOpen = static function (array $row) use ($http, $freshToken, $lastLog, $re
     $answer = $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => (string) $row['settingID'],
         'settingKey' => (string) $row['settingKey'], 'settingValue' => $other]);
     $now    = $rowNow((int) $row['settingID']);
-    $page   = html_entity_decode($http('GET', '/settings')['body'], ENT_QUOTES, 'UTF-8');
+    $page   = html_entity_decode($http('GET', '/settings?topic=advanced')['body'], ENT_QUOTES, 'UTF-8');
 
     return [
         'stored' => $now !== null && $now['settingValue'] === $other,
@@ -1103,7 +1135,7 @@ foreach ($snapshot as $row) {
             . ($result['logged'] === true ? ', and it was REFUSED' : ''));
         continue;
     }
-    $result = $pressChange($row, 'selftest836-changed');
+    $result = $pressChange($row, $valueItCanHold((string) $row['settingKey'], (string) $row['settingValue']));
     check(
         'B3 CHANGE "' . $row['settingKey'] . '", ' . $level . ': refused, unchanged, and recorded',
         $result['unchanged'] === true && $result['logged'] === true,
@@ -1113,7 +1145,7 @@ foreach ($snapshot as $row) {
 $restore();
 
 foreach (array_keys($locked) as $key) {
-    $result = $pressAdd((string) $key);
+    $result = $pressAdd((string) $key, $valueItCanHold((string) $key, ''));
     check('B4 ADD "' . $key . '" (with both its rows taken away first): refused, nothing created, and recorded',
         $result['created'] === false && $result['logged'] === true,
         ($result['created'] === true ? 'a row was CREATED' : 'nothing created') . ($result['logged'] === true ? '' : '; no refusal naming it was recorded'));
@@ -1131,7 +1163,7 @@ head('Section D — #845: the Settings page draws no Edit or Delete button for a
  * @return array{status: int, whole: bool, rows: array<int, array{edit: bool, delete: bool, note: ?string}>}
  */
 $drawn = static function () use ($http): array {
-    $answer = $http('GET', '/settings');
+    $answer = $http('GET', '/settings?topic=advanced');
     $body   = $answer['body'];
     $end    = strpos($body, '<!-- 📝 Edit Modal -->');
     $list   = $end === false ? $body : substr($body, 0, $end);
@@ -1335,7 +1367,7 @@ $orgSweep = static function () use ($drawn, $rowsShown, $pressAs, $putBack, $sit
             // was changed … somebody else". So read back what the page SAYS: the
             // save handler's own words for a save that went through (or, for a
             // secret with an empty box, that the stored value was kept).
-            $said = html_entity_decode($http('GET', '/settings')['body'], ENT_QUOTES, 'UTF-8');
+            $said = html_entity_decode($http('GET', '/settings?topic=advanced')['body'], ENT_QUOTES, 'UTF-8');
             $key  = (string) $row['settingKey'];
             $went = str_contains($said, 'Setting "' . $key . '" updated.') || str_contains($said, 'Setting "' . $key . '" saved. It already held that value')
                 || ($secret === true && str_contains($said, '"' . $key . '" is a secret, and the box was empty'));
@@ -1488,7 +1520,7 @@ $raceSave = static function () use ($db, $port, $jar, $freshToken, $rowNow, $htt
     curl_multi_close($multi);
     // No curl_close(): deprecated, and the handle is freed with the closure's scope (#1003).
     $row  = $rowNow($raceId);
-    $said = str_contains(html_entity_decode($http('GET', '/settings')['body'], ENT_QUOTES, 'UTF-8'),
+    $said = str_contains(html_entity_decode($http('GET', '/settings?topic=advanced')['body'], ENT_QUOTES, 'UTF-8'),
         'Nothing was changed. The setting "selftest1021.ordinary" may have been changed or removed by somebody else');
     run($db, "UPDATE `tblSettings` SET `settingKey` = 'selftest1021.ordinary', `settingValue` = 'r1021' WHERE `settingID` = ?", 'i', [$raceId]);
 
@@ -1580,8 +1612,8 @@ $p6 = $plant($copyOf('save.php'), [
     'if (\\Portal\\Core\\TranscriptRetention::lockedInGeneralEditor($settingKey) === true) {' => 'if (false) {',
 ], static function () use ($pressChange, $pressAdd, $installationRow): array {
     return [
-        'change' => $pressChange($installationRow('transcription.retentionDays'), 'selftest836-changed'),
-        'add'    => $pressAdd('transcription.retentionDays'),
+        'change' => $pressChange($installationRow('transcription.retentionDays'), '31'),
+        'add'    => $pressAdd('transcription.retentionDays', '31'),
     ];
 });
 check('P6a with the transcription refusal taken out of BOTH save paths, the plant applied AND a CHANGE goes through',
@@ -1709,11 +1741,11 @@ $p15b = $plant($copyOf('save.php'), [
     'if (\\Portal\\Core\\MemberLimits::lockedInGeneralEditor($settingKey) === true) {' => 'if (false) {',
 ], static function () use ($pressChange, $pressAdd, $installationRow): array {
     return [
-        'change' => $pressChange($installationRow('rota.swap.maxRequestsPerDay'), '0'),
-        'add'    => $pressAdd('giving.online.maxGift'),
+        'change' => $pressChange($installationRow('rota.swap.maxRequestsPerDay'), '3'),
+        'add'    => $pressAdd('giving.online.maxGift', '500'),
     ];
 });
-check('P15b with the member-limits refusal taken out of BOTH save paths, the plant applied AND a CHANGE to 0 goes through',
+check('P15b with the member-limits refusal taken out of BOTH save paths, the plant applied AND a CHANGE goes through',
     $p15b['applied'] === true && ($p15b['result']['change']['changedTo'] ?? false) === true, 'applied: ' . var_export($p15b['applied'], true));
 check('P15c ...AND an ADD goes through', $p15b['applied'] === true && ($p15b['result']['add']['created'] ?? false) === true);
 $p15d = $plant($copyOf('index.php'), [

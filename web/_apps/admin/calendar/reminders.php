@@ -94,9 +94,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card mb-4">
         <div class="card-header">Configuration</div>
         <div class="card-body small">
-            <p class="mb-1">Status: <span class="badge <?php echo $enabled === '1' ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $enabled === '1' ? 'Enabled' : 'Disabled'; ?></span> (toggle via <code>reminders.enabled</code> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">/admin/settings</a>)</p>
+            <p class="mb-1">Status: <span class="badge <?php echo $enabled === '1' ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $enabled === '1' ? 'Enabled' : 'Disabled'; ?></span> (toggle via <?php echo \Portal\Core\SettingLabels::mention('reminders.enabled'); ?> in <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">/admin/settings</a>)</p>
             <p class="mb-1">Cron URL: <code><?php echo htmlspecialchars($cronUrl, ENT_QUOTES, 'UTF-8'); ?></code></p>
-            <p class="mb-0">Token: <?php echo $token === '' ? '<span class="text-danger">NOT SET — generate one in <a href="' . htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8') . '">/admin/settings</a> under <code>reminders.cron_token</code></span>' : '<span class="text-success">configured (' . strlen($token) . ' chars)</span>'; ?></p>
+            <p class="mb-0">Token: <?php echo $token === '' ? '<span class="text-danger">NOT SET — generate one in <a href="' . htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8') . '">/admin/settings</a> under &ldquo;Scheduled job key: event reminders&rdquo; <code class="small">reminders.cron_token</code></span>' : '<span class="text-success">configured (' . strlen($token) . ' chars)</span>'; ?></p>
             <hr>
             <p class="text-muted mb-0">Schedule recommendation: every 15 minutes. DreamHost cron tab → <code>0,15,30,45 * * * * curl -s "<?php echo htmlspecialchars($cronUrl, ENT_QUOTES, 'UTF-8'); ?>" &gt; /dev/null</code></p>
         </div>
@@ -133,7 +133,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <span class="badge bg-secondary ms-1"><?php echo htmlspecialchars((string) $r['reminderType'], ENT_QUOTES, 'UTF-8'); ?></span>
                     &middot; <?php echo (int) $r['recipientCount']; ?> recipient<?php echo (int) $r['recipientCount'] === 1 ? '' : 's'; ?>
                 </div>
-                <div class="portal-data-row-aside small text-muted"><?php echo htmlspecialchars((string) $r['sentAt'], ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="portal-data-row-aside small text-muted"><?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $r['sentAt'], 'Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></div>
             </div>
         <?php endforeach; ?>
         </div>

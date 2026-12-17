@@ -88,7 +88,7 @@ class ApiKey
         $scopeStr  = implode(',', array_map(static fn($s) => trim((string) $s), $scopes));
         $scopeStr  = mb_substr($scopeStr, 0, 500);
         $scopeArg  = $scopeStr !== '' ? $scopeStr : null;
-        $expArg    = $expiresAt !== null ? $expiresAt->format('Y-m-d H:i:s') : null;
+        $expArg    = $expiresAt !== null ? $expiresAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s') : null;
 
         $db = App::db();
         $stmt = $db->prepare(
@@ -155,7 +155,7 @@ class ApiKey
         if ((int) $row['isActive'] !== 1) {
             return null;
         }
-        if ($row['expiresAt'] !== null && strtotime((string) $row['expiresAt']) < time()) {
+        if ($row['expiresAt'] !== null && (int) I18n::momentTimestamp((string) $row['expiresAt']) < time()) {
             return null;
         }
 
@@ -270,7 +270,7 @@ class ApiKey
 
         $scopes  = array_map('trim', explode(',', (string) ($row['scopes'] ?? '')));
         $scopes  = array_values(array_filter($scopes, static fn($s) => $s !== ''));
-        $expires = $row['expiresAt'] !== null ? new \DateTimeImmutable((string) $row['expiresAt']) : null;
+        $expires = $row['expiresAt'] !== null ? I18n::momentFromDb((string) $row['expiresAt']) : null;
 
         if ($grace <= 0) {
             // 🔒 Backward-compatible immediate-revoke path (grace disabled).
@@ -296,7 +296,7 @@ class ApiKey
             $byUserId
         );
 
-        $cutoff = (new \DateTimeImmutable('+' . $grace . ' hours'))->format('Y-m-d H:i:s');
+        $cutoff = gmdate('Y-m-d H:i:s', time() + ((int) $grace * 3600));
         $newId  = $minted['keyID'];
         $updateStmt = $db->prepare(
             'UPDATE tblApiKeys SET expiresAt = LEAST(COALESCE(expiresAt, ?), ?), rotatedToID = ? WHERE keyID = ?'

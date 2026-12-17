@@ -420,7 +420,7 @@ class GeoLocation
         $geocodedAtRaw = $col('geocodedAt', 'geocodedAt');
         $geocodedAt    = null;
         if ($geocodedAtRaw !== null && (string) $geocodedAtRaw !== '') {
-            $ts = strtotime((string) $geocodedAtRaw);
+            $ts = I18n::momentTimestamp((string) $geocodedAtRaw) ?? false;
             $geocodedAt = $ts !== false ? gmdate('Y-m-d\TH:i:s\Z', $ts) : null;
         }
 
@@ -466,7 +466,7 @@ class GeoLocation
         $geocodedAtRaw = $obj['geocodedAt'] ?? null;
         $geocodedAt = null;
         if ($geocodedAtRaw !== null && (string) $geocodedAtRaw !== '') {
-            $ts = strtotime((string) $geocodedAtRaw);
+            $ts = I18n::momentTimestamp((string) $geocodedAtRaw) ?? false;
             $geocodedAt = $ts !== false ? gmdate('Y-m-d H:i:s', $ts) : null;
         }
         $sourceRaw = (string) ($obj['geocodeSource'] ?? '');

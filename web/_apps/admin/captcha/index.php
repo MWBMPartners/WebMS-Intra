@@ -262,7 +262,7 @@ $providerIcon = static function (string $key): string {
         if ($mayChangePortalWideSettings === true): ?>
             Type that provider's two keys in again. Saving its boxes empty changes nothing: to stop using that
             provider, remove its two keys on the
-            <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings page</a>
+            <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=captcha', ENT_QUOTES, 'UTF-8'); ?>">Settings page</a>
             (edit each one and tick "Remove the stored value").
         <?php else: ?>
             Only a global administrator can put this right.
@@ -383,7 +383,7 @@ $providerIcon = static function (string $key): string {
                 <strong id="bot-check-empty-boxes">A provider marked "Cannot be read" is different:</strong>
                 both of its boxes are shown empty, and saving them empty changes nothing. Type both of its keys in
                 again; or, to stop using it, remove its two keys on the
-                <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings page</a>
+                <a href="<?php echo htmlspecialchars(Site::url('settings') . '?find=captcha', ENT_QUOTES, 'UTF-8'); ?>">Settings page</a>
                 (edit each one and tick "Remove the stored value").
             <?php endif; ?>
         </p>

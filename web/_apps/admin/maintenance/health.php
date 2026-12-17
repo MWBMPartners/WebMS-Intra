@@ -121,7 +121,7 @@ $overallLabel = match ($overall) {
 <div class="card mt-4">
     <div class="card-body">
         <h2 class="h5">Cron monitoring</h2>
-        <p>Point Uptime Robot, healthchecks.io, or DreamHost cron at this address, using the token saved in <code>maintenance.cronToken</code>:</p>
+        <p>Point Uptime Robot, healthchecks.io, or DreamHost cron at this address, using the token saved in <?php echo \Portal\Core\SettingLabels::mention('maintenance.cronToken'); ?>:</p>
         <pre class="bg-body-tertiary p-2 rounded"><code>0 * * * * curl -fsS "https://<?php echo htmlspecialchars($_SERVER['HTTP_HOST'] ?? 'portal', ENT_QUOTES, 'UTF-8'); ?>/cron/health?token=YOUR_TOKEN" &gt; /dev/null</code></pre>
         <p class="small text-muted mb-0">
             Returns JSON with overall status + per-probe state.

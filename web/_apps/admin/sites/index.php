@@ -76,6 +76,9 @@ if (is_array($keptForm) === false || $flashType !== 'danger') {
     $keptForm = null;
 }
 
+// The second logo box is offered only once its column exists (migration 331).
+$darkLogoReady = isset($sites[0]) && array_key_exists('logoDarkPath', $sites[0]);
+
 // 🖼️ Each organisation's logo as an address a browser can load, for the
 //    preview in the box. An uploaded logo is stored as a file name.
 $logoPreviews = [];
@@ -84,9 +87,14 @@ foreach ($sites as $previewSite) {
     $logoPreviews[(int) $previewSite['siteID']] = [
         'url'   => $storedLogo === Site::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($storedLogo),
         'isSet' => $storedLogo !== '' && $storedLogo !== Site::DEFAULT_LOGO_PATH,
+        'darkUrl'   => OrganisationLogo::addressFor((string) ($previewSite['logoDarkPath'] ?? '')),
+        'darkIsSet' => (string) ($previewSite['logoDarkPath'] ?? '') !== '',
     ];
 }
 $oneOrganisation = Site::nameIsAlsoPortalName(1);
+// The choice is offered only once its column exists (migration 329): before
+// the upgrade has run there is nowhere to keep it.
+$headerChoiceReady = isset($sites[0]) && array_key_exists('headerLogoOnly', $sites[0]);
 
 // 🎨 Page setup
 // #973: "Organisations", the name every sentence in the portal sends people to
@@ -169,7 +177,9 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
     $sKey       = htmlspecialchars($site['siteKey'], ENT_QUOTES, 'UTF-8');
     $sHost      = htmlspecialchars($site['hostPattern'] ?? '—', ENT_QUOTES, 'UTF-8');
     $sColor     = htmlspecialchars($site['primaryColor'] ?? '#0d6efd', ENT_QUOTES, 'UTF-8');
-    $sCopyright = htmlspecialchars($site['copyrightOrg'] ?? '—', ENT_QUOTES, 'UTF-8');
+    $sCopyright = Site::isCopyrightPlaceholder((string) ($site['copyrightOrg'] ?? '')) === true
+        ? 'The organisation\'s name'
+        : htmlspecialchars((string) $site['copyrightOrg'], ENT_QUOTES, 'UTF-8');
     // 🕰️ The zone exactly as stored, and whether it is a zone name (#604).
     //    Site::timezone() answers UTC for stored text that is not one, so the
     //    card says so instead of showing text the portal is not using.
@@ -311,6 +321,31 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                         <label class="form-check-label" for="formStandardLogo">Use the standard logo</label>
                     </div>
                 </div>
+                <?php if ($darkLogoReady === true): ?>
+                <div class="mb-3">
+                    <label for="formLogoDarkFile" class="form-label">Logo for dark backgrounds (optional)</label>
+                    <div class="mb-2 d-none" id="formLogoDarkPreviewWrap">
+                        <img id="formLogoDarkPreview" alt="The logo in use now in dark mode" class="border rounded p-1 bg-dark" style="max-height:64px;max-width:100%;">
+                    </div>
+                    <input type="file" class="form-control" id="formLogoDarkFile" name="logoDarkFile"
+                           accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="formLogoDarkFileHelp">
+                    <div class="form-text" id="formLogoDarkFileHelp">The same logo with light lettering, shown instead when somebody uses dark mode. Same kinds of picture, 2 MB at most. With none, your logo is shown on a light patch in dark mode so that it can still be read. It is only used when a logo is uploaded above.</div>
+                    <div class="form-check mt-2 d-none" id="formRemoveDarkLogoWrap">
+                        <input class="form-check-input" type="checkbox" id="formRemoveDarkLogo" name="removeDarkLogo" value="1">
+                        <label class="form-check-label" for="formRemoveDarkLogo">Remove the logo for dark backgrounds</label>
+                    </div>
+                </div>
+                <?php endif; ?>
+                <?php if ($headerChoiceReady === true): ?>
+                <div class="mb-3">
+                    <label for="formHeaderBrand" class="form-label">At the top of every page, show</label>
+                    <select class="form-select" id="formHeaderBrand" name="headerBrand" aria-describedby="formHeaderBrandHelp">
+                        <option value="both">Logo and name</option>
+                        <option value="logo">Logo only</option>
+                    </select>
+                    <div class="form-text" id="formHeaderBrandHelp">"Logo only" suits a logo that already has the name in it. The name is still read out to people who use a screen reader. If no logo of your own is uploaded, or the logo cannot be loaded, the name is shown as usual.</div>
+                </div>
+                <?php endif; ?>
                 <div class="mb-3">
                     <label for="formPrimaryColor" class="form-label">Primary Colour</label>
                     <input type="color" class="form-control form-control-color" id="formPrimaryColor"
@@ -319,7 +354,8 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
                 </div>
                 <div class="mb-3">
                     <label for="formCopyrightOrg" class="form-label">Copyright Organisation</label>
-                    <input type="text" class="form-control" id="formCopyrightOrg" name="copyrightOrg" maxlength="255">
+                    <input type="text" class="form-control" id="formCopyrightOrg" name="copyrightOrg" maxlength="255" aria-describedby="formCopyrightOrgHelp">
+                    <div class="form-text" id="formCopyrightOrgHelp">The name in the copyright line at the foot of every page. Leave this empty to use the organisation's name, including after you rename it.</div>
                 </div>
                 <div class="mb-3">
                     <label for="formTimezone" class="form-label">Time zone</label>
@@ -406,11 +442,25 @@ function showLogoFor(siteID) {
     document.getElementById('formStandardLogoWrap').classList.toggle('d-none', !info.isSet);
     document.getElementById('formLogoFile').value = '';
     document.getElementById('formStandardLogo').checked = false;
+    if (document.getElementById('formLogoDarkFile')) {
+        var darkImg = document.getElementById('formLogoDarkPreview');
+        if (info.darkUrl) { darkImg.setAttribute('src', info.darkUrl); } else { darkImg.removeAttribute('src'); }
+        document.getElementById('formLogoDarkPreviewWrap').classList.toggle('d-none', !info.darkUrl);
+        document.getElementById('formRemoveDarkLogoWrap').classList.toggle('d-none', !info.darkIsSet);
+        document.getElementById('formLogoDarkFile').value = '';
+        document.getElementById('formRemoveDarkLogo').checked = false;
+    }
     var also = document.getElementById('formSiteNameAlso');
     if (also) { also.classList.toggle('d-none', String(siteID) !== '1'); }
 }
 
+function setHeaderBrand(value) {
+    var box = document.getElementById('formHeaderBrand');
+    if (box) { box.value = value === 'logo' ? 'logo' : 'both'; }
+}
+
 function resetSiteForm() {
+    setHeaderBrand('both');
     document.getElementById('formSiteID').value = '';
     document.getElementById('formSiteName').value = '';
     document.getElementById('formSiteKey').value = '';
@@ -433,6 +483,8 @@ function editSite(site) {
     document.getElementById('formSiteKey').value = site.siteKey || '';
     document.getElementById('formHostPattern').value = site.hostPattern || '';
     showLogoFor(site.siteID || '');
+    // A stored row has headerLogoOnly; a form kept after a refusal has headerBrand.
+    setHeaderBrand(site.headerBrand || (String(site.headerLogoOnly) === '1' ? 'logo' : 'both'));
     document.getElementById('formFaviconPath').value = site.faviconPath || '';
     document.getElementById('formPrimaryColor').value = site.primaryColor || '#5e6ad2';
     document.getElementById('formCopyrightOrg').value = site.copyrightOrg || '';

@@ -199,8 +199,8 @@ $ratesCard = static function (string $title, string $scope, ?array $rows, bool $
         <?php else: ?>
             <div class="portal-data-list">
                 <div class="row py-1 border-bottom small"><div class="col-md-4 text-muted">Fetching is</div><div class="col-md-8" data-rates-switch="<?php echo $fetchOn === true ? 'on' : 'off'; ?>"><?php echo $fetchOn === true ? 'on' : 'off'; ?></div></div>
-                <div class="row py-1 border-bottom small"><div class="col-md-4 text-muted">Last fetched successfully</div><div class="col-md-8"><?php echo $status['lastSuccessUtc'] === null ? 'never' : $e($status['lastSuccessUtc']) . ' UTC'; ?></div></div>
-                <div class="row py-1 border-bottom small"><div class="col-md-4 text-muted">Last tried</div><div class="col-md-8"><?php echo $status['lastAttemptUtc'] === null ? 'never' : $e($status['lastAttemptUtc']) . ' UTC'; ?></div></div>
+                <div class="row py-1 border-bottom small"><div class="col-md-4 text-muted">Last fetched successfully</div><div class="col-md-8"><?php echo $status['lastSuccessUtc'] === null ? 'never' : $e(\Portal\Core\I18n::formatMoment($status['lastSuccessUtc'], 'Y-m-d H:i:s')); ?></div></div>
+                <div class="row py-1 border-bottom small"><div class="col-md-4 text-muted">Last tried</div><div class="col-md-8"><?php echo $status['lastAttemptUtc'] === null ? 'never' : $e(\Portal\Core\I18n::formatMoment($status['lastAttemptUtc'], 'Y-m-d H:i:s')); ?></div></div>
                 <?php if ($status['problem'] !== ''): ?>
                     <div class="row py-1 border-bottom small" data-rates-problem="<?php echo $e($status['problem']); ?>"><div class="col-md-4 text-muted">The last try failed because</div><div class="col-md-8"><?php echo $e(ExchangeRates::problemWords($status['problem'])); ?></div></div>
                 <?php endif; ?>

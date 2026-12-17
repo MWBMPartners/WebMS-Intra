@@ -167,7 +167,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             data-bs-target="#<?php echo $collapseId; ?>"
                             aria-expanded="false"
                             aria-controls="<?php echo $collapseId; ?>">
-                        <?php echo htmlspecialchars(date('Y-m-d H:i', strtotime((string) $resp['createdAt'])), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $resp['createdAt'], 'Y-m-d H:i'), ENT_QUOTES, 'UTF-8'); ?>
                     </button>
                 </div>
                 <div class="col-6 col-md-2">
@@ -176,7 +176,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </span>
                 </div>
                 <div class="col-6 col-md-3 small"><?php echo htmlspecialchars($submitterDisplay, ENT_QUOTES, 'UTF-8'); ?></div>
-                <div class="col-6 col-md-2 small text-capitalize"><?php echo htmlspecialchars((string) $resp['status'], ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="col-6 col-md-2 small text-capitalize"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $resp['status']), ENT_QUOTES, 'UTF-8'); ?></div>
                 <div class="col-12 col-md-3 text-md-end">
                     <div class="btn-group btn-group-sm" role="group">
                         <?php if ((string) $resp['status'] === 'new'): ?>

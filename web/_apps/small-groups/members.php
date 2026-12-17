@@ -186,7 +186,7 @@ $csrf = $esc(Auth::csrfToken());
             </div>
             <div class="col-6 col-md-3">
                 <span class="d-md-none fw-semibold">Since: </span>
-                <small><?php echo $m['joinedAt'] !== null ? $esc(date('j M Y', strtotime((string) $m['joinedAt']))) : '—'; ?></small>
+                <small><?php echo $m['joinedAt'] !== null ? $esc(\Portal\Core\I18n::formatMoment((string) $m['joinedAt'], 'j M Y')) : '—'; ?></small>
             </div>
             <div class="col-6 col-md-3">
                 <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/member-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex gap-1">
@@ -225,7 +225,7 @@ $csrf = $esc(Auth::csrfToken());
             <div class="portal-data-row">
                 <div class="col-12 col-md-6">
                     <?php echo $esc($m['fullName']); ?>
-                    <small class="text-muted">— ended <?php echo $m['endedAt'] !== null ? $esc(date('j M Y', strtotime((string) $m['endedAt']))) : ''; ?></small>
+                    <small class="text-muted">— ended <?php echo $m['endedAt'] !== null ? $esc(\Portal\Core\I18n::formatMoment((string) $m['endedAt'], 'j M Y')) : ''; ?></small>
                 </div>
                 <div class="col-12 col-md-6 text-md-end mt-2 mt-md-0">
                     <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/member-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">

@@ -99,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
                 if ($verified !== null && $resLat === null) {
                     $resLat = $verified['lat'];
                     $resLng = $verified['lng'];
-                    $geocodedAt = date('Y-m-d H:i:s');
+                    $geocodedAt = gmdate('Y-m-d H:i:s');
                     $geocodeSource = 'w3w';
                 }
             }
@@ -211,7 +211,7 @@ $csrf = Auth::csrfToken();
                 <?php foreach ($rows as $r): ?>
                     <div class="row py-2 border-bottom align-items-center">
                         <div class="col-md-3"><strong><?php echo htmlspecialchars((string) $r['name'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
-                        <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars((string) $r['category'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                        <div class="col-md-2"><span class="badge bg-light text-dark"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $r['category']), ENT_QUOTES, 'UTF-8'); ?></span></div>
                         <div class="col-md-3 small text-muted">
                             <?php echo htmlspecialchars((string) ($r['location'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ($r['capacity'] !== null): ?> · cap <?php echo (int) $r['capacity']; ?><?php endif; ?>

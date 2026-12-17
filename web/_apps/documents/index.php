@@ -171,7 +171,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>
                     </div>
                     <div class="col-3 col-md-3 small text-muted d-none d-md-block">
-                        <?php echo htmlspecialchars(I18n::formatDate($doc['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars(I18n::formatMomentDate($doc['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($doc['uploaderName'] !== null): ?>
                             — <?php echo htmlspecialchars($doc['uploaderName'], ENT_QUOTES, 'UTF-8'); ?>
                         <?php endif; ?>

@@ -525,7 +525,7 @@ $scnUntouched = static function () use ($world, $signIn, $save, $setting, $siteO
 $scnEditorLocked = static function () use ($world, $signIn, $http, $tokenOn, $setting, $settingId, $siteOne): bool {
     $world('90', '0', '50', null);
     $signIn('orgadmin');
-    $token = $tokenOn($http('GET', '/settings')['body']);
+    $token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
     $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => (string) $settingId(RR_DAYS, $siteOne), 'settingKey' => RR_DAYS, 'settingValue' => '999']);
     return $setting(RR_DAYS, $siteOne) === '50';
 };
@@ -751,7 +751,7 @@ echo "B. The general settings editor refuses both keys, for everybody\n";
 //    organisation row through the SAME request shape and requires it to land.
 $put('selftest.regret.ordinary', $siteOne, 'before');
 $signIn('orgadmin');
-$token = $tokenOn($http('GET', '/settings')['body']);
+$token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => (string) $settingId('selftest.regret.ordinary', $siteOne),
     'settingKey' => 'selftest.regret.ordinary', 'settingValue' => 'after']);
 check('B0 PREMISE: the same request shape DOES change an ordinary organisation row', $setting('selftest.regret.ordinary', $siteOne), 'after');
@@ -759,13 +759,13 @@ $put('selftest.regret.ordinary', $siteOne, null);
 check('B1 an organisation\'s administrator cannot change the organisation\'s own period there', $scnEditorLocked(), true);
 check('B2 ...and that refusal is recorded', str_contains($lastActivity('SettingsUpdateRefused'), 'event registrations are kept'), true);
 $signIn('globaladmin');
-$token = $tokenOn($http('GET', '/settings')['body']);
+$token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => (string) $settingId(RR_MAX, null), 'settingKey' => RR_MAX, 'settingValue' => '5']);
 check('B3 a GLOBAL administrator cannot change the ceiling there', $setting(RR_MAX, null), '0');
-$token = $tokenOn($http('GET', '/settings')['body']);
+$token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => (string) $settingId(RR_DAYS, null), 'settingKey' => RR_DAYS, 'settingValue' => '5000']);
 check('B4 ...nor the installation\'s period', $setting(RR_DAYS, null), '90');
-$token = $tokenOn($http('GET', '/settings')['body']);
+$token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => '0', 'settingKey' => RR_MAX, 'settingValue' => '5']);
 // ⚠️ B5 CANNOT TELL WHICH REFUSAL FIRED, said rather than implied: the editor
 //    also refuses to add a row whose name the installation already holds, and
@@ -773,13 +773,13 @@ $http('POST', '/settings/save', ['csrf_token' => $token, 'settingID' => '0', 'se
 //    lock removed too. The lock is there for the day that duplicate rule
 //    changes; it is not what this check proves.
 check('B5 ...nor ADD an organisation row of the ceiling there (by either of two refusals)', $setting(RR_MAX, $siteOne), null);
-$token = $tokenOn($http('GET', '/settings')['body']);
+$token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $http('POST', '/settings', ['csrf_token' => $token, 'action' => 'delete', 'settingID' => (string) $settingId(RR_MAX, null)]);
 check('B6 ...nor DELETE the ceiling\'s row there (that would remove the ceiling unchecked)', $setting(RR_MAX, null), '0');
-$token = $tokenOn($http('GET', '/settings')['body']);
+$token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
 $http('POST', '/settings', ['csrf_token' => $token, 'action' => 'delete', 'settingID' => (string) $settingId(RR_DAYS, null)]);
 check('B7 ...nor DELETE the installation\'s period there', $setting(RR_DAYS, null), '90');
-$listing = $http('GET', '/settings')['body'];
+$listing = $http('GET', '/settings?topic=advanced')['body'];
 check('B8 the editor points at the page that does write them', str_contains($listing, 'Changed at Admin, Registration retention'), true);
 
 echo "C. Gate 2: a ceiling below a period somebody holds is refused, and they are named\n";
@@ -969,7 +969,7 @@ $p7 = $plant('_apps/settings/index.php',
     static function () use ($world, $signIn, $http, $tokenOn, $settingId, $setting): bool {
         $world('90', '0', null, null);
         $signIn('globaladmin');
-        $token = $tokenOn($http('GET', '/settings')['body']);
+        $token = $tokenOn($http('GET', '/settings?topic=advanced')['body']);
         $http('POST', '/settings', ['csrf_token' => $token, 'action' => 'delete', 'settingID' => (string) $settingId(RR_MAX, null)]);
         return $setting(RR_MAX, null) === '0';
     });

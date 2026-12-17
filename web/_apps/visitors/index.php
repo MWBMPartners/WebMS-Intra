@@ -98,7 +98,7 @@ $statusMeta = [
                         <a href="<?php echo htmlspecialchars(Site::url('visitors/profile'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $v['visitorID']; ?>"
                            class="d-block text-decoration-none text-reset card mb-2 p-2 small">
                             <strong><?php echo htmlspecialchars((string) $v['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong><br>
-                            <span class="text-muted">Visited <?php echo htmlspecialchars(date('j M', strtotime((string) $v['firstVisitedAt'])), ENT_QUOTES, 'UTF-8'); ?></span><br>
+                            <span class="text-muted">Visited <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $v['firstVisitedAt'], 'j M'), ENT_QUOTES, 'UTF-8'); ?></span><br>
                             <?php if ($v['assigneeName'] !== null): ?>
                                 <span class="badge bg-light text-dark mt-1">→ <?php echo htmlspecialchars((string) $v['assigneeName'], ENT_QUOTES, 'UTF-8'); ?></span>
                             <?php else: ?>
