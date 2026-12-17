@@ -20,7 +20,7 @@ goal, a requirement or a plan changes, at the time it changes.*
 
 - **Hosting:** PHP 8.5 (minimum 8.4), MySQL 8.0 or 8.4 or MariaDB 10.6+ (a warning shows for versions past end of life),
   Apache with `.htaccess`, a scheduler able to call the `cron/` addresses (the mail queue job is the one that matters first).
-- **Pilot state (17 November 2026):** the live pilot zip `webms-intra-1.4.1-live-a0ab6b67.zip` is built and was rehearsed three times locally; it waits on the real-host rehearsal (see the handoff).
+- **Pilot state (17 December 2026):** installed by the owner on their own hosting and in use for review; updates go to it as live-channel zips built from `alpha` (see the handoff).
 - **To install the pilot:** a spare hosting subdomain and an empty database, the installation zip built from a named commit
   (`tools/package/build.sh`), the installer's ownership code, and `docs/INSTALL.md` followed word for word.
 - **To build or check:** Docker (named throwaway containers), `gh`, Python 3, PHP 8.5, node 22+, Edge or Chrome for the
@@ -33,8 +33,7 @@ goal, a requirement or a plan changes, at the time it changes.*
 ## Plans
 
 - **Now:** `.claude/HANDOFF.md`, "Next, in this order".
-- **First install:** the pilot plan (verify, rehearse, install) is summarised in the handoff; its working copy was
-  `/tmp/claude-501/firstinstall/plan.md` (a scratch path, may be gone).
+- **First install:** done in December 2026. What follows from it is in the handoff and on the issues it names.
 - **Rollout to a congregation:** `docs/rollout-plan.md` (two phases; reviewed 2026-05-31, review it before the pilot becomes a rollout).
 - **After the pilot:** the backlog (D-055), the Codex review (D-007), then the merge to `main`.
 - Older plans are in `.claude/history/plans/` with a terminal line each.
