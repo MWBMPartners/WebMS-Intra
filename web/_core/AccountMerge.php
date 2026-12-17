@@ -188,7 +188,7 @@ final class AccountMerge
             'tblEventAttendance.userID', 'tblEventCoordinators.userID', 'tblEventRSVPs.userID',
             'tblPathwayEnrolments.userID', 'tblPathwayProgress.userID', 'tblReadingPlanEnrollment.userID',
             'tblSmallGroupMembers.userID', 'tblUserDepts.userID', 'tblUserSites.userID',
-            'tblUserSmsPreference.userID', 'tblZoomAccount.userID',
+            'tblUserSmsPreference.userID', 'tblZoomAccount.userID', 'tblFileLinkAccount.userID',
         ],
 
         // 💷 Money, or a record somebody relies on.
@@ -362,6 +362,7 @@ final class AccountMerge
         'tblUserSites.userID'               => ['same' => ['isActive', 'isSiteAdmin', 'isSiteRootAdmin']],
         'tblUserSmsPreference.userID'       => ['same' => ['phoneNumber', 'categories']],
         'tblZoomAccount.userID'             => ['same' => ['zoomUserId']],
+        'tblFileLinkAccount.userID'         => ['same' => ['provider', 'providerAccountID']],
     ];
 
     /**

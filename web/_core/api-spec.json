@@ -3114,7 +3114,7 @@
                               "description": "The documents on this page.",
                               "items": {
                                 "type": "object",
-                                "description": "One document, as the portal stores it."
+                                "description": "One document, as the portal stores it. A document that is a link to a file kept at Microsoft or Google (OneDrive, SharePoint, Google Drive) has `linkProvider` (`microsoft` or `google`) and `linkUrl` (the file's web address, which that company decides who may open); both are null for an uploaded document, whose file is held by the portal."
                               }
                             }
                           }

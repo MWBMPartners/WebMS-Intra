@@ -25661,3 +25661,22 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 - To see this class of fault at all a test needs a server that is NOT on UTC. `tools/db-session-zone-selftest.php`
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
+
+## Linked files from OneDrive and Google Drive (D-249)
+
+`Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
+(`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of
+four sharing verdicts (`anyone`, `organisation`, `people`, `unknown`). Every request is a GET except the token POST, and
+a file's contents are never asked for; `tools/linked-files-selftest.php` fails if that changes.
+
+- **Google needs the browser.** `drive.file` only covers files the person picks with Google's Picker, so the Google page
+  hands the browser a short-lived access token and the picker settings (never the client secret) and the browser posts
+  back only the file id. The page opts in to Google's script and frame hosts with `$cspScriptExtra` / `$cspFrameExtra`
+  / `$cspConnectExtra`; no other page does. The picker has not been run in a real browser against Google.
+- **A verdict never reassures without evidence.** A failed or unreadable permissions answer is `unknown`, which warns.
+- **The return address comes from `PortalAddress::absolute()`.** `Zoom` builds its own from `HTTP_HOST`, which breaks the
+  no-hard-coded-address rule; found, not changed here.
+- **`1drv.ms` short links are accepted in code but cannot be listed** in `OutsideServices::NAMED` because the host check's
+  reader does not recognise that name as a host (a comment there says so).
+- Under `Files.Read`, SharePoint document libraries outside the person's own drive cannot be listed; the permissions
+  listing for a file is an assumption not yet checked against Microsoft (an error becomes `unknown`).

@@ -7,6 +7,7 @@ The owner has installed the pilot (DreamHost, one organisation) and is reporting
 - The owner has been sent its zip, `webms-intra-1.4.1-live-f9858d79.zip` (live channel, built locally). Not yet confirmed as installed by them.
 - **Second update, version 1.5.0**, is PR #1244 (draft into `alpha`, branch `feat/settings-delegation`): Settings access for roles and named people (#1240 step 2, migration 335) and the UX update (#1238, migration 336, D-245 to D-247). Both Opus-reviewed clean; not Codex-reviewed. This handoff is part of the same PR.
 - Every update zip given to an installation takes a new semantic version number (D-248).
+- **Linked files (D-249)** is built and committed locally on `feat/settings-delegation`, NOT pushed: link a OneDrive/Google Drive file in Documents. Migration 337, `tools/linked-files-selftest.php` (64 checks, stand-ins only). Not tried against the real Microsoft or Google; Google's Picker never run in a browser. Owner to confirm: admin-only gate (a capability is a follow-up), and a link outliving its adder's erasure.
 
 ## Next, in this order
 1. When every check on #1244 is green: `gh pr ready 1244`, squash-merge with `--match-head-commit`. Alpha PRs stay draft until green, because a bot auto-merges them. A failure to bind port 33306 or a Docker Hub 429 is infrastructure: re-run the job.

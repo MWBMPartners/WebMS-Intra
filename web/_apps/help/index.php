@@ -175,6 +175,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </a>
     </div>
 
+    <!-- Linking files from Microsoft and Google -->
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/linked-files'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
+            <div class="portal-card portal-card-branded h-100 p-4">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width:48px;height:48px;">
+                        <i class="fa-solid fa-link fa-lg"></i>
+                    </span>
+                    <h5 class="mb-0">Linking files</h5>
+                </div>
+                <p class="text-secondary mb-0 small">Adding a file from OneDrive, SharePoint or Google Drive to Documents as a link, and what the warning about sharing means.</p>
+            </div>
+        </a>
+    </div>
+
     <!-- Asset Tracker -->
     <div class="col-12 col-sm-6 col-lg-4">
         <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/assets'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">

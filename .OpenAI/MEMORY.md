@@ -651,3 +651,5 @@ written rules are what bind Codex. *The instruction files were trimmed*:
 `.claude/CLAUDE.md` lost its history and inventories (now in
 `.claude/history/`), three folder-specific traps moved to `.claude/rules/`, and
 "a round finds no real problem" is now defined (`.OpenAI/CONTEXT.md`, rule 2).
+
+- 17 December 2026 — Linked files (D-249): built on `feat/settings-delegation`, committed locally, not pushed, no pull request. Admin-only gate; a capability is a follow-up. Not tried against real Microsoft or Google.

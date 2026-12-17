@@ -241,6 +241,40 @@ WHOLE_FILES: dict[str, str] = {
 #    Change a number on purpose, after checking the privacy pages still say
 #    what is true. (Measured on 16 November 2026 with this check's own reader.)
 PER_FILE: dict[str, dict[str, int]] = {
+    '.sharepoint.cn': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '.sharepoint.com': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '.sharepoint.de': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '.sharepoint.us': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'apis.google.com': {
+        '_apps/documents/link/google.php': 2,
+        '_core/OutsideServices.php': 1,
+        'public_html/assets/js/file-link-picker.js': 1,
+    },
+    'docs.google.com': {
+        '_apps/documents/link/google.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'drive.google.com': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'onedrive.live.com': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     '.amazonaws.com': {
         '_core/OutsideServices.php': 1,
         '_core/Sms.php': 1,
@@ -260,7 +294,8 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'accounts.google.com': {
         '_core/Auth.php': 3,
-        '_core/OutsideServices.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'api-free.deepl.com': {
         '_core/OutsideServices.php': 1,
@@ -356,8 +391,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'graph.microsoft.com': {
         '_apps/admin/integrations/index.php': 1,
+        '_core/LinkedFiles.php': 1,
         '_core/Mailer.php': 2,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'hcaptcha.com': {
         '_core/Captcha.php': 3,
@@ -383,8 +419,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     'login.microsoftonline.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 4,
+        '_core/LinkedFiles.php': 1,
         '_core/Mailer.php': 1,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
     },
     'maps.googleapis.com': {
         '_core/Geocoder.php': 1,
@@ -401,8 +438,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'oauth2.googleapis.com': {
         '_core/Auth.php': 1,
+        '_core/LinkedFiles.php': 1,
         '_core/MailerGoogle.php': 2,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
     },
     'player.twitch.tv': {
         '_core/Livestream.php': 1,
@@ -472,14 +510,16 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
     },
     'www.gstatic.com': {
+        '_apps/documents/link/google.php': 1,
         '_core/Captcha.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'www.googleapis.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 1,
+        '_core/LinkedFiles.php': 2,
         '_core/MailerGoogle.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'www.gravatar.com': {
         '_core/OutsideServices.php': 2,

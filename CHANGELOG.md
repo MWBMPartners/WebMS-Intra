@@ -3,6 +3,16 @@
 
 ## [Unreleased] (alpha)
 
+### Linking files from OneDrive and Google Drive (D-249)
+
+- Documents can hold a link to a file in an administrator's own OneDrive or Google Drive. Only the address, title and the
+  company's file name are stored; the file is never copied, sharing is never changed, and a warning plus a tick box
+  appears unless the file is open to anybody with the link. Scopes: Microsoft `Files.Read offline_access`; Google `drive.file`.
+- New: `LinkedFiles`, `documents/link/*`, `account/integrations/files*`, `admin/integrations/files`, migration 337
+  (`tblFileLinkAccount`, `tblDocumentLinks`, 13 routes, 8 `fileLinks.*` settings), help page `help/linked-files`.
+- Named in `OutsideServices::NAMED['linkedFiles']`; erasure catalogue, data copy and account merge cover both tables.
+- Test: `tools/linked-files-selftest.php` (64 checks, HTTPS stand-in; nothing tried against the real companies).
+
 ### UX update from the first pilot install (#1238)
 
 - Home page shows the next three visible events with RSVP buttons and the newest announcement, then the app tiles.

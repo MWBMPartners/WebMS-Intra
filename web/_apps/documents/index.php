@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\I18n;
+use Portal\Core\LinkedFiles;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -56,7 +57,8 @@ if ($catStmt !== false) {
 $documents = [];
 if ($filterCat !== null) {
     $docStmt = $mysqli->prepare(
-        'SELECT d.*, c.categoryName, u.fullName AS uploaderName FROM tblDocuments d '
+        'SELECT d.*, c.categoryName, u.fullName AS uploaderName, l.provider AS linkProvider, l.sharingVerdict AS linkVerdict, l.sharingCheckedAtUtc AS linkCheckedAt FROM tblDocuments d '
+        . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
         . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
         . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
         . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 AND d.categoryID = ? '
@@ -73,7 +75,8 @@ if ($filterCat !== null) {
     }
 } else {
     $docStmt = $mysqli->prepare(
-        'SELECT d.*, c.categoryName, u.fullName AS uploaderName FROM tblDocuments d '
+        'SELECT d.*, c.categoryName, u.fullName AS uploaderName, l.provider AS linkProvider, l.sharingVerdict AS linkVerdict, l.sharingCheckedAtUtc AS linkCheckedAt FROM tblDocuments d '
+        . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
         . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
         . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
         . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 '
@@ -112,6 +115,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary">
                 <i class="fa-solid fa-upload me-1"></i>Upload
             </a>
+            <?php if (LinkedFiles::readyProviders() !== []): ?>
+                <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
+                    <i class="fa-solid fa-link me-1"></i>Link a file
+                </a>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 </div>
@@ -143,6 +151,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="portal-data-list mb-3">
             <?php foreach ($docs as $doc): ?>
                 <?php
+                $isLink = $doc['linkProvider'] !== null;
                 $sizeKb = round((int) $doc['fileSize'] / 1024);
                 $sizeDisplay = $sizeKb >= 1024 ? round($sizeKb / 1024, 1) . ' MB' : $sizeKb . ' KB';
                 $iconMap = [
@@ -169,6 +178,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-3 col-md-2 small text-muted">
                         <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>
+                        <?php if ($isLink === true): ?>
+                            <br><span class="badge bg-info text-dark">Link</span>
+                            <?php $verdictLabel = LinkedFiles::shortLabelFor((string) $doc['linkVerdict']); ?>
+                            <?php if ($verdictLabel !== ''): ?>
+                                <br><span class="badge bg-warning text-dark" title="Checked <?php echo htmlspecialchars(I18n::formatMomentDate((string) $doc['linkCheckedAt'] . ' UTC', 'short'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($verdictLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+                            <?php endif; ?>
+                        <?php endif; ?>
                     </div>
                     <div class="col-3 col-md-3 small text-muted d-none d-md-block">
                         <?php echo htmlspecialchars(I18n::formatMomentDate($doc['createdAt'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
@@ -177,9 +193,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php endif; ?>
                     </div>
                     <div class="col-3 col-md-2 text-end">
-                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="Download">
-                            <i class="fa-solid fa-download"></i>
+                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isLink === true ? 'Open the linked file' : 'Download'; ?>"<?php echo $isLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
+                            <i class="fa-solid <?php echo $isLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>"></i>
                         </a>
+                        <?php if ($isLink === true && App::isAdmin() === true): ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/link/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Check again who can open it"><i class="fa-solid fa-shield-halved"></i></button>
+                            </form>
+                        <?php endif; ?>
                         <?php if (App::isAdmin() === true): ?>
                             <!-- ✏️ Edit metadata (#gap-fix D6) — opens the shared #docEditModal below,
                                  populated from these data-* attributes; index.php previously exposed

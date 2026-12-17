@@ -72,6 +72,8 @@
  *                          newsletter, without the unsubscribe code — #813)
  *   tblZoomAccount        (a Zoom account you connected, without its sign-in
  *                          keys — #813)
+ *   tblFileLinkAccount    (a Microsoft or Google account you connected to link
+ *                          files, without its sign-in keys)
  *   tblAssetKioskPins     (whether you have an equipment kiosk PIN, never the
  *                          PIN — #813)
  *   tblCareVisit, tblCareCase, tblDbsChecks, tblKidCheckins (only a LIST of
@@ -384,6 +386,12 @@ $payload = [
         //    allowed to do.
         'zoomAccounts' => $fetchUserRows(
             'SELECT `siteID`, `zoomUserId`, `zoomAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblZoomAccount` WHERE `userID` = ?'
+        ),
+        // 🔗 A Microsoft or Google account you connected to link files into Documents. The two
+        //    keys are left out, as with Zoom: encrypted secrets, and a working key in a downloaded
+        //    file is a key anybody holding it can use. What is handed over is which account it is.
+        'fileLinkAccounts' => $fetchUserRows(
+            'SELECT `siteID`, `provider`, `accountLabel`, `scopes`, `createdAt`, `updatedAt` FROM `tblFileLinkAccount` WHERE `userID` = ?'
         ),
         // 🔢 Whether you have a PIN for the equipment kiosk, and when it was
         //    last used. The PIN itself is stored only scrambled and is never

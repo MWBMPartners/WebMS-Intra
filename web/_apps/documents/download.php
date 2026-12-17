@@ -53,6 +53,33 @@ if ($doc === null) {
     return;
 }
 
+// 🔗 A linked file is not stored here: count the visit and send the browser to the company's own
+//    address for it. The company decides whether this member may open it; the portal does not
+//    and cannot change that. The address is checked again here, whatever the table holds.
+$linkStmt = $mysqli->prepare('SELECT `provider`, `webUrl` FROM `tblDocumentLinks` WHERE `documentID` = ? AND `siteID` = ? LIMIT 1');
+if ($linkStmt !== false) {
+    $linkStmt->bind_param('ii', $documentId, $siteId);
+    $linkStmt->execute();
+    $linkRow = $linkStmt->get_result()->fetch_assoc();
+    $linkStmt->close();
+    if ($linkRow !== null) {
+        $target = \Portal\Core\LinkedFiles::acceptableLink((string) $linkRow['provider'], (string) $linkRow['webUrl']);
+        if ($target === null) {
+            Router::renderError(404);
+            return;
+        }
+        $countStmt = $mysqli->prepare('UPDATE tblDocuments SET downloadCount = downloadCount + 1 WHERE documentID = ?');
+        if ($countStmt !== false) {
+            $countStmt->bind_param('i', $documentId);
+            $countStmt->execute();
+            $countStmt->close();
+        }
+        header('Referrer-Policy: no-referrer');
+        header('Location: ' . $target, true, 302);
+        exit();
+    }
+}
+
 // 📁 Resolve file path
 $filePath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'documents' . DIRECTORY_SEPARATOR . $doc['filePath'];
 

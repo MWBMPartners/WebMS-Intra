@@ -42,8 +42,9 @@ if ($catId > 0) {
 
 $sql = 'SELECT d.documentID, d.title, d.description, d.filename, d.fileSize, '
      . 'd.mimeType, d.createdAt, d.uploadedByID, '
-     . 'c.categoryName, u.fullName AS uploaderName '
+     . 'c.categoryName, u.fullName AS uploaderName, l.provider AS linkProvider, l.webUrl AS linkUrl '
      . 'FROM tblDocuments d '
+     . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
      . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
      . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
      . 'WHERE ' . implode(' AND ', $conditions) . ' '
