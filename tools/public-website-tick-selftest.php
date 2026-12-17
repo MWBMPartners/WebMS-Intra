@@ -155,7 +155,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const PWT_EXPECTED_CHECKS = 349; // #866's twelve (W14b-W14e, P83b, P85b, P143-P148) on top of: 337, then #885's thirty-nine (G1-G21, PG1-PG18) on top of: 295, then round 4's E31 and P141-P142 (3); before that 294, then #1020 round 3's P140 (1); before that 287, then #972 round 2 and #1020's E28-E30 (3) and P136-P139 (4); before that 277, then #972's E23-E27 (5) and P131-P135 (5); before that 240, then Z1 (#493 P4b: every read of the door's feed answered), then #859's E0-E13 with E8b (15) and P120-P123 (4), then #859 round 2's E14-E22 with E19b (10) and P124-P130 (7)
+const PWT_EXPECTED_CHECKS = 350; // #1240's R15a on top of: 349, then #866's twelve (W14b-W14e, P83b, P85b, P143-P148) on top of: 337, then #885's thirty-nine (G1-G21, PG1-PG18) on top of: 295, then round 4's E31 and P141-P142 (3); before that 294, then #1020 round 3's P140 (1); before that 287, then #972 round 2 and #1020's E28-E30 (3) and P136-P139 (4); before that 277, then #972's E23-E27 (5) and P131-P135 (5); before that 240, then Z1 (#493 P4b: every read of the door's feed answered), then #859's E0-E13 with E8b (15) and P120-P123 (4), then #859 round 2's E14-E22 with E19b (10) and P124-P130 (7)
 
 $sep  = DIRECTORY_SEPARATOR;
 $repo = dirname(__DIR__);
@@ -1512,7 +1512,9 @@ $scnRolesPage = static function () use ($signIn, $http, $capList): array {
     $out  = [];
     foreach ((array) $capList as $key => $fallsOpen) {
         if (preg_match('/<div[^>]*data-no-role-holder="' . preg_quote((string) $key, '/') . '"[^>]*>(.*?)<\/div>/s', $page, $m) !== 1) {
-            $out[$key] = 'no warning drawn';
+            // #1240: a page of Settings ships with NO role, which has its own sentence.
+            $out[$key] = preg_match('/<p[^>]*data-no-role-ticked="' . preg_quote((string) $key, '/') . '"[^>]*>\s*No role is ticked, so only administrators can change these,/', $page) === 1
+                ? 'no role ticked' : 'no warning drawn';
             continue;
         }
         $words = preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) ?? '';
@@ -1526,15 +1528,40 @@ $scnRolesPage = static function () use ($signIn, $http, $capList): array {
 };
 $rolesSeen = $scnRolesPage();
 $rolesWant = [];
+// The permissions that ship with NO role (#1240: the pages of Settings that can
+// be handed out). Named one by one, so a permission that came to ship empty by
+// accident still fails here rather than being excused by a rule.
+$shipWithNoRole = [
+    'settings.topic.church', 'settings.topic.calendar', 'settings.topic.communication',
+    'settings.topic.app.visitors', 'settings.topic.app.smallgroups',
+    'settings.topic.app.recordings', 'settings.topic.app.worship',
+];
 foreach ((array) $capList as $key => $unused) {
     // `website.publish` and `website.setup` are the two this world gives a
     // holder (the Website Editor; and, since #493 P3, the Website Set-up holder
     // of section W). Section W's W16 takes that holder away for a moment and
     // reads `website.setup`'s own sentence, which differs from every other's.
-    $rolesWant[$key] = in_array($key, ['website.publish', 'website.setup'], true) === true ? 'no warning drawn' : 'right';
+    $rolesWant[$key] = in_array($key, ['website.publish', 'website.setup'], true) === true ? 'no warning drawn'
+        : (in_array($key, $shipWithNoRole, true) === true ? 'no role ticked' : 'right');
 }
 check('R15 the Roles page\'s "nobody holds these roles" warning, for EVERY permission, says a global administrator still gets in exactly where one does',
     [is_array($capList) && count($capList) > 10 && array_key_exists('erasure.review', $capList), $rolesSeen], [true, $rolesWant]);
+
+// The same warning for those that ship with no role, in the state where it
+// applies to them: a role is named, and nobody holds it. Put back afterwards.
+$db->query("INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`) VALUES ({$siteOne}, 'pwt_r15_nobody', 'PWT R15, held by nobody')");
+foreach ($shipWithNoRole as $noRoleKey) {
+    $db->query("INSERT INTO `tblCapabilityMap` (`siteID`, `capabilityKey`, `decidedAtUtc`) VALUES ({$siteOne}, '{$noRoleKey}', UTC_TIMESTAMP())");
+    $noRoleMap = (int) $db->insert_id;
+    $db->query("INSERT INTO `tblCapabilityMapRole` (`mapID`, `siteID`, `roleKey`) VALUES ({$noRoleMap}, {$siteOne}, 'pwt_r15_nobody')");
+}
+$rolesNamed = array_intersect_key($scnRolesPage(), array_flip($shipWithNoRole));
+foreach ($shipWithNoRole as $noRoleKey) {
+    $db->query("DELETE FROM `tblCapabilityMap` WHERE `siteID` = {$siteOne} AND `capabilityKey` = '{$noRoleKey}'");
+}
+$db->query("DELETE FROM `tblRoles` WHERE `siteID` = {$siteOne} AND `roleKey` = 'pwt_r15_nobody'");
+check('R15a and for each permission that ships with no role, once a role nobody holds is ticked for it, the same warning is drawn and says the same',
+    $rolesNamed, array_fill_keys($shipWithNoRole, 'right'));
 
 // ── V. What the pages SAY about the website (round 1, finding 2) ────────────
 // One rule row and two waiting approval rows on the same calendar, all with the
