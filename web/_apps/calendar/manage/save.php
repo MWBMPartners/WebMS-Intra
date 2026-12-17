@@ -92,6 +92,95 @@ if ($action === 'zones-to-organisation') {
 }
 
 // -----------------------------------------------------------------------------
+// 📣 The Publish button (#1238), shown after a draft is saved and on a draft's
+//    own page. Handled before any event form field is read, because it posts
+//    only the event's number. Who may press it is the check at the top of this
+//    file, with the form token, exactly as for the edit form.
+//
+//    Everything is decided on the row read FOR UPDATE, inside the transaction
+//    that writes (#697), and it asks the same two rules the update path asks:
+//    a hidden date is not changed (#1000) and a suggestion still waiting to be
+//    approved stays a draft (#965). Only a DRAFT is published: a cancelled or
+//    postponed event must not come back to life through a stale button.
+//
+//    Where the answer is shown is one of two fixed places. `back` is compared
+//    with a word and never used as an address (#620).
+// -----------------------------------------------------------------------------
+if ($action === 'publish') {
+    $publishId   = (int) ($_POST['eventID'] ?? 0);
+    $publishSite = Site::id();
+    $publishTo   = Site::url('calendar/manage');
+    $refusal     = null;
+    $publishRow  = null;
+
+    $mysqli->begin_transaction();
+    try {
+        // Imported events are read-only (#514 D5): one is "not found" here.
+        $lockStmt = $mysqli->prepare(
+            'SELECT `eventName`, `eventSlug`, `status`, `isDeleted`, `seriesID`, `submissionStatus` FROM `tblEvents` '
+            . 'WHERE `eventID` = ? AND `siteID` = ? AND `externalFeedID` IS NULL FOR UPDATE'
+        );
+        $lockStmt->bind_param('ii', $publishId, $publishSite);
+        $lockStmt->execute();
+        $publishRow = $lockStmt->get_result()->fetch_assoc();
+        $lockStmt->close();
+
+        if ($publishRow === null) {
+            $refusal = 'That event could not be found here, so nothing was saved.';
+        } elseif ((int) $publishRow['isDeleted'] === 1) {
+            $refusal = HiddenSeriesDates::editRefusalWords($publishRow['seriesID'] === null ? null : (int) $publishRow['seriesID'], true);
+        } else {
+            $refusal = \Portal\Core\EventSuggestions::whyStatusRefused(
+                $publishRow['submissionStatus'] === null ? null : (string) $publishRow['submissionStatus'],
+                'published'
+            );
+            if ($refusal === null && (string) $publishRow['status'] !== 'draft') {
+                $refusal = 'This event is not a draft any more, so nothing was changed.';
+            }
+        }
+
+        if ($refusal === null) {
+            $publishBy   = isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null;
+            $publishStmt = $mysqli->prepare(
+                "UPDATE `tblEvents` SET `status` = 'published', `updatedByID` = ? "
+                . "WHERE `eventID` = ? AND `siteID` = ? AND `status` = 'draft' AND `isDeleted` = 0 AND `externalFeedID` IS NULL"
+            );
+            $publishStmt->bind_param('iii', $publishBy, $publishId, $publishSite);
+            $publishStmt->execute();
+            $publishStmt->close();
+            // A published event carries no reason for cancelling (#998).
+            EventCancelReason::write($mysqli, $publishSite, [$publishId], false, null);
+            $mysqli->commit();
+        } else {
+            $mysqli->rollback();
+        }
+    } catch (\Throwable $e) {
+        $mysqli->rollback();
+        Logger::exception($e);
+        $refusal    = 'The event could not be published, so nothing was changed. The reason is in the portal\'s error log.';
+        $publishRow = null;
+    }
+
+    if ($publishRow !== null && (int) $publishRow['isDeleted'] === 0 && ($_POST['back'] ?? null) === 'event') {
+        $publishTo = Site::url('calendar/event') . '?slug=' . urlencode((string) $publishRow['eventSlug']);
+    }
+    if ($refusal === null) {
+        Logger::activity(
+            'EventUpdated',
+            'Published event #' . $publishId,
+            isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null
+        );
+        $_SESSION['flash_msg']  = 'Event "' . (string) $publishRow['eventName'] . '" is published.';
+        $_SESSION['flash_type'] = 'success';
+    } else {
+        $_SESSION['flash_msg']  = $refusal;
+        $_SESSION['flash_type'] = 'warning';
+    }
+    header('Location: ' . $publishTo);
+    exit();
+}
+
+// -----------------------------------------------------------------------------
 // 📋 Collect form data
 // -----------------------------------------------------------------------------
 // A new event that is refused below is put back in the form as it was typed:
@@ -892,6 +981,9 @@ $appendVenueCoverageFlash = function (string $eventStart, ?string $eventEnd, str
 // update so the two cannot drift.
 $reasonNotKeptWords = 'The reason for cancelling or postponing was not kept, because a reason is kept only while an event is cancelled or postponed.';
 
+// What a saved draft says (#1238), shared by create and update.
+$draftWords = " Members can't see it yet, because it is a draft.";
+
 // -----------------------------------------------------------------------------
 // ➕ Create event
 // -----------------------------------------------------------------------------
@@ -1689,7 +1781,13 @@ if ($action === 'create') {
         'the Manage Events form, a new event' . ($repeatMade > 0 ? ' and the ' . $repeatMade . ' other dates of its series' : '')
     );
 
-    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" created successfully.' . $repeatNote . ($repeatMade > 0 ? '' : $skippedTimeWords) . ($geoWarning !== null ? ' ' . $geoWarning : '')
+    // 📣 #1238: a draft says so, and Manage Events draws a Publish button beside
+    //    the message. Only the number is remembered; that page reads the row
+    //    again to decide whether the button may be offered.
+    if ($status === 'draft') {
+        $_SESSION['event_publish_offer'] = ['siteId' => $siteId, 'eventID' => (int) $newEventId];
+    }
+    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" created successfully.' . ($status === 'draft' ? $draftWords : '') . $repeatNote . ($repeatMade > 0 ? '' : $skippedTimeWords) . ($geoWarning !== null ? ' ' . $geoWarning : '')
         . ($cancelReasonNotKept === true ? ' ' . $reasonNotKeptWords : '');
     $_SESSION['flash_type'] = 'success';
     $appendVenueCoverageFlash($startDateTime, $endDt, $timezone);
@@ -1906,7 +2004,12 @@ if ($action === 'update') {
         \Portal\Core\PublicWebsite::recordChange($eventID, $eventName, $websiteJudged['changes'], $userId === null ? null : (int) $userId, 'the Manage Events form');
     }
 
-    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" updated successfully.' . $skippedTimeWords . ($geoWarning !== null ? ' ' . $geoWarning : '')
+    // A waiting suggestion is published by approving it, so it gets no button.
+    $offerPublish = $status === 'draft' && ($lockedRow['submissionStatus'] ?? null) !== 'pending';
+    if ($offerPublish === true) {
+        $_SESSION['event_publish_offer'] = ['siteId' => $siteId, 'eventID' => $eventID];
+    }
+    $_SESSION['flash_msg']  = 'Event "' . $eventName . '" updated successfully.' . ($offerPublish === true ? $draftWords : '') . $skippedTimeWords . ($geoWarning !== null ? ' ' . $geoWarning : '')
         . ($cancelReasonNotKept === true || $reasonCleared > 0 ? ' ' . $reasonNotKeptWords : '');
     $_SESSION['flash_type'] = 'success';
     $appendVenueCoverageFlash($startDateTime, $endDt, $timezone);

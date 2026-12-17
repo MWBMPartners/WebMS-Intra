@@ -657,6 +657,7 @@ function createEvent(string $jar, string $name, string $start, string $end, arra
         'status'   => $sent['status'],
         'location' => $sent['location'],
         'message'  => flashOn($after['body']),
+        'body'     => $after['body'],
     ];
 }
 
@@ -854,6 +855,30 @@ ok(
     str_contains($made['message'], '2 more date') === true,
     $made['message']
 );
+
+ok(
+    'E03 a published repeat offers no Publish button',
+    str_contains($made['body'], 'data-event-publish') === false,
+    $made['message']
+);
+$made = createEvent($jar['admin'], 'EVREP Draft repeat', '2027-03-04T12:00', '2027-03-04T13:00', [
+    'status'          => 'draft',
+    'repeatFrequency' => 'weekly',
+    'repeatCount'     => '2',
+]);
+$draftSeries = (int) (eventsNamed('EVREP Draft repeat')[0]['seriesID'] ?? 0);
+ok(
+    'E04 a repeating draft says members cannot see it, and its Publish button goes to the series bulk-edit page',
+    str_contains($made['message'], "Members can't see it yet") === true
+    && $draftSeries > 0
+    && str_contains($made['body'], 'calendar/manage/series-edit?seriesID=' . $draftSeries) === true
+    && str_contains($made['body'], 'data-event-publish') === true
+    && str_contains($made['body'], 'name="action" value="publish"') === false,
+    $made['message']
+);
+q('DELETE FROM tblRecurrenceRules WHERE seriesID = ? AND siteID = ?', 'ii', [$draftSeries, ORG]);
+q('DELETE FROM tblEvents WHERE seriesID = ? AND siteID = ?', 'ii', [$draftSeries, ORG]);
+q('DELETE FROM tblEventSeries WHERE seriesID = ? AND siteID = ?', 'ii', [$draftSeries, ORG]);
 
 // =============================================================================
 // F. Monthly by the nth weekday, over HTTP

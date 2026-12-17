@@ -582,6 +582,12 @@ $a = req($jars['member'], 'GET', '/calendar?view=year&date=2027-03-01');
 ok('B a member sees "Print or PDF" on the year view', $a['status'] === 200 && $has($a, 'data-year-planner-link') === true, said($a));
 $a = req('', 'GET', '/calendar?view=year&date=2027-03-01');
 ok('B a visitor does not see "Print or PDF" on the year view', $has($a, 'data-year-planner-link') === false, said($a));
+foreach (['day', 'week', 'weekdays', 'weekend', 'month', 'list'] as $otherView) {
+    $a = req($jars['member'], 'GET', '/calendar?view=' . $otherView . '&date=2027-03-01');
+    ok("B a member sees \"Print or PDF\" on the {$otherView} view too", $a['status'] === 200 && $has($a, 'data-year-planner-link') === true, said($a));
+    $a = req('', 'GET', '/calendar?view=' . $otherView . '&date=2027-03-01');
+    ok("B a visitor does not see it on the {$otherView} view", $a['status'] === 200 && $has($a, 'data-year-planner-link') === false, said($a));
+}
 $a = req($jars['member'], 'GET', '/calendar/year-planner?format=pdf&year=2027&paper=B5');
 ok('B paper that is not on the list is refused with 400, and no PDF is made', $a['status'] === 400 && $has($a, 'The paper can be A4, A3, A2 or A1.') === true, said($a));
 

@@ -564,7 +564,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 📅 Calendar shell -->
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-calendar-days me-2"></i>Calendar</h1>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
+        <?php if (App::isAdmin() === true): ?>
+            <a href="<?php echo htmlspecialchars(Site::url('calendar/manage') . '?new=1', ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-success" data-calendar-add-event>
+                <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Add event
+            </a>
+        <?php endif; ?>
         <div class="dropdown" data-calendar-subscribe>
             <button class="btn btn-outline-primary dropdown-toggle" type="button"
                     data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">

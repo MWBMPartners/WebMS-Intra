@@ -205,11 +205,12 @@ $viewMeta = [
             <?php endforeach; ?>
         </div>
         <?php
-        // 🖨️ The printed and PDF year planner is for members of this
+        // 🖨️ The printed and PDF year planner is offered from every view (#1238),
+        // for the year being looked at. It is for members of this
         // organisation only. The page refuses anybody else itself; this only
         // keeps the button from being offered to somebody it would refuse.
         $plannerViewer = (int) ($_SESSION['user_id'] ?? 0);
-        if ($view === 'year' && \Portal\Core\Auth::check() === true
+        if (\Portal\Core\Auth::check() === true
             && $plannerViewer > 0 && Site::isOwnOrganisation($plannerViewer, Site::id(), $mysqli) === true):
             $plannerQuery = ['year' => $cursor->format('Y')];
             if (preg_match('/^[1-9]\d*$/', (string) $filterCategory) === 1) {
@@ -223,8 +224,25 @@ $viewMeta = [
         <?php endif; ?>
     </div>
 
-    <!-- Filters row -->
-    <form method="get" action="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end">
+    <?php
+    // 🔎 The filters sit behind one button (#1238), and start open whenever one
+    //    is set, so nobody is looking at a filtered calendar without seeing why.
+    $activeFilters = count(array_filter([
+        (string) $filterCategory,
+        (string) $filterType,
+        (string) ($filterLocation ?? ''),
+        (string) ($filterSearch ?? ''),
+        (string) ($filterFrom ?? ''),
+        (string) ($filterTo ?? ''),
+        $view === 'list' && $showPast === true ? '1' : '',
+    ], static fn (string $v): bool => $v !== ''));
+    ?>
+    <button type="button" class="btn btn-sm btn-outline-secondary<?php echo $activeFilters > 0 ? '' : ' collapsed'; ?>" data-bs-toggle="collapse" data-bs-target="#cal-filters"
+            aria-controls="cal-filters" aria-expanded="<?php echo $activeFilters > 0 ? 'true' : 'false'; ?>" data-calendar-filter-toggle>
+        <i class="fa-solid fa-filter me-1" aria-hidden="true"></i>Filter<?php if ($activeFilters > 0): ?> <span class="badge text-bg-primary ms-1"><?php echo $activeFilters; ?><span class="visually-hidden"> set</span></span><?php endif; ?>
+    </button>
+    <div class="collapse<?php echo $activeFilters > 0 ? ' show' : ''; ?>" id="cal-filters">
+    <form method="get" action="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end pt-2">
         <input type="hidden" name="view" value="<?php echo htmlspecialchars($view, ENT_QUOTES, 'UTF-8'); ?>">
         <?php if ($view !== 'list'): ?>
             <input type="hidden" name="date" value="<?php echo htmlspecialchars($cursor->format('Y-m-d'), ENT_QUOTES, 'UTF-8'); ?>">
@@ -294,6 +312,7 @@ $viewMeta = [
             </a>
         </div>
     </form>
+    </div>
 </div>
 
 <!-- 💾 Persist last-used view in localStorage (progressive enhancement) -->

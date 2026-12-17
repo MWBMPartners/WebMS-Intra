@@ -662,6 +662,100 @@ q("UPDATE `tblEvents` SET `status` = 'cancelled' WHERE `eventID` = 942117");
 $a = req($jars['orgadm'], 'GET', '/calendar/event?slug=' . $slugOf(942117));
 ok('D15 once it is cancelled the names are not shown', $a['status'] === 200 && $has($a, 'This event has been cancelled') === true && $has($a, 'data-rsvp-names') === false && $has($a, 'Who has answered') === false, said($a));
 
+head('E. A draft, and the Publish button (#1238)');
+$statusOf  = static fn (int $id): string => (string) q('SELECT `status` AS `v` FROM `tblEvents` WHERE `eventID` = ?', 'i', [$id])[0]['v'];
+$addEvent  = static function (int $id, string $name, string $status, int $deleted) use ($day, $slugOf): void {
+    q('INSERT INTO `tblEvents` (`eventID`, `siteID`, `eventName`, `eventSlug`, `description`, `startDateTime`, `endDateTime`, `isAllDay`, `timezone`, `status`, `isPublic`, `isDeleted`) VALUES (?, 1, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?)', 'isssssssi', [$id, $name, $slugOf($id), 'Selftest description marker', $day(30) . ' 10:00:00', $day(30) . ' 12:00:00', 'Europe/London', $status, $deleted]);
+};
+$publish = static function (string $who, int $id, array $extra = []) use ($jars, $token): array {
+    $t = $token($jars[$who], $who === 'orgadm' ? '/calendar/manage' : '/calendar/event?slug=selftest-cp-942101');
+
+    return req($jars[$who], 'POST', '/calendar/manage/save', array_merge(['csrf_token' => $t, 'action' => 'publish', 'eventID' => (string) $id], $extra));
+};
+q("DELETE FROM `tblEvents` WHERE `siteID` = 1 AND `eventName` = 'Koala draft day'");
+$t = $token($jars['orgadm'], '/calendar/manage');
+req($jars['orgadm'], 'POST', '/calendar/manage/save', ['csrf_token' => $t, 'action' => 'create', 'eventName' => 'Koala draft day', 'startDateTime' => $day(25) . 'T15:00', 'endDateTime' => $day(25) . 'T16:00', 'timezone' => 'Europe/London']);
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('E01 a new draft says that members cannot see it yet', $has($a, 'created successfully') === true && $has($a, 'Members can&#039;t see it yet') === true, said($a));
+ok('E02 and offers a Publish button', $has($a, 'data-event-publish') === true && $has($a, 'name="action" value="publish"') === true, said($a));
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('E03 once only', $has($a, 'data-event-publish') === false, said($a));
+$t = $token($jars['orgadm'], '/calendar/manage');
+req($jars['orgadm'], 'POST', '/calendar/manage/save', ['csrf_token' => $t, 'action' => 'create', 'eventName' => 'Koala draft day', 'status' => 'published', 'startDateTime' => $day(26) . 'T15:00', 'timezone' => 'Europe/London']);
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('E04 an event created published says nothing about drafts and offers no button', $has($a, 'created successfully') === true && $has($a, 'see it yet, because') === false && $has($a, 'data-event-publish') === false, said($a));
+q("DELETE FROM `tblEvents` WHERE `siteID` = 1 AND `eventName` = 'Koala draft day'");
+
+$addEvent(942150, 'Badger draft walk', 'draft', 0);
+$addEvent(942151, 'Badger hidden walk', 'draft', 1);
+$addEvent(942152, 'Badger cancelled walk', 'cancelled', 0);
+$a = req($jars['orgadm'], 'GET', '/calendar/event?slug=' . $slugOf(942150));
+ok('E05 an administrator looking at a draft is offered Publish', $a['status'] === 200 && $has($a, 'data-event-publish') === true, said($a));
+$a = req($jars['orgadm'], 'GET', '/calendar/event?slug=' . $slugOf(942105));
+ok('E06 but not for a suggestion still waiting to be approved', $a['status'] === 200 && $has($a, 'Draft - not visible to the public') === true && $has($a, 'data-event-publish') === false, said($a));
+$a = $publish('member', 942150);
+ok('E07 a plain member cannot publish', $a['status'] === 403 && $statusOf(942150) === 'draft', said($a));
+$a = $publish('orgadm', 942105);
+ok('E08 a waiting suggestion is refused and stays a draft', $statusOf(942105) === 'draft', said($a));
+$b = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('E09 and the refusal says why', $has($b, 'still waiting to be approved') === true, said($b));
+$a = $publish('orgadm', 942151);
+ok('E10 a hidden or deleted event is refused', $statusOf(942151) === 'draft', said($a));
+$a = $publish('orgadm', 942152);
+ok('E11 a cancelled event is not published by the button', $statusOf(942152) === 'cancelled', said($a));
+$a = $publish('orgadm', 99999999);
+$b = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('E12 a number nobody has is "not found"', $has($b, 'could not be found here') === true, said($b));
+$a = req($jars['orgadm'], 'POST', '/calendar/manage/save', ['csrf_token' => str_repeat('0', 64), 'action' => 'publish', 'eventID' => '942150']);
+ok('E13 without the form token nothing is published', $statusOf(942150) === 'draft', said($a));
+$a = $publish('orgadm', 942150, ['back' => 'event']);
+ok('E14 an administrator publishes the draft, and comes back to its page', $statusOf(942150) === 'published' && $a['status'] === 302 && str_contains($a['location'], 'calendar/event?slug=' . $slugOf(942150)) === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar/event?slug=' . $slugOf(942150));
+ok('E15 and members can now open it', $a['status'] === 200 && $has($a, 'Badger draft walk') === true, said($a));
+$a = $publish('orgadm', 942150, ['back' => 'https://elsewhere.invalid/']);
+ok('E16 pressed again nothing changes, and `back` is never used as an address', $statusOf(942150) === 'published' && str_contains($a['location'], 'elsewhere') === false && str_contains($a['location'], 'calendar/manage') === true, said($a));
+
+head('E. Add event, More and Filter (#1238)');
+$a = req($jars['orgadm'], 'GET', '/calendar?view=month');
+ok('E17 an administrator has an Add event button on the calendar', $a['status'] === 200 && $has($a, 'data-calendar-add-event') === true && $has($a, 'calendar/manage?new=1') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar?view=month');
+ok('E18 a member has not', $a['status'] === 200 && $has($a, 'data-calendar-add-event') === false, said($a));
+$a = req($jars['orgadm'], 'GET', '/calendar/manage?new=1');
+ok('E19 the button lands on the create form, open', $has($a, 'collapse show mb-4" id="createEventForm"') === true, said($a));
+$a = req($jars['orgadm'], 'GET', '/calendar/manage');
+ok('E20 which is closed otherwise', $has($a, 'collapse mb-4" id="createEventForm"') === true, said($a));
+$more = preg_match('/data-manage-more>.*?<\/ul>/s', $a['body'], $m) === 1 ? $m[0] : '';
+ok('E21 the five management pages are in the More menu', $more !== '' && array_filter(['calendar/manage/series', 'calendar/manage/types', 'calendar/manage/month-themes', 'calendar/manage/import', 'admin/settings/repeats'], static fn (string $p): bool => str_contains($more, $p) === false) === [], $more);
+$a = req($jars['member'], 'GET', '/calendar?view=month');
+ok('E22 the filters start closed behind a Filter button', $has($a, 'data-calendar-filter-toggle') === true && $has($a, '<div class="collapse" id="cal-filters">') === true, said($a));
+$a = req($jars['member'], 'GET', '/calendar?view=list&q=Zebra');
+ok('E23 and start open when one is set', $has($a, '<div class="collapse show" id="cal-filters">') === true, said($a));
+
+head('E. RSVP (#1238)');
+$slug   = $slugOf(942150);
+$page   = '/calendar/event?slug=' . $slug;
+$mine   = static fn (): array => q('SELECT `response`, `guestCount` FROM `tblEventRSVPs` WHERE `eventID` = 942150 AND `userID` = ?', 'i', [U_MEMBER]);
+$answer = static function (array $fields) use ($jars, $token, $page, $slug): array {
+    return req($jars['member'], 'POST', '/calendar/rsvp', array_merge(['csrf_token' => $token($jars['member'], $page), 'eventID' => '942150', 'slug' => $slug], $fields));
+};
+$a = req($jars['member'], 'GET', $page);
+ok('E24 the RSVP form is on the page once', substr_count($a['body'], 'data-rsvp-form') === 1, said($a));
+ok('E25 all three answers are offered, none pressed, and nothing to clear', $has($a, 'value="going"') === true && $has($a, 'value="maybe"') === true && $has($a, 'value="not_going"') === true && $has($a, 'aria-pressed="true"') === false && $has($a, 'Clear my answer') === false, said($a));
+ok('E26 it comes before the description, which is where a phone shows it', strpos($a['body'], 'data-rsvp-form') !== false && strpos($a['body'], 'data-rsvp-form') < strrpos($a['body'], 'Selftest description marker'), said($a));
+$answer(['response' => 'not_going']);
+$a = req($jars['member'], 'GET', $page);
+ok('E27 the answer given is the one pressed, and is not a submit button', preg_match('/<button type="button"\s+class="btn btn-secondary active"\s+aria-pressed="true"/', $a['body']) === 1 && $has($a, 'value="not_going"') === false, said($a));
+ok('E28 it reads "Can\'t go" and can be cleared', $has($a, 'Can&#039;t go') === true && $has($a, 'Clear my answer') === true, said($a));
+$answer(['response' => 'cancel']);
+ok('E29 "Clear my answer" deletes the answer', $mine() === []);
+$answer(['response' => 'going', 'guestCount' => '2']);
+$answer(['response' => 'going']);
+ok('E30 the same answer posted again leaves the guests as they were', count($mine()) === 1 && (int) $mine()[0]['guestCount'] === 2, json_encode($mine()));
+$a = $answer(['response' => 'maybe', 'back' => 'home']);
+ok('E31 back=home stores the answer and returns to the home page', $a['status'] === 302 && parse_url($a['location'], PHP_URL_PATH) === '/' && $mine()[0]['response'] === 'maybe', said($a));
+$a = $answer(['response' => 'going', 'back' => 'https://elsewhere.invalid/']);
+ok('E32 any other value of back returns to the event page, never to that value', $a['status'] === 302 && str_contains($a['location'], 'calendar/event?slug=' . $slug) === true && str_contains($a['location'], 'elsewhere') === false, said($a));
+
 q('DELETE FROM `tblEventRegistrations` WHERE `eventID` BETWEEN 942101 AND 942199');
 q('DELETE FROM `tblEventRSVPs` WHERE `eventID` BETWEEN 942101 AND 942199');
 
