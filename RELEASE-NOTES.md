@@ -21,6 +21,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- An administrator can ask somebody else to look after part of Settings. At the foot of Calendar and rotas, Our
+  church, E-mails and messages, and a few apps there is a "Who can change these?" box: tick a role or add a person,
+  and they get a Settings link showing only those questions, for their own organisation. Passwords and sign-in,
+  privacy, payments, anything that makes content public and Advanced cannot be handed out.
 - Settings has been redesigned. It now opens on a few topics (Our church, People and signing in, Calendar and rotas
   and so on), and each setting is a plain question with a switch, a list or a number box, with one Save button per
   topic and a search box. Every setting is still there under Advanced. A value that cannot work, such as a shortest

@@ -88,6 +88,7 @@ final class DataKinds
         'tblBankImports'                 => 'Bank statement files you imported',
         'tblBankTxns'                    => 'Bank transactions you matched to records',
         'tblCapabilityMap'               => 'Decisions you made about who can open which parts of the portal',
+        'tblCapabilityUserGrant'         => 'Pages of Settings you have been asked to look after',
         'tblCareAccessLog'               => 'The times you opened a pastoral care file',
         'tblCareCase'                    => 'Pastoral care cases about you',
         'tblCareVisit'                   => 'Pastoral care visits about you',
@@ -252,6 +253,7 @@ final class DataKinds
         'tblUserDepts'               => 'Department members you added',
         'tblUserGroups'              => 'Group members you added',
         'tblUserRoles'               => 'Roles you gave to other people',
+        'tblCapabilityUserGrant'     => 'People you asked to look after a page of Settings',
         'tblVisitor'                 => 'Visitor records you created or were given to follow up',
     ];
 

@@ -594,6 +594,14 @@ $OTHERS = [
     Capabilities::SERVICE_PLANS_EDIT,
     // #1221: who may watch the confidence monitor.
     Capabilities::SERVICE_CONFIDENCE,
+    // #1240: the pages of Settings an organisation may hand out. In declared order.
+    Capabilities::SETTINGS_CHURCH,
+    Capabilities::SETTINGS_CALENDAR,
+    Capabilities::SETTINGS_COMMUNICATION,
+    Capabilities::SETTINGS_VISITORS,
+    Capabilities::SETTINGS_SMALL_GROUPS,
+    Capabilities::SETTINGS_RECORDINGS,
+    Capabilities::SETTINGS_WORSHIP,
 ];
 
 // =============================================================================
@@ -640,11 +648,14 @@ cap_check(
 // installation that never opens the Roles page behave as it did before.
 $allShipARole = true;
 foreach ($OTHERS as $otherCap) {
-    if (count(Capabilities::standardRoleKeys($otherCap)) === 0) {
+    // #1240: a page of Settings is the other way round. No gate existed to
+    // carry over, so it ships with NO role: handing it out is a choice.
+    $isSettingsPage = str_starts_with($otherCap, 'settings.topic.');
+    if ((count(Capabilities::standardRoleKeys($otherCap)) === 0) !== $isSettingsPage) {
         $allShipARole = false;
     }
 }
-cap_check('every one of them ships with a role, so nothing is closed on upgrade', $allShipARole === true);
+cap_check('every one of them ships with a role, so nothing is closed on upgrade, except a page of Settings, which ships with none', $allShipARole === true);
 cap_check(
     'it ships with the role its hard-coded gate used',
     Capabilities::standardRoleKeys($CAP) === ['data_controller'],
@@ -1848,6 +1859,7 @@ $completeEntry = [
     'standard' => ['asset_manager'],
     'globalAdminFallsOpen' => true,
     'organisationMayRepoint' => true,
+    'userGrantable' => false,
     'emptyMeans' => 'x',
     'askedAt' => ['web/_apps/assets/save.php'],
 ];
@@ -1863,7 +1875,7 @@ foreach (array_keys($completeEntry) as $field) {
 }
 // A field present but not a true/false is the other half: `'true'` as TEXT is
 // truthy in PHP and would read as "falls open" for ever.
-foreach (['globalAdminFallsOpen', 'organisationMayRepoint'] as $flag) {
+foreach (['globalAdminFallsOpen', 'organisationMayRepoint', 'userGrantable'] as $flag) {
     $wrong        = $completeEntry;
     $wrong[$flag] = 'true';
     cap_check(

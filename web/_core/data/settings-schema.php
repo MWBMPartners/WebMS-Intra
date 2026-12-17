@@ -809,4 +809,40 @@ $topics = [
         'intro' => '', 'sections' => []],
 ];
 
-return ['keys' => $keys, 'families' => $families, 'unused' => $unused, 'topics' => $topics];
+// The pages an administrator can hand to a role or a named person (#1240),
+// and the ONLY settings somebody handed one may change. The page name is the
+// ?topic= value; "app-<app>" is that one app's section of the Apps topic.
+//
+// This is a list of what IS allowed. A setting added to a topic later is for
+// administrators only until it is put here on purpose. Never add: anything
+// about signing in or passwords, privacy or how long data is kept, money or
+// spending limits, anything that makes content public or opens a form or page
+// to people who are not signed in, a setting naming a role or an address mail
+// goes to, a robot check, an approval or moderation rule, a secret. Nor a
+// setting whose reader is a scheduled job that reads it once for every
+// organisation (assets.reminders_enabled is one): one organisation's own
+// answer would change what happens to all of them.
+// tools/settings-delegation-selftest.php holds this list to those rules.
+$delegable = [
+    'church' => [
+        'site.copyrightStartYear', 'branding.hidePoweredBy',
+        'display.dateFormat', 'display.timeFormat', 'display.dateTimeFormat', 'i18n.defaultLocale',
+    ],
+    'calendar' => [
+        'calendar.defaultView', 'public_landing.show_qr', 'public_landing.show_countdown',
+        'rota.allow_open_swap', 'rota.reminders_enabled', 'rota.reminder_days_before',
+        'resources.default_buffer', 'resources.lookahead_days',
+        'venues.reminders_enabled', 'venues.renewal_lead_days', 'venues.invoice_due_lead_days', 'venues.unagreed_lead_days',
+    ],
+    'communication' => [
+        'tasks.reminders_enabled', 'tasks.reminder_lookback_days',
+        'prayer-requests.allowTestimony', 'prayer-requests.notifyOnAssign',
+        'workflows.notify_email',
+    ],
+    'app-visitors'     => ['visitors.followup_initial_days'],
+    'app-small-groups' => ['small-groups.open_enrolment', 'small-groups.push_attendance'],
+    'app-recordings'   => ['recordings.podcast_author'],
+    'app-worship'      => ['worship.ccli_account_number'],
+];
+
+return ['keys' => $keys, 'families' => $families, 'unused' => $unused, 'topics' => $topics, 'delegable' => $delegable];

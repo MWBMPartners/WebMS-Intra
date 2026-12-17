@@ -175,6 +175,7 @@ final class AccountMerge
         self::KEEP_KEPT_ON_CLASH => [
             'tblExternalApprovalNotices.userID', 'tblSmallGroupMeetingAttendance.userID',
             'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID',
+            'tblCapabilityUserGrant.userID',
         ],
 
         // 🔕 A person's own choice; the stricter one survives (see CLASH_RULES).
@@ -234,6 +235,7 @@ final class AccountMerge
             'tblAssetStocktakes.closedByID', 'tblAssetStocktakes.startedByID', 'tblAssetValueHistory.recordedByID',
             'tblAssets.createdByID', 'tblAttendanceSessions.updatedByID', 'tblAuditTrail.userID',
             'tblBankImports.importedByID', 'tblBankTxns.matchedByID', 'tblCapabilityMap.decidedByID',
+            'tblCapabilityUserGrant.grantedByID',
             'tblCareAccessLog.viewerID', 'tblCareCase.openedByID', 'tblCareVisit.visitedByID',
             'tblCcliUsage.operatorID', 'tblConsentLog.userID', 'tblCountSessions.closedByID',
             'tblCountSessions.counter1ID', 'tblCountSessions.counter2ID', 'tblCountSessions.createdByID',

@@ -29,7 +29,7 @@ namespace Portal\Core;
 
 final class SettingSchema
 {
-    /** @var array{keys: array<string, array<string, mixed>>, families: list<array{0: string, 1: array<string, mixed>}>, unused: list<string>, topics: array<string, array<string, mixed>>}|null */
+    /** @var array{keys: array<string, array<string, mixed>>, families: list<array{0: string, 1: array<string, mixed>}>, unused: list<string>, topics: array<string, array<string, mixed>>, delegable: array<string, list<string>>}|null */
     private static ?array $data = null;
 
     /** @var array<string, array<string, mixed>>|null keys lower-cased */
@@ -90,6 +90,65 @@ final class SettingSchema
     public static function topics(): array
     {
         return self::data()['topics'];
+    }
+
+    /**
+     * One page of the Settings area, or null when there is no such page.
+     * That is a topic, or "app-<app>": one app's section of the Apps topic on
+     * a page of its own, so it can be handed to the person who looks after
+     * that app.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function page(string $slug): ?array
+    {
+        $topics = self::topics();
+        if (isset($topics[$slug]) === true) {
+            return $topics[$slug];
+        }
+        if (str_starts_with($slug, 'app-') === false || isset(self::data()['delegable'][$slug]) === false) {
+            return null;
+        }
+        foreach ($topics['apps']['sections'] as $section) {
+            if ('app-' . (string) ($section['app'] ?? '') === $slug) {
+                return [
+                    'title' => (string) $section['title'],
+                    'icon' => (string) $topics['apps']['icon'],
+                    'intro' => 'Settings for this part of the portal.',
+                    'sections' => [$section],
+                ];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The settings somebody who has been handed this page may change (#1240).
+     * Empty for a page that cannot be handed out.
+     *
+     * @return list<string>
+     */
+    public static function delegableKeys(string $slug): array
+    {
+        return self::data()['delegable'][$slug] ?? [];
+    }
+
+    /**
+     * May an organisation's own answer to this setting be saved from a topic
+     * page by somebody who is not a global administrator? True for a setting
+     * on any hand-out-able page's list. Compared ignoring capitals, as the
+     * database compares key names.
+     */
+    public static function isDelegableKey(string $key): bool
+    {
+        foreach (self::data()['delegable'] as $keys) {
+            foreach ($keys as $one) {
+                if (strcasecmp($one, $key) === 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

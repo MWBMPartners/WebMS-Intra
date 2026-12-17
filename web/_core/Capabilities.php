@@ -338,6 +338,24 @@ final class Capabilities
     public const SERVICE_CONFIDENCE = 'service.confidence';
 
     /**
+     * #1240 step 2: changing the everyday settings on ONE topic page of the
+     * Settings area, for somebody who is not an administrator. One capability
+     * per topic that can be handed out; People and signing in, Privacy and
+     * Advanced deliberately have none. Each ships with NO role, so nobody holds
+     * one until an administrator hands it out, to roles or to named people.
+     * WHICH settings a holder may change is a separate, shorter list:
+     * `SettingSchema::delegableKeys()`. Asked only through
+     * `Portal\Core\SettingsAccess`.
+     */
+    public const SETTINGS_CHURCH        = 'settings.topic.church';
+    public const SETTINGS_CALENDAR      = 'settings.topic.calendar';
+    public const SETTINGS_COMMUNICATION = 'settings.topic.communication';
+    public const SETTINGS_VISITORS      = 'settings.topic.app.visitors';
+    public const SETTINGS_SMALL_GROUPS  = 'settings.topic.app.smallgroups';
+    public const SETTINGS_RECORDINGS    = 'settings.topic.app.recordings';
+    public const SETTINGS_WORSHIP       = 'settings.topic.app.worship';
+
+    /**
      * Every field an entry in either list MUST declare, in the order the
      * entries are written.
      *
@@ -366,6 +384,7 @@ final class Capabilities
         'standard',
         'globalAdminFallsOpen',
         'organisationMayRepoint',
+        'userGrantable',
         'emptyMeans',
         'askedAt',
     ];
@@ -385,6 +404,15 @@ final class Capabilities
      */
     public const MAP_TABLE      = 'tblCapabilityMap';
     public const MAP_ROLE_TABLE = 'tblCapabilityMapRole';
+
+    /**
+     * Where a capability given to a NAMED PERSON is kept (#1240, migration
+     * 335): one row per (organisation, capability, person). Only a capability
+     * declaring `userGrantable => true` can have rows that count, and today
+     * those are the `settings.topic.*` ones and nothing else. Read and written
+     * only by this class.
+     */
+    public const USER_GRANT_TABLE = 'tblCapabilityUserGrant';
 
     /**
      * The installation-wide settings key holding the capability keys an
@@ -488,7 +516,13 @@ final class Capabilities
      *                            not, and a capability asked somewhere it
      *                            does not name.
      *
-     * @var array<string, array{label:string, opens:string, standard:list<string>, globalAdminFallsOpen:bool, organisationMayRepoint:bool, emptyMeans:string, askedAt:list<string>}>
+     *   userGrantable          — whether it may ALSO be given to a named person
+     *                            (`grantToUser()`), with no role involved. TRUE
+     *                            only for the `settings.topic.*` entries. A
+     *                            false here means a row in the grant table
+     *                            opens nothing at all.
+     *
+     * @var array<string, array{label:string, opens:string, standard:list<string>, globalAdminFallsOpen:bool, organisationMayRepoint:bool, userGrantable:bool, emptyMeans:string, askedAt:list<string>}>
      */
     public const CAPABILITIES = [
         // 🧑‍⚖️ #724. The person answerable for personal data reads the free
@@ -507,6 +541,7 @@ final class Capabilities
             //    silently undoes #724.
             'globalAdminFallsOpen' => false,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'Nobody will be able to decide these lines, so no erasure request will '
                 . 'be able to complete until a role is named here again. Any administrator can '
                 . 'change it back on this page.',
@@ -540,6 +575,7 @@ final class Capabilities
             'standard' => ['asset_manager'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             // ⚠️ "ADMINISTRATORS STILL GET IN" IS NOT A HEDGE, IT IS THE FACT.
             //    Every one of these 37 gates reads "an administrator OR this
             //    capability", so an empty set shuts the ROLE out and nothing
@@ -603,6 +639,7 @@ final class Capabilities
             'standard' => ['care_team'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will open the pastoral care register. Administrators of this '
                 . 'organisation will still be able to, because the gate lets an administrator in '
                 . 'as well.',
@@ -622,6 +659,7 @@ final class Capabilities
             'standard' => ['kids_team'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => "No role will run children's check-in. Administrators of this "
                 . 'organisation will still be able to, because the gate lets an administrator in '
                 . 'as well.',
@@ -664,6 +702,7 @@ final class Capabilities
             'standard' => ['treasurer'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will reach the treasury side of expenses. Administrators of '
                 . 'this organisation will still be able to, because the gate lets an administrator '
                 . 'in as well. Approving a claim, and the giving records, are different doors and '
@@ -696,6 +735,7 @@ final class Capabilities
             'standard' => ['stream_moderator'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will moderate the livestream chat. Administrators of this '
                 . 'organisation will still be able to, because the gate lets an administrator in '
                 . 'as well.',
@@ -757,6 +797,7 @@ final class Capabilities
             'standard' => ['approver'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will download the claims spreadsheet, except that administrators '
                 . 'of this organisation and treasurers still can, because the gate lets them in as '
                 . 'well. Anybody marked as a lead, approver or required approver of a department '
@@ -797,6 +838,7 @@ final class Capabilities
             'standard' => ['treasurer'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will open the giving records, and every member will see only '
                 . 'their own giving. Administrators of this organisation will still be able to, '
                 . 'because the gate lets an administrator in as well. Paying an approved expense '
@@ -826,6 +868,7 @@ final class Capabilities
             'standard' => ['groups_coordinator'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will manage every small group. Administrators of this '
                 . 'organisation will still be able to, because every one of these gates lets an '
                 . "administrator in as well, and each group's own leaders keep the running of "
@@ -858,6 +901,7 @@ final class Capabilities
             'standard' => ['prayer_team'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will moderate prayer requests from inside the portal. '
                 . 'Administrators of this organisation will still be able to, because the gate '
                 . 'lets an administrator in as well. A request sent by another system with its '
@@ -884,6 +928,7 @@ final class Capabilities
             'standard' => ['venue_manager'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will change venue bookings. Administrators of this '
                 . 'organisation will still be able to, because the gate lets an administrator in '
                 . 'as well, and anybody who may already READ this organisation\'s bookings keeps '
@@ -933,6 +978,7 @@ final class Capabilities
             'standard' => ['staff'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will reach the albums shared with staff. Administrators of '
                 . 'this organisation will still be able to, because the ranking puts an '
                 . 'administrator at the top tier before it asks about any role. Albums shared with '
@@ -952,6 +998,7 @@ final class Capabilities
             'standard' => ['volunteer'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will reach the albums shared with volunteers. Administrators '
                 . 'of this organisation will still be able to, because the ranking puts an '
                 . 'administrator at the top tier before it asks about any role, and so will '
@@ -982,6 +1029,7 @@ final class Capabilities
             'standard' => ['staff'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will open the check page. Administrators of this organisation '
                 . 'will still be able to, because this gate lets an administrator in as well. '
                 . 'Nothing stops working — the page only ever reports.',
@@ -1020,6 +1068,7 @@ final class Capabilities
             'standard' => ['website_editor'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will be able to change what appears on the public website. '
                 . 'Administrators of this organisation will still be able to, because the gate lets an '
                 . 'administrator of the organisation in before it asks about any role. Nothing already on '
@@ -1045,6 +1094,7 @@ final class Capabilities
             'standard' => ['website_setup'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             // ⚠️ SAID AS IT IS: an ordinary administrator is NOT let in by this
             //    gate (unlike every other capability here), so an empty set
             //    leaves the page to the global administrators alone.
@@ -1080,6 +1130,7 @@ final class Capabilities
             'standard' => ['attendance_coordinator'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will see the attendance totals or any session\'s headcount, or correct a session '
                 . 'already recorded. Administrators of this organisation still will, because those pages let an '
                 . 'administrator in before they ask about any role. Nothing recorded is changed, and any member can '
@@ -1110,6 +1161,7 @@ final class Capabilities
             //    erasure review (#724) — the organisation must give it.
             'globalAdminFallsOpen' => false,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'Nobody in this organisation will be able to open the merge page or see what a merge '
                 . 'would move. No record is changed by this. Any administrator can name a role here again on this page.',
             'askedAt' => [
@@ -1131,6 +1183,7 @@ final class Capabilities
             'standard' => ['visitor_coordinator'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will open the visitor pages. Administrators of this organisation '
                 . 'will still be able to, because the gate lets an administrator in as well. No visitor '
                 . 'record is changed by this.',
@@ -1158,6 +1211,7 @@ final class Capabilities
             'standard' => ['service_plan_editor'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will change service plans. Administrators of this organisation '
                 . 'will still be able to, because the gate lets an administrator in as well, and every '
                 . 'member can still read them and print the congregation copy.',
@@ -1185,6 +1239,7 @@ final class Capabilities
             'standard' => ['service_plan_editor'],
             'globalAdminFallsOpen' => true,
             'organisationMayRepoint' => true,
+            'userGrantable' => false,
             'emptyMeans' => 'No role will open the confidence monitor through this setting. Administrators '
                 . 'of this organisation, anybody who may edit service plans, and anybody presenting in a '
                 . 'plan will still be able to watch it.',
@@ -1192,6 +1247,109 @@ final class Capabilities
                 'web/_core/ServicePlanAccess.php',
             ],
         ],
+
+        // ⚙️ #1240 step 2: one topic of the Settings area each. `standard` is
+        //    EMPTY on purpose and only these may be (the registry check holds
+        //    both halves): nothing about who may change a setting changes on
+        //    upgrade. See the note beside the constants.
+        self::SETTINGS_CHURCH => [
+            'label' => 'Change settings: Our church',
+            'opens' => 'How dates, times and the foot of the page are shown. Not the name, search engines or anything on another administration page.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        self::SETTINGS_CALENDAR => [
+            'label' => 'Change settings: Calendar and rotas',
+            'opens' => 'How the calendar opens, rota swaps and reminders, room booking suggestions and venue reminders. Not the form for visitors to suggest events.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        self::SETTINGS_COMMUNICATION => [
+            'label' => 'Change settings: E-mails and messages',
+            'opens' => 'Task reminders, the e-mails sent for approvals and two prayer request choices. Not text messages, sharing prayer requests or who receives any list.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        self::SETTINGS_VISITORS => [
+            'label' => 'Change settings: Visitors',
+            'opens' => 'When a visitor is shown as overdue for a follow-up. Not the form visitors fill in themselves.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        self::SETTINGS_SMALL_GROUPS => [
+            'label' => 'Change settings: Small groups',
+            'opens' => 'Whether people may ask to join a group themselves, and whether group attendance is counted. Not who can see the list of groups.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        self::SETTINGS_RECORDINGS => [
+            'label' => 'Change settings: Recordings',
+            'opens' => 'The name given as the author of the podcast.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        self::SETTINGS_WORSHIP => [
+            'label' => 'Change settings: Worship',
+            'opens' => 'The CCLI licence number.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => true,
+            'emptyMeans' => 'No role will change these settings. Administrators of this organisation '
+                . 'still can, and so can anybody named on that page of Settings.',
+            'askedAt' => [
+                'web/_core/SettingsAccess.php',
+            ],
+        ],
+
     ];
 
     /**
@@ -1225,7 +1383,7 @@ final class Capabilities
      * empty here and non-empty there, so neither list can quietly become the
      * other.
      *
-     * @var array<string, array{label:string, opens:string, standard:list<string>, globalAdminFallsOpen:bool, organisationMayRepoint:bool, emptyMeans:string, askedAt:list<string>, whyNotOffered:string}>
+     * @var array<string, array{label:string, opens:string, standard:list<string>, globalAdminFallsOpen:bool, organisationMayRepoint:bool, userGrantable:bool, emptyMeans:string, askedAt:list<string>, whyNotOffered:string}>
      */
     public const NOT_YET_ASKED = [];
 
@@ -1280,7 +1438,7 @@ final class Capabilities
                 return 'it does not declare ' . $field;
             }
         }
-        foreach (['globalAdminFallsOpen', 'organisationMayRepoint'] as $flag) {
+        foreach (['globalAdminFallsOpen', 'organisationMayRepoint', 'userGrantable'] as $flag) {
             if (is_bool($entry[$flag]) === false) {
                 return $flag . ' is not true or false';
             }
@@ -1890,8 +2048,223 @@ final class Capabilities
         }
 
         $keys = self::roleKeysInForce($db, $siteId, $capability);
+        if (Roles::hasAnyOf($db, $userId, $siteId, $keys) === true) {
+            return true;
+        }
 
-        return Roles::hasAnyOf($db, $userId, $siteId, $keys);
+        // 🙋 #1240: given to this person by name. Only asked of a capability
+        //    that declares it may be.
+        return $definition['userGrantable'] === true
+            && self::userHolds($db, $userId, $siteId, $capability) === true;
+    }
+
+    // =========================================================================
+    // 🙋 Given to a named person (#1240, migration 335)
+    // =========================================================================
+
+    /**
+     * Has this person been given this capability by name, here, and do they
+     * still have a switched-on account and an active membership? False when
+     * the table is not there yet (files arrive before "Run migrations") or
+     * cannot be read: nothing is opened on a doubt.
+     */
+    private static function userHolds(mysqli $db, int $userId, int $siteId, string $capability): bool
+    {
+        try {
+            $stmt = $db->prepare(
+                'SELECT 1 FROM `' . self::USER_GRANT_TABLE . '` g '
+                . 'JOIN `tblUserSites` us ON us.`userID` = g.`userID` AND us.`siteID` = g.`siteID` AND us.`isActive` = 1 '
+                . 'JOIN `tblUsers` u ON u.`userID` = g.`userID` AND u.`isActive` = 1 '
+                . 'WHERE g.`siteID` = ? AND g.`capabilityKey` = ? AND g.`userID` = ? LIMIT 1'
+            );
+            if ($stmt === false) {
+                return false;
+            }
+            $stmt->bind_param('isi', $siteId, $capability, $userId);
+            $stmt->execute();
+            $found = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+
+            return $found;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Has this organisation handed out ANY capability that ships with no
+     * role? One query, for the top menu, which would otherwise ask seven
+     * capabilities on every page every member opens. It can only ever save
+     * work: a "yes" is still followed by allows() for each one. A "no" is
+     * safe because such a capability has no shipped role, so with no stored
+     * role and no named person nobody can hold it.
+     */
+    public static function anyHandedOut(mysqli $db, int $siteId): bool
+    {
+        try {
+            $stmt = $db->prepare(
+                'SELECT EXISTS (SELECT 1 FROM `' . self::MAP_TABLE . '` m '
+                . 'JOIN `' . self::MAP_ROLE_TABLE . '` mr ON mr.`mapID` = m.`mapID` '
+                . "WHERE m.`siteID` = ? AND m.`capabilityKey` LIKE 'settings.topic.%') "
+                . 'OR EXISTS (SELECT 1 FROM `' . self::USER_GRANT_TABLE . '` WHERE `siteID` = ?) AS found'
+            );
+            $stmt->bind_param('ii', $siteId, $siteId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            return (int) ($row['found'] ?? 0) === 1;
+        } catch (\Throwable $e) {
+            // Migration 335 has not run, or the read failed. Roles may still
+            // have been ticked, so say "maybe" and let allows() decide.
+            return true;
+        }
+    }
+
+    /**
+     * Everybody given this capability by name in this organisation, whether or
+     * not their membership is still active, so an administrator can see and
+     * remove every one.
+     *
+     * @return list<array{userID:int, fullName:string, active:bool}>
+     */
+    public static function userHolders(mysqli $db, int $siteId, string $capability): array
+    {
+        try {
+            $stmt = $db->prepare(
+                'SELECT g.`userID`, u.`fullName`, (u.`isActive` = 1 AND COALESCE(us.`isActive`, 0) = 1) AS active '
+                . 'FROM `' . self::USER_GRANT_TABLE . '` g '
+                . 'JOIN `tblUsers` u ON u.`userID` = g.`userID` '
+                . 'LEFT JOIN `tblUserSites` us ON us.`userID` = g.`userID` AND us.`siteID` = g.`siteID` '
+                . 'WHERE g.`siteID` = ? AND g.`capabilityKey` = ? ORDER BY u.`fullName`'
+            );
+            $stmt->bind_param('is', $siteId, $capability);
+            $stmt->execute();
+            $people = [];
+            foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+                $people[] = [
+                    'userID'   => (int) $row['userID'],
+                    'fullName' => (string) $row['fullName'],
+                    'active'   => (int) $row['active'] === 1,
+                ];
+            }
+            $stmt->close();
+
+            return $people;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Give one capability to one named person, in one organisation. The ONE
+     * writer of a new grant. Who may ask is the caller's decision
+     * (`settings/topic-access.php`: administrators only). The installation's
+     * reservation is judged here, from the layer the caller passes; a caller
+     * acting for a global administrator passes a layer with no reservation.
+     *
+     * @param array<string,mixed>|null $installationLayer
+     *
+     * @return string 'ok' | 'unchanged' | 'unknown' | 'not_allowed' | 'not_a_member' | 'failed'
+     */
+    public static function grantToUser(
+        mysqli $db,
+        int $siteId,
+        string $capability,
+        int $userId,
+        ?int $actorId,
+        ?array $installationLayer
+    ): string {
+        if (self::isKnown($capability) === false || self::definition($capability)['userGrantable'] !== true) {
+            return 'unknown';
+        }
+        if (self::whyNotChangeable($capability, $installationLayer) !== '') {
+            return 'not_allowed';
+        }
+        try {
+            $member = $db->prepare(
+                'SELECT 1 FROM `tblUserSites` us JOIN `tblUsers` u ON u.`userID` = us.`userID` AND u.`isActive` = 1 '
+                . 'WHERE us.`userID` = ? AND us.`siteID` = ? AND us.`isActive` = 1 LIMIT 1'
+            );
+            $member->bind_param('ii', $userId, $siteId);
+            $member->execute();
+            $isMember = $member->get_result()->fetch_row() !== null;
+            $member->close();
+            if ($isMember === false) {
+                return 'not_a_member';
+            }
+
+            $stmt = $db->prepare(
+                'INSERT IGNORE INTO `' . self::USER_GRANT_TABLE . '` (`siteID`, `capabilityKey`, `userID`, `grantedByID`, `grantedAtUtc`) '
+                . 'VALUES (?, ?, ?, ?, UTC_TIMESTAMP())'
+            );
+            $stmt->bind_param('isii', $siteId, $capability, $userId, $actorId);
+            $stmt->execute();
+            $added  = $stmt->affected_rows === 1;
+            $newId  = (int) $db->insert_id;
+            $stmt->close();
+            if ($added === false) {
+                return 'unchanged';
+            }
+        } catch (\Throwable $e) {
+            return 'failed';
+        }
+
+        Logger::audit(self::USER_GRANT_TABLE, $newId, 'create', null, ['capabilityKey' => $capability], $actorId);
+        Logger::activity(
+            'CapabilityPersonGrant',
+            'Capability "' . $capability . '" in organisation #' . (string) $siteId . ' was given to account #' . (string) $userId,
+            $actorId
+        );
+
+        return 'ok';
+    }
+
+    /**
+     * Take a capability away from a named person. A role they hold may still
+     * open it.
+     *
+     * @param array<string,mixed>|null $installationLayer
+     *
+     * @return string 'ok' | 'unchanged' | 'unknown' | 'not_allowed' | 'failed'
+     */
+    public static function revokeFromUser(
+        mysqli $db,
+        int $siteId,
+        string $capability,
+        int $userId,
+        ?int $actorId,
+        ?array $installationLayer
+    ): string {
+        if (self::isKnown($capability) === false || self::definition($capability)['userGrantable'] !== true) {
+            return 'unknown';
+        }
+        if (self::whyNotChangeable($capability, $installationLayer) !== '') {
+            return 'not_allowed';
+        }
+        try {
+            $stmt = $db->prepare(
+                'DELETE FROM `' . self::USER_GRANT_TABLE . '` WHERE `siteID` = ? AND `capabilityKey` = ? AND `userID` = ?'
+            );
+            $stmt->bind_param('isi', $siteId, $capability, $userId);
+            $stmt->execute();
+            $removed = $stmt->affected_rows > 0;
+            $stmt->close();
+        } catch (\Throwable $e) {
+            return 'failed';
+        }
+        if ($removed === false) {
+            return 'unchanged';
+        }
+
+        Logger::audit(self::USER_GRANT_TABLE, 0, 'delete', ['capabilityKey' => $capability], null, $actorId);
+        Logger::activity(
+            'CapabilityPersonRevoke',
+            'Capability "' . $capability . '" in organisation #' . (string) $siteId . ' was taken away from account #' . (string) $userId,
+            $actorId
+        );
+
+        return 'ok';
     }
 
     /**
@@ -2021,6 +2394,11 @@ final class Capabilities
         foreach (self::keys() as $capability) {
             $chosen = self::chosenRoleKeys($db, $siteId, $capability);
             if ($chosen === null || count($chosen) === 0) {
+                continue;
+            }
+            // #1240: a capability that ships with no role at all is back where
+            // it started when its last role goes. There is nothing to confirm.
+            if (self::CAPABILITIES[$capability]['standard'] === []) {
                 continue;
             }
             $without = [];

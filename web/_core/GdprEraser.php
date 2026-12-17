@@ -355,6 +355,12 @@ class GdprEraser
             // holding stays (it is about the holder, not the granter);
             // only the "who granted it" attribution is detached.
             ['table' => 'tblUserRoles',        'userCol' => 'grantedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the holding stays (it is about the holder, not the granter); who granted it is detached'],
+            // #1240 — a page of Settings handed to the person by name. The
+            // same pair of cases as the two tblUserRoles entries above: their
+            // own grants go; a grant they made to somebody else stays, without
+            // their name on it.
+            ['table' => 'tblCapabilityUserGrant', 'userCol' => 'userID', 'action' => 'delete'],
+            ['table' => 'tblCapabilityUserGrant', 'userCol' => 'grantedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the grant stays (it is about the person it was given to); who gave it is detached'],
             // #516 — a role key parked in the pen, waiting for a global
             // administrator to place it. About the person themselves, so
             // it is removed outright, the same as the holding it was

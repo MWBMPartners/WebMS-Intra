@@ -53,6 +53,7 @@ use Portal\Core\MailRoutes;
 use Portal\Core\Router;
 use Portal\Core\SecretSettings;
 use Portal\Core\SettingLabels;
+use Portal\Core\SettingsAccess;
 use Portal\Core\SettingsRowRule;
 use Portal\Core\Site;
 
@@ -88,6 +89,15 @@ $pageCanonicalPath = 'settings';
 
 // 🛡️ Admin access check (Router handles isProtected login enforcement)
 if (App::isAdmin() === false) {
+    // 🤝 Somebody who has been handed a topic page (#1240). They are shown the
+    //    topic pages and nothing else in this file: not Advanced, not the
+    //    delete below, whatever their request asks for. _topics.php refuses a
+    //    topic they were not handed.
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && SettingsAccess::handedToViewer() !== []) {
+        $askedTopic = is_string($_GET['topic'] ?? null) === true ? $_GET['topic'] : '';
+        require __DIR__ . DIRECTORY_SEPARATOR . '_topics.php';
+        return;
+    }
     Router::renderError(403);
     return;
 }

@@ -328,6 +328,15 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 </li>
                 <?php endif; ?>
 
+                <?php // #1240: somebody handed a page of Settings has no Admin menu, so they get a link of their own. ?>
+                <?php if (App::isAdmin() !== true && \Portal\Core\SettingsAccess::handedToViewer() !== []): ?>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-gear me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('nav.settings'), ENT_QUOTES, 'UTF-8'); ?>
+                    </a>
+                </li>
+                <?php endif; ?>
+
                 <?php if (App::isAdmin() === true): ?>
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle<?php echo ($navSection === 'admin' || $navSection === 'settings') ? ' active' : ''; ?>"

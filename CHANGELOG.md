@@ -3,6 +3,15 @@
 
 ## [Unreleased] (alpha)
 
+### Handing pages of Settings to roles and named people (#1240, step 2)
+
+- Administrators see a "Who can change these?" card on the grantable pages: Our church, Calendar and rotas, E-mails and messages, and the Visitors, Small groups, Recordings and Worship app pages. They tick roles or add active members by name. People and signing in, Privacy, the rest of Apps and Advanced cannot be handed out.
+- Each page is a capability (`settings.topic.*`) that ships with no role; named people are in the new `tblCapabilityUserGrant` (migration 335). `Portal\Core\SettingsAccess` is the one place asked who may open or answer what.
+- What can be answered on a handed-over page is a short list of questions (`delegable` in `web/_core/data/settings-schema.php`), not the whole page. The server refuses, and records, a form naming anything else.
+- Saving one of those questions without being a global administrator stores the organisation's own answer, creating its row if there is none. This applies to the organisation's administrators too. The installation's answers are still a global administrator's alone.
+- The installation can reserve a page with `capabilities.locked`. Offboarding takes named grants away; erasure, the data download and the account merge know the new table.
+- Test: `tools/settings-delegation-selftest.php`.
+
 ### A plain-English Settings area (#1240, step 1)
 
 - `/settings` opens on topic pages (Our church, People and signing in, Calendar and rotas, E-mails and messages, Privacy, Apps). Each setting is a question with a switch, a list or a bounded number; one Save per topic; search; a menu on a desktop and a dropdown on a phone. Questions belonging to a switched-off app are not shown.

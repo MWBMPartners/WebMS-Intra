@@ -1466,6 +1466,12 @@ return [
                     . 'confidential register as a side effect of somebody else\'s erasure.',
         'columns'  => ['decidedByID'],
     ],
+    // #1240 - a part of the portal handed to one person by name.
+    'tblCapabilityUserGrant' => [
+        'decision' => 'erase',
+        'reason'   => 'Which pages of Settings somebody was asked to look after, by name - that is about them, so it goes. The table also carries grantedByID, saying who asked them; that is a separate instruction, and it only removes the name.',
+        'columns'  => ['userID'],
+    ],
     'tblCapabilityMapRole' => [
         'decision' => 'not-personal',
         // 🚪 #727, migration 243. The other half of the pair above: which role

@@ -1569,6 +1569,23 @@ jobs:
           SELFTEST_WEB_PORT: '9836'
         run: php tools/settings-locks-selftest.php
 
+      # 🤝 #1240: a page of Settings handed to a role or a named person. Driven
+      #    over HTTP: who can open what, what they can save for their own
+      #    organisation, and what a hand-written request is refused. It makes
+      #    its own database.
+      - name: "Settings pages handed to roles and named people (#1240)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingsdelegation
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/settings-delegation
+          SELFTEST_WEB_PORT: '9949'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingsdelegation"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingsdelegation < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/settings-delegation-selftest.php
+
       # 🧱 #1048: the DATABASE half of the Settings row rule
       #    (SettingsRowRule::nameRuleSql()), run on a temporary copy of
       #    tblSettings with names it must and must not let through. Nothing ran

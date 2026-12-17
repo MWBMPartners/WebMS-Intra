@@ -403,6 +403,15 @@ $payload = [
             . 'JOIN tblSites s ON s.siteID = ur.siteID '
             . 'WHERE ur.userID = ?'
         ),
+        // ⚙️ Pages of Settings the person was asked to look after, by name
+        // (#1240). Who asked them is another person's number and is left out,
+        // as with roles above. The table does not exist until migration 335
+        // has run, and files reach a server before that.
+        'settingsPagesYouLookAfter' => (($mysqli->query("SHOW TABLES LIKE 'tblCapabilityUserGrant'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `siteID`, `capabilityKey`, `grantedAtUtc` FROM `tblCapabilityUserGrant` WHERE `userID` = ?'
+            )
+            : [],
         // 🖊️ A role key migration 202 could not place automatically on a
         // hand-edited database, still waiting for a global administrator
         // to place it at /admin/users/roles-unplaced (#516).
