@@ -505,6 +505,7 @@ $s += [
     'portal.demo_mode.enabled'       => ['Demonstration data tools', 'Whether the tool for loading made-up demonstration data may be used; leave off on a real portal.'],
     'portal.devAccessRoles'          => ['Who may use the development copy', 'The roles allowed into the development copy of the portal.'],
     'portal.first_run.dismissed'     => ['Getting started list hidden', 'Whether the "getting started" checklist has been dismissed.'],
+    'portal.first_run.steps.choose_apps'        => ['Getting started: choose apps', 'Whether the "choose the apps you use" step of the getting started list is ticked off.'],
     'portal.first_run.steps.email_delivery'     => ['Getting started: e-mail set up', 'Whether the "set up e-mail" step of the getting started list is ticked off.'],
     'portal.first_run.steps.first_announcement' => ['Getting started: first announcement', 'Whether the "post an announcement" step of the getting started list is ticked off.'],
     'portal.first_run.steps.invite_users'       => ['Getting started: invite people', 'Whether the "invite people" step of the getting started list is ticked off.'],

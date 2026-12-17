@@ -43,6 +43,7 @@ declare(strict_types=1);
 
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\Site;
 
 ApiResponse::requireAuth();
 
@@ -86,6 +87,17 @@ $welcomeActive = (string) (App::settings()['portal']['tours']['welcome_active'] 
 
 foreach ($tours as $t) {
     if ($t['tourKey'] === 'welcome' && $welcomeActive === false) {
+        continue;
+    }
+    // 🎯 While this organisation's set-up checklist is on the dashboard, the
+    //    welcome tour does not start by itself (#1238): the two covered each
+    //    other. The dashboard leaves the organisation's number in the session
+    //    when it draws the checklist and takes it out when it does not, and
+    //    its "Take the tour" button asks with `?take=1`.
+    if ($t['tourKey'] === 'welcome'
+        && isset($_GET['take']) === false
+        && (int) ($_SESSION['first_run_showing'] ?? 0) === Site::id()
+    ) {
         continue;
     }
     // 🔐 Role gate.

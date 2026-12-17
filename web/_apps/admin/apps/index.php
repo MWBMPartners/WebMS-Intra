@@ -143,6 +143,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt->close();
                 }
                 AppRegistry::invalidate();
+                // Ticks "Choose the apps you use" on the set-up checklist
+                // (#1238). Its own try: the switch above is already saved, so
+                // a failure here must not be reported as the switch failing.
+                try {
+                    $db->query(
+                        "INSERT INTO `tblSettings` "
+                        . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
+                        . "VALUES (NULL, 'portal.first_run.steps.choose_apps', '1', '0', 0) "
+                        . "ON DUPLICATE KEY UPDATE `settingValue` = '1'"
+                    );
+                } catch (\Throwable $e) {
+                    error_log('The "choose the apps" checklist step could not be ticked.');
+                }
                 $flash = sprintf(
                     '%s %s.',
                     htmlspecialchars((string) $registry[$slug]['name'], ENT_QUOTES, 'UTF-8'),

@@ -30,9 +30,9 @@ use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata
-$pageTitle   = 'Activity Log';
+$pageTitle   = 'History';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Activity Log' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'History' => ''];
 
 // 🛡️ Admin access check
 if (App::isAdmin() === false) {
@@ -186,7 +186,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- 📋 Activity Log Viewer -->
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-clock-rotate-left me-2"></i>Activity Log</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-clock-rotate-left me-2"></i>History</h1>
     <div class="d-flex align-items-center gap-2">
         <span class="badge bg-secondary"><?php echo number_format($totalRows); ?> record<?php echo $totalRows !== 1 ? 's' : ''; ?></span>
         <a href="<?php echo htmlspecialchars(Site::url('admin/activity/export'), ENT_QUOTES, 'UTF-8'); ?>?csrf_token=<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>"
@@ -195,6 +195,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </a>
     </div>
 </div>
+
+<?php
+$historyTab = 'activity';
+require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
+?>
 
 <!-- 🔍 Filters -->
 <form method="get" action="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-4">

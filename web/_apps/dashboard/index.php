@@ -4,8 +4,10 @@
  * -----------------------------------------------------------------------------
  * Portal Home Dashboard 🏠
  * -----------------------------------------------------------------------------
- * Displays summary stat cards (role-aware) and available apps as cards.
- * Stats show key operational metrics with links to relevant sections.
+ * A member's home page (#1238), in this order: what's coming up (the next
+ * three events, each with Going / Can't go), the latest notice, the app
+ * tiles, and last the role-aware summary numbers. An administrator's set-up
+ * checklist sits above all of it until it is done or dismissed.
  * App list reads from settings table keys ending in `.enabled` = true.
  *
  * Asset Tracker widgets (#410) — "My Assets" (count of assets the current
@@ -37,6 +39,7 @@ use Portal\Core\AppRegistry;
 use Portal\Core\AssetRegister;
 use Portal\Core\Events;
 use Portal\Core\EventVisibility;
+use Portal\Core\I18n;
 use Portal\Core\ImportNotifier;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -396,6 +399,141 @@ if ($pnStmt !== false) {
     $pnStmt->close();
 }
 
+/* -------------------------------------------------------------------------- */
+/* 📅 What's coming up: the next three events (#1238)                         */
+/* -------------------------------------------------------------------------- */
+// WHICH EVENTS: published, not deleted, this organisation's, allowed by the one
+// visibility rule for this person (EventVisibility::where(), "session" mode),
+// without hidden imported events (as the calendar's own lists leave them out),
+// and NOT YET OVER on each event's own clock: Events::lastReadingNotOverSql()
+// against Events::nowOnItsOwnClock(), the SQL twin of Events::isOver(), which
+// is what calendar/rsvp will ask again when the answer arrives. The order is
+// the real moment each starts (Events::soonestByRealStart(), #811).
+$comingUp     = [];
+$showComingUp = AppRegistry::isEnabled('calendar') === true
+    && AppRegistry::mayOpen('calendar', 'calendar') === true;
+if ($showComingUp === true) {
+    $upViewer     = EventVisibility::sessionViewerId();
+    $upVisibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, $upViewer, date('Y-m-d'));
+    $upFullDetail = EventVisibility::fullDetailSelect('e', EventVisibility::MODE_SESSION, $upViewer, date('Y-m-d'), 'canSeeFull');
+    $readComingUp = static function (?string $upTo, ?int $max) use ($mysqli, $siteId, $upVisibility, $upFullDetail): array {
+        $nowOnClock = Events::nowOnItsOwnClock($mysqli, 'e', $siteId);
+        // EventVisibility::where() is appended below (see $upVisibility).
+        $sql = sprintf(
+            'SELECT `e`.`eventID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`startDateTime`, `e`.`endDateTime`, '
+            . '`e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, `e`.`capacity`, `e`.`externalFeedID`, '
+            . '`e`.`registrationEnabled`, `e`.`registrationOpensAt`, `e`.`registrationClosesAt`, %s '
+            . 'FROM `tblEvents` `e` '
+            . 'WHERE `e`.`isDeleted` = 0 AND `e`.`siteID` = ? AND `e`.`status` = \'published\' '
+            . 'AND (`e`.`externalFeedID` IS NULL OR `e`.`importLevel` <> \'hidden\') ',
+            $upFullDetail['sql']
+        )
+            . 'AND ' . Events::lastReadingNotOverSql('e') . ' >= ' . $nowOnClock['sql']
+            . $upVisibility['sql']
+            . ($upTo !== null ? ' AND `e`.`startDateTime` <= CAST(? AS DATETIME)' : '')
+            . ' ORDER BY `e`.`startDateTime`, `e`.`eventID`'
+            . ($max !== null ? ' LIMIT ?' : '');
+        $types  = $upFullDetail['types'] . 'i' . $nowOnClock['types'] . $upVisibility['types'];
+        $params = array_merge($upFullDetail['params'], [$siteId], $nowOnClock['params'], $upVisibility['params']);
+        if ($upTo !== null) {
+            $types   .= 's';
+            $params[] = $upTo;
+        }
+        if ($max !== null) {
+            $types   .= 'i';
+            $params[] = $max;
+        }
+        $stmt = $mysqli->prepare($sql);
+        $stmt->bind_param($types, ...$params);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        return $rows;
+    };
+
+    // A failure here must not take the whole home page away: the section says
+    // it could not be read, which is not the same as "nothing coming up".
+    try {
+        foreach (Events::soonestByRealStart($mysqli, $siteId, 3, $readComingUp) as $upRow) {
+            $canSeeFull = (int) $upRow['canSeeFull'] === 1;
+            $upRow      = EventVisibility::redact($upRow, $canSeeFull);
+            $upId       = (int) $upRow['eventID'];
+
+            // This person's own answer, and how many have said Going (the same
+            // count the event's own page uses to decide that it is full).
+            $ansStmt = $mysqli->prepare(
+                'SELECT (SELECT `response` FROM `tblEventRSVPs` WHERE `eventID` = ? AND `userID` = ? LIMIT 1) AS `mine`, '
+                . '(SELECT COUNT(*) FROM `tblEventRSVPs` WHERE `eventID` = ? AND `response` = \'going\') AS `going`'
+            );
+            $ansStmt->bind_param('iii', $upId, $userId, $upId);
+            $ansStmt->execute();
+            $answers = $ansStmt->get_result()->fetch_assoc();
+            $ansStmt->close();
+
+            $upRow['mine'] = $answers['mine'] !== null ? (string) $answers['mine'] : null;
+            // At "title, date and time only" the event's page counts nobody,
+            // so this page does not either; calendar/rsvp still decides.
+            $upRow['full'] = $canSeeFull === true
+                && $upRow['capacity'] !== null
+                && (int) $answers['going'] >= (int) $upRow['capacity'];
+
+            // Registration open now, on the event's own clock: the same test
+            // calendar/event.php makes before it draws its Register button.
+            $regNow = I18n::wallClockNow(Site::zoneFor((string) $upRow['timezone']));
+            $upRow['register'] = $canSeeFull === true
+                && (int) $upRow['registrationEnabled'] === 1
+                && ($upRow['registrationOpensAt'] === null || (string) $upRow['registrationOpensAt'] <= $regNow)
+                && ($upRow['registrationClosesAt'] === null || (string) $upRow['registrationClosesAt'] >= $regNow);
+
+            $comingUp[] = $upRow;
+        }
+    } catch (\Throwable $e) {
+        \Portal\Core\Logger::exception($e);
+        $comingUp     = null;
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 📢 The latest notice (#1238)                                               */
+/* -------------------------------------------------------------------------- */
+// Pinned announcements come first, as they always have. With none pinned, the
+// newest announcement is shown instead, by the same conditions as the
+// announcements list itself.
+$notices = $pinnedAnnouncements;
+if (count($notices) === 0
+    && AppRegistry::isEnabled('announcements') === true
+    && AppRegistry::mayOpen('announcements', 'announcements') === true
+) {
+    $lnStmt = $mysqli->prepare(
+        'SELECT `announcementID`, `title`, `slug`, `body`, `priority`, `createdAt` FROM `tblAnnouncements` '
+        . 'WHERE `siteID` = ? AND `isPublished` = 1 AND `isDeleted` = 0 '
+        . 'AND (`publishAt` IS NULL OR `publishAt` <= ?) '
+        . 'AND (`expiresAt` IS NULL OR `expiresAt` > ?) '
+        . 'ORDER BY `createdAt` DESC, `announcementID` DESC LIMIT 1'
+    );
+    if ($lnStmt !== false) {
+        $lnStmt->bind_param('iss', $siteId, $now, $now);
+        $lnStmt->execute();
+        $notices = $lnStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $lnStmt->close();
+    }
+}
+$noticeLink = null;
+if (AppRegistry::isEnabled('noticeboard') === true && AppRegistry::mayOpen('noticeboard', 'noticeboard') === true) {
+    $noticeLink = ['url' => Site::url('noticeboard'), 'label' => 'Open the Noticeboard'];
+} elseif (AppRegistry::isEnabled('announcements') === true && AppRegistry::mayOpen('announcements', 'announcements') === true) {
+    $noticeLink = ['url' => Site::url('announcements'), 'label' => 'All announcements'];
+}
+
+// 💬 What the last form said (an RSVP from this page comes back here).
+$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
+$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === false) {
+    $flashType = 'info';
+}
+
 // 🌅 Build greeting for the hero. UK-style "Good morning/afternoon/evening".
 $hour = (int) date('G');
 if ($hour < 12) {
@@ -491,6 +629,16 @@ if ($showFirstRun === true) {
         'done'  => trim((string) ($SETTINGS['privacy']['controllerName'] ?? '')) !== ''
                 && trim((string) ($SETTINGS['privacy']['contactEmail'] ?? '')) !== '',
     ];
+    // Offered to a global administrator only: apps are switched for the whole
+    // installation, and only they can press the buttons on that page. The
+    // mark is written by Admin, Apps when a switch is saved (#1238).
+    if (\Portal\Core\App::isRootAdmin() === true) {
+        $firstRunSteps['choose_apps'] = [
+            'label' => 'Choose the apps you use',
+            'href'  => Site::url('admin/apps'),
+            'done'  => (string) ($SETTINGS['portal']['first_run']['steps']['choose_apps'] ?? '0') === '1',
+        ];
+    }
     // Offered to a global administrator only: the page it leads to answers
     // "page not found" to anybody else.
     if (\Portal\Core\App::isRootAdmin() === true) {
@@ -545,13 +693,40 @@ if ($showFirstRun === true) {
         $showFirstRun = false;
     }
 }
+
+// 🎯 While the checklist is on screen the welcome tour does not start by
+//    itself (tours/api/active.php reads this), and the checklist offers it
+//    as a button instead, to somebody who has not taken it yet.
+$offerTour = false;
+if ($showFirstRun === true) {
+    $_SESSION['first_run_showing'] = $siteId;
+    if ((string) ($SETTINGS['portal']['tours']['welcome_active'] ?? '1') === '1') {
+        try {
+            $tourStmt = $mysqli->prepare(
+                'SELECT 1 FROM `tblTours` `t` WHERE `t`.`tourKey` = \'welcome\' AND `t`.`isActive` = 1 '
+                . 'AND NOT EXISTS (SELECT 1 FROM `tblUserTours` `ut` WHERE `ut`.`tourID` = `t`.`tourID` AND `ut`.`userID` = ?) LIMIT 1'
+            );
+            $tourStmt->bind_param('i', $userId);
+            $tourStmt->execute();
+            $offerTour = $tourStmt->get_result()->fetch_assoc() !== null;
+            $tourStmt->close();
+        } catch (\Throwable $e) {
+            // No button is the right answer when it could not be asked.
+        }
+    }
+} else {
+    unset($_SESSION['first_run_showing']);
+}
 ?>
+<?php if ($flashMsg !== ''): ?>
+<div class="alert alert-<?php echo $flashType; ?>" role="status"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
 <?php if ($showFirstRun === true): ?>
 <div class="card border-primary mb-4 portal-first-run">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start mb-2">
             <div>
-                <h2 class="h5 mb-1"><i class="fa-solid fa-wand-magic-sparkles me-1 text-primary"></i> Welcome to <?php echo htmlspecialchars((string) (Site::branding('name') ?? 'your portal'), ENT_QUOTES, 'UTF-8'); ?></h2>
+                <h2 class="h5 mb-1"><i class="fa-solid fa-wand-magic-sparkles me-1 text-primary" aria-hidden="true"></i> Get your portal ready</h2>
                 <p class="text-muted small mb-0">A short setup checklist — work through these to make your portal ready for users.</p>
             </div>
             <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/settings/dismiss-first-run'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
@@ -572,44 +747,112 @@ if ($showFirstRun === true) {
                 </li>
             <?php endforeach; ?>
         </ul>
+        <?php if ($offerTour === true): ?>
+        <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="portal-take-tour">
+            <i class="fa-solid fa-route me-1" aria-hidden="true"></i>Take the tour
+        </button>
+        <script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+        document.getElementById('portal-take-tour').addEventListener('click', function () {
+            if (!window.Portal || !window.Portal.Tour || typeof window.Portal.url !== 'function') { return; }
+            fetch(window.Portal.url('api/tours/active') + '?take=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (json) {
+                    if (json && json.data) { window.Portal.Tour.start(json.data); }
+                })
+                .catch(function () { /* tours are not critical */ });
+        });
+        </script>
+        <?php endif; ?>
     </div>
 </div>
 <?php endif; ?>
 
-<!-- 📊 Stat Widgets -->
-<?php if (count($widgets) > 0): ?>
-<div class="row g-3 mb-4">
-    <?php foreach ($widgets as $w): ?>
-        <div class="col-6 col-md-3">
-            <a href="<?php echo htmlspecialchars($w['url'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
-                <div class="card border-<?php echo htmlspecialchars($w['color'], ENT_QUOTES, 'UTF-8'); ?> h-100">
-                    <div class="card-body py-3 d-flex align-items-center">
-                        <div class="me-3 text-<?php echo htmlspecialchars($w['color'], ENT_QUOTES, 'UTF-8'); ?>">
-                            <i class="<?php echo htmlspecialchars($w['icon'], ENT_QUOTES, 'UTF-8'); ?> fa-2x" aria-hidden="true"></i>
-                        </div>
-                        <div>
-                            <div class="h4 mb-0 fw-bold"><?php echo (int) $w['value']; ?></div>
-                            <small class="text-muted"><?php echo htmlspecialchars($w['label'], ENT_QUOTES, 'UTF-8'); ?></small>
+<?php if ($showComingUp === true): ?>
+<section class="mb-4" aria-labelledby="portal-coming-up-heading" data-coming-up>
+    <div class="d-flex justify-content-between align-items-baseline mb-2">
+        <h2 class="h5 mb-0" id="portal-coming-up-heading"><i class="fa-solid fa-calendar-day me-2" aria-hidden="true"></i>What&rsquo;s coming up</h2>
+        <a class="small" href="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>">Open the calendar</a>
+    </div>
+    <?php if ($comingUp === null): ?>
+        <p class="text-muted mb-0">The next events could not be read just now. The calendar may still have them.</p>
+    <?php elseif (count($comingUp) === 0): ?>
+        <p class="text-muted mb-0">Nothing is coming up yet.</p>
+    <?php else: ?>
+        <div class="row g-3">
+        <?php foreach ($comingUp as $up): ?>
+            <div class="col-12 col-lg-4">
+                <div class="card h-100" data-coming-up-event="<?php echo (int) $up['eventID']; ?>">
+                    <div class="card-body d-flex flex-column">
+                        <h3 class="h6 mb-1 text-break">
+                            <a href="<?php echo htmlspecialchars(Site::url('calendar/event') . '?slug=' . urlencode((string) $up['eventSlug']), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none"><?php echo htmlspecialchars((string) $up['eventName'], ENT_QUOTES, 'UTF-8'); ?></a>
+                        </h3>
+                        <p class="small text-muted mb-1">
+                            <i class="fa-regular fa-clock me-1" aria-hidden="true"></i><?php echo htmlspecialchars(I18n::eventSpanWords((string) $up['startDateTime'], $up['endDateTime'] !== null ? (string) $up['endDateTime'] : null, (int) $up['isAllDay'] === 1), ENT_QUOTES, 'UTF-8'); ?>
+                        </p>
+                        <?php if ((string) ($up['locationName'] ?? '') !== ''): ?>
+                        <p class="small text-muted mb-1 text-break">
+                            <i class="fa-solid fa-location-dot me-1" aria-hidden="true"></i><?php echo htmlspecialchars((string) $up['locationName'], ENT_QUOTES, 'UTF-8'); ?>
+                        </p>
+                        <?php endif; ?>
+                        <div class="mt-auto pt-2">
+                        <?php if ($up['register'] === true): ?>
+                            <a class="btn btn-primary w-100" data-coming-up-register href="<?php echo htmlspecialchars(Site::url('calendar/event/register') . '?slug=' . urlencode((string) $up['eventSlug']), ENT_QUOTES, 'UTF-8'); ?>">Register</a>
+                        <?php else: ?>
+                            <?php
+                            $isGoing  = $up['mine'] === 'going';
+                            $isNot    = $up['mine'] === 'not_going';
+                            $goingOff = $up['full'] === true && $isGoing === false;
+                            ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/rsvp'), ENT_QUOTES, 'UTF-8'); ?>" data-coming-up-rsvp>
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(\Portal\Core\Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="eventID" value="<?php echo (int) $up['eventID']; ?>">
+                                <input type="hidden" name="slug" value="<?php echo htmlspecialchars((string) $up['eventSlug'], ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="back" value="home">
+                                <div class="d-flex gap-2">
+                                    <button type="submit" name="response" value="going" class="btn flex-fill <?php echo $isGoing === true ? 'btn-success' : 'btn-outline-success'; ?>" aria-pressed="<?php echo $isGoing === true ? 'true' : 'false'; ?>"<?php echo $goingOff === true ? ' disabled' : ''; ?>>
+                                        <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Going
+                                    </button>
+                                    <button type="submit" name="response" value="not_going" class="btn flex-fill <?php echo $isNot === true ? 'btn-secondary' : 'btn-outline-secondary'; ?>" aria-pressed="<?php echo $isNot === true ? 'true' : 'false'; ?>">
+                                        <i class="fa-solid fa-xmark me-1" aria-hidden="true"></i>Can&rsquo;t go
+                                    </button>
+                                </div>
+                                <?php if ($goingOff === true): ?>
+                                <p class="small text-muted mt-1 mb-0">This event is full.</p>
+                                <?php elseif ($up['mine'] === 'maybe'): ?>
+                                <p class="small text-muted mt-1 mb-0">You answered Maybe.</p>
+                                <?php endif; ?>
+                            </form>
+                        <?php endif; ?>
                         </div>
                     </div>
                 </div>
-            </a>
+            </div>
+        <?php endforeach; ?>
         </div>
-    <?php endforeach; ?>
-</div>
+    <?php endif; ?>
+</section>
 <?php endif; ?>
 
-<!-- 📢 Pinned Announcements -->
-<?php if (count($pinnedAnnouncements) > 0): ?>
-<div class="mb-4">
-    <?php foreach ($pinnedAnnouncements as $pAnn): ?>
+<!-- 📢 The latest notice -->
+<?php if (count($notices) > 0 || $noticeLink !== null): ?>
+<section class="mb-4" aria-labelledby="portal-notice-heading" data-latest-notice>
+    <div class="d-flex justify-content-between align-items-baseline mb-2">
+        <h2 class="h5 mb-0" id="portal-notice-heading"><i class="fa-solid fa-bullhorn me-2" aria-hidden="true"></i>Latest notice</h2>
+        <?php if ($noticeLink !== null): ?>
+        <a class="small" href="<?php echo htmlspecialchars($noticeLink['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($noticeLink['label'], ENT_QUOTES, 'UTF-8'); ?></a>
+        <?php endif; ?>
+    </div>
+    <?php if (count($notices) === 0): ?>
+        <p class="text-muted mb-0">No notices at the moment.</p>
+    <?php endif; ?>
+    <?php foreach ($notices as $pAnn): ?>
         <?php
         $pColors = ['urgent' => 'danger', 'important' => 'warning', 'normal' => 'info'];
         $pColor  = $pColors[$pAnn['priority']] ?? 'info';
         ?>
-        <div class="alert alert-<?php echo $pColor; ?> d-flex align-items-start mb-2" role="alert">
-            <i class="fa-solid fa-thumbtack me-2 mt-1"></i>
-            <div>
+        <div class="alert alert-<?php echo $pColor; ?> d-flex align-items-start mb-2">
+            <i class="fa-solid <?php echo count($pinnedAnnouncements) > 0 ? 'fa-thumbtack' : 'fa-bullhorn'; ?> me-2 mt-1" aria-hidden="true"></i>
+            <div class="text-break">
                 <strong>
                     <a href="<?php echo htmlspecialchars(Site::url('announcements/view'), ENT_QUOTES, 'UTF-8'); ?>?slug=<?php echo htmlspecialchars(urlencode($pAnn['slug']), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link text-decoration-none">
                         <?php echo htmlspecialchars($pAnn['title'], ENT_QUOTES, 'UTF-8'); ?>
@@ -621,7 +864,7 @@ if ($showFirstRun === true) {
             </div>
         </div>
     <?php endforeach; ?>
-</div>
+</section>
 <?php endif; ?>
 
 <!-- 🎴 App Cards Grid -->
@@ -679,6 +922,29 @@ if ($showFirstRun === true) {
         </div>
     <?php endforeach; ?>
 </div>
+
+<!-- 📊 Stat Widgets -->
+<?php if (count($widgets) > 0): ?>
+<div class="row g-3 mt-4 mb-4">
+    <?php foreach ($widgets as $w): ?>
+        <div class="col-6 col-md-3">
+            <a href="<?php echo htmlspecialchars($w['url'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none">
+                <div class="card border-<?php echo htmlspecialchars($w['color'], ENT_QUOTES, 'UTF-8'); ?> h-100">
+                    <div class="card-body py-3 d-flex align-items-center">
+                        <div class="me-3 text-<?php echo htmlspecialchars($w['color'], ENT_QUOTES, 'UTF-8'); ?>">
+                            <i class="<?php echo htmlspecialchars($w['icon'], ENT_QUOTES, 'UTF-8'); ?> fa-2x" aria-hidden="true"></i>
+                        </div>
+                        <div>
+                            <div class="h4 mb-0 fw-bold"><?php echo (int) $w['value']; ?></div>
+                            <small class="text-muted"><?php echo htmlspecialchars($w['label'], ENT_QUOTES, 'UTF-8'); ?></small>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    <?php endforeach; ?>
+</div>
+<?php endif; ?>
 
 <?php
 // 📄 Include shared footer template (close container, footer bar, JS, debug panel)

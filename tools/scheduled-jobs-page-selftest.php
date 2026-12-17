@@ -368,7 +368,7 @@ check('A7 no step offers a Mark done button', str_contains($dash, 'Mark done') =
 run($db, "UPDATE `tblSites` SET `siteName` = 'Grace Church' WHERE `siteID` = ?", 'i', [$site]);
 $dash = $dashboard();
 check('A8 naming the organisation ticks that step', $struck($dash, 'Name your organisation'));
-check('A9 the welcome heading uses the organisation\'s own name', str_contains($dash, 'text-primary"></i> Welcome to Grace Church</h2>'));
+check('A9 the checklist does not greet a second time: its heading is Get your portal ready', str_contains($dash, '</i> Get your portal ready</h2>') && str_contains($dash, 'Welcome to Grace Church</h2>') === false);
 
 $backups = $child . $sep . 'web' . $sep . '_backups';
 @mkdir($backups . $sep . '2026-01-01_unfinished', 0700, true);

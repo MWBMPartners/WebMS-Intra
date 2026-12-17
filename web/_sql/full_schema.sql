@@ -12382,3 +12382,14 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('335_settings_topic_access.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 336_first_run_choose_apps.sql (#1238) ─────────────────────────────
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+SELECT 'portal.first_run.steps.choose_apps', '0', 0, '0'
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblSettings` WHERE `settingKey` = 'portal.first_run.steps.choose_apps' AND `siteID` IS NULL
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('336_first_run_choose_apps.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

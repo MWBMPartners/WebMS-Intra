@@ -124,7 +124,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-success rounded-pill mt-1">1</span>
             <div>
-                <strong>Click the green "Add Setting" button</strong> below the settings list.
+                <strong>Open Settings, choose the Advanced view, and click the "Add Setting" button</strong> at the top of the page. The ordinary topic pages do not have it.
             </div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
@@ -1058,13 +1058,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="portal-card p-4 mb-4" id="logs">
     <h2 class="h4 mb-3"><i class="fa-solid fa-clipboard-list me-2 text-primary"></i>Viewing Logs</h2>
 
-    <p>The portal maintains two types of logs for monitoring and debugging:</p>
+    <p>The portal keeps a <strong>History</strong> (Admin, then History) with two tabs, <strong>Who did what</strong> and <strong>Changes made</strong>, and a separate error log for technical problems:</p>
 
     <div class="row g-4 mb-3">
         <div class="col-12 col-md-6">
             <div class="card h-100">
                 <div class="card-body">
-                    <h5 class="card-title"><i class="fa-solid fa-person-walking me-1 text-primary"></i>Activity Logs</h5>
+                    <h5 class="card-title"><i class="fa-solid fa-person-walking me-1 text-primary"></i>History: Who did what</h5>
                     <p class="small text-secondary">Track user actions within the portal, such as:</p>
                     <ul class="small text-secondary mb-0">
                         <li>Login and logout events (LoginMS365, LoginLocal, Logout)</li>

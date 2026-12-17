@@ -359,6 +359,7 @@ $keys = [
     'portal.demo_mode.enabled'        => $oz,
     'portal.devAccessRoles'           => $txt(500),
     'portal.first_run.dismissed'      => $oz,
+    'portal.first_run.steps.choose_apps'        => $oz,
     'portal.first_run.steps.email_delivery'     => $oz,
     'portal.first_run.steps.first_announcement' => $oz,
     'portal.first_run.steps.invite_users'       => $oz,
