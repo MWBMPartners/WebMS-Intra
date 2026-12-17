@@ -22,6 +22,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+
+- On the Manage Venues page, the venue name box suggests venues already on your list as you type, and says so
+  at once if the name is already a venue, with a link to edit that one instead of adding a second.
+
 - On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
 - Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is off unless a global administrator ticks "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
 
