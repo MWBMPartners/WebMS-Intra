@@ -84,6 +84,7 @@ $helpGroups = [
     ],
     'Files and media' => [
         ['files-and-media', 'Files, Photos and Recordings', 'fa-folder-open', 'primary', 'Documents, photo albums, recordings and reading plans.', ['documents', 'photos', 'recordings', 'reading-plans']],
+        ['linked-files', 'Linking Files from OneDrive and Google Drive', 'fa-link', 'primary', 'Adding a file from your own OneDrive or Google Drive to Documents as a link, and what the sharing warning means.', ['documents']],
     ],
     'Money' => [
         ['giving-and-pledges', 'Giving and Pledges', 'fa-hand-holding-dollar', 'success', 'Your giving record, year-end statements, Gift Aid and project pledges.', ['giving', 'projects']],

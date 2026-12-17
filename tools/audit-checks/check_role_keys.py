@@ -247,6 +247,8 @@ LATER_STANDARD_ROLES = {
     "service_plan_editor": "315_service_plan_editor_permission.sql",
     # D-250: the role the permission `api.docs` ships at.
     "api_user": "420_api_user_role.sql",
+    # D-254: the role the permission `documents.link` ships at.
+    "document_linker": "338_document_link_permission.sql",
 }
 
 

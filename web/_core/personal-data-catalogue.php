@@ -1687,6 +1687,12 @@ return [
         'reason'   => 'Holds information about the person themselves',
         'columns'  => ['userID'],
     ],
+    'tblFileLinkAccount' => [
+        'decision' => 'erase',
+        // The keys are encrypted and the person's own; the data download leaves them out.
+        'reason'   => 'The person\'s own connection to Microsoft or Google for linking files: which account it is (its name or e-mail address) and the keys that let the portal read their files. Deleted. A document they linked is the organisation\'s and stays.',
+        'columns'  => ['userID', 'providerAccountID', 'accountLabel'],
+    ],
     'tblZoomAccount' => [
         'decision' => 'erase',
         // The meetings made through this connection are deleted with it by
@@ -2713,6 +2719,17 @@ return [
         'decision' => 'not-personal',
         'reason'   => 'The kinds of service or session attendance is counted against. A classification.',
         'columns'  => ['typeName', 'description'],
+    ],
+    'tblDocumentLinks' => [
+        'decision' => 'not-personal',
+        // DECIDED, NOT ASSUMED (17 December 2026). The row holds no account number and no name: only the
+        // address of a file kept at Microsoft or Google, and who could open it when last checked. Who
+        // linked it is on the document (`tblDocuments.uploadedByID`, unlinked on erasure). BUT an address
+        // inside a work or school OneDrive contains the file owner's account name, which is why `webUrl`
+        // is listed: the link stays with the document when its adder is erased, exactly as an uploaded
+        // file does, and goes when the document is deleted (documents/delete.php).
+        'reason'   => 'The address of a file the organisation keeps at Microsoft or Google, and who could open it when last checked. The organisation\'s own material. An address inside a work or school OneDrive can contain the file owner\'s account name.',
+        'columns'  => ['webUrl'],
     ],
     'tblDocCategories' => [
         'decision' => 'not-personal',

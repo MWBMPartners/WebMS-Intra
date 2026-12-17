@@ -3771,3 +3771,15 @@ codebase answer it?* If not, it is not ready.
 - **Microsoft Teams meetings (December 2026).** `Portal\Core\Teams` is the ONE place that talks to Microsoft about a Teams meeting. A meeting is always made in the account of the person who presses the button (owner's choice; no organisation account), reusing the "Sign in with Microsoft" app's settings. Graph is sent moments built on the EVENT's clock with `I18n::wallClockInstant()`, never `strtotime()`. Test: `tools/teams-meetings-selftest.php` (no database).
 49. **Emergency shutdown (D-249).** `Maintenance::emergencyState()` is the ONE rule for whether the portal is shut down; either the Admin button (`portal.emergency.active`, page `admin/maintenance/emergency`) or a file named `.offline` beside `_core` switches it on, and `Maintenance::isActive()` follows it. Only global administrators can sign in; `Mailer::send()` and `Sms::send()` refuse; never commit or package the file. A page cannot undo the file. Test: `tools/emergency-offline-selftest.php`.
 50. **Logos, sign-in groups, suggestions, chat alerts, document links, directory sync, API docs (17 December 2026).** One place each: `Site::logoFor()` (with `SvgSanitiser`/`PngInspector`; D-252), `SsoGroupRoles`, `SettingPickers`, `ChatAlerts`, `DocumentLinks`, `DirectorySync`, and `ApiDescriptionAccess` with permission `api.docs` (D-250). An app not built yet carries `comingSoon` (D-251). Details, limits and what was not run: `.claude-work/notes-*.md` and DEV_NOTES.md, "Packages of 17 December 2026".
+
+
+## Linked files from OneDrive and Google Drive (D-253)
+
+**D-254: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+
+`Portal\Core\LinkedFiles` is the ONE place that talks to OneDrive or Google Drive for linking a file into Documents. It
+stores a link and titles only, never a copy; scopes are `Files.Read offline_access` and `drive.file`; every request is a
+GET except the token POST, and a file's contents are never asked for. A sharing verdict other than `anyone` shows a
+warning and needs a tick box. Named in `OutsideServices::NAMED['linkedFiles']`; both new tables are in the erasure
+catalogue. Test: `tools/linked-files-selftest.php` (stand-ins only; nothing tried against the real companies). Record:
+DEV_NOTES.md, "Linked files from OneDrive and Google Drive". Mirrors `.claude/CLAUDE.md`; change both together.
