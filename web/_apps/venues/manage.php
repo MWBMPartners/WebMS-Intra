@@ -36,6 +36,7 @@ use Portal\Core\Site;
 use Portal\Core\Venues;
 
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-input.php';
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-lookup-assets.php';
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -361,4 +362,5 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <a href="<?php echo htmlspecialchars(Site::url('venues/settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-gear me-1"></i>Settings</a>
 </div>
 
+<?php portal_location_lookup_assets(App::cspNonce()); ?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

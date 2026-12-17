@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The "Look up coordinates" button, what3words suggestions and address suggestions now also work on the venue, event and small-group meeting-place forms, where the button did nothing before. The script that does this no longer comes bundled with the map library, so those forms contact no outside map host.
+
 - The top navigation bar now stays at the top of the screen while you scroll, so the menus are always in reach. On a phone, a long opened menu scrolls inside itself.
 - Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
 

@@ -504,6 +504,10 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
         'addressKind'                 => 'home',
         'addressKindPublicWhenTicked' => 'locationAddressKind',
     ]);
+    // 📍 The script behind the look-up button and the what3words suggestions (it
+    //    was loaded by nothing on this page, so the button did nothing). Prints once.
+    require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-lookup-assets.php';
+    portal_location_lookup_assets(\Portal\Core\App::cspNonce());
     ?>
 
     <!-- 🏢 Organisation -->
