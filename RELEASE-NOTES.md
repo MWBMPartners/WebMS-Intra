@@ -21,6 +21,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Settings has been redesigned. It now opens on a few topics (Our church, People and signing in, Calendar and rotas
+  and so on), and each setting is a plain question with a switch, a list or a number box, with one Save button per
+  topic and a search box. Every setting is still there under Advanced. A value that cannot work, such as a shortest
+  password of "twelve", is refused with a sentence saying what to type instead.
 - The public folder inside the installation zip is now called public_html, as hosting companies usually call it,
   and the installation guide starts with a picture of which folders are public and which are private.
 - "Reason for cancelling or postponing" now appears only when the event is being cancelled or postponed. Some

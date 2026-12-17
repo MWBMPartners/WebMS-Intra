@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### A plain-English Settings area (#1240, step 1)
+
+- `/settings` opens on topic pages (Our church, People and signing in, Calendar and rotas, E-mails and messages, Privacy, Apps). Each setting is a question with a switch, a list or a bounded number; one Save per topic; search; a menu on a desktop and a dropdown on a phone. Questions belonging to a switched-off app are not shown.
+- The row-by-row editor is now **Advanced** (`/settings?topic=advanced`; `?find=` links still land there). Yes/no and choice settings get a list to pick from, and settings nothing reads say so (#1241).
+- `Portal\Core\SettingSchema` and `web/_core/data/settings-schema.php` hold the type of every seeded setting. The general editor, the topic pages and Admin's grouped settings pages check a value against it before storing it. Admin's grouped pages used to store 0 for a number they could not read and the first option for a choice they did not know.
+- An administrator of one organisation can still change only their own organisation's existing rows; the topic pages never create one.
+- Migration 334 adds the `settings/topic-save` address. Hard gates `check_settings_typed.py` and `check_settings_writers_validated.py`; tests `tools/settings-schema-selftest.php` and `tools/settings-topics-selftest.php`.
+
 ### The installation zip's web folder is called `public_html` (D-244)
 
 - `tools/package/build.sh` no longer renames `web/public_html` to `admin_html`. `check-package.py` holds its own copy of the required name, so a change to `build.sh` alone cannot alter it; self-test case C27.
