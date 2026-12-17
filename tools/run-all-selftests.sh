@@ -247,6 +247,7 @@ webhook-retention|tools/webhook-retention-selftest.php|selftest_webhookret|
 webhook-delivery|tools/webhook-delivery-selftest.php|selftest_webhookdelivery|SELFTEST_WEB_PORT=10930 WEBHOOK_SELFTEST_RECEIVER_PORT=10931
 reserved-words-live|tools/reserved-words-live-selftest.php|selftest_reservedwords|
 event-visibility|tools/event-visibility-selftest.php|selftest_visibility|
+event-venue-suggest|tools/event-venue-suggest-selftest.php||
 feed-resolver|tools/feed-resolver-selftest.php|selftest_resolver|
 import-notifier|tools/import-notifier-selftest.php|selftest_notifier|
 feed-admin|tools/feed-admin-selftest.php|selftest_feedadmin|web:feed-admin
@@ -290,6 +291,7 @@ site-addresses|tools/site-addresses-selftest.php|selftest_siteaddresses|web:site
 come-back-addresses|tools/come-back-addresses-selftest.php|selftest_comeback|web:come-back SELFTEST_WEB_PORT=11320
 page-scripts|tools/page-scripts-selftest.php|selftest_pagescripts|web:page-scripts SELFTEST_WEB_PORT=9651
 help-pages|tools/help-pages-selftest.php|selftest_helppages|web:help-pages SELFTEST_WEB_PORT=9663
+linked-files|tools/linked-files-selftest.php|selftest_linkedfiles|web:linked-files SELFTEST_WEB_PORT=9681
 attendance-walkins|tools/attendance-walkins-selftest.php|selftest_attwalkins|web:attendance-walkins SELFTEST_WEB_PORT=9655
 outside-services|tools/outside-services-selftest.php|selftest_outside|SELFTEST_WEB_PORT=9778
 series-suggestion-host|tools/series-suggestion-host-selftest.php|selftest_seriessuggest|SELFTEST_WEB_PORT=9847

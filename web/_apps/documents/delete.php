@@ -65,6 +65,14 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// 🔗 A linked document keeps nothing of value once deleted but the address of somebody's file: drop it.
+$linkDel = $mysqli->prepare('DELETE FROM `tblDocumentLinks` WHERE `documentID` = ? AND `siteID` = ?');
+if ($linkDel !== false) {
+    $linkDel->bind_param('ii', $documentId, $siteId);
+    $linkDel->execute();
+    $linkDel->close();
+}
+
 Logger::activity('DocumentDeleted', 'Deleted document ID: ' . $documentId, $userId);
 
 $_SESSION['flash_msg']  = 'Document deleted.';

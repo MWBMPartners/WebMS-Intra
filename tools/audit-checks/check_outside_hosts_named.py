@@ -242,9 +242,26 @@ WHOLE_FILES: dict[str, str] = {
 #    Change a number on purpose, after checking the privacy pages still say
 #    what is true. (Measured on 16 November 2026 with this check's own reader.)
 PER_FILE: dict[str, dict[str, int]] = {
+    '.sharepoint.cn': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '.sharepoint.de': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '.sharepoint.us': {
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'api.powerplatform.com': {
         '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
+    },
+    'apis.google.com': {
+        '_apps/documents/link/google.php': 2,
+        '_core/OutsideServices.php': 1,
+        'public_html/assets/js/file-link-picker.js': 1,
     },
     'chat.googleapis.com': {
         '_core/ChatAlerts.php': 1,
@@ -288,27 +305,34 @@ PER_FILE: dict[str, dict[str, int]] = {
     # privacy-page entry 'documentLinks') are the only places that write them.
     '.sharepoint.com': {
         '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     '1drv.ms': {
         '_core/DocumentLinks.php': 1,
+        '_core/LinkedFiles.php': 1,
         '_core/OutsideServices.php': 1,
     },
     'drive.google.com': {
         '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'docs.google.com': {
+        '_apps/documents/link/google.php': 1,
         '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'onedrive.live.com': {
         '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'accounts.google.com': {
         '_core/Auth.php': 3,
-        '_core/OutsideServices.php': 1,
+        '_core/LinkedFiles.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'api-free.deepl.com': {
         '_core/OutsideServices.php': 1,
@@ -405,8 +429,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     'graph.microsoft.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/DirectorySync.php': 1,
+        '_core/LinkedFiles.php': 1,
         '_core/Mailer.php': 2,
-        '_core/OutsideServices.php': 3,
+        '_core/OutsideServices.php': 4,
         '_core/Teams.php': 1,
     },
     'hcaptcha.com': {
@@ -434,8 +459,9 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 4,
         '_core/DirectorySync.php': 1,
+        '_core/LinkedFiles.php': 1,
         '_core/Mailer.php': 1,
-        '_core/OutsideServices.php': 4,
+        '_core/OutsideServices.php': 5,
         '_core/Teams.php': 1,
     },
     'maps.googleapis.com': {
@@ -457,8 +483,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'oauth2.googleapis.com': {
         '_core/Auth.php': 1,
+        '_core/LinkedFiles.php': 1,
         '_core/MailerGoogle.php': 2,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
     },
     'player.twitch.tv': {
         '_core/Livestream.php': 1,
@@ -528,14 +555,16 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
     },
     'www.gstatic.com': {
+        '_apps/documents/link/google.php': 1,
         '_core/Captcha.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'www.googleapis.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 1,
+        '_core/LinkedFiles.php': 2,
         '_core/MailerGoogle.php': 1,
-        '_core/OutsideServices.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'www.gravatar.com': {
         '_core/OutsideServices.php': 2,

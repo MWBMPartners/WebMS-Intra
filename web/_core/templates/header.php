@@ -228,6 +228,10 @@ try {
 $cspMediaExtra   = $cspExtSanitise($cspMediaExtra   ?? null);
 $cspFrameExtra   = $cspExtSanitise($cspFrameExtra   ?? null);
 $cspConnectExtra = $cspExtSanitise($cspConnectExtra ?? null);
+// 📎 $cspScriptExtra follows the same opt-in pattern: only the page that opens Google's file
+//    picker (documents/link/google) sets it, to Google's own script hosts. Unset (every other
+//    page) it is '' and the header is byte-identical to before.
+$cspScriptExtra  = $cspExtSanitise($cspScriptExtra  ?? null);
 // 🤖 #1092 — the robot check's own hosts, for the provider in use and no other.
 //    `Captcha::cspSources()` is the ONE place they are written. They are added
 //    on EVERY page, not by a per-page flag: a widget on a page nobody flagged
@@ -249,7 +253,7 @@ try {
 }
 $mediaSrcDirective = $cspMediaExtra !== '' ? "media-src 'self'{$cspMediaExtra}; " : '';
 header("Content-Security-Policy: default-src 'self'; "
-    . "script-src 'self' 'nonce-{$csp_nonce}' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com{$cspCaptchaScript}; "
+    . "script-src 'self' 'nonce-{$csp_nonce}' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com{$cspCaptchaScript}{$cspScriptExtra}; "
     . "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com{$cspCaptchaStyle}; "
     . "font-src 'self' https://cdnjs.cloudflare.com; "
     . "img-src 'self' data:{$cspImgExtra}; "

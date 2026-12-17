@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Event form: venue-name suggestions and "add this place" (17 December 2026)
+
+- `calendar/manage/_event_form.php`: the Venue Name box offers a native list built from the venues already loaded for the venue picker (no outside request) and picks the matching venue when one is chosen. `calendar/manage/save.php`: a venue manager's tick-box (`rememberVenue`) adds an unknown place through `Venues::saveVenue()` only for a public-place address with no venue chosen; a known name is linked; a failure is said in the flash, never blocks the event. Test: `tools/event-venue-suggest-selftest.php` (reads the code as text; nothing presses the buttons).
+
 ### Apps, Settings, logos, integrations and help (17 December 2026)
 
 - **"Coming soon" apps (D-251).** An app card may carry `comingSoon`: badge, no Enable button, refused in the handler, always off. Google Meet is listed this way.
@@ -44,6 +48,18 @@
 - A file named `.offline` beside `_core` is a second switch that needs no database. Only deleting it reopens the portal
   by that route.
 - Migration 340 adds the page's address and the `portal.emergency.active` setting.
+
+### Linking files from OneDrive and Google Drive (D-253, D-254)
+
+**D-254:** who may link a file is the permission `documents.link` (role `document_linker`, migration 338, granted to nobody), not a fixed administrator check. Administrators still always may.
+
+- Documents can hold a link to a file in an administrator's own OneDrive or Google Drive. Only the address, title and the
+  company's file name are stored; the file is never copied, sharing is never changed, and a warning plus a tick box
+  appears unless the file is open to anybody with the link. Scopes: Microsoft `Files.Read offline_access`; Google `drive.file`.
+- New: `LinkedFiles`, `documents/link/*`, `account/integrations/files*`, `admin/integrations/files`, migration 337
+  (`tblFileLinkAccount`, `tblDocumentLinks`, 13 routes, 8 `fileLinks.*` settings), help page `help/linked-files`.
+- Named in `OutsideServices::NAMED['linkedFiles']`; erasure catalogue, data copy and account merge cover both tables.
+- Test: `tools/linked-files-selftest.php` (64 checks, HTTPS stand-in; nothing tried against the real companies).
 
 ### UX update from the first pilot install (#1238)
 

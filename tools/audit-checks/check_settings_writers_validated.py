@@ -31,6 +31,7 @@ EXEMPT = {
     '_apps/admin/exchange-rates/save.php': OWN_FORM,
     '_apps/admin/hymns-save.php': OWN_FORM,
     '_apps/admin/integrations/cloudflare-stream/save.php': OWN_FORM,
+    '_apps/admin/integrations/files/save.php': OWN_FORM,
     '_apps/admin/integrations/geocoding/save.php': OWN_FORM,
     '_apps/admin/integrations/monitoring/save.php': OWN_FORM,
     '_apps/admin/integrations/ms365-mail-save.php': OWN_FORM,

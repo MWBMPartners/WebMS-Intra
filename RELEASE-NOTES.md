@@ -24,6 +24,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 - Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
 
+- On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
 - Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is off unless a global administrator ticks "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
 
 - Directory sync now refuses an organisation's own administrators when the Microsoft details it would use are shared by the whole installation: only a global administrator can run it then, and the page says so. Sign-in groups also change nothing when Microsoft sends group names instead of group IDs, and a role an administrator gives or removes by hand is no longer taken back by the sign-in groups.
@@ -53,6 +54,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
   for a security incident or other emergency, and can first take a copy of the database and of the files. A file named
   .offline on the server does the same without signing in. Only global administrators can still sign in; no e-mail or
   text is sent, and API keys, the public website and scheduled jobs are turned away.
+- Administrators can now add a file from OneDrive or Google Drive to Documents as a link. The portal keeps only the link and
+  title, never a copy, and never changes who the file is shared with: if the file is not open to everyone who can see
+  Documents, you are shown a warning first. Switch it on at Admin, Integrations, Linked files. Administrators can link
+  files; an organisation can also give the new "Link files into Documents" permission (Document Linker role) to others.
 - On Admin, Apps, switching an app on or off now shows the new state straight away. Before, the first press
   looked as if it had done nothing and you had to press again.
 - The small green dot at the bottom of every page is gone. In its place a short message floats at the top of the
