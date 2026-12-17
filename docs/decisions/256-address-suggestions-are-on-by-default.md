@@ -11,4 +11,4 @@
 
 **Where:** `Geocoder::suggestEnabled()`, migration 450 and `full_schema.sql` (seeded `true`), the Geocoding page, `OutsideServices::NAMED['addressSuggest']`.
 
-**Supersedes:** the "ships off" part of D-255 only.
+**Supersedes in part:** D-255 (only its "ships off" part).
