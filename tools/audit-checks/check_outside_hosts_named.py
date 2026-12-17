@@ -283,6 +283,29 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 2,
         '_core/partials/location-map-assets.php': 1,
     },
+    # Document links (December 2026): the portal only STORES these addresses and a person's browser opens them
+    # on a click, so DocumentLinks.php (the one place that judges an address) and OutsideServices.php (the
+    # privacy-page entry 'documentLinks') are the only places that write them.
+    '.sharepoint.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    '1drv.ms': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'drive.google.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'docs.google.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'onedrive.live.com': {
+        '_core/DocumentLinks.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'accounts.google.com': {
         '_core/Auth.php': 3,
         '_core/OutsideServices.php': 1,
@@ -307,29 +330,6 @@ PER_FILE: dict[str, dict[str, int]] = {
     'api.assemblyai.com': {
         '_core/OutsideServices.php': 1,
         '_core/Transcription.php': 3,
-    },
-    # Document links (December 2026): the portal only STORES these addresses and a person's browser opens them
-    # on a click, so DocumentLinks.php (the one place that judges an address) and OutsideServices.php (the
-    # privacy-page entry 'documentLinks') are the only places that write them.
-    '.sharepoint.com': {
-        '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
-    },
-    '1drv.ms': {
-        '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
-    },
-    'drive.google.com': {
-        '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
-    },
-    'docs.google.com': {
-        '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
-    },
-    'onedrive.live.com': {
-        '_core/DocumentLinks.php': 1,
-        '_core/OutsideServices.php': 1,
     },
     'api.cloudflare.com': {
         '_core/CloudflareStream.php': 1,

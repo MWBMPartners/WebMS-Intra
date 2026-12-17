@@ -854,11 +854,11 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
 <?php endif; ?>
 
 <!-- 📋 Grouped settings accordion -->
-<div class="accordion" id="settingsAccordion">
+<div class="accordion" id="settingsAccordion" data-active-tab="<?php echo htmlspecialchars($activeTab, ENT_QUOTES, 'UTF-8'); ?>">
     <?php $groupIndex = 0; ?>
     <?php foreach ($groups as $groupName => $groupRows): ?>
         <?php $groupIndex++; ?>
-        <div class="accordion-item portal-settings-group" data-group="<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>">
+        <div class="accordion-item portal-settings-group" data-group="<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>"<?php echo isset($tabOfGroup[(string) $groupName]) === true ? ' data-tab="' . htmlspecialchars($tabOfGroup[(string) $groupName], ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
             <h2 class="accordion-header">
                 <button class="accordion-button <?php echo ($groupIndex > 1) ? 'collapsed' : ''; ?>" type="button"
                         data-bs-toggle="collapse" data-bs-target="#group-<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>"
