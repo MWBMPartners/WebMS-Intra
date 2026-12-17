@@ -820,6 +820,39 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="text-muted small mb-2"><i class="fa-solid fa-circle-info me-1"></i>JavaScript is disabled — all settings groups are expanded. Search filtering requires JavaScript.</p>
 </noscript>
 
+<?php
+// 🗂️ Tabs (settings-pickers package): the groups are gathered into a few tabs so a
+//    page of dozens of groups is not one long scroll. The groups are ALL written
+//    into the page whatever the tab, so with no JavaScript every one is there,
+//    stacked; assets/js/portal-settings-tabs.js hides the other tabs' groups and
+//    shows them all again while somebody is searching. ?tab= names a tab, so
+//    one can be linked to. Nothing here changes how a setting is saved.
+$advancedTabs = \Portal\Core\SettingPickers::advancedTabs(array_map('strval', array_keys($groups)));
+$tabOfGroup   = [];
+foreach ($advancedTabs as $tabSlug => $tabInfo) {
+    foreach ($tabInfo['groups'] as $tabGroup) {
+        $tabOfGroup[$tabGroup] = $tabSlug;
+    }
+}
+$askedTab  = is_string($_GET['tab'] ?? null) === true ? $_GET['tab'] : '';
+$activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) array_key_first($advancedTabs);
+?>
+<?php if (count($advancedTabs) > 1): ?>
+    <ul class="nav nav-tabs mb-3 portal-settings-tabs" id="settingsTabs" role="tablist" aria-label="Kinds of settings" hidden>
+        <?php foreach ($advancedTabs as $tabSlug => $tabInfo): ?>
+            <li class="nav-item" role="presentation">
+                <a class="nav-link<?php echo $tabSlug === $activeTab ? ' active' : ''; ?>" role="tab" data-tab="<?php echo htmlspecialchars((string) $tabSlug, ENT_QUOTES, 'UTF-8'); ?>"
+                   aria-selected="<?php echo $tabSlug === $activeTab ? 'true' : 'false'; ?>"
+                   href="<?php echo htmlspecialchars(Site::url('settings?topic=advanced&tab=' . rawurlencode((string) $tabSlug)), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($tabInfo['title'], ENT_QUOTES, 'UTF-8'); ?></a>
+            </li>
+        <?php endforeach; ?>
+    </ul>
+    <style nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+        .portal-settings-tabs-on .portal-settings-group[data-tab]:not([data-tab-active]) { display: none; }
+    </style>
+    <script defer src="/assets/js/portal-settings-tabs.js"></script>
+<?php endif; ?>
+
 <!-- 📋 Grouped settings accordion -->
 <div class="accordion" id="settingsAccordion">
     <?php $groupIndex = 0; ?>

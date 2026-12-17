@@ -458,6 +458,11 @@ final class SettingSchema
         if ($typed['ok'] !== true) {
             return $typed['problem'];
         }
+        // 🔎 A setting that names roles, people or a venue must name real ones.
+        $pointsAt = SettingPickers::whyRefused($db, $key, $typed['value'], Site::id());
+        if ($pointsAt !== '') {
+            return $pointsAt;
+        }
         return self::crossCheck($key, $typed['value'], static fn (string $k): string => (string) (App::settings($k) ?? ''), false);
     }
 

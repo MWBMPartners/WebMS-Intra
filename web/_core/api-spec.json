@@ -3182,6 +3182,60 @@
         }
       }
     },
+    "/api/users/suggest": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Suggestions for a settings box that points at a role, a person or a venue",
+        "description": "Feeds the auto-suggest boxes on the Settings pages. Returns at most ten matches for what has been typed so far, each only a stored `value` and the words to show (`label`): a role's short name and name, a venue's number and name, a person's number and full name. **Never an e-mail address, telephone number or anything else about a person.** Everything is limited to the organisation that is open. For a signed-in administrator of that organisation only; an API key is refused with 403 because there is no person at a key to be shown names. Naming a person needs at least two typed letters (fewer returns an empty list), so the box cannot be used to list everybody. Switched on or off by `api.users.suggest.enabled`. Read-only: no form token is needed.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "description": "What the setting points at: `role`, `person` or `venue`. Anything else is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "role",
+                "person",
+                "venue"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "What has been typed so far. Cut to 60 characters. For `role` and `venue` an empty value returns the first ten alphabetically.",
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. `data.results` is a list of `{value, label}` objects, at most ten."
+          },
+          "400": {
+            "description": "`kind` is not role, person or venue."
+          },
+          "401": {
+            "description": "Not signed in."
+          },
+          "403": {
+            "description": "Not an administrator, or an API key was used, or the endpoint is switched off."
+          }
+        }
+      }
+    },
     "/api/assets/list": {
       "get": {
         "tags": [

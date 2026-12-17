@@ -201,7 +201,7 @@ $apiAreas = [
     'tasks'           => ['tasks', ['complete' => 'mark as done', 'create' => 'create', 'delete' => 'delete', 'list' => 'read the list of']],
     'tours'           => ['guided tours', ['active' => 'check for', 'complete' => 'record the end of']],
     'translation'     => ['translations', ['content' => 'request']],
-    'users'           => ['user accounts', ['create' => 'create', 'list' => 'read the list of', 'update' => 'change']],
+    'users'           => ['user accounts', ['create' => 'create', 'list' => 'read the list of', 'suggest' => 'suggest names from', 'update' => 'change']],
     'venues'          => ['venues', ['availability' => 'read the availability of', 'check' => 'check bookings of']],
     'worship'         => ['the worship screen', ['advance' => 'move on the slides on', 'state' => 'read what is showing on']],
 ];

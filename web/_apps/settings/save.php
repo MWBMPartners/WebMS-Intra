@@ -1437,6 +1437,9 @@ if ($settingId > 0) {
             $typed = SettingSchema::check($settingKey, $settingVal, true);
             if ($typed['ok'] !== true) {
                 $typeRefusal = $typed['problem'];
+            } else {
+                // 🔎 Names of roles, people or a venue must be real ones (SettingPickers).
+                $typeRefusal = \Portal\Core\SettingPickers::whyRefused($mysqli, $settingKey, $typed['value'], Site::id());
             }
         }
         if ($typeRefusal !== '') {

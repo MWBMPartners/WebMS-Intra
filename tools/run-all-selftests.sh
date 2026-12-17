@@ -302,6 +302,7 @@ settings-delegation|tools/settings-delegation-selftest.php|selftest_settingsdele
 settings-row-rule-sql|tools/settings-row-rule-sql-selftest.php|selftest_rowrule|
 position-refusal|tools/position-refusal-selftest.php|selftest_position|SELFTEST_WEB_PORT=9030
 currency|tools/currency-selftest.php|selftest_currency|SELFTEST_WEB_PORT=9966
+settings-pickers|tools/settings-pickers-selftest.php|selftest_settingspickers|
 exchange-rates|tools/exchange-rates-selftest.php|selftest_exrates|SELFTEST_WEB_PORT=9993
 provider-spend|tools/provider-spend-selftest.php|selftest_provspend|
 assets-api-update|tools/assets-api-update-selftest.php|selftest_assetsapi|SELFTEST_WEB_PORT=9101

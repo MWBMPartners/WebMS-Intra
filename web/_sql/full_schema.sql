@@ -3811,6 +3811,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'api.events.list.enabled',          'true', 'true', 0),
     (NULL, 'api.events.detail.enabled',        'true', 'true', 0),
     (NULL, 'api.users.list.enabled',           'true', 'true', 0),
+    (NULL, 'api.users.suggest.enabled',        'true', 'true', 0),
     (NULL, 'api.events.create.enabled',        'true', 'true', 0),
     (NULL, 'api.events.update.enabled',        'true', 'true', 0),
     (NULL, 'api.events.delete.enabled',        'true', 'true', 0),
@@ -4739,6 +4740,10 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('344_teams_meetings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- Settings auto-suggest lookup switch (migration 370).
+INSERT INTO `tblMigrations` (`filename`) VALUES ('370_settings_suggest.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- =============================================================================

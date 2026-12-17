@@ -319,6 +319,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <input class="form-check-input<?php echo $bad; ?>" type="checkbox" role="switch" id="<?php echo $h($id); ?>-i"
                                            name="<?php echo $h($name); ?>" value="<?php echo $h((string) $spec['spell'][0]); ?>"<?php echo $value === $spec['spell'][0] ? ' checked' : ''; ?>>
                                 </div>
+                            <?php elseif (\Portal\Core\SettingPickers::forKey($key) !== null):
+                                // 🔎 A setting that really names roles, people or a venue: an
+                                //    auto-suggest box (the server still checks the value on Save).
+                                $pickSpec = \Portal\Core\SettingPickers::forKey($key);
+                                $suggestControl = [
+                                    'id' => $id . '-i', 'name' => $name, 'value' => $value,
+                                    'kind' => $pickSpec['kind'], 'multi' => $pickSpec['multi'], 'invalid' => $err !== '',
+                                ];
+                                ?>
+                                <label class="form-label fw-medium" for="<?php echo $h($id); ?>-i"><?php echo $h((string) $field['q']); ?></label>
+                                <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'suggest-control.php'; ?>
                             <?php elseif ($choices !== null || ($spec['t'] ?? '') === 'locale'):
                                 if ($choices === null) {
                                     $choices = [];
