@@ -21,6 +21,18 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The home page now shows your next three events, with buttons to say whether you're going, and the latest notice.
+- Calendar and Noticeboard have their own buttons on the top bar.
+- Dark mode, colour-blind colours and easy-read text are together in one "Display" menu.
+- After you save a draft event, the portal tells you members can't see it yet and gives you a Publish button.
+- Administrators have an "Add event" button on the calendar, and the less-used event pages are in a "More" menu.
+- The calendar's filters are behind one "Filter" button, and the printable year planner opens from any view.
+- Answering an event is easier on a phone: "Not going" is now "Can't go", and you can clear your answer.
+- The activity log and the audit trail are now one History page with two tabs.
+- The Admin home page and menu put everyday things first, with technical pages under "Technical". The
+  getting-started list has a new step, "Choose the apps you use".
+- On the Users page, "Invite people" is the main way to add somebody. People accepting an invitation see your
+  organisation's name and logo, and no longer have to choose a username: they can sign in with their e-mail address.
 - An administrator can ask somebody else to look after part of Settings. At the foot of Calendar and rotas, Our
   church, E-mails and messages, and a few apps there is a "Who can change these?" box: tick a role or add a person,
   and they get a Settings link showing only those questions, for their own organisation. Passwords and sign-in,

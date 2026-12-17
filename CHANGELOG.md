@@ -3,6 +3,16 @@
 
 ## [Unreleased] (alpha)
 
+### UX update from the first pilot install (#1238)
+
+- Home page shows the next three visible events with RSVP buttons and the newest announcement, then the app tiles.
+- Top bar: Calendar and Noticeboard buttons, one labelled Display menu (service worker cache v4), tidier Admin menu.
+- Calendar: `action=publish` for drafts, Add event, Filter button, planner PDF from every view, one RSVP form. A repeated
+  answer posted without a guest count changes nothing.
+- History: the activity log and audit trail pages share one heading and two tabs.
+- Invitations: invite-first Users page; the acceptance page is branded and the username is optional.
+- Migration 336 adds the "Choose the apps you use" setup step. D-245, D-246, D-247.
+
 ### Handing pages of Settings to roles and named people (#1240, step 2)
 
 - Administrators see a "Who can change these?" card on the grantable pages: Our church, Calendar and rotas, E-mails and messages, and the Visitors, Small groups, Recordings and Worship app pages. They tick roles or add active members by name. People and signing in, Privacy, the rest of Apps and Advanced cannot be handed out.

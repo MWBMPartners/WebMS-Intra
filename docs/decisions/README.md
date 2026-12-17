@@ -300,7 +300,10 @@ appended with its real date and a note that it was added later.
 | [D-242](242-php-8-6-checks-are-mandatory-now-that-8-6-0-is-released.md) | 2026-12-16 | D-242 · PHP 8.6 checks are mandatory now that 8.6.0 is released | in force |
 | [D-243](243-coordinator-event-editing-comes-after-the-pilot.md) | 2026-12-16 | D-243 · Coordinator event editing comes after the pilot, and whether a change waits depends on who made the event | in force |
 | [D-244](244-the-installation-zip-s-web-folder-is-called-public-html.md) | 2026-12-16 | D-244 · The installation zip's web folder is called public_html | in force |
+| [D-245](245-new-events-start-as-a-draft.md) | 2026-12-16 | D-245 · A new event starts as a draft | in force |
+| [D-246](246-activity-log-and-audit-trail-share-one-history-page.md) | 2026-12-16 | D-246 · The activity log and the audit trail share one History page | in force |
+| [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
 
-*244 decisions. This index is checked against the folder by
+*247 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
