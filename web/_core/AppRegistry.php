@@ -481,6 +481,9 @@ class AppRegistry
             'invites', 'newsletter', 'offboarding', 'payments' => false,
             'visitors' => App::can(Capabilities::VISITORS_FOLLOW_UP),
             'kids'     => App::can(Capabilities::KIDS_CHECKIN),
+            // 📚 The API documentation: only those who may open it (D-250), so
+            //    the menu and the dashboard never offer a page that would 404.
+            'api-docs' => App::can(Capabilities::API_DOCS),
             default    => true,
         };
     }

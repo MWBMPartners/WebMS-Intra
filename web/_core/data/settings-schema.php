@@ -590,7 +590,7 @@ $keys = [
 $families = [
     ['/^api\..+\.enabled$/i', $tf],
     ['/^(announcements|approvals|discipleship|leadership|salvation)\.enabled$/i', $tf],
-    ['/^(care|directory|praise|projects|reading_plans|resources|rota|service_plans|small-groups|user_reminders|visitors|workflows|livestream)\.enabled$/i', $oz],
+    ['/^(api-docs|care|directory|praise|projects|reading_plans|resources|rota|service_plans|small-groups|user_reminders|visitors|workflows|livestream)\.enabled$/i', $oz],
     ['/^kids\.enabled$/i', $tf],
     ['/\.displayIcon$/i', ['t' => 'icon_class']],
     ['/\.brandColor$/i', ['t' => 'hex_colour']],

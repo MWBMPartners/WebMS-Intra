@@ -117,6 +117,7 @@ $groups = [
     'workflows'       => ['Approval workflows', 'Multi-step approval of things such as announcements.'],
     'worship'         => ['Worship presentation', 'Song words on screen during a service.'],
     'zoom'            => ['Zoom', 'Creating Zoom meetings for events.'],
+    'api-docs'        => ['API documentation', 'The page that explains how to use the portal\'s API, and who may read it.'],
     'teams'           => ['Microsoft Teams', 'Creating Microsoft Teams meetings for events, in the account of the person who presses the button.'],
     'chatAlerts'      => ['Chat alerts', 'Posting short notices into a Teams, Slack or Google Chat channel.'],
 ];
@@ -127,7 +128,7 @@ $s = [];
 //    menu, its icon and its colour. They are written once here, for a list of
 //    apps given by hand, so only keys that are really seeded get a label.
 $appNames = [
-    'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
+    'api-docs' => 'API documentation', 'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
     'assets' => 'Equipment and assets', 'attendance' => 'Attendance', 'calendar' => 'Calendar',
     'care' => 'Care register', 'cfstream' => 'Video hosting (Cloudflare Stream)', 'chat' => 'Livestream chat',
     'directory' => 'Member directory', 'discipleship' => 'Discipleship', 'documents' => 'Documents',
@@ -146,7 +147,7 @@ $appNames = [
     'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams', 'chatAlerts' => 'Chat alerts',
 ];
 
-$switchable = 'ai_assist announcements approvals assets attendance calendar care cfstream chat directory discipleship'
+$switchable = 'ai_assist api-docs announcements approvals assets attendance calendar care cfstream chat directory discipleship'
     . ' documents expenses forms giving invites kids leadership livestream milestones monitoring newsletter'
     . ' noticeboard offboarding payments photos praise prayer-requests projects push reading_plans recordings'
     . ' reminders reports resources rota salvation service_plans small-groups sms tasks transcription translation'

@@ -27,6 +27,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Admin, Apps can now show an app as "Coming soon": it has a badge, no Enable button, and cannot be switched on until it is built. Google Meet is listed this way.
 - In Settings, topics and questions you do not have access to now show a padlock and a plain "Locked for you" label instead of being hidden or looking editable.
 
+- The API documentation is now its own app (Admin, Apps, "API documentation"), switched on as before. A new "API User" role lets you give a developer the API documentation page without making them an administrator: give them the role in Admin, Roles, or point "Read the API documentation" at a role of your own. Administrators keep access, and a program sending an API key can still fetch the description. If you switch the app off, the page and the signed-in way to the description show "page not found".
+
 - This update is version 1.5.0.
 - Events can now have a Microsoft Teams meeting. Whoever looks after an event connects their own work or school
   Microsoft account once (My Account, Microsoft Teams) and presses "Add a Microsoft Teams meeting" on the event; the

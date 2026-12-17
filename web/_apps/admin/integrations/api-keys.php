@@ -104,7 +104,8 @@ if (isset($_SESSION['api_key_minted']) === true) {
     <p class="text-muted small">
         A developer you give a key to reads the description of every address and field at
         <code>/openapi.json</code>, sending the key in the same <code>Authorization: Bearer</code>
-        header. The browsable page at <code>/api-docs</code> is for administrators only.
+        header. The browsable page at <code>/api-docs</code> is for administrators and for people you give
+        the &ldquo;API User&rdquo; role (Admin, Roles).
     </p>
     <?php // 🔑 #514 part 8 (plan section 7.2): this is where an administrator hands
           //    out a key, so it is where they need to know what a key receives from

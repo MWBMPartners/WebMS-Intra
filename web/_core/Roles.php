@@ -272,6 +272,20 @@ final class Roles
             'description' => 'Holds "Edit and publish service plans": creates and changes the run sheet for a '
                 . 'service, and can put it on the public web',
         ],
+        // 📚 ADDED 17 December 2026 (D-250), by migration 420. The role the
+        //    permission `api.docs` ships pointing at: who, beside
+        //    administrators, may read the API documentation page and the
+        //    description of the API. Granted to NOBODY, so out of the box only
+        //    administrators read them (and API key holders, the description) —
+        //    what D-215 allowed. It only reveals documentation, never anybody's
+        //    data, so an organisation's own administrator may hand it out
+        //    (D-093 does not cover it). LAST on purpose — `check_role_keys.py`
+        //    and `tools/roles-selftest.php` compare the order.
+        'api_user' => [
+            'label'       => 'API User',
+            'description' => 'Holds "Read the API documentation": can open the API documentation page and read how '
+                . 'to use the API',
+        ],
     ];
 
     // =========================================================================

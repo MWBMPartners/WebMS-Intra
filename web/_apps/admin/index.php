@@ -1194,12 +1194,15 @@ $technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMi
                     <span class="small">Server Info</span>
                 </a>
             </div>
+            <?php // 📚 Drawn only while the "API documentation" app is switched on (D-250); switched off, the page answers 404. ?>
+            <?php if (AppRegistry::isEnabled('api-docs') === true) : ?>
             <div class="col-6 col-md-4 col-lg-2">
                 <a href="/api-docs" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3" target="_blank" rel="noopener">
                     <i class="fa-solid fa-book fa-lg"></i>
                     <span class="small">API Docs</span>
                 </a>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 </details>

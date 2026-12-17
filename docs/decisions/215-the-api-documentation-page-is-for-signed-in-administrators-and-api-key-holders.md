@@ -1,7 +1,8 @@
 # D-215 · The API documentation page (/api-docs and /openapi.json) is for signed-in administrators and API key holders only
 
 **Date:** 2026-11-17  
-**Status:** in force
+**Status:** in force  
+**Superseded in part by:** D-250 (people an organisation designates, through a new permission, may also read it)
 
 **Question:** (#1131) the Swagger UI page at `/api-docs` and the description at `/openapi.json` are public on the live portal. D-214 allows restricting them to API users. Who may open them?
 

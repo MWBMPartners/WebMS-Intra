@@ -529,6 +529,8 @@ foreach ([
     Capabilities::SERVICE_PLANS_EDIT => 'Cap Service Plans',
     // #1221: watching the confidence monitor. Added HERE with the registry entry (#739's rule).
     Capabilities::SERVICE_CONFIDENCE => 'Cap Confidence',
+    // D-250: who may read the API documentation. Added HERE with the registry entry (#739's rule).
+    Capabilities::API_DOCS           => 'Cap Api Docs',
 ] as $capabilityKey => $personName) {
     $shippedRole = Capabilities::standardRoleKeys($capabilityKey)[0];
     $personId    = $capNewUser($personName, false);
@@ -602,6 +604,8 @@ $OTHERS = [
     Capabilities::SETTINGS_SMALL_GROUPS,
     Capabilities::SETTINGS_RECORDINGS,
     Capabilities::SETTINGS_WORSHIP,
+    // D-250: who may read the API documentation. Declared last.
+    Capabilities::API_DOCS,
 ];
 
 // =============================================================================
@@ -1575,6 +1579,10 @@ $shouldShipWith = [
     // so the upgrade opens it to nobody new. NOT `volunteer`: that would open it
     // to every volunteer on upgrade.
     Capabilities::SERVICE_CONFIDENCE => 'service_plan_editor',
+    // D-250: ships pointing at the new API User role, which migration 420 seeds
+    // and grants to NOBODY — out of the box only administrators (and API keys,
+    // for the description) read the API documentation, as D-215 said.
+    Capabilities::API_DOCS           => 'api_user',
 ];
 foreach ($shouldShipWith as $capabilityKey => $shippedRole) {
     cap_check(

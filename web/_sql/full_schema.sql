@@ -12514,3 +12514,38 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('390_document_links.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 🖼️ Custom logos (migration 350): table and routes are above.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('350_custom_logos.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 420_api_user_role.sql (D-250) ───────────────────────────────────────
+-- Who may read the API documentation is a permission (`api.docs`), shipped
+-- pointing at this new standard role, which nobody holds until an organisation
+-- grants it. See the migration.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'api_user', 'API User',
+       'Holds "Read the API documentation": can open the API documentation page and read how to use the API',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'api_user'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'api_user' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('420_api_user_role.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 421_api_docs_app.sql (D-250) ────────────────────────────────────────
+-- The on/off switch of the "API documentation" app. Ships ON.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'api-docs.enabled', '1', '1', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('421_api_docs_app.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
