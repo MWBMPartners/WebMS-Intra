@@ -17,6 +17,9 @@
  *     answer to a submitted form, are the same as for an address with no
  *     account: nothing says that it exists or that it is switched off.
  *  E. An unusable link and a member on /invites get the portal's own pages.
+ *  H. The username box left empty (#1238): an account is made with a name from
+ *     the e-mail address, it signs in with the e-mail address, and a name that
+ *     is already somebody's is never reused and their row is never touched.
  *
  * WHAT IT CANNOT PROVE: an e-mail that really is sent or queued (the other two
  * wordings), and that the Copy button works in a browser.
@@ -499,6 +502,59 @@ $signIn('admin');
 $http('POST', '/invites/resend', ['csrf_token' => $tokenOn($http('GET', '/invites/new')['body']), 'invitationID' => (string) $againId]);
 check('F9 an invitation that has been accepted is not sent again', one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ?', 's', [hash('sha256', $newToken)]) === 1
     && preg_match('#/auth/invite\?token=[a-f0-9]{64}#', $http('GET', '/invites')['body']) !== 1);
+
+head('H. The username box left empty (#1238)');
+$accept = static function (string $email, string $typed) use ($http, $tokenOn, $seed, $admin, $password, $jar): array {
+    @unlink($jar);
+    $t = $seed($email, 'user', $admin);
+    $g = $http('GET', '/auth/invite?token=' . $t);
+
+    return $http('POST', '/auth/invite?token=' . $t, ['csrf_token' => $tokenOn($g['body']), 'token' => $t,
+        'fullName' => 'No Name Chosen', 'username' => $typed, 'password' => $password, 'passwordConfirm' => $password]);
+};
+$nameOf = static function (string $email) use ($db): string {
+    $r = rows($db, 'SELECT la.`username` AS `n` FROM `tblLocalAccounts` la JOIN `tblUsers` u ON u.`userID` = la.`userID` WHERE u.`emailAddress` = ?', 's', [$email]);
+
+    return $r === [] ? '' : (string) $r[0]['n'];
+};
+@unlink($jar);
+$t = $seed('labels@idv.invalid', 'user', $admin);
+$g = $http('GET', '/auth/invite?token=' . $t)['body'];
+check('H1 the username box is not required and says it is optional', preg_match('#<input[^>]*name="username"[^>]*>#s', $g, $box) === 1
+    && preg_match('#\srequired#', $box[0]) !== 1 && str_contains($g, 'Username (optional)'));
+$joined = true;
+foreach (['invite-email', 'invite-name', 'invite-username', 'invite-password', 'invite-password-again'] as $boxId) {
+    $joined = $joined && str_contains($g, 'for="' . $boxId . '"') && str_contains($g, 'id="' . $boxId . '"');
+}
+check('H2 every box has a label joined to it', $joined);
+$orgName = (string) (rows($db, 'SELECT `siteName` FROM `tblSites` WHERE `siteID` = ?', 'i', [$site])[0]['siteName'] ?? '');
+check('H3 the page names the inviting organisation and loads the portal stylesheet', $orgName !== ''
+    && str_contains($g, 'data-invite-organisation>' . htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8') . '</p>') && str_contains($g, 'portal.css'));
+
+$uniq = 'h' . bin2hex(random_bytes(4));
+$r = $accept($uniq . '.Smith@idv.invalid', '');
+check('H4 an empty username makes the account, named from the e-mail address', in_array($r['status'], [302, 303], true) && $nameOf($uniq . '.Smith@idv.invalid') === $uniq . '.smith', $r['status'] . ' ' . $nameOf($uniq . '.Smith@idv.invalid'));
+@unlink($jar);
+$csrf = $tokenOn($http('GET', '/login')['body']);
+$in = $http('POST', '/login', ['csrf_token' => $csrf, 'username' => $uniq . '.Smith@idv.invalid', 'password' => $password]);
+check('H5 and it signs in with the e-mail address', in_array($in['status'], [302, 303], true) && $http('GET', '/account/my-data')['status'] === 200, (string) $in['status']);
+
+$holder = $make('holder', 0);
+run($db, 'UPDATE `tblLocalAccounts` SET `username` = ? WHERE `userID` = ?', 'si', [strtoupper($uniq) . 'clash', $holder]);
+$before = rows($db, 'SELECT * FROM `tblLocalAccounts` WHERE `userID` = ?', 'i', [$holder]);
+$r = $accept($uniq . 'clash@idv.invalid', '');
+check('H6 a name that is somebody else\'s already (in other capitals) is not reused: a number is added', in_array($r['status'], [302, 303], true) && $nameOf($uniq . 'clash@idv.invalid') === $uniq . 'clash2', $nameOf($uniq . 'clash@idv.invalid'));
+check('H7 and the other person\'s sign-in details are untouched', rows($db, 'SELECT * FROM `tblLocalAccounts` WHERE `userID` = ?', 'i', [$holder]) === $before);
+$r = $accept('+++@idv.invalid', '');
+check('H8 an address with no usable letters before the @ still gets a valid name', in_array($r['status'], [302, 303], true) && preg_match('/^member[0-9]*$/D', $nameOf('+++@idv.invalid')) === 1, $nameOf('+++@idv.invalid'));
+$r = $accept($uniq . 'typed@idv.invalid', strtoupper($uniq) . 'clash');
+check('H9 a TYPED name that is taken is still refused, and is not changed for them', $r['status'] === 200 && str_contains($r['body'], 'could not be created with these details')
+    && one($db, 'SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = ?', 's', [$uniq . 'typed@idv.invalid']) === 0);
+$r = $accept($uniq . 'addr@idv.invalid', 'holder@idv.invalid');
+check('H10 an e-mail address typed as the username is still refused', $r['status'] === 200 && str_contains($r['body'], 'letters, numbers, dots, dashes and underscores')
+    && one($db, 'SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = ?', 's', [$uniq . 'addr@idv.invalid']) === 0);
+// A failed try is counted against this address; leave nothing behind for the next run.
+run($db, "DELETE FROM `tblActivityLogs` WHERE `activityType` IN ('LoginFailed', 'LoginBlocked')");
 
 echo "\n" . ($failed === 0 ? 'PASS' : 'FAIL') . " — {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

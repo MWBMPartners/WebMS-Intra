@@ -275,15 +275,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <i class="fa-solid fa-code-merge"></i>
         </a>
         <?php endif; ?>
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addUserModal">
-            <i class="fa-solid fa-user-plus me-1"></i> Add User
+        <?php // 💌 #1238: inviting is the usual way to add somebody (they choose their own password), so it is the main button. Not drawn while the Invitations app is off: its page would refuse. ?>
+        <?php if (\Portal\Core\AppRegistry::isEnabled('invites') === true): ?>
+        <a href="<?php echo htmlspecialchars(Site::url('invites/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary" data-invite-people>
+            <i class="fa-solid fa-envelope me-1" aria-hidden="true"></i> Invite people
+        </a>
+        <?php endif; ?>
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#addUserModal">
+            <i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i> Add without e-mail
         </button>
     </div>
 </div>
 <noscript>
     <div class="alert alert-warning">
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
-        <strong>JavaScript is disabled.</strong> The Add User and Edit User buttons require JavaScript to open modal dialogs. Enable JavaScript for full user management functionality.
+        <strong>JavaScript is disabled.</strong> The "Add without e-mail" and Edit User buttons require JavaScript to open modal dialogs. Enable JavaScript for full user management functionality.
     </div>
 </noscript>
 
@@ -584,7 +590,7 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="create">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="addUserLabel"><i class="fa-solid fa-user-plus me-1"></i> Add New User</h5>
+                    <h5 class="modal-title" id="addUserLabel"><i class="fa-solid fa-user-plus me-1"></i> Add without e-mail</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
