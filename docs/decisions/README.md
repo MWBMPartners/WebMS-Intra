@@ -273,7 +273,7 @@ appended with its real date and a note that it was added later.
 | [D-215](215-the-api-documentation-page-is-for-signed-in-administrators-and-api-key-holders.md) | 2026-11-17 | D-215 · The API documentation page (/api-docs and /openapi.json) is for signed-in administrators and API key holders only | in force |
 | [D-216](216-github-milestones-now-and-a-project-board-after-the-owner-widens-the-token.md) | 2026-11-17 | D-216 · GitHub milestones are created now; the project board follows once the owner widens the gh permission | in force |
 | [D-217](217-a-giving-statement-is-the-organisations-tax-receipt.md) | 2026-11-17 | D-217 · The yearly giving statement is the organisation's tax receipt, for the privacy notice wording | in force |
-| [D-218](218-pilot-zips-take-a-new-version-number-when-they-carry-a-database-change.md) | 2026-11-17 | D-218 · A pilot zip that carries a database change takes a new last version number | in force |
+| [D-218](218-pilot-zips-take-a-new-version-number-when-they-carry-a-database-change.md) | 2026-11-17 | D-218 · A pilot zip that carries a database change takes a new last version number | superseded |
 | [D-219](219-the-care-case-member-list-stays-as-built-for-the-pilot.md) | 2026-11-17 | D-219 · The care case member list stays as built for the pilot | in force |
 | [D-220](220-the-data-copy-does-not-list-remembered-map-positions-until-the-release.md) | 2026-11-17 | D-220 · The data copy does not list remembered map positions until the release | in force |
 | [D-221](221-consent-records-on-two-devices-are-noted-not-guarded.md) | 2026-11-17 | D-221 · A consent record replaced from another device is noted, not guarded against; the 730-day default stands | in force |
@@ -303,7 +303,8 @@ appended with its real date and a note that it was added later.
 | [D-245](245-new-events-start-as-a-draft.md) | 2026-12-16 | D-245 · A new event starts as a draft | in force |
 | [D-246](246-activity-log-and-audit-trail-share-one-history-page.md) | 2026-12-16 | D-246 · The activity log and the audit trail share one History page | in force |
 | [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
+| [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
 
-*247 decisions. This index is checked against the folder by
+*248 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

@@ -21,6 +21,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- This update is version 1.5.0.
 - The home page now shows your next three events, with buttons to say whether you're going, and the latest notice.
 - Calendar and Noticeboard have their own buttons on the top bar.
 - Dark mode, colour-blind colours and easy-read text are together in one "Display" menu.

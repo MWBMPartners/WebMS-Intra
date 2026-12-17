@@ -1,7 +1,7 @@
 # D-218 · A pilot zip that carries a database change takes a new last version number
 
 **Date:** 2026-11-17  
-**Status:** in force
+**Status:** superseded by D-248
 
 **Question:** the portal closes itself for an upgrade only when the recorded version is behind the files' version, and D-024 keeps the version fixed until a release. Measured on 17 November 2026: with the same number the portal does not notice a waiting migration and runs new code on an old database until somebody presses Run on Admin, Upgrade. How should pilot upgrades be handled?
 
