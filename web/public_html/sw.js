@@ -138,7 +138,7 @@
 //    PRE_507_STORES there). Reusing one of those two names for a CURRENT
 //    worker's store would wrongly apply that relaxed, pre-#507 handling to
 //    it.
-var CACHE_VERSION = 'portal-v3';
+var CACHE_VERSION = 'portal-v4';
 
 // 📋 The offline page's address WITH the trailing slash (#507 follow-up).
 //    WHAT WAS WRONG: this used to be '/offline'. On Apache (our own hosting,

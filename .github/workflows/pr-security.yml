@@ -1706,6 +1706,11 @@ jobs:
         if: always()
         run: node tools/csrf-carriers-selftest.mjs
 
+      - name: 'The Display menu works and its labels follow each setting, in a browser (#1238)'
+        id: display_menu_browser
+        if: always()
+        run: node tools/display-menu-selftest.mjs
+
       - name: 'One pop-up at a time on a phone, and the tour only on the dashboard'
         id: first_visit_overlays_browser
         if: always()

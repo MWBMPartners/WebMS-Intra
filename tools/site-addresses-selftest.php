@@ -178,7 +178,7 @@
 declare(strict_types=1);
 
 /** How many checks each kind of run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_FULL     = 128; // + S16b, S17b, S26b-S26m, S27b-S27e, S32b, N10b (#910)
+const EXPECTED_FULL     = 131; // + S16b, S17b, S26b-S26m, S27b-S27e, S32b, N10b (#910); + F03g-F03i (#1238)
 const EXPECTED_NO_CRAWL = 118;
 const EXPECTED_ONLY     = 11;
 
@@ -1049,16 +1049,42 @@ if ($only === []) {
     // =========================================================================
     head('F. The shared page furniture, in organisation B (first part of the address)');
     $jarAdmin = signIn('badmin', B);
+    // The Admin menu offers an app's page only while the app is on (#1238), and these two ship switched off.
+    // They are on for the reading below; F03g switches them off again and reads the menu without them.
+    siteSetting(ORG_B, 'sms.enabled', 'true');
+    siteSetting(ORG_B, 'transcription.enabled', 'true');
+    siteSetting(ORG_B, 'salvation.enabled', 'true');
     $front    = req($jarAdmin, 'GET', B . '/');
     ok('F01 control: the administrator of B gets B\'s front page at its own address', $front['status'] === 200 && str_contains($front['body'], NAME_B) === true, said($front));
     preg_match('#<nav class="navbar.*?</nav>#s', $front['body'], $menu);
     $menuLinks = addressesIn($menu[0] ?? '');
     $verdict   = judge($menuLinks, B);
     ok('F02 every link in the menu keeps the organisation\'s part (' . $verdict['judged'] . ' addresses read)', $verdict['judged'] >= 25 && wrong($verdict) === '', $verdict['judged'] . ' read; ' . wrong($verdict));
-    $expected20 = ['', 'admin', 'admin/errors', 'admin/activity', 'admin/audit', 'admin/users', 'settings', 'admin/apps', 'admin/reports', 'admin/workflows',
+    // One "History" entry, at admin/activity, stands for both the activity log and the audit trail (#1238).
+    $expected20 = ['', 'admin', 'admin/errors', 'admin/activity', 'admin/users', 'settings', 'admin/apps', 'admin/reports', 'admin/workflows',
         'admin/sms', 'admin/transcription', 'admin/safeguarding/dbs', 'admin/decision-cards', 'admin/calendar/feeds', 'account', 'logout'];
     $missing = array_filter($expected20, static fn (string $page): bool => in_array(B . '/' . $page, $menuLinks, true) === false);
     ok('F03 the logo, the dashboard, the administration menu, "My account" and "Sign out" are each there under the organisation\'s part', $missing === [], 'not found: ' . implode(', ', array_map(static fn (string $p): string => B . '/' . $p, $missing)));
+    ok('F03h the administration menu has one "History" entry and no second entry for the audit trail', in_array(B . '/admin/audit', $menuLinks, true) === false
+        && preg_match('#href="' . preg_quote(B, '#') . '/admin/activity"><i[^>]*></i> History</a>#', $menu[0] ?? '') === 1, implode(' ', $menuLinks));
+    $quickOf = static function (string $body): array {
+        preg_match('#<ul class="navbar-nav portal-navbar-quick".*?</ul>#s', $body, $q);
+
+        return addressesIn($q[0] ?? '');
+    };
+    ok('F03i Calendar and Noticeboard have buttons on the bar itself while both apps are on', in_array(B . '/calendar', $quickOf($front['body']), true) === true
+        && in_array(B . '/noticeboard', $quickOf($front['body']), true) === true, implode(' ', $quickOf($front['body'])));
+    siteSetting(ORG_B, 'sms.enabled', 'false');
+    siteSetting(ORG_B, 'transcription.enabled', 'false');
+    siteSetting(ORG_B, 'noticeboard.enabled', 'false');
+    $appsOff = req($jarAdmin, 'GET', B . '/');
+    siteSetting(ORG_B, 'noticeboard.enabled', 'true');
+    preg_match('#<nav class="navbar.*?</nav>#s', $appsOff['body'], $menuAppsOff);
+    $linksAppsOff = addressesIn($menuAppsOff[0] ?? '');
+    ok('F03g with Text messages, Transcription and Noticeboard switched off, their entries and the Noticeboard button are left out', $appsOff['status'] === 200
+        && in_array(B . '/admin', $linksAppsOff, true) === true
+        && array_intersect([B . '/admin/sms', B . '/admin/transcription', B . '/noticeboard'], $linksAppsOff) === []
+        && in_array(B . '/calendar', $quickOf($appsOff['body']), true) === true, implode(' ', $linksAppsOff));
     // Migrations is for a GLOBAL administrator only (#499, 13 October 2026): the page refuses everybody else,
     // so the menu must not offer it to an administrator of one organisation, which is what 'badmin' is. It was
     // in F03's list until then. F12b holds the other half: a global administrator IS offered it.

@@ -1256,43 +1256,101 @@ textarea:focus-visible,
 }
 
 /* ============================================================================
-   14. Dark Mode Toggle Button
+   14. The "Display" menu and the bar's own Calendar / Noticeboard buttons (#1238)
    ============================================================================ */
 
-.portal-theme-toggle,
-.portal-cb-toggle,
-.portal-read-toggle {
-    background: none;
-    border: none;
-    padding: var(--portal-spacing-sm);
-    cursor: pointer;
-    color: inherit;
-    font-size: 1.1rem;
-    line-height: 1;
-    border-radius: var(--portal-radius-sm);
-    transition: background-color var(--portal-transition-fast);
-    /* 📱 44px touch-target floor (#225) — these were ≈34×34px, below the
-       accessible tap-target guideline and easy to fat-finger next to
-       the language/site switchers. */
-    min-width: 44px;
+/* 44px touch-target floor (#225) for the menu's button and each of its items. */
+.portal-navbar .portal-display-toggle {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
 }
-
-.portal-theme-toggle:hover,
-.portal-cb-toggle:hover,
-.portal-read-toggle:hover {
-    background-color: var(--portal-surface-hover);
+.portal-display-menu .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 44px;
+    border-radius: var(--portal-radius-sm);
+    /* Long labels wrap rather than widening a phone's menu. */
+    white-space: normal;
 }
-
-/* Visual cue when CB-safe palette is active */
-.portal-cb-toggle[aria-pressed="true"],
-/* Visual cue when dyslexia-friendly reading mode is active */
-.portal-read-toggle[aria-pressed="true"] {
+.portal-display-menu .dropdown-item i {
+    width: 1.25rem;
+    text-align: center;
+    flex-shrink: 0;
+}
+/* Visual cue when the colour-blind palette or easy-read text is on. The words
+   say "On" as well, so the state never rests on colour alone. */
+.portal-display-menu .portal-cb-toggle[aria-pressed="true"],
+.portal-display-menu .portal-read-toggle[aria-pressed="true"] {
     color: var(--portal-primary-text);
     background-color: var(--portal-primary-subtle);
+}
+
+/* Calendar and Noticeboard: an icon over a short label, so both fit beside the
+   menu button on a phone and beside the other menus on a desktop. */
+.portal-navbar .portal-navbar-quick {
+    flex-direction: row;
+    gap: 0.125rem;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+.portal-navbar .portal-navbar-quick .nav-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0.25rem 0.25rem;
+    font-size: 0.6875rem;
+    line-height: 1.1;
+}
+.portal-navbar .portal-navbar-quick .nav-link i {
+    font-size: 1.05rem;
+}
+@media (max-width: 991.98px) {
+    /* The brand gives up room to the two buttons, so they and the menu button
+       stay on one line even on a 320px phone; its name is cut with "…". */
+    .portal-navbar .container:has(> .portal-navbar-quick) > .navbar-brand {
+        flex: 1 1 0;
+        min-width: 0;
+        margin-right: 0;
+        overflow: hidden;
+    }
+    .portal-navbar .portal-navbar-quick ~ .navbar-toggler {
+        margin-left: 0.25rem;
+    }
+}
+@media (min-width: 992px) {
+    .portal-navbar .portal-navbar-quick {
+        margin-left: 0;
+        margin-right: 0.25rem;
+    }
+}
+
+/* Between 992 and 1399px the bar is already full for an administrator of
+   several organisations (measured by tools/top-bar-selftest.php: 17px too wide
+   at 1024 with the words showing), so there the two buttons are icons. The
+   words stay for a screen reader and show on hover as the link's title. */
+@media (min-width: 992px) and (max-width: 1399.98px) {
+    .portal-navbar .portal-navbar-quick .nav-link span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+    .portal-navbar .portal-navbar-quick .nav-link {
+        position: relative;
+    }
+}
+
+/* The Admin menu's folded "Technical" section. */
+.portal-nav-technical > summary {
+    cursor: pointer;
 }
 
 /* ============================================================================
@@ -1424,7 +1482,6 @@ textarea:focus-visible,
 @media print {
     .portal-navbar,
     .portal-footer,
-    .portal-theme-toggle,
     #portal-debug-bar {
         display: none !important;
     }

@@ -8,7 +8,7 @@
  *   - Site logo and brand name
  *   - Navigation links with active state highlighting
  *   - User avatar (cascade), name, and logout dropdown
- *   - Dark mode toggle button
+ *   - One "Display" menu: dark mode, colour-blind colours, easy-read text
  *   - Language switcher (when multiple locales enabled)
  *
  * Included by header.php. Uses $pageSection to determine which nav item
@@ -150,6 +150,50 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
             if (dark) { watch(dark, darkFailed); }
         })();
         </script>
+        <?php endif; ?>
+
+        <?php
+        // 📅 Calendar and Noticeboard get buttons on the bar itself (#1238), the
+        //    two places members open most. OUTSIDE the collapsed menu on purpose:
+        //    on a phone the menu is behind a button, and these must not be.
+        //    Each is drawn only while its app is on, its page exists and this
+        //    person may open it - the same three questions the Apps menu asks.
+        $navQuick = [];
+        if ($isLoggedIn === true) {
+            $navQuickApps = [
+                'calendar'    => ['Calendar', 'fa-solid fa-calendar-days'],
+                'noticeboard' => ['Noticeboard', 'fa-solid fa-thumbtack'],
+            ];
+            foreach ($navQuickApps as $navQuickKey => [$navQuickLabel, $navQuickIcon]) {
+                if (AppRegistry::isEnabled($navQuickKey) !== true) {
+                    continue;
+                }
+                $navQuickMeta  = AppRegistry::all()[$navQuickKey];
+                $navQuickRoute = (string) ($navQuickMeta['landing'] ?? $navQuickMeta['route']);
+                if (Router::routeExists($navQuickRoute) === false
+                    || AppRegistry::mayOpen($navQuickKey, $navQuickRoute) === false) {
+                    continue;
+                }
+                $navQuick[] = [
+                    'href'   => Router::url($navQuickRoute),
+                    'label'  => $navQuickLabel,
+                    'icon'   => $navQuickIcon,
+                    'active' => ($navSection === $navQuickKey),
+                ];
+            }
+        }
+        if ($navQuick !== []): ?>
+        <ul class="navbar-nav portal-navbar-quick" data-portal-quick-links>
+            <?php foreach ($navQuick as $navQuickLink): ?>
+            <li class="nav-item">
+                <a class="nav-link<?php echo ($navQuickLink['active'] === true) ? ' active' : ''; ?>"
+                   href="<?php echo htmlspecialchars($navQuickLink['href'], ENT_QUOTES, 'UTF-8'); ?>" title="<?php echo htmlspecialchars($navQuickLink['label'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo ($navQuickLink['active'] === true) ? ' aria-current="page"' : ''; ?>>
+                    <i class="<?php echo htmlspecialchars($navQuickLink['icon'], ENT_QUOTES, 'UTF-8'); ?>" aria-hidden="true"></i>
+                    <span><?php echo htmlspecialchars($navQuickLink['label'], ENT_QUOTES, 'UTF-8'); ?></span>
+                </a>
+            </li>
+            <?php endforeach; ?>
+        </ul>
         <?php endif; ?>
 
         <!-- 📱 Mobile toggle -->
@@ -338,128 +382,102 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 <?php endif; ?>
 
                 <?php if (App::isAdmin() === true): ?>
+                <?php
+                // 🛡️ The Admin menu (#1238): people first, then setting the portal
+                //    up, then records, then the pages of apps, with the technical
+                //    pages folded away at the bottom. `data-bs-auto-close="outside"`
+                //    is what lets the "Technical" fold open: without it Bootstrap
+                //    closes the menu on any click inside it, the fold's own
+                //    included. A link still leaves the page, so nothing sticks.
+                //    An app's entry is drawn only while the app is on. That hides a
+                //    link; it is not the permission check, which each page makes.
+                $navAdminItem = static function (string $path, string $icon, string $label): void {
+                    echo '<li><a class="dropdown-item" href="' . htmlspecialchars(Site::url($path), ENT_QUOTES, 'UTF-8') . '">'
+                        . '<i class="' . $icon . ' me-1" aria-hidden="true"></i> ' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . "</a></li>\n";
+                };
+                // Is the app that owns this address on? An address no app owns is always shown.
+                $navAdminAppOn = static function (string $path): bool {
+                    $owner = AppRegistry::appForRoute($path);
+
+                    return $owner === null || AppRegistry::isEnabled((string) ($owner['slug'] ?? '')) === true;
+                };
+                ?>
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle<?php echo ($navSection === 'admin' || $navSection === 'settings') ? ' active' : ''; ?>"
-                       href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"
+                       href="#" role="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
                        <?php echo ($navSection === 'admin' || $navSection === 'settings') ? 'aria-current="page"' : ''; ?>>
                         <i class="fa-solid fa-shield-halved me-1"></i> <?php echo htmlspecialchars(t('nav.admin'), ENT_QUOTES, 'UTF-8'); ?>
                     </a>
-                    <ul class="dropdown-menu">
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-gauge me-1"></i> <?php echo htmlspecialchars(t('nav.admin_dashboard'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
+                    <ul class="dropdown-menu portal-nav-admin-menu">
+                        <?php
+                        $navAdminItem('admin', 'fa-solid fa-gauge', t('nav.admin_dashboard'));
+                        echo '<li><hr class="dropdown-divider"></li>';
+                        // 👥 People. Erasure requests (#1136): a request waits there
+                        //    under a one-month deadline, so the way to it must be on the menu.
+                        $navAdminItem('admin/users', 'fa-solid fa-users', t('nav.user_management'));
+                        $navAdminItem('admin/erasure-requests', 'fa-solid fa-eraser', t('nav.erasure_requests'));
+                        $navAdminItem('admin/safeguarding/dbs', 'fa-solid fa-user-shield', t('nav.safeguarding'));
+                        echo '<li><hr class="dropdown-divider"></li>';
+                        // ⚙️ Setting the portal up.
+                        $navAdminItem('settings', 'fa-solid fa-gear', t('nav.settings'));
+                        $navAdminItem('admin/apps', 'fa-solid fa-cubes', t('nav.apps'));
+                        if ($navMaySetUpWebsite === true) {
+                            $navAdminItem('admin/public-website', 'fa-solid fa-globe', t('nav.public_website'));
+                        }
+                        if (App::isUmbrellaAdmin() === true) {
+                            $navAdminItem('admin/sites', 'fa-solid fa-sitemap', t('nav.sites'));
+                        }
+                        echo '<li><hr class="dropdown-divider"></li>';
+                        // 📜 Records. "History" is ONE entry for both pages: the activity
+                        //    log and the audit trail are its two tabs.
+                        $navAdminItem('admin/activity', 'fa-solid fa-clock-rotate-left', 'History');
+                        $navAdminItem('admin/reports', 'fa-solid fa-chart-bar', t('nav.reports'));
+                        $navAdminItem('admin/workflows', 'fa-solid fa-diagram-project', t('nav.workflows'));
+
+                        // 🧩 Pages that belong to an app, only while the app is on.
+                        $navAdminApps = [];
+                        if (AppRegistry::isEnabled('calendar') === true) {
+                            // Suggested events: this whole menu is for administrators, which is who the moderation page admits.
+                            $navAdminApps[] = ['admin/calendar/moderation', 'fa-solid fa-inbox', 'Event suggestions'];
+                        }
+                        // Outside calendars (#619): shown to whoever the page itself lets in, asked through FeedAdmin::menuEntryShown().
+                        if (\Portal\Core\FeedAdmin::menuEntryShown() === true) {
+                            $navAdminApps[] = ['admin/calendar/feeds', 'fa-solid fa-calendar-plus', t('nav.outside_calendars')];
+                        }
+                        if ($navAdminAppOn('admin/sms') === true) {
+                            $navAdminApps[] = ['admin/sms', 'fa-solid fa-comment-sms', t('nav.sms')];
+                        }
+                        if ($navAdminAppOn('admin/transcription') === true) {
+                            $navAdminApps[] = ['admin/transcription', 'fa-solid fa-closed-captioning', t('nav.transcription')];
+                        }
+                        // Decision cards belong to the Salvation app, whose own address is `decision-card`.
+                        if (AppRegistry::isEnabled('salvation') === true) {
+                            $navAdminApps[] = ['admin/decision-cards', 'fa-solid fa-hand-holding-heart', t('nav.decision_cards')];
+                        }
+                        if ($navAdminApps !== []) {
+                            echo '<li><hr class="dropdown-divider"></li>';
+                            foreach ($navAdminApps as [$navAdminPath, $navAdminIcon, $navAdminLabel]) {
+                                $navAdminItem($navAdminPath, $navAdminIcon, $navAdminLabel);
+                            }
+                        }
+                        ?>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-triangle-exclamation me-1"></i> <?php echo htmlspecialchars(t('nav.error_log'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
+                            <details class="portal-nav-technical">
+                                <summary class="dropdown-item">
+                                    <i class="fa-solid fa-screwdriver-wrench me-1" aria-hidden="true"></i> Technical
+                                </summary>
+                                <ul class="list-unstyled mb-0">
+                                    <?php
+                                    $navAdminItem('admin/errors', 'fa-solid fa-triangle-exclamation', t('nav.error_log'));
+                                    // Migrations is for a global administrator only (#499): the page refuses everybody else, so nobody else is shown the way to it.
+                                    if (App::isUmbrellaAdmin() === true) {
+                                        $navAdminItem('admin/migrations', 'fa-solid fa-database', t('nav.migrations'));
+                                    }
+                                    ?>
+                                </ul>
+                            </details>
                         </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-clock-rotate-left me-1"></i> <?php echo htmlspecialchars(t('nav.activity_log'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-shield-halved me-1"></i> <?php echo htmlspecialchars(t('nav.audit_trail'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-users me-1"></i> <?php echo htmlspecialchars(t('nav.user_management'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php // Erasure requests (#1136): the page admits any administrator (App::isAdmin()), and this whole menu is already only for them. A request waits there under a one-month deadline, so the way to it must be on the menu. ?>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/erasure-requests'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-eraser me-1"></i> <?php echo htmlspecialchars(t('nav.erasure_requests'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php // Migrations is for a global administrator only (#499): the page refuses everybody else, so nobody else is shown the way to it. ?>
-                        <?php if (App::isUmbrellaAdmin() === true): ?>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/migrations'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-database me-1"></i> <?php echo htmlspecialchars(t('nav.migrations'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php endif; ?>
-                        <?php if ($navMaySetUpWebsite === true): ?>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/public-website'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-globe me-1"></i> <?php echo htmlspecialchars(t('nav.public_website'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php endif; ?>
-                        <?php // Suggested events: this whole menu is for administrators, which is who the moderation page admits. ?>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-inbox me-1"></i> Event suggestions
-                            </a>
-                        </li>
-                        <?php // Outside calendars (#619): shown to whoever the page itself lets in, asked through FeedAdmin::menuEntryShown(). ?>
-                        <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-calendar-plus me-1"></i> <?php echo htmlspecialchars(t('nav.outside_calendars'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php endif; ?>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-gear me-1"></i> <?php echo htmlspecialchars(t('nav.settings'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <!-- 🧩 App marketplace + reporting/workflow config (#gap-fix D3 — previously
-                             reachable only by typing the URL directly). -->
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/apps'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-cubes me-1"></i> <?php echo htmlspecialchars(t('nav.apps'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/reports'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-chart-bar me-1"></i> <?php echo htmlspecialchars(t('nav.reports'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/workflows'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-diagram-project me-1"></i> <?php echo htmlspecialchars(t('nav.workflows'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <!-- 📣 Notification/compliance admin screens (#gap-fix D3). -->
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/sms'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-comment-sms me-1"></i> <?php echo htmlspecialchars(t('nav.sms'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/transcription'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-closed-captioning me-1"></i> <?php echo htmlspecialchars(t('nav.transcription'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-user-shield me-1"></i> <?php echo htmlspecialchars(t('nav.safeguarding'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-hand-holding-heart me-1"></i> <?php echo htmlspecialchars(t('nav.decision_cards'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php if (App::isUmbrellaAdmin() === true): ?>
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>">
-                                <i class="fa-solid fa-sitemap me-1"></i> <?php echo htmlspecialchars(t('nav.sites'), ENT_QUOTES, 'UTF-8'); ?>
-                            </a>
-                        </li>
-                        <?php endif; ?>
                     </ul>
                 </li>
                 <?php endif; ?>
@@ -467,8 +485,8 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
 
             <?php
             // 👤 User area (right side). `flex-wrap` so that, inside the opened
-            //    menu button on a phone, the language menu, the three display
-            //    buttons and the avatar go onto a second line rather than off
+            //    menu button on a phone, the language menu, the Display menu
+            //    and the avatar go onto a second line rather than off
             //    the side of the screen: in one line they are 332px, and a
             //    320px phone has 296px inside the bar (measured, #822).
             ?>
@@ -542,20 +560,33 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 </div>
                 <?php endif; ?>
 
-                <!-- 🌙 Theme toggle (cycles light → dark → auto) -->
-                <button type="button" class="portal-theme-toggle" aria-label="<?php echo htmlspecialchars(t('nav.toggle_dark_mode'), ENT_QUOTES, 'UTF-8'); ?>">
-                    <i class="fa-solid fa-circle-half-stroke"></i>
-                </button>
-
-                <!-- 🎨 Colour-blind safe palette toggle -->
-                <button type="button" class="portal-cb-toggle" aria-label="Toggle colour-blind safe palette" aria-pressed="false">
-                    <i class="fa-solid fa-eye-low-vision"></i>
-                </button>
-
-                <!-- 📖 Dyslexia-friendly reading mode toggle -->
-                <button type="button" class="portal-read-toggle" aria-label="Toggle dyslexia-friendly reading mode" aria-pressed="false">
-                    <i class="fa-solid fa-book-open-reader"></i>
-                </button>
+                <!-- 🖥️ Display: dark mode, colour-blind colours, easy-read text (#1238). portal.js binds to the three classes and writes each label. -->
+                <div class="dropdown" data-portal-display>
+                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle portal-display-toggle"
+                            data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> Display
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end portal-display-menu">
+                        <li>
+                            <button type="button" class="dropdown-item portal-theme-toggle">
+                                <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
+                                <span data-portal-label>Dark mode: Auto</span>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item portal-cb-toggle" aria-pressed="false">
+                                <i class="fa-solid fa-eye-low-vision" aria-hidden="true"></i>
+                                <span data-portal-label>Colour-blind colours: Off</span>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item portal-read-toggle" aria-pressed="false">
+                                <i class="fa-solid fa-book-open-reader" aria-hidden="true"></i>
+                                <span data-portal-label>Easy-read text: Off</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
 
                 <!-- 👤 User dropdown -->
                 <div class="dropdown">
@@ -616,20 +647,31 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                     <!-- 🌐 Language switcher (unauthenticated) -->
                     <?php echo I18n::languageSwitcher(); ?>
                 </li>
-                <li class="nav-item">
-                    <button type="button" class="portal-theme-toggle" aria-label="<?php echo htmlspecialchars(t('nav.toggle_dark_mode'), ENT_QUOTES, 'UTF-8'); ?>">
-                        <i class="fa-solid fa-circle-half-stroke"></i>
+                <li class="nav-item dropdown" data-portal-display>
+                    <button type="button" class="nav-link dropdown-toggle portal-display-toggle"
+                            data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> Display
                     </button>
-                </li>
-                <li class="nav-item">
-                    <button type="button" class="portal-cb-toggle" aria-label="Toggle colour-blind safe palette" aria-pressed="false">
-                        <i class="fa-solid fa-eye-low-vision"></i>
-                    </button>
-                </li>
-                <li class="nav-item">
-                    <button type="button" class="portal-read-toggle" aria-label="Toggle dyslexia-friendly reading mode" aria-pressed="false">
-                        <i class="fa-solid fa-book-open-reader"></i>
-                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end portal-display-menu">
+                        <li>
+                            <button type="button" class="dropdown-item portal-theme-toggle">
+                                <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
+                                <span data-portal-label>Dark mode: Auto</span>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item portal-cb-toggle" aria-pressed="false">
+                                <i class="fa-solid fa-eye-low-vision" aria-hidden="true"></i>
+                                <span data-portal-label>Colour-blind colours: Off</span>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item portal-read-toggle" aria-pressed="false">
+                                <i class="fa-solid fa-book-open-reader" aria-hidden="true"></i>
+                                <span data-portal-label>Easy-read text: Off</span>
+                            </button>
+                        </li>
+                    </ul>
                 </li>
             </ul>
             <?php endif; ?>
