@@ -126,6 +126,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (($registry[$slug]['isCore'] ?? false) === true) {
             $flash = 'Core apps cannot be disabled.';
             $flashType = 'danger';
+        } elseif (($registry[$slug]['comingSoon'] ?? false) === true && $action === 'enable') {
+            // 🚧 Not built yet: nothing to switch on. Refused here as well as
+            //    hidden on the card, because a form can be sent without the page.
+            $flash = (string) $registry[$slug]['name'] . ' is coming soon and cannot be switched on yet.';
+            $flashType = 'danger';
         } else {
             $settingKey = (string) $registry[$slug]['settingKey'];
             $value = $action === 'enable' ? '1' : '0';
@@ -143,9 +148,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt->close();
                 }
                 AppRegistry::invalidate();
+                // Ticks "Choose the apps you use" on the set-up checklist
+                // (#1238). Its own try: the switch above is already saved, so
+                // a failure here must not be reported as the switch failing.
+                try {
+                    $db->query(
+                        "INSERT INTO `tblSettings` "
+                        . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
+                        . "VALUES (NULL, 'portal.first_run.steps.choose_apps', '1', '0', 0) "
+                        . "ON DUPLICATE KEY UPDATE `settingValue` = '1'"
+                    );
+                } catch (\Throwable $e) {
+                    error_log('The "choose the apps" checklist step could not be ticked.');
+                }
+                // The name is NOT escaped here: flash.php escapes the whole
+                // message when it prints it, and doing it twice would show
+                // "&amp;" to the administrator.
                 $flash = sprintf(
                     '%s %s.',
-                    htmlspecialchars((string) $registry[$slug]['name'], ENT_QUOTES, 'UTF-8'),
+                    (string) $registry[$slug]['name'],
                     $action === 'enable' ? 'enabled' : 'disabled'
                 );
                 $flashType = 'success';
@@ -155,6 +176,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+}
+
+// 🔁 POST, THEN REDIRECT (the fix for "the first click does nothing").
+//    The settings array every page reads (App::settings()) is loaded at
+//    start-up, BEFORE this handler saves. Drawing the cards straight after the
+//    save therefore drew the OLD state: the message said "disabled" while the
+//    card still said "Enabled" with a Disable button, so it looked as though
+//    nothing had happened. Pressing again re-sent the same change (harmless)
+//    and the next request, which loads the new value at start-up, finally
+//    showed it. AppRegistry::invalidate() cannot help: it clears the app list,
+//    not the settings array. Sending the browser to a fresh GET is the
+//    reliable cure, and also stops a browser refresh re-sending the form.
+//    Every outcome (done, refused, expired token) is reported the same way.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $flash !== '') {
+    $_SESSION['flash_msg']  = $flash;
+    $_SESSION['flash_type'] = $flashType;
+    header('Location: ' . Site::url('admin/apps'));
+    exit;
 }
 
 // 🪞 Industry filter — admin can set portal.industry to hide irrelevant apps.
@@ -194,10 +233,6 @@ $csrf = Auth::csrfToken();
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Admin</a>
 </div>
 
-<?php if ($flash !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flash, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
-
 <?php if ($mayChangePortalWideSettings === false): ?>
     <!-- 👀 Read-only notice. Shown instead of the Enable / Disable buttons, so
          nobody presses one and only then finds out it was refused. -->
@@ -227,16 +262,19 @@ $csrf = Auth::csrfToken();
         <?php foreach ($apps as $slug => $meta):
             $enabled = AppRegistry::isEnabled($slug);
             $isCore  = (bool) ($meta['isCore'] ?? false);
+            $comingSoon = ($meta['comingSoon'] ?? false) === true;
         ?>
             <div class="col-md-6 col-lg-4">
-                <div class="card h-100 <?php echo $enabled === true ? 'border-success' : ''; ?>">
+                <div class="card h-100 <?php echo $enabled === true ? 'border-success' : ($comingSoon === true ? 'border-info' : ''); ?>">
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-2">
                             <span style="color:<?php echo htmlspecialchars((string) $meta['color'], ENT_QUOTES, 'UTF-8'); ?>;font-size:1.25rem;margin-right:.5rem;">
                                 <i class="<?php echo htmlspecialchars((string) $meta['icon'], ENT_QUOTES, 'UTF-8'); ?>"></i>
                             </span>
                             <strong><?php echo htmlspecialchars((string) $meta['name'], ENT_QUOTES, 'UTF-8'); ?></strong>
-                            <?php if ($isCore === true): ?>
+                            <?php if ($comingSoon === true): ?>
+                                <span class="badge bg-info text-dark ms-auto"><i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i>Coming soon</span>
+                            <?php elseif ($isCore === true): ?>
                                 <span class="badge bg-secondary ms-auto">Core</span>
                             <?php elseif ($enabled === true): ?>
                                 <span class="badge bg-success ms-auto">Enabled</span>
@@ -256,7 +294,9 @@ $csrf = Auth::csrfToken();
                         // 🔒 No Enable / Disable buttons for somebody who may not
                         //    use them. A courtesy only: the refusal at the top of
                         //    this file is what actually stops the change.
-                        if ($isCore === false && $mayChangePortalWideSettings === true): ?>
+                        if ($comingSoon === true): ?>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" disabled>Not available yet</button>
+                        <?php elseif ($isCore === false && $mayChangePortalWideSettings === true): ?>
                             <form method="post" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">

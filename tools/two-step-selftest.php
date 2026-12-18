@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 206; // one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29)
+const EXPECTED_CHECKS = 207; // one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b)
 
 function refuse(string $why): never
 {
@@ -3445,6 +3445,8 @@ $signedOutAlways = [
     // historic signed-out sentence; the class gives the fallback's, word for word.
     'linked_elsewhere' => 'Your sign-in could not be completed. Please try signing in again.',
     'email_elsewhere'  => 'Your sign-in could not be completed. Please try signing in again.',
+    // The sign-in group list (SsoGroupGate): Microsoft only, one sentence for "in no listed group" and "no list sent".
+    'group_required'   => 'Your Microsoft account is not on the list of people allowed to sign in to this portal with Microsoft. Please ask an administrator.',
 ];
 $m14Wrong = [];
 foreach ($signedOutAlways as $problem => $words) {
@@ -3454,7 +3456,7 @@ foreach ($signedOutAlways as $problem => $words) {
         }
     }
 }
-ok('M14 the table words exactly fourteen problems, and for somebody NOT signed in each is still the sentence the callbacks have always shown (D-185\'s for no account), word for word (the two added by #1073 are raised only while signed in and carry the fallback sentence)',
+ok('M14 the table words exactly fifteen problems, and for somebody NOT signed in each is still the sentence the callbacks have always shown (D-185\'s for no account), word for word (the two added by #1073 are raised only while signed in and carry the fallback sentence)',
     $P::problems() === array_keys($signedOutAlways) && $m14Wrong === [],
     'problems ' . implode(',', $P::problems()) . '; different: ' . implode(' | ', $m14Wrong));
 
@@ -3481,7 +3483,7 @@ foreach ($P::problems() as $problem) {
 }
 $offWords = $said($P::SWITCHED_OFF, 'Microsoft', true);
 $noneWords = $said($P::NO_ACCOUNT, 'Microsoft', true);
-ok('M15 every one of the 28 signed-in sentences names the provider, says the sign-in could not be used with the member\'s account (or was not tried), ends "You are still signed in, and nothing on your account has changed." and holds no invitation, no "deactivated", no "This account" and no jargon; and the switched-off one says the address belongs to a DIFFERENT account, which the no-account one does not',
+ok('M15 every one of the 30 signed-in sentences names the provider, says the sign-in could not be used with the member\'s account (or was not tried), ends "You are still signed in, and nothing on your account has changed." and holds no invitation, no "deactivated", no "This account" and no jargon; and the switched-off one says the address belongs to a DIFFERENT account, which the no-account one does not',
     $m15Wrong === [] && str_contains($offWords, 'belongs to a different account on this portal, which is switched off') === true
     && str_contains($noneWords, 'switched off') === false && str_contains($noneWords, 'different account') === false,
     'wrong: ' . implode(', ', $m15Wrong));
@@ -3516,8 +3518,8 @@ $m16Named = array_values(array_unique($m16Named));
 sort($m16Named);
 $m16All = $P::problems();
 sort($m16All);
-ok('M16 Auth.php calls oauthError() 27 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all fourteen',
-    $m16Calls === 27 && $m16Bad === [] && $m16Named === $m16All,
+ok('M16 Auth.php calls oauthError() 28 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all fifteen',
+    $m16Calls === 28 && $m16Bad === [] && $m16Named === $m16All,
     $m16Calls . ' call(s); not by constant: ' . implode(', ', $m16Bad) . '; named ' . implode(',', $m16Named));
 
 // The driven half. Xena is signed in by Microsoft in M12's browser; each
@@ -3648,6 +3650,20 @@ $ssoPost($vicSso, 191, ['level' => 'organisation', 'choice' => '0']);
 $ssoPost($vicSso, 191, ['level' => 'organisation', 'choice' => 'follow']);
 ok('M27 with this organisation refusing new accounts, a signed-in member\'s GOOGLE sign-in that matches no account makes nothing, and the Account page says "' . $said($P::NO_ACCOUNT, 'Google', true) . '", once, with no invitation',
     $ok && $madeForXena() === [] && stripos($said($P::NO_ACCOUNT, 'Google', true), 'invit') === false, $why);
+
+// M27b: the sign-in group list (SsoGroupGate), through the REAL Microsoft callback for a
+// signed-in member. The list is on with one group; the token names none (and the test
+// organisation's tenant is no GUID), so the person is refused with the list's own words,
+// BEFORE any account is looked at. Microsoft only: Google carries no groups.
+q("INSERT INTO tblSsoGroupAllow (siteID, provider, groupKey) VALUES (1, 'ms365', '11111111-1111-4111-8111-111111111111')");
+q("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES (1, 'auth.sso.groupGate.enabled', '1', '0', 0)");
+[$ok, $why] = $judgeIn($failIn($xenaSso, 228, 'ms365', static fn (string $state): array => ['state' => $state, 'code' => STUB . json_encode($claimsFor('ms365', emailOf('xena')))]), 'group_required', 'Microsoft', 228);
+$m27bLogged = (int) one("SELECT COUNT(*) AS n FROM tblActivityLogs WHERE activityType = 'SsoGroupGateRefused' AND activityDescription LIKE 'A Microsoft sign-in was refused by a sign-in group list: %' AND activityDescription NOT LIKE '%selftest%'")['n'];
+q("DELETE FROM tblSettings WHERE settingKey = 'auth.sso.groupGate.enabled' AND siteID = 1");
+q("DELETE FROM tblSsoGroupAllow WHERE siteID = 1");
+q("DELETE FROM tblActivityLogs WHERE activityType = 'SsoGroupGateRefused'");
+ok('M27b with the sign-in group list on, a signed-in member\'s MICROSOFT sign-in that names none of the listed groups is refused before any account is looked at: the Account page says "' . $said($P::GROUP_REQUIRED, 'Microsoft', true) . '", once, nothing is made, and the refusal is recorded with a reason code and no name',
+    $ok && $madeForXena() === [] && $m27bLogged >= 1, $why . '; logged ' . $m27bLogged);
 
 // M28: somebody NOT signed in still reads what they always read about a
 // switched-off account - the signed-out side of the one sentence whose truth
@@ -3843,7 +3859,7 @@ ok('N10 the scratch Auth.php is back as it was copied and the made account is go
 // above, so a problem added to the table without a driven check fails here.
 $m29Driven = array_values(array_unique($drivenIn));
 sort($m29Driven);
-ok('M29 every one of the fourteen problems was driven for a SIGNED-IN member through a real callback and read back from the page',
+ok('M29 every one of the fifteen problems was driven for a SIGNED-IN member through a real callback and read back from the page',
     $m29Driven === $m16All, 'driven: ' . implode(',', $m29Driven));
 
 

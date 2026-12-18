@@ -87,6 +87,7 @@ ON_PURPOSE_DELETES = {
 # what the clear-out will delete: change the tests with it.
 PINNED = {
     'SWITCH_OFF_ALL_SQL': 'UPDATE `tblUserSites` SET `leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0 WHERE `userID` = ? AND `isActive` = 1',
+    'SWITCH_OFF_ONE_SQL': 'UPDATE `tblUserSites` SET `leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0 WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 1',
     'SWITCH_ON_ALL_SQL': 'UPDATE `tblUserSites` SET `isActive` = 1, `leftAtUtc` = NULL WHERE `userID` = ?',
     'SWITCH_ON_ONE_SQL': 'UPDATE `tblUserSites` SET `isActive` = 1, `leftAtUtc` = NULL WHERE `userID` = ? AND `siteID` = ?',
     'SWITCH_ON_ONE_IF_SINGLE_SQL': 'UPDATE `tblUserSites` SET `isActive` = 1, `leftAtUtc` = NULL WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 0 '
@@ -100,6 +101,8 @@ EXPECTED_USES = {
     'web/_apps/offboarding/rehire.php': {'Memberships::SWITCH_ON_ALL_SQL', 'Memberships::SWITCH_ON_ONE_SQL'},
     # D-213: switching an account ON (Admin, Users) brings a one-organisation member back, so a later pause cannot read as leaving.
     'web/_apps/admin/users/save.php': {'Memberships::SWITCH_ON_ONE_IF_SINGLE_SQL'},
+    # Directory sync: a person switched off in the company's own directory loses this organisation's membership, with its date.
+    'web/_core/DirectorySync.php': {'Memberships::SWITCH_OFF_ONE_SQL'},
 }
 
 TABLE = r'`?tblUserSites`?(?![A-Za-z0-9_])'
@@ -174,7 +177,7 @@ def statement_problems(rel: str, line: int, sql: str) -> tuple[list[str], int]:
             cut = re.search(r'\bWHERE\b', rest, re.I)
             set_part = rest if cut is None else rest[:cut.start()]
             if ASSIGNS.search(set_part) is not None:
-                found.append(f'[R1] {where}: an UPDATE of tblUserSites sets isActive or leftAtUtc outside Memberships — use Memberships::SWITCH_OFF_ALL_SQL / SWITCH_ON_ALL_SQL / SWITCH_ON_ONE_SQL')
+                found.append(f'[R1] {where}: an UPDATE of tblUserSites sets isActive or leftAtUtc outside Memberships — use Memberships::SWITCH_OFF_ALL_SQL / SWITCH_OFF_ONE_SQL / SWITCH_ON_ALL_SQL / SWITCH_ON_ONE_SQL')
         # R2
         if re.search(r'\bREPLACE\s+INTO\s+' + TABLE, head, re.I):
             found.append(f'[R2] {where}: REPLACE INTO tblUserSites deletes and re-inserts a membership, losing or inventing its date')
@@ -273,7 +276,7 @@ def run(root: str) -> int:
 # Self-test: each plant is the REAL files plus one change, judged alone.
 # ─────────────────────────────────────────────────────────────────────────────
 REAL = ['web/_core/Memberships.php', 'web/_apps/offboarding/do.php', 'web/_apps/offboarding/rehire.php',
-        'web/_apps/admin/sites/users.php', 'web/_apps/admin/users/save.php']
+        'web/_apps/admin/sites/users.php', 'web/_apps/admin/users/save.php', 'web/_core/DirectorySync.php']
 
 
 def make_tree(edits: dict[str, tuple[str, str]], extra: dict[str, str], drop: set[str]) -> str:
@@ -315,11 +318,13 @@ PLANTS = [
     ('REPLACE INTO', {}, {'web/_apps/x/a.php': php("$s = $db->prepare('REPLACE INTO tblUserSites (userID, siteID) VALUES (?, ?)');")}, set(), 'R2'),
     ('a second DELETE in a new file', {}, {'web/_apps/x/a.php': php("$s = $db->prepare('DELETE FROM tblUserSites WHERE userID = ?');")}, set(), 'R3'),
     ('the listed DELETE removed (stale entry)', {}, {}, {'web/_apps/admin/sites/users.php'}, 'R3'),
-    ('SWITCH_OFF_ALL_SQL without leftAtUtc', {'web/_core/Memberships.php': ('`leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0', '`isActive` = 0')}, {}, set(), 'R4'),
+    ('SWITCH_OFF_ALL_SQL without leftAtUtc', {'web/_core/Memberships.php': ("`leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0 '\n        . 'WHERE `userID` = ? AND `isActive` = 1'", "`isActive` = 0 '\n        . 'WHERE `userID` = ? AND `isActive` = 1'")}, {}, set(), 'R4'),
     ('SWITCH_OFF_ALL_SQL without AND isActive = 1', {'web/_core/Memberships.php': (" . 'WHERE `userID` = ? AND `isActive` = 1';", " . 'WHERE `userID` = ?';")}, {}, set(), 'R4'),
+    ('SWITCH_OFF_ONE_SQL without AND isActive = 1', {'web/_core/Memberships.php': (" . 'WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 1';", " . 'WHERE `userID` = ? AND `siteID` = ?';")}, {}, set(), 'R4'),
     ('SWITCH_ON_ONE_SQL not emptying the date', {'web/_core/Memberships.php': ("SET `isActive` = 1, `leftAtUtc` = NULL '\n        . 'WHERE `userID` = ? AND `siteID` = ?';", "SET `isActive` = 1 '\n        . 'WHERE `userID` = ? AND `siteID` = ?';")}, {}, set(), 'R4'),
     ('hasLeftSql removed', {'web/_core/Memberships.php': ('public static function hasLeftSql(', 'public static function hasLeftSqlRenamed(')}, {}, set(), 'R4'),
     ('rehire no longer using SWITCH_ON_ALL_SQL', {'web/_apps/offboarding/rehire.php': ('$db->prepare(Memberships::SWITCH_ON_ALL_SQL)', '$db->prepare($elsewhere)')}, {}, set(), 'R4'),
+    ('directory sync no longer using SWITCH_OFF_ONE_SQL', {'web/_core/DirectorySync.php': ('$db->prepare(Memberships::SWITCH_OFF_ONE_SQL)', '$db->prepare($elsewhere)')}, {}, set(), 'R4'),
     ('the Users page no longer using SWITCH_ON_ONE_IF_SINGLE_SQL', {'web/_apps/admin/users/save.php': ('$mysqli->prepare(Memberships::SWITCH_ON_ONE_IF_SINGLE_SQL)', '$mysqli->prepare($elsewhere)')}, {}, set(), 'R4'),
     ('SWITCH_ON_ONE_IF_SINGLE_SQL without its mode test', {'web/_core/Memberships.php': ("'AND NOT EXISTS (SELECT 1 FROM `tblSettings` `msx` WHERE `msx`.`settingKey` = \\'multisite.enabled\\' '", "'AND 1 = 1 AND NOT EXISTS (SELECT 1 FROM `tblSettings` `msx` WHERE `msx`.`settingKey` = \\'multisite.enabled\\' '")}, {}, set(), 'R4'),
     # must stay green
@@ -356,8 +361,8 @@ def self_test() -> int:
         bad += 0 if ok else 1
     print(f'\nself-test: {len(PLANTS)} plants ({sum(1 for p in PLANTS if p[4] is not None)} must be caught, '
           f'{sum(1 for p in PLANTS if p[4] is None)} must stay green), {bad} wrong.')
-    if len(PLANTS) != 25:
-        print('self-test: the number of plants changed; update the pinned count (25) on purpose.')
+    if len(PLANTS) != 27:
+        print('self-test: the number of plants changed; update the pinned count (27) on purpose.')
         return 1
     return 1 if bad else 0
 

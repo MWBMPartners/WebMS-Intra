@@ -70,82 +70,38 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
+<div class="portal-card p-4 mb-4" id="new-guides">
+    <h2 class="h5 mb-3"><i class="fa-solid fa-compass me-2 text-primary"></i>Step-by-step guides for administrators</h2>
+    <p>Shorter, plain-English guides for each part of running the portal. This page stays as the longer reference.</p>
+    <ul class="mb-0">
+<?php foreach ([
+    'admin-people-and-roles' => 'People, roles and groups',
+    'admin-settings' => 'Settings: the topic pages',
+    'admin-apps' => 'Apps and organisations',
+    'admin-branding' => 'Name, colours and logos',
+    'admin-sign-in' => 'Signing in and accounts',
+    'admin-integrations' => 'E-mail, Teams, Zoom and document links',
+    'admin-api-and-alerts' => 'API, webhooks, push and texts',
+    'admin-safety' => 'Health, backups, upgrades and emergency shutdown',
+    'admin-privacy' => 'Privacy, retention and erasure',
+    'admin-running-the-portal' => 'Running the portal day to day',
+] as $slug => $label) { ?>
+        <li><a href="<?php echo htmlspecialchars(Site::url('help/' . $slug), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?></a></li>
+<?php } ?>
+    </ul>
+</div>
+
 <!-- Section 1: Settings Management -->
 <div class="portal-card p-4 mb-4" id="settings">
     <h2 class="h4 mb-3"><i class="fa-solid fa-sliders me-2 text-primary"></i>Settings Management</h2>
-
-    <p>The Settings page allows administrators to view and edit all portal configuration values stored in the database.</p>
-
-    <h5 class="mt-3 mb-3">Accessing Settings</h5>
-
-    <div class="list-group list-group-flush mb-3">
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-primary rounded-pill mt-1">1</span>
-            <div>
-                <strong>Open the "Admin" menu in the navigation bar and choose "Settings"</strong>
-                <p class="mb-0 small text-secondary">The <i class="fa-solid fa-shield-halved"></i> Admin menu, and the <i class="fa-solid fa-gear"></i> Settings entry in it, appear only for admin users.</p>
-            </div>
-        </div>
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-primary rounded-pill mt-1">2</span>
-            <div>
-                <strong>Browse the settings list</strong>
-                <p class="mb-0 small text-secondary">Settings are displayed in a responsive list showing the <strong>Key</strong>, <strong>Value</strong>, <strong>Last Updated</strong> date, and an <strong>Edit</strong> button.</p>
-            </div>
-        </div>
-    </div>
-
-    <h5 class="mt-4 mb-3">Editing a setting</h5>
-
-    <div class="list-group list-group-flush mb-3">
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-primary rounded-pill mt-1">1</span>
-            <div>
-                <strong>Click the "Edit" button</strong> next to the setting you want to change. A modal dialog will open.
-            </div>
-        </div>
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-primary rounded-pill mt-1">2</span>
-            <div>
-                <strong>Modify the value</strong> in the text area. The key is read-only and cannot be changed.
-            </div>
-        </div>
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-primary rounded-pill mt-1">3</span>
-            <div>
-                <strong>Click "Save changes"</strong> to apply. The page will reload with the updated value.
-            </div>
-        </div>
-    </div>
-
-    <h5 class="mt-4 mb-3">Adding a new setting</h5>
-
-    <div class="list-group list-group-flush mb-3">
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-success rounded-pill mt-1">1</span>
-            <div>
-                <strong>Click the green "Add Setting" button</strong> below the settings list.
-            </div>
-        </div>
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-success rounded-pill mt-1">2</span>
-            <div>
-                <strong>Enter the Key</strong> using dot-notation (e.g., <code>site.name</code>, <code>expenses.enabled</code>).
-            </div>
-        </div>
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-success rounded-pill mt-1">3</span>
-            <div>
-                <strong>Enter the Value</strong> and optionally tick the <strong>"Sensitive"</strong> checkbox for values that should be encrypted (e.g., API keys, client secrets).
-            </div>
-        </div>
-        <div class="list-group-item d-flex gap-3 align-items-start">
-            <span class="badge text-bg-success rounded-pill mt-1">4</span>
-            <div>
-                <strong>Click "Add Setting"</strong> to save.
-            </div>
-        </div>
-    </div>
+    <p>
+        Settings are grouped by topic, such as <strong>Our church</strong>, <strong>People and signing in</strong> and
+        <strong>E-mails and messages</strong>. Open <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings</a>
+        and pick a topic. A padlock and the words "Locked for you" mean a setting is fixed by someone with wider control and
+        you cannot change it. The step-by-step guide is
+        <a href="<?php echo htmlspecialchars(Site::url('help/admin-settings'), ENT_QUOTES, 'UTF-8'); ?>">Settings: the topic pages</a>.
+        The full raw list of settings is on the <strong>Advanced</strong> page, which the guide also explains.
+    </p>
 
     <?php
     // 🔐 Added 12 October 2026 (#597). Until then this page said only that
@@ -223,6 +179,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h2 class="h4 mb-3"><i class="fa-solid fa-palette me-2 text-primary"></i>Site Branding</h2>
 
     <p>Each organisation on this installation can have its own visual identity. Branding values are configured at <a href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Organisations</a> by a global administrator.</p>
+
+    <p>
+        Logos are changed on their own page, <strong>Logos</strong>, which a global administrator can open from Admin, Organisations.
+        It takes pictures (including moving ones) in three shapes and four looks, and refuses any file it is not happy with.
+        See <a href="<?php echo htmlspecialchars(Site::url('help/admin-branding'), ENT_QUOTES, 'UTF-8'); ?>">Name, colours and logos</a>
+        for the steps.
+    </p>
 
     <h5 class="mt-3 mb-3">What you can customise per site</h5>
 
@@ -1058,13 +1021,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="portal-card p-4 mb-4" id="logs">
     <h2 class="h4 mb-3"><i class="fa-solid fa-clipboard-list me-2 text-primary"></i>Viewing Logs</h2>
 
-    <p>The portal maintains two types of logs for monitoring and debugging:</p>
+    <p>The portal keeps a <strong>History</strong> (Admin, then History) with two tabs, <strong>Who did what</strong> and <strong>Changes made</strong>, and a separate error log for technical problems:</p>
 
     <div class="row g-4 mb-3">
         <div class="col-12 col-md-6">
             <div class="card h-100">
                 <div class="card-body">
-                    <h5 class="card-title"><i class="fa-solid fa-person-walking me-1 text-primary"></i>Activity Logs</h5>
+                    <h5 class="card-title"><i class="fa-solid fa-person-walking me-1 text-primary"></i>History: Who did what</h5>
                     <p class="small text-secondary">Track user actions within the portal, such as:</p>
                     <ul class="small text-secondary mb-0">
                         <li>Login and logout events (LoginMS365, LoginLocal, Logout)</li>

@@ -116,6 +116,7 @@ final class PortalCheck
         // in `ScheduledJobs::JOBS`. This said "Retrying payment webhooks".
         'webhooks.cron_token' => 'Retrying the webhooks this portal sends, when one failed',
         'workflows.cron_token' => 'Chasing approvals that have timed out',
+        'directorysync.cron_token' => 'The nightly check of the company\'s people list',
     ];
 
     /**
@@ -725,6 +726,14 @@ final class PortalCheck
             //    hyphen — a quote, a space, a `?`, the end of the file — is
             //    what makes `help/admin` stop matching `help/admin-first-steps`.
             if (preg_match('~help/' . preg_quote($slug, '~') . '(?![A-Za-z0-9-])~', $centre) === 1) {
+                continue;
+            }
+            // The Help Centre now draws its topic cards from a list whose entries
+            // START with the slug (`['signing-in', 'Title', ...]`) and builds the
+            // address as 'help/' . $topic[0], so the address is never written whole.
+            // The slug must be the first quoted item of an entry: a slug named only
+            // inside a sentence or a comment still counts as unlinked.
+            if (preg_match('~\[\s*\'' . preg_quote($slug, '~') . '\'\s*,~', $centre) === 1) {
                 continue;
             }
             $total += 1;

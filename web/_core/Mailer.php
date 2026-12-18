@@ -480,6 +480,15 @@ class Mailer
      */
     public static function send(string|array $to, string $subj, string $body, array $files = [], array $options = []): bool
     {
+        // 🚨 Emergency shutdown: nothing is sent. A portal that may be compromised
+        //    must not be able to send e-mail in the organisation's name (phishing).
+        //    Not queued either: a queued message would go out after the portal
+        //    reopens, long after it made sense. Maintenance::isEmergency() reads
+        //    a file and a loaded setting, so it cannot fail the send by itself.
+        if (Maintenance::isEmergency() === true) {
+            return false;
+        }
+
         // 🪞 Normalise $to to an array so callers can pass a single
         //    string without thinking about it.
         $recipients = is_array($to) ? $to : [$to];

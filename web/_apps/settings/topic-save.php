@@ -5,18 +5,24 @@
  * Saves one topic page of the Settings area (#1240).
  *
  * The rules, in order:
- *   - an administrator, a POST and a valid form token;
+ *   - an administrator, or somebody this topic page has been handed to
+ *     (SettingsAccess), a POST and a valid form token;
  *   - only the settings that are questions on the posted topic are looked at,
- *     whatever else the form carries;
+ *     whatever else the form carries. For somebody who is not an
+ *     administrator that is narrower still, the page's hand-out list, and a
+ *     form naming any other setting is refused outright and recorded;
  *   - a question the person did not change is not written at all, so a Save
  *     of an untouched page writes nothing;
  *   - if somebody else changed a question after this page was drawn, nothing
  *     is saved and the person is told;
  *   - the row written is this organisation's own where it has one, otherwise
  *     the whole installation's, which only a global administrator may change
- *     (SettingsRowRule). This page never creates an organisation's own row:
- *     the general editor refuses that for a setting the installation holds,
- *     and this page must not be a way round it;
+ *     (SettingsRowRule). The one exception to "otherwise": a setting on a
+ *     hand-out list, saved by anybody who is not a global administrator,
+ *     gets a row of its own for this organisation. The installation's row is
+ *     not touched. No other setting can gain an organisation's row here: the
+ *     general editor refuses that for a setting the installation holds, and
+ *     this page must not be a way round it;
  *   - every value is checked by SettingSchema before anything is written, and
  *     either all the changes are stored or none are.
  *
@@ -34,10 +40,16 @@ use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\SecretSettings;
 use Portal\Core\SettingSchema;
+use Portal\Core\SettingsAccess;
 use Portal\Core\SettingsRowRule;
 use Portal\Core\Site;
 
-if (App::isAdmin() === false) {
+$isAdmin = App::isAdmin();
+$slug    = is_string($_POST['topic'] ?? null) === true ? $_POST['topic'] : '';
+if ($isAdmin === false && (SettingSchema::page($slug) === null || SettingsAccess::mayOpen($slug) === false)) {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        Logger::activity('SettingsUpdateRefused', 'Refused: a settings page that has not been handed to this person', $_SESSION['user_id'] ?? null);
+    }
     Router::renderError(403);
     return;
 }
@@ -48,11 +60,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit();
 }
 
-$topics = SettingSchema::topics();
-$slug   = is_string($_POST['topic'] ?? null) === true ? $_POST['topic'] : '';
-if (isset($topics[$slug]) === false || $slug === 'advanced') {
+if (SettingSchema::page($slug) === null || $slug === 'advanced') {
     $slug = 'church';
 }
+$page = SettingSchema::page($slug);
 $back = $settingsUrl . '?topic=' . rawurlencode($slug);
 
 $finish = static function (string $message, string $type) use ($back): void {
@@ -72,13 +83,26 @@ $same   = is_array($_POST['same'] ?? null) === true ? $_POST['same'] : [];
 
 // The questions this topic really shows, for this person, now.
 $fields = [];
-foreach ($topics[$slug]['sections'] as $section) {
+foreach ($page['sections'] as $section) {
     $app = (string) ($section['app'] ?? '');
     if ($app !== '' && AppRegistry::isEnabled($app) === false) {
         continue;
     }
     foreach (($section['fields'] ?? []) as $field) {
+        if ($isAdmin === false && SettingsAccess::mayAnswer($slug, (string) $field['key']) === false) {
+            continue;
+        }
         $fields[(string) $field['key']] = (string) $field['q'];
+    }
+}
+
+// A page somebody was handed only ever posts its own questions. Anything else
+// in the form was put there by hand, so nothing at all is saved.
+if ($isAdmin === false) {
+    $beyond = array_diff(array_map('strval', array_merge(array_keys($values), array_keys($was), array_keys($same))), array_keys($fields));
+    if ($beyond !== [] || $same !== []) {
+        Logger::activity('SettingsUpdateRefused', 'Refused: the ' . $slug . ' settings page was posted with a setting that has not been handed to this person', $_SESSION['user_id'] ?? null);
+        $finish('That includes a setting you have not been asked to look after, so nothing was saved.', 'danger');
     }
 }
 
@@ -92,7 +116,7 @@ $read = $db->prepare(
 );
 
 $errors  = [];
-$writes  = [];   // key => [settingID or 0, new value]
+$writes  = [];   // key => [settingID or 0, new value, create this organisation's own row?]
 $deletes = [];   // key => settingID of this organisation's own row
 $typed   = [];   // key => what the person sent, for drawing the page again
 $outcome = null;
@@ -147,15 +171,26 @@ try {
         }
 
         $storedKey = $target === null ? $key : (string) $target['settingKey'];
-        $refusal   = SettingsRowRule::whyNotChangeable($storedKey, $own === null, $isRoot);
+        // A hand-out-able setting with no answer of this organisation's own
+        // gets one, unless a global administrator is saving (who changes the
+        // installation's answer, as before).
+        $newOwn  = $own === null && $isRoot !== true && SettingsAccess::mayAnswer($slug, $key) === true;
+        $refusal = SettingsRowRule::whyNotChangeable($storedKey, $own === null && $newOwn === false, $isRoot);
         if ($refusal !== null) {
             $errors[$key] = SettingsRowRule::refusalWords($refusal);
             continue;
         }
 
-        $check = SettingSchema::check($key, $new, $own !== null);
+        $check = SettingSchema::check($key, $new, $own !== null || $newOwn === true);
         if ($check['ok'] !== true) {
             $errors[$key] = $check['problem'];
+            continue;
+        }
+        // 🔎 A setting that names roles, people or a venue must name real ones
+        //    of this organisation. The auto-suggest box is only a courtesy.
+        $pointsAt = \Portal\Core\SettingPickers::whyRefused($db, $key, $check['value'], ($own === null && $newOwn === false) ? null : $siteId);
+        if ($pointsAt !== '') {
+            $errors[$key] = $pointsAt;
             continue;
         }
         $problem = SettingSchema::crossCheck($key, $check['value'], static function (string $other) use ($values, $fields): string {
@@ -171,15 +206,19 @@ try {
         if ($check['value'] === $storedNow) {
             continue;
         }
-        $writes[$key] = [$target === null ? 0 : (int) $target['settingID'], $check['value']];
+        $writes[$key] = [$target === null || $newOwn === true ? 0 : (int) $target['settingID'], $check['value'], $newOwn];
     }
 
     if ($errors === []) {
         $update = $db->prepare('UPDATE `tblSettings` SET `settingValue` = ?, `updatedAt` = NOW() WHERE `settingID` = ?');
         $insert = $db->prepare('INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `isSensitive`, `updatedAt`) VALUES (NULL, ?, ?, 0, NOW())');
+        $insertOwn = $db->prepare('INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `isSensitive`, `updatedAt`) VALUES (?, ?, ?, 0, NOW())');
         $remove = $db->prepare('DELETE FROM `tblSettings` WHERE `settingID` = ? AND `siteID` IS NOT NULL');
-        foreach ($writes as $key => [$id, $value]) {
-            if ($id > 0) {
+        foreach ($writes as $key => [$id, $value, $newOwn]) {
+            if ($newOwn === true) {
+                $insertOwn->bind_param('iss', $siteId, $key, $value);
+                $insertOwn->execute();
+            } elseif ($id > 0) {
                 $update->bind_param('si', $value, $id);
                 $update->execute();
             } else {

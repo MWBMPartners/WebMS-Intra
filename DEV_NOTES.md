@@ -22242,6 +22242,20 @@ and the script are. `renderPage()` is pure (given what `events()` and `posters()
   name server changing its answer mid-request (part A3 fakes it exactly as safefetch part E does).
 - Web Push still does not use SafeFetch (it posts to the push service a browser named; unchanged).
 
+### Chat alerts: urgent text, rota and retry ported (migration 485)
+
+A second chat-alerts build (own class, `tblChatAlerts`, address in settings) was made in parallel and closed as PR 1250 once
+the branch's own build (`tblChatAlertChannel`, `notify()` from seven callers) landed. Four things were wanted from it. Ported:
+`urgent.text` (called from `admin/sms/send.php` only for `Sms::NEVER_HELD` categories; **fixed words, the text itself is never sent**,
+which is stricter than the closed build), `rota.changed` (kinds added, changed, swapped; no role, day or name; called after the
+commit in `rota/slot-save.php` and on accept in `rota/swap-respond.php`), and the retry queue. Retry: only `unreachable`,
+`too-slow` and `failed` are kept (`RETRY_WORDS`); a rejection or a refused address will not change by waiting. `tblChatAlertRetry`
+holds the channel, notice key, one fixed kind word and a count, so no words or address can be kept; `retryDue()` is swept by
+`cron/webhook-retry.php` in BOTH its branches (the chat queue is not switched by `webhooks.enabled`), claims a row in one
+conditional UPDATE, re-checks that the channel is active, still chooses the notice and the app is on, and drops after six tries
+or a day. NOT ported: the settings-editor lock (there is no address in settings to lock). Tests: `tools/chat-alerts-selftest.php`
+section H and `tools/chat-alerts-retry-selftest.php` (real database, 14 checks).
+
 ### Come-back addresses and the one judge (#620)
 
 - `Auth::safeRedirectUrl()` is the ONE judge of an address taken from a
@@ -25661,3 +25675,76 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 - To see this class of fault at all a test needs a server that is NOT on UTC. `tools/db-session-zone-selftest.php`
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
+
+## Emergency shutdown (D-249, 17 December 2026)
+
+- `Maintenance::emergencyState()` is the ONE rule (pure, tested in `tools/emergency-offline-selftest.php`); `isEmergency()`
+  reads the `.offline` file and the loaded `portal.emergency.active` setting. `isActive()` returns true first when it is on,
+  so every existing consumer of the closing gate (index.php, api-docs, public door, health) follows it.
+- A stored value that is not plainly `1` is OFF; the file wins the label when both are set.
+- `Mailer::send()` and `Sms::send()` refuse while it is on. Nothing is queued, so nothing goes out after reopening.
+- **Not verified here (no running portal or MySQL on the build machine):** the real 503 on a page, the button's three steps in
+  order (close, copies, end sign-ins), and `EmergencyFilesBackup::create()` on a real tree. Check those by hand on a
+  test installation before relying on this.
+- The file switch cannot end sign-ins (it cannot write to the database); the shutdown gate itself blocks them.
+
+## Microsoft Teams meetings (December 2026)
+
+- `Portal\Core\Teams` is the ONE place that talks to Microsoft about a Teams meeting. Meetings belong to the person who
+  presses the button (owner's choice), so `tblTeamsAccount.userID` is NOT NULL and there is no organisation account.
+- It reuses the sign-in app (`auth.ms365.tenantID`, `auth.ms365.enduser.clientID` / `clientSecret`), read from the merged
+  settings, which already hold the real secret. A missing or unsafe tenant is "not ready", never `common`.
+- Graph's `onlineMeeting` takes a moment with an offset, not a reading plus a zone, so `meetingPayload()` builds each
+  moment on the EVENT's clock with `I18n::wallClockInstant()`. The test pins the clock-change morning beside the naive
+  two-hour answer.
+- The callback refuses unless the stored state is a non-empty string equal to the returned one AND the account that
+  started is the one signed in. Keys that cannot be sealed are refused, never stored readable.
+- The return address is `PortalAddress::absolute('account/integrations/teams/callback')`, shown on the admin page to
+  copy into Entra. Several organisations at different addresses need one entry each (the wider question of provider
+  return addresses is still open on #536).
+- **Not verified:** nothing here has talked to a real Microsoft tenant, and the database-backed self-tests (data copy,
+  erasure, outside services, series pages) could not run on the build machine (no MySQL).
+
+
+## Packages of 17 December 2026: what was and was not run
+
+Built by parallel agents, each with its own migration range (350 logos, 360 sign-in groups, 370 suggestions, 380 chat alerts, 390 document links, 400 directory sync, 420-421 API docs, 430+ help). **None of the database-backed self-tests or the migration harness ran: the build machine had no MySQL.** Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow before the pull request merges. Each package's limits are in `.claude-work/notes-*.md`. Lessons worth keeping: an agent that commits "only its own hunks" can leave the other half of a feature in the working tree (the Advanced-tabs data hooks were left out of the first commit and found only by reading `git diff`); a directory read that is empty or halved must never switch anybody off; a chat webhook address is a secret and a chat message holds fixed words and a count only; an SVG is re-built from an allow-list, never stored as uploaded.
+
+## Linked files from OneDrive and Google Drive (D-253)
+
+**D-254: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+
+`Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
+(`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of
+four sharing verdicts (`anyone`, `organisation`, `people`, `unknown`). Every request is a GET except the token POST, and
+a file's contents are never asked for; `tools/linked-files-selftest.php` fails if that changes.
+
+- **Google needs the browser.** `drive.file` only covers files the person picks with Google's Picker, so the Google page
+  hands the browser a short-lived access token and the picker settings (never the client secret) and the browser posts
+  back only the file id. The page opts in to Google's script and frame hosts with `$cspScriptExtra` / `$cspFrameExtra`
+  / `$cspConnectExtra`; no other page does. The picker has not been run in a real browser against Google.
+- **A verdict never reassures without evidence.** A failed or unreadable permissions answer is `unknown`, which warns.
+- **The return address comes from `PortalAddress::absolute()`.** `Zoom` builds its own from `HTTP_HOST`, which breaks the
+  no-hard-coded-address rule; found, not changed here.
+- **`1drv.ms` short links are accepted in code but cannot be listed** in `OutsideServices::NAMED` because the host check's
+  reader does not recognise that name as a host (a comment there says so).
+- Under `Files.Read`, SharePoint document libraries outside the person's own drive cannot be listed; the permissions
+  listing for a file is an assumption not yet checked against Microsoft (an error becomes `unknown`).
+
+## The sign-in group list (`SsoGroupGate`)
+
+A proposal, not an owner decision (the owner asked for "only members of these groups may sign in" because a tenant holds
+shared and service accounts). The OPPOSITE of the role rules on purpose: roles fail safe (unknown groups = change
+nothing) while this fails closed (unknown groups = refused), because it guards access. Every unreadable case gives the same
+sentence (`SsoSignInProblem::GROUP_REQUIRED`), so the sign-in page reveals nothing; the activity record holds a reason code,
+no names, and no organisation number (the refusing organisation may not be the one whose log it lands in). Asked in
+`callbackMS365()` after the token is verified and before anything can update, link, create or sign in. A signed-out request
+names only the address's organisation (organisation 1 on a several-organisations portal), so the account the sign-in will
+reach is found by a READ-only lookup (the same two as step 5) and judged by every ACTIVE organisation it is an active member
+of; only a newcomer, or an account with no active membership, is judged by the address's organisation. A global administrator
+is judged by the memberships they hold, not every organisation they can open, so one organisation's list cannot lock out the
+installation's administrator. The token is read more strictly than for roles: the configured tenant must be a GUID matching
+`tid`, an overage pointer beside a list still refuses, and a non-id entry refuses. Not Google (no groups). Passwords and
+passkeys are not judged; taking someone out of a group does not end an open session. The editor lock is in
+`SsoGroupRoles::lockedInGeneralEditor()` (the one such method; a second fails the settings-locks test). Test:
+`tools/sso-group-gate-selftest.php` (planted faults) and M27b of `tools/two-step-selftest.php`.

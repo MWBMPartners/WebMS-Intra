@@ -53,6 +53,8 @@ $groups = [
     'care'            => ['Care register', 'The pastoral care app.'],
     'cfstream'        => ['Video hosting (Cloudflare Stream)', 'Uploading and playing event videos through Cloudflare Stream.'],
     'chat'            => ['Livestream chat', 'The chat box shown beside a livestream.'],
+    'directorysync'   => ['Nightly directory sync', 'The secret key the hosting company\'s scheduler uses to start the nightly directory sync.'],
+    'fileLinks'       => ['Linked files', 'Linking OneDrive, SharePoint and Google Drive files into Documents.'],
     'directory'       => ['Member directory', 'The member directory app.'],
     'discipleship'    => ['Discipleship', 'The discipleship pathways app.'],
     'display'         => ['Dates and times', 'How dates and times are written on screen.'],
@@ -117,6 +119,10 @@ $groups = [
     'workflows'       => ['Approval workflows', 'Multi-step approval of things such as announcements.'],
     'worship'         => ['Worship presentation', 'Song words on screen during a service.'],
     'zoom'            => ['Zoom', 'Creating Zoom meetings for events.'],
+    'api-docs'        => ['API documentation', 'The page that explains how to use the portal\'s API, and who may read it.'],
+    'teams'           => ['Microsoft Teams', 'Creating Microsoft Teams meetings for events, in the account of the person who presses the button.'],
+    'chatAlerts'      => ['Chat alerts', 'Posting short notices into a Teams, Slack or Google Chat channel.'],
+    'whatsapp'        => ['WhatsApp public messages', 'Public messages for a WhatsApp community or channel, which a person approves and then copies by hand.'],
 ];
 
 $s = [];
@@ -125,7 +131,7 @@ $s = [];
 //    menu, its icon and its colour. They are written once here, for a list of
 //    apps given by hand, so only keys that are really seeded get a label.
 $appNames = [
-    'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
+    'api-docs' => 'API documentation', 'ai_assist' => 'AI Assist', 'announcements' => 'Announcements', 'approvals' => 'Approvals',
     'assets' => 'Equipment and assets', 'attendance' => 'Attendance', 'calendar' => 'Calendar',
     'care' => 'Care register', 'cfstream' => 'Video hosting (Cloudflare Stream)', 'chat' => 'Livestream chat',
     'directory' => 'Member directory', 'discipleship' => 'Discipleship', 'documents' => 'Documents',
@@ -141,21 +147,21 @@ $appNames = [
     'tasks' => 'Tasks', 'transcription' => 'Transcription', 'translation' => 'Translation',
     'user_reminders' => 'Member reminders', 'venues' => 'Venues', 'visitors' => 'Visitors',
     'w3w' => 'what3words', 'webhooks' => 'Webhooks', 'workflows' => 'Approval workflows',
-    'worship' => 'Worship presentation', 'zoom' => 'Zoom',
+    'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams', 'chatAlerts' => 'Chat alerts',
 ];
 
-$switchable = 'ai_assist announcements approvals assets attendance calendar care cfstream chat directory discipleship'
+$switchable = 'ai_assist api-docs announcements approvals assets attendance calendar care cfstream chat directory discipleship'
     . ' documents expenses forms giving invites kids leadership livestream milestones monitoring newsletter'
     . ' noticeboard offboarding payments photos praise prayer-requests projects push reading_plans recordings'
     . ' reminders reports resources rota salvation service_plans small-groups sms tasks transcription translation'
-    . ' user_reminders venues visitors w3w webhooks workflows worship zoom';
+    . ' user_reminders venues visitors w3w webhooks workflows worship zoom teams chatAlerts';
 foreach (explode(' ', $switchable) as $app) {
     $s[$app . '.enabled'] = [$appNames[$app] . ': switched on', 'Whether ' . $appNames[$app] . ' is switched on.'];
 }
 
 $named = 'ai_assist announcements approvals attendance calendar care directory discipleship documents expenses giving'
     . ' invites leadership livestream milestones newsletter noticeboard offboarding payments photos praise projects'
-    . ' reading_plans recordings resources rota service_plans small-groups sms tasks transcription translation visitors zoom';
+    . ' reading_plans recordings resources rota service_plans small-groups sms tasks transcription translation visitors zoom teams chatAlerts';
 foreach (explode(' ', $named) as $app) {
     $s[$app . '.displayName'] = [$appNames[$app] . ': name in the menu', 'The name people see for this app in the menu and on the dashboard.'];
     $s[$app . '.displayIcon'] = [$appNames[$app] . ': icon', 'The small picture shown beside this app\'s name, written as a Font Awesome icon name.'];
@@ -176,6 +182,7 @@ foreach ([
     'user_reminders.cron_token' => 'member reminders',
     'venues.cron_token'         => 'venue reminders',
     'webhooks.cron_token'       => 'webhook retries',
+    'directorysync.cron_token'  => 'the nightly directory sync',
     'workflows.cron_token'      => 'approval workflow reminders',
 ] as $key => $job) {
     $s[$key] = ['Scheduled job key: ' . $job, 'A secret your host\'s scheduler must include when it runs the job for ' . $job . '.'];
@@ -200,7 +207,7 @@ $apiAreas = [
     'tasks'           => ['tasks', ['complete' => 'mark as done', 'create' => 'create', 'delete' => 'delete', 'list' => 'read the list of']],
     'tours'           => ['guided tours', ['active' => 'check for', 'complete' => 'record the end of']],
     'translation'     => ['translations', ['content' => 'request']],
-    'users'           => ['user accounts', ['create' => 'create', 'list' => 'read the list of', 'update' => 'change']],
+    'users'           => ['user accounts', ['create' => 'create', 'list' => 'read the list of', 'suggest' => 'suggest names from', 'update' => 'change']],
     'venues'          => ['venues', ['availability' => 'read the availability of', 'check' => 'check bookings of']],
     'worship'         => ['the worship screen', ['advance' => 'move on the slides on', 'state' => 'read what is showing on']],
 ];
@@ -262,6 +269,16 @@ $s += [
     'auth.captcha.priority'    => ['Robot check services, in order', 'Which robot-check services to try, first choice first, separated by commas.'],
     'auth.google.clientID'     => ['Google sign-in: client ID', 'The ID Google gave you for signing in with Google.'],
     'auth.google.clientSecret' => ['Google sign-in: client secret', 'The secret Google gave you for signing in with Google.'],
+    'auth.google.directory.adminEmail' => ['Google directory: administrator to act as', 'The Google Workspace administrator the portal\'s service account acts as when it reads groups and the people list (read-only).'],
+    'fileLinks.enabled' => ['Linked files: switched on', 'Whether people with permission may link OneDrive, SharePoint and Google Drive files into Documents. Set it on Admin, Integrations, Linked files.'],
+    'fileLinks.microsoft.clientID' => ['Linked files: Microsoft app ID', 'The application ID of the Microsoft app registration used to browse OneDrive and SharePoint.'],
+    'fileLinks.microsoft.clientSecret' => ['Linked files: Microsoft app secret', 'The secret of the Microsoft app registration. It is stored encrypted and never shown back.'],
+    'fileLinks.microsoft.tenant' => ['Linked files: Microsoft directory', 'Which Microsoft directory may sign in to link files. "common" allows any work or school account.'],
+    'fileLinks.google.clientID' => ['Linked files: Google client ID', 'The client ID of the Google app used to pick Google Drive files.'],
+    'fileLinks.google.clientSecret' => ['Linked files: Google client secret', 'The client secret of the Google app. It is stored encrypted and never shown back.'],
+    'fileLinks.google.apiKey' => ['Linked files: Google API key', 'The browser key the Google file picker needs.'],
+    'fileLinks.google.appID' => ['Linked files: Google project number', 'The project number of the Google app, needed by the file picker.'],
+    'auth.google.directory.serviceKey' => ['Google directory: service account key', 'The key file of the Google service account the portal reads groups and the people list with. Set it on Admin, Integrations, Google directory.'],
     'auth.google.hostedDomain' => ['Google sign-in: allowed domain', 'If filled in, the Google Workspace domain that people signing in with Google should belong to.'],
     'auth.google.redirectURI'  => ['Google sign-in: return address', 'The web address Google sends people back to after they sign in.'],
     'auth.hcaptcha.secretKey'  => ['hCaptcha secret key', 'The secret key for the hCaptcha robot check.'],
@@ -283,6 +300,7 @@ $s += [
     'auth.password.requireNumber'    => ['Passwords need a number', 'Whether a password must contain a digit.'],
     'auth.password.requireSpecial'   => ['Passwords need a symbol', 'Whether a password must contain a character that is not a letter or number.'],
     'auth.password.requireUppercase' => ['Passwords need a capital letter', 'Whether a password must contain an upper-case letter.'],
+    'whatsapp.selfApprove'           => ['WhatsApp public messages: writer may approve their own', 'Whether the person who writes a public WhatsApp message may also approve it. Off means a different person must approve it. Turn it on only if one person looks after all of it.'],
     'auth.password.selfAdd'          => ['Members may add a password', 'Whether somebody who signs in with Microsoft, Google or a passkey may add a password to their own account.'],
     'auth.passwordReset.tokenExpiry' => ['Password reset link lasts', 'How many minutes a "forgot my password" link works for.'],
     'auth.rateLimit.maxAttempts'           => ['Failed sign-ins allowed per connection', 'How many failed sign-ins one internet connection may make within the time window before it is paused.'],
@@ -293,6 +311,7 @@ $s += [
     'auth.recaptcha.v3.action'    => ['reCAPTCHA v3 action name', 'A technical label sent to reCAPTCHA version 3; leave it alone unless support asks.'],
     'auth.recaptcha.v3.threshold' => ['reCAPTCHA v3 strictness', 'How sure reCAPTCHA version 3 must be that a visitor is a person, from 0 (lets anybody through) to 1 (strictest).'],
     'auth.recaptcha.version'      => ['reCAPTCHA version', 'Which version of reCAPTCHA your keys are for: v2 or v3.'],
+    'auth.sso.groupGate.enabled'  => ['Only people in listed Microsoft groups may sign in with Microsoft', 'Whether a Microsoft sign-in is accepted only from people in the groups listed at Admin, Integrations, Who may sign in. Off by default.'],
     'auth.sso.createAccounts'     => ['Create accounts on first sign-in', 'Whether somebody signing in with Microsoft or Google for the first time, with no account yet, is given one.'],
     'auth.totpEnabled'            => ['Two-step sign-in (old switch)', 'An older switch for sign-in codes from an authenticator app.' . $unused],
     'auth.totpIssuer'             => ['Name shown in authenticator apps', 'The name people see beside their code in an app such as Google Authenticator.'],
@@ -374,6 +393,8 @@ $s += [
     'forms.responseRetentionDays' => ['Keep form answers for', 'A number of days intended for clearing out old form answers.' . $unused],
 
     'geo.autoGeocode'          => ['Find map positions automatically', 'Whether the portal looks up the map position of an address by itself when the address is saved.'],
+    'auth.ssoGroups.installationAllowed' => ['Allow sign-in groups for organisations', 'Whether any organisation on this installation may use roles from Microsoft or Google groups. Change it on Admin, Integrations, Sign-in groups, by a global administrator.'],
+    'geo.addressSuggest'       => ['Suggest addresses as people type', 'Whether address boxes offer suggestions while somebody types. This sends the half-typed address to an outside company (Photon, which uses OpenStreetMap data); it is on unless a global administrator switches it off.'],
     'geo.cache.retentionDays'  => ['Remember map look-ups for', 'How many days the answer to an address look-up is remembered before it is deleted.'],
     'geo.google.apiKey'        => ['Google Maps key', 'The secret key for looking up addresses with Google.'],
     'geo.nominatim.lastCallAt' => ['Last OpenStreetMap look-up', 'When the portal last asked OpenStreetMap for an address, so it does not ask too often; the portal looks after this itself.'],
@@ -505,6 +526,7 @@ $s += [
     'portal.demo_mode.enabled'       => ['Demonstration data tools', 'Whether the tool for loading made-up demonstration data may be used; leave off on a real portal.'],
     'portal.devAccessRoles'          => ['Who may use the development copy', 'The roles allowed into the development copy of the portal.'],
     'portal.first_run.dismissed'     => ['Getting started list hidden', 'Whether the "getting started" checklist has been dismissed.'],
+    'portal.first_run.steps.choose_apps'        => ['Getting started: choose apps', 'Whether the "choose the apps you use" step of the getting started list is ticked off.'],
     'portal.first_run.steps.email_delivery'     => ['Getting started: e-mail set up', 'Whether the "set up e-mail" step of the getting started list is ticked off.'],
     'portal.first_run.steps.first_announcement' => ['Getting started: first announcement', 'Whether the "post an announcement" step of the getting started list is ticked off.'],
     'portal.first_run.steps.invite_users'       => ['Getting started: invite people', 'Whether the "invite people" step of the getting started list is ticked off.'],
@@ -523,6 +545,7 @@ $s += [
     'portal.installed_version'       => ['Database version', 'The portal version the database was last upgraded to; the portal looks after this itself.'],
     'portal.maintenance.active'      => ['Maintenance mode', 'When on (1), the portal shows a "back shortly" page to everybody except administrators.'],
     'portal.maintenance.message'     => ['Maintenance message', 'The message shown on the "back shortly" page.'],
+    'portal.emergency.active'        => ['Emergency shutdown', 'When on (1), the portal is offline for everybody except global administrators. Switched only from Admin, Maintenance, Emergency shutdown.'],
     'portal.qr.cuercode.api_endpoint' => ['CuerCode address', 'The web address of the CuerCode QR code service.'],
     'portal.qr.cuercode.api_key'     => ['CuerCode key', 'The secret key for the CuerCode QR code service.'],
     'portal.qr.provider'             => ['How QR codes are made', 'Whether QR codes are drawn by the portal itself (local) or by CuerCode.'],

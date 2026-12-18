@@ -317,7 +317,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </p>
             <?php endif; ?>
 
-            <?php if (count($capInForce) === 0): ?>
+            <?php if (count($capInForce) === 0 && $capDef['standard'] === []): ?>
+                <?php // #1240: a page of Settings ships with no role. That is its ordinary state, not a warning. ?>
+                <p class="small text-muted mb-2" data-no-role-ticked="<?php echo htmlspecialchars($capKey, ENT_QUOTES, 'UTF-8'); ?>">
+                    No role is ticked, so only administrators can change these, and anybody named under
+                    &ldquo;Who can change these?&rdquo; on that page of Settings.
+                </p>
+            <?php elseif (count($capInForce) === 0): ?>
                 <div class="alert alert-danger py-2 mb-2">
                     <i class="fa-solid fa-circle-exclamation me-1"></i>
                     <strong>No role opens this at the moment.</strong>

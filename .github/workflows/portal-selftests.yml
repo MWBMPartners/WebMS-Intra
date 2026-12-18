@@ -162,6 +162,12 @@ jobs:
       # which is itself part of what it proves (PhpRuntime must depend on
       # nothing, because the installation wizard loads it before the portal
       # exists).
+      # 🖼️ Uploaded logos: SVG sanitiser (including animated SVG) and the
+      #    PNG/APNG checker. No database, no server.
+      - name: Logo SVG and APNG self-test
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/logo-svg-selftest.php
+
       - name: PHP version judgement self-test (#640)
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/php-runtime-selftest.php
@@ -250,6 +256,66 @@ jobs:
       - name: 'Series pattern change self-test (#669)'
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/series-repattern-selftest.php
+
+      # 🟪 Microsoft Teams meetings: the pure parts (the agree address, the key
+      #    forms, the meeting sent to Microsoft and the join address taken
+      #    back). Needs no database and no network.
+      - name: 'Microsoft Teams meetings self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/teams-meetings-selftest.php
+
+      # 💬 Chat alerts: address rules (look-alike hosts, user-name tricks), fixed
+      #    words with no personal details, body shapes, and that a failure never
+      #    throws. Needs no database and no network.
+      - name: 'Chat alerts self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/chat-alerts-selftest.php
+
+      # 💬 Public WhatsApp messages: what a message may hold, who may approve (the writer
+      #    may not approve their own unless both levels allow it), and that nothing is sent.
+      - name: 'WhatsApp public messages self-test'
+        run: php tools/whatsapp-public-selftest.php
+
+      - name: 'Admin help links self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/admin-help-selftest.php
+
+      # 🔑 Roles from Microsoft sign-in groups: reading the token (including
+      #    "too many groups"), and the plan that gives and takes away only what
+      #    the portal itself gave. Needs no database and no network.
+      - name: 'Sign-in groups to roles self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/sso-group-roles-selftest.php
+
+      - name: 'Test sign-in self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/sso-test-sign-in-selftest.php
+
+      - name: 'Shared libraries self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/shared-libraries-selftest.php
+
+      # 🗂️ Directory sync from Microsoft Entra ID: reading a page of Graph's answer,
+      #    and the plan (never an administrator, never on an empty or halved read,
+      #    never past the cap, never against a person switched back on by hand).
+      #    Needs no database and no network.
+      - name: 'Directory sync self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/directory-sync-selftest.php
+
+      # 🔎 Google groups to roles and the Google directory sync (D-260): the key file,
+      #    the signed request, paging, every refusal, the nightly rules. No database, no network.
+      - name: 'Google directory self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/google-directory-selftest.php
+
+      # 🔗 Links to files in SharePoint, OneDrive or Google Drive: which addresses
+      #    are accepted, the look-alikes that are refused, and that a linked
+      #    document obeys the same rules as an upload and never reads the disk.
+      #    Needs no database and no network.
+      - name: 'Document links self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/document-links-selftest.php
 
 
       # 🔳 The portal's own QR pictures (#623). Needs no database and no server.
@@ -383,6 +449,7 @@ jobs:
   # so on 8.4 it fails for a reason that has nothing to do with the check. Its
   # section 11 also needs python3 and bash, which the runner has.
   # ===========================================================================
+
   static_calls:
     name: Static-calls self-test (PHP 8.5)
     runs-on: ubuntu-latest
@@ -659,11 +726,43 @@ jobs:
           for container in "$MYSQL_CID" "$SECOND_CID" "$LOOSE_CID"; do
             ask "$container" -e 'SELECT VERSION(), @@collation_server, @@GLOBAL.sql_mode'
           done
-          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge; do
+          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud; do
             ask "$MYSQL_CID" -e "CREATE DATABASE ${db}"
             ask "$MYSQL_CID" "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
           done
+
+      # 💬 Chat alerts retry queue: kept with a fixed kind only, waits longer each
+      #    time, claimed so it is never sent twice, dropped when delivered, after
+      #    the last try, when stale or refused. Needs a database; no network.
+      - name: 'Chat alerts retry self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_chatretry
+        run: php tools/chat-alerts-retry-selftest.php
+
+      # 📬 Mailercloud list syncing: only members with an explicit tick are sent, only the
+      #    address and list go, removal on untick / leave / switch-off / erasure, and an
+      #    erasure that cannot reach Mailercloud stops and keeps the row. A stand-in
+      #    replaces the web request. Needs a database; no network.
+      - name: 'Mailercloud self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_mailercloud
+        run: php tools/mailercloud-selftest.php
+
+      # ⏳ Directory sync, the waiting time before a switch-off and the large-change
+      #    stop: migration 462 twice, the clock starting once and stopping when a
+      #    person comes back, and a confirmation that covers only the list that was
+      #    seen. Microsoft is replaced by a stand-in; makes its own tables.
+      - name: 'Directory sync, grace period and large-change stop self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_dirsyncgrace
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_dirsyncgrace"
+          php tools/directory-sync-grace-selftest.php
 
       # -----------------------------------------------------------------------
       # Tests that use a database and no web server
@@ -742,6 +841,22 @@ jobs:
         run: |
           mkdir -p "$SELFTEST_WEB_DIR"
           php -d memory_limit=512M tools/erasure-review-selftest.php
+
+      # 🚪 Only people in listed Microsoft groups may sign in with Microsoft:
+      #    the decision table (every unreadable case refuses), the list's own
+      #    rules, and where the callback asks it. Needs the database above.
+      - name: Sign-in group list self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_ssogate
+        run: php tools/sso-group-gate-selftest.php
+
+      - name: Sign-in group list page self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_ssogatepages
+          SELFTEST_WEB_PORT: '9942'
+        run: php tools/sso-gate-pages-selftest.php
 
       # Who opens which door (#727). No web server and no scratch folder: it
       # runs the real Capabilities class against the database and reads the two
@@ -866,6 +981,20 @@ jobs:
         run: |
           mkdir -p "$SELFTEST_WEB_DIR"
           php -d memory_limit=512M tools/help-pages-selftest.php
+
+      # 🔗 Linking files from OneDrive and Google Drive: the real pages, with the
+      #    HTTPS stand-in where Microsoft and Google stand. Proves what the portal
+      #    does with their answers and that it only ever READS; it cannot prove
+      #    the companies would answer that way.
+      - name: 'Linked files self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_linkedfiles
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/linked-files
+          SELFTEST_WEB_PORT: '9681'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          php -d memory_limit=512M tools/linked-files-selftest.php
 
       # 📋 #655 - which walk-in a grid row is, decided by the database's own
       #    comparison, and a press acting on the stored name exactly.
@@ -1569,6 +1698,38 @@ jobs:
           SELFTEST_WEB_PORT: '9836'
         run: php tools/settings-locks-selftest.php
 
+      # 🤝 #1240: a page of Settings handed to a role or a named person. Driven
+      #    over HTTP: who can open what, what they can save for their own
+      #    organisation, and what a hand-written request is refused. It makes
+      #    its own database.
+      - name: "Settings pages handed to roles and named people (#1240)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingsdelegation
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/settings-delegation
+          SELFTEST_WEB_PORT: '9949'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingsdelegation"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingsdelegation < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/settings-delegation-selftest.php
+
+      # 🔎 Auto-suggest boxes on the Settings pages (roles, people, venues) and
+      #    the Advanced view's tabs: lookups stay inside the organisation and
+      #    give only a name and a number, a value that points at nothing is
+      #    refused, and the endpoint, control and scripts are pinned. Makes its
+      #    own database.
+      - name: "Settings auto-suggest boxes and Advanced tabs"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingspickers
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingspickers"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingspickers < web/_sql/full_schema.sql > /dev/null
+          php tools/settings-pickers-selftest.php
+
       # 🧱 #1048: the DATABASE half of the Settings row rule
       #    (SettingsRowRule::nameRuleSql()), run on a temporary copy of
       #    tblSettings with names it must and must not let through. Nothing ran
@@ -1757,6 +1918,17 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_scheduledjobspage"
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_scheduledjobspage < web/_sql/full_schema.sql > /dev/null
           php tools/scheduled-jobs-page-selftest.php
+
+      - name: "Home page: what's coming up, and History"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_comingup
+          SELFTEST_WEB_PORT: '9938'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_comingup"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_comingup < web/_sql/full_schema.sql > /dev/null
+          php tools/dashboard-coming-up-selftest.php
 
       - name: "Directory choices are saved as chosen"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}

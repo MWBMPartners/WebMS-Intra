@@ -273,7 +273,7 @@ appended with its real date and a note that it was added later.
 | [D-215](215-the-api-documentation-page-is-for-signed-in-administrators-and-api-key-holders.md) | 2026-11-17 | D-215 · The API documentation page (/api-docs and /openapi.json) is for signed-in administrators and API key holders only | in force |
 | [D-216](216-github-milestones-now-and-a-project-board-after-the-owner-widens-the-token.md) | 2026-11-17 | D-216 · GitHub milestones are created now; the project board follows once the owner widens the gh permission | in force |
 | [D-217](217-a-giving-statement-is-the-organisations-tax-receipt.md) | 2026-11-17 | D-217 · The yearly giving statement is the organisation's tax receipt, for the privacy notice wording | in force |
-| [D-218](218-pilot-zips-take-a-new-version-number-when-they-carry-a-database-change.md) | 2026-11-17 | D-218 · A pilot zip that carries a database change takes a new last version number | in force |
+| [D-218](218-pilot-zips-take-a-new-version-number-when-they-carry-a-database-change.md) | 2026-11-17 | D-218 · A pilot zip that carries a database change takes a new last version number | superseded |
 | [D-219](219-the-care-case-member-list-stays-as-built-for-the-pilot.md) | 2026-11-17 | D-219 · The care case member list stays as built for the pilot | in force |
 | [D-220](220-the-data-copy-does-not-list-remembered-map-positions-until-the-release.md) | 2026-11-17 | D-220 · The data copy does not list remembered map positions until the release | in force |
 | [D-221](221-consent-records-on-two-devices-are-noted-not-guarded.md) | 2026-11-17 | D-221 · A consent record replaced from another device is noted, not guarded against; the 730-day default stands | in force |
@@ -300,7 +300,27 @@ appended with its real date and a note that it was added later.
 | [D-242](242-php-8-6-checks-are-mandatory-now-that-8-6-0-is-released.md) | 2026-12-16 | D-242 · PHP 8.6 checks are mandatory now that 8.6.0 is released | in force |
 | [D-243](243-coordinator-event-editing-comes-after-the-pilot.md) | 2026-12-16 | D-243 · Coordinator event editing comes after the pilot, and whether a change waits depends on who made the event | in force |
 | [D-244](244-the-installation-zip-s-web-folder-is-called-public-html.md) | 2026-12-16 | D-244 · The installation zip's web folder is called public_html | in force |
+| [D-245](245-new-events-start-as-a-draft.md) | 2026-12-16 | D-245 · A new event starts as a draft | in force |
+| [D-246](246-activity-log-and-audit-trail-share-one-history-page.md) | 2026-12-16 | D-246 · The activity log and the audit trail share one History page | in force |
+| [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
+| [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
+| [D-249](249-an-emergency-shutdown-takes-the-portal-offline-by-button-or-file.md) | 2026-12-17 | D-249 · An emergency shutdown takes the portal offline, by a button or by a file | in force |
+| [D-250](250-the-api-documentation-is-an-app-that-designated-people-may-read.md) | 2026-12-17 | D-250 · The API documentation is its own app, and people the organisation designates may read it | in force |
+| [D-251](251-an-app-that-is-not-built-yet-stays-off-and-is-labelled-coming-soon.md) | 2026-12-17 | D-251 · An app that is not built yet stays off and is labelled "Coming soon" | in force |
+| [D-252](252-custom-logos-may-be-animated-and-every-svg-is-cleaned-on-upload.md) | 2026-12-17 | D-252 · Custom logos may be animated, and every SVG is cleaned when it is uploaded | in force |
+| [D-253](253-linking-files-from-onedrive-and-google-drive.md) | 2026-12-17 | D-253 · Linking files from OneDrive and Google Drive | in force |
+| [D-254](254-linking-files-is-a-capability.md) | 2026-12-17 | D-254 · Linking files into Documents is a capability | in force |
+| [D-255](255-address-suggestions-are-an-accepted-use-and-the-terms-will-say-so.md) | 2026-12-17 | D-255 · Address suggestions while typing are an accepted use, and the terms will say so | in force |
+| [D-256](256-address-suggestions-are-on-by-default.md) | 2026-12-17 | D-256 · Address suggestions while typing are on by default | in force |
+| [D-257](257-anonymous-prayer-requests-have-their-own-chat-notice.md) | 2026-12-18 | D-257 · Anonymous prayer requests have their own chat notice | in force |
+| [D-258](258-a-moving-logo-without-a-still-picture-is-accepted-with-a-warning.md) | 2026-12-18 | D-258 · A moving logo with no still picture is accepted, with a warning | in force |
+| [D-259](259-shared-libraries-not-personal-accounts.md) | 2026-12-18 | D-259 · Linked files come from shared libraries an administrator defines, not from personal accounts | in force |
+| [D-260](260-google-groups-roles-google-directory-sync-and-a-nightly-sync.md) | 2026-12-18 | D-260 · Roles from Google groups, a Google directory sync, and the directory sync also runs every night | in force |
+| [D-261](261-directory-sync-waits-before-switching-off-and-stops-at-a-large-change.md) | 2026-12-18 | D-261 · The directory sync waits before switching somebody off, and stops at a large change | in force |
+| [D-262](262-directory-sync-can-make-accounts-only-when-a-person-presses-the-button.md) | 2026-12-18 | D-262 · The directory sync can make accounts, but only when a person presses a button | in force |
+| [D-263](263-sign-in-groups-can-be-forbidden-for-the-whole-installation.md) | 2026-12-18 | D-263 · Sign-in groups can be forbidden for the whole installation | in force |
+| [D-264](264-test-sign-in-button-on-the-microsoft-and-google-guides.md) | 2026-12-18 | D-264 · A "Test sign-in" button on the Microsoft 365 and Google guides | in force |
 
-*244 decisions. This index is checked against the folder by
+*264 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

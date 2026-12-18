@@ -188,32 +188,41 @@
     }
 
     /**
-     * Update theme toggle icons + aria labels to reflect the saved preference.
+     * Write a Display-menu item's visible words, e.g. "Dark mode: Auto" (#1238).
+     * The words ARE the button's accessible name, so a screen reader hears the
+     * same thing a sighted person reads; there is no separate title or label.
+     *
+     * @param {string} selector - The toggle's class selector
+     * @param {string} label    - The words to show
+     */
+    function setToggleLabel(selector, label) {
+        var spans = document.querySelectorAll(selector + ' [data-portal-label]');
+        for (var i = 0; i < spans.length; i++) {
+            spans[i].textContent = label;
+        }
+    }
+
+    /**
+     * Update the theme item's icon and words to reflect the saved preference.
      * Saved preference is one of: 'light', 'dark', 'auto'.
      *
      * @param {string} preference - Saved theme preference (not the resolved value)
      */
     function updateToggleIcons(preference) {
+        var icons = { dark: 'fa-solid fa-moon', auto: 'fa-solid fa-circle-half-stroke', light: 'fa-solid fa-sun' };
+        var words = { dark: 'On', auto: 'Auto', light: 'Off' };
         var toggleButtons = document.querySelectorAll('.portal-theme-toggle');
         for (var i = 0; i < toggleButtons.length; i++) {
             var icon = toggleButtons[i].querySelector('i');
             if (icon) {
-                if (preference === 'dark') {
-                    icon.className = 'fa-solid fa-moon';
-                    toggleButtons[i].setAttribute('title', 'Theme: dark — click for auto');
-                } else if (preference === 'auto') {
-                    icon.className = 'fa-solid fa-circle-half-stroke';
-                    toggleButtons[i].setAttribute('title', 'Theme: auto (system) — click for light');
-                } else {
-                    icon.className = 'fa-solid fa-sun';
-                    toggleButtons[i].setAttribute('title', 'Theme: light — click for dark');
-                }
+                icon.className = icons[preference] || icons.light;
             }
         }
+        setToggleLabel('.portal-theme-toggle', 'Dark mode: ' + (words[preference] || words.light));
     }
 
     /**
-     * Update CB toggle icons + aria labels to reflect the current state.
+     * Update the colour-blind item's state and words.
      *
      * @param {boolean} on - Whether CB-safe mode is enabled
      */
@@ -221,17 +230,12 @@
         var buttons = document.querySelectorAll('.portal-cb-toggle');
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
-            buttons[i].setAttribute(
-                'title',
-                on
-                    ? 'Colour-blind safe palette: on — click to turn off'
-                    : 'Colour-blind safe palette: off — click to turn on'
-            );
         }
+        setToggleLabel('.portal-cb-toggle', 'Colour-blind colours: ' + (on ? 'On' : 'Off'));
     }
 
     /**
-     * Update reading-mode toggle icons + aria labels to reflect the state.
+     * Update the reading-mode item's state and words.
      *
      * @param {boolean} on - Whether dyslexia-friendly reading mode is enabled
      */
@@ -239,13 +243,8 @@
         var buttons = document.querySelectorAll('.portal-read-toggle');
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
-            buttons[i].setAttribute(
-                'title',
-                on
-                    ? 'Dyslexia-friendly reading mode: on — click to turn off'
-                    : 'Dyslexia-friendly reading mode: off — click to turn on'
-            );
         }
+        setToggleLabel('.portal-read-toggle', 'Easy-read text: ' + (on ? 'On' : 'Off'));
     }
 
     /* ========================================================================

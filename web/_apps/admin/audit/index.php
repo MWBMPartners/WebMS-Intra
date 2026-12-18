@@ -37,9 +37,9 @@ if (App::isAdmin() !== true) {
 }
 
 // 📌 Page metadata
-$pageTitle   = 'Audit Trail';
+$pageTitle   = 'History';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Audit Trail' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'History' => ''];
 
 $siteId = Site::id();
 
@@ -126,13 +126,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <!-- 📋 Audit Trail -->
-<h1 class="mb-4"><i class="fa-solid fa-shield-halved me-2"></i>Audit Trail</h1>
+<h1 class="mb-4"><i class="fa-solid fa-clock-rotate-left me-2"></i>History</h1>
+
+<?php
+$historyTab = 'changes';
+require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
+?>
 
 <!-- 🔍 Filters -->
 <form method="get" action="<?php echo htmlspecialchars(Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3 mb-4">
     <div class="col-md-4">
         <select class="form-select" name="table">
-            <option value="">All Tables</option>
+            <option value="">Everything</option>
             <?php foreach ($tables as $tbl): ?>
                 <option value="<?php echo htmlspecialchars($tbl, ENT_QUOTES, 'UTF-8'); ?>"
                         <?php echo ($filterTable === $tbl ? 'selected' : ''); ?>>
@@ -162,14 +167,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <?php if (count($entries) === 0): ?>
     <div class="alert alert-info">
-        <i class="fa-solid fa-info-circle me-2"></i>No audit trail entries found.
+        <i class="fa-solid fa-info-circle me-2"></i>No changes found.
     </div>
 <?php else: ?>
     <div class="portal-data-list">
         <div class="portal-data-header">
             <div class="col-2">Date</div>
             <div class="col-2">User</div>
-            <div class="col-2">Table</div>
+            <div class="col-2">What</div>
             <div class="col-1">Action</div>
             <div class="col-1">Source</div>
             <div class="col-4">Changes</div>
@@ -259,7 +264,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             $qParams['action'] = $filterAction;
         }
         ?>
-        <nav aria-label="Audit trail pagination" class="mt-3">
+        <nav aria-label="History pagination" class="mt-3">
             <ul class="pagination justify-content-center">
                 <li class="page-item <?php echo ($page <= 1 ? 'disabled' : ''); ?>">
                     <a class="page-link" href="?<?php echo http_build_query(array_merge($qParams, ['page' => $page - 1])); ?>">Previous</a>

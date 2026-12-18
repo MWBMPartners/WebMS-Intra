@@ -316,6 +316,23 @@ $channelInWords  = $portalEnv === 'prod' ? 'live' : $portalEnv;
 // the path, which would tell a reader how the server is laid out.
 $webFolderName   = basename((string) PORTAL_WEBROOT);
 
+// 🧩 Is the tile for a page an app owns worth showing? Not while that app is
+//    switched off. The owning app is looked up from the address; two pages
+//    live under `admin/` without sharing their app's address, so those name
+//    the app. A page no app owns is always shown. This decides what is OFFERED
+//    only: each page keeps its own gate.
+$appTileShown = static function (string $path, string $slug = ''): bool {
+    if ($slug === '') {
+        $owner = AppRegistry::appForRoute($path);
+        if ($owner === null) {
+            return true;
+        }
+        $slug = (string) ($owner['slug'] ?? '');
+    }
+
+    return AppRegistry::isEnabled($slug);
+};
+
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -643,34 +660,6 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
 
 <!-- 📊 Summary Cards -->
 <div class="row g-4 mb-4">
-    <!-- 🔴 Errors Card -->
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card border-danger h-100">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <h6 class="card-subtitle mb-2 text-danger">
-                            Errors (24h)<?php echo $singleOrg === false ? ' — ' . htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8') : ''; ?>
-                        </h6>
-                        <h2 class="card-title mb-0"><?php echo $errorCount24h; ?></h2>
-                        <small class="text-muted"><?php echo number_format($errorCountTotal); ?> total</small>
-                        <?php if ($allOrgErrors24h !== null): ?>
-                            <div class="text-muted small mt-1">All organisations: <?php echo number_format($allOrgErrors24h); ?> / <?php echo number_format((int) $allOrgErrorsTotal); ?></div>
-                        <?php endif; ?>
-                    </div>
-                    <div class="fs-1 text-danger opacity-25">
-                        <i class="fa-solid fa-triangle-exclamation"></i>
-                    </div>
-                </div>
-            </div>
-            <div class="card-footer bg-transparent border-danger">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="text-danger text-decoration-none small">
-                    View Error Log <i class="fa-solid fa-arrow-right ms-1"></i>
-                </a>
-            </div>
-        </div>
-    </div>
-
     <!-- 👥 Users Card -->
     <div class="col-12 col-sm-6 col-xl-3">
         <div class="card border-primary h-100">
@@ -698,94 +687,6 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
             </div>
         </div>
     </div>
-
-    <!-- 📋 Activity Card -->
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card border-success h-100">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <h6 class="card-subtitle mb-2 text-success">
-                            Activity (24h)<?php echo $singleOrg === false ? ' — ' . htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8') : ''; ?>
-                        </h6>
-                        <h2 class="card-title mb-0"><?php echo number_format($activityCount24h); ?></h2>
-                        <small class="text-muted">audit log entries</small>
-                        <?php if ($allOrgActivity24h !== null): ?>
-                            <div class="text-muted small mt-1">All organisations: <?php echo number_format($allOrgActivity24h); ?></div>
-                        <?php endif; ?>
-                    </div>
-                    <div class="fs-1 text-success opacity-25">
-                        <i class="fa-solid fa-clock-rotate-left"></i>
-                    </div>
-                </div>
-            </div>
-            <div class="card-footer bg-transparent border-success">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="text-success text-decoration-none small">
-                    View Activity Log <i class="fa-solid fa-arrow-right ms-1"></i>
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <?php
-    // 🔧 Migrations card. Shown to a global administrator only (#499): since
-    //    13 October 2026 Admin, Migrations refuses everybody else, and a card
-    //    that leads to a refusal is a dead end. The same goes for the
-    //    "Migrations" button further down and the entry in the menu.
-    ?>
-    <?php if ($isUmbrella === true): ?>
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card border-warning h-100">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <h6 class="card-subtitle mb-2 text-warning">Pending Migrations</h6>
-                        <h2 class="card-title mb-0"><?php echo $pendingMigrations; ?></h2>
-                        <small class="text-muted"><?php echo count($appliedMigrations); ?> applied</small>
-                    </div>
-                    <div class="fs-1 text-warning opacity-25">
-                        <i class="fa-solid fa-database"></i>
-                    </div>
-                </div>
-            </div>
-            <div class="card-footer bg-transparent border-warning">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/migrations'), ENT_QUOTES, 'UTF-8'); ?>" class="text-warning text-decoration-none small">
-                    Run Migrations <i class="fa-solid fa-arrow-right ms-1"></i>
-                </a>
-            </div>
-        </div>
-    </div>
-    <?php endif; ?>
-
-    <?php
-    // 🌐 #493 P3: Admin → Public website. Shown only to whoever may open it
-    //    (`PublicWebsiteSetup::maySetUp()`, D-085) — a global administrator or
-    //    somebody given "Set up the public website" — because an ordinary
-    //    administrator is refused there, and a card that leads to a refusal is
-    //    a dead end (the Migrations card's reasoning above).
-    ?>
-    <?php if (\Portal\Core\PublicWebsiteSetup::maySetUpHere() === true): ?>
-    <div class="col-12 col-sm-6 col-xl-3" data-public-website-tile="1">
-        <div class="card border-info h-100">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <h6 class="card-subtitle mb-2 text-info">Public website</h6>
-                        <small class="text-muted">Your main website, a public address, and which websites may frame your public pages.</small>
-                    </div>
-                    <div class="fs-1 text-info opacity-25">
-                        <i class="fa-solid fa-globe"></i>
-                    </div>
-                </div>
-            </div>
-            <div class="card-footer bg-transparent border-info">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/public-website'), ENT_QUOTES, 'UTF-8'); ?>" class="text-info text-decoration-none small">
-                    Set up the public website <i class="fa-solid fa-arrow-right ms-1"></i>
-                </a>
-            </div>
-        </div>
-    </div>
-    <?php endif; ?>
 
     <?php
     // 🧭 #606 item 1: three pages an administrator needs and nothing on this
@@ -837,6 +738,9 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
         ['show' => App::isAdmin() === true && App::isRootAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-floppy-disk', 'title' => 'Backups',
          'blurb' => 'Take, download and restore a backup of the whole portal.',
          'path' => 'admin/maintenance/backup', 'link' => 'Open Backups', 'marker' => 'backups'],
+        ['show' => App::isAdmin() === true && App::isRootAdmin() === true, 'colour' => 'danger', 'icon' => 'fa-triangle-exclamation', 'title' => 'Emergency shutdown',
+         'blurb' => 'Take the whole portal offline at once, for a security incident or other emergency.',
+         'path' => 'admin/maintenance/emergency', 'link' => 'Open Emergency shutdown', 'marker' => 'emergency-shutdown'],
         ['show' => App::isAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-heart-pulse', 'title' => 'Health',
          'blurb' => 'Whether the portal\'s scheduled jobs, mail and database are in good order.',
          'path' => 'admin/maintenance/health', 'link' => 'Open Health', 'marker' => 'health'],
@@ -872,8 +776,339 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
         </div>
     </div>
     <?php endforeach; ?>
+
+    <!-- 📋 Activity Card -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-success h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="card-subtitle mb-2 text-success">
+                            Activity (24h)<?php echo $singleOrg === false ? ' — ' . htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8') : ''; ?>
+                        </h6>
+                        <h2 class="card-title mb-0"><?php echo number_format($activityCount24h); ?></h2>
+                        <small class="text-muted">entries in History</small>
+                        <?php if ($allOrgActivity24h !== null): ?>
+                            <div class="text-muted small mt-1">All organisations: <?php echo number_format($allOrgActivity24h); ?></div>
+                        <?php endif; ?>
+                    </div>
+                    <div class="fs-1 text-success opacity-25">
+                        <i class="fa-solid fa-clock-rotate-left"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-success">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="text-success text-decoration-none small">
+                    View History <i class="fa-solid fa-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <?php
+    // 🌐 #493 P3: Admin → Public website. Shown only to whoever may open it
+    //    (`PublicWebsiteSetup::maySetUp()`, D-085) — a global administrator or
+    //    somebody given "Set up the public website" — because an ordinary
+    //    administrator is refused there, and a card that leads to a refusal is
+    //    a dead end (the Migrations card's reasoning above).
+    ?>
+    <?php if (\Portal\Core\PublicWebsiteSetup::maySetUpHere() === true): ?>
+    <div class="col-12 col-sm-6 col-xl-3" data-public-website-tile="1">
+        <div class="card border-info h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="card-subtitle mb-2 text-info">Public website</h6>
+                        <small class="text-muted">Your main website, a public address, and which websites may frame your public pages.</small>
+                    </div>
+                    <div class="fs-1 text-info opacity-25">
+                        <i class="fa-solid fa-globe"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-info">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/public-website'), ENT_QUOTES, 'UTF-8'); ?>" class="text-info text-decoration-none small">
+                    Set up the public website <i class="fa-solid fa-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
 </div>
 
+<!-- 🔗 Quick Links -->
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="fa-solid fa-users-gear me-2"></i>Setup and people</h5>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-users fa-lg"></i>
+                    <span class="small">Users</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <!-- 🏷️ #516: roles held per organisation — grant on the Users
+                     page, rename/add here. -->
+                <a href="<?php echo htmlspecialchars(Site::url('admin/roles'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-user-tag fa-lg"></i>
+                    <span class="small">Roles</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <!-- 👥 #517: this organisation's user groups (committees and
+                     working groups) — create, rename, retire, and who is in
+                     each. Site::url(), as the Roles tile above. -->
+                <a href="<?php echo htmlspecialchars(Site::url('admin/groups'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-people-group fa-lg"></i>
+                    <span class="small">Groups</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <!-- 🏢 #517: this organisation's departments — what expense
+                     claims are charged to, and who approves them. -->
+                <a href="<?php echo htmlspecialchars(Site::url('admin/departments'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-building fa-lg"></i>
+                    <span class="small">Departments</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/apps'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-cubes fa-lg"></i>
+                    <span class="small">Apps</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-gear fa-lg"></i>
+                    <span class="small">Settings</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/email-templates'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-envelope fa-lg"></i>
+                    <span class="small">Email Templates</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-warning w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-broom fa-lg"></i>
+                    <span class="small">Retention</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <!-- 🧾 Roll-out package A2b: each organisation's rule for
+                     how long giving records keep a donor's name after the
+                     donor has asked to be erased. Beside "Retention" because
+                     that sweep is what acts on the rule. A new link, so it
+                     uses Site::url(), as the Roles tile above does. -->
+                <a href="<?php echo htmlspecialchars(Site::url('admin/settings/giving-records'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-receipt fa-lg"></i>
+                    <span class="small">Giving records</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <!-- 🛂 #778: which outside companies may be sent something about a
+                     member (profile pictures, maps of a member's home). Beside
+                     "Giving records" because both are about what happens to a
+                     member's personal details. -->
+                <a href="<?php echo htmlspecialchars(Site::url('admin/settings/outside-services'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-shield-halved fa-lg"></i>
+                    <span class="small">Outside services</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <!-- 🧒 #816: how long the details given when somebody registers
+                     for an event are kept, and the installation's optional
+                     ceiling on it. Beside the other personal-details settings. -->
+                <a href="<?php echo htmlspecialchars(Site::url('admin/settings/registrations'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-child-reaching fa-lg"></i>
+                    <span class="small">Registration retention</span>
+                </a>
+            </div>
+            <?php if (App::isUmbrellaAdmin() === true): ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-dark w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-sitemap fa-lg"></i>
+                    <span class="small">Organisations</span>
+                </a>
+            </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- 🔗 More Admin Screens — the AppRegistry marketplace + reporting/workflow/
+     compliance screens below have no other entry point in the app (they were
+     reachable only by typing the URL directly). Sectioned into its own card
+     so the primary Quick Links grid above stays short (#gap-fix D3). -->
+<div class="card mt-4 mb-4">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="fa-solid fa-ellipsis me-2"></i>More Admin Screens</h5>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-success w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-clock-rotate-left fa-lg"></i>
+                    <span class="small">History</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/reports'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-chart-bar fa-lg"></i>
+                    <span class="small">Reports</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/reports/builder'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-table-list fa-lg"></i>
+                    <span class="small">Report Builder</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/workflows'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-diagram-project fa-lg"></i>
+                    <span class="small">Workflows</span>
+                </a>
+            </div>
+            <?php if ($appTileShown('admin/sms') === true): ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/sms'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-comment-sms fa-lg"></i>
+                    <span class="small">SMS</span>
+                </a>
+            </div>
+            <?php endif; ?>
+            <?php if ($appTileShown('admin/transcription') === true): ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/transcription'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-closed-captioning fa-lg"></i>
+                    <span class="small">Transcription</span>
+                </a>
+            </div>
+            <?php endif; ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-coins fa-lg"></i>
+                    <span class="small">Exchange rates</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-user-shield fa-lg"></i>
+                    <span class="small">Safeguarding</span>
+                </a>
+            </div>
+            <?php if ($appTileShown('admin/decision-cards', 'salvation') === true): ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-hand-holding-heart fa-lg"></i>
+                    <span class="small">Decision Cards</span>
+                </a>
+            </div>
+            <?php endif; ?>
+            <?php // 📥 Suggested events wait for an administrator, so the number waiting is on the way in. ?>
+            <?php $suggestionsWaiting = \Portal\Core\EventSuggestions::waitingCount($mysqli, Site::id()); ?>
+            <?php if ($appTileShown('admin/calendar/moderation', 'calendar') === true): ?>
+            <div class="col-6 col-md-4 col-lg-2">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-inbox fa-lg"></i>
+                    <span class="small">Event suggestions</span>
+                    <?php if ($suggestionsWaiting > 0): ?>
+                        <span class="badge bg-warning text-dark" data-suggestions-waiting>Suggestions waiting (<?php echo $suggestionsWaiting; ?>)</span>
+                    <?php endif; ?>
+                </a>
+            </div>
+            <?php endif; ?>
+            <?php // 📅 Outside calendars (#619): the same question as the Admin menu and as the page itself, FeedAdmin::menuEntryShown(). ?>
+            <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
+            <div class="col-6 col-md-4 col-lg-2" data-outside-calendars-tile="1">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
+                    <i class="fa-solid fa-calendar-plus fa-lg"></i>
+                    <span class="small">Outside calendars</span>
+                </a>
+            </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<?php
+// 🛠️ The technical side, folded away (#1238): an administrator's first week is
+//    people and set-up. A <details> element, so it needs no script. It opens
+//    itself when there have been errors in the last day or an upgrade step is
+//    waiting, because those are the two things here that need somebody.
+$technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMigrations > 0);
+?>
+<details class="card mt-4" data-admin-technical<?php echo $technicalNeedsALook === true ? ' open' : ''; ?>>
+    <summary class="card-header">
+        <span class="h5 mb-0 d-inline-block"><i class="fa-solid fa-screwdriver-wrench me-2" aria-hidden="true"></i>Technical</span>
+    </summary>
+    <div class="card-body">
+        <div class="row g-4 mb-4">
+    <!-- 🔴 Errors Card -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-danger h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="card-subtitle mb-2 text-danger">
+                            Errors (24h)<?php echo $singleOrg === false ? ' — ' . htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8') : ''; ?>
+                        </h6>
+                        <h2 class="card-title mb-0"><?php echo $errorCount24h; ?></h2>
+                        <small class="text-muted"><?php echo number_format($errorCountTotal); ?> total</small>
+                        <?php if ($allOrgErrors24h !== null): ?>
+                            <div class="text-muted small mt-1">All organisations: <?php echo number_format($allOrgErrors24h); ?> / <?php echo number_format((int) $allOrgErrorsTotal); ?></div>
+                        <?php endif; ?>
+                    </div>
+                    <div class="fs-1 text-danger opacity-25">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-danger">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="text-danger text-decoration-none small">
+                    View Error Log <i class="fa-solid fa-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <?php
+    // 🔧 Migrations card. Shown to a global administrator only (#499): since
+    //    13 October 2026 Admin, Migrations refuses everybody else, and a card
+    //    that leads to a refusal is a dead end. The same goes for the
+    //    "Migrations" button further down and the entry in the menu.
+    ?>
+    <?php if ($isUmbrella === true): ?>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-warning h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="card-subtitle mb-2 text-warning">Pending Migrations</h6>
+                        <h2 class="card-title mb-0"><?php echo $pendingMigrations; ?></h2>
+                        <small class="text-muted"><?php echo count($appliedMigrations); ?> applied</small>
+                    </div>
+                    <div class="fs-1 text-warning opacity-25">
+                        <i class="fa-solid fa-database"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-warning">
+                <a href="<?php echo htmlspecialchars(Site::url('admin/migrations'), ENT_QUOTES, 'UTF-8'); ?>" class="text-warning text-decoration-none small">
+                    Run Migrations <i class="fa-solid fa-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
+        </div>
 <!-- 🖥️ System Information -->
 <div class="card mb-4">
     <div class="card-header">
@@ -919,54 +1154,11 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
     </div>
 </div>
 
-<!-- 🔗 Quick Links -->
-<div class="card">
-    <div class="card-header">
-        <h5 class="mb-0"><i class="fa-solid fa-link me-2"></i>Admin Quick Links</h5>
-    </div>
-    <div class="card-body">
         <div class="row g-3">
             <div class="col-6 col-md-4 col-lg-2">
                 <a href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-danger w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-triangle-exclamation fa-lg"></i>
                     <span class="small">Error Log</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-success w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-clock-rotate-left fa-lg"></i>
-                    <span class="small">Activity Log</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-users fa-lg"></i>
-                    <span class="small">Users</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <!-- 🏷️ #516: roles held per organisation — grant on the Users
-                     page, rename/add here. -->
-                <a href="<?php echo htmlspecialchars(Site::url('admin/roles'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-user-tag fa-lg"></i>
-                    <span class="small">Roles</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <!-- 👥 #517: this organisation's user groups (committees and
-                     working groups) — create, rename, retire, and who is in
-                     each. Site::url(), as the Roles tile above. -->
-                <a href="<?php echo htmlspecialchars(Site::url('admin/groups'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-people-group fa-lg"></i>
-                    <span class="small">Groups</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <!-- 🏢 #517: this organisation's departments — what expense
-                     claims are charged to, and who approves them. -->
-                <a href="<?php echo htmlspecialchars(Site::url('admin/departments'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-building fa-lg"></i>
-                    <span class="small">Departments</span>
                 </a>
             </div>
             <?php // A global administrator only: the page refuses everybody else (#499). ?>
@@ -978,12 +1170,6 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                 </a>
             </div>
             <?php endif; ?>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-gear fa-lg"></i>
-                    <span class="small">Settings</span>
-                </a>
-            </div>
             <div class="col-6 col-md-4 col-lg-2">
                 <a href="<?php echo htmlspecialchars(Site::url('admin/integrations'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-plug-circle-check fa-lg"></i>
@@ -1003,170 +1189,23 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                 </a>
             </div>
             <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/email-templates'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-envelope fa-lg"></i>
-                    <span class="small">Email Templates</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-warning w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-broom fa-lg"></i>
-                    <span class="small">Retention</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <!-- 🧾 Roll-out package A2b: each organisation's rule for
-                     how long giving records keep a donor's name after the
-                     donor has asked to be erased. Beside "Retention" because
-                     that sweep is what acts on the rule. A new link, so it
-                     uses Site::url(), as the Roles tile above does. -->
-                <a href="<?php echo htmlspecialchars(Site::url('admin/settings/giving-records'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-receipt fa-lg"></i>
-                    <span class="small">Giving records</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <!-- 🛂 #778: which outside companies may be sent something about a
-                     member (profile pictures, maps of a member's home). Beside
-                     "Giving records" because both are about what happens to a
-                     member's personal details. -->
-                <a href="<?php echo htmlspecialchars(Site::url('admin/settings/outside-services'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-shield-halved fa-lg"></i>
-                    <span class="small">Outside services</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <!-- 🧒 #816: how long the details given when somebody registers
-                     for an event are kept, and the installation's optional
-                     ceiling on it. Beside the other personal-details settings. -->
-                <a href="<?php echo htmlspecialchars(Site::url('admin/settings/registrations'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-child-reaching fa-lg"></i>
-                    <span class="small">Registration retention</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
                 <a href="<?php echo htmlspecialchars(Site::url('admin/system-info'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-server fa-lg"></i>
                     <span class="small">Server Info</span>
                 </a>
             </div>
+            <?php // 📚 Drawn only while the "API documentation" app is switched on (D-250); switched off, the page answers 404. ?>
+            <?php if (AppRegistry::isEnabled('api-docs') === true) : ?>
             <div class="col-6 col-md-4 col-lg-2">
                 <a href="/api-docs" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3" target="_blank" rel="noopener">
                     <i class="fa-solid fa-book fa-lg"></i>
                     <span class="small">API Docs</span>
                 </a>
             </div>
-            <?php if (App::isUmbrellaAdmin() === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-dark w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-sitemap fa-lg"></i>
-                    <span class="small">Organisations</span>
-                </a>
-            </div>
-            <?php endif; ?>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-sliders fa-lg"></i>
-                    <span class="small">Old Settings</span>
-                </a>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- 🔗 More Admin Screens — the AppRegistry marketplace + reporting/workflow/
-     compliance screens below have no other entry point in the app (they were
-     reachable only by typing the URL directly). Sectioned into its own card
-     so the primary Quick Links grid above stays short (#gap-fix D3). -->
-<div class="card mt-4">
-    <div class="card-header">
-        <h5 class="mb-0"><i class="fa-solid fa-ellipsis me-2"></i>More Admin Screens</h5>
-    </div>
-    <div class="card-body">
-        <div class="row g-3">
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/apps'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-cubes fa-lg"></i>
-                    <span class="small">Apps</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/reports'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-chart-bar fa-lg"></i>
-                    <span class="small">Reports</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/reports/builder'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-table-list fa-lg"></i>
-                    <span class="small">Report Builder</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/workflows'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-diagram-project fa-lg"></i>
-                    <span class="small">Workflows</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-shield-halved fa-lg"></i>
-                    <span class="small">Audit Trail</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/sms'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-comment-sms fa-lg"></i>
-                    <span class="small">SMS</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/transcription'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-closed-captioning fa-lg"></i>
-                    <span class="small">Transcription</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-coins fa-lg"></i>
-                    <span class="small">Exchange rates</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-user-shield fa-lg"></i>
-                    <span class="small">Safeguarding</span>
-                </a>
-            </div>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-hand-holding-heart fa-lg"></i>
-                    <span class="small">Decision Cards</span>
-                </a>
-            </div>
-            <?php // 📥 Suggested events wait for an administrator, so the number waiting is on the way in. ?>
-            <?php $suggestionsWaiting = \Portal\Core\EventSuggestions::waitingCount($mysqli, Site::id()); ?>
-            <div class="col-6 col-md-4 col-lg-2">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-inbox fa-lg"></i>
-                    <span class="small">Event suggestions</span>
-                    <?php if ($suggestionsWaiting > 0): ?>
-                        <span class="badge bg-warning text-dark" data-suggestions-waiting>Suggestions waiting (<?php echo $suggestionsWaiting; ?>)</span>
-                    <?php endif; ?>
-                </a>
-            </div>
-            <?php // 📅 Outside calendars (#619): the same question as the Admin menu and as the page itself, FeedAdmin::menuEntryShown(). ?>
-            <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
-            <div class="col-6 col-md-4 col-lg-2" data-outside-calendars-tile="1">
-                <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
-                    <i class="fa-solid fa-calendar-plus fa-lg"></i>
-                    <span class="small">Outside calendars</span>
-                </a>
-            </div>
             <?php endif; ?>
         </div>
     </div>
-</div>
+</details>
 
 <?php
 // 📄 Include shared footer template

@@ -446,6 +446,45 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// 🎥 Online meetings (Zoom #274, Microsoft Teams). The join link is shown to a
+//    signed-in viewer who may see the event's full details; the add and remove
+//    buttons only to the people the two create/remove handlers accept (an
+//    administrator, or a coordinator of this event), and never on an imported
+//    event, which is read-only. Each provider's button appears only while that
+//    app is switched on. A failed read (a table not there yet because the
+//    upgrade has not been run) shows no meeting rather than breaking the page.
+$meetingSettings  = App::settings();
+$zoomOn           = (string) ($meetingSettings['zoom']['enabled'] ?? '0') === '1';
+$teamsOn          = (string) ($meetingSettings['teams']['enabled'] ?? '0') === '1';
+$zoomMeeting      = null;
+$teamsMeeting     = null;
+$canManageMeeting = Auth::check() === true && $isImported === false
+    && (App::isAdmin() === true || Auth::isCoordinatorOf((int) $event['eventID']) === true);
+if (Auth::check() === true && $canSeeFull === true) {
+    foreach (['zoom' => 'SELECT `joinUrl` FROM `tblZoomMeeting` WHERE `eventID` = ? AND `siteID` = ? LIMIT 1',
+              'teams' => 'SELECT `joinUrl` FROM `tblTeamsMeeting` WHERE `eventID` = ? AND `siteID` = ? LIMIT 1'] as $provider => $sql) {
+        try {
+            $mStmt = $mysqli->prepare($sql);
+            if ($mStmt !== false) {
+                $mEventId = (int) $event['eventID'];
+                $mStmt->bind_param('ii', $mEventId, $siteId);
+                $mStmt->execute();
+                $found = $mStmt->get_result()->fetch_assoc();
+                $mStmt->close();
+                if ($provider === 'zoom') {
+                    $zoomMeeting = $found;
+                } else {
+                    $teamsMeeting = $found;
+                }
+            }
+        } catch (\mysqli_sql_exception $e) {
+            // Leave it null: no meeting is shown.
+        }
+    }
+}
+$showMeetingCard = ($zoomMeeting !== null || $teamsMeeting !== null)
+    || ($canManageMeeting === true && ($zoomOn === true || $teamsOn === true));
+
 // 🕰️ #777 part two. These are readings on the EVENT's own clock, used below
 //    only to print the date and the time. `new DateTime()` read them on PHP's
 //    default zone, so on the morning the clocks go forward a start inside the
@@ -729,6 +768,47 @@ endif;
         <div class="alert alert-info mb-4" role="status">
             <h2 class="h5 mb-1"><i class="fa-solid fa-eye-slash me-2"></i>Draft - not visible to the public</h2>
             <p class="mb-0 small">Only people who can manage events can open this page. Everybody else is told the event does not exist until it is published.</p>
+            <?php
+            // 📣 The Publish button (#1238). Read only here, for a draft that an
+            //    event manager is looking at, so the two columns it needs are not
+            //    added to the public lookup above (#968). A waiting suggestion is
+            //    published by approving it and a date in a series from the series'
+            //    bulk-edit page; calendar/manage/save asks its own rules again.
+            $publishRow = null;
+            if ($canManage === true && $isImported === false && (string) $event['status'] === 'draft') {
+                $publishStmt = $mysqli->prepare(
+                    'SELECT `seriesID`, `submissionStatus` FROM `tblEvents` '
+                    . 'WHERE `eventID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `externalFeedID` IS NULL LIMIT 1' // EventVisibility:: ran above
+                );
+                if ($publishStmt !== false) {
+                    $publishEventId = (int) $event['eventID'];
+                    $publishStmt->bind_param('ii', $publishEventId, $siteId);
+                    $publishStmt->execute();
+                    $publishRow = $publishStmt->get_result()->fetch_assoc();
+                    $publishStmt->close();
+                }
+            }
+            ?>
+            <?php if ($publishRow !== null && $publishRow['submissionStatus'] !== 'pending'): ?>
+                <div class="mt-2">
+                    <?php if ($publishRow['seriesID'] !== null): ?>
+                        <a class="btn btn-success" data-event-publish
+                           href="<?php echo htmlspecialchars(Site::url('calendar/manage/series-edit') . '?seriesID=' . (int) $publishRow['seriesID'], ENT_QUOTES, 'UTF-8'); ?>">
+                            <i class="fa-solid fa-bullhorn me-1" aria-hidden="true"></i>Publish the dates
+                        </a>
+                    <?php else: ?>
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="publish">
+                            <input type="hidden" name="back" value="event">
+                            <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
+                            <button type="submit" class="btn btn-success" data-event-publish>
+                                <i class="fa-solid fa-bullhorn me-1" aria-hidden="true"></i>Publish
+                            </button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 
@@ -841,9 +921,193 @@ endif;
         </div>
     </div>
 
-    <div class="row g-4">
+    <?php
+    // 📱 The order here is the order on a phone: when it is, then "are you
+    //    going?", then everything else (#1238). On a wide screen the first and
+    //    last blocks float right and the description floats left, which puts
+    //    both back in one sidebar without printing anything twice.
+    ?>
+    <div class="row g-4 d-lg-block clearfix">
+        <!-- 📌 Sidebar, top: when, and the RSVP -->
+        <div class="col-12 col-lg-4 float-lg-end" data-event-when-rsvp>
+            <!-- 📅 Date & Time card -->
+            <div class="card mb-4">
+                <div class="card-header"><h5 class="mb-0"><i class="fa-regular fa-clock me-2"></i>When</h5></div>
+                <div class="card-body">
+                    <?php
+                    // 🗓️ One sentence for the whole span, last day included.
+                    //    This printed the first date and two times, so a
+                    //    weekend away read "Friday, 18:00 - 15:00".
+                    //    eventSpanWords() builds no moment (#777).
+                    ?>
+                    <p class="mb-1" data-event-when>
+                        <i class="fa-regular fa-calendar me-1 text-primary"></i>
+                        <strong><?php echo htmlspecialchars(\Portal\Core\I18n::eventSpanWords((string) $event['startDateTime'], $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1), ENT_QUOTES, 'UTF-8'); ?></strong>
+                    </p>
+                    <p class="mb-0 small text-muted">
+                        Timezone: <?php echo htmlspecialchars($event['timezone'], ENT_QUOTES, 'UTF-8'); ?>
+                    </p>
+                    <?php if ($registrationOpen === true): ?>
+                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event/register') . '?slug=' . urlencode($slug), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-primary mt-2" data-event-register>
+                            <i class="fa-solid fa-user-plus me-1"></i> Register
+                        </a>
+                    <?php endif; ?>
+                    <!-- 📅 Add to calendar link -->
+                    <a href="<?php echo htmlspecialchars(Site::url('calendar/export'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $event['eventID']; ?>" class="btn btn-sm btn-outline-primary mt-2">
+                        <i class="fa-solid fa-calendar-plus me-1"></i> Add to Calendar
+                    </a>
+                </div>
+            </div>
+
+            <!-- 🎥 Online meeting (Zoom / Microsoft Teams) -->
+            <?php if ($showMeetingCard === true): ?>
+                <div class="card mb-4" data-event-online-meeting>
+                    <div class="card-header"><h5 class="mb-0"><i class="fa-solid fa-video me-2"></i>Online meeting</h5></div>
+                    <div class="card-body">
+                        <?php foreach ([
+                            ['zoom', 'Zoom', 'fa-solid fa-video', $zoomOn, $zoomMeeting, 'calendar/zoom-create', 'calendar/zoom-remove'],
+                            ['teams', 'Microsoft Teams', 'fa-brands fa-microsoft', $teamsOn, $teamsMeeting, 'calendar/teams-create', 'calendar/teams-remove'],
+                        ] as [$mKey, $mName, $mIcon, $mOn, $mRow, $mCreate, $mRemove]): ?>
+                            <?php if ($mRow !== null && (string) ($mRow['joinUrl'] ?? '') !== ''): ?>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                    <a href="<?php echo htmlspecialchars((string) $mRow['joinUrl'], ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-primary" target="_blank" rel="noopener noreferrer">
+                                        <i class="<?php echo htmlspecialchars($mIcon, ENT_QUOTES, 'UTF-8'); ?> me-1"></i>Join on <?php echo htmlspecialchars($mName, ENT_QUOTES, 'UTF-8'); ?>
+                                    </a>
+                                    <?php if ($canManageMeeting === true): ?>
+                                        <form method="post" action="<?php echo htmlspecialchars(Site::url($mRemove), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Remove the <?php echo htmlspecialchars($mName, ENT_QUOTES, 'UTF-8'); ?> meeting from this event?">Remove</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            <?php elseif ($canManageMeeting === true && $mOn === true): ?>
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url($mCreate), ENT_QUOTES, 'UTF-8'); ?>" class="mb-2">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">
+                                        <i class="<?php echo htmlspecialchars($mIcon, ENT_QUOTES, 'UTF-8'); ?> me-1"></i>Add a <?php echo htmlspecialchars($mName, ENT_QUOTES, 'UTF-8'); ?> meeting
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                        <?php if ($canManageMeeting === true && $teamsOn === true && $teamsMeeting === null): ?>
+                            <p class="small text-muted mb-0">A Teams meeting is created in your own Microsoft account. Connect it once on
+                                <a href="<?php echo htmlspecialchars(Site::url('account/integrations/teams'), ENT_QUOTES, 'UTF-8'); ?>">My Account, Microsoft Teams</a>.</p>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <!-- 🎟️ RSVP -->
+            <?php if (Auth::check() === true && $rsvpEnabled === true): ?>
+                <div class="card mb-4">
+                    <div class="card-header"><h5 class="mb-0"><i class="fa-solid fa-user-check me-2"></i>RSVP</h5></div>
+                    <div class="card-body">
+                        <?php
+                        $totalGoing = $rsvpCounts['going'] + $rsvpCounts['maybe'];
+                        $capacity   = $event['capacity'] !== null ? (int) $event['capacity'] : null;
+                        $atCapacity = ($capacity !== null && $rsvpCounts['going'] >= $capacity);
+                        ?>
+                        <?php
+                        // 👁️ #514 part P2 — at "title, date and time only" the
+                        //    counts and the capacity line are not printed (owner
+                        //    answer 8); the viewer's own answer and the buttons
+                        //    below stay.
+                        if ($canSeeFull === true): ?>
+                        <!-- 📊 Counts -->
+                        <div class="d-flex gap-3 mb-3 text-center">
+                            <div>
+                                <div class="fw-bold text-success"><?php echo $rsvpCounts['going']; ?></div>
+                                <small class="text-muted">Going</small>
+                            </div>
+                            <div>
+                                <div class="fw-bold text-warning"><?php echo $rsvpCounts['maybe']; ?></div>
+                                <small class="text-muted">Maybe</small>
+                            </div>
+                            <div>
+                                <div class="fw-bold text-secondary"><?php echo $rsvpCounts['not_going']; ?></div>
+                                <small class="text-muted">Can't go</small>
+                            </div>
+                        </div>
+
+                        <?php if ($capacity !== null): ?>
+                            <p class="small text-muted mb-3">
+                                <i class="fa-solid fa-users me-1"></i>Capacity: <?php echo $rsvpCounts['going']; ?>/<?php echo $capacity; ?>
+                                <?php if ($atCapacity === true && $userRsvp !== 'going'): ?>
+                                    <span class="badge bg-danger ms-1">Full</span>
+                                <?php endif; ?>
+                            </p>
+                        <?php endif; ?>
+                        <?php endif; // canSeeFull: counts and capacity ?>
+
+                        <!-- 🎯 Current status -->
+                        <?php if ($userRsvp !== null): ?>
+                            <?php
+                            $statusLabels = ['going' => 'Going', 'maybe' => 'Maybe', 'not_going' => "Can't go"];
+                            $statusColors = ['going' => 'success', 'maybe' => 'warning', 'not_going' => 'secondary'];
+                            ?>
+                            <p class="mb-3">
+                                Your RSVP: <span class="badge bg-<?php echo $statusColors[$userRsvp] ?? 'secondary'; ?>">
+                                    <?php echo htmlspecialchars($statusLabels[$userRsvp] ?? $userRsvp, ENT_QUOTES, 'UTF-8'); ?>
+                                </span>
+                            </p>
+                        <?php endif; ?>
+
+                        <?php if (array_filter($rsvpNames) !== []): ?>
+                            <details class="small mb-3" data-rsvp-names>
+                                <summary>Who has answered (only administrators see this)</summary>
+                                <?php foreach (['going' => 'Going', 'maybe' => 'Maybe', 'not_going' => "Can't go"] as $nameKey => $nameLabel): ?>
+                                    <?php if ($rsvpNames[$nameKey] !== []): ?>
+                                        <p class="mb-1 mt-2"><strong><?php echo $nameLabel; ?>:</strong>
+                                            <?php echo htmlspecialchars(implode(', ', $rsvpNames[$nameKey]), ENT_QUOTES, 'UTF-8'); ?></p>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endif; ?>
+
+                        <?php if ($eventIsOver === true): ?>
+                            <p class="small text-muted mb-0" data-rsvp-over>This event is over, so it is not taking answers.</p>
+                        <?php else: ?>
+                        <?php
+                        // 🔘 All three answers, always, full width (#1238). The one
+                        //    already given is shown pressed and is NOT a submit
+                        //    button, so tapping it again posts nothing.
+                        $answerButtons = [
+                            'going'     => ['Going', 'fa-check', 'success'],
+                            'maybe'     => ['Maybe', 'fa-question', 'warning'],
+                            'not_going' => ["Can't go", 'fa-xmark', 'secondary'],
+                        ];
+                        ?>
+                        <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/rsvp'), ENT_QUOTES, 'UTF-8'); ?>" class="d-grid gap-2" data-rsvp-form>
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
+                            <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">
+
+                            <?php foreach ($answerButtons as $answer => [$answerLabel, $answerIcon, $answerColour]): ?>
+                                <?php $isMine = $userRsvp === $answer; ?>
+                                <button <?php echo $isMine === true ? 'type="button"' : 'type="submit" name="response" value="' . $answer . '"'; ?>
+                                        class="btn <?php echo $isMine === true ? 'btn-' . $answerColour . ' active' : 'btn-outline-' . $answerColour; ?>"
+                                        aria-pressed="<?php echo $isMine === true ? 'true' : 'false'; ?>"
+                                        <?php echo ($answer === 'going' && $atCapacity === true && $isMine === false) ? 'disabled title="Event is at full capacity"' : ''; ?>>
+                                    <i class="fa-solid <?php echo $answerIcon; ?> me-1" aria-hidden="true"></i><?php echo htmlspecialchars($answerLabel, ENT_QUOTES, 'UTF-8'); ?>
+                                </button>
+                            <?php endforeach; ?>
+
+                            <?php if ($userRsvp !== null): ?>
+                                <button type="submit" name="response" value="cancel" class="btn btn-link link-secondary">
+                                    Clear my answer
+                                </button>
+                            <?php endif; ?>
+                        </form>
+                        <?php endif; // over ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+
         <!-- 📋 Main content -->
-        <div class="col-12 col-lg-8">
+        <div class="col-12 col-lg-8 float-lg-start">
             <!-- 📝 Description -->
             <?php if ($event['description'] !== null && $event['description'] !== ''): ?>
                 <div class="mb-4">
@@ -929,7 +1193,7 @@ endif;
                                         <div class="small text-muted mt-1"><?php echo htmlspecialchars(mb_substr((string) $doc['description'], 0, 200), ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                     <div class="small text-muted">
-                                        <?php if ($doc['fileSize'] !== null): ?>
+                                        <?php if ($doc['fileSize'] !== null && (int) $doc['fileSize'] > 0): ?>
                                             <i class="fa-solid fa-database me-1"></i><?php echo round((int) $doc['fileSize'] / 1024); ?> KB
                                             &middot;
                                         <?php endif; ?>
@@ -1005,37 +1269,8 @@ endif;
             <?php endif; ?>
         </div>
 
-        <!-- 📌 Sidebar -->
-        <div class="col-12 col-lg-4">
-            <!-- 📅 Date & Time card -->
-            <div class="card mb-4">
-                <div class="card-header"><h5 class="mb-0"><i class="fa-regular fa-clock me-2"></i>When</h5></div>
-                <div class="card-body">
-                    <?php
-                    // 🗓️ One sentence for the whole span, last day included.
-                    //    This printed the first date and two times, so a
-                    //    weekend away read "Friday, 18:00 - 15:00".
-                    //    eventSpanWords() builds no moment (#777).
-                    ?>
-                    <p class="mb-1" data-event-when>
-                        <i class="fa-regular fa-calendar me-1 text-primary"></i>
-                        <strong><?php echo htmlspecialchars(\Portal\Core\I18n::eventSpanWords((string) $event['startDateTime'], $event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, (int) $event['isAllDay'] === 1), ENT_QUOTES, 'UTF-8'); ?></strong>
-                    </p>
-                    <p class="mb-0 small text-muted">
-                        Timezone: <?php echo htmlspecialchars($event['timezone'], ENT_QUOTES, 'UTF-8'); ?>
-                    </p>
-                    <?php if ($registrationOpen === true): ?>
-                        <a href="<?php echo htmlspecialchars(Site::url('calendar/event/register') . '?slug=' . urlencode($slug), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-primary mt-2" data-event-register>
-                            <i class="fa-solid fa-user-plus me-1"></i> Register
-                        </a>
-                    <?php endif; ?>
-                    <!-- 📅 Add to calendar link -->
-                    <a href="<?php echo htmlspecialchars(Site::url('calendar/export'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $event['eventID']; ?>" class="btn btn-sm btn-outline-primary mt-2">
-                        <i class="fa-solid fa-calendar-plus me-1"></i> Add to Calendar
-                    </a>
-                </div>
-            </div>
-
+        <!-- 📌 Sidebar, the rest -->
+        <div class="col-12 col-lg-4 float-lg-end">
             <!-- 📍 Location card -->
             <?php
             $hasLocationInfo = ($event['locationName'] ?? '') !== ''
@@ -1121,112 +1356,6 @@ endif;
                 </div>
             <?php endif; ?>
 
-            <!-- 🎟️ RSVP -->
-            <?php if (Auth::check() === true && $rsvpEnabled === true): ?>
-                <div class="card mb-4">
-                    <div class="card-header"><h5 class="mb-0"><i class="fa-solid fa-user-check me-2"></i>RSVP</h5></div>
-                    <div class="card-body">
-                        <?php
-                        $totalGoing = $rsvpCounts['going'] + $rsvpCounts['maybe'];
-                        $capacity   = $event['capacity'] !== null ? (int) $event['capacity'] : null;
-                        $atCapacity = ($capacity !== null && $rsvpCounts['going'] >= $capacity);
-                        ?>
-                        <?php
-                        // 👁️ #514 part P2 — at "title, date and time only" the
-                        //    counts and the capacity line are not printed (owner
-                        //    answer 8); the viewer's own answer and the buttons
-                        //    below stay.
-                        if ($canSeeFull === true): ?>
-                        <!-- 📊 Counts -->
-                        <div class="d-flex gap-3 mb-3 text-center">
-                            <div>
-                                <div class="fw-bold text-success"><?php echo $rsvpCounts['going']; ?></div>
-                                <small class="text-muted">Going</small>
-                            </div>
-                            <div>
-                                <div class="fw-bold text-warning"><?php echo $rsvpCounts['maybe']; ?></div>
-                                <small class="text-muted">Maybe</small>
-                            </div>
-                            <div>
-                                <div class="fw-bold text-secondary"><?php echo $rsvpCounts['not_going']; ?></div>
-                                <small class="text-muted">Not Going</small>
-                            </div>
-                        </div>
-
-                        <?php if ($capacity !== null): ?>
-                            <p class="small text-muted mb-3">
-                                <i class="fa-solid fa-users me-1"></i>Capacity: <?php echo $rsvpCounts['going']; ?>/<?php echo $capacity; ?>
-                                <?php if ($atCapacity === true && $userRsvp !== 'going'): ?>
-                                    <span class="badge bg-danger ms-1">Full</span>
-                                <?php endif; ?>
-                            </p>
-                        <?php endif; ?>
-                        <?php endif; // canSeeFull: counts and capacity ?>
-
-                        <!-- 🎯 Current status -->
-                        <?php if ($userRsvp !== null): ?>
-                            <?php
-                            $statusLabels = ['going' => 'Going', 'maybe' => 'Maybe', 'not_going' => 'Not Going'];
-                            $statusColors = ['going' => 'success', 'maybe' => 'warning', 'not_going' => 'secondary'];
-                            ?>
-                            <p class="mb-3">
-                                Your RSVP: <span class="badge bg-<?php echo $statusColors[$userRsvp] ?? 'secondary'; ?>">
-                                    <?php echo htmlspecialchars($statusLabels[$userRsvp] ?? $userRsvp, ENT_QUOTES, 'UTF-8'); ?>
-                                </span>
-                            </p>
-                        <?php endif; ?>
-
-                        <?php if (array_filter($rsvpNames) !== []): ?>
-                            <details class="small mb-3" data-rsvp-names>
-                                <summary>Who has answered (only administrators see this)</summary>
-                                <?php foreach (['going' => 'Going', 'maybe' => 'Maybe', 'not_going' => 'Not going'] as $nameKey => $nameLabel): ?>
-                                    <?php if ($rsvpNames[$nameKey] !== []): ?>
-                                        <p class="mb-1 mt-2"><strong><?php echo $nameLabel; ?>:</strong>
-                                            <?php echo htmlspecialchars(implode(', ', $rsvpNames[$nameKey]), ENT_QUOTES, 'UTF-8'); ?></p>
-                                    <?php endif; ?>
-                                <?php endforeach; ?>
-                            </details>
-                        <?php endif; ?>
-
-                        <?php if ($eventIsOver === true): ?>
-                            <p class="small text-muted mb-0" data-rsvp-over>This event is over, so it is not taking answers.</p>
-                        <?php else: ?>
-                        <!-- 🔘 RSVP buttons -->
-                        <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/rsvp'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex flex-wrap gap-2">
-                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
-                            <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
-                            <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">
-
-                            <?php if ($userRsvp !== 'going'): ?>
-                                <button type="submit" name="response" value="going"
-                                        class="btn btn-sm btn-outline-success"
-                                        <?php echo ($atCapacity === true ? 'disabled title="Event is at full capacity"' : ''); ?>>
-                                    <i class="fa-solid fa-check me-1"></i>Going
-                                </button>
-                            <?php endif; ?>
-
-                            <?php if ($userRsvp !== 'maybe'): ?>
-                                <button type="submit" name="response" value="maybe" class="btn btn-sm btn-outline-warning">
-                                    <i class="fa-solid fa-question me-1"></i>Maybe
-                                </button>
-                            <?php endif; ?>
-
-                            <?php if ($userRsvp !== 'not_going'): ?>
-                                <button type="submit" name="response" value="not_going" class="btn btn-sm btn-outline-secondary">
-                                    <i class="fa-solid fa-xmark me-1"></i>Not Going
-                                </button>
-                            <?php endif; ?>
-
-                            <?php if ($userRsvp !== null): ?>
-                                <button type="submit" name="response" value="cancel" class="btn btn-sm btn-outline-danger">
-                                    <i class="fa-solid fa-trash me-1"></i>Cancel
-                                </button>
-                            <?php endif; ?>
-                        </form>
-                        <?php endif; // over ?>
-                    </div>
-                </div>
-            <?php endif; ?>
         </div>
     </div>
 </article>

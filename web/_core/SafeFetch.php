@@ -746,6 +746,40 @@ final class SafeFetch
      */
     public static function post(string $url, string $body, array $headers, array $opts): array
     {
+        return self::request('POST', $url, $body, $headers, $opts);
+    }
+
+    /**
+     * 🗑️ Send ONE `DELETE` request with no body (Mailercloud contact removal).
+     * Exactly the same checks as `post()` -- same options, same header rule,
+     * where the address LEADS is judged at the moment of sending, one hop,
+     * no redirect, nothing of the reply kept -- because both go through
+     * `request()`. The only difference is the method. It exists because a
+     * member who leaves a mailing list must be removed from the outside
+     * company's copy, and that service removes by `DELETE` alone. No other
+     * method is offered: `request()` is private and accepts only these two.
+     *
+     * @param list<string> $headers
+     * @param array{maxBytes?: int, timeoutSeconds?: int, connectTimeoutSeconds?: int, httpsOnly?: bool, anyPort?: bool} $opts
+     * @return array{ok: bool, status: int, bytes: int, message: string, reason: string, capped: bool}
+     */
+    public static function delete(string $url, array $headers, array $opts): array
+    {
+        return self::request('DELETE', $url, '', $headers, $opts);
+    }
+
+    /**
+     * The one sender behind `post()` and `delete()`; see those.
+     *
+     * @param list<string> $headers
+     * @param array<string, mixed> $opts
+     * @return array{ok: bool, status: int, bytes: int, message: string, reason: string, capped: bool}
+     */
+    private static function request(string $method, string $url, string $body, array $headers, array $opts): array
+    {
+        if ($method !== 'POST' && $method !== 'DELETE') {
+            throw new \InvalidArgumentException('SafeFetch::request(): only POST and DELETE are sent.');
+        }
         foreach (array_keys($opts) as $name) {
             if (array_key_exists((string) $name, self::POST_OPTIONS) === false) {
                 throw new \InvalidArgumentException('SafeFetch::post(): unknown option "' . $name . '".');
@@ -802,7 +836,7 @@ final class SafeFetch
             $o,
             $o['timeoutSeconds'] * 1000,
             $state,
-            ['body' => $body, 'headers' => array_values($headers)]
+            ['body' => $body, 'headers' => array_values($headers), 'method' => $method]
         );
         if ($handle === null) {
             return self::sent(false, 0, 0, self::MSG_UNREACHABLE, 'unreachable', false);
@@ -1378,7 +1412,12 @@ final class SafeFetch
         // 📤 A send: the method and the body. This class's own User-Agent
         //    only for a download — a send's caller names its own (#615).
         if ($isSend === true) {
-            if (curl_setopt($handle, CURLOPT_POST, true) === false
+            if (($send['method'] ?? 'POST') === 'DELETE') {
+                // 🗑️ No body: the method alone says what is asked.
+                if (curl_setopt($handle, CURLOPT_CUSTOMREQUEST, 'DELETE') === false) {
+                    return null;
+                }
+            } elseif (curl_setopt($handle, CURLOPT_POST, true) === false
                 || curl_setopt($handle, CURLOPT_POSTFIELDS, $send['body']) === false
             ) {
                 return null;

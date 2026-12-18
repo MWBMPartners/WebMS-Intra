@@ -7,16 +7,23 @@
  * D-215 (the owner, 17 November 2026): the browsable API documentation page
  * (`/api-docs`) and the description of every API address (`/openapi.json`) are
  * for signed-in administrators and people holding an API key, and nobody else.
- * The rule is `Portal\Core\ApiDescriptionAccess`; this test drives it over real
- * HTTP against a copy of `web/`, as a visitor, a member, an organisation's
- * administrator, a global administrator and five kinds of API key.
+ * D-250 (17 December 2026) widened that: the documentation is its own app
+ * (`api-docs.enabled`, shipped on) and a signed-in person holding the
+ * permission "Read the API documentation" (the `api_user` role) may read both
+ * too. The rule is `Portal\Core\ApiDescriptionAccess`; this test drives it over
+ * real HTTP against a copy of `web/`, as a visitor, a member, a member holding
+ * the API User role, an organisation's administrator, a global administrator and
+ * five kinds of API key, with the app switched on and then off.
  *
  * WHAT IT CHECKS
  * --------------
- *   C  the rule as a TABLE: all 32 combinations of its five yes/no facts,
- *      compared with a table written out by hand below (never worked out from
- *      the class: a table copied from the thing it tests tests nothing). It
- *      needs no server and runs first.
+ *   C  the rule as a TABLE: all 128 combinations of its seven yes/no facts.
+ *      The 32 combinations where nobody is designated and the app is on are a
+ *      table written out by hand below (never worked out from the class: a
+ *      table copied from the thing it tests tests nothing); the rest are a few
+ *      hand-written anchor rows and an ORACLE, written as a plain list of
+ *      sentences in a different shape from the class, and the whole 128 are
+ *      compared with the class. It needs no server and runs first.
  *   A  the PAGE, on three spellings of its address, each judged separately:
  *      `/api-docs/` and `/api-docs/index.php` (the web server runs the page
  *      itself, with nothing loaded) and `/api-docs//` (a server that hands
@@ -74,6 +81,7 @@ declare(strict_types=1);
 const U_MEMBER = 939001; // a member of the default organisation, no administrator flag
 const U_ORGADM = 939002; // an administrator of the default organisation only
 const U_GLOBAL = 939003; // a global administrator
+const U_DESIGNEE = 939004; // a member of the default organisation holding ONLY the API User role (D-250)
 const KEY_NAME = 'selftest apidesc';
 const BAD_WORDS = 'Invalid or expired API key';
 
@@ -161,44 +169,110 @@ function q(string $sql, string $types = '', array $params = []): array
 // C. THE RULE AS A TABLE (no server)
 // =============================================================================
 /**
- * [page?, key sent?, key valid?, signed in?, administrator?, the verdict]. WRITTEN OUT BY HAND, on purpose.
+ * [page?, key sent?, key valid?, signed in?, administrator?, designated?, app on?, the verdict]. WRITTEN OUT BY HAND, on
+ * purpose. These 32 rows are the ones where nobody is designated and the app is on, which is the rule D-215 wrote.
  * Read as: the page decides on the session alone (a key is ignored); the description lets a SENT key decide
  * alone, and otherwise wants a signed-in administrator; a signed-out visitor to the page is sent to sign in.
  */
 const TABLE = [
-    [true, false, false, false, false, 'sign-in'],
-    [true, false, false, false, true, 'sign-in'],
-    [true, false, false, true, false, 'not-found'],
-    [true, false, false, true, true, 'allow'],
-    [true, false, true, false, false, 'sign-in'],
-    [true, false, true, false, true, 'sign-in'],
-    [true, false, true, true, false, 'not-found'],
-    [true, false, true, true, true, 'allow'],
-    [true, true, false, false, false, 'sign-in'],
-    [true, true, false, false, true, 'sign-in'],
-    [true, true, false, true, false, 'not-found'],
-    [true, true, false, true, true, 'allow'],
-    [true, true, true, false, false, 'sign-in'],
-    [true, true, true, false, true, 'sign-in'],
-    [true, true, true, true, false, 'not-found'],
-    [true, true, true, true, true, 'allow'],
-    [false, false, false, false, false, 'not-found'],
-    [false, false, false, false, true, 'not-found'],
-    [false, false, false, true, false, 'not-found'],
-    [false, false, false, true, true, 'allow'],
-    [false, false, true, false, false, 'not-found'],
-    [false, false, true, false, true, 'not-found'],
-    [false, false, true, true, false, 'not-found'],
-    [false, false, true, true, true, 'allow'],
-    [false, true, false, false, false, 'bad-key'],
-    [false, true, false, false, true, 'bad-key'],
-    [false, true, false, true, false, 'bad-key'],
-    [false, true, false, true, true, 'bad-key'],
-    [false, true, true, false, false, 'allow'],
-    [false, true, true, false, true, 'allow'],
-    [false, true, true, true, false, 'allow'],
-    [false, true, true, true, true, 'allow'],
+    [true, false, false, false, false, false, true, 'sign-in'],
+    [true, false, false, false, true, false, true, 'sign-in'],
+    [true, false, false, true, false, false, true, 'not-found'],
+    [true, false, false, true, true, false, true, 'allow'],
+    [true, false, true, false, false, false, true, 'sign-in'],
+    [true, false, true, false, true, false, true, 'sign-in'],
+    [true, false, true, true, false, false, true, 'not-found'],
+    [true, false, true, true, true, false, true, 'allow'],
+    [true, true, false, false, false, false, true, 'sign-in'],
+    [true, true, false, false, true, false, true, 'sign-in'],
+    [true, true, false, true, false, false, true, 'not-found'],
+    [true, true, false, true, true, false, true, 'allow'],
+    [true, true, true, false, false, false, true, 'sign-in'],
+    [true, true, true, false, true, false, true, 'sign-in'],
+    [true, true, true, true, false, false, true, 'not-found'],
+    [true, true, true, true, true, false, true, 'allow'],
+    [false, false, false, false, false, false, true, 'not-found'],
+    [false, false, false, false, true, false, true, 'not-found'],
+    [false, false, false, true, false, false, true, 'not-found'],
+    [false, false, false, true, true, false, true, 'allow'],
+    [false, false, true, false, false, false, true, 'not-found'],
+    [false, false, true, false, true, false, true, 'not-found'],
+    [false, false, true, true, false, false, true, 'not-found'],
+    [false, false, true, true, true, false, true, 'allow'],
+    [false, true, false, false, false, false, true, 'bad-key'],
+    [false, true, false, false, true, false, true, 'bad-key'],
+    [false, true, false, true, false, false, true, 'bad-key'],
+    [false, true, false, true, true, false, true, 'bad-key'],
+    [false, true, true, false, false, false, true, 'allow'],
+    [false, true, true, false, true, false, true, 'allow'],
+    [false, true, true, true, false, false, true, 'allow'],
+    [false, true, true, true, true, false, true, 'allow'],
 ];
+
+/**
+ * D-250's rows, WRITTEN OUT BY HAND: [page?, key sent?, key valid?, signed in?, administrator?, designated?, app on?, verdict].
+ */
+const ANCHORS = [
+    // A designated person, signed in, app on: both addresses open.
+    [true, false, false, true, false, true, true, 'allow'],
+    [false, false, false, true, false, true, true, 'allow'],
+    // Designated but NOT signed in is nothing (the fact only counts for somebody signed in).
+    [true, false, false, false, false, true, true, 'sign-in'],
+    [false, false, false, false, false, true, true, 'not-found'],
+    // The app off: the page and the signed-in way in do not exist for anybody, an administrator or a designated person included.
+    [true, false, false, true, true, false, false, 'not-found'],
+    [true, false, false, true, false, true, false, 'not-found'],
+    [true, false, false, false, false, false, false, 'not-found'], // a visitor is not sent to sign in to something that is not there
+    [false, false, false, true, true, true, false, 'not-found'],
+    [false, false, false, true, false, true, false, 'not-found'],
+    // …but a key sent to the description is NOT touched by the app switch.
+    [false, true, true, false, false, false, false, 'allow'],
+    [false, true, false, false, false, false, false, 'bad-key'],
+    [false, true, true, true, false, false, false, 'allow'],
+    // A designated person who also sends a bad key is judged by the key.
+    [false, true, false, true, false, true, true, 'bad-key'],
+];
+
+/**
+ * The same rule as the class, said as a list of sentences in the order a person would read them, and not in the
+ * class's own shape. Used for ALL 128 combinations. The hand-written rows above pin it, so it cannot drift with the class.
+ */
+function oracle(bool $page, bool $keySent, bool $keyValid, bool $in, bool $admin, bool $designated, bool $appOn): string
+{
+    $keyDecides = $page === false && $keySent === true;
+    $mayRead    = $in === true && ($admin === true || $designated === true);
+    if ($keyDecides === true) {
+        return $keyValid === true ? 'allow' : 'bad-key';
+    }
+    if ($appOn === false) {
+        return 'not-found';
+    }
+    if ($mayRead === true) {
+        return 'allow';
+    }
+
+    return ($page === true && $in === false) ? 'sign-in' : 'not-found';
+}
+
+/**
+ * All 128 combinations as rows, each with the oracle's answer.
+ *
+ * @return list<array{0:bool,1:bool,2:bool,3:bool,4:bool,5:bool,6:bool,7:string}>
+ */
+function allRows(): array
+{
+    $rows = [];
+    for ($n = 0; $n < 128; $n++) {
+        $f = [];
+        for ($bit = 6; $bit >= 0; $bit--) {
+            $f[] = (($n >> $bit) & 1) === 1;
+        }
+        $f[] = oracle(...$f);
+        $rows[] = $f;
+    }
+
+    return $rows;
+}
 
 /**
  * Ask a class FILE what verdict() says for each row, in a separate PHP process (so the same function can judge
@@ -207,13 +281,13 @@ const TABLE = [
  *
  * @return array{verdicts:list<string>, constants:list<string>}|null
  */
-function askClass(string $file): ?array
+function askClass(string $file, array $rows): ?array
 {
     $code = 'require $argv[1]; $o = []; foreach (json_decode($argv[2], true) as $r) { '
-        . '$o[] = \Portal\Core\ApiDescriptionAccess::verdict($r[0], $r[1], $r[2], $r[3], $r[4]); } '
+        . '$o[] = \Portal\Core\ApiDescriptionAccess::verdict($r[0], $r[1], $r[2], $r[3], $r[4], $r[5], $r[6]); } '
         . 'echo json_encode(["verdicts" => $o, "constants" => [\Portal\Core\ApiDescriptionAccess::ALLOW, '
         . '\Portal\Core\ApiDescriptionAccess::SIGN_IN, \Portal\Core\ApiDescriptionAccess::NOT_FOUND, \Portal\Core\ApiDescriptionAccess::BAD_KEY]]);';
-    $run = proc_open([PHP_BINARY, '-r', $code, '--', $file, json_encode(TABLE)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $run = proc_open([PHP_BINARY, '-r', $code, '--', $file, json_encode($rows)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (is_resource($run) === false) {
         return null;
     }
@@ -229,14 +303,15 @@ function askClass(string $file): ?array
 /** Rows of TABLE where the class at $file disagrees, as words; null when it could not be asked. */
 function tableProblems(string $file): ?array
 {
-    $answer = askClass($file);
-    if ($answer === null || count($answer['verdicts']) !== count(TABLE)) {
+    $rows   = array_merge(TABLE, ANCHORS, allRows());
+    $answer = askClass($file, $rows);
+    if ($answer === null || count($answer['verdicts']) !== count($rows)) {
         return null;
     }
     $bad = [];
-    foreach (TABLE as $i => $row) {
-        if ($answer['verdicts'][$i] !== $row[5]) {
-            $bad[] = 'row ' . ($i + 1) . ' ' . json_encode(array_slice($row, 0, 5)) . ' expected ' . $row[5] . ' got ' . $answer['verdicts'][$i];
+    foreach ($rows as $i => $row) {
+        if ($answer['verdicts'][$i] !== $row[7]) {
+            $bad[] = 'row ' . ($i + 1) . ' ' . json_encode(array_slice($row, 0, 7)) . ' expected ' . $row[7] . ' got ' . $answer['verdicts'][$i];
         }
     }
     if ($answer['constants'] !== ['allow', 'sign-in', 'not-found', 'bad-key']) {
@@ -247,11 +322,20 @@ function tableProblems(string $file): ?array
 }
 
 echo "Who may read the API description and the API documentation page — self-test (#1131, D-215)\n";
-head('C. The rule as a table: every combination of its five facts');
+head('C. The rule as a table: every combination of its seven facts');
 $combos = count(TABLE);
-ok('C01 the hand-written table holds all 32 combinations, each exactly once', $combos === 32 && count(array_unique(array_map(static fn (array $r): string => json_encode(array_slice($r, 0, 5)), TABLE))) === 32);
+ok('C01 the hand-written table holds the 32 combinations where nobody is designated and the app is on, each exactly once', $combos === 32 && count(array_unique(array_map(static fn (array $r): string => json_encode(array_slice($r, 0, 7)), TABLE))) === 32);
+// The oracle must agree with every hand-written row, or it is not the rule the owner described.
+$oracleBad = [];
+foreach (array_merge(TABLE, ANCHORS) as $i => $row) {
+    if (oracle(...array_slice($row, 0, 7)) !== $row[7]) {
+        $oracleBad[] = 'row ' . ($i + 1) . ' ' . json_encode($row);
+    }
+}
+ok('C01b the oracle agrees with every hand-written row (' . count(TABLE) . ' and ' . count(ANCHORS) . ')', $oracleBad === [], implode('; ', $oracleBad));
+ok('C01c the oracle covers all 128 combinations of seven yes/no facts, each exactly once', count(array_unique(array_map(static fn (array $r): string => json_encode(array_slice($r, 0, 7)), allRows()))) === 128);
 $bad = tableProblems($webSrc . $sep . '_core' . $sep . 'ApiDescriptionAccess.php');
-ok('C02 ApiDescriptionAccess::verdict() agrees with the table on all 32, and its four words are allow, sign-in, not-found and bad-key', $bad === [], $bad === null ? 'the class could not be asked' : implode('; ', $bad));
+ok('C02 ApiDescriptionAccess::verdict() agrees with the hand-written rows and the oracle on every combination, and its four words are allow, sign-in, not-found and bad-key', $bad === [], $bad === null ? 'the class could not be asked' : implode('; ', $bad));
 
 // =============================================================================
 // 🏗️ The world, the scratch copy and the server
@@ -303,6 +387,7 @@ function removeWorld(): void
 {
     q('DELETE FROM `tblApiKeys` WHERE `name` LIKE ?', 's', [KEY_NAME . '%']);
     q('DELETE FROM `tblActivityLogs` WHERE `userID` BETWEEN 939001 AND 939099');
+    q('DELETE FROM `tblUserRoles` WHERE `userID` BETWEEN 939001 AND 939099');
     q('DELETE FROM `tblUserSites` WHERE `userID` BETWEEN 939001 AND 939099');
     q('DELETE FROM `tblLocalAccounts` WHERE `userID` BETWEEN 939001 AND 939099');
     q('DELETE FROM `tblUsers` WHERE `userID` BETWEEN 939001 AND 939099');
@@ -340,7 +425,7 @@ register_shutdown_function('cleanup');
 if (portAnswers($port) === true) {
     refuse("something already answers on port {$port}; this test never drives a server it did not start");
 }
-$wanted = ['multisite.enabled' => 'false', 'portal.maintenance.active' => '0'];
+$wanted = ['multisite.enabled' => 'false', 'portal.maintenance.active' => '0', 'api-docs.enabled' => '1'];
 foreach ($wanted as $key => $value) {
     $rows = q('SELECT `settingID`, `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', [$key]);
     if (count($rows) !== 1) {
@@ -358,6 +443,7 @@ $people = [
     'member' => [U_MEMBER, 0, 0, 0],
     'orgadm' => [U_ORGADM, 0, 0, 1],
     'global' => [U_GLOBAL, 1, 0, 0],
+    'designee' => [U_DESIGNEE, 0, 0, 0],
 ];
 $password = bin2hex(random_bytes(12)) . 'Aa1!';
 $hash     = password_hash($password, PASSWORD_DEFAULT);
@@ -365,6 +451,20 @@ foreach ($people as $who => [$id, $isAdmin, $isRoot, $siteAdmin]) {
     q('INSERT INTO `tblUsers` (`userID`, `fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`) VALUES (?, ?, ?, 1, ?, ?)', 'issii', [$id, 'Selftest ApiDesc ' . $who, $who . '.apidesc@selftest.invalid', $isAdmin, $isRoot]);
     q('INSERT INTO `tblUserSites` (`userID`, `siteID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, 1, 1, ?, 0)', 'ii', [$id, $siteAdmin]);
     q('INSERT INTO `tblLocalAccounts` (`userID`, `username`, `passwordHash`, `isVerified`) VALUES (?, ?, ?, 1)', 'iss', [$id, 'selftest-apidesc-' . $who, $hash]);
+}
+
+// D-250: the designee holds ONLY the API User role (a member, not an administrator).
+$apiUserRole = q('SELECT `roleID` FROM `tblRoles` WHERE `siteID` = 1 AND `roleKey` = ?', 's', ['api_user']);
+if (count($apiUserRole) !== 1) {
+    refuse('the database holds no standard role api_user for organisation 1 (it must hold web/_sql/full_schema.sql from the D-250 package)');
+}
+q('INSERT INTO `tblUserRoles` (`userID`, `roleID`, `siteID`) VALUES (?, ?, 1)', 'ii', [U_DESIGNEE, (int) $apiUserRole[0]['roleID']]);
+
+/** The app's switch, for the "switched off" checks (the row is put back by cleanup()). */
+function setApiDocsSwitch(string $value): void
+{
+    global $state;
+    q('UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ?', 'si', [$value, (int) $state['settings']['api-docs.enabled']['settingID']]);
 }
 
 /** One API key row. Returns its plaintext. $expires is a SQL date text or null. */
@@ -603,6 +703,11 @@ function suite(): array
         $put("A05{$s}", "a VALID key sent to {$addr} with no session is treated as a visitor: the page is for administrators, and a browser cannot send a key",
             $k['status'] === 302 && str_contains($k['location'], 'login') === true && noSwagger($k) === true, said($k));
     }
+    // A07 (D-250): somebody holding ONLY the API User role gets the page, on all three spellings.
+    foreach (SPELLINGS as $s => $addr) {
+        $d = req($jars['designee'], 'GET', $addr);
+        $put("A07{$s}", "a member holding only the API User role gets the page at {$addr}", isPage($d) === true, said($d));
+    }
     // A06: the come-back works, end to end, through the real sign-in form.
     $first = req('', 'GET', '/api-docs/');
     $come  = $first['location'] !== '' ? signIn('global', $first['location']) : ['jar' => '', 'answer' => $first, 'in' => false];
@@ -637,12 +742,36 @@ function suite(): array
     $put('B10a', 'a member who sends a VALID key gets the description: the key decides', isDescription($mk) === true, said($mk));
     $gk = req($jars['global'], 'GET', '/openapi.json', null, $bearer($keys['unknown']));
     $put('B10b', "a global administrator's session with an UNKNOWN key gets 401: the key decides", badKeyAnswer($gk) === true, said($gk));
+    $dd = req($jars['designee'], 'GET', '/openapi.json');
+    $put('B12', 'a member holding only the API User role gets the description (D-250)', isDescription($dd) === true, said($dd));
     $bad = [];
     foreach (['B03' => $o, 'B04' => $g, 'B05' => $kv, 'B10a' => $mk] as $name => $answer) {
         if (isDescription($answer) === true && forbidsSharedCache($answer) === false) {
             $bad[] = $name;
         }
     }
+    // ---- E. the app switched OFF (D-250) -----------------------------------------------------
+    setApiDocsSwitch('0');
+    try {
+        $offPage = [];
+        foreach (['global' => 'E01', 'designee' => 'E02', 'orgadm' => 'E03'] as $who => $id) {
+            $a = req($jars[$who], 'GET', '/api-docs/');
+            $put($id . 'p', "with the app off, the " . $who . "'s page request gets 404 and no Swagger", is404Page($a) === true && noSwagger($a) === true, said($a));
+            $b = req($jars[$who], 'GET', '/openapi.json');
+            $put($id . 'd', "with the app off, the " . $who . "'s signed-in description request gets 404 and none of the description", $b['status'] === 404 && noDescription($b) === true, said($b));
+        }
+        $a = req('', 'GET', '/api-docs/');
+        $put('E04', 'with the app off, a visitor to the page gets 404, not a sign-in redirect (nothing is there to come back to)', is404Page($a) === true && noSwagger($a) === true, said($a));
+        $a = req('', 'GET', '/openapi.json', null, $bearer($keys['valid']));
+        $put('E05', 'with the app off, a valid API key STILL gets the description: the switch does not touch the key way in', isDescription($a) === true, said($a));
+        $a = req('', 'GET', '/openapi.json', null, $bearer($keys['unknown']));
+        $put('E06', 'with the app off, an unknown key still gets 401', badKeyAnswer($a) === true, said($a));
+    } finally {
+        setApiDocsSwitch('1');
+    }
+    $a = req($jars['designee'], 'GET', '/api-docs/');
+    $put('E07', 'switched back on, the designated member gets the page again', isPage($a) === true, said($a));
+
     $put('B11', 'every answer that carries the description says private and no-store, never public', $bad === [] && isDescription($o) === true, 'Cache-Control wrong on ' . implode(', ', $bad) . ': ' . trim((string) preg_replace('/\s+/', ' ', (string) (preg_match('/^Cache-Control:.*$/mi', $o['head'], $cc) === 1 ? $cc[0] : 'no Cache-Control header'))));
 
     return $r;
@@ -722,8 +851,18 @@ plant('P6', $descFile, [["header('Cache-Control: private, no-store');\necho json
     ['B11'], array_merge($allA, ['B01', 'B02', 'B03', 'B04', 'B05', 'B06']), null, 'the description is allowed into shared caches again');
 plant('P7', $classFile, [['if ($forThePage === false && $keySent === true) {', 'if ($forThePage === true && $keySent === true) {']],
     ['B05', 'B06', 'B07', 'B08', 'B10a', 'B10b'], array_merge($allA, ['B01', 'B02', 'B03', 'B04']), true, 'the rule lets the PAGE take a key and the description ignore one (over HTTP only the description shows it, because enforce() never reports a key for the page; the table is what sees the page half)');
-plant('P8', $classFile, [['if ($signedIn === true && $administrator === true) {', 'if ($signedIn === true && $administrator === true && false) {']],
-    array_merge($ids('A03'), $ids('A04'), ['B03', 'B04']), array_merge($ids('A01'), $ids('A02'), ['B01', 'B02', 'B05', 'B06']), true, '&& false added to the allow condition');
+plant('P8', $classFile, [['if ($signedIn === true && ($administrator === true || $designated === true)) {', 'if ($signedIn === true && ($administrator === true || $designated === true) && false) {']],
+    array_merge($ids('A03'), $ids('A04'), $ids('A07'), ['B03', 'B04', 'B12', 'E07']), array_merge($ids('A01'), $ids('A02'), ['B01', 'B02', 'B05', 'B06']), true, '&& false added to the allow condition');
+plant('P9', $classFile, [['($administrator === true || $designated === true)) {', '($administrator === true)) {']],
+    array_merge($ids('A07'), ['B12', 'E07']), array_merge($ids('A01'), $ids('A02'), $ids('A03'), $ids('A04'), ['B01', 'B02', 'B03', 'B04', 'B05']), true, 'the permission is no longer a way in: only administrators are let in');
+plant('P10', $classFile, [['$designated = $signedIn === true && $administrator === false
+            && App::can(Capabilities::API_DOCS) === true;', '$designated = $signedIn === true;']],
+    array_merge(['A02a', 'A02b', 'A02c', 'B02']), array_merge($ids('A03'), $ids('A07'), ['B03', 'B12']), false, 'every signed-in person counts as designated (fails open: a plain member reads the documentation)');
+plant('P11', $classFile, [['$appOn = $keySent === true || AppRegistry::isEnabled(self::APP) === true;', '$appOn = true;']],
+    ['E01p', 'E01d', 'E02p', 'E02d', 'E03p', 'E03d', 'E04'], array_merge($ids('A03'), $ids('A07'), ['B03', 'B12', 'E05', 'E06', 'E07']), false, 'the app switch is ignored: the page and the signed-in description stay open while the app is off');
+plant('P12', $classFile, [['if ($forThePage === false && $keySent === true) {', 'if ($forThePage === false && $keySent === true && $appOn === true) {'],
+     ['$appOn = $keySent === true || AppRegistry::isEnabled(self::APP) === true;', '$appOn = AppRegistry::isEnabled(self::APP) === true;']],
+    ['E05', 'E06'], array_merge($ids('A03'), $ids('A07'), ['B03', 'B05', 'B12', 'E07']), true, 'the app switch also shuts the API KEY way in, which D-250 says it must not');
 
 // The class file's own plants above also changed what the table sees; the repository's own copy is untouched.
 ok('D99 the repository\'s own files were never touched (the plants are in the scratch copy)', hash_file('sha256', $webSrc . $sep . '_core' . $sep . 'ApiDescriptionAccess.php') === hash_file('sha256', $classFile));

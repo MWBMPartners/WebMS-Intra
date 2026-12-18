@@ -181,6 +181,26 @@ foreach ($allRoles as $r) {
     $roleNamesById[$r['roleID']] = $r['roleName'];
 }
 $holdingsByUser = Roles::holdingsForSite($mysqli, Site::id());
+
+// 🔑👥 Roles that came from a sign-in group (Microsoft or Google), so they can
+//    carry a small badge: what `SsoGroupRoles` wrote down as 'applied'. It
+//    stays quiet when the table is not there yet (files can reach a server
+//    before "Run migrations"); the badge then simply is not drawn.
+$fromGroupRoles = []; // userID => [roleID => true]
+try {
+    $gq = $mysqli->prepare("SELECT `userID`, `roleID` FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `state` = 'applied'");
+    if ($gq !== false) {
+        $gsite = Site::id();
+        $gq->bind_param('i', $gsite);
+        $gq->execute();
+        foreach ($gq->get_result()->fetch_all(MYSQLI_ASSOC) as $g) {
+            $fromGroupRoles[(int) $g['userID']][(int) $g['roleID']] = true;
+        }
+        $gq->close();
+    }
+} catch (\Throwable $e) {
+    $fromGroupRoles = [];
+}
 $userRoles = [];
 foreach ($holdingsByUser as $uid => $held) {
     $userRoles[$uid] = array_values($held);
@@ -275,15 +295,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <i class="fa-solid fa-code-merge"></i>
         </a>
         <?php endif; ?>
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addUserModal">
-            <i class="fa-solid fa-user-plus me-1"></i> Add User
+        <?php // 💌 #1238: inviting is the usual way to add somebody (they choose their own password), so it is the main button. Not drawn while the Invitations app is off: its page would refuse. ?>
+        <?php if (\Portal\Core\AppRegistry::isEnabled('invites') === true): ?>
+        <a href="<?php echo htmlspecialchars(Site::url('invites/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary" data-invite-people>
+            <i class="fa-solid fa-envelope me-1" aria-hidden="true"></i> Invite people
+        </a>
+        <?php endif; ?>
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#addUserModal">
+            <i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i> Add without e-mail
         </button>
     </div>
 </div>
 <noscript>
     <div class="alert alert-warning">
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
-        <strong>JavaScript is disabled.</strong> The Add User and Edit User buttons require JavaScript to open modal dialogs. Enable JavaScript for full user management functionality.
+        <strong>JavaScript is disabled.</strong> The "Add without e-mail" and Edit User buttons require JavaScript to open modal dialogs. Enable JavaScript for full user management functionality.
     </div>
 </noscript>
 
@@ -433,8 +459,8 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
             <div class="col-12 col-md-2">
                 <span class="d-md-none fw-semibold">Roles: </span>
                 <?php if (count($roles) > 0): ?>
-                    <?php foreach ($roles as $role): ?>
-                        <span class="badge bg-secondary me-1"><?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <?php foreach (($holdingsByUser[$uid] ?? []) as $heldRoleId => $role): ?>
+                        <span class="badge bg-secondary me-1"><?php echo htmlspecialchars((string) $role, ENT_QUOTES, 'UTF-8'); ?><?php if (isset($fromGroupRoles[$uid][(int) $heldRoleId]) === true): ?> <i class="fa-solid fa-users-gear ms-1" title="Given by a sign-in group. It is checked again at every sign-in, so removing it by hand only lasts until the next one." aria-label="given by a sign-in group"></i><?php endif; ?></span>
                     <?php endforeach; ?>
                 <?php else: ?>
                     <span class="text-muted small">No roles</span>
@@ -584,7 +610,7 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="create">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="addUserLabel"><i class="fa-solid fa-user-plus me-1"></i> Add New User</h5>
+                    <h5 class="modal-title" id="addUserLabel"><i class="fa-solid fa-user-plus me-1"></i> Add without e-mail</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">

@@ -294,6 +294,18 @@ try {
         [$userId], 'i'
     );
 
+    // 6 (also). Pages of Settings handed to them by name (#1240), in every
+    //    organisation. Their membership rows are only switched off, so the
+    //    foreign key would not remove these, and a rehire must not quietly
+    //    give them back. Before migration 335 has run there is no such table
+    //    and nothing to take away, so that case is not reported as a failure.
+    if (($db->query("SHOW TABLES LIKE 'tblCapabilityUserGrant'")->num_rows ?? 0) > 0) {
+        $run('delete_settings_grants',
+            'DELETE FROM `tblCapabilityUserGrant` WHERE `userID` = ?',
+            [$userId], 'i'
+        );
+    }
+
     // 6a/6b. Remove EVERY user-group and department membership, in EVERY
     //    organisation (#517), flags included — the same reasoning as step 6.
     //    Offboarding is a WHOLE-PORTAL exit, and step 4 above only switches
@@ -464,6 +476,7 @@ if ($committed === true) {
         'end_small_group_memberships' => 'ending small-group memberships',
         'release_small_group_homes'   => 'removing their home from small groups\' meeting places',
         'delete_user_roles'           => 'removing roles',
+        'delete_settings_grants'      => 'taking away the pages of Settings they looked after',
         'delete_user_groups'          => 'removing group memberships',
         'delete_user_depts'           => 'removing department memberships',
         'delete_linked_accounts'      => 'removing Microsoft or Google sign-in links',

@@ -5,6 +5,8 @@
  * Invite Onboarding — public acceptance page 🎟️
  * -----------------------------------------------------------------------------
  * GET  shows the self-registration form pre-filled with the invite's email.
+ *      The username box may be left empty (#1238): one is then made from the
+ *      e-mail address, and the person signs in with their e-mail address.
  * POST creates a tblUsers + tblLocalAccount row, marks the invitation
  *      accepted, signs the user in, redirects to dashboard.
  *
@@ -35,7 +37,9 @@ declare(strict_types=1);
 
 use Portal\Core\AccountMerge;
 use Portal\Core\App;
+use Portal\Core\Asset;
 use Portal\Core\Auth;
+use Portal\Core\BrandColour;
 use Portal\Core\Logger;
 use Portal\Core\Markdown;
 use Portal\Core\Memberships;
@@ -235,6 +239,42 @@ if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['us
 $notCreated = 'Your account could not be created with these details. Try a different username. '
     . 'If you already have an account here, sign in first and then open this link again.';
 
+/**
+ * A sign-in name for somebody who left the username box empty (#1238).
+ *
+ * Made from the part of the invited address before the "@", held to the same
+ * characters a typed username is held to. It never contains "@", so it can
+ * never equal a member's e-mail address (sign-in looks a name up as a username
+ * OR an address), and it is only handed out when no sign-in name and no address
+ * already matches it, compared the way the database compares them (ignoring
+ * capitals). This is a choice of name, not the guarantee: Auth::setPassword()
+ * asks again, and the unique key on the column is what finally decides.
+ */
+$usernameFromAddress = static function (\mysqli $db, string $email): string {
+    $local = strtolower((string) strstr($email, '@', true));
+    $base  = trim(substr((string) preg_replace('/[^a-z0-9._\-]+/', '', $local), 0, 40), '._-');
+    if ($base === '') {
+        $base = 'member';
+    }
+    $stmt = $db->prepare(
+        'SELECT (SELECT COUNT(*) FROM `tblLocalAccounts` WHERE `username` = ?) '
+        . '+ (SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = ?)'
+    );
+    for ($n = 1; $n <= 50; $n++) {
+        $candidate = $n === 1 ? $base : $base . $n;
+        $stmt->bind_param('ss', $candidate, $candidate);
+        $stmt->execute();
+        if ((int) $stmt->get_result()->fetch_row()[0] === 0) {
+            $stmt->close();
+
+            return $candidate;
+        }
+    }
+    $stmt->close();
+
+    return $base . '-' . bin2hex(random_bytes(4));
+};
+
 // What is shown back in the two boxes after a refused submit (never a password).
 $typedName     = is_string($_POST['fullName'] ?? null) === true ? trim($_POST['fullName']) : '';
 $typedUsername = is_string($_POST['username'] ?? null) === true ? trim($_POST['username']) : '';
@@ -257,10 +297,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // so this primary onboarding path needs to as well.
         $pwCheck = ($password !== '') ? Auth::validatePassword($password) : ['valid' => false, 'errors' => ['Password is required.']];
 
-        if ($name === '' || $username === '') {
-            $flash = 'Name and username required.';
+        if ($name === '') {
+            $flash = 'Please tell us your name.';
             $flashType = 'danger';
-        } elseif (preg_match('/^[A-Za-z0-9._\-]{1,50}$/D', $username) !== 1) {
+        } elseif ($username !== '' && preg_match('/^[A-Za-z0-9._\-]{1,50}$/D', $username) !== 1) {
             // 🔒 The same rule the box's own pattern states, now enforced here:
             //    a request need not come from the box. Without it a username
             //    could be another member's e-mail address, and sign-in looks
@@ -400,7 +440,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 //    `prepare()` throws, so that branch was unreachable; but
                 //    the shape is the fault #728 is about, and the refusal
                 //    below is now real rather than implied.
-                $stored = Auth::setPassword($db, $newUserId, $password, $username);
+                //    An empty box means "make one for me" (#1238). If the name
+                //    made was taken in the moment between choosing it and
+                //    storing it, it is tried ONCE more with a random ending. A
+                //    name the person TYPED is never changed for them.
+                $signName = $username !== '' ? $username : $usernameFromAddress($db, (string) $invite['email']);
+                for ($attempt = 1; ; $attempt++) {
+                    $mayRetry = $username === '' && $attempt === 1;
+                    try {
+                        $stored = Auth::setPassword($db, $newUserId, $password, $signName);
+                    } catch (\mysqli_sql_exception $duplicate) {
+                        // 1062: the unique key on the sign-in name. Only that statement is undone.
+                        if ($mayRetry === false || $duplicate->getCode() !== 1062) {
+                            throw $duplicate;
+                        }
+                        $stored = ['ok' => false, 'why' => 'duplicate'];
+                    }
+                    if ($stored['ok'] === true || $mayRetry === false) {
+                        break;
+                    }
+                    $signName = substr($signName, 0, 41) . '-' . bin2hex(random_bytes(4));
+                }
                 if ($stored['ok'] === false) {
                     // Inside the transaction, so the person, their membership
                     // and the acceptance all go back with it. The invitation
@@ -468,7 +528,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     echo '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Invitation</title></head>'
                        . '<body style="font-family:system-ui;text-align:center;padding:4rem 1rem;">'
                        . '<h1>Your account has been created</h1>'
-                       . '<p>You could not be signed in automatically. Please sign in with the username and password you have just chosen.</p>'
+                       . '<p>You could not be signed in automatically. Please sign in with your e-mail address and the password you have just chosen.</p>'
                        . '<p><a href="' . htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8') . '">Sign in</a></p></body></html>';
                     exit();
                 }
@@ -497,6 +557,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $portalName = (string) (App::settings()['site']['name'] ?? 'the portal');
 $csrf = Auth::csrfToken();
 
+// 🎨 Whose invitation this is (#1238): the INVITING organisation's name, logo
+//    and colour, which need not be the organisation this address resolves to.
+//    If its row cannot be read the page is drawn with the portal's own name
+//    and the product's emblem; it must not fail somebody accepting.
+$orgName   = $portalName;
+$orgColour = '';
+$orgLogo   = '';
+try {
+    $orgSiteId = (int) $invite['siteID'];
+    $stmt = App::db()->prepare('SELECT `siteName`, `primaryColor` FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
+    $stmt->bind_param('i', $orgSiteId);
+    $stmt->execute();
+    $orgRow = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($orgRow !== null) {
+        if (trim((string) $orgRow['siteName']) !== '') {
+            $orgName = (string) $orgRow['siteName'];
+        }
+        $orgColour = (string) ($orgRow['primaryColor'] ?? '');
+        if ($orgSiteId === Site::id()) {
+            $orgLogo = Site::logoImages('', '', 'portal-invite-logo');
+        } else {
+            $orgLogoAddress = Site::headerLogoOfSite($orgSiteId);
+            if ($orgLogoAddress !== null) {
+                $orgLogo = '<img src="' . htmlspecialchars($orgLogoAddress, ENT_QUOTES, 'UTF-8') . '" alt="" class="portal-logo portal-logo-backing portal-invite-logo">';
+            }
+        }
+    }
+} catch (\Throwable) {
+    // Drawn unbranded, below.
+}
+if ($orgLogo === '') {
+    $orgLogo = '<img src="' . htmlspecialchars(Site::brandIconPath(), ENT_QUOTES, 'UTF-8') . '" alt="" class="portal-invite-logo">';
+}
+if (preg_match('/^#[0-9a-fA-F]{6}$/D', $orgColour) !== 1) {
+    $orgColour = '#0d6efd';
+}
+$orgColourRgb = implode(', ', array_map('hexdec', str_split(substr($orgColour, 1), 2)));
+
 // 🔐 Reflect the SAME configured password policy the server enforces above
 // (#B6a) so the client-side hints never disagree with what the site
 // actually requires — a hardcoded "min 12" here would mislead an admin
@@ -504,12 +603,12 @@ $csrf = Auth::csrfToken();
 $passwordPolicy = Auth::passwordPolicy();
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="light" style="--portal-primary: <?php echo htmlspecialchars($orgColour, ENT_QUOTES, 'UTF-8'); ?>; --portal-primary-rgb: <?php echo htmlspecialchars($orgColourRgb, ENT_QUOTES, 'UTF-8'); ?>;">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Accept invitation — <?php echo htmlspecialchars($portalName, ENT_QUOTES, 'UTF-8'); ?></title>
+<title>Accept invitation — <?php echo htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8'); ?></title>
     <?php
     // 🔗 #569 — the description, canonical address and preview card.
     //    This page prints its own <head>, so it includes the shared
@@ -518,61 +617,94 @@ $passwordPolicy = Auth::passwordPolicy();
     $pageDescription = 'Accept your invitation and set up your account.';
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
     ?>
-
+<?php echo Asset::bootstrapCss(); ?>
+<?php echo Asset::portalCss(); ?>
+<?php echo BrandColour::styleBlock($orgColour); ?>
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+// The same choices header.php applies before the first paint: dark mode,
+// colour-blind colours and easy-read text.
+(function () {
+    var html = document.documentElement, t = null, cb = null, read = null;
+    try { t = localStorage.getItem('portal-theme'); cb = localStorage.getItem('portal-cb'); read = localStorage.getItem('portal-read'); } catch (e) { /* storage refused: the defaults */ }
+    if (t !== 'dark' && t !== 'light') {
+        t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+    html.setAttribute('data-bs-theme', t);
+    if (cb === 'on') { html.setAttribute('data-portal-cb', 'on'); }
+    if (read === 'on') { html.setAttribute('data-portal-read', 'on'); }
+})();
+</script>
 <style>
-:root{--bg:#f7f8fa;--surface:#fff;--text:#1b2330;--muted:#6b7280;--border:#e5e7eb;--primary:#5e6ad2;}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--surface:#161a22;--text:#e8eaf0;--muted:#9aa3b2;--border:#2c3441;}}
-body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:2rem 1rem;}
-.card{max-width:480px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:.75rem;padding:1.5rem;}
-label{display:block;font-size:.875rem;margin:.75rem 0 .25rem;}
-input{width:100%;padding:.5rem;border:1px solid var(--border);border-radius:.375rem;background:var(--surface);color:var(--text);box-sizing:border-box;}
-button{margin-top:1rem;padding:.625rem 1.25rem;background:var(--primary);color:#fff;border:none;border-radius:.375rem;font-weight:500;cursor:pointer;}
-.flash{padding:.5rem;border-radius:.375rem;margin-bottom:1rem;}
-.flash-danger{background:#fee2e2;color:#991b1b;}
-.muted{color:var(--muted);font-size:.875rem;}
+.portal-invite{width:100%;max-width:480px;margin:0 auto;padding:1.5rem 1rem 2rem;}
+.portal-invite .portal-invite-logo{display:block;margin:0 auto .5rem;height:3.5rem;width:auto;max-width:12rem;object-fit:contain;}
+[data-bs-theme="dark"] .portal-invite .portal-logo-light.portal-invite-logo{display:none !important;}
+[data-bs-theme="light"] .portal-invite .portal-logo-dark.portal-invite-logo{display:none !important;}
+.portal-invite .card-body{overflow-wrap:anywhere;}
+.portal-invite .form-control,.portal-invite .btn{min-height:44px;}
+.flash{padding:.5rem .75rem;border-radius:.375rem;margin-bottom:1rem;}
+.flash-danger{background:var(--bs-danger-bg-subtle);color:var(--bs-danger-text-emphasis);border:1px solid var(--bs-danger-border-subtle);}
 </style>
 </head>
 <body>
-<div class="card">
-    <h1>Welcome to <?php echo htmlspecialchars($portalName, ENT_QUOTES, 'UTF-8'); ?></h1>
+<main class="portal-invite">
+<?php echo $orgLogo; ?>
+<p class="text-center fw-semibold mb-3" data-invite-organisation><?php echo htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8'); ?></p>
+<div class="card"><div class="card-body">
+    <h1 class="h4">Welcome to <?php echo htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8'); ?></h1>
     <?php if (trim((string) ($invite['welcomeMessage'] ?? '')) !== ''): ?>
-        <?php // The form says "markdown", so it is shown as that. Markdown::render() escapes everything first. ?>
+        <?php // Shown as markdown. Markdown::render() escapes everything first. ?>
         <div><?php echo Markdown::render((string) $invite['welcomeMessage']); ?></div>
     <?php endif; ?>
-    <p class="muted">Set up your account to accept this invitation.</p>
+    <p class="text-body-secondary">Set up your account to accept this invitation. Once it is made, you can sign in with your e-mail address and your password.</p>
     <?php if ($flash !== ''): ?>
-        <div class="flash flash-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flash, ENT_QUOTES, 'UTF-8'); ?></div>
+        <div role="alert"><div class="flash flash-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flash, ENT_QUOTES, 'UTF-8'); ?></div></div>
     <?php endif; ?>
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="token" value="<?php echo htmlspecialchars($token, ENT_QUOTES, 'UTF-8'); ?>">
-        <label>Email</label>
-        <input type="email" value="<?php echo htmlspecialchars((string) $invite['email'], ENT_QUOTES, 'UTF-8'); ?>" disabled>
-        <label>Your full name</label>
-        <input type="text" name="fullName" required maxlength="255" autocomplete="name"
-               value="<?php echo htmlspecialchars($typedName, ENT_QUOTES, 'UTF-8'); ?>">
-        <label>Choose a username</label>
-        <input type="text" name="username" required maxlength="50" pattern="[a-zA-Z0-9._\-]+"
-               autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username"
-               value="<?php echo htmlspecialchars($typedUsername, ENT_QUOTES, 'UTF-8'); ?>">
-        <label>Password (min <?php echo (int) $passwordPolicy['minLength']; ?> chars)</label>
-        <input type="password" name="password" required
-               minlength="<?php echo (int) $passwordPolicy['minLength']; ?>"
-               maxlength="<?php echo (int) $passwordPolicy['maxLength']; ?>"
-               autocomplete="new-password">
-        <p class="muted" style="margin:.25rem 0 0;"><?php echo htmlspecialchars(implode(' · ', $passwordPolicy['rules']), ENT_QUOTES, 'UTF-8'); ?></p>
-        <label>Confirm password</label>
-        <input type="password" name="passwordConfirm" required
-               minlength="<?php echo (int) $passwordPolicy['minLength']; ?>"
-               maxlength="<?php echo (int) $passwordPolicy['maxLength']; ?>"
-               autocomplete="new-password">
-        <button type="submit">Create my account</button>
+        <div class="mb-3">
+            <label class="form-label" for="invite-email">Your e-mail address</label>
+            <input class="form-control" id="invite-email" type="email" value="<?php echo htmlspecialchars((string) $invite['email'], ENT_QUOTES, 'UTF-8'); ?>" disabled>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="invite-name">Your full name</label>
+            <input class="form-control" id="invite-name" type="text" name="fullName" required maxlength="255" autocomplete="name"
+                   value="<?php echo htmlspecialchars($typedName, ENT_QUOTES, 'UTF-8'); ?>">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="invite-username">Username (optional)</label>
+            <input class="form-control" id="invite-username" type="text" name="username" maxlength="50" pattern="[a-zA-Z0-9._\-]+"
+                   autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username"
+                   aria-describedby="invite-username-hint"
+                   value="<?php echo htmlspecialchars($typedUsername, ENT_QUOTES, 'UTF-8'); ?>">
+            <div class="form-text" id="invite-username-hint">You can leave this empty and sign in with your e-mail address. If you choose one, use letters, numbers, dots, dashes or underscores.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="invite-password">Choose a password</label>
+            <input class="form-control" id="invite-password" type="password" name="password" required
+                   minlength="<?php echo (int) $passwordPolicy['minLength']; ?>"
+                   maxlength="<?php echo (int) $passwordPolicy['maxLength']; ?>"
+                   autocomplete="new-password" aria-describedby="invite-password-rules">
+            <div class="form-text" id="invite-password-rules"><?php echo htmlspecialchars(implode(' · ', $passwordPolicy['rules']), ENT_QUOTES, 'UTF-8'); ?></div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="invite-password-again">Type the password again</label>
+            <input class="form-control" id="invite-password-again" type="password" name="passwordConfirm" required
+                   minlength="<?php echo (int) $passwordPolicy['minLength']; ?>"
+                   maxlength="<?php echo (int) $passwordPolicy['maxLength']; ?>"
+                   autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary w-100" type="submit">Create my account</button>
     </form>
     <?php if ($signedInAs > 0): ?>
-        <p class="muted">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">Sign out</a>, sign in with it, and open this link again.</p>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>" class="small text-body-secondary mt-3 mb-0">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+            Already have an account here? <button type="submit" class="btn btn-link btn-sm p-0 align-baseline">Sign out</button>, sign in with it, and open this link again.
+        </form>
     <?php else: ?>
-        <p class="muted">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('login') . '?redirect=' . rawurlencode(Site::url($acceptPath)), ENT_QUOTES, 'UTF-8'); ?>">Sign in to accept</a></p>
+        <p class="small text-body-secondary mt-3 mb-0">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('login') . '?redirect=' . rawurlencode(Site::url($acceptPath)), ENT_QUOTES, 'UTF-8'); ?>">Sign in to accept</a></p>
     <?php endif; ?>
-</div>
+</div></div>
+</main>
 </body>
 </html>

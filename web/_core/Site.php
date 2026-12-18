@@ -391,14 +391,14 @@ class Site
         if ($key === 'logo') {
             // An organisation that has chosen no logo of its own is shown the
             // logo of the product it installed (a church sees the ChurchMS
-            // mark), not the generic picture the column defaults to.
-            $logo = (string) ($site['logoPath'] ?? '');
-            // An uploaded logo is stored as a file name, and its address is
-            // worked out here. When the file is not there, the product's
-            // logo is shown rather than a broken picture.
-            $address = OrganisationLogo::addressFor($logo);
-            if ($address !== null && $logo !== self::DEFAULT_LOGO_PATH) {
-                return $address;
+            // mark). For e-mails and PDFs this is the header logo in its
+            // ordinary version, which logoFor() works out.
+            $shape = self::logoShapeForContext('header');
+            if ($shape !== null) {
+                $own = self::logoFor($shape, 'normal');
+                if ($own !== null) {
+                    return $own;
+                }
             }
 
             return self::brandLogoPath();
@@ -447,12 +447,14 @@ class Site
     public static function headerShowsLogoOnly(): bool
     {
         $site = self::$currentSite;
-        if ($site === null || (int) ($site['headerLogoOnly'] ?? 0) !== 1 || trim((string) $site['siteName']) === '') {
+        if ($site === null || trim((string) $site['siteName']) === '') {
             return false;
         }
-        $logo = (string) ($site['logoPath'] ?? '');
 
-        return $logo !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($logo) !== null;
+        // A "wide" logo (emblem and name together) replaces the name. An
+        // organisation set up before logo shapes existed has its old single
+        // logo read as "wide" when it had chosen "Logo only" (see logoRows()).
+        return self::logoShapeForContext('header') === 'wide';
     }
 
     /** What the install script used to store as the first organisation's copyright name. Nobody typed it. */
@@ -491,31 +493,180 @@ class Site
         return trim($stored) === '' || trim($stored) === self::COPYRIGHT_PLACEHOLDER;
     }
 
+    /* ====================================================================== */
+    /* 🖼️ Custom logos (migration 350)                                        */
+    /* ====================================================================== */
+
+    /** The three shapes: emblem only; emblem and name side by side; taller, for sign-in pages. */
+    public const LOGO_SHAPES = ['square', 'wide', 'signin'];
+
+    /** The three looks of each shape. A fourth, 'still', is the picture for reduced motion. */
+    public const LOGO_MODES = ['normal', 'dark', 'cb'];
+
+    public const LOGO_STILL = 'still';
+
+    /** @var array<int, array<string, array{address:string, animated:bool, derivedStill:?string}>> */
+    private static array $logoRowCache = [];
+
     /**
-     * The logo to draw on a light page and on a dark one.
+     * Every logo the current organisation has, keyed "shape/mode", with each
+     * address already worked out. THE ONLY PLACE the logo tables and the older
+     * single-logo columns are read.
      *
-     * `light` is the same answer as branding('logo'), which e-mails and PDFs
-     * go on using. `dark` is null when there is no picture made for a dark
-     * background, and the caller then puts the light one on a light backing.
+     * An organisation with no rows in tblSiteLogos (never used the new page,
+     * or the migration has not run) falls back to its old single logo: read as
+     * "wide" when it had chosen "Logo only" and as "square" otherwise, with its
+     * dark-background copy as the dark look. Nothing about them changes.
      *
-     * @return array{light:string, dark:?string}
+     * @return array<string, array{address:string, animated:bool, derivedStill:?string}>
      */
-    public static function logoVariants(): array
+    private static function logoRows(): array
     {
         $site   = self::$currentSite ?? [];
-        $stored = (string) ($site['logoPath'] ?? '');
-        $own    = $stored === self::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($stored);
-        if ($own !== null) {
-            // A dark-background logo only ever goes with a logo of the
-            // organisation's own: beside the product's logo it would swap
-            // one organisation's mark for another picture altogether.
-            $dark = (string) ($site['logoDarkPath'] ?? '');
-
-            return ['light' => $own, 'dark' => $dark === '' ? null : OrganisationLogo::addressFor($dark)];
+        $siteId = (int) ($site['siteID'] ?? 0);
+        if ($siteId <= 0) {
+            return [];
         }
-        $light = self::brandLogoPath();
+        if (isset(self::$logoRowCache[$siteId]) === true) {
+            return self::$logoRowCache[$siteId];
+        }
+        self::$logoRowCache[$siteId] = self::loadLogoRows($siteId, $site);
 
-        return ['light' => $light, 'dark' => self::darkSiblingOf($light)];
+        return self::$logoRowCache[$siteId];
+    }
+
+    /**
+     * The header logo (wide, else square) of ANY organisation, normal look,
+     * for a page about an organisation other than the current one (an
+     * invitation from another organisation). Null when it has none.
+     */
+    public static function headerLogoOfSite(int $siteId): ?string
+    {
+        if ($siteId === (int) ((self::$currentSite ?? [])['siteID'] ?? 0)) {
+            $shape = self::logoShapeForContext('header');
+
+            return $shape === null ? null : self::logoFor($shape, 'normal');
+        }
+        $site = [];
+        try {
+            $stmt = App::db()->prepare('SELECT `siteID`, `logoPath`, `logoDarkPath`, `headerLogoOnly` FROM `tblSites` WHERE `siteID` = ? LIMIT 1');
+            $stmt->bind_param('i', $siteId);
+            $stmt->execute();
+            $site = $stmt->get_result()->fetch_assoc() ?? [];
+            $stmt->close();
+        } catch (\Throwable) {
+            return null;
+        }
+        $rows = self::loadLogoRows($siteId, $site);
+
+        return ($rows['wide/normal'] ?? $rows['square/normal'] ?? null)['address'] ?? null;
+    }
+
+    /**
+     * Read one organisation's logos (see logoRows()).
+     *
+     * @param array<string, mixed> $site Its tblSites row, for the older columns.
+     * @return array<string, array{address:string, animated:bool, derivedStill:?string}>
+     */
+    private static function loadLogoRows(int $siteId, array $site): array
+    {
+        $rows = [];
+        try {
+            $stmt = App::db()->prepare('SELECT `shape`, `mode`, `fileName`, `isAnimated`, `stillFileName` FROM `tblSiteLogos` WHERE `siteID` = ?');
+            if ($stmt !== false) {
+                $stmt->bind_param('i', $siteId);
+                $stmt->execute();
+                $res = $stmt->get_result();
+                while ($r = $res->fetch_assoc()) {
+                    $address = OrganisationLogo::addressForName((string) $r['fileName']);
+                    if ($address === null) {
+                        continue; // the file has gone: act as though that logo was never uploaded
+                    }
+                    $still = (string) ($r['stillFileName'] ?? '');
+                    $rows[$r['shape'] . '/' . $r['mode']] = [
+                        'address'      => $address,
+                        'animated'     => (int) $r['isAnimated'] === 1,
+                        'derivedStill' => $still === '' ? null : OrganisationLogo::addressForName($still),
+                    ];
+                }
+                $stmt->close();
+            }
+        } catch (\Throwable) {
+            $rows = []; // before migration 350 there is no such table
+        }
+        if ($rows === []) {
+            $stored = (string) ($site['logoPath'] ?? '');
+            $own    = $stored === self::DEFAULT_LOGO_PATH ? null : OrganisationLogo::addressFor($stored);
+            if ($own !== null) {
+                $shape = (int) ($site['headerLogoOnly'] ?? 0) === 1 ? 'wide' : 'square';
+                $rows[$shape . '/normal'] = ['address' => $own, 'animated' => false, 'derivedStill' => null];
+                $dark = (string) ($site['logoDarkPath'] ?? '');
+                $darkAddress = $dark === '' ? null : OrganisationLogo::addressFor($dark);
+                if ($darkAddress !== null) {
+                    $rows[$shape . '/dark'] = ['address' => $darkAddress, 'animated' => false, 'derivedStill' => null];
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /** Forget what was read (after the logos page changed them, and in tests). */
+    public static function forgetLogoCache(): void
+    {
+        self::$logoRowCache = [];
+    }
+
+    /**
+     * THE ONE RESOLVER: the current organisation's logo of this shape in this
+     * look, or null when it has uploaded no logo of that shape at all (the
+     * caller then shows the product's own). Fallbacks, in order:
+     *   dark         -> the same shape's normal logo (the page puts it on a light backing)
+     *   cb           -> the same shape's normal logo
+     * A dark or colour-blind logo with no normal one beside it is not used.
+     *
+     * @return array{address:string, animated:bool, derivedStill:?string}|null
+     */
+    public static function logoRow(string $shape, string $mode): ?array
+    {
+        if (in_array($shape, self::LOGO_SHAPES, true) === false
+            || in_array($mode, [...self::LOGO_MODES, self::LOGO_STILL], true) === false) {
+            return null;
+        }
+        $rows = self::logoRows();
+        if (isset($rows[$shape . '/normal']) === false) {
+            return null;
+        }
+        if ($mode === self::LOGO_STILL) {
+            return $rows[$shape . '/still'] ?? null;
+        }
+
+        return $rows[$shape . '/' . $mode] ?? $rows[$shape . '/normal'];
+    }
+
+    /** The address half of logoRow(): the answer almost every caller wants. */
+    public static function logoFor(string $shape, string $mode): ?string
+    {
+        $row = self::logoRow($shape, $mode);
+
+        return $row === null ? null : $row['address'];
+    }
+
+    /**
+     * Which of the organisation's shapes to use where: 'header' (the top bar,
+     * e-mails) takes wide, else square; 'signin' takes signin, else wide, else
+     * square. Null when it has uploaded none of those.
+     */
+    public static function logoShapeForContext(string $context): ?string
+    {
+        $order = $context === 'signin' ? ['signin', 'wide', 'square'] : ['wide', 'square'];
+        foreach ($order as $shape) {
+            if (self::logoFor($shape, 'normal') !== null) {
+                return $shape;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -534,13 +685,8 @@ class Site
     }
 
     /**
-     * The `<img>` markup for the current logo, right for both themes.
-     *
-     * With a dark-background picture there are two images, and portal.css
-     * shows one according to `data-bs-theme`, so the theme switch and a change
-     * of the system's setting are followed at once, with no reload. The hidden
-     * one is `display: none`, so a screen reader hears the alt text once.
-     * With none, there is one image, which gets a light backing in dark mode.
+     * The `<img>` markup for the current logo, in the header context.
+     * See logoImagesFor().
      *
      * @param string $alt        Alt text, unescaped.
      * @param string $attributes Extra attributes, already safe HTML (e.g. ' width="28"').
@@ -548,26 +694,110 @@ class Site
      */
     public static function logoImages(string $alt, string $attributes = '', string $class = ''): string
     {
-        $logo  = self::logoVariants();
+        return self::logoImagesFor('header', $alt, $attributes, $class);
+    }
+
+    /**
+     * The markup for the logo in one context ('header' or 'signin'), right for
+     * every look at once. EVERY PLACE THAT DRAWS A LOGO USES THIS (or logoFor()).
+     *
+     * Up to three images are printed and portal.css shows one:
+     *   normal  - light mode; in dark mode too, on a light backing, when no dark one exists
+     *   dark    - when `data-bs-theme="dark"`
+     *   cb      - when the colour-blind-safe setting is on (`data-portal-cb="on"`), in either theme
+     * The hidden ones are `display: none`, so a screen reader hears the alt
+     * text once. A look identical to the normal one is not printed twice.
+     *
+     * An ANIMATED logo (animated SVG or APNG) is wrapped in a <picture> whose
+     * first source is shown to visitors whose device asks for less motion
+     * (`prefers-reduced-motion: reduce`): the still picture uploaded for the
+     * shape, else the still the portal cut out of an APNG. With neither (an
+     * animated SVG and no still uploaded) there is nothing to swap in and the
+     * logo keeps moving: a page cannot pause an SVG that is inside an <img>.
+     */
+    public static function logoImagesFor(string $context, string $alt, string $attributes = '', string $class = ''): string
+    {
         $extra = $class === '' ? '' : ' ' . $class;
         $alt   = htmlspecialchars($alt, ENT_QUOTES, 'UTF-8');
-        $img   = static function (string $src, string $kind) use ($alt, $attributes, $extra): string {
-            return '<img src="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8') . '" alt="' . $alt . '"'
+        $shape = self::logoShapeForContext($context);
+        $esc   = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $img   = static function (string $src, string $kind, ?string $still) use ($alt, $attributes, $extra, $esc): string {
+            $tag = '<img src="' . $esc($src) . '" alt="' . $alt . '"'
                 . ' class="portal-logo ' . $kind . $extra . '"' . $attributes . '>';
+            if ($still === null) {
+                return $tag;
+            }
+
+            return '<picture><source media="(prefers-reduced-motion: reduce)" srcset="' . $esc($still) . '">' . $tag . '</picture>';
         };
-        if ($logo['dark'] === null) {
-            return $img($logo['light'], 'portal-logo-backing');
+
+        if ($shape === null) {
+            // No logo of the organisation's own: the product's.
+            $light = self::brandLogoPath();
+            $dark  = self::darkSiblingOf($light);
+            if ($dark === null) {
+                return $img($light, 'portal-logo-backing', null);
+            }
+
+            return $img($light, 'portal-logo-light', null) . $img($dark, 'portal-logo-dark', null);
         }
 
-        return $img($logo['light'], 'portal-logo-light') . $img($logo['dark'], 'portal-logo-dark');
+        $uploadedStill = self::logoRow($shape, self::LOGO_STILL);
+        $stillFor = static function (?array $row) use ($uploadedStill): ?string {
+            if ($row === null || $row['animated'] === false) {
+                return null;
+            }
+
+            return $uploadedStill !== null ? $uploadedStill['address'] : $row['derivedStill'];
+        };
+        $normal = self::logoRow($shape, 'normal');
+        $dark   = self::logoRow($shape, 'dark');
+        $cb     = self::logoRow($shape, 'cb');
+        $hasDark = $dark !== null && $dark['address'] !== $normal['address'];
+        $hasCb   = $cb !== null && $cb['address'] !== $normal['address'];
+        $mark    = $hasCb === true ? ' portal-has-cb' : '';
+
+        $out = $img($normal['address'], ($hasDark === true ? 'portal-logo-light' : 'portal-logo-backing') . $mark, $stillFor($normal));
+        if ($hasDark === true) {
+            $out .= $img($dark['address'], 'portal-logo-dark' . $mark, $stillFor($dark));
+        }
+        if ($hasCb === true) {
+            $out .= $img($cb['address'], 'portal-logo-cb', $stillFor($cb));
+        }
+
+        return $out;
     }
 
     /** Is the current organisation showing a logo of its own, rather than the product's? */
     public static function hasOwnLogo(): bool
     {
-        $stored = (string) ((self::$currentSite ?? [])['logoPath'] ?? '');
+        return self::logoShapeForContext('header') !== null;
+    }
 
-        return $stored !== self::DEFAULT_LOGO_PATH && OrganisationLogo::addressFor($stored) !== null;
+    /** Has the organisation a logo for the sign-in screens specifically (the taller one)? */
+    public static function hasSigninLogo(): bool
+    {
+        return self::logoFor('signin', 'normal') !== null;
+    }
+
+    /**
+     * What logoVariants() always answered, kept for callers that want the two
+     * addresses: the header logo for a light page and for a dark one.
+     *
+     * @return array{light:string, dark:?string}
+     */
+    public static function logoVariants(): array
+    {
+        $shape = self::logoShapeForContext('header');
+        if ($shape !== null) {
+            $light = (string) self::logoFor($shape, 'normal');
+            $dark  = self::logoFor($shape, 'dark');
+
+            return ['light' => $light, 'dark' => ($dark === null || $dark === $light) ? null : $dark];
+        }
+        $light = self::brandLogoPath();
+
+        return ['light' => $light, 'dark' => self::darkSiblingOf($light)];
     }
 
     /**
@@ -2593,6 +2823,12 @@ class Site
      */
     public static function url(string $routeKey): string
     {
+        // The browsable API description is a real folder in the web root, answered by the web server
+        // itself with no organisation's part: a part in front of it would be a page not found.
+        $firstSegment = explode('/', ltrim($routeKey, '/'), 2)[0];
+        if ($firstSegment === 'api-docs') {
+            return '/' . ltrim($routeKey, '/');
+        }
         if (self::$enabled === true && self::$mode === 'path' && self::$pathPrefix !== '') {
             return '/' . self::$pathPrefix . '/' . ltrim($routeKey, '/');
         }

@@ -36,7 +36,7 @@ $defaultRole   = (string) ($settings['invites']['default_role'] ?? 'user');
 $grantableRoles = [];
 // The words in the list are the organisation's own names for its roles, not
 // the keys the form posts.
-$roleLabels     = ['user' => 'Member', 'admin' => 'Administrator (of this organisation)'];
+$roleLabels     = ['user' => 'Member', 'admin' => 'Administrator'];
 $dbForRoles     = App::db();
 $inviterNumber  = (int) ($_SESSION['user_id'] ?? 0);
 foreach (Roles::forSite($dbForRoles, Site::id()) as $roleRow) {
@@ -91,13 +91,13 @@ $csrf = Auth::csrfToken();
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="row g-2">
                 <div class="col-12">
-                    <label class="form-label">Email addresses (one per line)</label>
-                    <textarea name="emails" class="form-control" rows="5" required placeholder="jane@example.org&#10;john@example.org"></textarea>
+                    <label class="form-label" for="invite-emails">Email addresses (one per line)</label>
+                    <textarea id="invite-emails" name="emails" class="form-control" rows="5" required placeholder="jane@example.org&#10;john@example.org"></textarea>
                     <div class="form-text">One invitation will be generated per address. Duplicate active invitations to the same address are skipped.</div>
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Role on acceptance</label>
-                    <select name="role" class="form-select">
+                    <label class="form-label" for="invite-role">Role on acceptance</label>
+                    <select id="invite-role" name="role" class="form-select" aria-describedby="invite-role-hint">
                         <?php foreach (['user', 'volunteer', 'staff', 'admin'] as $role):
                 // 🎟️ #539: "volunteer" and "staff" grant that role on acceptance now, so
                 //    they are offered only where the organisation still has the role and
@@ -114,18 +114,19 @@ $csrf = Auth::csrfToken();
                             </option>
                         <?php endforeach; ?>
                     </select>
+                    <div class="form-text" id="invite-role-hint">An administrator can manage this organisation&rsquo;s portal: its people, events and settings. It gives no rights in any other organisation.</div>
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Expires in (days)</label>
-                    <input type="number" name="expiryDays" min="1" max="90" class="form-control" value="<?php echo $defaultExpiry; ?>">
+                    <label class="form-label" for="invite-expiry">Expires in (days)</label>
+                    <input type="number" id="invite-expiry" name="expiryDays" min="1" max="90" class="form-control" value="<?php echo $defaultExpiry; ?>">
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Welcome message (optional, markdown)</label>
-                    <textarea name="welcomeMessage" class="form-control" rows="3" placeholder="Anything personal to say in the invite email…"></textarea>
+                    <label class="form-label" for="invite-message">Welcome message (optional)</label>
+                    <textarea id="invite-message" name="welcomeMessage" class="form-control" rows="3" placeholder="Anything personal to say in the invite email…"></textarea>
                 </div>
             </div>
             <div class="mt-3">
-                <button type="submit" class="btn btn-primary"<?php echo $canLink === false ? ' disabled' : ''; ?>>Generate invitations</button>
+                <button type="submit" class="btn btn-primary"<?php echo $canLink === false ? ' disabled' : ''; ?>>Send invitations</button>
                 <a href="<?php echo htmlspecialchars(Site::url('invites'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>

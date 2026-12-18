@@ -421,9 +421,29 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
     </div>
 
     <div class="col-12 col-md-6">
-        <label class="form-label">Venue Name</label>
-        <input type="text" class="form-control" name="locationName"
+        <label class="form-label" for="locationName-<?php echo $isEdit ? 'edit' : 'new'; ?>">Venue Name</label>
+        <?php // 🏛️ Suggestions from the venues this organisation already holds (nothing leaves the
+              //    portal: the list is already on this page for the venue picker below). A native
+              //    list, so it works with the keyboard and screen readers with no script at all. ?>
+        <input type="text" class="form-control" name="locationName" id="locationName-<?php echo $isEdit ? 'edit' : 'new'; ?>"
+               autocomplete="off"<?php echo $hasVenueCheck === true ? ' list="venueNameList-' . ($isEdit ? 'edit' : 'new') . '"' : ''; ?>
                value="<?php echo htmlspecialchars($ev['locationName'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+        <?php if ($hasVenueCheck === true): ?>
+        <datalist id="venueNameList-<?php echo $isEdit ? 'edit' : 'new'; ?>">
+            <?php foreach ($venueOptions as $v): ?>
+                <option value="<?php echo htmlspecialchars((string) $v['venueName'], ENT_QUOTES, 'UTF-8'); ?>"></option>
+            <?php endforeach; ?>
+        </datalist>
+        <div class="form-text">Start typing to see venues already on the list. Choosing one fills in its address and picks it in the venue list below.</div>
+        <?php if (\Portal\Core\Venues::canManage() === true): ?>
+        <div class="form-check mt-1">
+            <input class="form-check-input" type="checkbox" name="rememberVenue" value="1" id="rememberVenue-<?php echo $isEdit ? 'edit' : 'new'; ?>">
+            <label class="form-check-label small" for="rememberVenue-<?php echo $isEdit ? 'edit' : 'new'; ?>">
+                If this place is not on the venue list, add it (only when the address below is marked as a public place)
+            </label>
+        </div>
+        <?php endif; ?>
+        <?php endif; ?>
     </div>
 
     <div class="col-12 col-md-6">
@@ -484,6 +504,10 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
         'addressKind'                 => 'home',
         'addressKindPublicWhenTicked' => 'locationAddressKind',
     ]);
+    // 📍 The script behind the look-up button and the what3words suggestions (it
+    //    was loaded by nothing on this page, so the button did nothing). Prints once.
+    require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-lookup-assets.php';
+    portal_location_lookup_assets(\Portal\Core\App::cspNonce());
     ?>
 
     <!-- 🏢 Organisation -->
@@ -801,6 +825,36 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
     <div class="col-12">
         <div id="venueCheckAlert-<?php echo $isEdit ? 'edit' : 'new'; ?>" class="alert d-none mb-0 w-100" role="status" aria-live="polite"></div>
     </div>
+
+    <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+    (function () {
+        // 🏛️ Choosing a known venue name from the suggestions picks that venue in the list below
+        //    and fills the address box when it is EMPTY (never over what somebody typed). The
+        //    venue list's own change handling (rooms, the "is it booked?" check) then runs as if
+        //    the person had picked it there. A name that matches nothing changes nothing.
+        var suffix = <?php echo json_encode($isEdit ? 'edit' : 'new'); ?>;
+        var nameBox = document.getElementById('locationName-' + suffix);
+        var picker = document.getElementById('venueCheckSelect-' + suffix);
+        if (nameBox === null || picker === null) { return; }
+        var form = nameBox.closest('form');
+        nameBox.addEventListener('change', function () {
+            var typed = nameBox.value.trim().toLowerCase();
+            if (typed === '') { return; }
+            for (var i = 0; i < picker.options.length; i++) {
+                var option = picker.options[i];
+                var known = (option.getAttribute('data-venue-name') || '').trim().toLowerCase();
+                if (known === '' || known !== typed) { continue; }
+                picker.value = option.value;
+                picker.dispatchEvent(new Event('change', { bubbles: true }));
+                var address = form !== null ? form.querySelector('[name="locationAddress"]') : null;
+                if (address !== null && address.value.trim() === '') {
+                    address.value = option.getAttribute('data-venue-address') || '';
+                }
+                return;
+            }
+        });
+    })();
+    </script>
 
     <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
     (function () {

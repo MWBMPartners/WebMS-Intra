@@ -345,7 +345,12 @@ const NAMED_BY_214 = 57;
  * commit 9ab209b9) marks them. Without this line part E reads them as "214
  * forgot it", which is the one thing that check exists to catch.
  */
-const SEEDED_SINCE = ['feeds.cron_token', 'reminders.cron_token'];
+const SEEDED_SINCE = [
+    'feeds.cron_token', 'reminders.cron_token',
+    // Seeded later, already marked as secret, so 214 has nothing to put back: the Google directory service
+    // key, the directory sync job's token and the two file-linking client secrets (D-253, 460-463).
+    'auth.google.directory.serviceKey', 'directorysync.cron_token', 'fileLinks.google.clientSecret', 'fileLinks.microsoft.clientSecret',
+];
 /** Ordinary (not secret) installation-wide settings this test sets for the run. */
 const ORDINARY_KEYS = [
     'mail.provider', 'mail.fallbackProvider', 'mail.ms365.sharedMailbox', 'mail.defaultFromAddress', 'mail.google.delegateUser',

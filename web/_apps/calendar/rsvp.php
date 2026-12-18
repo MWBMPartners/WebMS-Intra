@@ -46,10 +46,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 Auth::requireLogin();
 
+// 🏠 The home page has answer buttons of its own (#1238) and asks to be come
+//    back to. `back` is compared with one word and is never used as an
+//    address: nothing from the request is put into a redirect (#620).
+$backHome = ($_POST['back'] ?? null) === 'home';
+
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('calendar'));
+    header('Location: ' . Site::url($backHome === true ? '' : 'calendar'));
     exit();
 }
 
@@ -63,6 +68,9 @@ $siteId   = Site::id();
 // organisation's own address prefix in path mode, which the old bare
 // '/calendar' string here dropped.
 $redirect = $slug !== '' ? Site::url('calendar/event') . '?slug=' . urlencode($slug) : Site::url('calendar');
+if ($backHome === true) {
+    $redirect = Site::url('');
+}
 
 // 🔍 Validate
 $validResponses = ['going', 'maybe', 'not_going', 'cancel'];
@@ -375,6 +383,24 @@ try {
     $prevRow = $prevStmt->get_result()->fetch_assoc();
     $prevStmt->close();
 
+    // 🔁 The same answer again changes nothing (#1238). Every answer button is
+    //    now drawn all the time, so "Going" can be pressed by somebody who
+    //    already is. Writing it again would set the guests they are bringing
+    //    back to 0, and would move somebody on the waiting list to the back of
+    //    it. A post that names a number of guests is still a real change.
+    $sameAnswerAgain = $prevRow !== null
+        && (string) $prevRow['response'] === $response
+        && array_key_exists('guestCount', $_POST) === false;
+    if ($sameAnswerAgain === true) {
+        App::rollback();
+        $_SESSION['flash_msg']  = (string) $prevRow['status'] === 'waitlist'
+            ? 'You have already answered. You are still on the waitlist.'
+            : 'You have already given that answer, so nothing was changed.';
+        $_SESSION['flash_type'] = 'info';
+        header('Location: ' . $redirect);
+        exit();
+    }
+
     // 🔍 Check capacity + decide confirmed vs waitlist (#334), against the
     // capacity value just re-read under the lock, not the pre-lock one.
     if ($capacityNow !== null && $response === 'going') {
@@ -455,10 +481,12 @@ if ($wasConfirmedGoing === true) {
     }
 }
 
+// The activity log keeps its old words; what the person reads says "Can't go".
 $labels = ['going' => 'Going', 'maybe' => 'Maybe', 'not_going' => 'Not going'];
 Logger::activity('EventRSVP', 'RSVP ' . ($labels[$response] ?? $response) . ' (+' . $guestCount . ', ' . $rsvpStatus . ') for: ' . $event['eventName'], $userId);
 
-$_SESSION['flash_msg']  = 'RSVP saved — ' . ($labels[$response] ?? $response) . '.' . $waitlistFlash;
+$shownLabels = ['not_going' => "Can't go"] + $labels;
+$_SESSION['flash_msg']  = 'RSVP saved — ' . ($shownLabels[$response] ?? $response) . '.' . $waitlistFlash;
 $_SESSION['flash_type'] = $rsvpStatus === 'waitlist' ? 'warning' : 'success';
 header('Location: ' . $redirect);
 exit();

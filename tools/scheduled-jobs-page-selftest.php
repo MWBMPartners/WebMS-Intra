@@ -368,7 +368,7 @@ check('A7 no step offers a Mark done button', str_contains($dash, 'Mark done') =
 run($db, "UPDATE `tblSites` SET `siteName` = 'Grace Church' WHERE `siteID` = ?", 'i', [$site]);
 $dash = $dashboard();
 check('A8 naming the organisation ticks that step', $struck($dash, 'Name your organisation'));
-check('A9 the welcome heading uses the organisation\'s own name', str_contains($dash, 'text-primary"></i> Welcome to Grace Church</h2>'));
+check('A9 the checklist does not greet a second time: its heading is Get your portal ready', str_contains($dash, '</i> Get your portal ready</h2>') && str_contains($dash, 'Welcome to Grace Church</h2>') === false);
 
 $backups = $child . $sep . 'web' . $sep . '_backups';
 @mkdir($backups . $sep . '2026-01-01_unfinished', 0700, true);
@@ -414,9 +414,9 @@ check('B somebody signed out is sent to sign in', $anon['status'] === 302 && str
 head('C. Making one token');
 $signIn('root');
 $page = $http('GET', '/admin/scheduled-jobs');
-check('C1 the page lists every job, once', $page['status'] === 200 && substr_count($page['body'], 'data-job="cron/') === 15);
+check('C1 the page lists every job, once', $page['status'] === 200 && substr_count($page['body'], 'data-job="cron/') === 16);
 check('C2 the list of how each job is called covers exactly the jobs', array_keys(\Portal\Core\ScheduledJobs::CALLING) === array_keys(\Portal\Core\ScheduledJobs::JOBS));
-check('C3 with nothing made, every job says so', substr_count($page['body'], 'No token yet') === 15);
+check('C3 with nothing made, every job says so', substr_count($page['body'], 'No token yet') === 16);
 check('C4 no table element', stripos($page['body'], '<table') === false);
 check('C5 the admin home page has a card for it', str_contains($http('GET', '/admin')['body'], 'data-admin-setup-tile="scheduled-jobs"'));
 check('C6 /cron/health refuses before a token exists', $health('anything')['status'] === 403);
@@ -473,9 +473,9 @@ $log = (string) json_encode(rows($db, 'SELECT * FROM `tblActivityLogs`'), JSON_I
 check('D10 the replacement is recorded, without either token', str_contains($log, 'Replaced the scheduled job token for: maintenance.cronToken') && str_contains($log, $second) === false);
 
 head('E. Every line is accepted by the job it names');
-check('E1 "make all missing" made the other ten', count($others) === 10);
+check('E1 "make all missing" made the other eleven', count($others) === 11);
 $allLines = array_merge($lines($yes['body']), $lines($all['body']));
-check('E2 fifteen lines, one per job', count($allLines) === 15);
+check('E2 sixteen lines, one per job', count($allLines) === 16);
 run($db, 'DELETE FROM `tblScheduledJobRun`');
 check('F0 tokens set but the mail queue never run: the step is still to do', $open($dashboard(), 'Set up the scheduled jobs'));
 foreach ($allLines as $line) {
@@ -490,7 +490,7 @@ $recorded = array_column(rows($db, 'SELECT `jobKey` FROM `tblScheduledJobRun`'),
 sort($recorded);
 $expected = array_keys(\Portal\Core\ScheduledJobs::JOBS);
 sort($expected);
-check('E3 all fifteen recorded that they began, so each token was really accepted', $recorded === $expected, implode(', ', array_diff($expected, $recorded)));
+check('E3 all sixteen recorded that they began, so each token was really accepted', $recorded === $expected, implode(', ', array_diff($expected, $recorded)));
 
 head('F. The scheduled-jobs step');
 run($db, "UPDATE `tblScheduledJobRun` SET `startedAtUtc` = UTC_TIMESTAMP(), `finishedAtUtc` = UTC_TIMESTAMP(), `lastOutcome` = 'ok' WHERE `jobKey` = 'cron/mail-queue'");

@@ -174,7 +174,8 @@ final class AccountMerge
         //    the duplicate's can mean one repeated notice e-mail.
         self::KEEP_KEPT_ON_CLASH => [
             'tblExternalApprovalNotices.userID', 'tblSmallGroupMeetingAttendance.userID',
-            'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID',
+            'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID', 'tblSsoGroupRoleGrant.userID', 'tblDirectorySyncPerson.userID',
+            'tblCapabilityUserGrant.userID',
         ],
 
         // 🔕 A person's own choice; the stricter one survives (see CLASH_RULES).
@@ -187,7 +188,7 @@ final class AccountMerge
             'tblEventAttendance.userID', 'tblEventCoordinators.userID', 'tblEventRSVPs.userID',
             'tblPathwayEnrolments.userID', 'tblPathwayProgress.userID', 'tblReadingPlanEnrollment.userID',
             'tblSmallGroupMembers.userID', 'tblUserDepts.userID', 'tblUserSites.userID',
-            'tblUserSmsPreference.userID', 'tblZoomAccount.userID',
+            'tblUserSmsPreference.userID', 'tblZoomAccount.userID', 'tblTeamsAccount.userID', 'tblFileLinkAccount.userID',
         ],
 
         // 💷 Money, or a record somebody relies on.
@@ -224,7 +225,7 @@ final class AccountMerge
         //    because its account is closed (`Sms::whyNotThisPerson()`).
         self::KEEP => [
             'tblAccountMergeRequest.requestedByID', 'tblAccountMergeSide.userID', 'tblActivityLogs.userID',
-            'tblAiUsage.userID', 'tblAnnouncements.createdByID', 'tblAnnouncements.updatedByID',
+            'tblAiUsage.userID', 'tblWhatsAppPublicPost.decidedByID', 'tblWhatsAppPublicPost.requestedByID', 'tblMailercloudMember.userID', 'tblAnnouncements.createdByID', 'tblAnnouncements.updatedByID',
             'tblApiKeys.createdByID', 'tblApiKeys.revokedByID', 'tblAssetAudit.actorUserID',
             'tblAssetEventAssignments.assignedByID', 'tblAssetIdentifiers.createdByID',
             'tblAssetKioskTokens.createdByID', 'tblAssetLicenseAssignments.linkedByID',
@@ -234,6 +235,7 @@ final class AccountMerge
             'tblAssetStocktakes.closedByID', 'tblAssetStocktakes.startedByID', 'tblAssetValueHistory.recordedByID',
             'tblAssets.createdByID', 'tblAttendanceSessions.updatedByID', 'tblAuditTrail.userID',
             'tblBankImports.importedByID', 'tblBankTxns.matchedByID', 'tblCapabilityMap.decidedByID',
+            'tblCapabilityUserGrant.grantedByID',
             'tblCareAccessLog.viewerID', 'tblCareCase.openedByID', 'tblCareVisit.visitedByID',
             'tblCcliUsage.operatorID', 'tblConsentLog.userID', 'tblCountSessions.closedByID',
             'tblCountSessions.counter1ID', 'tblCountSessions.counter2ID', 'tblCountSessions.createdByID',
@@ -268,13 +270,13 @@ final class AccountMerge
             'tblSmallGroupMeetings.recordedByID', 'tblSmallGroupMembers.addedByID',
             'tblSmallGroupPlaces.placeEnteredByID', 'tblSmallGroups.createdByID', 'tblSmallGroups.placeEnteredByID',
             'tblSmsMessage.recipientUserID', 'tblSongs.createdByID', 'tblUserDepts.addedByID',
-            'tblUserGroups.addedByID', 'tblUserRoles.grantedByID', 'tblVenueAgreementFiles.uploadedByID',
+            'tblUserGroups.addedByID', 'tblUserRoles.grantedByID', 'tblSsoGroupRoleMap.createdByID', 'tblSsoGroupAllow.createdByID', 'tblSharedLibrary.createdByID', 'tblVenueAgreementFiles.uploadedByID',
             'tblVenueAgreements.createdByID', 'tblVenueBookingGroups.createdByID', 'tblVenueBookings.createdByID',
             'tblVenueBookings.updatedByID', 'tblVenueImportBatches.createdByID',
             'tblVenueInvoicePayments.recordedByID', 'tblVenueInvoices.createdByID',
             'tblVenueUsageTypeWindows.createdByID', 'tblVenues.createdByID', 'tblVisitor.createdByID',
             'tblVisitorContact.contactedByID', 'tblWebhooks.createdByID', 'tblWorkflowActions.actedByID',
-            'tblWorkflowInstances.startedByID', 'tblZoomMeeting.createdByID',
+            'tblWorkflowInstances.startedByID', 'tblZoomMeeting.createdByID', 'tblTeamsMeeting.createdByID',
         ],
 
         // 🔑 Moved only because the person has just proved BOTH accounts, and
@@ -360,6 +362,8 @@ final class AccountMerge
         'tblUserSites.userID'               => ['same' => ['isActive', 'isSiteAdmin', 'isSiteRootAdmin']],
         'tblUserSmsPreference.userID'       => ['same' => ['phoneNumber', 'categories']],
         'tblZoomAccount.userID'             => ['same' => ['zoomUserId']],
+        'tblFileLinkAccount.userID'         => ['same' => ['provider', 'providerAccountID']],
+        'tblTeamsAccount.userID'            => ['same' => ['teamsUserId']],
     ];
 
     /**

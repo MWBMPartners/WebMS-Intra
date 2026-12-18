@@ -509,6 +509,7 @@ foreach ([
     // pointing at anything at all with every check green. That is #739's worst
     // finding, and it nearly handed the donor list to the wrong role.
     Capabilities::PHOTOS_VOLUNTEER   => 'Cap Volunteer',
+    Capabilities::WHATSAPP_APPROVE   => 'Cap WhatsApp',
     // #477: the read-only "Check this portal" page. Added HERE in the same
     // change that adds it to the registry, for the reason in the comment
     // above — a capability missing from this list and `$shouldShipWith`
@@ -527,8 +528,11 @@ foreach ([
     Capabilities::VISITORS_FOLLOW_UP => 'Cap Visitors',
     // Who may change and publish service plans. Added HERE with the registry entry (#739's rule).
     Capabilities::SERVICE_PLANS_EDIT => 'Cap Service Plans',
+    Capabilities::DOCUMENTS_LINK => 'Cap Document Linker',
     // #1221: watching the confidence monitor. Added HERE with the registry entry (#739's rule).
     Capabilities::SERVICE_CONFIDENCE => 'Cap Confidence',
+    // D-250: who may read the API documentation. Added HERE with the registry entry (#739's rule).
+    Capabilities::API_DOCS           => 'Cap Api Docs',
 ] as $capabilityKey => $personName) {
     $shippedRole = Capabilities::standardRoleKeys($capabilityKey)[0];
     $personId    = $capNewUser($personName, false);
@@ -579,6 +583,8 @@ $OTHERS = [
     // what it shows is what a TESTER is most likely to hit and least able to
     // describe, so the narrowest gate would defeat the point.
     Capabilities::PORTAL_CHECK,
+    // Public WhatsApp messages: who approves a message for the public.
+    Capabilities::WHATSAPP_APPROVE,
     // #493 P1 (D-077): who may put an event on the public website.
     Capabilities::WEBSITE_PUBLISH,
     // #493 P3 (D-085): who may set up the public website.
@@ -592,8 +598,19 @@ $OTHERS = [
     Capabilities::VISITORS_FOLLOW_UP,
     // Who may change and publish service plans.
     Capabilities::SERVICE_PLANS_EDIT,
+    Capabilities::DOCUMENTS_LINK,
     // #1221: who may watch the confidence monitor.
     Capabilities::SERVICE_CONFIDENCE,
+    // #1240: the pages of Settings an organisation may hand out. In declared order.
+    Capabilities::SETTINGS_CHURCH,
+    Capabilities::SETTINGS_CALENDAR,
+    Capabilities::SETTINGS_COMMUNICATION,
+    Capabilities::SETTINGS_VISITORS,
+    Capabilities::SETTINGS_SMALL_GROUPS,
+    Capabilities::SETTINGS_RECORDINGS,
+    Capabilities::SETTINGS_WORSHIP,
+    // D-250: who may read the API documentation. Declared last.
+    Capabilities::API_DOCS,
 ];
 
 // =============================================================================
@@ -640,11 +657,14 @@ cap_check(
 // installation that never opens the Roles page behave as it did before.
 $allShipARole = true;
 foreach ($OTHERS as $otherCap) {
-    if (count(Capabilities::standardRoleKeys($otherCap)) === 0) {
+    // #1240: a page of Settings is the other way round. No gate existed to
+    // carry over, so it ships with NO role: handing it out is a choice.
+    $isSettingsPage = str_starts_with($otherCap, 'settings.topic.');
+    if ((count(Capabilities::standardRoleKeys($otherCap)) === 0) !== $isSettingsPage) {
         $allShipARole = false;
     }
 }
-cap_check('every one of them ships with a role, so nothing is closed on upgrade', $allShipARole === true);
+cap_check('every one of them ships with a role, so nothing is closed on upgrade, except a page of Settings, which ships with none', $allShipARole === true);
 cap_check(
     'it ships with the role its hard-coded gate used',
     Capabilities::standardRoleKeys($CAP) === ['data_controller'],
@@ -1534,6 +1554,7 @@ $shouldShipWith = [
     Capabilities::PHOTOS_STAFF       => 'staff',
     // #756 / D-047 — see the note beside `$capHolders`.
     Capabilities::PHOTOS_VOLUNTEER   => 'volunteer',
+    Capabilities::WHATSAPP_APPROVE   => 'announcement_approver',
     // #477: the read-only "Check this portal" page. Ships to `staff` because
     // what it shows is what a TESTER is most likely to hit and least able to
     // describe, so the narrowest gate would defeat the point.
@@ -1560,10 +1581,16 @@ $shouldShipWith = [
     // Ships pointing at the new Service Plan Editor role, which migration 315
     // seeds and grants to NOBODY.
     Capabilities::SERVICE_PLANS_EDIT => 'service_plan_editor',
+    // D-254: ships pointing at the new Document Linker role (migration 338), granted to NOBODY.
+    Capabilities::DOCUMENTS_LINK => 'document_linker',
     // #1221: ships with the role whose holders could already watch the monitor,
     // so the upgrade opens it to nobody new. NOT `volunteer`: that would open it
     // to every volunteer on upgrade.
     Capabilities::SERVICE_CONFIDENCE => 'service_plan_editor',
+    // D-250: ships pointing at the new API User role, which migration 420 seeds
+    // and grants to NOBODY — out of the box only administrators (and API keys,
+    // for the description) read the API documentation, as D-215 said.
+    Capabilities::API_DOCS           => 'api_user',
 ];
 foreach ($shouldShipWith as $capabilityKey => $shippedRole) {
     cap_check(
@@ -1848,6 +1875,7 @@ $completeEntry = [
     'standard' => ['asset_manager'],
     'globalAdminFallsOpen' => true,
     'organisationMayRepoint' => true,
+    'userGrantable' => false,
     'emptyMeans' => 'x',
     'askedAt' => ['web/_apps/assets/save.php'],
 ];
@@ -1863,7 +1891,7 @@ foreach (array_keys($completeEntry) as $field) {
 }
 // A field present but not a true/false is the other half: `'true'` as TEXT is
 // truthy in PHP and would read as "falls open" for ever.
-foreach (['globalAdminFallsOpen', 'organisationMayRepoint'] as $flag) {
+foreach (['globalAdminFallsOpen', 'organisationMayRepoint', 'userGrantable'] as $flag) {
     $wrong        = $completeEntry;
     $wrong[$flag] = 'true';
     cap_check(

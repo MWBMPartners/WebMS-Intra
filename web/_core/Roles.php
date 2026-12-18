@@ -272,6 +272,28 @@ final class Roles
             'description' => 'Holds "Edit and publish service plans": creates and changes the run sheet for a '
                 . 'service, and can put it on the public web',
         ],
+        // 📚 ADDED 17 December 2026 (D-250), by migration 420. The role the
+        //    permission `api.docs` ships pointing at: who, beside
+        //    administrators, may read the API documentation page and the
+        //    description of the API. Granted to NOBODY, so out of the box only
+        //    administrators read them (and API key holders, the description) —
+        //    what D-215 allowed. It only reveals documentation, never anybody's
+        //    data, so an organisation's own administrator may hand it out
+        //    (D-093 does not cover it). LAST on purpose — `check_role_keys.py`
+        //    and `tools/roles-selftest.php` compare the order.
+        'api_user' => [
+            'label'       => 'API User',
+            'description' => 'Holds "Read the API documentation": can open the API documentation page and read how '
+                . 'to use the API',
+        ],
+        // 📋 ADDED 17 December 2026, by migration 338 (D-254). The role the
+        //    permission `documents.link` ships pointing at. Granted to NOBODY.
+        //    LAST on purpose, as above.
+        'document_linker' => [
+            'label'       => 'Document Linker',
+            'description' => 'Holds "Link files into Documents": connects their own OneDrive or Google Drive '
+                . 'and adds a link to one of their files to the Documents library',
+        ],
     ];
 
     // =========================================================================
@@ -768,7 +790,7 @@ final class Roles
      *
      * @return string 'ok' | 'unchanged' | 'not_found'
      */
-    public static function grant(mysqli $db, int $userId, int $roleId, int $siteId, ?int $actorId): string
+    public static function grant(mysqli $db, int $userId, int $roleId, int $siteId, ?int $actorId, bool $keepGroupNote = false): string
     {
         // 1. The role must exist, in THIS organisation.
         $roleStmt = $db->prepare('SELECT roleKey, roleName FROM tblRoles WHERE roleID = ? AND siteID = ?');
@@ -814,6 +836,9 @@ final class Roles
             $insStmt->close();
             // 1062 = uq_user_role (already held) — a calm "nothing to do".
             if ($e->getCode() === 1062) {
+                // A person has now chosen this role for them: it is no longer only "given by sign-in groups".
+                self::forgetGroupNote($db, $userId, $roleId, $siteId, $keepGroupNote);
+
                 return 'unchanged';
             }
             // 1452 = either composite foreign key (non-member, or another
@@ -843,6 +868,7 @@ final class Roles
             'Gave role #' . $roleId . ' (' . $roleRow['roleKey'] . ') to account #' . $userId . ' in organisation #' . $siteId,
             $actorId
         );
+        self::forgetGroupNote($db, $userId, $roleId, $siteId, $keepGroupNote);
 
         return 'ok';
     }
@@ -855,10 +881,11 @@ final class Roles
      * @param int      $roleId  The role.
      * @param int      $siteId  The organisation.
      * @param int|null $actorId Who is revoking it, for the audit trail.
+     * @param bool     $keepGroupNote True only for SsoGroupRoles, which keeps its own notes.
      *
      * @return string 'ok' | 'unchanged'
      */
-    public static function revoke(mysqli $db, int $userId, int $roleId, int $siteId, ?int $actorId): string
+    public static function revoke(mysqli $db, int $userId, int $roleId, int $siteId, ?int $actorId, bool $keepGroupNote = false): string
     {
         $stmt = $db->prepare('DELETE FROM tblUserRoles WHERE userID = ? AND roleID = ? AND siteID = ?');
         if ($stmt === false) {
@@ -868,6 +895,9 @@ final class Roles
         $stmt->execute();
         $affected = $stmt->affected_rows;
         $stmt->close();
+
+        // A note saying "the sign-in groups gave this" is stale the moment anybody else removes the role.
+        self::forgetGroupNote($db, $userId, $roleId, $siteId, $keepGroupNote);
 
         if ($affected <= 0) {
             return 'unchanged';
@@ -888,5 +918,35 @@ final class Roles
         );
 
         return 'ok';
+    }
+
+    /**
+     * 🧹 Forget SsoGroupRoles' note that it gave this role (state 'applied').
+     *
+     * The note is what lets the sign-in take a role away again when the group
+     * goes. A role an administrator then gives, or takes away and gives back,
+     * by hand is theirs, so the note must go or the next sign-in would strip a
+     * role a person chose. Every route comes through `grant()` / `revoke()`, so
+     * this is the one place; `SsoGroupRoles` alone passes `$keep = true`
+     * because it writes and deletes its own notes. Never throws: the table
+     * exists only once migration 360 has run, and a role change must not fail
+     * for that.
+     */
+    private static function forgetGroupNote(mysqli $db, int $userId, int $roleId, int $siteId, bool $keep): void
+    {
+        if ($keep === true) {
+            return;
+        }
+        try {
+            $stmt = $db->prepare("DELETE FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `roleID` = ? AND `state` = 'applied'");
+            if ($stmt === false) {
+                return;
+            }
+            $stmt->bind_param('iii', $siteId, $userId, $roleId);
+            $stmt->execute();
+            $stmt->close();
+        } catch (\Throwable $ignored) {
+            // No such table yet, or a connection fault: nothing to forget.
+        }
     }
 }

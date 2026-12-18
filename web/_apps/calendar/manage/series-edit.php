@@ -363,6 +363,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         }
 
+        // 💬 How many of the chosen dates really CHANGE status (read under the same
+        //    lock, before the write), so a bulk change that alters nothing announces
+        //    nothing. Used after the commit for ONE chat notice per bulk change, never
+        //    one per date.
+        $statusChanging = 0;
+        if (in_array($bulkStatus, ['published', 'cancelled', 'postponed'], true) === true) {
+            $chgStmt = $mysqli->prepare(
+                'SELECT COUNT(*) AS `n` FROM `tblEvents` WHERE `eventID` IN (' . $placeholders . ') '
+                . 'AND `seriesID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `externalFeedID` IS NULL AND `status` <> ?'
+            );
+            $chgStmt->bind_param(str_repeat('i', count($validIds)) . 'iis', ...array_merge(array_values($validIds), [$seriesID, $siteId, $bulkStatus]));
+            $chgStmt->execute();
+            $statusChanging = (int) ($chgStmt->get_result()->fetch_assoc()['n'] ?? 0);
+            $chgStmt->close();
+        }
+
         $stmt = $mysqli->prepare($sql);
         $stmt->bind_param($paramTypes, ...$paramValues);
         $stmt->execute();
@@ -391,6 +407,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (\Throwable $e) {
         $mysqli->rollback();
         throw $e;
+    }
+
+    // 💬 ONE chat notice for the whole bulk change (fixed words and a link only; never throws).
+    if ($statusChanging > 0) {
+        if ($bulkStatus === 'published') {
+            \Portal\Core\ChatAlerts::notify('event.published', [], $siteId);
+        } else {
+            \Portal\Core\ChatAlerts::notify('event.changed', ['kind' => $bulkStatus], $siteId);
+        }
     }
 
     Logger::activity(

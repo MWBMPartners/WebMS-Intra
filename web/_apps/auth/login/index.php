@@ -268,6 +268,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- 🌙 Prevent FOUC: apply saved theme before first paint -->
     <script>
     (function(){
+        // The colour-blind-safe palette, and with it the colour-blind-safe logo
+        // when the organisation uploaded one (portal.css shows it for this mark).
+        // This page prints its own <head>, so header.php's copy of this never runs here.
+        try {
+            if (localStorage.getItem('portal-cb') === 'on') { document.documentElement.setAttribute('data-portal-cb', 'on'); }
+        } catch (e) { /* storage refused: the ordinary colours */ }
         var t = localStorage.getItem('portal-theme');
         if (t === 'dark' || t === 'light') {
             document.documentElement.setAttribute('data-bs-theme', t);
@@ -298,7 +304,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- 🏷️ Site branding -->
     <div class="text-center mb-3">
-        <?php echo Site::logoImages((string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:48px;max-width:100%;"', 'mb-2'); ?>
+        <?php // 🖼️ The sign-in logo is the taller one (64px) when the organisation uploaded one; otherwise its header logo at the usual 48px. ?>
+        <?php echo Site::logoImagesFor('signin', (string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:' . (Site::hasSigninLogo() === true ? '64' : '48') . 'px;max-width:100%;"', 'mb-2'); ?>
         <h1 class="h4 mb-0"><?php echo htmlspecialchars(t('auth.sign_in_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
         <p class="text-muted small mb-0"><?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></p>
     </div>

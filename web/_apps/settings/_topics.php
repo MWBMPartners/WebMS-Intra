@@ -4,9 +4,13 @@
  *
  * The plain-English topic pages of the Settings area (#1240): a menu of
  * topics (a list on a desktop, a dropdown on a phone), each with its
- * settings as questions and one Save button. Included by index.php, which
- * has already checked that the person is an administrator. Saving is
- * settings/topic-save (topic-save.php).
+ * settings as questions and one Save button. Included by index.php, for an
+ * administrator or for somebody who has been handed at least one of these
+ * pages (SettingsAccess); the second sees only their pages, and on them only
+ * the questions on the hand-out list. Saving is settings/topic-save
+ * (topic-save.php); "Who can change these?" is settings/topic-access.
+ *
+ * Inherits $askedTopic from index.php.
  *
  * What is drawn for each question is the row a Save would write: this
  * organisation's own row where it has one, otherwise the whole
@@ -25,32 +29,81 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Auth;
 use Portal\Core\I18n;
+use Portal\Core\Router;
 use Portal\Core\SecretSettings;
 use Portal\Core\SettingSchema;
+use Portal\Core\SettingsAccess;
 use Portal\Core\Site;
 
 $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $settingsUrl = Site::url('settings');
 $topicUrl = static fn (string $slug): string => $settingsUrl . '?topic=' . rawurlencode($slug);
 
-$topics  = SettingSchema::topics();
+$isAdmin = App::isAdmin();
 $query   = is_string($_GET['q'] ?? null) === true ? trim(mb_substr($_GET['q'], 0, 100)) : '';
-$current = isset($topics[$askedTopic]) === true && $askedTopic !== 'advanced' ? $askedTopic : 'church';
-$topic   = $topics[$current];
+if ($isAdmin === true) {
+    $topics  = SettingSchema::topics();
+    $current = SettingSchema::page($askedTopic) !== null && $askedTopic !== 'advanced' ? $askedTopic : 'church';
+} else {
+    $topics = [];
+    foreach (SettingsAccess::handedToViewer() as $handedSlug) {
+        $handedPage = SettingSchema::page($handedSlug);
+        if ($handedPage !== null) {
+            $topics[$handedSlug] = $handedPage;
+        }
+    }
+    $current = $askedTopic === '' ? (string) array_key_first($topics) : $askedTopic;
+    if (isset($topics[$current]) === false || isset($_GET['find']) === true) {
+        Router::renderError(403);
+        return;
+    }
+    $breadcrumbs = ['Dashboard' => Site::url(''), 'Settings' => ''];
+}
+$topic = SettingSchema::page($current);
+// One app's own page is not in the administrator's menu; "Apps" lights up for it.
+$menuCurrent = isset($topics[$current]) === true ? $current : 'apps';
 
 // Sections this person sees: a section belonging to an app that is switched
 // off is left out, fields and links both.
-$visible = static function (array $t): array {
+$visible = static function (string $slug, array $t) use ($isAdmin): array {
     $out = [];
     foreach ($t['sections'] as $section) {
         $app = (string) ($section['app'] ?? '');
-        if ($app === '' || AppRegistry::isEnabled($app) === true) {
-            $out[] = $section;
+        if ($app !== '' && AppRegistry::isEnabled($app) === false) {
+            continue;
         }
+        if ($isAdmin === false) {
+            // Only the questions that were handed over, and none of the links
+            // to administration pages.
+            $section['fields'] = array_values(array_filter(
+                $section['fields'] ?? [],
+                static fn (array $f): bool => SettingsAccess::mayAnswer($slug, (string) $f['key'])
+            ));
+            $section['links'] = [];
+            if ($section['fields'] === []) {
+                continue;
+            }
+        }
+        $out[] = $section;
     }
     return $out;
 };
-$sections = $visible($topic);
+$sections = $visible($current, $topic);
+
+// 🔒 Topics this person cannot open. Somebody who was handed only a page or two
+//    used to see just those and nothing else, so they could not tell whether
+//    the rest did not exist or was kept from them. They are listed now, greyed
+//    and marked with a padlock, with the reason in plain words. Names only: no
+//    answer is shown, and the page itself still refuses (403) if its address
+//    is typed in. An administrator opens every topic, so the list is empty.
+$lockedTopics = [];
+if ($isAdmin === false) {
+    foreach (SettingSchema::topics() as $lockedSlug => $lockedPage) {
+        if (isset($topics[$lockedSlug]) === false && $lockedSlug !== 'advanced') {
+            $lockedTopics[$lockedSlug] = $lockedPage;
+        }
+    }
+}
 
 // The stored rows behind this topic's questions.
 $siteId  = Site::id();
@@ -129,18 +182,28 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-md-3">
         <nav class="list-group d-none d-md-flex" aria-label="Settings topics">
             <?php foreach ($topics as $slug => $t): ?>
-                <a class="list-group-item list-group-item-action<?php echo $slug === $current && $query === '' ? ' active' : ''; ?>"
-                   <?php echo $slug === $current && $query === '' ? 'aria-current="page"' : ''; ?>
+                <a class="list-group-item list-group-item-action<?php echo $slug === $menuCurrent && $query === '' ? ' active' : ''; ?>"
+                   <?php echo $slug === $menuCurrent && $query === '' ? 'aria-current="page"' : ''; ?>
                    href="<?php echo $h($topicUrl((string) $slug)); ?>">
                     <i class="<?php echo $h((string) $t['icon']); ?> fa-fw me-2" aria-hidden="true"></i><?php echo $h((string) $t['title']); ?>
                 </a>
+            <?php endforeach; ?>
+            <?php foreach ($lockedTopics as $t): ?>
+                <span class="list-group-item portal-settings-locked-topic" aria-disabled="true"
+                      title="Your role does not include this part of Settings. Ask an administrator if you need it.">
+                    <i class="fa-solid fa-lock fa-fw me-2" aria-hidden="true"></i><?php echo $h((string) $t['title']); ?>
+                    <span class="visually-hidden"> (locked: your role does not include this part of Settings)</span>
+                </span>
             <?php endforeach; ?>
         </nav>
         <form method="get" action="<?php echo $h($settingsUrl); ?>" class="d-flex d-md-none gap-2">
             <label class="visually-hidden" for="settings-topic">Choose a topic</label>
             <select class="form-select" id="settings-topic" name="topic" data-portal-submit-on-change>
                 <?php foreach ($topics as $slug => $t): ?>
-                    <option value="<?php echo $h((string) $slug); ?>"<?php echo $slug === $current ? ' selected' : ''; ?>><?php echo $h((string) $t['title']); ?></option>
+                    <option value="<?php echo $h((string) $slug); ?>"<?php echo $slug === $menuCurrent ? ' selected' : ''; ?>><?php echo $h((string) $t['title']); ?></option>
+                <?php endforeach; ?>
+                <?php foreach ($lockedTopics as $t): ?>
+                    <option disabled>&#128274; <?php echo $h((string) $t['title']); ?> (locked)</option>
                 <?php endforeach; ?>
             </select>
             <button type="submit" class="btn btn-outline-secondary">Go</button>
@@ -154,7 +217,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         $hits = [];
         $needle = mb_strtolower($query);
         foreach ($topics as $slug => $t) {
-            foreach ($visible($t) as $section) {
+            foreach ($visible((string) $slug, $t) as $section) {
                 foreach (($section['fields'] ?? []) as $field) {
                     $hay = mb_strtolower($field['q'] . ' ' . $field['help'] . ' ' . $section['title'] . ' ' . \Portal\Core\SettingLabels::name((string) $field['key']));
                     if (str_contains($hay, $needle) === true) {
@@ -171,7 +234,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         ?>
         <h2 class="h4">Results for &ldquo;<?php echo $h($query); ?>&rdquo;</h2>
         <?php if ($hits === []): ?>
-            <p>Nothing on these pages matches. Try another word, or look in Advanced.</p>
+            <p>Nothing on these pages matches. Try another word<?php echo $isAdmin === true ? ', or look in Advanced' : ''; ?>.</p>
         <?php else: ?>
             <div class="list-group mb-3">
                 <?php foreach ($hits as [$url, $label, $where]): ?>
@@ -181,10 +244,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
+        <?php if ($isAdmin === true): ?>
         <a class="btn btn-outline-secondary" href="<?php echo $h($settingsUrl . '?find=' . rawurlencode($query)); ?>">Search every setting in Advanced</a>
+        <?php endif; ?>
     <?php else: ?>
         <h2 class="h4"><?php echo $h((string) $topic['title']); ?></h2>
         <p class="text-body-secondary"><?php echo $h((string) $topic['intro']); ?></p>
+        <?php if ($isAdmin === false): ?>
+            <p class="text-body-secondary">You have been asked to look after the settings below. The rest of this page stays with the administrators.</p>
+        <?php endif; ?>
+        <?php if ($sections === []): ?>
+            <p>There is nothing to change here at the moment, because this part of the portal is switched off.</p>
+        <?php endif; ?>
 
         <form method="post" action="<?php echo $h(Site::url('settings/topic-save')); ?>" novalidate>
             <input type="hidden" name="csrf_token" value="<?php echo $h(Auth::csrfToken()); ?>">
@@ -192,9 +263,27 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($sections as $si => $section):
                 $fields = $section['fields'] ?? [];
                 $links  = $section['links'] ?? [];
+                // 🔒 A section where EVERY question is read-only for this person
+                //    (a whole-installation answer an organisation cannot change)
+                //    wears a padlock in its heading, so nobody opens it hoping
+                //    to change something.
+                $sectionLocked = $fields !== [];
+                foreach ($fields as $lf) {
+                    $lk  = (string) $lf['key'];
+                    $lh  = $rows[strtolower($lk)] ?? [];
+                    if ($isRoot === true || array_key_exists('own', $lh) === true || SettingsAccess::mayAnswer($current, $lk) === true) {
+                        $sectionLocked = false;
+                        break;
+                    }
+                }
                 ?>
-                <details class="card mb-3 portal-settings-section" open>
-                    <summary class="card-header fw-semibold"><?php echo $h((string) $section['title']); ?></summary>
+                <details class="card mb-3 portal-settings-section<?php echo $sectionLocked === true ? ' portal-settings-locked' : ''; ?>" open>
+                    <summary class="card-header fw-semibold">
+                        <?php echo $h((string) $section['title']); ?>
+                        <?php if ($sectionLocked === true): ?>
+                            <span class="badge text-bg-secondary ms-2"><i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Locked for you</span>
+                        <?php endif; ?>
+                    </summary>
                     <div class="card-body">
                     <?php foreach ($fields as $field):
                         $key   = (string) $field['key'];
@@ -204,7 +293,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         $own   = array_key_exists('own', $has);
                         $drawn = $own === true ? $has['own'] : ($has['all'] ?? '');
                         $value = array_key_exists($key, $posted) === true ? (string) $posted[$key] : $drawn;
-                        $mayEdit = $isRoot === true || $own === true;
+                        $mayEdit = $isRoot === true || $own === true || SettingsAccess::mayAnswer($current, $key) === true;
                         $editable = $editable || $mayEdit;
                         $spec  = SettingSchema::spec($key) ?? ['t' => 'text'];
                         $choices = SettingSchema::choicesFor($key);
@@ -215,9 +304,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         ?>
                         <div class="mb-4" id="<?php echo $h($id); ?>">
                         <?php if ($mayEdit === false): ?>
-                            <div class="fw-medium"><?php echo $h((string) $field['q']); ?></div>
-                            <div><?php echo $h($words($key, $drawn)); ?></div>
-                            <div class="form-text">This is set for the whole installation by its administrator.</div>
+                            <div class="portal-settings-locked-field">
+                                <div class="fw-medium"><i class="fa-solid fa-lock me-1 text-body-secondary" aria-hidden="true"></i><?php echo $h((string) $field['q']); ?>
+                                    <span class="badge text-bg-secondary ms-1">Locked for you</span></div>
+                                <div><?php echo $h($words($key, $drawn)); ?></div>
+                                <div class="form-text">This is set for the whole installation by its administrator, so it cannot be changed from here.</div>
+                            </div>
                         <?php else: ?>
                             <input type="hidden" name="was[<?php echo $h($key); ?>]" value="<?php echo $h($drawn); ?>">
                             <?php if (($spec['t'] ?? '') === 'bool' && ($value === $spec['spell'][0] || $value === $spec['spell'][1])): ?>
@@ -227,6 +319,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <input class="form-check-input<?php echo $bad; ?>" type="checkbox" role="switch" id="<?php echo $h($id); ?>-i"
                                            name="<?php echo $h($name); ?>" value="<?php echo $h((string) $spec['spell'][0]); ?>"<?php echo $value === $spec['spell'][0] ? ' checked' : ''; ?>>
                                 </div>
+                            <?php elseif (\Portal\Core\SettingPickers::forKey($key) !== null):
+                                // 🔎 A setting that really names roles, people or a venue: an
+                                //    auto-suggest box (the server still checks the value on Save).
+                                $pickSpec = \Portal\Core\SettingPickers::forKey($key);
+                                $suggestControl = [
+                                    'id' => $id . '-i', 'name' => $name, 'value' => $value,
+                                    'kind' => $pickSpec['kind'], 'multi' => $pickSpec['multi'], 'invalid' => $err !== '',
+                                ];
+                                ?>
+                                <label class="form-label fw-medium" for="<?php echo $h($id); ?>-i"><?php echo $h((string) $field['q']); ?></label>
+                                <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'suggest-control.php'; ?>
                             <?php elseif ($choices !== null || ($spec['t'] ?? '') === 'locale'):
                                 if ($choices === null) {
                                     $choices = [];
@@ -291,6 +394,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php if ((string) $link['help'] !== ''): ?><span class="d-block small text-body-secondary"><?php echo $h((string) $link['help']); ?></span><?php endif; ?>
                         </p>
                     <?php endforeach; ?>
+                    <?php if ($isAdmin === true && $current === 'apps' && isset(SettingsAccess::CAPABILITY['app-' . (string) ($section['app'] ?? '')]) === true): ?>
+                        <p class="mb-0">
+                            <a href="<?php echo $h($topicUrl('app-' . (string) $section['app']) . '#who-can-change'); ?>"><i class="fa-solid fa-user-check me-1" aria-hidden="true"></i>Who can change these?<span class="visually-hidden"> (<?php echo $h((string) $section['title']); ?>)</span></a>
+                        </p>
+                    <?php endif; ?>
                     </div>
                 </details>
             <?php endforeach; ?>
@@ -298,6 +406,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <button type="submit" class="btn btn-primary mb-4"><i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>Save</button>
             <?php endif; ?>
         </form>
+        <?php if ($isAdmin === true) {
+            require __DIR__ . DIRECTORY_SEPARATOR . '_topic-access-card.php';
+        } ?>
     <?php endif; ?>
     </div>
 </div>
@@ -310,6 +421,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     .portal-settings-section:not([open]) > summary { border-bottom: 0; }
     .portal-settings-number { max-width: 16rem; }
     .portal-settings-switch .form-check-input { width: 2.75em; height: 1.5em; }
+    .portal-settings-locked-topic { color: var(--bs-secondary-color); background: var(--bs-tertiary-bg); cursor: not-allowed; }
+    .portal-settings-locked-field { opacity: .8; padding: .5rem .75rem; border-left: .25rem solid var(--bs-secondary-border-subtle); background: var(--bs-tertiary-bg); border-radius: .25rem; }
+    .portal-settings-locked > .card-header { background: var(--bs-tertiary-bg); }
 </style>
 
 <?php

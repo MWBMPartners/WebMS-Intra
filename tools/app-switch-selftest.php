@@ -111,7 +111,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 
 /** How many checks a run without a database makes, and how many more with one. */
-const EXPECTED_WITHOUT_DB = 78;
+const EXPECTED_WITHOUT_DB = 86;
 const EXPECTED_DB_ONLY    = 10;
 
 $failures = 0;
@@ -590,6 +590,11 @@ $expectedOutside = [
     'account/calendar-feed' => 'calendar',
     'recordings.rss'        => 'recordings',
     'visit'                 => 'visitors',
+    // A member's own Microsoft Teams connection (the Teams session; see AppRegistry).
+    'account/integrations/teams'            => 'teams',
+    'account/integrations/teams/connect'    => 'teams',
+    'account/integrations/teams/callback'   => 'teams',
+    'account/integrations/teams/disconnect' => 'teams',
 ];
 foreach ($expectedOutside as $address => $slug) {
     $owner = AppRegistry::appForRoute($address);
@@ -600,7 +605,7 @@ foreach ($expectedOutside as $address => $slug) {
     );
     check(
         sprintf('/%s is a real seeded address whose page is in that app\'s folder', $address),
-        str_starts_with((string) ($seededRoutes[$address] ?? ''), $slug . '/') === true,
+        str_starts_with((string) ($seededRoutes[$address] ?? ''), str_starts_with($address, 'account/integrations/teams') === true ? 'account/integrations/teams' : $slug . '/') === true,
         'full_schema.sql seeds it as: ' . ($seededRoutes[$address] ?? '(not seeded)')
     );
 }
@@ -609,7 +614,7 @@ sort($listedOutside);
 $expectedKeys = array_keys($expectedOutside);
 sort($expectedKeys);
 check(
-    'ROUTES_OUTSIDE_PREFIX holds exactly those six addresses',
+    'ROUTES_OUTSIDE_PREFIX holds exactly the addresses written out above',
     $listedOutside === $expectedKeys,
     'It holds: ' . implode(', ', $listedOutside)
 );
@@ -793,6 +798,9 @@ $expectedForSite = <<<'FORSITE'
     if (($all[$slug]['isCore'] ?? false) === true) {
         return true;
     }
+    if (($all[$slug]['comingSoon'] ?? false) === true) {
+        return false;
+    }
     $value = App::settingForSite((string) $all[$slug]['settingKey'], $siteId);
 
     return $value === '1' || $value === 'true';
@@ -801,7 +809,7 @@ FORSITE;
 check(
     'AppRegistry::isEnabledForSite() is exactly the code written out in this file',
     squeezed(methodBody(codeOnly((string) file_get_contents(PORTAL_CORE . DIRECTORY_SEPARATOR . 'AppRegistry.php')), 'isEnabledForSite')) === squeezed($expectedForSite),
-    'It differs. An app that is not registered is off; a core app is on; otherwise only the stored values 1 and true mean on.'
+    'It differs. An app that is not registered is off; a core app is on; an app marked "coming soon" is off; otherwise only the stored values 1 and true mean on.'
 );
 
 $gateBody = methodBody($apiRouter, 'requireAppSwitchedOn');

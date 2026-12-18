@@ -203,6 +203,29 @@ if ($editEvent === null && is_array($_SESSION['event_form_draft'] ?? null) === t
     unset($_SESSION['event_form_draft']);
 }
 
+// 📣 The Publish button for a draft that was just saved (#1238). save.php left
+//    only the event's number; whether a button is offered is decided on the row
+//    as it is now. A date in a series gets a link to the series' bulk-edit page
+//    instead, which publishes every date in one step. The handler asks all of
+//    its own rules again, so this only decides what is drawn.
+$publishOffer = null;
+$offered      = $_SESSION['event_publish_offer'] ?? null;
+unset($_SESSION['event_publish_offer']);
+if (is_array($offered) === true && (int) ($offered['siteId'] ?? 0) === $siteId) {
+    $offerId   = (int) ($offered['eventID'] ?? 0);
+    $offerStmt = $mysqli->prepare(
+        'SELECT `eventID`, `seriesID` FROM `tblEvents` WHERE `eventID` = ? AND `siteID` = ? '
+        . "AND `status` = 'draft' AND `isDeleted` = 0 AND `externalFeedID` IS NULL "
+        . "AND (`submissionStatus` IS NULL OR `submissionStatus` <> 'pending') LIMIT 1"
+    );
+    if ($offerStmt !== false) {
+        $offerStmt->bind_param('ii', $offerId, $siteId);
+        $offerStmt->execute();
+        $publishOffer = $offerStmt->get_result()->fetch_assoc();
+        $offerStmt->close();
+    }
+}
+
 // 📋 Flash message
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
 $flashType = $_SESSION['flash_type'] ?? 'info';
@@ -306,6 +329,25 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php if ($flashMsg !== ''): ?>
     <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
         <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
+        <?php if ($publishOffer !== null): ?>
+            <div class="mt-2">
+                <?php if ($publishOffer['seriesID'] !== null): ?>
+                    <a class="btn btn-success" data-event-publish
+                       href="<?php echo htmlspecialchars(Site::url('calendar/manage/series-edit') . '?seriesID=' . (int) $publishOffer['seriesID'], ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-bullhorn me-1" aria-hidden="true"></i>Publish the dates
+                    </a>
+                <?php else: ?>
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="publish">
+                        <input type="hidden" name="eventID" value="<?php echo (int) $publishOffer['eventID']; ?>">
+                        <button type="submit" class="btn btn-success" data-event-publish>
+                            <i class="fa-solid fa-bullhorn me-1" aria-hidden="true"></i>Publish
+                        </button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 <?php endif; ?>
@@ -437,25 +479,19 @@ try {
         <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn <?php echo $suggestionsWaiting > 0 ? 'btn-warning' : 'btn-outline-secondary'; ?>">
             <i class="fa-solid fa-inbox me-1"></i> <?php if ($suggestionsWaiting > 0): ?><span data-suggestions-waiting>Suggestions waiting (<?php echo $suggestionsWaiting; ?>)</span><?php else: ?>Suggestions<?php endif; ?>
         </a>
-        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/series'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
-            <i class="fa-solid fa-layer-group me-1"></i> Series
-        </a>
-        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/types'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
-            <i class="fa-solid fa-tags me-1"></i> Categories &amp; Types
-        </a>
-        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/month-themes'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
-            <i class="fa-solid fa-quote-left me-1"></i> Month Themes
-        </a>
-        <a href="<?php echo htmlspecialchars(Site::url('calendar/manage/import'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
-            <i class="fa-solid fa-file-csv me-1"></i> Bulk Import (CSV)
-        </a>
-        <!-- 🔁 How big a repeating series may be (#569, migration 227). Here
-             rather than buried in the general settings editor, because this is
-             the page somebody is on when they wonder why their repeat stopped
-             where it did. -->
-        <a href="<?php echo htmlspecialchars(Site::url('admin/settings/repeats'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
-            <i class="fa-solid fa-repeat me-1"></i> Repeat Limits
-        </a>
+        <?php // The less-used management pages sit behind one menu (#1238). ?>
+        <div class="dropdown" data-manage-more>
+            <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="fa-solid fa-ellipsis me-1" aria-hidden="true"></i> More
+            </button>
+            <ul class="dropdown-menu">
+                <li><a class="dropdown-item py-2" href="<?php echo htmlspecialchars(Site::url('calendar/manage/series'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-layer-group fa-fw me-2" aria-hidden="true"></i>Series</a></li>
+                <li><a class="dropdown-item py-2" href="<?php echo htmlspecialchars(Site::url('calendar/manage/types'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-tags fa-fw me-2" aria-hidden="true"></i>Categories &amp; Types</a></li>
+                <li><a class="dropdown-item py-2" href="<?php echo htmlspecialchars(Site::url('calendar/manage/month-themes'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-quote-left fa-fw me-2" aria-hidden="true"></i>Month Themes</a></li>
+                <li><a class="dropdown-item py-2" href="<?php echo htmlspecialchars(Site::url('calendar/manage/import'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-file-csv fa-fw me-2" aria-hidden="true"></i>Bulk Import (CSV)</a></li>
+                <li><a class="dropdown-item py-2" href="<?php echo htmlspecialchars(Site::url('admin/settings/repeats'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-repeat fa-fw me-2" aria-hidden="true"></i>Repeat Limits</a></li>
+            </ul>
+        </div>
         <button class="btn btn-success" data-bs-toggle="collapse" data-bs-target="#createEventForm">
             <i class="fa-solid fa-plus me-1"></i> Create Event
         </button>
@@ -480,7 +516,10 @@ try {
 </p>
 
 <!-- ➕ Create event form (collapsible) -->
-<div class="collapse<?php echo $draftEvent !== null ? ' show' : ''; ?> mb-4" id="createEventForm">
+<?php // Open when a refused form is coming back, or when "Add event" on the calendar was pressed (?new=1). ?>
+<?php // The create form opens by itself when a draft is being kept or the address asks for it ("?new=1"). Only a fixed word is printed.
+$createFormOpen = $draftEvent !== null || ($_GET['new'] ?? null) === '1'; ?>
+<div class="collapse<?php echo $createFormOpen === true ? ' show' : ''; ?> mb-4" id="createEventForm">
     <div class="card">
         <div class="card-header"><h5 class="mb-0">Create New Event</h5></div>
         <div class="card-body">

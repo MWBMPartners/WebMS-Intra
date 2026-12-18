@@ -5,23 +5,33 @@
  * Portal Core — ApiDescriptionAccess 🔐
  * -----------------------------------------------------------------------------
  * The ONE rule for who may read the description of the portal's API (D-215,
- * #1131). Two addresses ask it:
+ * #1131, widened by D-250). Two addresses ask it:
  *
  *   /openapi.json  — the machine-readable description of every API address and
- *                    field. Answered to a signed-in administrator, or to a
- *                    request carrying a valid API key (any scope) in the header
+ *                    field. Answered to a signed-in administrator, to a
+ *                    signed-in person holding the permission "Read the API
+ *                    documentation" (`api.docs`), or to a request carrying a
+ *                    valid API key (any scope) in the header
  *                    `Authorization: Bearer wbms_…`. A key that is sent but is
  *                    not valid gets 401 with the API's own words. Everybody
  *                    else gets the portal's ordinary 404 page, the same answer
  *                    as an address that does not exist.
- *   /api-docs      — the browsable page. Signed-in administrators ONLY. A
- *                    signed-out visitor is sent to sign in and brought back; a
- *                    signed-in person who is not an administrator gets the 404
- *                    page. A key sent to the page is ignored: a browser that
- *                    opens a page cannot send one, so a key holder reads the
- *                    description from /openapi.json instead.
+ *   /api-docs      — the browsable page (Swagger UI). Signed-in administrators
+ *                    and holders of `api.docs` ONLY. A signed-out visitor is
+ *                    sent to sign in and brought back; any other signed-in
+ *                    person gets the 404 page. A key sent to the page is
+ *                    ignored: a browser that opens a page cannot send one, so a
+ *                    key holder reads the description from /openapi.json
+ *                    instead.
  *
- * WHY IT TAKES FACTS. verdict() takes five plain yes/no facts and answers a
+ * THE APP SWITCH (D-250). The documentation is its own app, "API
+ * documentation" (`api-docs.enabled`, shipped ON). Switched off, the page and
+ * the SIGNED-IN way into the description answer the ordinary 404 for everybody,
+ * administrators included. A valid or invalid API key sent to the description
+ * is NOT affected: that is how a developer's program fetches it, and the API
+ * itself has its own per-endpoint switches.
+ *
+ * WHY IT TAKES FACTS. verdict() takes seven plain yes/no facts and answers a
  * word, with no request, session or database, so the self-test can walk every
  * combination without a server and the page, the description and the test
  * cannot disagree (the same shape as #647 and #668). enforce() is the only
@@ -29,11 +39,12 @@
  *
  * WHAT "ADMINISTRATOR" MEANS. App::isAdmin(), the gate of the API keys pages:
  * the people who can make and hand out keys are the people who may read what a
- * key reaches. It includes an organisation's own administrator. It is not a
- * capability on purpose: D-215 names the audience, and a capability would let
- * an organisation point the page at a non-administrator role, which D-215 rules
- * out. Auth::check() is already false for a person still waiting for their
- * second sign-in step and for a switched-off account, so neither is re-tested.
+ * key reaches. It includes an organisation's own administrator. D-215 first
+ * ruled out a permission because an organisation could then point the page at
+ * a non-administrator role; the owner has since asked for exactly that (D-250),
+ * so a holder of `api.docs` is a second, separate way in. Auth::check() is
+ * already false for a person still waiting for their second sign-in step and
+ * for a switched-off account, so neither is re-tested.
  *
  * STATED LIMITS (what this cannot do):
  *   • Any valid key reads the description, whatever its scope, and a key
@@ -58,7 +69,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.0.0
+ * @version   1.1.0
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/1131
  * -----------------------------------------------------------------------------
  */
@@ -69,6 +80,9 @@ namespace Portal\Core;
 
 final class ApiDescriptionAccess
 {
+    /** The app's slug (`web/_core/apps/api-docs.php`) and so the name of its switch, `api-docs.enabled`. */
+    public const APP = 'api-docs';
+
     /** Show it. */
     public const ALLOW = 'allow';
 
@@ -89,6 +103,8 @@ final class ApiDescriptionAccess
      * @param bool $keyValid       … and it names a usable key
      * @param bool $signedIn       a person is signed in (Auth::check())
      * @param bool $administrator  … and App::isAdmin() says yes
+     * @param bool $designated     … and holds the permission `api.docs` (D-250)
+     * @param bool $appOn          the "API documentation" app is switched on
      * @return string one of the four constants above
      */
     public static function verdict(
@@ -96,14 +112,25 @@ final class ApiDescriptionAccess
         bool $keySent,
         bool $keyValid,
         bool $signedIn,
-        bool $administrator
+        bool $administrator,
+        bool $designated,
+        bool $appOn
     ): string {
         // 🔑 The description: a key that was SENT decides alone, as on every
         //    API address (the two ways in never mix). The page ignores keys.
+        //    The app switch does not touch this way in (D-250): it is how a
+        //    developer's program fetches the description.
         if ($forThePage === false && $keySent === true) {
             return $keyValid === true ? self::ALLOW : self::BAD_KEY;
         }
-        if ($signedIn === true && $administrator === true) {
+        // 🚫 The app is switched off: the page and the signed-in way into the
+        //    description do not exist, for anybody, administrators included.
+        //    A signed-out visitor is NOT sent to sign in first: there is
+        //    nothing to come back to.
+        if ($appOn === false) {
+            return self::NOT_FOUND;
+        }
+        if ($signedIn === true && ($administrator === true || $designated === true)) {
             return self::ALLOW;
         }
         if ($forThePage === true && $signedIn === false) {
@@ -124,8 +151,14 @@ final class ApiDescriptionAccess
         // key needs no session and the answer would change nothing.
         $signedIn      = $keySent === false && Auth::check() === true;
         $administrator = $signedIn === true && App::isAdmin() === true;
+        // 📚 The permission is asked only of somebody who is signed in and is
+        //    not already let in as an administrator (D-250).
+        $designated = $signedIn === true && $administrator === false
+            && App::can(Capabilities::API_DOCS) === true;
+        // 🧩 The app's own switch. A key sent to the description never needs it.
+        $appOn = $keySent === true || AppRegistry::isEnabled(self::APP) === true;
 
-        $verdict = self::verdict($forThePage, $keySent, $keyValid, $signedIn, $administrator);
+        $verdict = self::verdict($forThePage, $keySent, $keyValid, $signedIn, $administrator, $designated, $appOn);
         if ($verdict === self::ALLOW) {
             return;
         }

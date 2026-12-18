@@ -91,6 +91,8 @@ $keys = [
     'auth.captcha.priority'         => $txt(200),
     'auth.google.clientID'          => $sec,
     'auth.google.clientSecret'      => $sec,
+    'auth.google.directory.adminEmail' => $of('email'),
+    'auth.google.directory.serviceKey' => $sec,
     'auth.google.hostedDomain'      => $of('hostname_list'),
     'auth.google.redirectURI'       => $sec,
     'auth.hcaptcha.secretKey'       => $sec,
@@ -123,6 +125,7 @@ $keys = [
     'auth.recaptcha.v3.threshold'   => ['t' => 'decimal', 'min' => 0, 'max' => 1],
     'auth.recaptcha.version'        => $enum(['v2' => 'Version 2 (a tick box)', 'v3' => 'Version 3 (invisible)']),
     'auth.sso.createAccounts'       => $oz,
+    'auth.sso.groupGate.enabled'    => $oz,
     'auth.totpEnabled'              => $tf,
     'auth.totpIssuer'               => $txt(100),
     'auth.turnstile.secretKey'      => $sec,
@@ -213,6 +216,8 @@ $keys = [
 
     // ── Places ──
     'geo.autoGeocode'          => $tf,
+    'geo.addressSuggest'       => $tf,
+    'auth.ssoGroups.installationAllowed' => $tf,
     'geo.cache.retentionDays'  => $int(0, 36500, 'days'),
     'geo.google.apiKey'        => $sec,
     'geo.nominatim.lastCallAt' => $txt(100),
@@ -359,6 +364,7 @@ $keys = [
     'portal.demo_mode.enabled'        => $oz,
     'portal.devAccessRoles'           => $txt(500),
     'portal.first_run.dismissed'      => $oz,
+    'portal.first_run.steps.choose_apps'        => $oz,
     'portal.first_run.steps.email_delivery'     => $oz,
     'portal.first_run.steps.first_announcement' => $oz,
     'portal.first_run.steps.invite_users'       => $oz,
@@ -377,6 +383,7 @@ $keys = [
     'portal.installed_version'          => $txt(100),
     'portal.schema_newest'              => $txt(255),
     'portal.maintenance.active'         => $oz,
+    'portal.emergency.active'           => $oz,
     'portal.maintenance.message'        => $area(),
     'portal.qr.cuercode.api_endpoint'   => $https,
     'portal.qr.cuercode.api_key'        => $sec,
@@ -575,6 +582,21 @@ $keys = [
     'zoom.enabled'       => $oz,
     'zoom.mode'          => $enum(['org' => 'One Zoom account for the organisation', 'user' => 'Each person connects their own']),
     'zoom.webhookSecret' => $sec,
+    // ── Microsoft Teams (no keys of its own: it uses the Microsoft sign-in app's) ──
+    'teams.enabled'      => $oz,
+    // ── Linking files from OneDrive and Google Drive (D-253) ──
+    'fileLinks.enabled'                => $oz,
+    'fileLinks.microsoft.clientID'     => $txt(255),
+    'fileLinks.microsoft.clientSecret' => $sec,
+    'fileLinks.microsoft.tenant'       => $txt(255),
+    'fileLinks.google.clientID'        => $txt(255),
+    'fileLinks.google.clientSecret'    => $sec,
+    'fileLinks.google.apiKey'          => $txt(255),
+    'fileLinks.google.appID'           => $txt(255),
+    // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
+    'chatAlerts.enabled' => $oz,
+    // ── WhatsApp public messages ──
+    'whatsapp.selfApprove' => $oz,
 
     'activityLog.cleanedThrough' => $txt(100),
 ];
@@ -584,7 +606,7 @@ $keys = [
 $families = [
     ['/^api\..+\.enabled$/i', $tf],
     ['/^(announcements|approvals|discipleship|leadership|salvation)\.enabled$/i', $tf],
-    ['/^(care|directory|praise|projects|reading_plans|resources|rota|service_plans|small-groups|user_reminders|visitors|workflows|livestream)\.enabled$/i', $oz],
+    ['/^(api-docs|care|directory|praise|projects|reading_plans|resources|rota|service_plans|small-groups|user_reminders|visitors|workflows|livestream)\.enabled$/i', $oz],
     ['/^kids\.enabled$/i', $tf],
     ['/\.displayIcon$/i', ['t' => 'icon_class']],
     ['/\.brandColor$/i', ['t' => 'hex_colour']],
@@ -809,4 +831,40 @@ $topics = [
         'intro' => '', 'sections' => []],
 ];
 
-return ['keys' => $keys, 'families' => $families, 'unused' => $unused, 'topics' => $topics];
+// The pages an administrator can hand to a role or a named person (#1240),
+// and the ONLY settings somebody handed one may change. The page name is the
+// ?topic= value; "app-<app>" is that one app's section of the Apps topic.
+//
+// This is a list of what IS allowed. A setting added to a topic later is for
+// administrators only until it is put here on purpose. Never add: anything
+// about signing in or passwords, privacy or how long data is kept, money or
+// spending limits, anything that makes content public or opens a form or page
+// to people who are not signed in, a setting naming a role or an address mail
+// goes to, a robot check, an approval or moderation rule, a secret. Nor a
+// setting whose reader is a scheduled job that reads it once for every
+// organisation (assets.reminders_enabled is one): one organisation's own
+// answer would change what happens to all of them.
+// tools/settings-delegation-selftest.php holds this list to those rules.
+$delegable = [
+    'church' => [
+        'site.copyrightStartYear',
+        'display.dateFormat', 'display.timeFormat', 'display.dateTimeFormat', 'i18n.defaultLocale',
+    ],
+    'calendar' => [
+        'calendar.defaultView', 'public_landing.show_qr', 'public_landing.show_countdown',
+        'rota.allow_open_swap', 'rota.reminders_enabled', 'rota.reminder_days_before',
+        'resources.default_buffer', 'resources.lookahead_days',
+        'venues.reminders_enabled', 'venues.renewal_lead_days', 'venues.invoice_due_lead_days', 'venues.unagreed_lead_days',
+    ],
+    'communication' => [
+        'tasks.reminders_enabled', 'tasks.reminder_lookback_days',
+        'prayer-requests.allowTestimony', 'prayer-requests.notifyOnAssign',
+        'workflows.notify_email',
+    ],
+    'app-visitors'     => ['visitors.followup_initial_days'],
+    'app-small-groups' => ['small-groups.open_enrolment', 'small-groups.push_attendance'],
+    'app-recordings'   => ['recordings.podcast_author'],
+    'app-worship'      => ['worship.ccli_account_number'],
+];
+
+return ['keys' => $keys, 'families' => $families, 'unused' => $unused, 'topics' => $topics, 'delegable' => $delegable];

@@ -88,6 +88,7 @@ final class DataKinds
         'tblBankImports'                 => 'Bank statement files you imported',
         'tblBankTxns'                    => 'Bank transactions you matched to records',
         'tblCapabilityMap'               => 'Decisions you made about who can open which parts of the portal',
+        'tblCapabilityUserGrant'         => 'Pages of Settings you have been asked to look after',
         'tblCareAccessLog'               => 'The times you opened a pastoral care file',
         'tblCareCase'                    => 'Pastoral care cases about you',
         'tblCareVisit'                   => 'Pastoral care visits about you',
@@ -213,10 +214,20 @@ final class DataKinds
         'tblVisitorContact'              => 'Visitor follow-up contacts you recorded',
         'tblWebAuthnCredentials'         => 'Passkeys you registered',
         'tblWebhooks'                    => 'Outgoing notification links you set up',
+        'tblWhatsAppPublicPost'          => 'Public WhatsApp messages you wrote or approved',
+        'tblMailercloudMember'           => 'Whether your address was sent to the organisation\'s Mailercloud newsletter list',
         'tblWorkflowActions'             => 'Approval steps you acted on',
         'tblWorkflowInstances'           => 'Approvals you started',
+        'tblFileLinkAccount'             => 'A Microsoft or Google account you connected, to link files',
         'tblZoomAccount'                 => 'A Zoom account you connected',
+        'tblSsoGroupRoleGrant'           => 'Roles given to you because of your Microsoft sign-in groups',
+        'tblSsoGroupRoleMap'             => 'Sign-in group rules you wrote',
+        'tblSsoGroupAllow'               => 'Microsoft groups you added to the list of who may sign in',
+        'tblSharedLibrary'               => 'Shared SharePoint libraries and Google shared drives you named',
+        'tblDirectorySyncPerson'         => 'A note that your account was matched to your company\'s Microsoft people list',
         'tblZoomMeeting'                 => 'Zoom meetings you created',
+        'tblTeamsAccount'                => 'A Microsoft account you connected for Teams meetings',
+        'tblTeamsMeeting'                => 'Microsoft Teams meetings you created',
     ];
 
     /**
@@ -252,6 +263,7 @@ final class DataKinds
         'tblUserDepts'               => 'Department members you added',
         'tblUserGroups'              => 'Group members you added',
         'tblUserRoles'               => 'Roles you gave to other people',
+        'tblCapabilityUserGrant'     => 'People you asked to look after a page of Settings',
         'tblVisitor'                 => 'Visitor records you created or were given to follow up',
     ];
 

@@ -89,7 +89,7 @@ must-know shortcuts.</p>
         <p class="small">Check probes, error log, and activity.</p>
         <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('admin/maintenance/health'), ENT_QUOTES, 'UTF-8'); ?>">Health</a>
         <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>">Errors</a>
-        <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>">Activity</a>
+        <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>">History</a>
     </div></div></div>
     <div class="col-md-4"><div class="card h-100"><div class="card-body">
         <h5><i class="fa-solid fa-3 me-1"></i>Restore</h5>

@@ -68,10 +68,18 @@
  *   tblUserTranslationPref (your choice to have content translated — #813)
  *   tblUserSmsPreference  (your text-message settings, without the one-time
  *                          verification code — #813)
- *   tblNewsletterSubscription (whether you receive each organisation's
+ *   tblMailercloudMember (whether your address was sent to a Mailercloud list), tblNewsletterSubscription (whether you receive each organisation's
  *                          newsletter, without the unsubscribe code — #813)
  *   tblZoomAccount        (a Zoom account you connected, without its sign-in
  *                          keys — #813)
+ *   tblFileLinkAccount    (a Microsoft or Google account you connected to link
+ *                          files, without its sign-in keys)
+ *   tblTeamsAccount       (a Microsoft account you connected for Teams
+ *                          meetings, without its sign-in keys)
+ *   tblSsoGroupRoleGrant  (roles given to you because of your Microsoft
+ *                          sign-in groups, or noted as a preview)
+ *   tblDirectorySyncPerson (a note that your account was matched to your
+ *                          company's Microsoft people list)
  *   tblAssetKioskPins     (whether you have an equipment kiosk PIN, never the
  *                          PIN — #813)
  *   tblCareVisit, tblCareCase, tblDbsChecks, tblKidCheckins (only a LIST of
@@ -377,6 +385,11 @@ $payload = [
         'newsletterChoices' => $fetchUserRows(
             'SELECT `siteID`, `optedIn`, `updatedAt` FROM `tblNewsletterSubscription` WHERE `userID` = ?'
         ),
+        // 📬 Whether your e-mail address was sent to an organisation's Mailercloud
+        //    newsletter list, which address, and when.
+        'mailercloudListEntries' => $fetchUserRows(
+            'SELECT `siteID`, `emailSent`, `sentAt` FROM `tblMailercloudMember` WHERE `userID` = ?'
+        ),
         // 🎥 A Zoom account you connected. The two sign-in keys Zoom gave the
         //    portal are left out (they are encrypted secrets, and a working
         //    key in a downloaded file is a key anybody holding it can use);
@@ -384,6 +397,28 @@ $payload = [
         //    allowed to do.
         'zoomAccounts' => $fetchUserRows(
             'SELECT `siteID`, `zoomUserId`, `zoomAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblZoomAccount` WHERE `userID` = ?'
+        ),
+        // 🔗 A Microsoft or Google account you connected to link files into Documents. The two
+        //    keys are left out, as with Zoom: encrypted secrets, and a working key in a downloaded
+        //    file is a key anybody holding it can use. What is handed over is which account it is.
+        'fileLinkAccounts' => $fetchUserRows(
+            'SELECT `siteID`, `provider`, `accountLabel`, `scopes`, `createdAt`, `updatedAt` FROM `tblFileLinkAccount` WHERE `userID` = ?'
+        ),
+        // 🟪 A Microsoft account you connected for Teams meetings. As for Zoom,
+        //    the two keys Microsoft gave the portal are left out: a working key
+        //    in a downloaded file is a key anybody holding the file can use.
+        'teamsAccounts' => $fetchUserRows(
+            'SELECT `siteID`, `teamsUserId`, `teamsAccountEmail`, `scopes`, `createdAt`, `updatedAt` FROM `tblTeamsAccount` WHERE `userID` = ?'
+        ),
+        // 🔑👥 Roles the portal gave you because of your Microsoft sign-in groups
+        //    (or, in an organisation's preview, would give or take away).
+        'signInGroupRoles' => $fetchUserRows(
+            'SELECT `siteID`, `roleID`, `state`, `seenAt` FROM `tblSsoGroupRoleGrant` WHERE `userID` = ?'
+        ),
+        // 🗂️ Whether your account was matched to your company's Microsoft
+        //    people list, and what the portal did because of it.
+        'directorySyncNotes' => $fetchUserRows(
+            'SELECT `siteID`, `syncState`, `cause`, `changedAt` FROM `tblDirectorySyncPerson` WHERE `userID` = ?'
         ),
         // 🔢 Whether you have a PIN for the equipment kiosk, and when it was
         //    last used. The PIN itself is stored only scrambled and is never
@@ -403,6 +438,15 @@ $payload = [
             . 'JOIN tblSites s ON s.siteID = ur.siteID '
             . 'WHERE ur.userID = ?'
         ),
+        // ⚙️ Pages of Settings the person was asked to look after, by name
+        // (#1240). Who asked them is another person's number and is left out,
+        // as with roles above. The table does not exist until migration 335
+        // has run, and files reach a server before that.
+        'settingsPagesYouLookAfter' => (($mysqli->query("SHOW TABLES LIKE 'tblCapabilityUserGrant'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `siteID`, `capabilityKey`, `grantedAtUtc` FROM `tblCapabilityUserGrant` WHERE `userID` = ?'
+            )
+            : [],
         // 🖊️ A role key migration 202 could not place automatically on a
         // hand-edited database, still waiting for a global administrator
         // to place it at /admin/users/roles-unplaced (#516).

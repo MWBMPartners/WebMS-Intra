@@ -2590,6 +2590,14 @@ class Auth
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
 
+        // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
+        //    here, after the state is proven. A test stops after the token is checked and
+        //    never signs in, creates, links or changes anything.
+        $setupTest = SsoSetupTest::take('ms365', App::isAdmin() === true);
+        if (SsoSetupTest::wasTurnedDown() === true) {
+            SsoSetupTest::fail('ms365', 'test_expired', 'The test sign-in ran out of time or no longer matched. Nothing was changed. Start the test again.');
+        }
+
         $code         = $_GET['code'];
         $clientId     = $SETTINGS['auth']['ms365']['enduser']['clientID'];
         $clientSecret = $SETTINGS['auth']['ms365']['enduser']['clientSecret'];
@@ -2653,6 +2661,24 @@ class Auth
         if ($email === '') {
             Logger::errorPlatform('Auth', 'Error', 'NO_EMAIL', 'No email in ID token payload', '');
             self::oauthError(SsoSignInProblem::NO_EMAIL, 'Microsoft');
+        }
+
+        // 🧪 End of a test sign-in (before any account is looked at). Never returns.
+        if ($setupTest === true) {
+            SsoSetupTest::finish(SsoSetupTest::microsoftResult($mysqli, $payload, (string) $tenantId, SsoSetupTest::siteId()));
+        }
+
+        // 🚪 The sign-in group list: when an organisation has switched it on, only people in a listed
+        //    Microsoft group get further. Asked HERE, before anything can update, link, create or
+        //    sign in, so a refusal leaves no trace on any account. The account the sign-in will reach
+        //    is found by a READ only (the same two lookups as step 5) and judged in every organisation
+        //    it belongs to, because a signed-out request names only the address's organisation. It
+        //    fails closed (no list of groups = refused); see `SsoGroupGate`.
+        $gateCandidate = self::findUserByLink('ms365', $sub !== '' ? $sub : $email, $mysqli) ?? self::findUserByEmail($email, $mysqli);
+        $groupGate = SsoGroupGate::decideForSignIn($mysqli, Site::id(), $gateCandidate ?? 0, $payload, (string) $tenantId);
+        if ($groupGate['allowed'] !== true) {
+            SsoGroupGate::recordRefusal($groupGate);
+            self::oauthError(SsoSignInProblem::GROUP_REQUIRED, 'Microsoft', 403);
         }
 
         /* ----------------------- 5. Find or create user -------------------- */
@@ -2763,6 +2789,12 @@ class Auth
 
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
+
+        // 🔑👥 Roles from Microsoft sign-in groups (migration 360). Off unless an
+        //    organisation switched it on; never throws into this sign-in; only
+        //    roles the portal itself handed out are ever taken away.
+        //    `SsoGroupRoles` is the ONE place that decides what the groups mean.
+        SsoGroupRoles::reconcileAtSignIn($mysqli, $userId, is_array($payload) === true ? $payload : []);
 
         // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
         //    `SelfServicePassword` is the ONE place that records and reads
@@ -2936,6 +2968,14 @@ class Auth
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
 
+        // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
+        //    here, after the state is proven. A test stops after the token is checked and
+        //    never signs in, creates, links or changes anything.
+        $setupTest = SsoSetupTest::take('google', App::isAdmin() === true);
+        if (SsoSetupTest::wasTurnedDown() === true) {
+            SsoSetupTest::fail('google', 'test_expired', 'The test sign-in ran out of time or no longer matched. Nothing was changed. Start the test again.');
+        }
+
         $code         = $_GET['code'];
         $clientId     = $SETTINGS['auth']['google']['clientID'];
         $clientSecret = $SETTINGS['auth']['google']['clientSecret'];
@@ -3019,6 +3059,15 @@ class Auth
                 Logger::errorPlatform('Auth', 'Error', 'HD_MISMATCH', 'Google domain mismatch: expected ' . $requiredHd . ', got ' . $tokenHd, '');
                 self::oauthError(SsoSignInProblem::DOMAIN, 'Google');
             }
+        }
+
+        // 🧪 End of a test sign-in (before any account is looked at). Never returns.
+        if ($setupTest === true) {
+            SsoSetupTest::finish([
+                'provider' => 'google',
+                'ok'       => true,
+                'words'    => 'Google accepted the sign-in and the portal could read it. Nothing was changed on your account.',
+            ]);
         }
 
         /* ----------------------- 5. Find or create user -------------------- */
@@ -3113,6 +3162,19 @@ class Auth
 
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
+
+        // 🔑👥 Roles from Google groups (D-260). Google's token carries no group
+        //    list, so this asks Google's directory with the service account an
+        //    administrator set up. Off unless an organisation switched it on;
+        //    never throws into this sign-in; when Google cannot answer, no role
+        //    is changed. `SsoGroupRoles` is the ONE place that decides what the
+        //    groups mean.
+        //    Hardening: roles are looked up only when Google EXPLICITLY said the
+        //    address is verified and named a Workspace domain (`hd`); a token
+        //    that left either out is not evidence about a directory member.
+        if (($payload['email_verified'] ?? false) === true && (string) ($payload['hd'] ?? '') !== '') {
+            SsoGroupRoles::reconcileGoogleAtSignIn($mysqli, $userId, $email);
+        }
 
         // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
         //    `SelfServicePassword` is the ONE place that records and reads
@@ -5322,6 +5384,10 @@ class Auth
     private static function oauthError(string $problem, string $provider, int $httpCode = 400): never
     {
         self::ensureSession();
+        // 🧪 A test sign-in lands back on its guide page, in the same words.
+        if (SsoSetupTest::isActive() === true) {
+            SsoSetupTest::fail(strtolower($provider) === 'microsoft' ? 'ms365' : 'google', $problem, SsoSignInProblem::words($problem, $provider, false));
+        }
         http_response_code($httpCode);
         $signedIn = self::check() === true;
         // #1042: under the sign-in problem's OWN key. It used to be the general

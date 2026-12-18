@@ -29,7 +29,12 @@ stale unnoticed (#641).
   D  THE SHIPPED ROLE EXISTS. Every `standard` role key is a key in
      `Roles::STANDARD`, and `standard` is never empty. A capability shipping
      with a role no organisation has is a door nobody can open, which is
-     exactly the shape #516 itself was.
+     exactly the shape #516 itself was. ONE family is the other way round, and
+     is held to that: `settings.topic.*` (#1240, handing a topic of Settings to
+     somebody) MUST ship with no role at all, because no gate existed before
+     it and shipping it at a role would hand out settings on upgrade. The same
+     family is the only one that may declare `userGrantable => true`, so no
+     other door (`erasure.review` above all) can be opened by naming a person.
   E  KEYS FIT THEIR COLUMNS. A capability key fits `capabilityKey VARCHAR(64)`
      and a role key fits `roleKey VARCHAR(50)`, and both match the shape the
      portal uses. A key too long for its column is silently truncated or
@@ -148,6 +153,7 @@ REQUIRED_FIELDS = [
     "standard",
     "globalAdminFallsOpen",
     "organisationMayRepoint",
+    "userGrantable",
     "emptyMeans",
     "askedAt",
 ]
@@ -656,7 +662,20 @@ for name, entries, expect_asked in (
         if shipped is None:
             fail(where + ": `standard` is not a list of quoted role keys.")
         else:
-            if len(shipped) == 0:
+            handed_out = key.startswith("settings.topic.")
+            if handed_out is True and len(shipped) > 0:
+                fail(
+                    where
+                    + ": a settings topic must ship with `standard => []`, so that nobody can "
+                    "change its settings until an administrator hands it out."
+                )
+            if fields.get("userGrantable") != ("true" if handed_out is True else "false"):
+                fail(
+                    where
+                    + ": `userGrantable` must be true for a `settings.topic.*` capability and false "
+                    "for every other. A true elsewhere lets a door be opened by naming a person."
+                )
+            if len(shipped) == 0 and handed_out is False:
                 fail(
                     where
                     + ": `standard` is empty, so this capability ships opened by nobody. An "

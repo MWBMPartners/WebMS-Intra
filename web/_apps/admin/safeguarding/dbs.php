@@ -136,7 +136,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="portal-data-row-aside">
                 <details>
                     <summary class="btn btn-sm btn-outline-primary">Record DBS</summary>
-                    <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs/save'), ENT_QUOTES, 'UTF-8'); ?>" class="bg-light p-2 rounded mt-2" style="width:380px; max-width:calc(100vw - 5.5rem);">
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs/save'), ENT_QUOTES, 'UTF-8'); ?>" class="bg-light p-2 rounded mt-2" style="width:min(380px, calc(100vw - 5.5rem));">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="userID" value="<?php echo (int) $u['userID']; ?>">
                         <div class="row g-2">

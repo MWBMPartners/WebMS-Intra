@@ -333,7 +333,8 @@ $signIn = static function (?string $who) use ($http, $tokenOn, $jar, $password):
 $make('admin', 1);
 
 $keys = ['site.name', 'portal.industry', 'portal.first_run.dismissed', 'portal.first_run.steps.test_backup',
-    'portal.first_run.steps.retention_cron', 'portal.first_run.steps.invite_users', 'portal.first_run.steps.evil'];
+    'portal.first_run.steps.retention_cron', 'portal.first_run.steps.invite_users', 'portal.first_run.steps.evil',
+    'portal.first_run.steps.choose_apps', 'giving.enabled'];
 $marks = implode(',', array_fill(0, count($keys), '?'));
 $saved = rows($db, "SELECT `settingKey`, `settingValue`, `defaultValue`, `isSensitive` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ('" . implode("','", $keys) . "')");
 $logoBefore = one($db, 'SELECT `logoPath` FROM `tblSites` WHERE `siteID` = ?', 'i', [$site]);
@@ -385,6 +386,14 @@ check('B6 a step that is not on the list writes nothing', one($db, "SELECT COUNT
 run($db, "UPDATE `tblSites` SET `siteName` = 'Grace Church' WHERE `siteID` = ?", 'i', [$site]);
 $dash = $http('GET', '/dashboard')['body'];
 check('B7 the name step is ticked once the organisation has a name', $struck($dash, 'Name your organisation'));
+// 🧩 "Choose the apps you use" is ticked by saving the apps page, and by
+//    nothing before that.
+$appsLabel = 'Choose the apps you use';
+check('B7a the apps step is to do before anything is saved', str_contains(html_entity_decode($dash, ENT_QUOTES, 'UTF-8'), $appsLabel) && $struck($dash, $appsLabel) === false);
+$appsPage = $http('GET', '/admin/apps')['body'];
+$http('POST', '/admin/apps', ['csrf_token' => $tokenOn($appsPage), 'action' => 'enable', 'slug' => 'giving']);
+$dash = $http('GET', '/dashboard')['body'];
+check('B7b saving an app switch ticks it', $struck($dash, $appsLabel), substr(strip_tags($dash), 0, 400));
 $http('POST', '/admin/settings/dismiss-first-run', ['csrf_token' => $tokenOn($dash)]);
 check('B8 Dismiss still takes the list away', str_contains($http('GET', '/dashboard')['body'], 'portal-first-run') === false);
 

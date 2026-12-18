@@ -49,8 +49,21 @@ final class OrganisationLogo
         'image/webp' => 'webp',
     ];
 
+    /**
+     * Everything `brand/logo` may SERVE: the three above plus SVG. SVG is here
+     * and NOT in TYPES because TYPES decides what the old single-logo upload
+     * accepts, and that path stores a file untouched. An SVG is only ever
+     * stored by judgeUpload(), which has re-written it first.
+     */
+    public const SERVED_TYPES = [
+        'image/png'     => 'png',
+        'image/jpeg'    => 'jpg',
+        'image/webp'    => 'webp',
+        'image/svg+xml' => 'svg',
+    ];
+
     /** The only shape of name ever stored, and the only shape ever looked for on disk. */
-    public const NAME_PATTERN = '/\A[a-f0-9]{32}\.(png|jpg|webp)\z/';
+    public const NAME_PATTERN = '/\A[a-f0-9]{32}\.(png|jpg|webp|svg)\z/';
 
     public static function folder(): string
     {
@@ -170,5 +183,109 @@ final class OrganisationLogo
         if ($name !== null) {
             @unlink(self::folder() . DIRECTORY_SEPARATOR . $name);
         }
+    }
+
+    /**
+     * Judge one uploaded logo for the new logo grid, and return the bytes that
+     * are SAFE TO STORE. Unlike judge() this accepts SVG and animated PNG, and
+     * what it returns is never the upload itself: an SVG comes back re-written
+     * by SvgSanitiser, a PNG comes back re-built by PngInspector. Everything is
+     * decided from the file's own bytes; the name and the browser's claimed
+     * type are ignored.
+     *
+     * @return array{chosen:bool, why:?string, extension:string, bytes:?string, animated:bool, still:?string}
+     */
+    public static function judgeUpload(mixed $file): array
+    {
+        $no = static fn (string $why): array => ['chosen' => true, 'why' => $why, 'extension' => '', 'bytes' => null, 'animated' => false, 'still' => null];
+        $plain = self::judge($file); // the shared checks: arrived whole, not empty, not too big
+        if ($plain['chosen'] === false) {
+            return ['chosen' => false, 'why' => null, 'extension' => '', 'bytes' => null, 'animated' => false, 'still' => null];
+        }
+        $tmp = (string) ($file['tmp_name'] ?? '');
+        // judge() refuses an SVG with its own words; only that one refusal is
+        // overridden here, every other refusal stands.
+        $bytes = ($tmp !== '' && is_uploaded_file($tmp) === true && (int) filesize($tmp) <= self::MAX_BYTES) ? file_get_contents($tmp) : false;
+        if (is_string($bytes) === false || $bytes === '') {
+            return $no($plain['why'] ?? 'The logo file did not arrive whole, so nothing was saved. Choose it again and press Save.');
+        }
+        if (class_exists(\finfo::class) === false) {
+            return $no('This server cannot check what kind of file that is (PHP\'s fileinfo extension is missing), so logos cannot be uploaded here. Ask your hosting company to switch it on. Nothing was saved.');
+        }
+        $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+
+        if (PngInspector::isPng($bytes) === true) {
+            if ($mime !== 'image/png') {
+                return $no('That file says it is a PNG but is not a proper one. Nothing was saved.');
+            }
+            $r = PngInspector::inspect($bytes);
+            if ($r['ok'] === false) {
+                return $no($r['why'] . ' Nothing was saved.');
+            }
+
+            return ['chosen' => true, 'why' => null, 'extension' => 'png', 'bytes' => $r['clean'], 'animated' => $r['animated'], 'still' => $r['still']];
+        }
+        if (str_starts_with($bytes, "\xFF\xD8\xFF") === true && $mime === 'image/jpeg') {
+            return ['chosen' => true, 'why' => null, 'extension' => 'jpg', 'bytes' => $bytes, 'animated' => false, 'still' => null];
+        }
+        if (str_starts_with($bytes, 'RIFF') === true && substr($bytes, 8, 4) === 'WEBP' && $mime === 'image/webp') {
+            // The animation flag of a WebP is bit 2 of the byte after "VP8X" 's size.
+            if (substr($bytes, 12, 4) === 'VP8X' && strlen($bytes) > 20 && (ord($bytes[20]) & 0x02) !== 0) {
+                return $no('An animated WebP cannot be used. For a moving logo use an animated SVG or an animated PNG. Nothing was saved.');
+            }
+
+            return ['chosen' => true, 'why' => null, 'extension' => 'webp', 'bytes' => $bytes, 'animated' => false, 'still' => null];
+        }
+        if (in_array($mime, ['image/svg+xml', 'text/xml', 'application/xml', 'text/plain', 'text/html'], true) === true
+            && stripos($bytes, '<svg') !== false) {
+            $r = SvgSanitiser::sanitise($bytes);
+            if ($r['ok'] === false) {
+                return $no((string) $r['why'] . ' Nothing was saved.');
+            }
+
+            return ['chosen' => true, 'why' => null, 'extension' => 'svg', 'bytes' => $r['svg'], 'animated' => $r['animated'], 'still' => null];
+        }
+
+        return $no('That file is not an SVG, PNG, JPEG or WebP picture, so it cannot be a logo. Nothing was saved.');
+    }
+
+    /**
+     * Write bytes that judgeUpload() has already made safe, under a new random
+     * name. Returns the stored name (no "upload:" prefix), or null.
+     */
+    public static function storeBytes(string $bytes, string $extension): ?string
+    {
+        $folder = self::folder();
+        if (preg_match('/\A(png|jpg|webp|svg)\z/', $extension) !== 1
+            || (is_dir($folder) === false && @mkdir($folder, 0755, true) === false && is_dir($folder) === false)) {
+            return null;
+        }
+        $name = bin2hex(random_bytes(16)) . '.' . $extension;
+        $path = $folder . DIRECTORY_SEPARATOR . $name;
+        if (@file_put_contents($path, $bytes, LOCK_EX) !== strlen($bytes)) {
+            @unlink($path);
+
+            return null;
+        }
+
+        return $name;
+    }
+
+    /** Take back a stored file by its bare name (the new grid stores names without the prefix). */
+    public static function discardName(string $name): void
+    {
+        if (preg_match(self::NAME_PATTERN, $name) === 1) {
+            @unlink(self::folder() . DIRECTORY_SEPARATOR . $name);
+        }
+    }
+
+    /** The address a browser loads for a stored bare file name. */
+    public static function addressForName(string $name): ?string
+    {
+        if (preg_match(self::NAME_PATTERN, $name) !== 1 || is_file(self::folder() . DIRECTORY_SEPARATOR . $name) === false) {
+            return null;
+        }
+
+        return Site::url('brand/logo') . '?f=' . $name;
     }
 }

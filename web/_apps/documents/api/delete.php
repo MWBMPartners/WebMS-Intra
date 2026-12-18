@@ -78,6 +78,14 @@ if ($affected === 0) {
     ApiResponse::error('Document not found or already deleted', 404);
 }
 
+// 🔗 A linked document: drop the stored address of somebody's file, as the page's delete does.
+$linkDel = $db->prepare('DELETE FROM `tblDocumentLinks` WHERE `documentID` = ? AND `siteID` = ?');
+if ($linkDel !== false) {
+    $linkDel->bind_param('ii', $documentId, $siteId);
+    $linkDel->execute();
+    $linkDel->close();
+}
+
 Logger::audit('tblDocuments', $documentId, 'delete', $old, null);
 Logger::activity('ApiDocumentDelete', 'API: soft-deleted document #' . $documentId);
 

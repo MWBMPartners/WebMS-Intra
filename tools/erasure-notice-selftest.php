@@ -969,7 +969,7 @@ $probeMenu = static function () use ($jar): bool {
     return str_contains(req($jar['adm'], 'GET', '/admin/users')['body'], addr(KEY_A) . '/admin/erasure-requests');
 };
 ok('I12 the probe for the menu link passes unplanted', $probeMenu() === true);
-$plant('I13 the menu link removed', '_core/templates/nav.php', "Site::url('admin/erasure-requests')", "Site::url('admin/zzz-erasure-requests')", $probeMenu);
+$plant('I13 the menu link removed', '_core/templates/nav.php', "\$navAdminItem('admin/erasure-requests'", "\$navAdminItem('admin/zzz-erasure-requests'", $probeMenu);
 
 // Own line: the condition without the own-line test.
 $probeOwnLine = static function () use ($jar, $rowOf): bool {
