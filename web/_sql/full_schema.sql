@@ -12745,21 +12745,16 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 -- ⚙️ The installation-wide settings. Linking is OFF until a global administrator
 --    switches it on and types in each company's app details. The two secrets are
 --    marked sensitive so they are stored encrypted and never shown back.
-INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
-SELECT s.`k`, s.`v`, s.`sens`, s.`v`
-FROM (
-    SELECT 'fileLinks.enabled'                AS `k`, '0'      AS `v`, 0 AS `sens`
-    UNION ALL SELECT 'fileLinks.microsoft.clientID',     '',       0
-    UNION ALL SELECT 'fileLinks.microsoft.clientSecret', '',       1
-    UNION ALL SELECT 'fileLinks.microsoft.tenant',       'common', 0
-    UNION ALL SELECT 'fileLinks.google.clientID',        '',       0
-    UNION ALL SELECT 'fileLinks.google.clientSecret',    '',       1
-    UNION ALL SELECT 'fileLinks.google.apiKey',          '',       0
-    UNION ALL SELECT 'fileLinks.google.appID',           '',       0
-) AS s
-WHERE NOT EXISTS (
-    SELECT 1 FROM `tblSettings` t WHERE t.`settingKey` = s.`k` AND t.`siteID` IS NULL
-);
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'fileLinks.enabled',                '0',      '0',      0),
+    (NULL, 'fileLinks.microsoft.clientID',     '',       '',       0),
+    (NULL, 'fileLinks.microsoft.clientSecret', '',       '',       1),
+    (NULL, 'fileLinks.microsoft.tenant',       'common', 'common', 0),
+    (NULL, 'fileLinks.google.clientID',        '',       '',       0),
+    (NULL, 'fileLinks.google.clientSecret',    '',       '',       1),
+    (NULL, 'fileLinks.google.apiKey',          '',       '',       0),
+    (NULL, 'fileLinks.google.appID',           '',       '',       0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('337_linked_files.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
