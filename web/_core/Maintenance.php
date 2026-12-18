@@ -1093,7 +1093,7 @@ class Maintenance
         // The installation's own row decides, never an organisation's (an
         // organisation row could otherwise switch the shutdown off for itself).
         // Before the installation layer is known, fall back to the merged value.
-        $setting = InstallationSettings::known() === true
+        $setting = class_exists(InstallationSettings::class) === true && InstallationSettings::known() === true
             ? (InstallationSettings::value('portal.emergency.active') ?? '0')
             : (App::settings()['portal']['emergency']['active'] ?? '0');
 

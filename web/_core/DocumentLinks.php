@@ -111,7 +111,7 @@ final class DocumentLinks
         // Google's own redirector (/url?q=...) would pass a member on to any
         // address at all, so it is never a share link.
         $googlePath = strtolower((string) ($parts['path'] ?? ''));
-        if (in_array(strtolower((string) $parts['host']), ['docs.google.com', 'drive.google.com'], true) === true
+        if (in_array(self::EXACT_HOSTS[strtolower((string) $parts['host'])] ?? '', ['googledrive', 'googledocs'], true) === true
             && ($googlePath === '/url' || str_starts_with($googlePath, '/url/') === true || str_starts_with($googlePath, '/accounts') === true)) {
             return ['ok' => false, 'why' => 'That is not a share link. Copy the link from the Share button in Google Drive.'];
         }
