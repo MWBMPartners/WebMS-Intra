@@ -709,13 +709,13 @@ final class SsoGroupRoles
                         continue;
                     }
                     Roles::revoke($db, $userId, $roleId, $siteId, null, true);
-                    self::deleteNote($db, $siteId, $userId, $roleId, 'applied');
+                    self::deleteNote($db, $siteId, $userId, $roleId, 'applied', $provider);
                     $out['removed']++;
                 }
                 foreach ($plan['untag'] as $key) {
                     $roleId = $roleIds[$key] ?? 0;
                     if ($roleId !== 0) {
-                        self::deleteNote($db, $siteId, $userId, $roleId, 'applied');
+                        self::deleteNote($db, $siteId, $userId, $roleId, 'applied', $provider);
                         $out['forgotten']++;
                     }
                 }
@@ -831,10 +831,11 @@ final class SsoGroupRoles
         $stmt->close();
     }
 
-    private static function deleteNote(mysqli $db, int $siteId, int $userId, int $roleId, string $state): void
+    private static function deleteNote(mysqli $db, int $siteId, int $userId, int $roleId, string $state, string $provider = self::PROVIDER_MS): void
     {
-        $stmt = $db->prepare('DELETE FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `roleID` = ? AND `state` = ?');
-        $stmt->bind_param('iiis', $siteId, $userId, $roleId, $state);
+        // Only THIS provider's note: the other provider's is not ours to remove.
+        $stmt = $db->prepare('DELETE FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `roleID` = ? AND `state` = ? AND `provider` = ?');
+        $stmt->bind_param('iiiss', $siteId, $userId, $roleId, $state, $provider);
         $stmt->execute();
         $stmt->close();
     }

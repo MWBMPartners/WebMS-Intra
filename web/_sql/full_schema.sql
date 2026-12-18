@@ -4802,7 +4802,7 @@ CREATE TABLE IF NOT EXISTS `tblSsoGroupRoleGrant` (
     `state`    VARCHAR(12) NOT NULL DEFAULT 'applied' COMMENT 'applied | would_add | would_remove',
     `seenAt`   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the portal last saw this, on the database clock',
     PRIMARY KEY (`grantID`),
-    UNIQUE KEY `uq_ssograntstate` (`siteID`, `userID`, `roleID`, `state`),
+    UNIQUE KEY `uq_ssograntstate` (`siteID`, `userID`, `roleID`, `provider`, `state`),
     KEY `idx_ssogrant_user` (`userID`),
     KEY `idx_ssogrant_role` (`roleID`),
     CONSTRAINT `fk_ssogrant_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
@@ -12878,4 +12878,9 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('481_sso_groups_installation_allowed.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 482_sso_grant_key_per_provider.sql ──
+-- (`uq_ssograntstate` now includes `provider` in its CREATE TABLE above.)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('482_sso_grant_key_per_provider.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;

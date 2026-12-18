@@ -90,6 +90,14 @@ final class GoogleDirectory
     /** Page and size ceilings, as for the Microsoft read. */
     public const MAX_PAGES        = 60;
     public const MAX_GROUP_PAGES  = 10;
+
+    /**
+     * The most time, in seconds, one person's group look-up may take across all
+     * its pages. It runs INSIDE a sign-in, so a slow Google must not hold a
+     * person at the sign-in screen for ten pages of 25 seconds each; past this
+     * it answers "unreachable", and `SsoGroupRoles` then changes nothing.
+     */
+    public const GROUPS_DEADLINE_SECONDS = 20;
     public const DEADLINE_SECONDS = 120;
     public const MAX_REPLY_BYTES  = 8388608;
 
@@ -520,8 +528,9 @@ final class GoogleDirectory
 
     /**
      * The groups one person is a direct member of. Outcome `done` carries the
-     * list; `not_found` means Google has no such person in this Workspace (a
-     * personal Gmail account, say), which is NOT the same as "in no group".
+     * list; `not_found` means Google answered 404 for the person (which
+     * addresses get a 404 rather than an empty list has not been measured), which
+     * is NOT the same as "in no group".
      *
      * @param array{clientEmail: string, privateKey: string, adminEmail: string} $creds
      * @param (callable(string, string, list<string>, ?string): array{status: int, body: string})|null $send
@@ -537,6 +546,7 @@ final class GoogleDirectory
         }
         $send ??= self::transport();
         $now  ??= time();
+        $groupsDeadline = microtime(true) + self::GROUPS_DEADLINE_SECONDS;
         $t = self::accessToken($creds, [self::SCOPE_GROUPS, self::SCOPE_MEMBERS], $send, $now);
         if ($t['outcome'] !== self::OUT_DONE) {
             return $fail($t['outcome']);
@@ -544,6 +554,9 @@ final class GoogleDirectory
         $groups    = [];
         $pageToken = null;
         for ($page = 0; $page < self::MAX_GROUP_PAGES; $page++) {
+            if (microtime(true) > $groupsDeadline) {
+                return $fail(self::OUT_UNREACHABLE);
+            }
             $url = self::API_BASE . 'groups?userKey=' . rawurlencode($email) . '&maxResults=200'
                 . '&fields=' . rawurlencode('nextPageToken,groups(email,aliases,nonEditableAliases)')
                 . ($pageToken !== null ? '&pageToken=' . rawurlencode($pageToken) : '');

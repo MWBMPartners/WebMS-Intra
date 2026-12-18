@@ -370,7 +370,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             with Google, using a read-only "service account" that a Google administrator sets up once
             (<a href="<?php echo $e(Site::url('admin/integrations/google-directory')); ?>">step-by-step guide</a>). It uses the groups the person is a
             <em>direct</em> member of, so name the group people are really put in. If Google cannot be asked, or does not know the person
-            (a personal Gmail account, say), <strong>nothing is changed</strong> for them. The same safety rules apply as for Microsoft above.
+            (Google may answer with an error, or with an empty list for an address outside your Workspace, such as a personal Gmail account: an empty list is read as "in no group", which is harmless because nobody outside your Workspace can hold a role from a Google group), <strong>nothing is changed</strong> for them in the error cases. The same safety rules apply as for Microsoft above.
         </p>
         <?php if ($gBlocked !== null): ?>
             <div class="alert alert-warning" role="alert"><?php echo $e($gBlocked); ?></div>
