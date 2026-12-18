@@ -1496,10 +1496,16 @@ final class DirectorySync
         $stmt = $db->prepare(
             'UPDATE `tblDirectorySync` SET `runningSince` = NULL, `lastRunAt` = UTC_TIMESTAMP(), `lastOutcome` = ?, '
             . '`lastSwitchedOff` = ?, `lastWouldSwitchOff` = ?, `lastHeldBack` = ?, `lastSeenCount` = COALESCE(?, `lastSeenCount`), `lastRunBy` = ?, '
-            . '`lastHandRunAt` = IF(? = \'hand\', UTC_TIMESTAMP(), `lastHandRunAt`) WHERE `siteID` = ?'
+            . '`lastHandRunAt` = IF(? = \'hand\' AND ? = 1, UTC_TIMESTAMP(), `lastHandRunAt`) WHERE `siteID` = ?'
         );
         $by = (string) ($report['by'] ?? self::BY_HAND) === self::BY_NIGHTLY ? self::BY_NIGHTLY : self::BY_HAND;
-        $stmt->bind_param('siiiissi', $outcome, $switched, $wouldSwitchOff, $held, $seen, $by, $by, $siteId);
+        // 👀 A hand run counts as "a person has seen what a run does" ONLY when the
+        //    read itself worked and got past the empty/shrunk refusals (a count
+        //    was seen). A failed read, a refused read or a crash proves nothing, and
+        //    counting it would let the first successful read act at night with
+        //    nobody having looked (found by the independent check of D-260).
+        $handSeen = $seen !== null ? 1 : 0;
+        $stmt->bind_param('siiiissii', $outcome, $switched, $wouldSwitchOff, $held, $seen, $by, $by, $handSeen, $siteId);
         $stmt->execute();
         $stmt->close();
     }
