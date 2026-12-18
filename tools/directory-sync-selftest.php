@@ -299,6 +299,10 @@ check('F17 words exist for the large-change stop and name the person\'s way out'
 $src = (string) file_get_contents(dirname(__DIR__) . '/web/_core/DirectorySync.php');
 check('F18 a nightly run can never confirm: the run only honours the confirmation for a hand run', str_contains($src, '$by === self::BY_HAND ? max(0, $confirmedUpTo) : 0'));
 
+$saveSrc = (string) file_get_contents(dirname(__DIR__) . '/web/_apps/admin/integrations/directory-sync/save.php');
+preg_match_all('/^([ \t]*)if \(\$action === \'(set_[a-z]+)\'\) \{/m', $saveSrc, $m, PREG_SET_ORDER);
+$nested = array_filter($m, static fn (array $x): bool => $x[1] !== '');
+check('F19 every save action sits at the top level of save.php (one was once pasted inside another and could never run)', count($m) >= 5 && $nested === [] && in_array('set_grace', array_column($m, 2), true));
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

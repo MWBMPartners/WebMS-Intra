@@ -176,8 +176,9 @@ foreach (['stay', 'leave', 'blip', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'] as 
     $directory[$n . '@example.org'] = true;
 }
 DirectorySync::saveMode($db, $siteA, 'on');
+DirectorySync::saveGrace($db, $siteA, 7);
+$check('B0 the waiting time is saved (a non-default value) and read back', DirectorySync::stateFor($db, $siteA)['graceHours'] === 7 && DirectorySync::saveGrace($db, $siteA, 721) === false && DirectorySync::stateFor($db, $siteA)['graceHours'] === 7);
 DirectorySync::saveGrace($db, $siteA, 24);
-$check('B0 the waiting time is saved and read back', DirectorySync::stateFor($db, $siteA)['graceHours'] === 24 && DirectorySync::saveGrace($db, $siteA, 721) === false);
 $r = DirectorySync::run($db, $siteA, 0, $settings);
 $check('B1 the first run only records who is there', $r['outcome'] === DirectorySync::OUTCOME_DONE && $r['switchedOff'] === [] && $isOn('leave') === '1');
 $directory['leave@example.org'] = false;
@@ -206,6 +207,17 @@ DirectorySync::saveMode($db, $siteA, 'preview');
 $directory['prev@example.org'] = false;
 $r = DirectorySync::run($db, $siteA, 0, $settings);
 $check('B8 Preview lists them as waiting but starts no clock and changes nobody', count($r['waiting']) === 1 && $clock('prev') === null && $isOn('prev') === '1');
+// A clock still running when somebody comes back is stopped even in Preview.
+$addUser('late');
+$directory['late@example.org'] = true;
+DirectorySync::saveMode($db, $siteA, 'on');
+DirectorySync::run($db, $siteA, 0, $settings);
+$directory['late@example.org'] = false;
+DirectorySync::run($db, $siteA, 0, $settings);
+DirectorySync::saveMode($db, $siteA, 'preview');
+$directory['late@example.org'] = true;
+DirectorySync::run($db, $siteA, 0, $settings);
+$check('B8b somebody back in the list during Preview has their clock stopped', $clock('late') === null);
 $check('B9 the activity log holds no e-mail address', (int) $one("SELECT COUNT(*) FROM `tblActivityLogs` WHERE `activityDescription` LIKE '%@%'") === 0);
 
 // ── C. The large-change stop ────────────────────────────────────────────────

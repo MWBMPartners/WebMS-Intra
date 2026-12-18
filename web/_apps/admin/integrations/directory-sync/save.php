@@ -113,7 +113,21 @@ if ($action === 'set_provider') {
 if ($action === 'set_nightly') {
     // An unticked box sends nothing at all, so only a form that says it was drawn may switch it off.
     if ($field('nightlyShown') !== '1') {
-        if ($action === 'set_grace') {
+        $finish('Nothing was saved: the form did not say what to do.', 'warning');
+    }
+    $on = $field('nightly') === '1';
+    DirectorySync::saveNightly($db, $siteId, $on);
+    Logger::activity(
+        'DirectorySyncNightlyChanged',
+        'Directory sync for organisation #' . $siteId . ': the nightly run is now ' . ($on === true ? 'on' : 'off'),
+        $actorId > 0 ? $actorId : null
+    );
+    $finish($on === true
+        ? 'Saved. While the sync is on Preview or On it also runs by itself every night, once your host\'s scheduler calls the job (Admin, Scheduled jobs).'
+        : 'Saved. The sync no longer runs by itself at night. You can still press Run now.', 'success');
+}
+
+if ($action === 'set_grace') {
     $hours = DirectorySync::graceFrom($field('graceHours') ?? '');
     if ($hours === null) {
         $finish('Nothing was saved: the waiting time must be a whole number of hours from 0 to ' . DirectorySync::MAX_GRACE_HOURS . '.', 'warning');
@@ -127,20 +141,6 @@ if ($action === 'set_nightly') {
     $finish($hours === 0
         ? 'Saved. Somebody the directory says is gone is now switched off by the next run that sees it.'
         : 'Saved. Somebody the directory says is gone is switched off only after runs in On mode have seen them gone for ' . $hours . ' hours.', 'success');
-}
-
-$finish('Nothing was saved: the form did not say what to do.', 'warning');
-    }
-    $on = $field('nightly') === '1';
-    DirectorySync::saveNightly($db, $siteId, $on);
-    Logger::activity(
-        'DirectorySyncNightlyChanged',
-        'Directory sync for organisation #' . $siteId . ': the nightly run is now ' . ($on === true ? 'on' : 'off'),
-        $actorId > 0 ? $actorId : null
-    );
-    $finish($on === true
-        ? 'Saved. While the sync is on Preview or On it also runs by itself every night, once your host\'s scheduler calls the job (Admin, Scheduled jobs).'
-        : 'Saved. The sync no longer runs by itself at night. You can still press Run now.', 'success');
 }
 
 if ($action === 'set_cap') {

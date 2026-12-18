@@ -364,7 +364,7 @@ $show = [
     <ul class="mb-3">
         <li>It never deletes or erases anybody, never creates an account, and never switches off a global administrator or an administrator of this organisation (they are listed for a person to decide).</li>
         <li>It acts on nobody if Microsoft sends an empty list, or fewer than half the people it sent last time.</li>
-        <li><strong>A big change stops and asks.</strong> If a run would switch off more than 3 people and more than 20 in every 100 of the people the sync looks after, it switches off nobody and shows the list with a "Run anyway" button. Pressing it covers only the people you were shown; if the list has grown, it stops again. The night run never presses it by itself.</li>
+        <li><strong>A big change stops and asks.</strong> If a run would switch off more than 3 people and more than 20 in every 100 of the people the sync looks after, it switches off nobody and shows the list with a "Run anyway" button. Pressing it runs again and allows no more people than the number you were shown; if more are due by then, it stops again. The night run never presses it by itself.</li>
         <li>Somebody Microsoft no longer lists is only switched off if the portal has seen them there before, so people from outside the company are safe. The first run only records who is there.</li>
         <li>If you switch somebody back on by hand, the portal leaves them alone until Microsoft's answer for them changes.</li>
     </ul>

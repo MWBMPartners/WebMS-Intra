@@ -1053,8 +1053,8 @@ final class DirectorySync
 
             // 📝 Remember who was seen there. In preview only this (it changes nobody's access).
             foreach ($plan['notes'] as $note) {
-                // In Preview only "seen" is written; the grace clock and every other note change only in mode On.
-                if ($note['op'] === self::STATE_SEEN || $state['mode'] === self::MODE_ON) {
+                // In Preview only "seen" and stopping a clock are written (both make things safer); starting a clock and every other note change only in mode On.
+                if ($note['op'] === self::STATE_SEEN || $note['op'] === self::OP_CLEAR || $state['mode'] === self::MODE_ON) {
                     self::writeNote($db, $siteId, $note['userID'], $note['op'], $note['cause']);
                 }
             }

@@ -131,8 +131,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php if ($report['outcome'] === DirectorySync::OUTCOME_LARGE_CHANGE && count($report['wouldSwitchOff']) > 0): ?>
         <div class="card mb-4 border-warning">
             <div class="card-body">
-                <p class="mb-2">If this list is right, you can confirm it. The portal will run again, read the directory afresh, and switch off those people, but only if the list is
-                    <strong>no longer than the <?php echo count($report['wouldSwitchOff']); ?> shown here</strong>.</p>
+                <p class="mb-2">If this list is right, you can confirm it. The portal will run again, read the directory afresh, and switch off whoever is due then, but only if that is
+                    <strong>no more than <?php echo count($report['wouldSwitchOff']); ?> people</strong> (the number shown here; if things have changed they may not be exactly the same people, and more than that stops again).</p>
                 <form method="POST" action="<?php echo $e($runUrl); ?>" class="m-0">
                     <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
                     <input type="hidden" name="confirmUpTo" value="<?php echo count($report['wouldSwitchOff']); ?>">
