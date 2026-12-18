@@ -212,6 +212,7 @@ chat-alerts|tools/chat-alerts-selftest.php|-|
 admin-help|tools/admin-help-selftest.php|-|
 sso-group-roles|tools/sso-group-roles-selftest.php|-|
 directory-sync|tools/directory-sync-selftest.php|-|
+directory-sync-grace|tools/directory-sync-grace-selftest.php|selftest_dirsyncgrace|
 google-directory|tools/google-directory-selftest.php|-|
 document-links|tools/document-links-selftest.php|-|
 qr|tools/qr-selftest.php|-|QRENCODE

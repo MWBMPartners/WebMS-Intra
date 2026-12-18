@@ -56,7 +56,10 @@ $db      = App::db();
 $siteId  = Site::id();
 $actorId = isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : 0;
 $state   = DirectorySync::stateFor($db, $siteId);
-$report  = DirectorySync::run($db, $siteId, $actorId, is_array($SETTINGS ?? null) === true ? $SETTINGS : []);
+// ✅ "Run anyway" on a large change carries the number of people the person was SHOWN, so a confirmation
+//    covers that list and no more (a different, bigger list stops again).
+$confirmedUpTo = (isset($_POST['confirmUpTo']) === true && is_string($_POST['confirmUpTo']) === true && preg_match('/^\d{1,4}$/', $_POST['confirmUpTo']) === 1) ? (int) $_POST['confirmUpTo'] : 0;
+$report  = DirectorySync::run($db, $siteId, $actorId, is_array($SETTINGS ?? null) === true ? $SETTINGS : [], DirectorySync::BY_HAND, $confirmedUpTo);
 
 // The form token was just replaced by the check above; the buttons below need the new one.
 $csrf = Auth::csrfToken();
@@ -66,7 +69,9 @@ $inviteUrl = Site::url('invites/save');
 $whoName    = DirectorySync::providerName($provider);
 $causeWords = static fn (string $c): string => $c === DirectorySync::CAUSE_DISABLED ? 'switched off in ' . $whoName : 'no longer in ' . $whoName . '\'s list';
 $good = in_array($report['outcome'], [DirectorySync::OUTCOME_DONE, DirectorySync::OUTCOME_PREVIEW], true) === true;
-$flavour = $good === true ? 'success' : ($report['outcome'] === DirectorySync::OUTCOME_OVER_CAP ? 'warning' : 'danger');
+$stopped = $report['outcome'] === DirectorySync::OUTCOME_OVER_CAP || $report['outcome'] === DirectorySync::OUTCOME_LARGE_CHANGE;
+$flavour = $good === true ? 'success' : ($stopped === true ? 'warning' : 'danger');
+$runUrl  = Site::url('admin/integrations/directory-sync/run');
 
 $pageTitle   = 'Directory sync report';
 $pageSection = 'admin';
@@ -84,7 +89,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     This list is shown once and is not kept anywhere: leave this page and it is gone. Run again to see it again.
 </p>
 
-<?php if ($good === true || $report['outcome'] === DirectorySync::OUTCOME_OVER_CAP): ?>
+<?php if ($good === true || $stopped === true): ?>
     <div class="card mb-4">
         <div class="card-header"><strong>In short</strong></div>
         <div class="card-body">
@@ -93,6 +98,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <li>Not invited yet: <strong><?php echo count($report['listed']) + (int) $report['listedMore']; ?></strong>.</li>
                 <li>Switched off by this run: <strong><?php echo count($report['switchedOff']); ?></strong>.
                     Would be switched off: <strong><?php echo count($report['wouldSwitchOff']); ?></strong>.</li>
+                <li>Waiting out the grace period: <strong><?php echo count($report['waiting']); ?></strong>.</li>
                 <li>Left for a person to decide (administrators): <strong><?php echo count($report['protected']); ?></strong>.
                     Kept on because somebody switched them back on: <strong><?php echo (int) $report['keptOn']; ?></strong>.</li>
             </ul>
@@ -117,6 +123,33 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="card-body">
                 <?php foreach ($report['wouldSwitchOff'] as $p): ?>
                     <div class="py-1 border-bottom"><strong><?php echo $e($p['name']); ?></strong> <span class="text-muted">— <?php echo $e($causeWords($p['cause'])); ?></span></div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($report['outcome'] === DirectorySync::OUTCOME_LARGE_CHANGE && count($report['wouldSwitchOff']) > 0): ?>
+        <div class="card mb-4 border-warning">
+            <div class="card-body">
+                <p class="mb-2">If this list is right, you can confirm it. The portal will run again, read the directory afresh, and switch off those people, but only if the list is
+                    <strong>no longer than the <?php echo count($report['wouldSwitchOff']); ?> shown here</strong>.</p>
+                <form method="POST" action="<?php echo $e($runUrl); ?>" class="m-0">
+                    <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                    <input type="hidden" name="confirmUpTo" value="<?php echo count($report['wouldSwitchOff']); ?>">
+                    <button type="submit" class="btn btn-warning">Run anyway</button>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if (count($report['waiting']) > 0): ?>
+        <div class="card mb-4 border-secondary">
+            <div class="card-header"><strong>Waiting out the grace period (nothing was changed)</strong></div>
+            <div class="card-body">
+                <p class="small text-secondary">The directory says these people have gone, but they are switched off only if it still says so when the waiting time is over. Somebody who is back in the directory has their clock stopped.</p>
+                <?php foreach ($report['waiting'] as $p): ?>
+                    <div class="py-1 border-bottom"><strong><?php echo $e($p['name']); ?></strong> <span class="text-muted">— <?php echo $e($causeWords($p['cause'])); ?>;
+                        <?php echo (int) $p['hoursLeft']; ?> hour<?php echo (int) $p['hoursLeft'] === 1 ? '' : 's'; ?> to wait<?php echo $report['mode'] === DirectorySync::MODE_PREVIEW ? ' once a run in On mode has seen them' : ''; ?></span></div>
                 <?php endforeach; ?>
             </div>
         </div>

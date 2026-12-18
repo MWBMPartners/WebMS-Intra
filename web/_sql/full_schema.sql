@@ -12795,6 +12795,7 @@ CREATE TABLE IF NOT EXISTS `tblDirectorySync` (
     `nightly`         TINYINT(1)  NOT NULL DEFAULT 1 COMMENT 'Also run by itself every night, while the sync is in Preview or On (D-260)',
     `lastRunBy`       VARCHAR(8)  DEFAULT NULL COMMENT 'hand or nightly: who started the last run',
     `lastHandRunAt`   DATETIME    DEFAULT NULL COMMENT 'When a person last ran this sync by hand, on the database clock; a nightly run in mode on acts only once this is set',
+    `graceHours`      INT         NOT NULL DEFAULT 24 COMMENT 'Hours a person must have been missing or switched off in the directory, across runs, before the sync switches them off; 0 = at once (migration 462)',
     PRIMARY KEY (`siteID`),
     CONSTRAINT `fk_dirsync_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -12811,6 +12812,7 @@ CREATE TABLE IF NOT EXISTS `tblDirectorySyncPerson` (
     `syncState` VARCHAR(12) NOT NULL DEFAULT 'seen' COMMENT 'seen | switched_off | kept_on',
     `cause`    VARCHAR(10) DEFAULT NULL COMMENT 'disabled | missing; empty for seen',
     `changedAt` DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the portal last changed this note, on the database clock',
+    `absentSince` DATETIME DEFAULT NULL COMMENT 'When a run in mode On first saw this person missing or switched off in the directory, on the database clock; empty while they are fine (migration 462)',
     PRIMARY KEY (`personID`),
     UNIQUE KEY `uq_dirsyncperson` (`siteID`, `userID`),
     KEY `idx_dirsyncperson_user` (`userID`),
@@ -12853,4 +12855,9 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('461_directory_sync_nightly_job.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 462_directory_sync_grace.sql ──
+-- (The two new columns, `tblDirectorySync`.`graceHours` and `tblDirectorySyncPerson`.`absentSince`, are in their CREATE TABLEs above.)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('462_directory_sync_grace.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;

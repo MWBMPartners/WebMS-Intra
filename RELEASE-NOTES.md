@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Directory sync is now more careful before it switches anybody off. A person the company list no longer shows is switched off only after the sync has seen them gone for a waiting time you choose (24 hours to begin with), and a run that would switch off a lot of people at once stops and shows you the list, with a "Run anyway" button, instead of acting. The nightly run never presses that button by itself.
+
 - Chat alerts for a published, cancelled, postponed or moved event now also fire when the change is made through the events API, not only on the Manage Events form.
 
 - Admin pages now show a "Help for this page" link, for administrators, to the guide that covers that part of Admin.

@@ -121,6 +121,18 @@ final class DirectorySync
 
     /** The default and the hard maximum of the per-run switch-off cap. */
     public const DEFAULT_CAP = 20;
+
+    /** Hours somebody must be seen missing or switched off, across runs, before they are switched off (0 = at once). */
+    public const DEFAULT_GRACE_HOURS = 24;
+    public const MAX_GRACE_HOURS     = 720;
+
+    /** A run that would switch off MORE than this many people AND more than this percentage of the people the sync manages stops and asks first. */
+    public const LARGE_CHANGE_MIN_PEOPLE = 3;
+    public const LARGE_CHANGE_PERCENT    = 20;
+
+    /** Notes about the grace clock, beside the three states: it starts (absent) or stops (clear). Never a state of its own. */
+    public const OP_ABSENT = 'absent';
+    public const OP_CLEAR  = 'clear';
     public const MAX_CAP     = 100;
 
     /** Never read more than this many directory pages (999 people each), and never wait longer than this many seconds in all. */
@@ -156,12 +168,22 @@ final class DirectorySync
     public const OUTCOME_COULD_NOT_READ = 'could_not_read';
     public const OUTCOME_BUSY          = 'busy';
     public const OUTCOME_OFF           = 'off';
+    /** More switch-offs than a run may make unasked (see LARGE_CHANGE_*). A person can confirm a hand run; a nightly run never does. */
+    public const OUTCOME_LARGE_CHANGE  = 'large_change';
     /** A nightly run found the details shared with the whole installation and has no global administrator to ask. */
     public const OUTCOME_SHARED_CREDS  = 'shared_creds';
     /** A nightly run in mode On, before any person had run this sync once. */
     public const OUTCOME_NEEDS_HAND_RUN = 'needs_hand_run';
 
     /** Microsoft's own addresses, written once each. */
+    /**
+     * 🧪 For tests only: a function taking (method, url, headers, body) and answering ['status' => int, 'body' => string],
+     * used instead of the network. It is null on a real installation and nothing under web/ sets it.
+     *
+     * @var null|callable(string, string, list<string>, ?string): array{status: int, body: string}
+     */
+    public static $transport = null;
+
     private const LOGIN_BASE   = 'https://login.microsoftonline.com/';
     private const GRAPH_ORIGIN = 'https://graph.microsoft.com';
     private const GRAPH_BASE   = self::GRAPH_ORIGIN . '/v1.0';
@@ -259,11 +281,16 @@ final class DirectorySync
      * @param list<array{userID: int, email: string, on: bool, protected: bool}> $accounts This organisation's members ($email lower-case; $on: they can sign in here now).
      * @param array<int, array{state: string, cause: string}> $marks The portal's notes, by account number.
      * @param int                 $cap       The most switch-offs one run may make.
+     * @param array<int, int>     $absentHours  Whole hours since a run in mode On first saw each account missing or switched off (absent = never noted).
+     * @param int                 $graceHours   Hours to wait after that first sighting before switching off (0 = no waiting).
+     * @param int                 $confirmedUpTo A person has seen a list of this many people to switch off and said go ahead: a large change is allowed only while it is no bigger than that (0 = nobody has; never set for a nightly run).
      *
      * @return array{
      *   refusal: string,
      *   listed: list<string>,
      *   candidates: list<array{userID: int, cause: string}>,
+     *   waiting: list<array{userID: int, cause: string, hoursLeft: int}>,
+     *   largeChange: bool,
      *   switchOff: list<array{userID: int, cause: string}>,
      *   protected: list<array{userID: int, cause: string}>,
      *   keptOn: int,
@@ -272,12 +299,14 @@ final class DirectorySync
      *   matched: int
      * }
      */
-    public static function plan(array $directory, int $people, int $lastSeen, array $accounts, array $marks, int $cap): array
+    public static function plan(array $directory, int $people, int $lastSeen, array $accounts, array $marks, int $cap, array $absentHours = [], int $graceHours = 0, int $confirmedUpTo = 0): array
     {
         $plan = [
-            'refusal' => '', 'listed' => [], 'candidates' => [], 'switchOff' => [], 'protected' => [],
+            'refusal' => '', 'listed' => [], 'candidates' => [], 'waiting' => [], 'largeChange' => false, 'switchOff' => [], 'protected' => [],
             'keptOn' => 0, 'overCap' => false, 'notes' => [], 'matched' => 0,
         ];
+        $graceHours = max(0, min(self::MAX_GRACE_HOURS, $graceHours));
+        $managed    = 0; // accounts the sync can judge: switched on here and with a usable address
         // 🛑 A read that is empty, or under half of the last good one, is a failed read until proven otherwise.
         if ($people <= 0 || count($directory) === 0) {
             $plan['refusal'] = self::OUTCOME_EMPTY;
@@ -315,6 +344,9 @@ final class DirectorySync
             }
             $cause = $present === false ? self::CAUSE_MISSING : ($directory[$email] === true ? '' : self::CAUSE_DISABLED);
             $mark  = $marks[$uid] ?? null;
+            if ($a['on'] === true) {
+                $managed++;
+            }
 
             // 🔕 Not able to sign in here now: nothing to switch off. Only tidy the note.
             if ($a['on'] === false) {
@@ -327,6 +359,9 @@ final class DirectorySync
             if ($cause === '') {
                 if ($mark === null || $mark['state'] !== self::STATE_SEEN) {
                     $plan['notes'][] = ['userID' => $uid, 'op' => self::STATE_SEEN, 'cause' => ''];
+                } elseif (isset($absentHours[$uid]) === true) {
+                    // Back in the directory before the waiting ran out: the clock starts again from nothing next time.
+                    $plan['notes'][] = ['userID' => $uid, 'op' => self::OP_CLEAR, 'cause' => ''];
                 }
                 continue;
             }
@@ -352,9 +387,34 @@ final class DirectorySync
             }
             $plan['candidates'][] = ['userID' => $uid, 'cause' => $cause];
         }
+        // ⏳ Waiting: somebody missing or switched off is acted on only once a run in mode On has
+        //    seen them so for the grace period (so a short blip, or a leaver's account being
+        //    moved between groups, never costs anybody their access). The first sighting starts the clock.
+        $ready = [];
+        foreach ($plan['candidates'] as $c) {
+            $hours = $absentHours[$c['userID']] ?? null;
+            if ($graceHours === 0 || ($hours !== null && $hours >= $graceHours)) {
+                $ready[] = $c;
+                continue;
+            }
+            $plan['waiting'][] = ['userID' => $c['userID'], 'cause' => $c['cause'], 'hoursLeft' => $hours === null ? $graceHours : $graceHours - $hours];
+            if ($hours === null) {
+                $plan['notes'][] = ['userID' => $c['userID'], 'op' => self::OP_ABSENT, 'cause' => $c['cause']];
+            }
+        }
+        $plan['candidates'] = $ready;
         if (count($plan['candidates']) > max(1, min(self::MAX_CAP, $cap))) {
             $plan['overCap'] = true;
             $plan['refusal'] = self::OUTCOME_OVER_CAP;
+
+            return $plan;
+        }
+        // 🛑 A large change stops and asks: a mistake in the directory (a group emptied by accident)
+        //    looks exactly like a lot of leavers, and the portal cannot tell the two apart.
+        if (count($plan['candidates']) > $confirmedUpTo && count($plan['candidates']) > self::LARGE_CHANGE_MIN_PEOPLE
+            && count($plan['candidates']) * 100 > $managed * self::LARGE_CHANGE_PERCENT) {
+            $plan['largeChange'] = true;
+            $plan['refusal']     = self::OUTCOME_LARGE_CHANGE;
 
             return $plan;
         }
@@ -385,6 +445,10 @@ final class DirectorySync
             case self::OUTCOME_OVER_CAP:
                 return 'That would switch off more people than your limit (' . $cap . '), so the portal switched off NOBODY. '
                     . 'Look at the list below. If it is right, raise the limit and run again, or switch them off by hand in Admin, Users.';
+            case self::OUTCOME_LARGE_CHANGE:
+                return 'That would switch off a lot of people at once (more than ' . self::LARGE_CHANGE_MIN_PEOPLE . ' and more than ' . self::LARGE_CHANGE_PERCENT
+                    . ' in every 100 of the people this sync looks after), so the portal switched off NOBODY. A mistake in your directory, such as a group emptied by accident, '
+                    . 'looks exactly like that. Look at the list below. If it is right, a person can press "Run anyway" on that run. A nightly run never does this by itself.';
             case self::OUTCOME_NO_TOKEN:
                 return $g === true
                     ? 'Google would not accept the portal\'s service account. Usually the key was switched off or deleted in Google, the service account has not been '
@@ -575,6 +639,10 @@ final class DirectorySync
         if (str_starts_with($url, self::LOGIN_BASE) === false && str_starts_with($url, self::GRAPH_BASE . '/') === false) {
             return ['status' => 0, 'body' => ''];
         }
+        // 🧪 A test stands in for Microsoft here (null on every real request).
+        if (self::$transport !== null) {
+            return (self::$transport)($method, $url, $headers, $body);
+        }
         $received = '';
         $tooBig   = false;
         $ch       = curl_init($url);
@@ -624,16 +692,16 @@ final class DirectorySync
      * The organisation's own row: mode, cap and the last run's counts. A
      * missing row is "off" with the default cap.
      *
-     * @return array{mode: string, cap: int, lastSeen: int, lastRunAt: ?string, lastOutcome: ?string, lastSwitchedOff: int, lastWouldSwitchOff: int, lastHeldBack: int, provider: string, nightly: bool, lastRunBy: ?string, lastHandRunAt: ?string}
+     * @return array{mode: string, cap: int, lastSeen: int, lastRunAt: ?string, lastOutcome: ?string, lastSwitchedOff: int, lastWouldSwitchOff: int, lastHeldBack: int, provider: string, nightly: bool, lastRunBy: ?string, lastHandRunAt: ?string, graceHours: int}
      */
     public static function stateFor(mysqli $db, int $siteId): array
     {
         $out  = ['mode' => self::MODE_OFF, 'cap' => self::DEFAULT_CAP, 'lastSeen' => 0, 'lastRunAt' => null, 'lastOutcome' => null,
             'lastSwitchedOff' => 0, 'lastWouldSwitchOff' => 0, 'lastHeldBack' => 0,
-            'provider' => self::PROVIDER_MS, 'nightly' => true, 'lastRunBy' => null, 'lastHandRunAt' => null];
+            'provider' => self::PROVIDER_MS, 'nightly' => true, 'lastRunBy' => null, 'lastHandRunAt' => null, 'graceHours' => self::DEFAULT_GRACE_HOURS];
         $stmt = $db->prepare(
             'SELECT `syncMode`, `switchOffCap`, `lastSeenCount`, `lastRunAt`, `lastOutcome`, `lastSwitchedOff`, `lastWouldSwitchOff`, `lastHeldBack`, '
-            . '`syncProvider`, `nightly`, `lastRunBy`, `lastHandRunAt` '
+            . '`syncProvider`, `nightly`, `lastRunBy`, `lastHandRunAt`, `graceHours` '
             . 'FROM `tblDirectorySync` WHERE `siteID` = ? LIMIT 1'
         );
         $stmt->bind_param('i', $siteId);
@@ -658,6 +726,7 @@ final class DirectorySync
         // A missing or unreadable value counts as ticked: the row only matters
         // while the sync is in Preview or On, i.e. where somebody set it up.
         $out['nightly']            = (int) $row['nightly'] !== 0;
+        $out['graceHours']         = max(0, min(self::MAX_GRACE_HOURS, (int) $row['graceHours']));
         $out['lastHandRunAt']      = $row['lastHandRunAt'] === null ? null : (string) $row['lastHandRunAt'];
         $out['lastRunBy']          = $row['lastRunBy'] === self::BY_NIGHTLY ? self::BY_NIGHTLY : ($row['lastRunBy'] === self::BY_HAND ? self::BY_HAND : null);
 
@@ -749,6 +818,34 @@ final class DirectorySync
         $stmt->close();
 
         return true;
+    }
+
+    /** Save the grace period in whole hours, 0 to MAX_GRACE_HOURS (0 = switch off at once). Anything else writes nothing. */
+    public static function saveGrace(mysqli $db, int $siteId, int $hours): bool
+    {
+        if ($hours < 0 || $hours > self::MAX_GRACE_HOURS) {
+            return false;
+        }
+        $stmt = $db->prepare(
+            'INSERT INTO `tblDirectorySync` (`siteID`, `graceHours`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `graceHours` = VALUES(`graceHours`)'
+        );
+        $stmt->bind_param('ii', $siteId, $hours);
+        $stmt->execute();
+        $stmt->close();
+
+        return true;
+    }
+
+    /** The grace period as a typed value: a whole number from 0 to MAX_GRACE_HOURS, nothing else. */
+    public static function graceFrom(string $typed): ?int
+    {
+        $typed = trim($typed);
+        if (preg_match('/^\d{1,3}$/', $typed) !== 1) {
+            return null;
+        }
+        $n = (int) $typed;
+
+        return $n <= self::MAX_GRACE_HOURS ? $n : null;
     }
 
     // =========================================================================
@@ -864,11 +961,11 @@ final class DirectorySync
      *   protected: list<array{name: string, cause: string}>, keptOn: int, heldBack: int, matched: int
      * }
      */
-    public static function run(mysqli $db, int $siteId, int $actorId, array $settings, string $by = self::BY_HAND): array
+    public static function run(mysqli $db, int $siteId, int $actorId, array $settings, string $by = self::BY_HAND, int $confirmedUpTo = 0): array
     {
         $report = [
             'outcome' => self::OUTCOME_OFF, 'mode' => self::MODE_OFF, 'provider' => self::PROVIDER_MS, 'by' => $by, 'people' => 0, 'listed' => [], 'listedMore' => 0,
-            'switchedOff' => [], 'wouldSwitchOff' => [], 'protected' => [], 'keptOn' => 0, 'heldBack' => 0, 'matched' => 0,
+            'switchedOff' => [], 'wouldSwitchOff' => [], 'waiting' => [], 'protected' => [], 'keptOn' => 0, 'heldBack' => 0, 'matched' => 0,
         ];
         $claimed = false;
         try {
@@ -916,10 +1013,18 @@ final class DirectorySync
 
             $accounts = self::accountsFor($db, $siteId);
             $marks    = self::marksFor($db, $siteId);
-            $plan     = self::plan($read['addresses'], $read['people'], $state['lastSeen'], $accounts, $marks, $state['cap']);
+            $absent   = [];
+            foreach ($marks as $uid => $m) {
+                if ($m['absentHours'] !== null) {
+                    $absent[$uid] = $m['absentHours'];
+                }
+            }
+            // A nightly run can never confirm a large change: nobody has seen the list.
+            $plan     = self::plan($read['addresses'], $read['people'], $state['lastSeen'], $accounts, $marks, $state['cap'], $absent, $state['graceHours'], $by === self::BY_HAND ? max(0, $confirmedUpTo) : 0);
             $report['matched'] = $plan['matched'];
             $names = self::namesOf($db, array_merge(
                 array_column($plan['candidates'], 'userID'),
+                array_column($plan['waiting'], 'userID'),
                 array_column($plan['protected'], 'userID')
             ));
             $label = static fn (array $rows): array => array_map(
@@ -939,11 +1044,16 @@ final class DirectorySync
             $report['protected']  = $label($plan['protected']);
             $report['keptOn']     = $plan['keptOn'];
             $report['heldBack']   = count($plan['protected']) + $plan['keptOn'];
+            $report['waiting']    = array_map(
+                static fn (array $r): array => ['name' => $names[$r['userID']] ?? 'Account #' . $r['userID'], 'cause' => $r['cause'], 'hoursLeft' => $r['hoursLeft']],
+                $plan['waiting']
+            );
             // The directory's own count is the benchmark for the next run, even when this run stopped at the cap.
             $seenCount = $read['people'];
 
             // 📝 Remember who was seen there. In preview only this (it changes nobody's access).
             foreach ($plan['notes'] as $note) {
+                // In Preview only "seen" is written; the grace clock and every other note change only in mode On.
                 if ($note['op'] === self::STATE_SEEN || $state['mode'] === self::MODE_ON) {
                     self::writeNote($db, $siteId, $note['userID'], $note['op'], $note['cause']);
                 }
@@ -951,6 +1061,14 @@ final class DirectorySync
 
             if ($plan['overCap'] === true) {
                 $report['outcome']        = self::OUTCOME_OVER_CAP;
+                $report['wouldSwitchOff'] = $label($plan['candidates']);
+                self::finish($db, $siteId, $report, $seenCount, count($plan['candidates']));
+                self::record($actorId, $siteId, $report);
+
+                return $report;
+            }
+            if ($plan['largeChange'] === true) {
+                $report['outcome']        = self::OUTCOME_LARGE_CHANGE;
                 $report['wouldSwitchOff'] = $label($plan['candidates']);
                 self::finish($db, $siteId, $report, $seenCount, count($plan['candidates']));
                 self::record($actorId, $siteId, $report);
@@ -1229,6 +1347,7 @@ final class DirectorySync
                 . ', not yet invited ' . (count($report['listed']) + (int) $report['listedMore'])
                 . ', switched off ' . count($report['switchedOff'])
                 . ', would switch off ' . count($report['wouldSwitchOff'])
+                . ', waiting ' . count($report['waiting'])
                 . ', held back ' . (int) $report['heldBack'],
             $actorId > 0 ? $actorId : null
         );
@@ -1270,16 +1389,22 @@ final class DirectorySync
         return $out;
     }
 
-    /** @return array<int, array{state: string, cause: string}> */
+    /** @return array<int, array{state: string, cause: string, absentHours: ?int}> absentHours: whole hours since a run in mode On first saw the person missing or switched off; null = not noted. */
     private static function marksFor(mysqli $db, int $siteId): array
     {
-        $stmt = $db->prepare('SELECT `userID`, `syncState`, `cause` FROM `tblDirectorySyncPerson` WHERE `siteID` = ?');
+        $stmt = $db->prepare(
+            'SELECT `userID`, `syncState`, `cause`, IF(`absentSince` IS NULL, NULL, GREATEST(0, TIMESTAMPDIFF(HOUR, `absentSince`, NOW()))) AS `absentHours` '
+            . 'FROM `tblDirectorySyncPerson` WHERE `siteID` = ?'
+        );
         $stmt->bind_param('i', $siteId);
         $stmt->execute();
         $res = $stmt->get_result();
         $out = [];
         while (($r = $res->fetch_assoc()) !== null) {
-            $out[(int) $r['userID']] = ['state' => (string) $r['syncState'], 'cause' => (string) ($r['cause'] ?? '')];
+            $out[(int) $r['userID']] = [
+                'state' => (string) $r['syncState'], 'cause' => (string) ($r['cause'] ?? ''),
+                'absentHours' => $r['absentHours'] === null ? null : (int) $r['absentHours'],
+            ];
         }
         $stmt->close();
 
@@ -1317,13 +1442,33 @@ final class DirectorySync
     /** Write (or change) one person's note. `seen` carries no cause. */
     private static function writeNote(mysqli $db, int $siteId, int $userId, string $state, string $cause): void
     {
+        // ⏱️ The grace clock is not a state: it starts once (and never restarts while it is running), or stops.
+        if ($state === self::OP_ABSENT) {
+            $stmt = $db->prepare(
+                'INSERT INTO `tblDirectorySyncPerson` (`siteID`, `userID`, `syncState`, `absentSince`) VALUES (?, ?, \'seen\', NOW()) '
+                . 'ON DUPLICATE KEY UPDATE `absentSince` = COALESCE(`absentSince`, NOW())'
+            );
+            $stmt->bind_param('ii', $siteId, $userId);
+            $stmt->execute();
+            $stmt->close();
+
+            return;
+        }
+        if ($state === self::OP_CLEAR) {
+            $stmt = $db->prepare('UPDATE `tblDirectorySyncPerson` SET `absentSince` = NULL WHERE `siteID` = ? AND `userID` = ?');
+            $stmt->bind_param('ii', $siteId, $userId);
+            $stmt->execute();
+            $stmt->close();
+
+            return;
+        }
         if ($state !== self::STATE_SEEN && $state !== self::STATE_SWITCHED_OFF && $state !== self::STATE_KEPT_ON) {
             return;
         }
         $causeOrNull = $state === self::STATE_SEEN || ($cause !== self::CAUSE_DISABLED && $cause !== self::CAUSE_MISSING) ? null : $cause;
         $stmt = $db->prepare(
             'INSERT INTO `tblDirectorySyncPerson` (`siteID`, `userID`, `syncState`, `cause`) VALUES (?, ?, ?, ?) '
-            . 'ON DUPLICATE KEY UPDATE `syncState` = VALUES(`syncState`), `cause` = VALUES(`cause`), `changedAt` = CURRENT_TIMESTAMP'
+            . 'ON DUPLICATE KEY UPDATE `syncState` = VALUES(`syncState`), `cause` = VALUES(`cause`), `changedAt` = CURRENT_TIMESTAMP, `absentSince` = NULL'
         );
         $stmt->bind_param('iiss', $siteId, $userId, $state, $causeOrNull);
         $stmt->execute();

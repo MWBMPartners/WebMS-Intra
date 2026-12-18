@@ -290,6 +290,19 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/directory-sync-selftest.php
 
+      # ⏳ Directory sync, the waiting time before a switch-off and the large-change
+      #    stop: migration 462 twice, the clock starting once and stopping when a
+      #    person comes back, and a confirmation that covers only the list that was
+      #    seen. Microsoft is replaced by a stand-in; makes its own tables.
+      - name: 'Directory sync, grace period and large-change stop self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_dirsyncgrace
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_dirsyncgrace"
+          php tools/directory-sync-grace-selftest.php
+
       # 🔎 Google groups to roles and the Google directory sync (D-260): the key file,
       #    the signed request, paging, every refusal, the nightly rules. No database, no network.
       - name: 'Google directory self-test'

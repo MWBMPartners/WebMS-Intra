@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### Directory sync: a waiting time and a large-change stop (18 December 2026, D-261)
+
+- `DirectorySync::plan()` takes `$absentHours`, `$graceHours` and `$confirmedUpTo`. A person seen gone for the first time by a run in On mode only starts a clock (`tblDirectorySyncPerson.absentSince`, migration 462); they are switched off when a later run still sees them gone after `tblDirectorySync.graceHours` (default 24, 0 to 720). Preview never starts the clock; a person back in the list has it stopped.
+- A run that would switch off more than 3 people and more than 20 in 100 of those the sync looks after switches off nobody and offers "Run anyway", which covers only the number of people shown and is honoured only for a hand run. The hard limit is still checked first.
+- Tests: `tools/directory-sync-selftest.php` (F, no database) and `tools/directory-sync-grace-selftest.php` (real database, Microsoft replaced by a stand-in; seven faults planted, each caught). Not run: the migration harness, a real Microsoft call, a browser. Codex has not reviewed it.
+
 ### Google groups to roles, Google directory sync, nightly directory sync (18 December 2026, D-260)
 
 - `GoogleDirectory` (new): service-account key (stored only sealed through `SecretSettings`), signed assertion, Admin SDK Directory reads (users, a person's groups), injectable transport, fixed outcome words. Pages `admin/integrations/google-directory` (+ `/save`).

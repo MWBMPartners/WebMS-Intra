@@ -4,7 +4,7 @@
  * -----------------------------------------------------------------------------
  * Admin — Directory sync: save 💾
  * -----------------------------------------------------------------------------
- * Named by the posted `action`: `set_mode` (off, preview or on), `set_cap` (the
+ * Named by the posted `action`: `set_mode` (off, preview or on), `set_grace` (hours to wait before a switch-off), `set_cap` (the
  * most people one run may switch off, 1 to the maximum), `set_provider` (which
  * company directory: Microsoft or Google, D-260) and `set_nightly` (also run by
  * itself every night, D-260; read only when the form's marker arrived, because an
@@ -113,7 +113,23 @@ if ($action === 'set_provider') {
 if ($action === 'set_nightly') {
     // An unticked box sends nothing at all, so only a form that says it was drawn may switch it off.
     if ($field('nightlyShown') !== '1') {
-        $finish('Nothing was saved: the form did not say what to do.', 'warning');
+        if ($action === 'set_grace') {
+    $hours = DirectorySync::graceFrom($field('graceHours') ?? '');
+    if ($hours === null) {
+        $finish('Nothing was saved: the waiting time must be a whole number of hours from 0 to ' . DirectorySync::MAX_GRACE_HOURS . '.', 'warning');
+    }
+    DirectorySync::saveGrace($db, $siteId, $hours);
+    Logger::activity(
+        'DirectorySyncGraceChanged',
+        'Directory sync waiting time for organisation #' . $siteId . ' set to ' . $hours . ' hours',
+        $actorId > 0 ? $actorId : null
+    );
+    $finish($hours === 0
+        ? 'Saved. Somebody the directory says is gone is now switched off by the next run that sees it.'
+        : 'Saved. Somebody the directory says is gone is switched off only after runs in On mode have seen them gone for ' . $hours . ' hours.', 'success');
+}
+
+$finish('Nothing was saved: the form did not say what to do.', 'warning');
     }
     $on = $field('nightly') === '1';
     DirectorySync::saveNightly($db, $siteId, $on);

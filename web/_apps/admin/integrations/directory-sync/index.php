@@ -212,6 +212,26 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </form>
         <hr>
+        <form method="POST" action="<?php echo $e($saveUrl); ?>" class="row g-2 align-items-end">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="set_grace">
+            <div class="col-sm-4 col-md-3">
+                <label class="form-label" for="dsync-grace">Hours to wait before switching somebody off</label>
+                <input class="form-control" type="number" id="dsync-grace" name="graceHours" min="0" max="<?php echo (int) DirectorySync::MAX_GRACE_HOURS; ?>" value="<?php echo (int) $state['graceHours']; ?>" required>
+            </div>
+            <div class="col-auto"><button type="submit" class="btn btn-outline-primary"<?php echo $blocked !== null ? ' disabled' : ''; ?>>Save waiting time</button></div>
+            <div class="col-12 form-text">
+                A person the directory says has gone is not switched off the first time they are seen gone. A run in <strong>On</strong> mode starts a clock, and they are
+                switched off only if still gone when a later run is at least this many hours on (so a short fault, or a person being moved between groups, costs nobody their access).
+                0 means at once. From 0 to <?php echo (int) DirectorySync::MAX_GRACE_HOURS; ?>. In Preview the clock does not start; the report lists who would be waiting.
+            </div>
+        </form>
+        <hr>
+        <p class="small text-secondary">
+            <strong>A big change stops and asks.</strong> If a run would switch off more than <?php echo (int) DirectorySync::LARGE_CHANGE_MIN_PEOPLE; ?> people <em>and</em> more than
+            <?php echo (int) DirectorySync::LARGE_CHANGE_PERCENT; ?> in every 100 of the people this sync looks after, it switches off nobody and shows you the list. A person pressing
+            <em>Run now</em> can then confirm that list. A nightly run never confirms by itself.
+        </p>
         <p class="small text-secondary mb-0">
             <strong>What the portal never does:</strong> it never deletes or erases anybody, never creates an account, and never switches off
             a global administrator or an administrator of this organisation (they are listed for a person to decide). It acts on nobody if <?php echo $e($who); ?>

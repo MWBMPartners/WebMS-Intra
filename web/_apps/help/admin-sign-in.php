@@ -357,12 +357,14 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices</h3>
     <div class="portal-data-list mb-3">
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Most people one run may switch off</strong></div><div class="col-12 col-md-8">A safety brake from 1 to 100. If a run would switch off more people than this, it switches off nobody and shows you the list.</div></div>
+        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Hours to wait before switching somebody off</strong></div><div class="col-12 col-md-8">24 by default (0 to 720). The first time a run in "On" mode sees somebody gone, it only starts a clock for them. They are switched off only if a later run still sees them gone and the time is up. If they are back in the list before then, the clock is stopped. Preview never starts the clock.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Run it every night</strong></div><div class="col-12 col-md-8">On by default. The night run does what a hand run does, with the same safety brakes, and in "On" mode it starts only after somebody has run it by hand once. It refuses, and says why on the page, if the organisation is using the installation's shared Microsoft or Google details (only a global administrator may use those, by hand).</div></div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>It never deletes or erases anybody, never creates an account, and never switches off a global administrator or an administrator of this organisation (they are listed for a person to decide).</li>
         <li>It acts on nobody if Microsoft sends an empty list, or fewer than half the people it sent last time.</li>
+        <li><strong>A big change stops and asks.</strong> If a run would switch off more than 3 people and more than 20 in every 100 of the people the sync looks after, it switches off nobody and shows the list with a "Run anyway" button. Pressing it covers only the people you were shown; if the list has grown, it stops again. The night run never presses it by itself.</li>
         <li>Somebody Microsoft no longer lists is only switched off if the portal has seen them there before, so people from outside the company are safe. The first run only records who is there.</li>
         <li>If you switch somebody back on by hand, the portal leaves them alone until Microsoft's answer for them changes.</li>
     </ul>

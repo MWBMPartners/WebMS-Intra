@@ -174,8 +174,8 @@ for ($i = 1; $i <= 6; $i++) {
 }
 $p = DirectorySync::plan($bigDir, 6, 6, $accounts, [], 5);
 check('D14 over the cap switches off NOBODY and says so', $p['overCap'] === true && $p['switchOff'] === [] && count($p['candidates']) === 6 && $p['refusal'] === 'over_cap');
-$p = DirectorySync::plan($bigDir, 6, 6, $accounts, [], 6);
-check('D15 exactly the cap is allowed', $p['overCap'] === false && count($p['switchOff']) === 6);
+$p = DirectorySync::plan($bigDir, 6, 6, $accounts, [], 6, [], 0, 6);
+check('D15 exactly the cap is allowed (once a large change is confirmed)', $p['overCap'] === false && count($p['switchOff']) === 6);
 $p = DirectorySync::plan($bigDir, 6, 6, $accounts, [], 100000);
 check('D16 a cap above the maximum is held to the maximum', $p['overCap'] === false);
 $p = DirectorySync::plan($bigDir, 6, 6, $accounts, [], 0);
@@ -218,6 +218,87 @@ foreach (['run.php', 'save.php', 'index.php'] as $f) {
 $dsSrc = (string) file_get_contents(dirname(__DIR__) . '/web/_core/DirectorySync.php');
 check('E10 sessions end only when no other organisation remains',
     str_contains($dsSrc, 'self::hasAnotherOrganisation($db, $userId, $siteId)') === true && str_contains($dsSrc, 'Site::organisationsFor(') === true);
+
+// F: the grace period and the large-change stop.
+// F-a: with a grace period, somebody seen missing for the FIRST time only starts a clock.
+$gone  = ['a@x.org' => false, 'b@x.org' => true, 'c@x.org' => true, 'd@x.org' => true, 'e@x.org' => true, 'f@x.org' => true, 'g@x.org' => true, 'h@x.org' => true, 'i@x.org' => true, 'j@x.org' => true];
+$tenAccts = [];
+foreach (['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'] as $i => $l) {
+    $tenAccts[] = acct($i + 1, "$l@x.org");
+}
+$seenA = [1 => ['state' => 'seen', 'cause' => '', 'absentHours' => null]];
+$p = DirectorySync::plan($gone, 10, 10, $tenAccts, $seenA, 20, [], 24);
+check('F1 first sighting: not switched off, waiting the whole grace period, clock started', $p['switchOff'] === [] && count($p['waiting']) === 1
+    && $p['waiting'][0]['userID'] === 1 && $p['waiting'][0]['hoursLeft'] === 24
+    && in_array(['userID' => 1, 'op' => 'absent', 'cause' => 'disabled'], $p['notes'], true));
+$p = DirectorySync::plan($gone, 10, 10, $tenAccts, $seenA, 20, [1 => 5], 24);
+check('F2 5 hours in: still waiting, 19 hours left, clock NOT restarted', $p['switchOff'] === [] && $p['waiting'][0]['hoursLeft'] === 19
+    && array_filter($p['notes'], static fn (array $n): bool => $n['op'] === 'absent') === []);
+$p = DirectorySync::plan($gone, 10, 10, $tenAccts, $seenA, 20, [1 => 24], 24);
+check('F3 once the grace period has passed they are switched off', count($p['switchOff']) === 1 && $p['waiting'] === []);
+$p = DirectorySync::plan($gone, 10, 10, $tenAccts, $seenA, 20, [], 0);
+check('F4 a grace period of 0 switches off at once and starts no clock', count($p['switchOff']) === 1 && $p['waiting'] === []
+    && array_filter($p['notes'], static fn (array $n): bool => $n['op'] === 'absent') === []);
+$back = $gone;
+$back['a@x.org'] = true;
+$p = DirectorySync::plan($back, 10, 10, $tenAccts, [1 => ['state' => 'seen', 'cause' => '', 'absentHours' => 7]], 20, [1 => 7], 24);
+check('F5 back in the directory before the time is up: the clock is stopped', $p['switchOff'] === [] && $p['waiting'] === []
+    && in_array(['userID' => 1, 'op' => 'clear', 'cause' => ''], $p['notes'], true));
+$p = DirectorySync::plan($gone, 10, 10, $tenAccts, $seenA, 20, [1 => 9999], 24 + 100000);
+check('F6 an absurd grace period is cut to the maximum, never longer', count($p['switchOff']) === 1);
+check('F7 grace typed: whole numbers 0 to the maximum only',
+    DirectorySync::graceFrom('0') === 0 && DirectorySync::graceFrom('720') === 720 && DirectorySync::graceFrom('721') === null
+    && DirectorySync::graceFrom('-1') === null && DirectorySync::graceFrom('1.5') === null && DirectorySync::graceFrom('') === null && DirectorySync::graceFrom('12a') === null);
+// F-b: a large change stops, a small one does not.
+$many = [];
+$manyDir = [];
+for ($i = 1; $i <= 10; $i++) {
+    $many[]            = acct($i, "q$i@x.org");
+    $manyDir["q$i@x.org"] = $i > 4; // the first four are switched off in the directory
+}
+$p = DirectorySync::plan($manyDir, 10, 10, $many, [], 20);
+check('F8 4 of 10 (more than 3 and more than a fifth) stops and asks: nobody is switched off', $p['largeChange'] === true && $p['switchOff'] === [] && $p['refusal'] === 'large_change' && count($p['candidates']) === 4);
+$p = DirectorySync::plan($manyDir, 10, 10, $many, [], 20, [], 0, 4);
+check('F9 confirmed by a person (for those 4), the same plan goes ahead', $p['largeChange'] === false && count($p['switchOff']) === 4);
+$p = DirectorySync::plan($manyDir, 10, 10, $many, [], 20, [], 0, 3);
+check('F9b a confirmation covers only the number of people the person SAW: one more stops again', $p['largeChange'] === true && $p['switchOff'] === []);
+$p = DirectorySync::plan($manyDir, 10, 10, $many, [], 3);
+check('F10 the hard cap still wins over a confirmation', $p['overCap'] === true && $p['refusal'] === 'over_cap');
+$p = DirectorySync::plan($manyDir, 10, 10, $many, [], 3, [], 0, 4);
+check('F11 and a confirmation does not lift the hard cap', $p['overCap'] === true && $p['switchOff'] === []);
+$few = [];
+$fewDir = [];
+for ($i = 1; $i <= 100; $i++) {
+    $few[]            = acct($i, "r$i@x.org");
+    $fewDir["r$i@x.org"] = $i > 3;
+}
+$p = DirectorySync::plan($fewDir, 100, 100, $few, [], 20);
+check('F12 3 of 100 is an ordinary change', $p['largeChange'] === false && count($p['switchOff']) === 3);
+$fewDir2 = [];
+for ($i = 1; $i <= 100; $i++) {
+    $fewDir2["r$i@x.org"] = $i > 4;
+}
+$p = DirectorySync::plan($fewDir2, 100, 100, $few, [], 20);
+check('F13 4 of 100 (more than 3 but under a fifth) is still ordinary', $p['largeChange'] === false && count($p['switchOff']) === 4);
+$exact = [];
+$exactDir = [];
+for ($i = 1; $i <= 20; $i++) {
+    $exact[]            = acct($i, "s$i@x.org");
+    $exactDir["s$i@x.org"] = $i > 4;
+}
+$p = DirectorySync::plan($exactDir, 20, 20, $exact, [], 20);
+check('F14 exactly a fifth (4 of 20) is not MORE than a fifth, so it goes ahead', $p['largeChange'] === false && count($p['switchOff']) === 4);
+$exactDir["s5@x.org"] = false;
+$p = DirectorySync::plan($exactDir, 20, 20, $exact, [], 20);
+check('F15 5 of 20 is more than a fifth: it stops', $p['largeChange'] === true);
+// People waiting do not count towards the large-change stop (they are not being switched off now).
+$p = DirectorySync::plan($manyDir, 10, 10, $many, [], 20, [], 24);
+check('F16 people still waiting are not switched off, so they cannot make a large change', $p['largeChange'] === false && $p['switchOff'] === [] && count($p['waiting']) === 4);
+// A person whose account is switched off here already, or an administrator, never counts as managed-and-leaving.
+check('F17 words exist for the large-change stop and name the person\'s way out', str_contains(DirectorySync::outcomeWords('large_change', 20), 'Run anyway'));
+$src = (string) file_get_contents(dirname(__DIR__) . '/web/_core/DirectorySync.php');
+check('F18 a nightly run can never confirm: the run only honours the confirmation for a hand run', str_contains($src, '$by === self::BY_HAND ? max(0, $confirmedUpTo) : 0'));
+
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);
