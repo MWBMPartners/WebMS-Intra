@@ -104,7 +104,10 @@ final class ChatAlerts
                                'help'  => 'Says that an event was cancelled, postponed or moved, with a link to the calendar. It does not say which event.',
                                'route' => 'calendar'],
         'prayer.shared'    => ['label' => 'A prayer request is shared with everyone',
-                               'help'  => 'Says only that a new prayer request was shared, with a link. The request\'s words and who sent it are never sent. Private requests and anonymous ones are never announced.',
+                               'help'  => 'Says only that a new prayer request was shared, with a link. The request\'s words and who sent it are never sent. Private requests are never announced, and anonymous ones only through the separate switch below.',
+                               'route' => 'prayer-requests'],
+        'prayer.anonymous' => ['label' => 'An ANONYMOUS prayer request is shared with everyone',
+                               'help'  => 'Says only that a new prayer request was shared, with a link, exactly as above, for requests whose sender chose to stay anonymous. Off for every channel unless you switch it on (the owner\'s choice, D-257). Think before you do: a notice that appears just after a request is posted can let people in your team guess who sent it. The wording itself never says it was anonymous and never names anybody.',
                                'route' => 'prayer-requests'],
         'expense.waiting'  => ['label' => 'An expense claim is waiting for approval',
                                'help'  => 'Says that a claim is waiting, with a link. No amount and no name.',
@@ -288,6 +291,9 @@ final class ChatAlerts
 
                 return 'An event was cancelled or moved.';
             case 'prayer.shared':
+            case 'prayer.anonymous':
+                // The SAME words for both: the notice never says a request was
+                // anonymous, and never carries a name or any of its words.
                 return 'A new prayer request was shared.';
             case 'expense.waiting':
                 return 'A new expense claim is waiting for approval.';

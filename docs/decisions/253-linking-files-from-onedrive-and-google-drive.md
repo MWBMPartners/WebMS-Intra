@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17  
 **Status:** in force, in part superseded  
-**Superseded in part by:** D-254 (the "Gate" bullet only)
+**Superseded in part by:** D-254 (the "Gate" bullet only); D-259 (members no longer connect their own account)
 
 **Question:** how should the portal let an administrator add a file that lives in Microsoft OneDrive or Google Drive to Documents, without copying it and without widening who can open it?
 
