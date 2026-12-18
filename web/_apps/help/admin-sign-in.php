@@ -384,5 +384,11 @@ $show = [
     </div>
 </div>
 
+<section id="where-roles-come-from" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-magnifying-glass me-2 text-primary"></i>Where roles and accounts are read from</h2>
+    <p>Exactly what the portal takes from Microsoft 365 (Entra ID and on-site Active Directory) and from Google Workspace, so you can correct a wrong record at the source.</p>
+<?php $dsWhich = 'both'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'directory-sources.php'; ?>
+</section>
+
 <?php
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';

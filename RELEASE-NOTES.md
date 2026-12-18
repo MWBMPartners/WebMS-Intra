@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The sign-in groups page, both sign-in guides, the directory sync page and the administrator help now list exactly which Microsoft 365 / Entra ID / Active Directory and Google Workspace fields the portal reads for roles and accounts, so a wrong record can be corrected at the source.
+
 - A global administrator can now forbid sign-in groups (roles from Microsoft or Google groups) for every organisation on the installation. Roles already given stay as they are.
 
 - The Users list marks a role that came from a sign-in group with a small icon.
