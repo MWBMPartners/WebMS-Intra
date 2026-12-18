@@ -39,11 +39,23 @@
  *     nothing.
  *   * It never throws into a sign-in. A failure leaves the roles as they were.
  *
- * WHAT IT CANNOT DO. It does not read Google groups: Google's sign-in token has
- * no group list, and reading them needs a separate Google service with
- * administrator approval that has not been built (see DEV notes). It sees the
- * groups only at the moment somebody signs in with Microsoft, so a change in
- * Entra reaches the portal at that person's next sign-in, not at once.
+ * GOOGLE (D-260). Google's sign-in token has no group list, so when somebody
+ * signs in with Google the portal asks Google's directory, with the service
+ * account an administrator set up (`GoogleDirectory`), for the groups that
+ * person is a direct member of, and then does exactly what it does for
+ * Microsoft: the same rules, the same refusals, the same notes. Google has its
+ * own mode (`auth.ssoGroups.google.mode`) and its own rules (provider
+ * 'google', the group's e-mail address as its reference). If Google cannot be
+ * asked, or does not know the person, NOTHING is changed for them, for the
+ * same reason as Microsoft's "too many groups": a missing answer must never
+ * read as "in no group".
+ *
+ * WHAT IT CANNOT DO. It sees the groups only at the moment somebody signs in,
+ * so a change in Entra or Google reaches the portal at that person's next
+ * sign-in, not at once. If the same role is given by BOTH a Microsoft group
+ * and a Google group, the note of who gave it belongs to whichever sign-in
+ * gave it first, so losing that one group takes the role away until the
+ * person next signs in with the other provider.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -61,8 +73,17 @@ use mysqli;
 
 final class SsoGroupRoles
 {
-    /** The only provider whose groups are read today. */
+    /** Microsoft: the groups arrive inside the sign-in token itself. */
     public const PROVIDER_MS = 'ms365';
+
+    /**
+     * Google: the sign-in token carries no groups, so they are read from
+     * Google's directory with the service account (`GoogleDirectory`, D-260).
+     */
+    public const PROVIDER_GOOGLE = 'google';
+
+    /** Google's own mode, separate from Microsoft's: an organisation may use one, the other or both. */
+    public const KEY_MODE_GOOGLE = 'auth.ssoGroups.google.mode';
 
     /** The two settings, each read from the organisation's OWN row only. */
     public const KEY_MODE   = 'auth.ssoGroups.mode';
@@ -331,13 +352,14 @@ final class SsoGroupRoles
      */
     public static function lockedInGeneralEditor(string $key): bool
     {
-        return strcasecmp($key, self::KEY_MODE) === 0 || strcasecmp($key, self::KEY_ABSENT) === 0;
+        return strcasecmp($key, self::KEY_MODE) === 0 || strcasecmp($key, self::KEY_ABSENT) === 0
+            || strcasecmp($key, self::KEY_MODE_GOOGLE) === 0;
     }
 
     /** The organisation's mode: 'off' unless its own row says 'preview' or 'on'. */
-    public static function modeFor(mysqli $db, int $siteId): string
+    public static function modeFor(mysqli $db, int $siteId, string $provider = self::PROVIDER_MS): string
     {
-        $v = self::ownSetting($db, $siteId, self::KEY_MODE);
+        $v = self::ownSetting($db, $siteId, $provider === self::PROVIDER_GOOGLE ? self::KEY_MODE_GOOGLE : self::KEY_MODE);
         if ($v === self::MODE_ON || $v === self::MODE_PREVIEW) {
             return $v;
         }
@@ -356,7 +378,7 @@ final class SsoGroupRoles
     {
         // The class judges its own two settings: a key it does not own, or a
         // value outside the choices, is not written at all.
-        if ($key === self::KEY_MODE) {
+        if ($key === self::KEY_MODE || $key === self::KEY_MODE_GOOGLE) {
             if ($value !== self::MODE_OFF && $value !== self::MODE_PREVIEW && $value !== self::MODE_ON) {
                 return;
             }
@@ -374,7 +396,7 @@ final class SsoGroupRoles
         if ($stmt === false) {
             return;
         }
-        $default = $key === self::KEY_MODE ? self::MODE_OFF : '0';
+        $default = ($key === self::KEY_MODE || $key === self::KEY_MODE_GOOGLE) ? self::MODE_OFF : '0';
         $stmt->bind_param('isss', $siteId, $key, $value, $default);
         $stmt->execute();
         $stmt->close();
@@ -506,13 +528,100 @@ final class SsoGroupRoles
     }
 
     /**
+     * The same, for somebody who has just signed in with GOOGLE. Google's token
+     * has no group list, so for each organisation of theirs that has switched
+     * Google groups on, Google's directory is asked (`GoogleDirectory`) with
+     * that organisation's service account. Called once by the Google sign-in
+     * after the session is started. NEVER throws, and a sign-in is never held
+     * up by more than the read's own short time limits.
+     *
+     * AN ANSWER THAT IS NOT A LIST CHANGES NOTHING: Google unreachable, the
+     * robot refused, the person not in the Workspace (a personal Gmail
+     * account), or a list too long to read. Each is written down in fixed
+     * words, because reading any of them as "in no group" would strip a
+     * person's roles because of a fault.
+     *
+     * @param string $email The signed-in person's verified e-mail address.
+     */
+    public static function reconcileGoogleAtSignIn(mysqli $db, int $userId, string $email): void
+    {
+        try {
+            $sites = [];
+            $stmt  = $db->prepare('SELECT `siteID` FROM `tblUserSites` WHERE `userID` = ? AND `isActive` = 1');
+            if ($stmt === false) {
+                return;
+            }
+            $stmt->bind_param('i', $userId);
+            $stmt->execute();
+            $rs = $stmt->get_result();
+            while (($r = $rs->fetch_assoc()) !== null) {
+                $sites[] = (int) $r['siteID'];
+            }
+            $stmt->close();
+
+            foreach ($sites as $siteId) {
+                $mode = self::modeFor($db, $siteId, self::PROVIDER_GOOGLE);
+                if ($mode === self::MODE_OFF) {
+                    continue;
+                }
+                $facts = DirectorySync::settingsForSite($db, $siteId);
+                $creds = GoogleDirectory::credentials($facts['merged']);
+                if ($creds === null) {
+                    self::googleSkipped($userId, $siteId, 'the Google service account is not fully set up');
+                    continue;
+                }
+                $read = GoogleDirectory::groupsOfPerson($creds, $email);
+                if ($read['outcome'] !== GoogleDirectory::OUT_DONE) {
+                    self::googleSkipped($userId, $siteId, self::googleWhy($read['outcome']));
+                    continue;
+                }
+                self::reconcileOne($db, $userId, $siteId, $read['groups'], $mode, self::PROVIDER_GOOGLE);
+            }
+        } catch (\Throwable $e) {
+            try {
+                Logger::activity('SsoGroupRolesFailed', 'Sign-in groups (Google): could not line up roles for account #' . $userId, $userId);
+            } catch (\Throwable $ignored) {
+                // Nothing more can be done.
+            }
+        }
+    }
+
+    /** Fixed words for why Google's answer was not a list. Never a name, never a reply. */
+    public static function googleWhy(string $outcome): string
+    {
+        switch ($outcome) {
+            case GoogleDirectory::OUT_NOT_FOUND:
+                return 'Google does not list this person in the Workspace';
+            case GoogleDirectory::OUT_NO_PERMISSION:
+                return 'Google refused to share group lists with the service account';
+            case GoogleDirectory::OUT_NO_TOKEN:
+                return 'Google would not accept the service account';
+            case GoogleDirectory::OUT_UNREACHABLE:
+                return 'Google could not be reached in time';
+            case GoogleDirectory::OUT_BAD_ANSWER:
+                return 'Google\'s answer was not a group list the portal could read';
+        }
+
+        return 'Google could not be asked';
+    }
+
+    private static function googleSkipped(int $userId, int $siteId, string $why): void
+    {
+        Logger::activity(
+            'SsoGroupRolesSkipped',
+            'Sign-in groups (Google): left roles unchanged for account #' . $userId . ' in organisation #' . $siteId . ' because ' . $why,
+            $userId
+        );
+    }
+
+    /**
      * One person in one organisation, from a known group list.
      *
      * @param list<string> $groups
      *
      * @return array{granted:int, removed:int, forgotten:int, refused:int, mode:string}
      */
-    public static function reconcileOne(mysqli $db, int $userId, int $siteId, array $groups, string $mode): array
+    public static function reconcileOne(mysqli $db, int $userId, int $siteId, array $groups, string $mode, string $provider = self::PROVIDER_MS): array
     {
         $out = ['granted' => 0, 'removed' => 0, 'forgotten' => 0, 'refused' => 0, 'mode' => $mode];
         $db->begin_transaction();
@@ -524,7 +633,7 @@ final class SsoGroupRoles
             $lock->get_result();
             $lock->close();
 
-            $mappings = self::mappingsFor($db, $siteId);
+            $mappings = self::mappingsFor($db, $siteId, $provider);
             $roleIds  = self::roleIdsByKey($db, $siteId);
             // Held now, by ANY route. Read as role ids (not by key) so this class asks no role question of its own.
             $held = [];
@@ -534,7 +643,7 @@ final class SsoGroupRoles
                     $held[] = (string) $byId[$rid];
                 }
             }
-            $applied  = self::appliedKeys($db, $userId, $siteId, $roleIds);
+            $applied  = self::appliedKeys($db, $userId, $siteId, $roleIds, $provider);
             $plan     = self::plan($mappings, $groups, $held, $applied, self::reservedKeysFor($db, $siteId));
             $out['refused'] = count($plan['refused']);
 
@@ -546,7 +655,7 @@ final class SsoGroupRoles
                     }
                     $res = Roles::grant($db, $userId, $roleId, $siteId, null, true);
                     if ($res === 'ok') {
-                        self::writeNote($db, $siteId, $userId, $roleId, 'applied');
+                        self::writeNote($db, $siteId, $userId, $roleId, 'applied', $provider);
                         $out['granted']++;
                     } elseif ($res === 'unchanged') {
                         // Held already after all (somebody else got there first): not ours to note.
@@ -569,7 +678,7 @@ final class SsoGroupRoles
                         $out['forgotten']++;
                     }
                 }
-                self::clearPreview($db, $siteId, $userId);
+                self::clearPreview($db, $siteId, $userId, $provider);
                 if ($out['granted'] > 0 || $out['removed'] > 0) {
                     Logger::activity(
                         'SsoGroupRolesApplied',
@@ -580,15 +689,15 @@ final class SsoGroupRoles
                 }
             } else {
                 // Preview: write down what WOULD happen, change no role.
-                self::clearPreview($db, $siteId, $userId);
+                self::clearPreview($db, $siteId, $userId, $provider);
                 foreach ($plan['grant'] as $key) {
                     if (isset($roleIds[$key]) === true) {
-                        self::writeNote($db, $siteId, $userId, $roleIds[$key], 'would_add');
+                        self::writeNote($db, $siteId, $userId, $roleIds[$key], 'would_add', $provider);
                     }
                 }
                 foreach ($plan['remove'] as $key) {
                     if (isset($roleIds[$key]) === true) {
-                        self::writeNote($db, $siteId, $userId, $roleIds[$key], 'would_remove');
+                        self::writeNote($db, $siteId, $userId, $roleIds[$key], 'would_remove', $provider);
                     }
                 }
             }
@@ -608,10 +717,10 @@ final class SsoGroupRoles
     /**
      * @return list<array{groupRef:string, roleKey:string}>
      */
-    public static function mappingsFor(mysqli $db, int $siteId): array
+    public static function mappingsFor(mysqli $db, int $siteId, string $provider = self::PROVIDER_MS): array
     {
         $out  = [];
-        $prov = self::PROVIDER_MS;
+        $prov = $provider === self::PROVIDER_GOOGLE ? self::PROVIDER_GOOGLE : self::PROVIDER_MS;
         $stmt = $db->prepare('SELECT `groupRef`, `roleKey` FROM `tblSsoGroupRoleMap` WHERE `siteID` = ? AND `provider` = ?');
         if ($stmt === false) {
             return [];
@@ -650,12 +759,13 @@ final class SsoGroupRoles
      *
      * @return list<string>
      */
-    private static function appliedKeys(mysqli $db, int $userId, int $siteId, array $roleIds): array
+    private static function appliedKeys(mysqli $db, int $userId, int $siteId, array $roleIds, string $provider = self::PROVIDER_MS): array
     {
         $byId = array_flip($roleIds);
         $out  = [];
-        $stmt = $db->prepare("SELECT `roleID` FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `state` = 'applied'");
-        $stmt->bind_param('ii', $siteId, $userId);
+        // Only what THIS provider's sign-in handed out: the other's notes are not ours to act on.
+        $stmt = $db->prepare("SELECT `roleID` FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `state` = 'applied' AND `provider` = ?");
+        $stmt->bind_param('iis', $siteId, $userId, $provider);
         $stmt->execute();
         $rs = $stmt->get_result();
         while (($r = $rs->fetch_assoc()) !== null) {
@@ -668,9 +778,9 @@ final class SsoGroupRoles
         return $out;
     }
 
-    private static function writeNote(mysqli $db, int $siteId, int $userId, int $roleId, string $state): void
+    private static function writeNote(mysqli $db, int $siteId, int $userId, int $roleId, string $state, string $provider = self::PROVIDER_MS): void
     {
-        $prov = self::PROVIDER_MS;
+        $prov = $provider === self::PROVIDER_GOOGLE ? self::PROVIDER_GOOGLE : self::PROVIDER_MS;
         $stmt = $db->prepare(
             'INSERT INTO `tblSsoGroupRoleGrant` (`siteID`, `userID`, `roleID`, `provider`, `state`) VALUES (?, ?, ?, ?, ?) '
             . 'ON DUPLICATE KEY UPDATE `seenAt` = CURRENT_TIMESTAMP'
@@ -688,10 +798,10 @@ final class SsoGroupRoles
         $stmt->close();
     }
 
-    private static function clearPreview(mysqli $db, int $siteId, int $userId): void
+    private static function clearPreview(mysqli $db, int $siteId, int $userId, string $provider = self::PROVIDER_MS): void
     {
-        $stmt = $db->prepare("DELETE FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `state` IN ('would_add', 'would_remove')");
-        $stmt->bind_param('ii', $siteId, $userId);
+        $stmt = $db->prepare("DELETE FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `userID` = ? AND `state` IN ('would_add', 'would_remove') AND `provider` = ?");
+        $stmt->bind_param('iis', $siteId, $userId, $provider);
         $stmt->execute();
         $stmt->close();
     }

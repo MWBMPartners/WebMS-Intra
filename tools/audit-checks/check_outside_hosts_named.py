@@ -242,6 +242,10 @@ WHOLE_FILES: dict[str, str] = {
 #    Change a number on purpose, after checking the privacy pages still say
 #    what is true. (Measured on 16 November 2026 with this check's own reader.)
 PER_FILE: dict[str, dict[str, int]] = {
+    'admin.googleapis.com': {
+        '_core/GoogleDirectory.php': 1,
+        '_core/OutsideServices.php': 2,
+    },
     '.sharepoint.cn': {
         '_core/LinkedFiles.php': 1,
         '_core/OutsideServices.php': 1,
@@ -483,9 +487,10 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'oauth2.googleapis.com': {
         '_core/Auth.php': 1,
+        '_core/GoogleDirectory.php': 1,
         '_core/LinkedFiles.php': 1,
         '_core/MailerGoogle.php': 2,
-        '_core/OutsideServices.php': 3,
+        '_core/OutsideServices.php': 5,
     },
     'player.twitch.tv': {
         '_core/Livestream.php': 1,
@@ -562,6 +567,7 @@ PER_FILE: dict[str, dict[str, int]] = {
     'www.googleapis.com': {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 1,
+        '_core/GoogleDirectory.php': 3,
         '_core/LinkedFiles.php': 2,
         '_core/MailerGoogle.php': 1,
         '_core/OutsideServices.php': 2,

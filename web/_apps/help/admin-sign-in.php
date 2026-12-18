@@ -290,7 +290,7 @@ $show = [
         <li>It can never make anybody a global administrator.</li>
         <li>Changes happen when the person next signs in with Microsoft, not at the moment you change a group.</li>
         <li>If a person is in too many groups for Microsoft to list them, nothing is changed for them either way.</li>
-        <li>Google Workspace groups are marked "Not available yet" on the page.</li>
+        <li>Google Workspace groups work the same way, in step 5 of the same page (see "Roles from Google groups" just below).</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>
     <ul class="mb-3">
@@ -299,14 +299,40 @@ $show = [
     </ul>
 </section>
 
+<section id="google-groups" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-brands fa-google me-2 text-primary"></i>Roles from Google groups</h2>
+    <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator, for this organisation. Somebody who runs your Google Workspace has to do the Google part once.</p>
+    <h3 class="h6 text-uppercase text-secondary">What this is for</h3>
+    <p>The same idea as Microsoft groups: "members of this Google group get this role". Each time somebody signs in with Google, the portal asks Google which groups they are in and lines their roles up.</p>
+    <h3 class="h6 text-uppercase text-secondary">Before you start</h3>
+    <ul class="mb-3">
+        <li>Sign in with Google must be set up first.</li>
+        <li>Google does not send a person's groups at sign-in, so the portal needs a "service account": a robot login that your Google Workspace administrator creates and allows, read-only, to look at people and groups. The page <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/google-directory'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Integrations, Google directory</a> walks through each click. You paste or upload the key file it gives you. The portal stores the key sealed and never shows it again.</li>
+    </ul>
+    <h3 class="h5 mt-4">How to switch it on safely</h3>
+    <ol class="mb-3">
+        <li>Finish the Google directory page (key and the administrator the robot acts for).</li>
+        <li>On <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>">Sign-in groups</a>, step 5, add a rule for each group using the group's e-mail address (for example finance@yourchurch.org) and the role it gives.</li>
+        <li>Choose "Preview", sign in with Google yourself and read what it would change. When it looks right choose "On".</li>
+    </ol>
+    <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
+    <ul class="mb-3">
+        <li>All the Microsoft rules apply: it never changes a role you gave by hand, never makes a global administrator, and never gives the roles only a person should hand out.</li>
+        <li>Only groups a person belongs to directly are seen, not groups inside groups.</li>
+        <li>If Google cannot be asked (a wrong key, no permission, Google down), nothing is changed for that person.</li>
+        <li>If one role is given by both a Microsoft group and a Google group, signing in with the other provider can take it away until the person next signs in with the first.</li>
+        <li>A person who does not have a Google Workspace account (an ordinary gmail.com address) is in no group of yours, and nothing is changed for them.</li>
+    </ul>
+</section>
+
 <section id="directory" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-folder-tree me-2 text-primary"></i>Finding people who have left (directory sync)</h2>
     <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator, for this organisation.</p>
     <h3 class="h6 text-uppercase text-secondary">What this is for</h3>
-    <p>Compares the portal's accounts with your company's Microsoft people list (Microsoft Entra ID). It finds people in Microsoft who have no portal account yet, so you can invite them, and portal accounts whose person has been switched off in Microsoft, so that a leaver does not keep their access.</p>
+    <p>Compares the portal's accounts with your company's people list: Microsoft Entra ID or Google Workspace, whichever you choose in step 0 of the page. It finds people in Microsoft who have no portal account yet, so you can invite them, and portal accounts whose person has been switched off in Microsoft, so that a leaver does not keep their access.</p>
     <h3 class="h6 text-uppercase text-secondary">Before you start</h3>
     <ul class="mb-3">
-        <li>Sign-in with Microsoft 365 must be set up first, because this uses the same Microsoft app.</li>
+        <li>For Microsoft: sign-in with Microsoft 365 must be set up first, because this uses the same Microsoft app. For Google: the Google directory page (see "Roles from Google groups") must be filled in, and it needs only the read-only people permission as well.</li>
         <li>Somebody who can "grant admin consent" in Microsoft (usually a Global Administrator or Privileged Role Administrator of your company's Microsoft account) must give the app one permission, <strong>User.Read.All</strong> of the "Application" kind. The page walks through each click. The portal asks only for each person's e-mail address and whether their account is switched on, and keeps neither.</li>
     </ul>
     <h3 class="h5 mt-4">How to use it</h3>
@@ -321,7 +347,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">3</span>
-            <div><strong>Press "Run now" in step 3 and read the result</strong><p class="mb-0 small text-secondary">It is run by hand: nothing happens until somebody presses it, and a scheduled run is not built yet.</p></div>
+            <div><strong>Press "Run now" in step 3 and read the result</strong><p class="mb-0 small text-secondary">You can run it by hand whenever you like. It also runs by itself each night once your hosting company's scheduler calls the nightly address (Admin, Scheduled jobs) and the nightly box on the page is ticked.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
@@ -331,6 +357,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices</h3>
     <div class="portal-data-list mb-3">
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Most people one run may switch off</strong></div><div class="col-12 col-md-8">A safety brake from 1 to 100. If a run would switch off more people than this, it switches off nobody and shows you the list.</div></div>
+        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Run it every night</strong></div><div class="col-12 col-md-8">On by default. The night run does what a hand run does, with the same safety brakes, and in "On" mode it starts only after somebody has run it by hand once. It refuses, and says why on the page, if the organisation is using the installation's shared Microsoft or Google details (only a global administrator may use those, by hand).</div></div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">

@@ -12,8 +12,10 @@
  * draws it. Saving is `save.php`. Settings are read from THIS organisation's
  * own row (`SsoGroupRoles::modeFor()`), never from the merged settings.
  *
- * Google is shown as "not available yet" and says why, rather than offering a
- * control that does nothing.
+ * Google (D-260) has its own card at the bottom: its own mode and its own rules,
+ * which name a group by its e-mail address. Google's sign-in token carries no
+ * groups, so the card also says whether the Google service account (Admin,
+ * Integrations, Google directory) is set up, and offers no switch until it is.
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -26,6 +28,9 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\DirectorySync;
+use Portal\Core\GoogleDirectory;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\SsoGroupRoles;
@@ -65,6 +70,23 @@ while (($r = $mr->fetch_assoc()) !== null) {
     $maps[] = $r;
 }
 $ms->close();
+
+// 🔑👥 Google: its mode, its readiness, and its own rules.
+$gMode     = SsoGroupRoles::modeFor($db, $siteId, SsoGroupRoles::PROVIDER_GOOGLE);
+$gSettings = is_array($SETTINGS ?? null) === true ? $SETTINGS : [];
+$gReady    = GoogleDirectory::credentials($gSettings) !== null;
+$gSource   = GoogleDirectory::credentialSource($gSettings, InstallationSettings::layer());
+$gBlocked  = DirectorySync::whyNotAllowed($gSource, App::isRootAdmin(), DirectorySync::PROVIDER_GOOGLE);
+$gMaps     = [];
+$gProv     = SsoGroupRoles::PROVIDER_GOOGLE;
+$gs = $db->prepare('SELECT `mapID`, `groupRef`, `groupLabel`, `roleKey` FROM `tblSsoGroupRoleMap` WHERE `siteID` = ? AND `provider` = ? ORDER BY `groupLabel`, `groupRef`');
+$gs->bind_param('is', $siteId, $gProv);
+$gs->execute();
+$gr = $gs->get_result();
+while (($r = $gr->fetch_assoc()) !== null) {
+    $gMaps[] = $r;
+}
+$gs->close();
 
 // 👀 What preview has written down, and how many holdings a group has given.
 $wouldChange = [];
@@ -124,9 +146,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <h1 class="mb-3"><i class="fa-solid fa-users-gear me-2" aria-hidden="true"></i>Sign-in groups</h1>
 <p class="text-secondary">
-    Give people their roles from the groups they already belong to in Microsoft 365, instead of setting each person
-    up by hand. You say "members of this group get this role"; each time someone signs in with Microsoft, the portal
-    checks their groups and lines their roles up.
+    Give people their roles from the groups they already belong to in Microsoft 365 or Google Workspace, instead of setting each person
+    up by hand. You say "members of this group get this role"; each time someone signs in with Microsoft or Google, the portal
+    checks their groups and lines their roles up. Microsoft is sections 1 to 4; Google is section 5.
 </p>
 
 <?php if ($flashMsg !== ''): ?>
@@ -270,8 +292,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card mb-4">
     <div class="card-header"><strong>3. What preview would change</strong></div>
     <div class="card-body">
-        <?php if ($mode !== 'preview'): ?>
-            <p class="text-muted mb-0">Switch to <em>Preview</em> above. As people sign in with Microsoft, what would change appears here.</p>
+        <?php if ($mode !== 'preview' && $gMode !== 'preview'): ?>
+            <p class="text-muted mb-0">Switch to <em>Preview</em> (Microsoft above, or Google in section 5). As people sign in, what would change appears here.</p>
         <?php elseif (count($wouldChange) === 0): ?>
             <p class="text-muted mb-0">Nothing to show yet. Either nobody has signed in with Microsoft since you turned preview on, or nobody's roles would change.</p>
         <?php else: ?>
@@ -312,16 +334,106 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
-<div class="card mb-4 border-secondary">
+<div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <strong><i class="fa-brands fa-google me-1" aria-hidden="true"></i>Google Workspace groups</strong>
-        <span class="badge bg-secondary">Not available yet</span>
+        <strong><i class="fa-brands fa-google me-1" aria-hidden="true"></i>5. Google Workspace groups</strong>
+        <span class="badge bg-<?php echo $gMode === 'on' ? 'success' : ($gMode === 'preview' ? 'info' : 'secondary'); ?>">
+            <?php echo $gMode === 'on' ? 'On' : ($gMode === 'preview' ? 'Preview only' : 'Off'); ?>
+        </span>
     </div>
-    <div class="card-body small text-secondary">
-        Google's sign-in does not tell the portal which groups a person is in. Reading them needs a separate Google service that
-        an administrator of your Google Workspace has to approve, and the portal does not have that yet, so there is nothing to
-        switch on here. Google sign-in itself still works. You can set it up with the
-        <a href="<?php echo $e(Site::url('admin/integrations/sso-guide/google')); ?>">Google Workspace guide</a>, and give roles by hand.
+    <div class="card-body">
+        <p class="small text-secondary">
+            Google's sign-in does not tell the portal which groups a person is in, so the portal asks Google for them each time somebody signs in
+            with Google, using a read-only "service account" that a Google administrator sets up once
+            (<a href="<?php echo $e(Site::url('admin/integrations/google-directory')); ?>">step-by-step guide</a>). It uses the groups the person is a
+            <em>direct</em> member of, so name the group people are really put in. If Google cannot be asked, or does not know the person
+            (a personal Gmail account, say), <strong>nothing is changed</strong> for them. The same safety rules apply as for Microsoft above.
+        </p>
+        <?php if ($gBlocked !== null): ?>
+            <div class="alert alert-warning" role="alert"><?php echo $e($gBlocked); ?></div>
+        <?php endif; ?>
+        <?php if ($gReady === false): ?>
+            <div class="alert alert-warning">The Google service account is not set up yet, so there is nothing to switch on.
+                <a href="<?php echo $e(Site::url('admin/integrations/google-directory')); ?>">Set it up first</a>.</div>
+        <?php endif; ?>
+        <form method="POST" action="<?php echo $e($saveUrl); ?>" class="mb-3">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="set_mode_google">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="mode" id="ssog-g-off" value="off"<?php echo $gMode === 'off' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="ssog-g-off"><strong>Off.</strong> Google groups are ignored.</label>
+            </div>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="mode" id="ssog-g-preview" value="preview"<?php echo $gMode === 'preview' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="ssog-g-preview"><strong>Preview.</strong> As people sign in with Google the portal writes down what it <em>would</em> change (shown in section 3) and changes nothing.</label>
+            </div>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="radio" name="mode" id="ssog-g-on" value="on"<?php echo $gMode === 'on' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="ssog-g-on"><strong>On.</strong> Roles follow Google groups each time someone signs in with Google.</label>
+            </div>
+            <button type="submit" class="btn btn-primary"<?php echo ($gBlocked !== null) ? ' disabled' : ''; ?>>Save</button>
+        </form>
+
+        <h2 class="h6">Which Google group gives which role</h2>
+        <?php if (count($gMaps) === 0): ?>
+            <p class="text-muted">No Google rules yet.</p>
+        <?php else: ?>
+            <div class="portal-data-list mb-3">
+                <?php foreach ($gMaps as $m): ?>
+                    <?php $gRefused = SsoGroupRoles::roleIsRefused((string) $m['roleKey'], $reserved); ?>
+                    <div class="row py-2 border-bottom align-items-center">
+                        <div class="col-md-5">
+                            <strong><?php echo $e((string) ($m['groupLabel'] ?? '(no name given)')); ?></strong>
+                            <div class="small text-muted font-monospace"><?php echo $e((string) $m['groupRef']); ?></div>
+                        </div>
+                        <div class="col-md-4">
+                            gives <strong><?php echo $e($roles[(string) $m['roleKey']] ?? (string) $m['roleKey']); ?></strong>
+                            <?php if ($gRefused === true): ?>
+                                <div class="small text-danger">This role can no longer be given by a group, so this rule does nothing.</div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="col-md-3 text-md-end">
+                            <form method="POST" action="<?php echo $e($saveUrl); ?>" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                                <input type="hidden" name="action" value="delete_mapping">
+                                <input type="hidden" name="mapID" value="<?php echo (int) $m['mapID']; ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <h2 class="h6">Add a Google rule</h2>
+        <form method="POST" action="<?php echo $e($saveUrl); ?>" class="row g-2">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="add_mapping_google">
+            <div class="col-md-5">
+                <label class="form-label" for="ssog-g-group">Group e-mail address</label>
+                <input class="form-control font-monospace" type="email" id="ssog-g-group" name="groupRef" required maxlength="254"
+                       placeholder="finance-team@yourdomain.org" autocomplete="off">
+                <div class="form-text">In the Google Admin console open <em>Directory</em>, <em>Groups</em>, and copy the group's e-mail address.</div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="ssog-g-label">A name to remember it by</label>
+                <input class="form-control" type="text" id="ssog-g-label" name="groupLabel" maxlength="150" placeholder="e.g. Finance team">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="ssog-g-role">Role it gives</label>
+                <select class="form-select" id="ssog-g-role" name="roleKey" required>
+                    <option value="">Choose a role…</option>
+                    <?php foreach ($roles as $key => $name): ?>
+                        <?php if (SsoGroupRoles::roleIsRefused($key, $reserved) === true) { continue; } ?>
+                        <option value="<?php echo $e($key); ?>"><?php echo $e($name); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-12"><button type="submit" class="btn btn-outline-primary"<?php echo ($gBlocked !== null) ? ' disabled' : ''; ?>>Add Google rule</button></div>
+        </form>
+        <p class="small text-secondary mt-3 mb-0">
+            If one role is given by both a Microsoft group and a Google group, losing one of them can take the role away until the person next signs in with the other.
+        </p>
     </div>
 </div>
 

@@ -3120,6 +3120,14 @@ class Auth
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
 
+        // 🔑👥 Roles from Google groups (D-260). Google's token carries no group
+        //    list, so this asks Google's directory with the service account an
+        //    administrator set up. Off unless an organisation switched it on;
+        //    never throws into this sign-in; when Google cannot answer, no role
+        //    is changed. `SsoGroupRoles` is the ONE place that decides what the
+        //    groups mean.
+        SsoGroupRoles::reconcileGoogleAtSignIn($mysqli, $userId, $email);
+
         // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
         //    `SelfServicePassword` is the ONE place that records and reads
         //    that proof, and this is one of the FOUR paths allowed to record

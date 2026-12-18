@@ -9,8 +9,9 @@
  * only; never a secret), and what to do when something goes wrong. Nothing is
  * saved here.
  *
- * It says plainly that roles cannot yet come from Google groups, and why:
- * Google's sign-in does not carry a group list.
+ * It says plainly that roles from Google groups need a separate read-only
+ * Google service account (Google's sign-in does not carry a group list) and
+ * points to the Google directory page that sets it up (D-260).
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -118,12 +119,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><strong>Roles from Google groups: not available yet</strong></div>
+    <div class="card-header"><strong>Roles from Google groups (optional)</strong></div>
     <div class="card-body">
-        Google's sign-in tells the portal who the person is, but not which groups they are in. Reading groups needs a separate Google service
-        which a Google Workspace administrator must approve, and the portal does not have that yet. Until then, give roles by hand on the Users page.
-        Roles from <strong>Microsoft</strong> groups do work: see
-        <a href="<?php echo $e(Site::url('admin/integrations/sso-groups')); ?>">Sign-in groups</a>.
+        Google's sign-in tells the portal who the person is, but not which groups they are in. To give roles from Google groups, a Google Workspace administrator
+        creates a read-only "service account" (a robot login) once. Step-by-step instructions are on
+        <a href="<?php echo $e(Site::url('admin/integrations/google-directory')); ?>">Admin, Integrations, Google directory</a>;
+        the rules themselves are on <a href="<?php echo $e(Site::url('admin/integrations/sso-groups')); ?>">Sign-in groups</a>.
     </div>
 </div>
 

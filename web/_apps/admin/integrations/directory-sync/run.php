@@ -41,10 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
     exit('Bad request');
 }
 
-// 🔐 Shared installation-wide Microsoft details are not this organisation's to read from (D-013).
-$source = DirectorySync::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
-if (DirectorySync::whyNotAllowed($source, App::isRootAdmin()) !== null) {
-    $_SESSION['flash_msg']  = (string) DirectorySync::whyNotAllowed($source, App::isRootAdmin());
+// 🔐 Shared installation-wide details are not this organisation's to read from (D-013).
+$runDb       = App::db();
+$provider    = DirectorySync::stateFor($runDb, Site::id())['provider'];
+$source = DirectorySync::sourceFor($provider, is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+if (DirectorySync::whyNotAllowed($source, App::isRootAdmin(), $provider) !== null) {
+    $_SESSION['flash_msg']  = (string) DirectorySync::whyNotAllowed($source, App::isRootAdmin(), $provider);
     $_SESSION['flash_type'] = 'warning';
     header('Location: ' . Site::url('admin/integrations/directory-sync'), true, 302);
     exit();
@@ -61,7 +63,8 @@ $csrf = Auth::csrfToken();
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $back      = Site::url('admin/integrations/directory-sync');
 $inviteUrl = Site::url('invites/save');
-$causeWords = static fn (string $c): string => $c === DirectorySync::CAUSE_DISABLED ? 'switched off in Microsoft' : 'no longer in Microsoft\'s list';
+$whoName    = DirectorySync::providerName($provider);
+$causeWords = static fn (string $c): string => $c === DirectorySync::CAUSE_DISABLED ? 'switched off in ' . $whoName : 'no longer in ' . $whoName . '\'s list';
 $good = in_array($report['outcome'], [DirectorySync::OUTCOME_DONE, DirectorySync::OUTCOME_PREVIEW], true) === true;
 $flavour = $good === true ? 'success' : ($report['outcome'] === DirectorySync::OUTCOME_OVER_CAP ? 'warning' : 'danger');
 
@@ -74,7 +77,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <h1 class="mb-3"><i class="fa-solid fa-address-book me-2" aria-hidden="true"></i>Directory sync report</h1>
 
 <div class="alert alert-<?php echo $e($flavour); ?>" role="status">
-    <?php echo $e(DirectorySync::outcomeWords((string) $report['outcome'], (int) $state['cap'])); ?>
+    <?php echo $e(DirectorySync::outcomeWords((string) $report['outcome'], (int) $state['cap'], $provider)); ?>
 </div>
 
 <p class="small text-secondary">
@@ -86,7 +89,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card-header"><strong>In short</strong></div>
         <div class="card-body">
             <ul class="mb-0">
-                <li>People read from Microsoft: <strong><?php echo (int) $report['people']; ?></strong>. Matched to an account here: <strong><?php echo (int) $report['matched']; ?></strong>.</li>
+                <li>People read from <?php echo $e($whoName); ?>: <strong><?php echo (int) $report['people']; ?></strong>. Matched to an account here: <strong><?php echo (int) $report['matched']; ?></strong>.</li>
                 <li>Not invited yet: <strong><?php echo count($report['listed']) + (int) $report['listedMore']; ?></strong>.</li>
                 <li>Switched off by this run: <strong><?php echo count($report['switchedOff']); ?></strong>.
                     Would be switched off: <strong><?php echo count($report['wouldSwitchOff']); ?></strong>.</li>
@@ -132,10 +135,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 
     <div class="card mb-4">
-        <div class="card-header"><strong>In Microsoft, with no account here yet</strong></div>
+        <div class="card-header"><strong>In <?php echo $e($whoName); ?>, with no account here yet</strong></div>
         <div class="card-body">
             <?php if (count($report['listed']) === 0): ?>
-                <p class="text-muted mb-0">Everybody switched on in Microsoft already has an account here.</p>
+                <p class="text-muted mb-0">Everybody switched on in <?php echo $e($whoName); ?> already has an account here.</p>
             <?php else: ?>
                 <p class="small text-secondary">Press <em>Invite</em> to send that person the usual invitation (as an ordinary user, valid for 7 days). Nothing is created until they accept it.</p>
                 <?php foreach ($report['listed'] as $address): ?>

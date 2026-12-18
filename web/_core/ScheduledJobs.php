@@ -230,6 +230,7 @@ final class ScheduledJobs
      *                            WHATEVER THE SETTING SAYS"
      *   cron/backup-check        "Meant for a daily call"
      *   cron/discipleship-sweep  silent — judged below
+     *   cron/directory-sync      "once a night" (D-260)
      *
      * WHY `cron/discipleship-sweep` IS NIGHTLY. Its own header states no
      * timing, and until #793 nothing told a customer how often to call it;
@@ -405,6 +406,15 @@ final class ScheduledJobs
             'overdue'   => self::OVERDUE_WORKFLOW_TIMEOUTS,
             'name'      => 'approval chasing',
         ],
+        // 🌙 D-260. Nightly by its own nature: it compares the organisation's accounts with
+        //    the company's people list, which changes by the day, so the 36 hours the other
+        //    once-a-night jobs get (a night plus a day's grace) is the honest figure.
+        'cron/directory-sync' => [
+            'whatStops' => 'The nightly check of the company\'s people list (Microsoft or Google), which switches off leavers',
+            'token'     => 'directorysync.cron_token',
+            'overdue'   => self::OVERDUE_NIGHTLY,
+            'name'      => 'the nightly directory sync',
+        ],
     ];
 
     /**
@@ -439,6 +449,7 @@ final class ScheduledJobs
         'cron/push-golive'        => ['param' => 'key',   'cron' => '*/5 * * * *',  'every' => 'every 5 minutes'],
         'cron/webhook-retry'      => ['param' => 'key',   'cron' => '*/10 * * * *', 'every' => 'every 5 to 15 minutes'],
         'cron/workflow-timeouts'  => ['param' => 'key',   'cron' => '20 * * * *',   'every' => 'every hour'],
+        'cron/directory-sync'     => ['param' => 'key',   'cron' => '45 3 * * *',   'every' => 'once a night'],
     ];
 
     /** Answered by state(): this job has never written a record (D-071). */

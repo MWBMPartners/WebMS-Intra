@@ -4,9 +4,13 @@
  * -----------------------------------------------------------------------------
  * Admin — sign-in groups: save 💾
  * -----------------------------------------------------------------------------
- * One handler for the four things the Sign-in groups page can do, named by the
- * posted `action`: `set_mode` (off, preview or on), `set_absent` (what a sign-in
- * with no group list means), `add_mapping` and `delete_mapping`.
+ * One handler for the things the Sign-in groups page can do, named by the
+ * posted `action`: `set_mode` (off, preview or on, for Microsoft), `set_absent`
+ * (what a sign-in with no group list means), `add_mapping` and
+ * `delete_mapping`, and the two Google ones (D-260): `set_mode_google` and
+ * `add_mapping_google`. A Google rule names the group by its e-mail address.
+ * With the installation's SHARED Google key only a global administrator may
+ * switch Google groups on (same rule, same reason as directory sync, D-013).
  *
  * Any administrator of the open organisation may do all four: the settings are
  * the organisation's OWN rows (never the installation's), and a mapping can
@@ -29,6 +33,9 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\DirectorySync;
+use Portal\Core\GoogleDirectory;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -90,6 +97,44 @@ if ($action === 'set_mode') {
     $finish('Saved. Sign-in groups are off. Roles already given by a group stay as they are until you turn this on again or remove them yourself.', 'success');
 }
 
+// 🔑👥 Google (D-260): its own mode and its own rules, in the same tables with provider 'google'.
+if ($action === 'set_mode_google' || $action === 'add_mapping_google') {
+    $gSource = GoogleDirectory::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+    $gRefusal = DirectorySync::whyNotAllowed($gSource, App::isRootAdmin(), DirectorySync::PROVIDER_GOOGLE);
+    if ($gRefusal !== null) {
+        $finish('Nothing was saved. ' . $gRefusal, 'warning');
+    }
+}
+
+if ($action === 'set_mode_google') {
+    $mode = $field('mode');
+    if ($mode !== SsoGroupRoles::MODE_OFF && $mode !== SsoGroupRoles::MODE_PREVIEW && $mode !== SsoGroupRoles::MODE_ON) {
+        $finish('Nothing was saved: that is not one of the choices offered.', 'warning');
+    }
+    if ($mode !== SsoGroupRoles::MODE_OFF && GoogleDirectory::credentials(is_array($SETTINGS ?? null) === true ? $SETTINGS : []) === null) {
+        $finish('Nothing was saved: the Google service account is not set up yet. Do that first on Admin, Integrations, Google directory.', 'warning');
+    }
+    SsoGroupRoles::saveOwnSetting($db, $siteId, SsoGroupRoles::KEY_MODE_GOOGLE, $mode);
+    // Only Google's own "would change" notes are out of date now.
+    $clear = $db->prepare("DELETE FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `provider` = ? AND `state` IN ('would_add', 'would_remove')");
+    $gp = SsoGroupRoles::PROVIDER_GOOGLE;
+    $clear->bind_param('is', $siteId, $gp);
+    $clear->execute();
+    $clear->close();
+    Logger::activity(
+        'SsoGroupRolesModeChanged',
+        'Sign-in groups (Google) for organisation #' . $siteId . ' set to ' . $mode,
+        $actorId > 0 ? $actorId : null
+    );
+    if ($mode === SsoGroupRoles::MODE_ON) {
+        $finish('Saved. From now on, each person\'s roles are lined up with their Google groups when they sign in with Google.', 'success');
+    }
+    if ($mode === SsoGroupRoles::MODE_PREVIEW) {
+        $finish('Saved. Preview is on: as people sign in with Google the portal writes down what it WOULD change, and changes nothing.', 'success');
+    }
+    $finish('Saved. Google groups are off. Roles already given by a Google group stay as they are until you turn this on again or remove them yourself.', 'success');
+}
+
 if ($action === 'set_absent') {
     $value = $field('absentMeansNone') === '1' ? '1' : '0';
     SsoGroupRoles::saveOwnSetting($db, $siteId, SsoGroupRoles::KEY_ABSENT, $value);
@@ -101,14 +146,19 @@ if ($action === 'set_absent') {
     $finish('Saved.', 'success');
 }
 
-if ($action === 'add_mapping') {
+if ($action === 'add_mapping' || $action === 'add_mapping_google') {
+    $isGoogle = $action === 'add_mapping_google';
     $groupRaw = $field('groupRef');
     $roleKey  = $field('roleKey');
     $label    = $field('groupLabel') ?? '';
     if ($groupRaw === null || $roleKey === null) {
         $finish('Nothing was saved: the group and the role are both needed.', 'warning');
     }
-    $groupRef = SsoGroupRoles::normaliseGroupId($groupRaw);
+    $groupRef = $isGoogle === true ? GoogleDirectory::normaliseGroupRef($groupRaw) : SsoGroupRoles::normaliseGroupId($groupRaw);
+    if ($groupRef === '' && $isGoogle === true) {
+        $finish('Nothing was saved: that does not look like a group address. Use the group\'s e-mail address as Google shows it, like finance-team@yourdomain.org '
+            . '(open the group in the Google Admin console, Directory, Groups).', 'warning');
+    }
     if ($groupRef === '') {
         $finish('Nothing was saved: that does not look like a group ID. A group ID is made of letters and numbers in groups separated by dashes, '
             . 'like 0a1b2c3d-1111-2222-3333-444455556666. Open the group in Microsoft Entra and copy its "Object ID" (not its name).', 'warning');
@@ -128,7 +178,7 @@ if ($action === 'add_mapping') {
         $label = mb_substr($label, 0, 150);
     }
     $labelOrNull = $label === '' ? null : $label;
-    $prov        = SsoGroupRoles::PROVIDER_MS;
+    $prov        = $isGoogle === true ? SsoGroupRoles::PROVIDER_GOOGLE : SsoGroupRoles::PROVIDER_MS;
     $key         = \Portal\Core\Roles::normaliseKey($roleKey);
 
     $db->begin_transaction();
@@ -169,10 +219,10 @@ if ($action === 'add_mapping') {
     }
     Logger::activity(
         'SsoGroupRolesMappingAdded',
-        'Added a sign-in group rule in organisation #' . $siteId,
+        'Added a sign-in group rule' . ($isGoogle === true ? ' (Google)' : '') . ' in organisation #' . $siteId,
         $actorId > 0 ? $actorId : null
     );
-    $finish('Saved. Anybody in that group who signs in with Microsoft will be given the role, once sign-in groups are switched on.', 'success');
+    $finish('Saved. Anybody in that group who signs in with ' . ($isGoogle === true ? 'Google' : 'Microsoft') . ' will be given the role, once sign-in groups are switched on for it.', 'success');
 }
 
 if ($action === 'delete_mapping') {

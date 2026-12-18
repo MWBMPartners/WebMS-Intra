@@ -67,8 +67,30 @@
  * from a person whose e-mail address was changed in the directory (they look
  * "no longer there" and are switched off, and an administrator can switch them
  * back on); it matches ONE e-mail address per person (the sign-in address); it
- * cannot read an on-site Active Directory directly; and it runs only when an
- * administrator presses "Run now" (a scheduled run is a later package).
+ * cannot read an on-site Active Directory directly.
+ *
+ * TWO DIRECTORIES, ONE AT A TIME (D-260). An organisation chooses ONE directory
+ * to compare its accounts with: Microsoft Entra ID (above) or Google Workspace
+ * (`GoogleDirectory`, through a service account). Never both at once, on
+ * purpose: somebody who is in only one company directory would look "no longer
+ * there" in the other and be switched off. Everything else (the three
+ * outcomes, the safety rails, the cap) is identical for both.
+ *
+ * NIGHTLY (D-260). `runNightly()`, called by the scheduled job `cron/directory-sync`,
+ * runs every organisation whose sync is in Preview or On and whose "also run
+ * every night" box is ticked. It is a proper run with NO administrator behind
+ * it, so it applies every refusal a hand run has and three of its own:
+ *   - details SHARED with the whole installation: a hand run needs a global
+ *     administrator, and a nightly run has nobody to ask, so it does not run
+ *     (outcome `shared_creds`) and says so;
+ *   - never run by hand first: a nightly run in mode On acts only after a
+ *     person has run this sync at least once and seen what it does (outcome
+ *     `needs_hand_run`), so switching it on never lets the first-ever read
+ *     act at 3 a.m.;
+ *   - one organisation's fault never stops the next: each is run inside its own
+ *     try, and the job never throws.
+ * The cap, "an empty or much smaller read is refused" and the protection of
+ * administrators apply to it unchanged.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -88,6 +110,14 @@ final class DirectorySync
     public const MODE_OFF     = 'off';
     public const MODE_PREVIEW = 'preview';
     public const MODE_ON      = 'on';
+
+    /** Which company directory an organisation compares with (D-260). */
+    public const PROVIDER_MS     = 'ms365';
+    public const PROVIDER_GOOGLE = 'google';
+
+    /** Who started a run. */
+    public const BY_HAND    = 'hand';
+    public const BY_NIGHTLY = 'nightly';
 
     /** The default and the hard maximum of the per-run switch-off cap. */
     public const DEFAULT_CAP = 20;
@@ -126,6 +156,10 @@ final class DirectorySync
     public const OUTCOME_COULD_NOT_READ = 'could_not_read';
     public const OUTCOME_BUSY          = 'busy';
     public const OUTCOME_OFF           = 'off';
+    /** A nightly run found the details shared with the whole installation and has no global administrator to ask. */
+    public const OUTCOME_SHARED_CREDS  = 'shared_creds';
+    /** A nightly run in mode On, before any person had run this sync once. */
+    public const OUTCOME_NEEDS_HAND_RUN = 'needs_hand_run';
 
     /** Microsoft's own addresses, written once each. */
     private const LOGIN_BASE   = 'https://login.microsoftonline.com/';
@@ -333,41 +367,60 @@ final class DirectorySync
      * What a run's ending word means, in plain words, for the page that shows it.
      * The ONE place these sentences are written. `$cap` is the organisation's limit.
      */
-    public static function outcomeWords(string $outcome, int $cap): string
+    public static function outcomeWords(string $outcome, int $cap, string $provider = self::PROVIDER_MS): string
     {
+        $g   = $provider === self::PROVIDER_GOOGLE;
+        $who = $g === true ? 'Google' : 'Microsoft';
         switch ($outcome) {
             case self::OUTCOME_DONE:
                 return 'The run finished.';
             case self::OUTCOME_PREVIEW:
                 return 'Preview finished. Nobody\'s access was changed.';
             case self::OUTCOME_EMPTY:
-                return 'Microsoft sent back nobody, so the portal did nothing. An empty answer is treated as a failed read, never as "everybody has left". '
-                    . 'Check that the permission was granted (step 1 above) and try again.';
+                return $who . ' sent back nobody, so the portal did nothing. An empty answer is treated as a failed read, never as "everybody has left". '
+                    . ($g === true ? 'Check that the service account has been given access (step 1 above) and try again.' : 'Check that the permission was granted (step 1 above) and try again.');
             case self::OUTCOME_SHRUNK:
-                return 'Microsoft sent back fewer than half the people it sent last time, so the portal did nothing: that looks like a failed read, not a lot of leavers. '
+                return $who . ' sent back fewer than half the people it sent last time, so the portal did nothing: that looks like a failed read, not a lot of leavers. '
                     . 'If the company really did shrink that much, switch those people off by hand in Admin, Users.';
             case self::OUTCOME_OVER_CAP:
                 return 'That would switch off more people than your limit (' . $cap . '), so the portal switched off NOBODY. '
                     . 'Look at the list below. If it is right, raise the limit and run again, or switch them off by hand in Admin, Users.';
             case self::OUTCOME_NO_TOKEN:
-                return 'Microsoft would not give the portal a key. Usually the sign-in app\'s secret has run out or was typed wrongly, or the tenant ID is wrong. '
-                    . 'Nothing was changed.';
+                return $g === true
+                    ? 'Google would not accept the portal\'s service account. Usually the key was switched off or deleted in Google, the service account has not been '
+                        . 'given "domain-wide delegation" yet (step 1 above), or the administrator e-mail address is not an administrator of your Google Workspace. '
+                        . 'Nothing was changed.'
+                    : 'Microsoft would not give the portal a key. Usually the sign-in app\'s secret has run out or was typed wrongly, or the tenant ID is wrong. '
+                        . 'Nothing was changed.';
             case self::OUTCOME_NO_PERMISSION:
-                return 'Microsoft refused to share the people list. The permission "User.Read.All" has probably not been granted yet: follow step 1 above, '
-                    . 'including the "Grant admin consent" button. Nothing was changed.';
+                return $g === true
+                    ? 'Google refused to share the people list. The service account has probably not been given the "admin.directory.user.readonly" permission yet: '
+                        . 'follow step 1 above, then wait a few minutes (Google can be slow to pass it on) and try again. Nothing was changed.'
+                    : 'Microsoft refused to share the people list. The permission "User.Read.All" has probably not been granted yet: follow step 1 above, '
+                        . 'including the "Grant admin consent" button. Nothing was changed.';
             case self::OUTCOME_UNREACHABLE:
-                return 'Microsoft could not be reached, or was too slow. Nothing was changed. Try again shortly.';
+                return $who . ' could not be reached, or was too slow. Nothing was changed. Try again shortly.';
             case self::OUTCOME_BAD_ANSWER:
-                return 'Microsoft\'s answer was not in the form the portal expected, or the list was too long to read safely. Nothing was changed.';
+                return $who . '\'s answer was not in the form the portal expected, or the list was too long to read safely. Nothing was changed.';
             case self::OUTCOME_NOT_SET_UP:
-                return 'The Microsoft app used for "Sign in with Microsoft" is not fully set up (its tenant ID, client ID or client secret is missing), '
-                    . 'and directory sync uses the same app. Finish that first.';
+                return $g === true
+                    ? 'The Google service account is not fully set up (its key file or the administrator e-mail address is missing), so a run cannot work. '
+                        . 'Finish it on Admin, Integrations, Google directory.'
+                    : 'The Microsoft app used for "Sign in with Microsoft" is not fully set up (its tenant ID, client ID or client secret is missing), '
+                        . 'and directory sync uses the same app. Finish that first.';
             case self::OUTCOME_COULD_NOT_READ:
                 return 'The portal could not read or write its own records just now, so it stopped. Try again shortly.';
             case self::OUTCOME_BUSY:
                 return 'Another run is already going for this organisation. Wait a few minutes and try again.';
             case self::OUTCOME_OFF:
                 return 'Directory sync is off for this organisation. Turn on "Preview" first.';
+            case self::OUTCOME_SHARED_CREDS:
+                return 'The nightly run did not run: the ' . $who . ' details it would use are shared by the whole installation, and only a global administrator may '
+                    . 'use shared details, which a night-time run has nobody to ask. A global administrator can still run it by hand. '
+                    . 'To let it run by itself, give this organisation its own ' . $who . ' details. Nothing was changed.';
+            case self::OUTCOME_NEEDS_HAND_RUN:
+                return 'The nightly run did nothing yet: while the sync is On, a person has to press "Run now" once and see what it does before it is allowed to act '
+                    . 'by itself. Nothing was changed.';
         }
 
         return 'The run ended in a way this page does not recognise. Nothing was changed.';
@@ -422,9 +475,14 @@ final class DirectorySync
      * Why this person may not preview, run or change directory sync, or null.
      * Shared details need a global administrator.
      */
-    public static function whyNotAllowed(string $source, bool $isGlobalAdmin): ?string
+    public static function whyNotAllowed(string $source, bool $isGlobalAdmin, string $provider = self::PROVIDER_MS): ?string
     {
         if ($source === self::CREDS_SHARED && $isGlobalAdmin === false) {
+            if ($provider === self::PROVIDER_GOOGLE) {
+                return 'The Google service account is shared by the whole installation, so only a global administrator can use it for this. '
+                    . 'To use your own, save your organisation\'s own key on Admin, Integrations, Google directory.';
+            }
+
             return 'These Microsoft details are shared by the whole installation, so only a global administrator can run this. '
                 . 'To use your own, enter your organisation\'s own Microsoft app details in Admin, Settings.';
         }
@@ -566,14 +624,16 @@ final class DirectorySync
      * The organisation's own row: mode, cap and the last run's counts. A
      * missing row is "off" with the default cap.
      *
-     * @return array{mode: string, cap: int, lastSeen: int, lastRunAt: ?string, lastOutcome: ?string, lastSwitchedOff: int, lastWouldSwitchOff: int, lastHeldBack: int}
+     * @return array{mode: string, cap: int, lastSeen: int, lastRunAt: ?string, lastOutcome: ?string, lastSwitchedOff: int, lastWouldSwitchOff: int, lastHeldBack: int, provider: string, nightly: bool, lastRunBy: ?string, lastHandRunAt: ?string}
      */
     public static function stateFor(mysqli $db, int $siteId): array
     {
         $out  = ['mode' => self::MODE_OFF, 'cap' => self::DEFAULT_CAP, 'lastSeen' => 0, 'lastRunAt' => null, 'lastOutcome' => null,
-            'lastSwitchedOff' => 0, 'lastWouldSwitchOff' => 0, 'lastHeldBack' => 0];
+            'lastSwitchedOff' => 0, 'lastWouldSwitchOff' => 0, 'lastHeldBack' => 0,
+            'provider' => self::PROVIDER_MS, 'nightly' => true, 'lastRunBy' => null, 'lastHandRunAt' => null];
         $stmt = $db->prepare(
-            'SELECT `syncMode`, `switchOffCap`, `lastSeenCount`, `lastRunAt`, `lastOutcome`, `lastSwitchedOff`, `lastWouldSwitchOff`, `lastHeldBack` '
+            'SELECT `syncMode`, `switchOffCap`, `lastSeenCount`, `lastRunAt`, `lastOutcome`, `lastSwitchedOff`, `lastWouldSwitchOff`, `lastHeldBack`, '
+            . '`syncProvider`, `nightly`, `lastRunBy`, `lastHandRunAt` '
             . 'FROM `tblDirectorySync` WHERE `siteID` = ? LIMIT 1'
         );
         $stmt->bind_param('i', $siteId);
@@ -594,6 +654,12 @@ final class DirectorySync
         $out['lastSwitchedOff']    = (int) $row['lastSwitchedOff'];
         $out['lastWouldSwitchOff'] = (int) $row['lastWouldSwitchOff'];
         $out['lastHeldBack']       = (int) $row['lastHeldBack'];
+        $out['provider']           = (string) $row['syncProvider'] === self::PROVIDER_GOOGLE ? self::PROVIDER_GOOGLE : self::PROVIDER_MS;
+        // A missing or unreadable value counts as ticked: the row only matters
+        // while the sync is in Preview or On, i.e. where somebody set it up.
+        $out['nightly']            = (int) $row['nightly'] !== 0;
+        $out['lastHandRunAt']      = $row['lastHandRunAt'] === null ? null : (string) $row['lastHandRunAt'];
+        $out['lastRunBy']          = $row['lastRunBy'] === self::BY_NIGHTLY ? self::BY_NIGHTLY : ($row['lastRunBy'] === self::BY_HAND ? self::BY_HAND : null);
 
         return $out;
     }
@@ -630,6 +696,156 @@ final class DirectorySync
         return true;
     }
 
+    /**
+     * Save which directory this organisation compares with (and create the row
+     * if there is none).
+     *
+     * 🧹 CHANGING IT STARTS THE SYNC'S MEMORY AGAIN, and that is a safety rule,
+     * not tidiness: "seen in the directory before" and "how many people the
+     * last read returned" belong to ONE directory. Kept across a change, every
+     * person who is in the old directory and not the new one would look like
+     * somebody who had LEFT, and the first run would try to switch them off.
+     * So the seen and kept-on notes, the last count and the "a person has run
+     * it by hand" mark are cleared, and a sync that was On goes back to Preview; the notes about people the sync itself
+     * switched off are kept (they are a record of what happened).
+     */
+    public static function saveProvider(mysqli $db, int $siteId, string $provider): bool
+    {
+        if ($provider !== self::PROVIDER_MS && $provider !== self::PROVIDER_GOOGLE) {
+            return false;
+        }
+        $before = self::stateFor($db, $siteId)['provider'];
+        $stmt = $db->prepare(
+            'INSERT INTO `tblDirectorySync` (`siteID`, `syncProvider`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `syncProvider` = VALUES(`syncProvider`)'
+        );
+        $stmt->bind_param('is', $siteId, $provider);
+        $stmt->execute();
+        $stmt->close();
+        if ($before !== $provider) {
+            $reset = $db->prepare(
+                "UPDATE `tblDirectorySync` SET `lastSeenCount` = NULL, `lastHandRunAt` = NULL, `syncMode` = IF(`syncMode` = 'on', 'preview', `syncMode`) WHERE `siteID` = ?"
+            );
+            $reset->bind_param('i', $siteId);
+            $reset->execute();
+            $reset->close();
+            $notes = $db->prepare("DELETE FROM `tblDirectorySyncPerson` WHERE `siteID` = ? AND `syncState` IN ('seen', 'kept_on')");
+            $notes->bind_param('i', $siteId);
+            $notes->execute();
+            $notes->close();
+        }
+
+        return true;
+    }
+
+    /** Save the "also run every night" box (and create the row if there is none). */
+    public static function saveNightly(mysqli $db, int $siteId, bool $on): bool
+    {
+        $v    = $on === true ? 1 : 0;
+        $stmt = $db->prepare(
+            'INSERT INTO `tblDirectorySync` (`siteID`, `nightly`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `nightly` = VALUES(`nightly`)'
+        );
+        $stmt->bind_param('ii', $siteId, $v);
+        $stmt->execute();
+        $stmt->close();
+
+        return true;
+    }
+
+    // =========================================================================
+    // 🔌 Whose details, for which directory
+    // =========================================================================
+
+    /** The directory's name in the words people use. */
+    public static function providerName(string $provider): string
+    {
+        return $provider === self::PROVIDER_GOOGLE ? 'Google Workspace' : 'Microsoft';
+    }
+
+    /**
+     * Are there usable details for this directory in these settings?
+     *
+     * @param array<string, mixed> $settings
+     */
+    public static function detailsReady(string $provider, array $settings): bool
+    {
+        return $provider === self::PROVIDER_GOOGLE
+            ? GoogleDirectory::credentials($settings) !== null
+            : Teams::appCredentials($settings) !== null;
+    }
+
+    /**
+     * Whose details would a run use for this directory (own, shared, none)?
+     *
+     * @param array<string, mixed> $merged
+     * @param array<string, mixed> $layer
+     */
+    public static function sourceFor(string $provider, array $merged, array $layer): string
+    {
+        return $provider === self::PROVIDER_GOOGLE
+            ? GoogleDirectory::credentialSource($merged, $layer)
+            : self::credentialSource($merged, $layer);
+    }
+
+    /**
+     * The settings a run for ONE organisation needs, read straight from the
+     * database for that organisation (a scheduled job works through every
+     * organisation, and the settings the page loaded were merged for only the
+     * first). Only the keys a run uses are read, secrets are opened the way the
+     * start-up opens them (`SecretSettings::forReader()`), and the
+     * organisation's own row wins over the installation's, as it does at
+     * start-up. Answers the merged view and the installation's layer alone.
+     *
+     * @return array{merged: array<string, mixed>, layer: array<string, mixed>}
+     */
+    public static function settingsForSite(mysqli $db, int $siteId): array
+    {
+        $keys = [
+            'auth.ms365.tenantID', 'auth.ms365.enduser.clientID', 'auth.ms365.enduser.clientSecret',
+            GoogleDirectory::KEY_SERVICE_KEY, GoogleDirectory::KEY_ADMIN_EMAIL,
+        ];
+        $merged = [];
+        $layer  = [];
+        $stmt   = $db->prepare(
+            'SELECT `settingKey`, `settingValue`, `isSensitive`, `siteID` FROM `tblSettings` '
+            . 'WHERE `settingKey` IN (?, ?, ?, ?, ?) AND (`siteID` IS NULL OR `siteID` = ?) '
+            // The installation's row first, so an organisation's own row, read after it, wins.
+            . 'ORDER BY (`siteID` IS NULL) DESC'
+        );
+        $stmt->bind_param('sssssi', $keys[0], $keys[1], $keys[2], $keys[3], $keys[4], $siteId);
+        $stmt->execute();
+        $rs = $stmt->get_result();
+        while (($r = $rs->fetch_assoc()) !== null) {
+            $value = SecretSettings::forReader($r['isSensitive'], $r['settingValue']);
+            $value = is_string($value) === true ? $value : '';
+            // A row of the organisation's that is empty counts as "not set here",
+            // so the installation's value shows through, as at start-up.
+            if ($r['siteID'] === null || $value !== '') {
+                self::putDotted($merged, (string) $r['settingKey'], $value);
+            }
+            if ($r['siteID'] === null) {
+                self::putDotted($layer, (string) $r['settingKey'], $value);
+            }
+        }
+        $stmt->close();
+
+        return ['merged' => $merged, 'layer' => $layer];
+    }
+
+    /** @param array<string, mixed> $into */
+    private static function putDotted(array &$into, string $dotKey, string $value): void
+    {
+        $parts = explode('.', $dotKey);
+        $last  = array_pop($parts);
+        $node  = &$into;
+        foreach ($parts as $p) {
+            if (isset($node[$p]) === false || is_array($node[$p]) === false) {
+                $node[$p] = [];
+            }
+            $node = &$node[$p];
+        }
+        $node[$last] = $value;
+    }
+
     // =========================================================================
     // ▶️ A run
     // =========================================================================
@@ -648,20 +864,25 @@ final class DirectorySync
      *   protected: list<array{name: string, cause: string}>, keptOn: int, heldBack: int, matched: int
      * }
      */
-    public static function run(mysqli $db, int $siteId, int $actorId, array $settings): array
+    public static function run(mysqli $db, int $siteId, int $actorId, array $settings, string $by = self::BY_HAND): array
     {
         $report = [
-            'outcome' => self::OUTCOME_OFF, 'mode' => self::MODE_OFF, 'people' => 0, 'listed' => [], 'listedMore' => 0,
+            'outcome' => self::OUTCOME_OFF, 'mode' => self::MODE_OFF, 'provider' => self::PROVIDER_MS, 'by' => $by, 'people' => 0, 'listed' => [], 'listedMore' => 0,
             'switchedOff' => [], 'wouldSwitchOff' => [], 'protected' => [], 'keptOn' => 0, 'heldBack' => 0, 'matched' => 0,
         ];
         $claimed = false;
         try {
             $state          = self::stateFor($db, $siteId);
-            $report['mode'] = $state['mode'];
+            $report['mode']     = $state['mode'];
+            $report['provider'] = $state['provider'];
             if ($state['mode'] === self::MODE_OFF) {
                 return $report;
             }
-            $creds = Teams::appCredentials($settings);
+            // 🔌 Which directory: the organisation's one choice (D-260). The details are
+            //    checked here once, and read again by the fetch that uses them.
+            $creds = $state['provider'] === self::PROVIDER_GOOGLE
+                ? GoogleDirectory::credentials($settings)
+                : Teams::appCredentials($settings);
             if ($creds === null) {
                 $report['outcome'] = self::OUTCOME_NOT_SET_UP;
 
@@ -682,7 +903,9 @@ final class DirectorySync
                 return $report;
             }
 
-            $read = self::fetchDirectory($creds);
+            $read = $state['provider'] === self::PROVIDER_GOOGLE
+                ? GoogleDirectory::fetchDirectory($creds)
+                : self::fetchDirectory($creds);
             if ($read['outcome'] !== self::OUTCOME_DONE) {
                 $report['outcome'] = $read['outcome'];
                 self::finish($db, $siteId, $report, null);
@@ -769,6 +992,130 @@ final class DirectorySync
 
             return $report;
         }
+    }
+
+    // =========================================================================
+    // 🌙 The nightly run (D-260)
+    // =========================================================================
+
+    /**
+     * The organisations a nightly run would visit: active organisations whose
+     * sync is in Preview or On and whose "also run every night" box is ticked.
+     * An organisation with no row, or Off, is never visited.
+     *
+     * @return list<int>
+     */
+    public static function nightlySiteIds(mysqli $db): array
+    {
+        $out = [];
+        $rs  = $db->query(
+            "SELECT d.`siteID` FROM `tblDirectorySync` d INNER JOIN `tblSites` s ON s.`siteID` = d.`siteID` AND s.`isActive` = 1 "
+            . "WHERE d.`syncMode` IN ('preview', 'on') AND d.`nightly` = 1 ORDER BY d.`siteID`"
+        );
+        if ($rs === false) {
+            return [];
+        }
+        while (($r = $rs->fetch_assoc()) !== null) {
+            $out[] = (int) $r['siteID'];
+        }
+        $rs->free();
+
+        return $out;
+    }
+
+    /**
+     * Decide, from facts only, whether a nightly run may go ahead for one
+     * organisation: answers the outcome word that REFUSES it, or null when it
+     * may run. Pure. Every rule here is one a hand run does not need because a
+     * person is there to be asked (see the header).
+     */
+    public static function whyNightlyRefused(string $mode, bool $ready, string $source, ?string $lastHandRunAt): ?string
+    {
+        if ($mode !== self::MODE_PREVIEW && $mode !== self::MODE_ON) {
+            return self::OUTCOME_OFF;
+        }
+        if ($ready === false || $source === self::CREDS_NONE) {
+            return self::OUTCOME_NOT_SET_UP;
+        }
+        // Shared details need a global administrator, and a night-time run has nobody to ask.
+        if ($source === self::CREDS_SHARED) {
+            return self::OUTCOME_SHARED_CREDS;
+        }
+        // Acting by itself is allowed only after a person has seen a run.
+        if ($mode === self::MODE_ON && $lastHandRunAt === null) {
+            return self::OUTCOME_NEEDS_HAND_RUN;
+        }
+
+        return null;
+    }
+
+    /**
+     * Run the nightly sync for every organisation that has it switched on.
+     * NEVER throws, and one organisation's fault never stops the next. Answers
+     * counts only (no name, no address) for the job's own page.
+     *
+     * @return array{organisations: int, ran: int, refused: int, failed: int}
+     */
+    public static function runNightly(mysqli $db): array
+    {
+        $out = ['organisations' => 0, 'ran' => 0, 'refused' => 0, 'failed' => 0];
+        try {
+            $sites = self::nightlySiteIds($db);
+        } catch (\Throwable $e) {
+            $out['failed']++;
+
+            return $out;
+        }
+        foreach ($sites as $siteId) {
+            $out['organisations']++;
+            try {
+                // The organisation's own context: the rules about who may be switched
+                // off, and the activity record, both go by the organisation that is open.
+                Site::forceContext($siteId);
+                $state = self::stateFor($db, $siteId);
+                $facts = self::settingsForSite($db, $siteId);
+                $why   = self::whyNightlyRefused(
+                    $state['mode'],
+                    self::detailsReady($state['provider'], $facts['merged']),
+                    self::sourceFor($state['provider'], $facts['merged'], $facts['layer']),
+                    $state['lastHandRunAt']
+                );
+                if ($why !== null) {
+                    self::noteRefusal($db, $siteId, $why);
+                    $out['refused']++;
+                    continue;
+                }
+                $report = self::run($db, $siteId, 0, $facts['merged'], self::BY_NIGHTLY);
+                if ($report['outcome'] === self::OUTCOME_COULD_NOT_READ) {
+                    $out['failed']++;
+                } else {
+                    $out['ran']++;
+                }
+            } catch (\Throwable $e) {
+                // The words of a fault can quote an address: nothing of them is kept.
+                $out['failed']++;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Write down that a nightly run was refused, and why, without touching the
+     * counts of the last real run or a run that may be going by hand.
+     */
+    private static function noteRefusal(mysqli $db, int $siteId, string $outcome): void
+    {
+        $by   = self::BY_NIGHTLY;
+        $stmt = $db->prepare('UPDATE `tblDirectorySync` SET `lastRunAt` = UTC_TIMESTAMP(), `lastOutcome` = ?, `lastRunBy` = ? WHERE `siteID` = ?');
+        $stmt->bind_param('ssi', $outcome, $by, $siteId);
+        $stmt->execute();
+        $stmt->close();
+        Logger::activity(
+            'DirectorySyncRun',
+            'Directory sync in organisation #' . $siteId . ' (nightly): not run, ' . $outcome,
+            null
+        );
     }
 
     /**
@@ -863,9 +1210,11 @@ final class DirectorySync
         $seen     = $seenCount;
         $stmt = $db->prepare(
             'UPDATE `tblDirectorySync` SET `runningSince` = NULL, `lastRunAt` = UTC_TIMESTAMP(), `lastOutcome` = ?, '
-            . '`lastSwitchedOff` = ?, `lastWouldSwitchOff` = ?, `lastHeldBack` = ?, `lastSeenCount` = COALESCE(?, `lastSeenCount`) WHERE `siteID` = ?'
+            . '`lastSwitchedOff` = ?, `lastWouldSwitchOff` = ?, `lastHeldBack` = ?, `lastSeenCount` = COALESCE(?, `lastSeenCount`), `lastRunBy` = ?, '
+            . '`lastHandRunAt` = IF(? = \'hand\', UTC_TIMESTAMP(), `lastHandRunAt`) WHERE `siteID` = ?'
         );
-        $stmt->bind_param('siiiii', $outcome, $switched, $wouldSwitchOff, $held, $seen, $siteId);
+        $by = (string) ($report['by'] ?? self::BY_HAND) === self::BY_NIGHTLY ? self::BY_NIGHTLY : self::BY_HAND;
+        $stmt->bind_param('siiiissi', $outcome, $switched, $wouldSwitchOff, $held, $seen, $by, $by, $siteId);
         $stmt->execute();
         $stmt->close();
     }
@@ -875,7 +1224,7 @@ final class DirectorySync
     {
         Logger::activity(
             'DirectorySyncRun',
-            'Directory sync in organisation #' . $siteId . ' (' . (string) $report['mode'] . '): ended ' . (string) $report['outcome']
+            'Directory sync in organisation #' . $siteId . ' (' . (string) $report['provider'] . ', ' . (string) $report['mode'] . ', ' . (string) $report['by'] . '): ended ' . (string) $report['outcome']
                 . '; read ' . (int) $report['people'] . ', matched ' . (int) $report['matched']
                 . ', not yet invited ' . (count($report['listed']) + (int) $report['listedMore'])
                 . ', switched off ' . count($report['switchedOff'])

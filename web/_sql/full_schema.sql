@@ -12791,6 +12791,10 @@ CREATE TABLE IF NOT EXISTS `tblDirectorySync` (
     `lastWouldSwitchOff` INT      NOT NULL DEFAULT 0,
     `lastHeldBack`    INT         NOT NULL DEFAULT 0 COMMENT 'Administrators and kept-on people listed for a human instead',
     `runningSince`    DATETIME    DEFAULT NULL COMMENT 'Set while a run is going, so two cannot overlap; a claim older than ten minutes is ignored',
+    `syncProvider`    VARCHAR(10) NOT NULL DEFAULT 'ms365' COMMENT 'Which company directory this organisation compares with: ms365 or google (D-260)',
+    `nightly`         TINYINT(1)  NOT NULL DEFAULT 1 COMMENT 'Also run by itself every night, while the sync is in Preview or On (D-260)',
+    `lastRunBy`       VARCHAR(8)  DEFAULT NULL COMMENT 'hand or nightly: who started the last run',
+    `lastHandRunAt`   DATETIME    DEFAULT NULL COMMENT 'When a person last ran this sync by hand, on the database clock; a nightly run in mode on acts only once this is set',
     PRIMARY KEY (`siteID`),
     CONSTRAINT `fk_dirsync_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -12822,3 +12826,31 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('400_directory_sync.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 460_google_directory.sql and 461_directory_sync_nightly_job.sql (D-260) ──
+-- 🔑 The Google service account: the key file is a SECRET, the administrator's address is not.
+--    (The four new columns of `tblDirectorySync` are in its CREATE TABLE above.)
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'auth.google.directory.serviceKey', '', '', 1),
+    (NULL, 'auth.google.directory.adminEmail', '', '', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/google-directory',      'admin/integrations/google-directory/index.php', 1),
+    ('admin/integrations/google-directory/save', 'admin/integrations/google-directory/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('460_google_directory.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ⏰ The nightly directory sync job: token seeded EMPTY (an empty stored token always answers 403).
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'directorysync.cron_token', '', '', 1)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('cron/directory-sync', 'cron/directory-sync.php', 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('461_directory_sync_nightly_job.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;

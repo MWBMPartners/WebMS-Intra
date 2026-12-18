@@ -593,15 +593,29 @@ final class OutsideServices
             'hosts'     => ['api.zoom.us', 'zoom.us', 'graph.microsoft.com', 'login.microsoftonline.com', 'teams.microsoft.com', 'teams.live.com'],
         ],
         'directorySync' => [
-            'name'      => 'Comparing accounts with your company\'s Microsoft people list',
+            'name'      => 'Comparing accounts with your company\'s people list (Microsoft or Google)',
             'setUp'     => 'organisation',
-            'companies' => 'Microsoft (Microsoft Entra ID)',
+            'companies' => 'Microsoft (Microsoft Entra ID), or Google (Google Workspace): the one the organisation chose',
             'from'      => 'server',
-            'when'      => 'Only when an administrator presses "Run now" on the Directory sync page of an organisation that has switched it on (preview or on).',
-            'sends'     => 'The portal\'s server sends Microsoft the sign-in app\'s own identity and secret, and asks for each person\'s e-mail address and whether their account is switched on. '
+            'when'      => 'When an administrator presses "Run now" on the Directory sync page of an organisation that has switched it on (preview or on), '
+                         . 'and every night by itself for an organisation that has also left the nightly run ticked, once its host\'s scheduler is set up to call it.',
+            'sends'     => 'The portal\'s server sends the company the identity and secret the organisation set up for it (Microsoft: the sign-in app\'s; Google: a read-only "service account" key, '
+                         . 'acting as one named Workspace administrator), and asks for each person\'s e-mail address and whether their account is switched on. '
                          . 'Nothing about any member of this portal is sent. The e-mail addresses that come back are compared here and not kept.',
             'why'       => 'To show who is in the company\'s list without an account here, and to switch off the account of somebody the company has switched off.',
-            'hosts'     => ['graph.microsoft.com', 'login.microsoftonline.com'],
+            'hosts'     => ['graph.microsoft.com', 'login.microsoftonline.com', 'admin.googleapis.com', 'oauth2.googleapis.com'],
+        ],
+        'googleGroups' => [
+            'name'      => 'Roles from Google groups',
+            'setUp'     => 'organisation',
+            'companies' => 'Google (Google Workspace)',
+            'from'      => 'server',
+            'when'      => 'Each time somebody signs in with Google, and only for an organisation of theirs that has switched Google groups on (preview or on) and set up a Google service account.',
+            'sends'     => 'The portal\'s server sends Google the organisation\'s read-only service account key (a signed request, acting as one named Workspace administrator) and '
+                         . 'the e-mail address of the person who is signing in, which Google already knows, and asks which groups that person belongs to. '
+                         . 'Nothing else about the person is sent, and the groups that come back are used to line up their roles and are not kept.',
+            'why'       => 'To give people their roles from the Google groups they already belong to, instead of setting each person up by hand.',
+            'hosts'     => ['admin.googleapis.com', 'oauth2.googleapis.com'],
         ],
         'documentLinks' => [
             'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',

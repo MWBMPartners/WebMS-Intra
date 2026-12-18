@@ -315,7 +315,8 @@ appended with its real date and a note that it was added later.
 | [D-257](257-anonymous-prayer-requests-have-their-own-chat-notice.md) | 2026-12-18 | D-257 · Anonymous prayer requests have their own chat notice | in force |
 | [D-258](258-a-moving-logo-without-a-still-picture-is-accepted-with-a-warning.md) | 2026-12-18 | D-258 · A moving logo with no still picture is accepted, with a warning | in force |
 | [D-259](259-shared-libraries-not-personal-accounts.md) | 2026-12-18 | D-259 · Linked files come from shared libraries an administrator defines, not from personal accounts | in force |
+| [D-260](260-google-groups-roles-google-directory-sync-and-a-nightly-sync.md) | 2026-12-18 | D-260 · Roles from Google groups, a Google directory sync, and the directory sync also runs every night | in force |
 
-*258 decisions. This index is checked against the folder by
+*260 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

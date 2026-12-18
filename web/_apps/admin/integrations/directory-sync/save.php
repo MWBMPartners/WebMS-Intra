@@ -4,8 +4,11 @@
  * -----------------------------------------------------------------------------
  * Admin — Directory sync: save 💾
  * -----------------------------------------------------------------------------
- * Two things, named by the posted `action`: `set_mode` (off, preview or on) and
- * `set_cap` (the most people one run may switch off, 1 to the maximum). Any
+ * Named by the posted `action`: `set_mode` (off, preview or on), `set_cap` (the
+ * most people one run may switch off, 1 to the maximum), `set_provider` (which
+ * company directory: Microsoft or Google, D-260) and `set_nightly` (also run by
+ * itself every night, D-260; read only when the form's marker arrived, because an
+ * unticked box sends nothing and "nothing" must never be read as "off"). Any
  * administrator of the open organisation may do both: the choices are this
  * organisation's OWN row. A refusal is told in words and nothing is saved.
  * Activity records carry fixed words and numbers only.
@@ -58,9 +61,19 @@ $field = static function (string $name): ?string {
 
 $action = $field('action') ?? '';
 
-// 🔐 With shared installation-wide Microsoft details only a global administrator may change this.
-$source = DirectorySync::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
-$refusal = DirectorySync::whyNotAllowed($source, App::isRootAdmin());
+// 🔐 With shared installation-wide details only a global administrator may change this.
+//    Which details: the directory the organisation uses now, or, when choosing a
+//    different one, the one being chosen.
+$stateNow = DirectorySync::stateFor($db, $siteId);
+$provider = $stateNow['provider'];
+if ($action === 'set_provider') {
+    $chosen = $field('provider');
+    if ($chosen === DirectorySync::PROVIDER_MS || $chosen === DirectorySync::PROVIDER_GOOGLE) {
+        $provider = $chosen;
+    }
+}
+$source = DirectorySync::sourceFor($provider, is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+$refusal = DirectorySync::whyNotAllowed($source, App::isRootAdmin(), $provider);
 if ($refusal !== null) {
     $finish('Nothing was saved. ' . $refusal, 'warning');
 }
@@ -76,12 +89,42 @@ if ($action === 'set_mode') {
         $actorId > 0 ? $actorId : null
     );
     if ($mode === DirectorySync::MODE_ON) {
-        $finish('Saved. Directory sync is on. Nothing happens until you press Run now, and then people Microsoft says are switched off are switched off here, up to your limit.', 'success');
+        $finish('Saved. Directory sync is on. Nothing happens until you press Run now (a night-time run only acts after you have done that once), and then people the directory says are switched off are switched off here, up to your limit.', 'success');
     }
     if ($mode === DirectorySync::MODE_PREVIEW) {
         $finish('Saved. Preview is on: Run now reads your people list and shows what it WOULD do, and changes nobody\'s access.', 'success');
     }
     $finish('Saved. Directory sync is off. People already switched off by it stay switched off until you switch them back on in Admin, Users.', 'success');
+}
+
+if ($action === 'set_provider') {
+    $chosen = $field('provider');
+    if ($chosen === null || DirectorySync::saveProvider($db, $siteId, $chosen) === false) {
+        $finish('Nothing was saved: that is not one of the choices offered.', 'warning');
+    }
+    Logger::activity(
+        'DirectorySyncProviderChanged',
+        'Directory sync for organisation #' . $siteId . ' now compares with ' . $chosen,
+        $actorId > 0 ? $actorId : null
+    );
+    $finish('Saved. This sync now compares with ' . DirectorySync::providerName($chosen) . '. If you changed it, the sync has forgotten who it had seen, and an On sync is back on Preview: press Run now to see the first read.', 'success');
+}
+
+if ($action === 'set_nightly') {
+    // An unticked box sends nothing at all, so only a form that says it was drawn may switch it off.
+    if ($field('nightlyShown') !== '1') {
+        $finish('Nothing was saved: the form did not say what to do.', 'warning');
+    }
+    $on = $field('nightly') === '1';
+    DirectorySync::saveNightly($db, $siteId, $on);
+    Logger::activity(
+        'DirectorySyncNightlyChanged',
+        'Directory sync for organisation #' . $siteId . ': the nightly run is now ' . ($on === true ? 'on' : 'off'),
+        $actorId > 0 ? $actorId : null
+    );
+    $finish($on === true
+        ? 'Saved. While the sync is on Preview or On it also runs by itself every night, once your host\'s scheduler calls the job (Admin, Scheduled jobs).'
+        : 'Saved. The sync no longer runs by itself at night. You can still press Run now.', 'success');
 }
 
 if ($action === 'set_cap') {

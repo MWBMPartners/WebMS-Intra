@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### Google groups to roles, Google directory sync, nightly directory sync (18 December 2026, D-260)
+
+- `GoogleDirectory` (new): service-account key (stored only sealed through `SecretSettings`), signed assertion, Admin SDK Directory reads (users, a person's groups), injectable transport, fixed outcome words. Pages `admin/integrations/google-directory` (+ `/save`).
+- `SsoGroupRoles` takes a provider; `reconcileGoogleAtSignIn()` is called from the Google callback in `Auth.php` after the session exists. Same reserved-role and "never change on an unreadable answer" rules. Step 5 on Sign-in groups.
+- `DirectorySync` takes a provider (`tblDirectorySync.syncProvider`, migration 460), a per-organisation nightly switch, `runNightly()` and `whyNightlyRefused()` (shared credentials refused, "On" only after a hand run), `lastRunBy`/`lastHandRunAt`.
+- New job `cron/directory-sync` (`directorysync.cron_token`, migration 461, `ScheduledJobs`, `PortalCheck`, INSTALL.md).
+- Tests: `tools/google-directory-selftest.php` (124 checks, no database, no network); scheduled-job test counts moved from 15 to 16 jobs (database tests, not run on this machine). Not run: any real Google call, MySQL tests, migration harness.
+
 ### Manage Venues: same-name venue needs a confirm tick (18 December 2026)
 
 `venues/venue-save.php` refuses a save whose name matches another venue of the organisation (capitals ignored, before the first write) unless `confirmDuplicateName=1` is posted; the page shows the tick-box only while the typed name matches. Owner's choice, asked as a question. Not browser-tested; Codex has not reviewed it.
