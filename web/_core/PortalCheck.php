@@ -728,6 +728,14 @@ final class PortalCheck
             if (preg_match('~help/' . preg_quote($slug, '~') . '(?![A-Za-z0-9-])~', $centre) === 1) {
                 continue;
             }
+            // The Help Centre now draws its topic cards from a list whose entries
+            // START with the slug (`['signing-in', 'Title', ...]`) and builds the
+            // address as 'help/' . $topic[0], so the address is never written whole.
+            // The slug must be the first quoted item of an entry: a slug named only
+            // inside a sentence or a comment still counts as unlinked.
+            if (preg_match('~\[\s*\'' . preg_quote($slug, '~') . '\'\s*,~', $centre) === 1) {
+                continue;
+            }
             $total += 1;
             if (count($examples) < self::EXAMPLES) {
                 $examples[] = '/help/' . $slug;

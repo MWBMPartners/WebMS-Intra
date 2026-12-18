@@ -567,6 +567,13 @@ if (count($siblings) > 0) {
         $centreWas,
         1
     );
+    // The Help Centre now lists its cards as ['slug', 'Title', ...] entries; take the
+    // short guide out of that list too (the address form above may match nothing).
+    $without = preg_replace(
+        '~\[\s*\'' . preg_quote($shortSlug, '~') . '\'\s*,~',
+        "['zz-selftest-removed',",
+        (string) $without
+    );
     file_put_contents($helpIndex, (string) $without);
     $planted = PortalCheck::run($db, ORG);
     $found = false;
