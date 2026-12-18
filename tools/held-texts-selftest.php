@@ -229,6 +229,13 @@ if (is_file($coreDir . 'Sms.php') === false) {
 }
 // Some of the portal's classes read this.
 define('PORTAL_CORE', rtrim($coreDir, $sep));
+// Maintenance::emergencyFilePath() reads this (the emergency shutdown, D-249): an EMPTY scratch folder,
+// so no ".offline" file can exist there and a real one beside the portal is never looked at.
+$scratchRoot = sys_get_temp_dir() . $sep . 'held-texts-root-' . getmypid();
+if (is_dir($scratchRoot) === false) {
+    mkdir($scratchRoot, 0700, true);
+}
+define('PORTAL_ROOT', $scratchRoot);
 
 // PHP's own zone: a third one, half an hour off the hour. Nothing under test
 // may depend on it.
@@ -290,7 +297,9 @@ if (($job['task'] ?? '') === 'page') {
     });
     // The mail step tidies a folder of attached files under this. It is given
     // an empty scratch folder, so that it can never look at a real one.
-    define('PORTAL_ROOT', (string) $job['root']);
+    if (defined('PORTAL_ROOT') === false) {
+        define('PORTAL_ROOT', (string) $job['root']);
+    }
     $mysqli = connect((string) $job['zone']);
     $mysqli->query('SET timestamp = ' . (int) $job['timestamp']);
     // The job's third step fetches the day's exchange rates (#993) while the

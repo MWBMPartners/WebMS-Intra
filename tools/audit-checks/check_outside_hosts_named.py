@@ -316,9 +316,11 @@ PER_FILE: dict[str, dict[str, int]] = {
     # on a click, so DocumentLinks.php (the one place that judges an address) and OutsideServices.php (the
     # privacy-page entry 'documentLinks') are the only places that write them.
     '.sharepoint.com': {
+        '_apps/admin/integrations/shared-libraries/index.php': 1,
         '_core/DocumentLinks.php': 1,
         '_core/LinkedFiles.php': 1,
         '_core/OutsideServices.php': 2,
+        '_core/SharedLibraries.php': 2,
     },
     '1drv.ms': {
         '_core/DocumentLinks.php': 1,
