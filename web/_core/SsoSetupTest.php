@@ -76,6 +76,11 @@ final class SsoSetupTest
         if (is_array($held) === false) {
             return false;
         }
+        // A test left behind long ago (a closed tab) is dropped quietly: it must not turn the next
+        // ordinary callback into a confusing failed test.
+        if ((int) ($held['expires'] ?? 0) < time()) {
+            return false;
+        }
         $sessionUser = isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : 0;
         if (($held['provider'] ?? '') !== $provider
             || (int) ($held['userId'] ?? 0) <= 0

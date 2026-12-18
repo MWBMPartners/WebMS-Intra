@@ -47,7 +47,6 @@ require $root . '/web/_core/SsoSetupTest.php';
     $cases = [
         'wrong provider' => static function (): bool { $_SESSION['user_id'] = 5; SsoSetupTest::start('google', 5, 1); return SsoSetupTest::take('ms365', true); },
         'other account'  => static function (): bool { $_SESSION['user_id'] = 6; SsoSetupTest::start('google', 5, 1); return SsoSetupTest::take('google', true); },
-        'expired'        => static function (): bool { $_SESSION['user_id'] = 5; SsoSetupTest::start('google', 5, 1); $_SESSION[SsoSetupTest::SESSION_KEY]['expires'] = time() - 1; return SsoSetupTest::take('google', true); },
         'not an admin'   => static function (): bool { $_SESSION['user_id'] = 5; SsoSetupTest::start('google', 5, 1); return SsoSetupTest::take('google', false); },
     ];
     foreach ($cases as $name => $run) {
@@ -56,6 +55,10 @@ require $root . '/web/_core/SsoSetupTest.php';
         $check("A3 {$name}: asked for, so the callback must end it", SsoSetupTest::wasTurnedDown() === true && SsoSetupTest::isActive() === false);
         $check("A3 {$name}: cleared", isset($_SESSION[SsoSetupTest::SESSION_KEY]) === false);
     }
+
+    // A3e an expired key is dropped quietly, not treated as a test
+    $reset(); $_SESSION['user_id'] = 5; SsoSetupTest::start('google', 5, 1); $_SESSION[SsoSetupTest::SESSION_KEY]['expires'] = time() - 1;
+    $check('A3e expired: not a test', SsoSetupTest::take('google', true) === false && SsoSetupTest::wasTurnedDown() === false && isset($_SESSION[SsoSetupTest::SESSION_KEY]) === false);
 
     // A4 an ordinary sign-in (no test) is untouched
     $reset(); $_SESSION['user_id'] = 5;
@@ -73,6 +76,12 @@ require $root . '/web/_core/SsoSetupTest.php';
         if (is_array($t) === true) { if ($t[0] === T_COMMENT || $t[0] === T_DOC_COMMENT) { continue; } $code .= $t[1]; } else { $code .= $t; }
     }
     $code = (string) preg_replace('/\s+/', ' ', $code);
+    foreach (['ms365', 'google'] as $pv) {
+        $check("B0 {$pv}: result kept in \$setupTest", substr_count($code, "\$setupTest = SsoSetupTest::take('{$pv}', App::isAdmin() === true);") === 1);
+        $check("B0 {$pv}: a turned-down test is ended by fail()", substr_count($code, "if (SsoSetupTest::wasTurnedDown() === true) { SsoSetupTest::fail('{$pv}', 'test_expired',") === 1);
+    }
+    $check('B0 both finish() openers carry the bare condition', substr_count($code, 'if ($setupTest === true) { SsoSetupTest::finish(') === 2);
+    $check('B0 oauthError gate is the bare isActive()', substr_count($code, 'if (SsoSetupTest::isActive() === true) { SsoSetupTest::fail(') === 1);
     $check('B1 Microsoft callback takes the test', substr_count($code, "SsoSetupTest::take('ms365', App::isAdmin() === true)") === 1);
     $check('B2 Google callback takes the test', substr_count($code, "SsoSetupTest::take('google', App::isAdmin() === true)") === 1);
     $check('B3 both end a turned-down test', substr_count($code, 'SsoSetupTest::wasTurnedDown() === true') === 2);
