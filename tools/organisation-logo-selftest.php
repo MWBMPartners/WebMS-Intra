@@ -418,8 +418,9 @@ $signIn();
 
 head('A. An uploaded logo, shown to somebody who is not signed in');
 $page = $http('GET', '/admin/sites')['body'];
-check('A0 the box takes a file, and no longer has a typed Logo Path box', str_contains($page, 'name="logoFile"')
-    && str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'name="logoPath"') === false);
+// The logo boxes moved to their own Logos page (D-252); the list now only links to it.
+check('A0 the list links to the Logos page and has no typed Logo Path box', str_contains($page, '/admin/sites/logos')
+    && str_contains($page, 'name="logoPath"') === false);
 check('A1 the favicon box is under Advanced', preg_match('#<summary>Advanced</summary>.*?name="faviconPath".*?</details>#s', $page) === 1);
 check('A2 with one organisation the page says the name is also the portal\'s name', str_contains($page, 'you only type it once'));
 $page = $save(1, [], $fixture('our logo.png', $png));
@@ -496,8 +497,7 @@ $brand = static function () use ($http): string {
 };
 $choice = static fn (): int => one($db, 'SELECT `headerLogoOnly` FROM `tblSites` WHERE `siteID` = 1');
 $box = $http('GET', '/admin/sites')['body'];
-check('G0 the box offers the choice and says what happens without a logo', str_contains($box, 'name="headerBrand"')
-    && str_contains($box, 'If no logo of your own is uploaded'));
+check('G0 the Logos page offers the uploads for every shape and look', str_contains($http('GET', '/admin/sites/logos?site=1')['body'], 'name="logo[square][normal]"'));
 check('G1 logo and name is the default', $choice() === 0 && str_contains($brand(), 'alt=""') && str_contains($brand(), ' hidden>') === false);
 $save(1, ['headerBrand' => 'logo']);
 check('G2 "Logo only" is stored', $choice() === 1);
@@ -583,7 +583,7 @@ check('I3 the stylesheet picks between them by the theme in force', str_contains
     && str_contains($css, '[data-bs-theme="dark"] .portal-logo-light { display: none !important; }')
     && str_contains($css, '[data-bs-theme="dark"] .portal-logo-dark { display: inline-block !important; }')
     && str_contains($css, '[data-bs-theme="dark"] img.portal-logo-backing'));
-check('I4 the box offers a logo for dark backgrounds', str_contains($http('GET', '/admin/sites')['body'], 'name="logoDarkFile"'));
+check('I4 the Logos page offers a logo for dark backgrounds', str_contains($http('GET', '/admin/sites/logos?site=1')['body'], '[dark]'));
 $darkOf = static function () use ($db): ?string {
     $v = rows($db, 'SELECT `logoDarkPath` FROM `tblSites` WHERE `siteID` = 1')[0]['logoDarkPath'];
 
