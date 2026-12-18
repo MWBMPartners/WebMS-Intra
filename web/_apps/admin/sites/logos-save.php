@@ -209,5 +209,31 @@ Logger::activity('SiteLogosUpdate', 'Changed the logos of organisation #' . $sit
 
 $_SESSION['flash_msg']  = 'Logos saved: ' . count($planned) . ' added or replaced, ' . count($removes) . ' removed.';
 $_SESSION['flash_type'] = 'success';
+
+// ⚠️ Warn only (owner's choice, D-258): a moving logo with NO still picture is
+//    accepted. For a moving PNG the portal makes a still itself (`$stillName`
+//    is set); for a moving SVG it cannot, so say that a still picture is
+//    advised for people whose device asks for less motion. Nothing is blocked.
+$movingNoStill = [];
+foreach ($planned as $key => [$fileName, $animated, $stillName]) {
+    if ($animated !== 1 || $stillName !== null) {
+        continue;
+    }
+    [$shape, $mode] = explode('/', $key, 2);
+    if ($mode === Site::LOGO_STILL) {
+        continue;
+    }
+    $stillKey  = $shape . '/' . Site::LOGO_STILL;
+    $stillKept = (isset($current[$stillKey]) === true && isset($removes[$stillKey]) === false)
+        || isset($planned[$stillKey]) === true;
+    if ($stillKept === false) {
+        $movingNoStill[$shape] = $shapeWords[$shape] ?? $shape;
+    }
+}
+if (count($movingNoStill) > 0) {
+    $_SESSION['flash_msg']  .= ' Note: the moving logo (' . implode(', ', $movingNoStill)
+        . ') has no still picture. It was accepted, but we advise adding a still image so people who ask their device for less motion are not shown movement.';
+    $_SESSION['flash_type']  = 'warning';
+}
 header('Location: ' . $back, true, 302);
 exit();

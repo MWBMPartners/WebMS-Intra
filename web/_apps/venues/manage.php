@@ -36,6 +36,7 @@ use Portal\Core\Site;
 use Portal\Core\Venues;
 
 require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-input.php';
+require_once PORTAL_CORE . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'location-lookup-assets.php';
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -122,7 +123,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-md-5">
                 <label class="form-label small" for="venueName">Venue name *</label>
                 <input type="text" class="form-control form-control-sm" id="venueName" name="venueName" required maxlength="255"
+                       autocomplete="off" list="venueNameList" aria-describedby="venueNameHelp"
                        value="<?php echo $editVenue !== null ? htmlspecialchars((string) $editVenue['venueName'], ENT_QUOTES, 'UTF-8') : ''; ?>">
+                <?php // 🏛️ Names already on this organisation's list. A native list: keyboard and screen-reader friendly,
+                      //    nothing leaves the portal, and the box still works typed by hand. ?>
+                <datalist id="venueNameList">
+                    <?php foreach ($venues as $listed): ?>
+                        <option value="<?php echo htmlspecialchars((string) $listed['venueName'], ENT_QUOTES, 'UTF-8'); ?>"></option>
+                    <?php endforeach; ?>
+                </datalist>
+                <div class="form-text" id="venueNameHelp">Venues already on your list are suggested as you type.</div>
+                <div class="form-text text-warning-emphasis" id="venueNameDup" role="status" hidden></div>
             </div>
             <div class="col-md-4">
                 <label class="form-label small" for="landlordOrgID">Landlord</label>
@@ -361,4 +372,44 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <a href="<?php echo htmlspecialchars(Site::url('venues/settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-gear me-1"></i>Settings</a>
 </div>
 
+<?php
+// 🔔 Tell the person at once when the name typed is already a venue, with a link to edit that one instead
+//    of adding a second. The names and numbers come from this page's own list (this organisation only).
+$venueDupList = [];
+foreach ($venues as $listed) {
+    $venueDupList[] = ['id' => (int) $listed['venueID'], 'name' => (string) $listed['venueName']];
+}
+?>
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+(function () {
+    var box = document.getElementById('venueName');
+    var note = document.getElementById('venueNameDup');
+    if (box === null || note === null) { return; }
+    var venues = <?php echo json_encode($venueDupList, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var editing = <?php echo $editVenue !== null ? (int) $editVenue['venueID'] : 0; ?>;
+    var editBase = <?php echo json_encode(Site::url('venues/manage') . '?edit=', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    function check() {
+        var typed = box.value.trim().toLowerCase();
+        var hit = null;
+        if (typed !== '') {
+            for (var i = 0; i < venues.length; i++) {
+                if (venues[i].id !== editing && venues[i].name.trim().toLowerCase() === typed) { hit = venues[i]; break; }
+            }
+        }
+        if (hit === null) { note.hidden = true; note.textContent = ''; return; }
+        note.textContent = '';
+        note.appendChild(document.createTextNode('A venue called \u201c' + hit.name + '\u201d is already on your list. '));
+        var a = document.createElement('a');
+        a.href = editBase + encodeURIComponent(String(hit.id));
+        a.textContent = 'Edit that one instead';
+        note.appendChild(a);
+        note.hidden = false;
+    }
+    box.addEventListener('input', check);
+    box.addEventListener('change', check);
+    check();
+})();
+</script>
+
+<?php portal_location_lookup_assets(App::cspNonce()); ?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

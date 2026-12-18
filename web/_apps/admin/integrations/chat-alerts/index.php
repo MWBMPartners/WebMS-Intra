@@ -81,7 +81,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <p class="text-secondary">
     Post short notices into a channel of your team chat (Microsoft Teams, Slack or Google Chat) when something happens in the portal.
     Each notice is a few fixed words, sometimes a number, and a link back to the portal. <strong>Names, titles, amounts and anything a person typed are never sent</strong>,
-    and a prayer request is announced only as "a new prayer request was shared".
+    and a prayer request is announced only as "a new prayer request was shared". An anonymous request is announced only if you tick its own separate notice for a channel.
 </p>
 
 <?php if ($flashMsg !== ''): ?>

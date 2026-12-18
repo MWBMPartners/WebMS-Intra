@@ -9803,7 +9803,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'w3w.apiKey',               '',      '',      1),
     (NULL, 'geo.google.apiKey',        '',      '',      1),
     (NULL, 'geo.autoGeocode',          'false', 'false', 0),
-    (NULL, 'geo.addressSuggest',       'false', 'false', 0),
+    (NULL, 'geo.addressSuggest',       'true',  'true',  0),
     (NULL, 'geo.nominatim.lastCallAt', '',      '',      0),
     (NULL, 'org.address.line1',        '',      '',      0),
     (NULL, 'org.address.line2',        '',      '',      0),

@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Manage Venues: existing-venue suggestions and duplicate warning (17 December 2026)
+
+`venues/manage.php`: the venue-name box uses a native `<datalist>` of this organisation's venues (no outside request) and a nonce'd script shows an "already on your list, edit that one" notice when the typed name matches another venue. Checks added to `tools/event-venue-suggest-selftest.php`. Not driven in a browser; Codex has not reviewed it.
+
 ### Event form: venue-name suggestions and "add this place" (17 December 2026)
 
 - `calendar/manage/_event_form.php`: the Venue Name box offers a native list built from the venues already loaded for the venue picker (no outside request) and picks the matching venue when one is chosen. `calendar/manage/save.php`: a venue manager's tick-box (`rememberVenue`) adds an unknown place through `Venues::saveVenue()` only for a public-place address with no venue chosen; a known name is linked; a failure is said in the flash, never blocks the event. Test: `tools/event-venue-suggest-selftest.php` (reads the code as text; nothing presses the buttons).

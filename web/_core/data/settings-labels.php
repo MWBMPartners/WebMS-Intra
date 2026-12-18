@@ -377,7 +377,7 @@ $s += [
     'forms.responseRetentionDays' => ['Keep form answers for', 'A number of days intended for clearing out old form answers.' . $unused],
 
     'geo.autoGeocode'          => ['Find map positions automatically', 'Whether the portal looks up the map position of an address by itself when the address is saved.'],
-    'geo.addressSuggest'       => ['Suggest addresses as people type', 'Whether address boxes offer suggestions while somebody types. This sends the half-typed address to an outside company (Photon, which uses OpenStreetMap data); it is off unless a global administrator switches it on.'],
+    'geo.addressSuggest'       => ['Suggest addresses as people type', 'Whether address boxes offer suggestions while somebody types. This sends the half-typed address to an outside company (Photon, which uses OpenStreetMap data); it is on unless a global administrator switches it off.'],
     'geo.cache.retentionDays'  => ['Remember map look-ups for', 'How many days the answer to an address look-up is remembered before it is deleted.'],
     'geo.google.apiKey'        => ['Google Maps key', 'The secret key for looking up addresses with Google.'],
     'geo.nominatim.lastCallAt' => ['Last OpenStreetMap look-up', 'When the portal last asked OpenStreetMap for an address, so it does not ask too often; the portal looks after this itself.'],

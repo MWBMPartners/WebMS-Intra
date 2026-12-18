@@ -22,7 +22,17 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Saving a moving (animated SVG) logo with no still picture now works and shows a note advising a still picture for people who prefer less motion.
+
+- Chat alerts can now announce an anonymous prayer request, through its own notice that is off until an administrator switches it on for a channel. The notice never says it was anonymous and carries no words or name.
+
+- The "Look up coordinates" button, what3words suggestions and address suggestions now also work on the venue, event and small-group meeting-place forms, where the button did nothing before. The script that does this no longer comes bundled with the map library, so those forms contact no outside map host.
+
+- The top navigation bar now stays at the top of the screen while you scroll, so the menus are always in reach. On a phone, a long opened menu scrolls inside itself.
 - Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
+
+- On the Manage Venues page, the venue name box suggests venues already on your list as you type, and says so
+  at once if the name is already a venue, with a link to edit that one instead of adding a second.
 
 - On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
 
@@ -30,7 +40,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 - The page for adding a pasted link in Documents now says plainly that a pasted link is not checked for who can open it, and points to linking from your own account, which does check.
 
-- Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is off unless a global administrator ticks "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
+- Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is on by default; a global administrator can untick "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
 
 - Directory sync now refuses an organisation's own administrators when the Microsoft details it would use are shared by the whole installation: only a global administrator can run it then, and the page says so. Sign-in groups also change nothing when Microsoft sends group names instead of group IDs, and a role an administrator gives or removes by hand is no longer taken back by the sign-in groups.
 - The Help Centre has ten new plain-English guides for administrators (shown only to administrators under "For administrators"): people, roles and groups; the settings topic pages and locked settings; apps and organisations; name, colours and logos; signing in and accounts; e-mail, Teams, Zoom and document links; the API, webhooks, push and texts; health, backups, upgrades and emergency shutdown; privacy, retention and erasure; and running the portal day to day. The older Admin Guide now points to them.

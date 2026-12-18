@@ -1,4 +1,4 @@
-# D-255 · Linked files come from shared libraries an administrator defines, not from personal accounts
+# D-259 · Linked files come from shared libraries an administrator defines, not from personal accounts
 
 **Date:** 2026-12-18  
 **Status:** in force (the build is staged; see "Where")

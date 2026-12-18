@@ -272,14 +272,14 @@ class Geocoder
 
     /**
      * 💡 Is "suggest addresses as you type" switched on? (`geo.addressSuggest`,
-     * installation-wide, OFF unless a global administrator ticks it on the
-     * Geocoding page.) It sends half-typed addresses to an outside company, so
-     * it is never on by itself and a form draws no suggestion wiring while it
-     * is off.
+     * installation-wide, ON unless a global administrator unticks it on the
+     * Geocoding page; the owner's choice, D-256.) It sends half-typed addresses
+     * to an outside company, which is why the switch exists and a form draws no
+     * suggestion wiring while it is off. A missing row counts as on.
      */
     public static function suggestEnabled(): bool
     {
-        return (string) Settings::get('geo.addressSuggest', 'false') === 'true';
+        return (string) Settings::get('geo.addressSuggest', 'true') === 'true';
     }
 
     /**

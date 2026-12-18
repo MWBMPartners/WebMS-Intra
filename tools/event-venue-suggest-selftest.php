@@ -59,5 +59,12 @@ $check('form: tick-box shown only to venue managers', str_contains($form, 'Venue
 $check('form: choosing a name never overwrites a typed address', str_contains($form, "address.value.trim() === ''"));
 $check('form: no element handlers added (nonce rule)', preg_match('/\son(click|change|input)=/i', (string) $form) === 0);
 
+// Venues page: the name box suggests existing venues and warns about a duplicate.
+$manage = file_get_contents(dirname($root, 2) . '/venues/manage.php');
+$check('venues page: name box offers the existing venues', is_string($manage) && str_contains($manage, 'list="venueNameList"') && str_contains($manage, '<datalist id="venueNameList">'));
+$check('venues page: duplicate notice links to editing the existing venue', is_string($manage) && str_contains($manage, 'id="venueNameDup"') && str_contains($manage, 'Edit that one instead'));
+$check('venues page: the venue being edited is not called its own duplicate', is_string($manage) && str_contains($manage, 'venues[i].id !== editing'));
+$check('venues page: script carries the nonce, no element handlers', is_string($manage) && str_contains($manage, '<script nonce=') && preg_match('/\son(click|change|input)=/i', $manage) === 0);
+
 echo "\n" . ($total - $failed) . " of $total checks passed.\n";
 exit($failed === 0 ? 0 : 1);

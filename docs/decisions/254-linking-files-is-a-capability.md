@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17  
 **Status:** in force, in part superseded  
-**Superseded in part by:** D-255 (each person no longer connects their own account)
+**Superseded in part by:** D-259 (each person no longer connects their own account)
 
 **Question:** who may connect their own OneDrive or Google Drive and add a link to one of their files in Documents? D-253 said administrators only, with a capability as a follow-up.
 

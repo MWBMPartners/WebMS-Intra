@@ -158,7 +158,8 @@ check('B07 kinds are three fixed words', ChatAlerts::messageFor('event.changed',
 check('B08 any other kind gives the general sentence', ChatAlerts::messageFor('event.changed', ['kind' => '<script>']) === 'An event was cancelled or moved.');
 $prayer = ChatAlerts::messageFor('prayer.shared', ['subject' => 'ZED', 'body' => 'ZED']);
 check('B09 a prayer notice says only that one was shared', $prayer === 'A new prayer request was shared.');
-check('B10 the offered notices are exactly the approved six', array_keys(ChatAlerts::EVENTS) === ['event.published', 'event.changed', 'prayer.shared', 'expense.waiting', 'visitor.waiting', 'service.reminder']);
+check('B09b the anonymous prayer notice uses the same words and says nothing more', ChatAlerts::messageFor('prayer.anonymous', ['subject' => 'ZED', 'body' => 'ZED']) === 'A new prayer request was shared.');
+check('B10 the offered notices are exactly the approved seven', array_keys(ChatAlerts::EVENTS) === ['event.published', 'event.changed', 'prayer.shared', 'prayer.anonymous', 'expense.waiting', 'visitor.waiting', 'service.reminder']);
 
 // ── C. Bodies ────────────────────────────────────────────────────────────
 echo "C. The body sent\n";
@@ -273,8 +274,8 @@ foreach ($it as $f) {
 check('G04 no other file under web/ names a chat host', count($strays) === 0, implode('; ', $strays));
 
 $callers = [
-    'web/_apps/prayer-requests/save.php'        => ['prayer.shared'],
-    'web/_apps/prayer-requests/moderate.php'    => ['prayer.shared'],
+    'web/_apps/prayer-requests/save.php'        => ['prayer.shared', 'prayer.anonymous'],
+    'web/_apps/prayer-requests/moderate.php'    => ['prayer.shared', 'prayer.anonymous'],
     'web/_apps/expenses/submit/save.php'        => ['expense.waiting'],
     'web/_apps/visitors/public-form.php'        => ['visitor.waiting'],
     'web/_apps/cron/event-reminders.php'        => ['service.reminder'],
@@ -301,12 +302,13 @@ check('G06c the reminder notice is sent after the per-event loop, not inside it'
     strpos($er, "\$stmt->close();\nforeach (\$chatEventCount") !== false
     && strpos($er, "ChatAlerts::notify('service.reminder'") > strpos($er, "\$stmt->close();\nforeach (\$chatEventCount"));
 $pr = (string) file_get_contents($root . '/web/_apps/prayer-requests/save.php');
-check('G07 a new prayer request is announced only when live, shared with everyone and not anonymous',
-    str_contains($pr, "if (\$initialStatus === 'active' && \$visibility === 'congregation' && \$isAnonymous !== 1) {") === true);
+check('G07 a new prayer request is announced only when live and shared with everyone; an anonymous one only through its own notice',
+    str_contains($pr, "if (\$initialStatus === 'active' && \$visibility === 'congregation') {") === true
+    && str_contains($pr, "if (\$isAnonymous === 1) {\n        \\Portal\\Core\\ChatAlerts::notify('prayer.anonymous'") === true);
 $pm = (string) file_get_contents($root . '/web/_apps/prayer-requests/moderate.php');
 check('G08 a moderated request is announced only when it has just become live and shared, and is not anonymous',
     str_contains($pm, "\$nowStatus === 'active' && \$nowVisibility === 'congregation'") === true
-    && str_contains($pm, "(int) (\$row['isAnonymous'] ?? 0) !== 1") === true);
+    && str_contains($pm, "if ((int) (\$row['isAnonymous'] ?? 0) === 1) {\n            \\Portal\\Core\\ChatAlerts::notify('prayer.anonymous'") === true);
 $notice = '';
 foreach ($callers as $file => $_) {
     $notice .= (string) file_get_contents($root . '/' . $file);
