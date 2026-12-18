@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Publishing, cancelling or postponing dates in bulk from a repeating series now sends one chat alert for the whole change.
+
 - Sign-in groups: a Microsoft and a Google preview of the same role no longer overwrite each other, a slow Google can no longer hold a sign-in up for long, and a directory sync run by hand only counts once it has read successfully.
 
 - The sign-in groups page, both sign-in guides, the directory sync page and the administrator help now list exactly which Microsoft 365 / Entra ID / Active Directory and Google Workspace fields the portal reads for roles and accounts, so a wrong record can be corrected at the source.

@@ -282,6 +282,7 @@ $callers = [
     'web/_apps/calendar/manage/save.php'        => ['event.published', 'event.changed'],
     'web/_apps/admin/calendar/moderate.php'     => ['event.published'],
     'web/_apps/events/api/update.php'           => ['event.published', 'event.changed'],
+    'web/_apps/calendar/manage/series-edit.php' => ['event.published', 'event.changed'],
 ];
 $seen = [];
 foreach ($callers as $file => $keys) {
