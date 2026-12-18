@@ -215,6 +215,7 @@ final class DataKinds
         'tblWebAuthnCredentials'         => 'Passkeys you registered',
         'tblWebhooks'                    => 'Outgoing notification links you set up',
         'tblWhatsAppPublicPost'          => 'Public WhatsApp messages you wrote or approved',
+        'tblMailercloudMember'           => 'Whether your address was sent to the organisation\'s Mailercloud newsletter list',
         'tblWorkflowActions'             => 'Approval steps you acted on',
         'tblWorkflowInstances'           => 'Approvals you started',
         'tblFileLinkAccount'             => 'A Microsoft or Google account you connected, to link files',

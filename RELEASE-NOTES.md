@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Mailercloud: an administrator can now connect a Mailercloud newsletter list (Admin, Integrations, Mailercloud). Members who ticked the newsletter choice are added to it by their e-mail address alone, and taken off again when they untick it, leave, or are erased; switching it off takes everybody off. It is off until switched on. The page also explains how to send the portal's own e-mail through Mailercloud's mail relay.
+
 - WhatsApp: Chat alerts can now post the same short notices into a small WhatsApp group (eight people at most) through WhatsApp's official business service, for urgent team messages. WhatsApp does not allow posting into communities, channels or broadcast lists, so a new page, Public WhatsApp messages, lets an administrator write a message for the public, have a different person approve it, and then copy it into WhatsApp by hand. Who may approve is a permission an organisation can give to any role.
 
 - A global administrator can now forbid sign-in groups (roles from Microsoft or Google groups) for every organisation on the installation. Roles already given stay as they are.

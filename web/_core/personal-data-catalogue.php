@@ -983,6 +983,16 @@ return [
                 . 'the reason it is not',
         ],
     ],
+    'tblMailercloudMember' => [
+        'decision' => 'erase',
+        'reason'   => 'Who has been sent to an organisation\'s Mailercloud newsletter list, and the address that was sent, so exactly that contact can be removed again. An erasure first removes the contact at Mailercloud itself (and stops, to be run again, if Mailercloud cannot be reached) and then deletes this row',
+        'columns'  => ['userID', 'emailSent'],
+    ],
+    'tblMailercloudSetup' => [
+        'decision' => 'not-personal',
+        'reason'   => 'An organisation\'s Mailercloud settings: whether syncing is on, the organisation\'s key (kept scrambled) and the list, with the one-word result of the last run. No person\'s details and no account number.',
+        'columns'  => [],
+    ],
     'tblChatAlertChannel' => [
         'decision' => 'not-personal',
         'reason'   => 'A team chat channel an organisation posts short notices into (Chat alerts): the organisation, what the administrator calls the channel, which chat service, the channel\'s secret address (kept scrambled), which notices it gets and the one-word result of the last send. It holds no person\'s details and no account number, and the notices sent are fixed words, counts and a link only. Who added or changed a channel is in the activity log, not here.',

@@ -524,6 +524,17 @@ final class OutsideServices
             'why'       => 'So that you can sign in with an account you already have.',
             'hosts'     => ['login.microsoftonline.com', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'],
         ],
+        'mailercloud' => [
+            'name'      => 'Mailercloud newsletter list',
+            'setUp'     => 'organisation',
+            'companies' => 'Mailercloud, an online service for sending newsletters, if this organisation\'s administrator connected it.',
+            'from'      => 'server',
+            'when'      => 'When the mail job runs, for a member who ticked the newsletter choice, and again when they untick it, leave or have their details erased (then they are removed).',
+            'sends'     => 'Only the member\'s e-mail address and which list to put it on. Never a name, a telephone number or anything else. '
+                         . 'Members who have not ticked the newsletter choice are never sent. The organisation\'s key is kept scrambled on this server and is used only to send.',
+            'why'       => 'So the organisation can send its newsletter from Mailercloud to the members who asked for it.',
+            'hosts'     => ['cloudapi.mailercloud.com'],
+        ],
         'email' => [
             'name'      => 'Sending e-mail',
             'setUp'     => 'installation',

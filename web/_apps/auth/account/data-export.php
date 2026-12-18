@@ -68,7 +68,7 @@
  *   tblUserTranslationPref (your choice to have content translated — #813)
  *   tblUserSmsPreference  (your text-message settings, without the one-time
  *                          verification code — #813)
- *   tblNewsletterSubscription (whether you receive each organisation's
+ *   tblMailercloudMember (whether your address was sent to a Mailercloud list), tblNewsletterSubscription (whether you receive each organisation's
  *                          newsletter, without the unsubscribe code — #813)
  *   tblZoomAccount        (a Zoom account you connected, without its sign-in
  *                          keys — #813)
@@ -384,6 +384,11 @@ $payload = [
         //    signing in.
         'newsletterChoices' => $fetchUserRows(
             'SELECT `siteID`, `optedIn`, `updatedAt` FROM `tblNewsletterSubscription` WHERE `userID` = ?'
+        ),
+        // 📬 Whether your e-mail address was sent to an organisation's Mailercloud
+        //    newsletter list, which address, and when.
+        'mailercloudListEntries' => $fetchUserRows(
+            'SELECT `siteID`, `emailSent`, `sentAt` FROM `tblMailercloudMember` WHERE `userID` = ?'
         ),
         // 🎥 A Zoom account you connected. The two sign-in keys Zoom gave the
         //    portal are left out (they are encrypted secrets, and a working

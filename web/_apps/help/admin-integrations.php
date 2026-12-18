@@ -232,6 +232,20 @@ $show = [
 </section>
 <?php endif; ?>
 
+<section id="mailercloud" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-envelope-open-text me-2 text-primary"></i>Mailercloud (newsletter list)</h2>
+    <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator, at <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/mailercloud'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Integrations, Mailercloud</a>. It ships switched off.</p>
+    <p>Mailercloud is an online service for sending newsletters. If your organisation sends its newsletters from there, the portal can keep one Mailercloud list in step with the members who asked for the newsletter.</p>
+    <ul>
+        <li><strong>Who is added.</strong> Only members who <em>ticked</em> the newsletter choice on their notification preferences. A member who never made the choice is not sent. Only their e-mail address goes to Mailercloud: no name and no telephone number.</li>
+        <li><strong>Who is taken off.</strong> A member who unticks the choice, leaves the organisation, changes their e-mail address (the old one is removed and the new one added), or has their details erased. Switching the page off takes everybody the portal added off the list. This happens at the next run of the mail job (the same scheduled address that sends waiting e-mail), a few dozen people at a time.</li>
+        <li><strong>What it does not do.</strong> If somebody unsubscribes through the link in a Mailercloud newsletter, the portal is not told: they stay ticked in the portal until they untick it there. Changing the list identifier does not move people already added; remove them in Mailercloud if you change lists.</li>
+        <li><strong>The key.</strong> Create it in Mailercloud under Settings, API. The portal keeps it scrambled and never shows it again. "Check the key" asks Mailercloud for the account's lists and changes nothing.</li>
+        <li><strong>Sending the portal's own e-mail through Mailercloud</strong> is a separate thing, and uses the ordinary mail server route on the E-mail page: server <code>smtp-prod.mailrcld.com</code>, port 587, STARTTLS, with the user name and password from Mailercloud's Transactional settings.</li>
+    </ul>
+    <p class="small text-secondary">This was written from Mailercloud's published developer documentation. Nobody has yet tried it against a live Mailercloud account, so check it with a small test list first.</p>
+</section>
+
 <?php if ($show['chat'] === true): ?>
 <section id="whatsapp" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-brands fa-whatsapp me-2 text-success"></i>WhatsApp (urgent team messages, and public messages)</h2>

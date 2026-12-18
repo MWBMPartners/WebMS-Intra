@@ -115,6 +115,7 @@ use Portal\Core\App;
 use Portal\Core\ExchangeRates;
 use Portal\Core\Logger;
 use Portal\Core\MailQueue;
+use Portal\Core\Mailercloud;
 use Portal\Core\MailRoutes;
 use Portal\Core\ScheduledJobs;
 use Portal\Core\Sms;
@@ -253,6 +254,25 @@ try {
     }
 } catch (\Throwable $problem) {
     error_log('Mail queue job: the exchange-rates step stopped: ' . get_class($problem));
+}
+
+// 📬 THE MAILERCLOUD STEP. Keeps an organisation's Mailercloud list in step
+//    with the members who ticked the newsletter choice (only where an
+//    administrator has switched it on; see Mailercloud's header). It catches
+//    its own faults; the try is for what it cannot (a missing class file).
+//    It runs after everything above, never changes their answers, and writes
+//    numbers only.
+try {
+    $mailercloud = Mailercloud::sweep(App::db());
+    if ($mailercloud['added'] + $mailercloud['removed'] + $mailercloud['failed'] > 0) {
+        Logger::activity(
+            'MailercloudSynced',
+            'Mailercloud list: ' . $mailercloud['added'] . ' added, ' . $mailercloud['removed'] . ' removed, '
+            . $mailercloud['failed'] . ' not done yet'
+        );
+    }
+} catch (\Throwable $problem) {
+    error_log('Mail queue job: the Mailercloud step stopped: ' . get_class($problem));
 }
 
 // 🔢 The texts step's numbers, each under its own name ("sent" becomes

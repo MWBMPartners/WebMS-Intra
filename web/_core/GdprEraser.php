@@ -2499,6 +2499,17 @@ class GdprEraser
             //    whole table is erased by a step and handed over in the data
             //    copy", and here only the matching rows go while every other
             //    row is kept for the D-182 period.
+            // 📬 Mailercloud: this person's address, if it was ever sent to an
+            //    organisation's Mailercloud list, is removed THERE first. Before
+            //    the walk deletes the row that remembers which address was sent.
+            //    It THROWS on a failure (like the step below): a failed step
+            //    would let the walk carry on, the row would be deleted, and the
+            //    request would close as completed with the person still in an
+            //    outside company's list.
+            $outcomes[] = self::asOneStep(
+                $db,
+                static fn (): string => self::eraseMailercloudContacts($db, $requestId, array_merge([$userId], array_keys($mergedIn)))
+            );
             $outcomes[] = self::asOneStep(
                 $db,
                 static fn (): string => self::eraseRememberedMapPositions($db, $requestId, array_merge([$userId], array_keys($mergedIn)))
@@ -9775,6 +9786,39 @@ class GdprEraser
 
             return $emptied;
         }
+    }
+
+    /**
+     * 📬 Remove this person's contact from every Mailercloud list it was sent
+     * to (see Mailercloud). THROWS when a removal fails, so the request is put
+     * back and run again.
+     *
+     * @param list<int> $userIds This account and every account merged into it.
+     * @return string STEP_CHANGED or STEP_UNCHANGED.
+     */
+    private static function eraseMailercloudContacts(\mysqli $db, int $requestId, array $userIds): string
+    {
+        try {
+            foreach (['SecretSettings', 'SafeFetch', 'Mailercloud'] as $needed) {
+                if (class_exists(__NAMESPACE__ . '\\' . $needed) === false) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . $needed . '.php';
+                }
+            }
+            $removed = Mailercloud::removeNowForErasure($db, $userIds);
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('the Mailercloud list contact held for this person could not be removed');
+        }
+        self::logAudit(
+            $db,
+            $requestId,
+            $removed > 0 ? 'delete' : 'none',
+            'tblMailercloudMember',
+            $removed > 0 ? $removed . ' rows' : null,
+            'Mailercloud list contacts for this person (their address, sent to an organisation\'s Mailercloud list for the newsletter): '
+            . ($removed > 0 ? $removed . ' removed from Mailercloud' : 'none held')
+        );
+
+        return $removed > 0 ? self::STEP_CHANGED : self::STEP_UNCHANGED;
     }
 
     /**
