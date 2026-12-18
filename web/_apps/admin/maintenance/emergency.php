@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (isset($_POST['backupFiles']) === true) {
                     $files = EmergencyFilesBackup::create();
                     $results[] = $files['success'] === true
-                        ? ['ok', 'A copy of the files was taken: ' . $files['files'] . ' files, ' . number_format($files['bytes'] / 1048576, 1) . ' MB, saved as ' . $files['file'] . ' in the _backups folder on the server. It is not encrypted and leaves out the _auth_keys and _backups folders.']
+                        ? ['ok', 'A copy of the files was taken: ' . $files['files'] . ' files, ' . number_format($files['bytes'] / 1048576, 1) . ' MB, saved as ' . $files['file'] . ' in the _backups folder on the server. It is not encrypted and leaves out the _auth_keys and _backups folders. It holds uploaded files (receipts, safeguarding documents, member files), so delete it from the server as soon as it has been copied somewhere safe: nothing deletes it for you.']
                         : ['bad', 'The copy of the files could NOT be taken: ' . $files['error'] . ' The portal is still offline.'];
                 }
 
