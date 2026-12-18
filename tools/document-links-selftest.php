@@ -87,6 +87,8 @@ $bad = [
     'https://mail.google.com/x', 'https://onedrive.live.com.evil.example/x', 'https://1drv.ms.evil.example/x',
     'https://' . str_repeat('a', 1100) . '.sharepoint.com/x',
     'https://drive.google.com/' . str_repeat('a', 1100),
+    // Google's own redirector would pass a member on to any address.
+    'https://docs.google.com/url?q=https://evil.example/', 'https://drive.google.com/url?q=https://evil.example/', 'https://docs.google.com/URL?q=x',
 ];
 foreach ($bad as $in) {
     $r = DocumentLinks::check($in);

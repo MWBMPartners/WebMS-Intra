@@ -334,7 +334,8 @@ class Maintenance
      */
     public static function lockedInGeneralEditor(string $key): bool
     {
-        return strcasecmp($key, self::VERSION_SETTING) === 0 || strcasecmp($key, self::NEWEST_SETTING) === 0;
+        return strcasecmp($key, self::VERSION_SETTING) === 0 || strcasecmp($key, self::NEWEST_SETTING) === 0
+            || strcasecmp($key, self::EMERGENCY_SETTING) === 0;
     }
 
     /**
@@ -1089,7 +1090,12 @@ class Maintenance
     {
         // clearstatcache: a long-running worker must see a file created a moment ago.
         clearstatcache(true, self::emergencyFilePath());
-        $setting = App::settings()['portal']['emergency']['active'] ?? '0';
+        // The installation's own row decides, never an organisation's (an
+        // organisation row could otherwise switch the shutdown off for itself).
+        // Before the installation layer is known, fall back to the merged value.
+        $setting = InstallationSettings::known() === true
+            ? (InstallationSettings::value('portal.emergency.active') ?? '0')
+            : (App::settings()['portal']['emergency']['active'] ?? '0');
 
         return self::emergencyState(is_file(self::emergencyFilePath()), $setting);
     }

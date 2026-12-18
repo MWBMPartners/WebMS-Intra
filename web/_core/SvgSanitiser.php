@@ -154,6 +154,13 @@ final class SvgSanitiser
             return $no('That SVG file contains a document-type or entity declaration, which is not allowed in a logo. Export it again as a plain SVG.');
         }
 
+        // An XML declaration naming any encoding but UTF-8 (UTF-7, for one) lets
+        // the pattern above be written in a spelling it cannot read, and libxml
+        // then decodes it. A logo has no need to name another encoding.
+        if (preg_match('/^\s*<\?xml[^>]*\bencoding\s*=\s*["\']\s*(?!utf-8\s*["\'])/i', $bytes) === 1) {
+            return $no('That SVG file says it is not UTF-8 text. Export it again as plain UTF-8 SVG.');
+        }
+
         $previous = libxml_use_internal_errors(true);
         $source   = new \DOMDocument();
         // No LIBXML_NOENT (never substitute entities), LIBXML_NONET (never
@@ -163,6 +170,11 @@ final class SvgSanitiser
         libxml_use_internal_errors($previous);
         if ($loaded === false || $source->documentElement === null) {
             return $no('That file could not be read as an SVG picture.');
+        }
+        // Second line of defence: whatever spelling got past the text test, a
+        // parsed document that carries a document type is refused.
+        if ($source->doctype !== null) {
+            return $no('That SVG file contains a document-type or entity declaration, which is not allowed in a logo. Export it again as a plain SVG.');
         }
         $root = $source->documentElement;
         if ($root->localName !== 'svg' || $root->namespaceURI !== self::SVG_NS) {

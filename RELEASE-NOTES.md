@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Security hardening: logo files that claim a non-UTF-8 encoding are refused; the emergency shutdown switch can no longer be changed on the general Settings page or overridden by one organisation; Google share links that go through Google's redirector are refused; roles from Google groups are looked up only when Google says the address is verified and names a Workspace domain.
+
 - New page, Admin, Integrations, Shared libraries: name the SharePoint libraries and Google shared drives your organisation links files from. This first stage only keeps the list; nothing is connected to Microsoft or Google yet.
 - New "Test sign-in" button at the end of the Microsoft 365 and Google set-up guides: it takes you through the real sign-in and tells you in plain words whether it worked. It signs nobody in and changes nothing.
 - New page, Admin, Integrations, Who may sign in with Microsoft: list the Microsoft groups whose members may sign in. Anybody else in

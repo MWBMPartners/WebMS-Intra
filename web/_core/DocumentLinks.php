@@ -108,6 +108,13 @@ final class DocumentLinks
         if (isset($parts['port']) === true && (int) $parts['port'] !== 443) {
             return ['ok' => false, 'why' => 'That address uses an unusual port, so it was not accepted.'];
         }
+        // Google's own redirector (/url?q=...) would pass a member on to any
+        // address at all, so it is never a share link.
+        $googlePath = strtolower((string) ($parts['path'] ?? ''));
+        if (in_array(strtolower((string) $parts['host']), ['docs.google.com', 'drive.google.com'], true) === true
+            && ($googlePath === '/url' || str_starts_with($googlePath, '/url/') === true || str_starts_with($googlePath, '/accounts') === true)) {
+            return ['ok' => false, 'why' => 'That is not a share link. Copy the link from the Share button in Google Drive.'];
+        }
         $host = strtolower((string) $parts['host']);
         if (preg_match('/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/', $host) !== 1
             || str_contains($host, '..') === true

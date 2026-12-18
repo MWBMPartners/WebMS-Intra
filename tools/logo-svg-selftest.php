@@ -116,6 +116,7 @@ hostile('text holding html', $svg('<text>&lt;img src=x onerror=alert(1)&gt;</tex
 
 echo "\nRefused outright\n";
 $refused = [
+    'UTF-7 encoding declaration' => '<?xml version="1.0" encoding="UTF-7"?>' . $svg('<rect width="1" height="1"/>'),
     'DOCTYPE'                 => '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' . $svg('<rect width="1" height="1"/>'),
     'entity expansion'        => '<!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>' . $svg('<text>&b;</text>'),
     'external entity (file)'  => '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>' . $svg('<text>&x;</text>'),

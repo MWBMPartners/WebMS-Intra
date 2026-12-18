@@ -3169,7 +3169,12 @@ class Auth
         //    never throws into this sign-in; when Google cannot answer, no role
         //    is changed. `SsoGroupRoles` is the ONE place that decides what the
         //    groups mean.
-        SsoGroupRoles::reconcileGoogleAtSignIn($mysqli, $userId, $email);
+        //    Hardening: roles are looked up only when Google EXPLICITLY said the
+        //    address is verified and named a Workspace domain (`hd`); a token
+        //    that left either out is not evidence about a directory member.
+        if (($payload['email_verified'] ?? false) === true && (string) ($payload['hd'] ?? '') !== '') {
+            SsoGroupRoles::reconcileGoogleAtSignIn($mysqli, $userId, $email);
+        }
 
         // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
         //    `SelfServicePassword` is the ONE place that records and reads
