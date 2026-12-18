@@ -385,7 +385,7 @@ if ($nothingToWrite === false) {
         //    decoration), and answer exactly as the top does for a hidden or
         //    missing event: 404, nothing written.
         $live = $db->prepare(
-            'SELECT `isDeleted`, `submissionStatus` FROM `tblEvents` WHERE `eventID` = ? AND `siteID` = ? '
+            'SELECT `isDeleted`, `submissionStatus`, `status`, `startDateTime` FROM `tblEvents` WHERE `eventID` = ? AND `siteID` = ? '
             . 'AND `externalFeedID` IS NULL FOR UPDATE'
         );
         $live->bind_param('ii', $eventId, $siteId);
@@ -448,6 +448,22 @@ if ($nothingToWrite === false) {
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;
+    }
+
+    // 💬 Chat alerts, judged from what the row held under the lock BEFORE this
+    //    update and what the request wrote (the same three cases as Manage
+    //    Events: published, cancelled/postponed, moved). Fixed words and a
+    //    link only; `notify()` never throws and a failure here changes nothing.
+    $wasStatus = (string) ($liveRow['status'] ?? '');
+    $nowStatus = array_key_exists('status', $body) === true ? (string) $body['status'] : $wasStatus;
+    if ($nowStatus === 'published' && $wasStatus !== 'published') {
+        \Portal\Core\ChatAlerts::notify('event.published', [], $siteId);
+    } elseif (($nowStatus === 'cancelled' || $nowStatus === 'postponed') && $wasStatus !== $nowStatus) {
+        \Portal\Core\ChatAlerts::notify('event.changed', ['kind' => $nowStatus], $siteId);
+    } elseif ($nowStatus === 'published' && $wasStatus === 'published'
+        && is_string($newClock['startDateTime'] ?? null) === true
+        && substr(str_replace('T', ' ', (string) ($liveRow['startDateTime'] ?? '')), 0, 16) !== substr(str_replace('T', ' ', (string) $newClock['startDateTime']), 0, 16)) {
+        \Portal\Core\ChatAlerts::notify('event.changed', ['kind' => 'moved'], $siteId);
     }
 
     Logger::activity('ApiEventUpdate', 'API: updated event #' . $eventId);

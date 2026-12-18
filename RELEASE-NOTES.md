@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Chat alerts for a published, cancelled, postponed or moved event now also fire when the change is made through the events API, not only on the Manage Events form.
+
 - Admin pages now show a "Help for this page" link, for administrators, to the guide that covers that part of Admin.
 
 - The Gift Aid declaration form now suggests addresses as you type, like the other address forms.
