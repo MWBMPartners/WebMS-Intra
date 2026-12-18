@@ -310,6 +310,7 @@ appended with its real date and a note that it was added later.
 | [D-252](252-custom-logos-may-be-animated-and-every-svg-is-cleaned-on-upload.md) | 2026-12-17 | D-252 · Custom logos may be animated, and every SVG is cleaned when it is uploaded | in force |
 | [D-253](253-linking-files-from-onedrive-and-google-drive.md) | 2026-12-17 | D-253 · Linking files from OneDrive and Google Drive | in force |
 | [D-254](254-linking-files-is-a-capability.md) | 2026-12-17 | D-254 · Linking files into Documents is a capability | in force |
+| [D-255](255-shared-libraries-not-personal-accounts.md) | 2026-12-18 | D-255 · Linked files come from shared libraries an administrator defines, not from personal accounts | in force |
 
 *254 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
