@@ -241,6 +241,45 @@ $check('C4 a confirmation of 4 covers those 4', $r['outcome'] === DirectorySync:
 $check('C5 and not anybody else', $isOn('f5') === '1' && $isOn('stay') === '1');
 $check('C6 the last run records the stop as a fixed word', DirectorySync::outcomeWords('large_change', 20) !== '' && $one("SELECT `lastOutcome` FROM `tblDirectorySync` WHERE `siteID` = $siteA") === 'done');
 
+// ── D. Create accounts ──────────────────────────────────────────────────────
+echo "D. Create accounts\n";
+$db->query("INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isActive`) VALUES ('Elsewhere Person', 'elsewhere@example.org', 1)");
+$directory = ['stay@example.org' => true, 'elsewhere@example.org' => true, 'jane.smith@example.org' => true, 'bob-jones@example.org' => true, 'gone.soon@example.org' => false];
+$siteB = (int) $one("SELECT `siteID` FROM `tblSites` WHERE `siteKey` = 'b'");
+DirectorySync::saveMode($db, $siteB, 'preview');
+$check('D0 switched off by default, whether or not the organisation has a row', DirectorySync::stateFor($db, $siteB)['createAccounts'] === false && DirectorySync::stateFor($db, 999999)['createAccounts'] === false);
+DirectorySync::saveMode($db, $siteA, 'preview');
+$db->query("UPDATE `tblDirectorySync` SET `lastSeenCount` = 5 WHERE `siteID` = $siteA");
+$r = DirectorySync::createAccounts($db, $siteA, 0, $settings, 2);
+$check('D1 off by default: nothing is made', $r['outcome'] === 'not_enabled' && $one("SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = 'jane.smith@example.org'") === '0');
+DirectorySync::saveCreateAccounts($db, $siteA, true);
+$noSso = $settings;
+$noSso['auth']['sso']['createAccounts'] = '0';
+$r = DirectorySync::createAccounts($db, $siteA, 0, $noSso, 2);
+$check('D2 refused when sign-in may not make new accounts here', $r['outcome'] === 'not_allowed' && $one("SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = 'jane.smith@example.org'") === '0');
+$r = DirectorySync::createAccounts($db, $siteA, 0, $settings, 1);
+$check('D3 a list longer than the number shown makes nothing', $r['outcome'] === 'stale' && $one("SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = 'jane.smith@example.org'") === '0');
+$r = DirectorySync::createAccounts($db, $siteA, 0, $settings, 2);
+$check('D4 with the right number, the two new people are made', $r['outcome'] === 'done' && $r['created'] === ['bob-jones@example.org', 'jane.smith@example.org']);
+$check('D5 an address another account already holds is left alone and not joined here', $r['skipped'] === 2
+    && $one("SELECT COUNT(*) FROM `tblUserSites` us JOIN `tblUsers` u ON u.`userID` = us.`userID` WHERE u.`emailAddress` = 'elsewhere@example.org'") === '0');
+$check('D6 a switched-off directory person is not made', $one("SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` = 'gone.soon@example.org'") === '0');
+$check('D7 a new account is an ordinary member of this organisation only, active, with no administrator flag', $one(
+    "SELECT COUNT(*) FROM `tblUsers` u JOIN `tblUserSites` us ON us.`userID` = u.`userID` WHERE u.`emailAddress` = 'jane.smith@example.org' AND u.`isActive` = 1 AND u.`isAdmin` = 0 AND u.`isRootAdmin` = 0 AND us.`siteID` = $siteA AND us.`isSiteAdmin` = 0 AND us.`isSiteRootAdmin` = 0"
+) === '1' && $one("SELECT COUNT(*) FROM `tblUserSites` us JOIN `tblUsers` u ON u.`userID` = us.`userID` WHERE u.`emailAddress` = 'jane.smith@example.org'") === '1');
+$check('D8 the name is made from the address, and the sync notes the person as seen', $one("SELECT `fullName` FROM `tblUsers` WHERE `emailAddress` = 'bob-jones@example.org'") === 'Bob Jones'
+    && $one("SELECT COUNT(*) FROM `tblDirectorySyncPerson` p JOIN `tblUsers` u ON u.`userID` = p.`userID` WHERE u.`emailAddress` = 'jane.smith@example.org' AND p.`syncState` = 'seen'") === '1');
+$r = DirectorySync::createAccounts($db, $siteA, 0, $settings, 5);
+$check('D9 pressing it again makes nothing more (nobody is left without an account)', $r['outcome'] === 'done' && $r['created'] === []);
+for ($i = 1; $i <= 51; $i++) {
+    $directory["bulk$i@example.org"] = true;
+}
+$r = DirectorySync::createAccounts($db, $siteA, 0, $settings, 100);
+$check('D10 more than the most one press may make: nothing is made', $r['outcome'] === 'too_many' && $one("SELECT COUNT(*) FROM `tblUsers` WHERE `emailAddress` LIKE 'bulk%'") === '0');
+DirectorySync::saveMode($db, $siteA, 'off');
+$check('D11 with the sync off, nothing is made', DirectorySync::createAccounts($db, $siteA, 0, $settings, 100)['outcome'] === 'not_enabled');
+$check('D12 the activity log names no address', (int) $one("SELECT COUNT(*) FROM `tblActivityLogs` WHERE `activityDescription` LIKE '%@%'") === 0);
+
 echo "\n" . $pass . ' passed, ' . $fail . " failed\n";
 exec('rm -rf ' . escapeshellarg($tmp));
 exit($fail === 0 ? 0 : 1);

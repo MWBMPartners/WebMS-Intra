@@ -4,7 +4,7 @@
  * -----------------------------------------------------------------------------
  * Admin — Directory sync: save 💾
  * -----------------------------------------------------------------------------
- * Named by the posted `action`: `set_mode` (off, preview or on), `set_grace` (hours to wait before a switch-off), `set_cap` (the
+ * Named by the posted `action`: `set_mode` (off, preview or on), `set_create` (whether a run's report may offer to make accounts), `set_grace` (hours to wait before a switch-off), `set_cap` (the
  * most people one run may switch off, 1 to the maximum), `set_provider` (which
  * company directory: Microsoft or Google, D-260) and `set_nightly` (also run by
  * itself every night, D-260; read only when the form's marker arrived, because an
@@ -141,6 +141,23 @@ if ($action === 'set_grace') {
     $finish($hours === 0
         ? 'Saved. Somebody the directory says is gone is now switched off by the next run that sees it.'
         : 'Saved. Somebody the directory says is gone is switched off only after runs in On mode have seen them gone for ' . $hours . ' hours.', 'success');
+}
+
+if ($action === 'set_create') {
+    // An unticked box sends nothing at all, so only a form that says it was drawn may switch it off.
+    if ($field('createShown') !== '1') {
+        $finish('Nothing was saved: the form did not say what to do.', 'warning');
+    }
+    $on = $field('createAccounts') === '1';
+    DirectorySync::saveCreateAccounts($db, $siteId, $on);
+    Logger::activity(
+        'DirectorySyncCreateChanged',
+        'Directory sync for organisation #' . $siteId . ': the Create accounts button is now ' . ($on === true ? 'on' : 'off'),
+        $actorId > 0 ? $actorId : null
+    );
+    $finish($on === true
+        ? 'Saved. After a hand run, the report offers a "Create accounts" button for the people in your directory who have no account anywhere on the portal. Nothing is made until a person presses it.'
+        : 'Saved. The report no longer offers to create accounts.', 'success');
 }
 
 if ($action === 'set_cap') {

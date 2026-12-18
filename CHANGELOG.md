@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Directory sync: optional account creation (18 December 2026, D-262)
+
+- `DirectorySync::createAccounts()`; page `admin/integrations/directory-sync/create`; `tblDirectorySync.createAccounts` (migration 463, off by default). Hand-pressed only, follows `SsoNewAccounts`, makes only ordinary one-organisation members for addresses no account holds, no more than the number shown (at most 50). Not built: bringing back or joining existing accounts by the sync (a person does that by hand), and remembering an erased person's address (a person sees the list first for that reason). Tests: section D of `tools/directory-sync-grace-selftest.php`; six faults planted, each caught. Codex has not reviewed it.
+
 ### Directory sync: a waiting time and a large-change stop (18 December 2026, D-261)
 
 - `DirectorySync::plan()` takes `$absentHours`, `$graceHours` and `$confirmedUpTo`. A person seen gone for the first time by a run in On mode only starts a clock (`tblDirectorySyncPerson.absentSince`, migration 462); they are switched off when a later run still sees them gone after `tblDirectorySync.graceHours` (default 24, 0 to 720). Preview never starts the clock; a person back in the list has it stopped.

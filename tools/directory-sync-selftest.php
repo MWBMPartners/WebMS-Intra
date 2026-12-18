@@ -303,6 +303,7 @@ $saveSrc = (string) file_get_contents(dirname(__DIR__) . '/web/_apps/admin/integ
 preg_match_all('/^([ \t]*)if \(\$action === \'(set_[a-z]+)\'\) \{/m', $saveSrc, $m, PREG_SET_ORDER);
 $nested = array_filter($m, static fn (array $x): bool => $x[1] !== '');
 check('F19 every save action sits at the top level of save.php (one was once pasted inside another and could never run)', count($m) >= 5 && $nested === [] && in_array('set_grace', array_column($m, 2), true));
+check('F20 names from addresses', DirectorySync::nameFromAddress('jane.smith@x.org') === 'Jane Smith' && DirectorySync::nameFromAddress('bob-jones+tag@x.org') === 'Bob Jones Tag' && DirectorySync::nameFromAddress('@x.org') === 'New member');
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

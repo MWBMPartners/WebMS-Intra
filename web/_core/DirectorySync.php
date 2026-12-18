@@ -692,16 +692,16 @@ final class DirectorySync
      * The organisation's own row: mode, cap and the last run's counts. A
      * missing row is "off" with the default cap.
      *
-     * @return array{mode: string, cap: int, lastSeen: int, lastRunAt: ?string, lastOutcome: ?string, lastSwitchedOff: int, lastWouldSwitchOff: int, lastHeldBack: int, provider: string, nightly: bool, lastRunBy: ?string, lastHandRunAt: ?string, graceHours: int}
+     * @return array{mode: string, cap: int, lastSeen: int, lastRunAt: ?string, lastOutcome: ?string, lastSwitchedOff: int, lastWouldSwitchOff: int, lastHeldBack: int, provider: string, nightly: bool, lastRunBy: ?string, lastHandRunAt: ?string, graceHours: int, createAccounts: bool}
      */
     public static function stateFor(mysqli $db, int $siteId): array
     {
         $out  = ['mode' => self::MODE_OFF, 'cap' => self::DEFAULT_CAP, 'lastSeen' => 0, 'lastRunAt' => null, 'lastOutcome' => null,
             'lastSwitchedOff' => 0, 'lastWouldSwitchOff' => 0, 'lastHeldBack' => 0,
-            'provider' => self::PROVIDER_MS, 'nightly' => true, 'lastRunBy' => null, 'lastHandRunAt' => null, 'graceHours' => self::DEFAULT_GRACE_HOURS];
+            'provider' => self::PROVIDER_MS, 'nightly' => true, 'lastRunBy' => null, 'lastHandRunAt' => null, 'graceHours' => self::DEFAULT_GRACE_HOURS, 'createAccounts' => false];
         $stmt = $db->prepare(
             'SELECT `syncMode`, `switchOffCap`, `lastSeenCount`, `lastRunAt`, `lastOutcome`, `lastSwitchedOff`, `lastWouldSwitchOff`, `lastHeldBack`, '
-            . '`syncProvider`, `nightly`, `lastRunBy`, `lastHandRunAt`, `graceHours` '
+            . '`syncProvider`, `nightly`, `lastRunBy`, `lastHandRunAt`, `graceHours`, `createAccounts` '
             . 'FROM `tblDirectorySync` WHERE `siteID` = ? LIMIT 1'
         );
         $stmt->bind_param('i', $siteId);
@@ -726,6 +726,7 @@ final class DirectorySync
         // A missing or unreadable value counts as ticked: the row only matters
         // while the sync is in Preview or On, i.e. where somebody set it up.
         $out['nightly']            = (int) $row['nightly'] !== 0;
+        $out['createAccounts']     = (int) $row['createAccounts'] === 1;
         $out['graceHours']         = max(0, min(self::MAX_GRACE_HOURS, (int) $row['graceHours']));
         $out['lastHandRunAt']      = $row['lastHandRunAt'] === null ? null : (string) $row['lastHandRunAt'];
         $out['lastRunBy']          = $row['lastRunBy'] === self::BY_NIGHTLY ? self::BY_NIGHTLY : ($row['lastRunBy'] === self::BY_HAND ? self::BY_HAND : null);
@@ -834,6 +835,156 @@ final class DirectorySync
         $stmt->close();
 
         return true;
+    }
+
+    /** Switch the "Create accounts" button on or off for this organisation (off by default). */
+    public static function saveCreateAccounts(mysqli $db, int $siteId, bool $on): bool
+    {
+        $v    = $on === true ? 1 : 0;
+        $stmt = $db->prepare(
+            'INSERT INTO `tblDirectorySync` (`siteID`, `createAccounts`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `createAccounts` = VALUES(`createAccounts`)'
+        );
+        $stmt->bind_param('ii', $siteId, $v);
+        $stmt->execute();
+        $stmt->close();
+
+        return true;
+    }
+
+    /** The most accounts one press may make (a list longer than this is made by inviting, or in smaller steps). */
+    public const MAX_CREATE = 50;
+
+    /**
+     * A name for a new account, made from the part of the address before the @ ("jane.smith" becomes
+     * "Jane Smith"), because the directory read carries addresses only. The person can change it.
+     */
+    public static function nameFromAddress(string $email): string
+    {
+        $local = explode('@', $email, 2)[0];
+        $words = preg_split('/[._\-+]+/', $local, -1, PREG_SPLIT_NO_EMPTY);
+        $words = is_array($words) === true ? $words : [];
+        $name  = trim(implode(' ', array_map(static fn (string $w): string => mb_convert_case($w, MB_CASE_TITLE, 'UTF-8'), $words)));
+
+        return mb_substr($name === '' ? 'New member' : $name, 0, 100);
+    }
+
+    /**
+     * ➕ Make accounts for the people the directory has and this portal has not, when an
+     * administrator presses the button on a hand run's report. NEVER nightly, never on its own.
+     *
+     * The rules, all refusing before anything is written:
+     *  - the organisation switched "Create accounts" on, and the sync is On or Preview-ready details exist;
+     *  - sign-in may make new accounts here (`SsoNewAccounts`, the stricter of installation and organisation);
+     *  - at most MAX_CREATE people, and no more than `$confirmedCount`, the number the person was shown;
+     *  - only an address no account anywhere holds (so an existing, switched-off, offboarded, merged-away
+     *    or other-organisation account is never touched or joined here: those are done by hand);
+     *  - the new account is an ordinary member of THIS organisation only: not an administrator, no role,
+     *    no password (they sign in with Microsoft or Google), and the sync notes them as seen.
+     * An erased person's old address is NOT remembered anywhere, so the directory may list somebody who
+     * asked to be erased: that is why a person sees the list and presses the button.
+     *
+     * @param array<string, mixed> $settings The merged settings (the directory details).
+     *
+     * @return array{outcome: string, created: list<string>, skipped: int}
+     *   outcome: done | not_enabled | not_allowed | too_many | stale | no_directory | <a read outcome word>
+     */
+    public static function createAccounts(mysqli $db, int $siteId, int $actorId, array $settings, int $confirmedCount): array
+    {
+        $out = ['outcome' => 'done', 'created' => [], 'skipped' => 0];
+        $state = self::stateFor($db, $siteId);
+        if ($state['createAccounts'] !== true || $state['mode'] === self::MODE_OFF) {
+            $out['outcome'] = 'not_enabled';
+
+            return $out;
+        }
+        if (SsoNewAccounts::allowedFrom($settings, InstallationSettings::layerOrNull()) === false) {
+            $out['outcome'] = 'not_allowed';
+
+            return $out;
+        }
+        $creds = $state['provider'] === self::PROVIDER_GOOGLE ? GoogleDirectory::credentials($settings) : Teams::appCredentials($settings);
+        if ($creds === null) {
+            $out['outcome'] = self::OUTCOME_NOT_SET_UP;
+
+            return $out;
+        }
+        try {
+            $read = $state['provider'] === self::PROVIDER_GOOGLE ? GoogleDirectory::fetchDirectory($creds) : self::fetchDirectory($creds);
+            if ($read['outcome'] !== self::OUTCOME_DONE) {
+                $out['outcome'] = $read['outcome'];
+
+                return $out;
+            }
+            // A failed-looking read (empty, or under half the last) is never a basis for making accounts either.
+            if ($read['people'] <= 0 || ($state['lastSeen'] > 0 && $read['people'] * 2 < $state['lastSeen'])) {
+                $out['outcome'] = self::OUTCOME_SHRUNK;
+
+                return $out;
+            }
+            $wanted = [];
+            foreach ($read['addresses'] as $email => $enabled) {
+                if ($enabled === true && filter_var((string) $email, FILTER_VALIDATE_EMAIL) !== false && strlen((string) $email) <= 255) {
+                    $wanted[] = (string) $email;
+                }
+            }
+            sort($wanted);
+            // Which of them does ANY account already hold? (Compared in lower case, as the sync does everywhere.)
+            $held = [];
+            foreach (array_chunk($wanted, 200) as $chunk) {
+                $marks = implode(',', array_fill(0, count($chunk), '?'));
+                $stmt  = $db->prepare('SELECT LOWER(`emailAddress`) FROM `tblUsers` WHERE LOWER(`emailAddress`) IN (' . $marks . ')');
+                $stmt->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+                $stmt->execute();
+                foreach ($stmt->get_result()->fetch_all() as $row) {
+                    $held[(string) $row[0]] = true;
+                }
+                $stmt->close();
+            }
+            $toMake = array_values(array_filter($wanted, static fn (string $e): bool => isset($held[$e]) === false));
+            $out['skipped'] = count($wanted) - count($toMake);
+            if (count($toMake) > self::MAX_CREATE || count($toMake) > max(0, $confirmedCount)) {
+                $out['outcome'] = count($toMake) > self::MAX_CREATE ? 'too_many' : 'stale';
+
+                return $out;
+            }
+            foreach ($toMake as $email) {
+                $name = self::nameFromAddress($email);
+                try {
+                    $db->begin_transaction();
+                    $stmt = $db->prepare('INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isActive`) VALUES (?, ?, 1)');
+                    $stmt->bind_param('ss', $name, $email);
+                    $stmt->execute();
+                    $newId = (int) $stmt->insert_id;
+                    $stmt->close();
+                    if ($newId <= 0) {
+                        throw new \RuntimeException('no id');
+                    }
+                    $stmt = $db->prepare('INSERT INTO `tblUserSites` (`userID`, `siteID`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 0, 0)');
+                    $stmt->bind_param('ii', $newId, $siteId);
+                    $stmt->execute();
+                    $stmt->close();
+                    self::writeNote($db, $siteId, $newId, self::STATE_SEEN, '');
+                    $db->commit();
+                    $out['created'][] = $email;
+                } catch (\Throwable $e) {
+                    try {
+                        $db->rollback();
+                    } catch (\Throwable $ignored) {
+                        // The connection is gone.
+                    }
+                    $out['skipped']++;
+                }
+            }
+            Logger::activity(
+                'DirectorySyncAccountsCreated',
+                'Directory sync in organisation #' . $siteId . ': ' . count($out['created']) . ' account(s) made by an administrator; ' . $out['skipped'] . ' skipped',
+                $actorId > 0 ? $actorId : null
+            );
+        } catch (\Throwable $e) {
+            $out['outcome'] = self::OUTCOME_COULD_NOT_READ;
+        }
+
+        return $out;
     }
 
     /** The grace period as a typed value: a whole number from 0 to MAX_GRACE_HOURS, nothing else. */

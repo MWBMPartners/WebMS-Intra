@@ -317,7 +317,8 @@ appended with its real date and a note that it was added later.
 | [D-259](259-shared-libraries-not-personal-accounts.md) | 2026-12-18 | D-259 · Linked files come from shared libraries an administrator defines, not from personal accounts | in force |
 | [D-260](260-google-groups-roles-google-directory-sync-and-a-nightly-sync.md) | 2026-12-18 | D-260 · Roles from Google groups, a Google directory sync, and the directory sync also runs every night | in force |
 | [D-261](261-directory-sync-waits-before-switching-off-and-stops-at-a-large-change.md) | 2026-12-18 | D-261 · The directory sync waits before switching somebody off, and stops at a large change | in force |
+| [D-262](262-directory-sync-can-make-accounts-only-when-a-person-presses-the-button.md) | 2026-12-18 | D-262 · The directory sync can make accounts, but only when a person presses a button | in force |
 
-*261 decisions. This index is checked against the folder by
+*262 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

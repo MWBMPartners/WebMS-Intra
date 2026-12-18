@@ -12796,6 +12796,7 @@ CREATE TABLE IF NOT EXISTS `tblDirectorySync` (
     `lastRunBy`       VARCHAR(8)  DEFAULT NULL COMMENT 'hand or nightly: who started the last run',
     `lastHandRunAt`   DATETIME    DEFAULT NULL COMMENT 'When a person last ran this sync by hand, on the database clock; a nightly run in mode on acts only once this is set',
     `graceHours`      INT         NOT NULL DEFAULT 24 COMMENT 'Hours a person must have been missing or switched off in the directory, across runs, before the sync switches them off; 0 = at once (migration 462)',
+    `createAccounts`  TINYINT(1)  NOT NULL DEFAULT 0 COMMENT '1 = an administrator may press Create accounts on a hand run''s report (migration 463)',
     PRIMARY KEY (`siteID`),
     CONSTRAINT `fk_dirsync_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -12860,4 +12861,13 @@ INSERT INTO `tblMigrations` (`filename`) VALUES ('461_directory_sync_nightly_job
 -- ── from 462_directory_sync_grace.sql ──
 -- (The two new columns, `tblDirectorySync`.`graceHours` and `tblDirectorySyncPerson`.`absentSince`, are in their CREATE TABLEs above.)
 INSERT INTO `tblMigrations` (`filename`) VALUES ('462_directory_sync_grace.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 463_directory_sync_create_accounts.sql ──
+-- (`tblDirectorySync`.`createAccounts` is in its CREATE TABLE above.)
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/directory-sync/create', 'admin/integrations/directory-sync/create.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('463_directory_sync_create_accounts.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;

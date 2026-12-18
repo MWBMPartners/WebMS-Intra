@@ -167,6 +167,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     <?php endif; ?>
 
+    <?php if ($state['createAccounts'] === true && count($report['listed']) > 0 && (int) $report['listedMore'] === 0 && count($report['listed']) <= DirectorySync::MAX_CREATE && $report['mode'] !== DirectorySync::MODE_OFF): ?>
+        <div class="card mb-4 border-primary">
+            <div class="card-body">
+                <p class="mb-2">You have allowed making accounts from this report. Pressing the button makes an account for each address below that <strong>no account anywhere on the portal holds</strong>,
+                    as an ordinary member of this organisation with no role and no password (they sign in with <?php echo $e($whoName); ?>). It runs again first and makes no more than
+                    <strong><?php echo count($report['listed']); ?></strong> accounts. Somebody who asked for their details to be erased may still be in your directory: look at the list.</p>
+                <form method="POST" action="<?php echo $e(Site::url('admin/integrations/directory-sync/create')); ?>" class="m-0">
+                    <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                    <input type="hidden" name="confirmCount" value="<?php echo count($report['listed']); ?>">
+                    <button type="submit" class="btn btn-primary">Create accounts</button>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <div class="card mb-4">
         <div class="card-header"><strong>In <?php echo $e($whoName); ?>, with no account here yet</strong></div>
         <div class="card-body">

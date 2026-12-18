@@ -83,7 +83,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="alert alert-light border">
     <strong>Good to know.</strong>
     You can press <em>Run now</em> below at any time, and, once your host's scheduler is set up for it, it also runs by itself every night
-    (see section 3). It never deletes anybody, never creates an account, and never touches an administrator. A company's own on-site Active Directory
+    (see section 3). It never deletes anybody, never creates an account by itself (only when you tick a box and press a button, see below), and never touches an administrator. A company's own on-site Active Directory
     reaches the portal only after Microsoft's "Entra Connect" tool has copied it up to Microsoft Entra ID.
     <a href="<?php echo $e(Site::url('admin/integrations/sso-guide/microsoft')); ?>">Set up sign-in with Microsoft 365 first</a>
     (this uses the same Microsoft app), or <a href="<?php echo $e($googleGuide); ?>">set up the Google service account</a>.
@@ -212,6 +212,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </form>
         <hr>
+        <form method="POST" action="<?php echo $e($saveUrl); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="set_create">
+            <input type="hidden" name="createShown" value="1">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="dsync-create" name="createAccounts" value="1"<?php echo $state['createAccounts'] === true ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="dsync-create"><strong>Let me create accounts from a run's report.</strong>
+                    Off by default. When ticked, the report of a hand run lists the people your directory has who have no account anywhere on the portal, with a
+                    <em>Create accounts</em> button. Only a person pressing it makes anything (up to <?php echo (int) DirectorySync::MAX_CREATE; ?> at a time, never from the nightly run), and only while
+                    new accounts by Microsoft or Google sign-in are allowed here. Each new account is an ordinary member of this organisation only, with no role and no password.</label>
+            </div>
+            <button type="submit" class="btn btn-outline-primary"<?php echo $blocked !== null ? ' disabled' : ''; ?>>Save</button>
+        </form>
+        <hr>
         <form method="POST" action="<?php echo $e($saveUrl); ?>" class="row g-2 align-items-end">
             <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
             <input type="hidden" name="action" value="set_grace">
@@ -233,7 +247,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <em>Run now</em> can then confirm that list. A nightly run never confirms by itself.
         </p>
         <p class="small text-secondary mb-0">
-            <strong>What the portal never does:</strong> it never deletes or erases anybody, never creates an account, and never switches off
+            <strong>What the portal never does:</strong> it never deletes or erases anybody, never creates an account by itself (only when you tick the box above and press the button on a report), and never switches off
             a global administrator or an administrator of this organisation (they are listed for a person to decide). It acts on nobody if <?php echo $e($who); ?>
             sends back an empty list, or fewer than half the people it sent last time. Somebody <?php echo $e($who); ?> no longer lists is only switched off if the portal
             has seen them there before, so members from outside the company are safe, and the first run only records who is there.

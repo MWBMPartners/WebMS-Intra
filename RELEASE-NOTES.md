@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Directory sync can now make accounts for people your company list has and the portal does not. It is off until you tick a box, and nothing is made until a person presses "Create accounts" on a run's report, which lists the people first. It follows your setting for new accounts by Microsoft or Google sign-in, never touches an account that already exists, and the new members have no role and no administrator rights.
+
 - Directory sync is now more careful before it switches anybody off. A person the company list no longer shows is switched off only after the sync has seen them gone for a waiting time you choose (24 hours to begin with), and a run that would switch off a lot of people at once stops and shows you the list, with a "Run anyway" button, instead of acting. The nightly run never presses that button by itself.
 
 - Chat alerts for a published, cancelled, postponed or moved event now also fire when the change is made through the events API, not only on the Manage Events form.
