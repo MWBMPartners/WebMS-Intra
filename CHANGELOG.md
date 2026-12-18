@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Sign-in group list: only people in listed Microsoft groups may sign in with Microsoft
+
+- `Portal\Core\SsoGroupGate` (migration 483, `tblSsoGroupAllow`, `auth.sso.groupGate.enabled`, page `admin/integrations/sso-gate`): an optional per-organisation list. When on, `callbackMS365()` refuses a verified sign-in in none of the listed groups, before anything can update, link, create or sign in. Fails closed (no groups claim, over-200 overage, names-only or malformed list, other tenant, empty or unreadable list), one sentence for every reason (`SsoSignInProblem::GROUP_REQUIRED`). A sign-in is judged by every active organisation the identified account belongs to (the address's organisation only for a newcomer). Cannot be switched on empty; the last group cannot go while on. Google is not covered (no groups). Test: `tools/sso-group-gate-selftest.php`; M27b of the two-step test drives it signed in. Guide: `docs/sso-sign-in-group-list.md`.
+
 ### Directory sync: optional account creation (18 December 2026, D-262)
 
 - `DirectorySync::createAccounts()`; page `admin/integrations/directory-sync/create`; `tblDirectorySync.createAccounts` (migration 463, off by default). Hand-pressed only, follows `SsoNewAccounts`, makes only ordinary one-organisation members for addresses no account holds, no more than the number shown (at most 50). Not built: bringing back or joining existing accounts by the sync (a person does that by hand), and remembering an erased person's address (a person sees the list first for that reason). Tests: section D of `tools/directory-sync-grace-selftest.php`; six faults planted, each caught. Codex has not reviewed it.

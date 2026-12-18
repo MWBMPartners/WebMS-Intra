@@ -1385,6 +1385,11 @@ return [
         'reason'   => 'The portal\'s note that this account was matched to the company\'s Microsoft people list (seen there, switched off because of it, or kept on by an administrator). About the person themselves, so it goes with them. It holds no address or name from the directory.',
         'columns'  => ['userID'],
     ],
+    'tblSsoGroupAllow' => [
+        'decision' => 'unlink',
+        'reason'   => 'Which directory groups may sign in with Microsoft is the organisation\'s own setting, not a person\'s record. Only the administrator who added a group is named, by number; the number is cut when that account is erased and the list keeps working.',
+        'columns'  => ['createdByID'],
+    ],
     'tblSsoGroupRoleMap' => [
         'decision' => 'unlink',
         'reason'   => 'An organisation\'s own rule: which Microsoft group gives which role. It names no member; only who wrote it (createdByID) is detached.',

@@ -107,6 +107,9 @@ Foundational classes loaded by every request via `bootstrap.php`. All ✅.
 
 ## Apps
 
+### 🚪 Who may sign in with Microsoft — `/admin/integrations/sso-gate` ✅
+An optional per-organisation list of Microsoft groups; when on, only their members may sign in with Microsoft (shared and service accounts in the directory are refused). Fails closed; Microsoft only; passwords and passkeys unaffected. See `docs/sso-sign-in-group-list.md`.
+
 ### 📊 Dashboard — `/dashboard/` ✅
 
 Portal home with brand banner, hero, app card grid.

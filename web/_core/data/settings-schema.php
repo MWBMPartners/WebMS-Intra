@@ -125,6 +125,7 @@ $keys = [
     'auth.recaptcha.v3.threshold'   => ['t' => 'decimal', 'min' => 0, 'max' => 1],
     'auth.recaptcha.version'        => $enum(['v2' => 'Version 2 (a tick box)', 'v3' => 'Version 3 (invisible)']),
     'auth.sso.createAccounts'       => $oz,
+    'auth.sso.groupGate.enabled'    => $oz,
     'auth.totpEnabled'              => $tf,
     'auth.totpIssuer'               => $txt(100),
     'auth.turnstile.secretKey'      => $sec,

@@ -3783,3 +3783,5 @@ GET except the token POST, and a file's contents are never asked for. A sharing 
 warning and needs a tick box. Named in `OutsideServices::NAMED['linkedFiles']`; both new tables are in the erasure
 catalogue. Test: `tools/linked-files-selftest.php` (stand-ins only; nothing tried against the real companies). Record:
 DEV_NOTES.md, "Linked files from OneDrive and Google Drive". Mirrors `.claude/CLAUDE.md`; change both together.
+
+- **Sign-in group list (Microsoft).** `Portal\Core\SsoGroupGate` decides, in `callbackMS365()` after token verification and before anything can update, link, create or sign in, whether the person is in a listed group when `auth.sso.groupGate.enabled` is on for an organisation. FAILS CLOSED (no/overage/names-only/malformed groups, wrong tenant, empty or unreadable list = refused, `SsoSignInProblem::GROUP_REQUIRED`). Judged by every active organisation the identified account belongs to (`decideForSignIn()`); the address's organisation only for a newcomer. Cannot be switched on empty. Editor lock lives in `SsoGroupRoles::lockedInGeneralEditor()` only. Test: `tools/sso-group-gate-selftest.php`.

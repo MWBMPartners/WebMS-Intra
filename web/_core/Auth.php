@@ -2655,6 +2655,19 @@ class Auth
             self::oauthError(SsoSignInProblem::NO_EMAIL, 'Microsoft');
         }
 
+        // 🚪 The sign-in group list: when an organisation has switched it on, only people in a listed
+        //    Microsoft group get further. Asked HERE, before anything can update, link, create or
+        //    sign in, so a refusal leaves no trace on any account. The account the sign-in will reach
+        //    is found by a READ only (the same two lookups as step 5) and judged in every organisation
+        //    it belongs to, because a signed-out request names only the address's organisation. It
+        //    fails closed (no list of groups = refused); see `SsoGroupGate`.
+        $gateCandidate = self::findUserByLink('ms365', $sub !== '' ? $sub : $email, $mysqli) ?? self::findUserByEmail($email, $mysqli);
+        $groupGate = SsoGroupGate::decideForSignIn($mysqli, Site::id(), $gateCandidate ?? 0, $payload, (string) $tenantId);
+        if ($groupGate['allowed'] !== true) {
+            SsoGroupGate::recordRefusal($groupGate);
+            self::oauthError(SsoSignInProblem::GROUP_REQUIRED, 'Microsoft', 403);
+        }
+
         /* ----------------------- 5. Find or create user -------------------- */
         // 🔗 D-208 (#1073): is a SIGNED-IN member linking? Read before anything
         //    below can change the session. While linking, the only account

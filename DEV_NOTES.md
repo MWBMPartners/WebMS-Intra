@@ -25716,3 +25716,21 @@ a file's contents are never asked for; `tools/linked-files-selftest.php` fails i
   reader does not recognise that name as a host (a comment there says so).
 - Under `Files.Read`, SharePoint document libraries outside the person's own drive cannot be listed; the permissions
   listing for a file is an assumption not yet checked against Microsoft (an error becomes `unknown`).
+
+## The sign-in group list (`SsoGroupGate`)
+
+A proposal, not an owner decision (the owner asked for "only members of these groups may sign in" because a tenant holds
+shared and service accounts). The OPPOSITE of the role rules on purpose: roles fail safe (unknown groups = change
+nothing) while this fails closed (unknown groups = refused), because it guards access. Every unreadable case gives the same
+sentence (`SsoSignInProblem::GROUP_REQUIRED`), so the sign-in page reveals nothing; the activity record holds a reason code,
+no names, and no organisation number (the refusing organisation may not be the one whose log it lands in). Asked in
+`callbackMS365()` after the token is verified and before anything can update, link, create or sign in. A signed-out request
+names only the address's organisation (organisation 1 on a several-organisations portal), so the account the sign-in will
+reach is found by a READ-only lookup (the same two as step 5) and judged by every ACTIVE organisation it is an active member
+of; only a newcomer, or an account with no active membership, is judged by the address's organisation. A global administrator
+is judged by the memberships they hold, not every organisation they can open, so one organisation's list cannot lock out the
+installation's administrator. The token is read more strictly than for roles: the configured tenant must be a GUID matching
+`tid`, an overage pointer beside a list still refuses, and a non-id entry refuses. Not Google (no groups). Passwords and
+passkeys are not judged; taking someone out of a group does not end an open session. The editor lock is in
+`SsoGroupRoles::lockedInGeneralEditor()` (the one such method; a second fails the settings-locks test). Test:
+`tools/sso-group-gate-selftest.php` (planted faults) and M27b of `tools/two-step-selftest.php`.

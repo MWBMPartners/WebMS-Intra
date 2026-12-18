@@ -363,7 +363,8 @@ final class SsoGroupRoles
     public static function lockedInGeneralEditor(string $key): bool
     {
         return strcasecmp($key, self::KEY_MODE) === 0 || strcasecmp($key, self::KEY_ABSENT) === 0
-            || strcasecmp($key, self::KEY_MODE_GOOGLE) === 0 || strcasecmp($key, self::KEY_ALLOWED) === 0;
+            || strcasecmp($key, self::KEY_MODE_GOOGLE) === 0 || strcasecmp($key, self::KEY_ALLOWED) === 0
+            || strcasecmp($key, SsoGroupGate::SETTING_ENABLED) === 0;
     }
 
     /** May organisations on this installation use sign-in groups at all? (D-263.) */

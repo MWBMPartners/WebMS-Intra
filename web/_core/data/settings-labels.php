@@ -300,6 +300,7 @@ $s += [
     'auth.recaptcha.v3.action'    => ['reCAPTCHA v3 action name', 'A technical label sent to reCAPTCHA version 3; leave it alone unless support asks.'],
     'auth.recaptcha.v3.threshold' => ['reCAPTCHA v3 strictness', 'How sure reCAPTCHA version 3 must be that a visitor is a person, from 0 (lets anybody through) to 1 (strictest).'],
     'auth.recaptcha.version'      => ['reCAPTCHA version', 'Which version of reCAPTCHA your keys are for: v2 or v3.'],
+    'auth.sso.groupGate.enabled'  => ['Only people in listed Microsoft groups may sign in with Microsoft', 'Whether a Microsoft sign-in is accepted only from people in the groups listed at Admin, Integrations, Who may sign in. Off by default.'],
     'auth.sso.createAccounts'     => ['Create accounts on first sign-in', 'Whether somebody signing in with Microsoft or Google for the first time, with no account yet, is given one.'],
     'auth.totpEnabled'            => ['Two-step sign-in (old switch)', 'An older switch for sign-in codes from an authenticator app.' . $unused],
     'auth.totpIssuer'             => ['Name shown in authenticator apps', 'The name people see beside their code in an app such as Google Authenticator.'],

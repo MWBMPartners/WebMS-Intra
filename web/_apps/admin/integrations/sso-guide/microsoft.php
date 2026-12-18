@@ -140,6 +140,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <div class="card mb-4">
+    <div class="card-header"><strong>Optional: let only some people sign in</strong></div>
+    <div class="card-body">
+        <p class="mb-2">If your Microsoft directory also holds shared mailboxes or people who should not use this portal, you can list the groups whose
+           members may sign in at <a href="<?php echo $e(Site::url('admin/integrations/sso-gate')); ?>">Admin, Integrations, Who may sign in with Microsoft</a>.
+           It needs the groups step below first. Better still, also set <em>Assignment required</em> to <em>Yes</em> on your app under <em>Enterprise applications, Properties</em>,
+           and assign only the people or groups you want: then Microsoft itself turns everybody else away.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
     <div class="card-header"><strong>Optional: roles from Microsoft groups</strong></div>
     <div class="card-body">
         <p>Instead of giving each person their roles by hand, the portal can read the Microsoft groups they are in and give the matching roles each time they sign in.

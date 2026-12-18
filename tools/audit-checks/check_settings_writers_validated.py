@@ -74,6 +74,7 @@ EXEMPT = {
     '_core/SecretSettings.php': 'seals secrets that are already stored; never takes a typed value',
     '_core/SettingLimit.php': OWN_CLASS,
     '_core/SsoGroupRoles.php': OWN_CLASS,
+    '_core/SsoGroupGate.php': OWN_CLASS,
     '_core/Site.php': OWN_CLASS,
     '_core/TranscriptRetention.php': OWN_CLASS,
     '_core/WebhookPorts.php': OWN_CLASS,

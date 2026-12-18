@@ -104,6 +104,9 @@ final class SsoSignInProblem
     /** While linking: the identity is not linked, and its e-mail address is a DIFFERENT account's (D-208, #1073). */
     public const EMAIL_ELSEWHERE = 'email_elsewhere';
 
+    /** Microsoft sign-in refused: the person is not in a group on this organisation's sign-in list (`SsoGroupGate`). */
+    public const GROUP_REQUIRED = 'group_required';
+
     /** Said after every signed-in sentence, because it is true of every problem here (see the class docblock). */
     private const SIGNED_IN_TAIL = ' You are still signed in, and nothing on your account has changed.';
 
@@ -175,6 +178,12 @@ final class SsoSignInProblem
         self::EMAIL_ELSEWHERE => [
             'Your sign-in could not be completed. Please try signing in again.',
             'That {provider} account could not be used with your account, because it is not linked to your account and its e-mail address belongs to a different account on this portal. Linking never adds a sign-in to another account or signs you in as it. If both accounts are yours, an administrator can start merging them.',
+        ],
+        // Words are the same whether the person is in no listed group or Microsoft sent no list at all,
+        // so the page reveals nothing about which; the administrator's log holds the reason code.
+        self::GROUP_REQUIRED => [
+            'Your Microsoft account is not on the list of people allowed to sign in to this portal with Microsoft. Please ask an administrator.',
+            'That {provider} account could not be used with your account, because it is not on the list of people this portal allows to sign in with {provider}.',
         ],
     ];
 
