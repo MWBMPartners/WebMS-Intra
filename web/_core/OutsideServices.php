@@ -524,6 +524,17 @@ final class OutsideServices
             'why'       => 'So that you can sign in with an account you already have.',
             'hosts'     => ['login.microsoftonline.com', 'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'],
         ],
+        'mailercloud' => [
+            'name'      => 'Mailercloud newsletter list',
+            'setUp'     => 'organisation',
+            'companies' => 'Mailercloud, an online service for sending newsletters, if this organisation\'s administrator connected it.',
+            'from'      => 'server',
+            'when'      => 'When the mail job runs, for a member who ticked the newsletter choice, and again when they untick it, leave or have their details erased (then they are removed).',
+            'sends'     => 'Only the member\'s e-mail address and which list to put it on. Never a name, a telephone number or anything else. '
+                         . 'Members who have not ticked the newsletter choice are never sent. The organisation\'s key is kept scrambled on this server and is used only to send.',
+            'why'       => 'So the organisation can send its newsletter from Mailercloud to the members who asked for it.',
+            'hosts'     => ['cloudapi.mailercloud.com'],
+        ],
         'email' => [
             'name'      => 'Sending e-mail',
             'setUp'     => 'installation',
@@ -716,8 +727,8 @@ final class OutsideServices
         'chatAlerts' => [
             'name'      => 'Chat alerts (Microsoft Teams, Slack or Google Chat)',
             'setUp'     => 'organisation',
-            'companies' => 'Microsoft (Teams), Slack, or Google (Google Chat), whichever this organisation\'s administrator '
-                         . 'connected a channel of.',
+            'companies' => 'Microsoft (Teams), Slack, Google (Google Chat) or Meta (WhatsApp), whichever this organisation\'s '
+                         . 'administrator connected a channel of.',
             'from'      => 'server',
             'when'      => 'When something the administrator chose happens, such as a new event, a prayer request shared '
                          . 'with everyone, an expense claim waiting for approval or a new visitor, and when the '
@@ -727,7 +738,7 @@ final class OutsideServices
                          . 'title, an amount or anything a person typed, and never the words of a prayer request. The '
                          . 'channel\'s secret address is kept scrambled on this server and is used only to send.',
             'why'       => 'So that the people in a team chat hear about it without opening the portal.',
-            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com'],
+            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com', 'graph.facebook.com'],
         ],
         'offsiteBackup' => [
             'name'      => 'Off-site backup',

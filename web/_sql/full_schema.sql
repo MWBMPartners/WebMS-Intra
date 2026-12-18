@@ -4857,6 +4857,88 @@ ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 INSERT INTO `tblMigrations` (`filename`) VALUES ('380_chat_alerts.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- Chat alerts retry (migration 482): notices kept for another try.
+CREATE TABLE IF NOT EXISTS `tblChatAlertRetry` (
+    `retryID`       INT         NOT NULL AUTO_INCREMENT,
+    `channelID`     INT         NOT NULL,
+    `eventKey`      VARCHAR(40) NOT NULL COMMENT 'A key of ChatAlerts::EVENTS',
+    `kindWord`      VARCHAR(20) NOT NULL DEFAULT '' COMMENT 'One of the fixed kind words, or empty',
+    `countValue`    INT         DEFAULT NULL COMMENT 'A whole number for notices that say how many',
+    `attemptCount`  INT         NOT NULL DEFAULT 1 COMMENT 'Tries made so far',
+    `nextRetryAt`   DATETIME    NOT NULL COMMENT 'A moment, in UTC',
+    `createdAt`     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'A moment, in UTC',
+    PRIMARY KEY (`retryID`),
+    KEY `idx_car_due` (`nextRetryAt`),
+    KEY `idx_car_channel` (`channelID`),
+    CONSTRAINT `fk_car_channel` FOREIGN KEY (`channelID`) REFERENCES `tblChatAlertChannel`(`channelID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('485_chat_alert_retry.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- WhatsApp public messages (migration 483): written, approved by a person, then copied by hand.
+
+CREATE TABLE IF NOT EXISTS `tblWhatsAppPublicPost` (
+    `postID`        INT          NOT NULL AUTO_INCREMENT,
+    `siteID`        INT          NOT NULL DEFAULT 1,
+    `bodyText`      VARCHAR(1000) NOT NULL COMMENT 'The organisation\'s own public message, as written for a WhatsApp community or channel; checked by a person before anybody may copy it',
+    `status`        VARCHAR(12)  NOT NULL DEFAULT 'pending' COMMENT 'pending, approved, rejected or withdrawn',
+    `requestedByID` INT          DEFAULT NULL,
+    `decidedByID`   INT          DEFAULT NULL,
+    `decidedAt`     DATETIME     DEFAULT NULL COMMENT 'A moment, in UTC',
+    `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`postID`),
+    KEY `idx_wapp_site` (`siteID`, `status`),
+    CONSTRAINT `fk_wapp_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`),
+    CONSTRAINT `fk_wapp_requester` FOREIGN KEY (`requestedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_wapp_decider` FOREIGN KEY (`decidedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/whatsapp-public',      'admin/integrations/whatsapp-public/index.php', 1),
+    ('admin/integrations/whatsapp-public/save', 'admin/integrations/whatsapp-public/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'whatsapp.selfApprove', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('486_whatsapp_public_posts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+CREATE TABLE IF NOT EXISTS `tblMailercloudSetup` (
+    `siteID`       INT          NOT NULL,
+    `isActive`     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = the portal may send opted-in members to Mailercloud. Ships 0.',
+    `apiKeySealed` TEXT         DEFAULT NULL COMMENT 'The organisation\'s Mailercloud key, scrambled by SecretSettings; never shown back',
+    `listId`       VARCHAR(60)  NOT NULL DEFAULT '' COMMENT 'The Mailercloud list opted-in members go to',
+    `lastResult`   VARCHAR(20)  NOT NULL DEFAULT '' COMMENT 'One word from Mailercloud::RESULT_WORDS',
+    `lastRunAt`    DATETIME     DEFAULT NULL COMMENT 'A moment, in UTC',
+    `updatedAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`siteID`),
+    CONSTRAINT `fk_mcsetup_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `tblMailercloudMember` (
+    `memberRowID`  INT          NOT NULL AUTO_INCREMENT,
+    `siteID`       INT          NOT NULL,
+    `userID`       INT          NOT NULL,
+    `emailSent`    VARCHAR(255) NOT NULL COMMENT 'The address that was sent to Mailercloud, kept so that exact contact can be removed',
+    `sentAt`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'A moment, in UTC',
+    PRIMARY KEY (`memberRowID`),
+    UNIQUE KEY `uq_mcmember_site_user` (`siteID`, `userID`),
+    CONSTRAINT `fk_mcmember_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`),
+    CONSTRAINT `fk_mcmember_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/mailercloud',      'admin/integrations/mailercloud/index.php', 1),
+    ('admin/integrations/mailercloud/save', 'admin/integrations/mailercloud/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('487_mailercloud_list_sync.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- =============================================================================
 -- Newsletter (migration 093, #269)
 -- =============================================================================

@@ -232,7 +232,31 @@ $show = [
 </section>
 <?php endif; ?>
 
+<section id="mailercloud" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-envelope-open-text me-2 text-primary"></i>Mailercloud (newsletter list)</h2>
+    <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator, at <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/mailercloud'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Integrations, Mailercloud</a>. It ships switched off.</p>
+    <p>Mailercloud is an online service for sending newsletters. If your organisation sends its newsletters from there, the portal can keep one Mailercloud list in step with the members who asked for the newsletter.</p>
+    <ul>
+        <li><strong>Who is added.</strong> Only members who <em>ticked</em> the newsletter choice on their notification preferences. A member who never made the choice is not sent. Only their e-mail address goes to Mailercloud: no name and no telephone number.</li>
+        <li><strong>Who is taken off.</strong> A member who unticks the choice, leaves the organisation, changes their e-mail address (the old one is removed and the new one added), or has their details erased. Switching the page off takes everybody the portal added off the list. This happens at the next run of the mail job (the same scheduled address that sends waiting e-mail), a few dozen people at a time.</li>
+        <li><strong>What it does not do.</strong> If somebody unsubscribes through the link in a Mailercloud newsletter, the portal is not told: they stay ticked in the portal until they untick it there. Changing the list identifier does not move people already added; remove them in Mailercloud if you change lists.</li>
+        <li><strong>The key.</strong> Create it in Mailercloud under Settings, API. The portal keeps it scrambled and never shows it again. "Check the key" asks Mailercloud for the account's lists and changes nothing.</li>
+        <li><strong>Sending the portal's own e-mail through Mailercloud</strong> is a separate thing, and uses the ordinary mail server route on the E-mail page: server <code>smtp-prod.mailrcld.com</code>, port 587, STARTTLS, with the user name and password from Mailercloud's Transactional settings.</li>
+    </ul>
+    <p class="small text-secondary">This was written from Mailercloud's published developer documentation. Nobody has yet tried it against a live Mailercloud account, so check it with a small test list first.</p>
+</section>
+
 <?php if ($show['chat'] === true): ?>
+<section id="whatsapp" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-brands fa-whatsapp me-2 text-success"></i>WhatsApp (urgent team messages, and public messages)</h2>
+    <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Team messages: any administrator, through Chat alerts. Public messages: any administrator can write one; whoever holds "Approve public WhatsApp messages" (shipped to the Announcement Approver role, and administrators) approves it.</p>
+    <p><strong>WhatsApp does not let software post into an existing community, channel or broadcast list.</strong> That is why the portal does two different things.</p>
+    <ul>
+        <li><strong>Urgent messages to a small team.</strong> In Chat alerts choose "WhatsApp group (small team)". It uses WhatsApp's official business service, so you need a WhatsApp business account, a group created through that service (eight people at most), and an access token that may send messages. Paste <code>phone number ID|group ID|access token</code> as the address. Messages cost a small fee each and WhatsApp may ask you to approve message wording first. Only the same short fixed notices as other chat tools are sent, never names or anything a person typed.</li>
+        <li><strong>Public messages for a community or channel.</strong> Open <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/whatsapp-public'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Integrations, Public WhatsApp messages</a>, write the message and send it for approval. A different person approves it (the writer cannot, unless the organisation switched that on). Only then is it shown ready to copy, and you paste it into WhatsApp yourself. The portal sends nothing.</li>
+    </ul>
+</section>
+
 <section id="chat" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-bell me-2 text-primary"></i>Chat alerts (Teams, Slack, Google Chat)</h2>
     <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator, while the Chat alerts app is switched on (it ships off). Switch it on at Admin, Apps.</p>
@@ -271,7 +295,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>The saved address is never shown again; each channel shows only which chat service it points at and when it last sent.</li>
-        <li>Notices are sent as the page finishes, so a slow chat tool never makes anybody wait. A notice that cannot be delivered is missed, not retried.</li>
+        <li>Notices are sent as the page finishes, so a slow chat tool never makes anybody wait. If the chat service could not be reached or was too slow, the notice is tried again a few times over the next hours (by the scheduled webhook retry job) and then dropped; a notice the chat service refuses is not retried.</li>
         <li>If the page says addresses cannot be saved safely, the server has no working key file: ask whoever looks after the server.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>

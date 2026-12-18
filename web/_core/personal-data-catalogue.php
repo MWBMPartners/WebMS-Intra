@@ -983,10 +983,30 @@ return [
                 . 'the reason it is not',
         ],
     ],
+    'tblMailercloudMember' => [
+        'decision' => 'erase',
+        'reason'   => 'Who has been sent to an organisation\'s Mailercloud newsletter list, and the address that was sent, so exactly that contact can be removed again. An erasure first removes the contact at Mailercloud itself (and stops, to be run again, if Mailercloud cannot be reached) and then deletes this row',
+        'columns'  => ['userID', 'emailSent'],
+    ],
+    'tblMailercloudSetup' => [
+        'decision' => 'not-personal',
+        'reason'   => 'An organisation\'s Mailercloud settings: whether syncing is on, the organisation\'s key (kept scrambled) and the list, with the one-word result of the last run. No person\'s details and no account number.',
+        'columns'  => [],
+    ],
     'tblChatAlertChannel' => [
         'decision' => 'not-personal',
         'reason'   => 'A team chat channel an organisation posts short notices into (Chat alerts): the organisation, what the administrator calls the channel, which chat service, the channel\'s secret address (kept scrambled), which notices it gets and the one-word result of the last send. It holds no person\'s details and no account number, and the notices sent are fixed words, counts and a link only. Who added or changed a channel is in the activity log, not here.',
         'columns'  => [],
+    ],
+    'tblChatAlertRetry' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A chat notice waiting for another try (Chat alerts): which channel, which notice key, one fixed kind word, a whole-number count and when to try again. It holds no words a person typed, no address and no account number; the channel\'s own secret address stays on its row. A row is dropped when delivered, after six tries, or when its channel is removed.',
+        'columns'  => [],
+    ],
+    'tblWhatsAppPublicPost' => [
+        'decision' => 'unlink',
+        'reason'   => 'A public message the organisation wrote for a WhatsApp community or channel, and the account numbers of whoever wrote and whoever approved it. The message is the organisation\'s own words meant for the public, so the row stays; the two account numbers are cleared on an erasure.',
+        'columns'  => ['requestedByID', 'decidedByID'],
     ],
     'tblNoticeboardFoyer' => [
         'decision' => 'not-personal',

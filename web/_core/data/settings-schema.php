@@ -217,6 +217,7 @@ $keys = [
     // ── Places ──
     'geo.autoGeocode'          => $tf,
     'geo.addressSuggest'       => $tf,
+    'auth.ssoGroups.installationAllowed' => $tf,
     'geo.cache.retentionDays'  => $int(0, 36500, 'days'),
     'geo.google.apiKey'        => $sec,
     'geo.nominatim.lastCallAt' => $txt(100),
@@ -585,6 +586,8 @@ $keys = [
     'teams.enabled'      => $oz,
     // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
     'chatAlerts.enabled' => $oz,
+    // ── WhatsApp public messages ──
+    'whatsapp.selfApprove' => $oz,
 
     'activityLog.cleanedThrough' => $txt(100),
 ];

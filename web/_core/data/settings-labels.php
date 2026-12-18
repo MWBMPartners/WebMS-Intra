@@ -121,6 +121,7 @@ $groups = [
     'api-docs'        => ['API documentation', 'The page that explains how to use the portal\'s API, and who may read it.'],
     'teams'           => ['Microsoft Teams', 'Creating Microsoft Teams meetings for events, in the account of the person who presses the button.'],
     'chatAlerts'      => ['Chat alerts', 'Posting short notices into a Teams, Slack or Google Chat channel.'],
+    'whatsapp'        => ['WhatsApp public messages', 'Public messages for a WhatsApp community or channel, which a person approves and then copies by hand.'],
 ];
 
 $s = [];
@@ -290,6 +291,7 @@ $s += [
     'auth.password.requireNumber'    => ['Passwords need a number', 'Whether a password must contain a digit.'],
     'auth.password.requireSpecial'   => ['Passwords need a symbol', 'Whether a password must contain a character that is not a letter or number.'],
     'auth.password.requireUppercase' => ['Passwords need a capital letter', 'Whether a password must contain an upper-case letter.'],
+    'whatsapp.selfApprove'           => ['WhatsApp public messages: writer may approve their own', 'Whether the person who writes a public WhatsApp message may also approve it. Off means a different person must approve it. Turn it on only if one person looks after all of it.'],
     'auth.password.selfAdd'          => ['Members may add a password', 'Whether somebody who signs in with Microsoft, Google or a passkey may add a password to their own account.'],
     'auth.passwordReset.tokenExpiry' => ['Password reset link lasts', 'How many minutes a "forgot my password" link works for.'],
     'auth.rateLimit.maxAttempts'           => ['Failed sign-ins allowed per connection', 'How many failed sign-ins one internet connection may make within the time window before it is paused.'],
@@ -382,6 +384,7 @@ $s += [
     'forms.responseRetentionDays' => ['Keep form answers for', 'A number of days intended for clearing out old form answers.' . $unused],
 
     'geo.autoGeocode'          => ['Find map positions automatically', 'Whether the portal looks up the map position of an address by itself when the address is saved.'],
+    'auth.ssoGroups.installationAllowed' => ['Allow sign-in groups for organisations', 'Whether any organisation on this installation may use roles from Microsoft or Google groups. Change it on Admin, Integrations, Sign-in groups, by a global administrator.'],
     'geo.addressSuggest'       => ['Suggest addresses as people type', 'Whether address boxes offer suggestions while somebody types. This sends the half-typed address to an outside company (Photon, which uses OpenStreetMap data); it is on unless a global administrator switches it off.'],
     'geo.cache.retentionDays'  => ['Remember map look-ups for', 'How many days the answer to an address look-up is remembered before it is deleted.'],
     'geo.google.apiKey'        => ['Google Maps key', 'The secret key for looking up addresses with Google.'],

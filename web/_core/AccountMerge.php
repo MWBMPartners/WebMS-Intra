@@ -225,7 +225,7 @@ final class AccountMerge
         //    because its account is closed (`Sms::whyNotThisPerson()`).
         self::KEEP => [
             'tblAccountMergeRequest.requestedByID', 'tblAccountMergeSide.userID', 'tblActivityLogs.userID',
-            'tblAiUsage.userID', 'tblAnnouncements.createdByID', 'tblAnnouncements.updatedByID',
+            'tblAiUsage.userID', 'tblWhatsAppPublicPost.decidedByID', 'tblWhatsAppPublicPost.requestedByID', 'tblMailercloudMember.userID', 'tblAnnouncements.createdByID', 'tblAnnouncements.updatedByID',
             'tblApiKeys.createdByID', 'tblApiKeys.revokedByID', 'tblAssetAudit.actorUserID',
             'tblAssetEventAssignments.assignedByID', 'tblAssetIdentifiers.createdByID',
             'tblAssetKioskTokens.createdByID', 'tblAssetLicenseAssignments.linkedByID',

@@ -267,7 +267,15 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         'public_html/assets/js/file-link-picker.js': 1,
     },
+    'cloudapi.mailercloud.com': {
+        '_core/Mailercloud.php': 2,
+        '_core/OutsideServices.php': 1,
+    },
     'chat.googleapis.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'graph.facebook.com': {
         '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
     },
