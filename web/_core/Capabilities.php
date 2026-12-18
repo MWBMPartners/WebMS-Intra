@@ -236,6 +236,7 @@ final class Capabilities
     public const PHOTOS_STAFF     = 'photos.staff';
     public const PHOTOS_VOLUNTEER = 'photos.volunteer';
     public const PORTAL_CHECK     = 'portal.check';
+    public const WHATSAPP_APPROVE = 'whatsapp.approve';
 
     /**
      * #493 package P1 (the owner, 7 November 2026 — D-077): who may turn an
@@ -1056,6 +1057,26 @@ final class Capabilities
                 . 'Nothing stops working — the page only ever reports.',
             'askedAt' => [
                 'web/_apps/admin/check/index.php',
+            ],
+        ],
+
+        // 💬 WHATSAPP PUBLIC MESSAGES. A message meant for the public (a WhatsApp
+        //    community or channel) must be approved by a person before it is
+        //    shown ready to copy. The portal never sends it itself.
+        self::WHATSAPP_APPROVE => [
+            'label' => 'Approve public WhatsApp messages',
+            'opens' => 'The list of public WhatsApp messages waiting for a decision, and the buttons that approve or '
+                . 'turn down each one. Only an approved message is shown ready to copy.',
+            'standard' => ['announcement_approver'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => false,
+            'emptyMeans' => 'No role will approve public WhatsApp messages. Administrators of this organisation '
+                . 'will still be able to, because this gate lets an administrator in as well. Nothing is sent '
+                . 'either way: approval only makes a message available to copy by hand.',
+            'askedAt' => [
+                'web/_apps/admin/integrations/whatsapp-public/index.php',
+                'web/_apps/admin/integrations/whatsapp-public/save.php',
             ],
         ],
 

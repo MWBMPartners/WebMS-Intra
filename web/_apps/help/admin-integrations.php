@@ -233,6 +233,16 @@ $show = [
 <?php endif; ?>
 
 <?php if ($show['chat'] === true): ?>
+<section id="whatsapp" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-brands fa-whatsapp me-2 text-success"></i>WhatsApp (urgent team messages, and public messages)</h2>
+    <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Team messages: any administrator, through Chat alerts. Public messages: any administrator can write one; whoever holds "Approve public WhatsApp messages" (shipped to the Announcement Approver role, and administrators) approves it.</p>
+    <p><strong>WhatsApp does not let software post into an existing community, channel or broadcast list.</strong> That is why the portal does two different things.</p>
+    <ul>
+        <li><strong>Urgent messages to a small team.</strong> In Chat alerts choose "WhatsApp group (small team)". It uses WhatsApp's official business service, so you need a WhatsApp business account, a group created through that service (eight people at most), and an access token that may send messages. Paste <code>phone number ID|group ID|access token</code> as the address. Messages cost a small fee each and WhatsApp may ask you to approve message wording first. Only the same short fixed notices as other chat tools are sent, never names or anything a person typed.</li>
+        <li><strong>Public messages for a community or channel.</strong> Open <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/whatsapp-public'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Integrations, Public WhatsApp messages</a>, write the message and send it for approval. A different person approves it (the writer cannot, unless the organisation switched that on). Only then is it shown ready to copy, and you paste it into WhatsApp yourself. The portal sends nothing.</li>
+    </ul>
+</section>
+
 <section id="chat" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-bell me-2 text-primary"></i>Chat alerts (Teams, Slack, Google Chat)</h2>
     <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator, while the Chat alerts app is switched on (it ships off). Switch it on at Admin, Apps.</p>

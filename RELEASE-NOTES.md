@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- WhatsApp: Chat alerts can now post the same short notices into a small WhatsApp group (eight people at most) through WhatsApp's official business service, for urgent team messages. WhatsApp does not allow posting into communities, channels or broadcast lists, so a new page, Public WhatsApp messages, lets an administrator write a message for the public, have a different person approve it, and then copy it into WhatsApp by hand. Who may approve is a permission an organisation can give to any role.
+
 - A global administrator can now forbid sign-in groups (roles from Microsoft or Google groups) for every organisation on the installation. Roles already given stay as they are.
 
 - The Users list marks a role that came from a sign-in group with a small icon.

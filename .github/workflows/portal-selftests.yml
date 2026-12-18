@@ -280,6 +280,11 @@ jobs:
           SELFTEST_DB_NAME: selftest_chatretry
         run: php tools/chat-alerts-retry-selftest.php
 
+      # 💬 Public WhatsApp messages: what a message may hold, who may approve (the writer
+      #    may not approve their own unless both levels allow it), and that nothing is sent.
+      - name: 'WhatsApp public messages self-test'
+        run: php tools/whatsapp-public-selftest.php
+
       - name: 'Admin help links self-test'
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/admin-help-selftest.php

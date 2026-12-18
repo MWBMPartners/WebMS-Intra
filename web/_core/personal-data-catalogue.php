@@ -993,6 +993,11 @@ return [
         'reason'   => 'A chat notice waiting for another try (Chat alerts): which channel, which notice key, one fixed kind word, a whole-number count and when to try again. It holds no words a person typed, no address and no account number; the channel\'s own secret address stays on its row. A row is dropped when delivered, after six tries, or when its channel is removed.',
         'columns'  => [],
     ],
+    'tblWhatsAppPublicPost' => [
+        'decision' => 'unlink',
+        'reason'   => 'A public message the organisation wrote for a WhatsApp community or channel, and the account numbers of whoever wrote and whoever approved it. The message is the organisation\'s own words meant for the public, so the row stays; the two account numbers are cleared on an erasure.',
+        'columns'  => ['requestedByID', 'decidedByID'],
+    ],
     'tblNoticeboardFoyer' => [
         'decision' => 'not-personal',
         'reason'   => 'The foyer slideshow\'s secret link, one per organisation (#493 P2b): an organisation, a random '

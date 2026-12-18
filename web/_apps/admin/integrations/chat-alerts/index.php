@@ -157,6 +157,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-12">
                 <label class="form-label" for="ca-address">The address you copied</label>
                 <input class="form-control" id="ca-address" name="address" type="password" autocomplete="off" required spellcheck="false">
+                <div class="form-text"><strong>WhatsApp:</strong> there is no web address. Paste <code>phone number ID|group ID|access token</code> from your WhatsApp business account, joined by vertical bars. The group must be one your business number created through WhatsApp's Groups service (eight people at most); it cannot post into an existing community, channel or broadcast list. Use it for urgent messages to a small team.</div>
                 <div class="form-text">Only addresses that really belong to the chat tool you chose are accepted. It is hidden as you paste it, and it is kept scrambled.</div>
             </div>
             <div class="col-12">

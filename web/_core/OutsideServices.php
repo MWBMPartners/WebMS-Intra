@@ -716,8 +716,8 @@ final class OutsideServices
         'chatAlerts' => [
             'name'      => 'Chat alerts (Microsoft Teams, Slack or Google Chat)',
             'setUp'     => 'organisation',
-            'companies' => 'Microsoft (Teams), Slack, or Google (Google Chat), whichever this organisation\'s administrator '
-                         . 'connected a channel of.',
+            'companies' => 'Microsoft (Teams), Slack, Google (Google Chat) or Meta (WhatsApp), whichever this organisation\'s '
+                         . 'administrator connected a channel of.',
             'from'      => 'server',
             'when'      => 'When something the administrator chose happens, such as a new event, a prayer request shared '
                          . 'with everyone, an expense claim waiting for approval or a new visitor, and when the '
@@ -727,7 +727,7 @@ final class OutsideServices
                          . 'title, an amount or anything a person typed, and never the words of a prayer request. The '
                          . 'channel\'s secret address is kept scrambled on this server and is used only to send.',
             'why'       => 'So that the people in a team chat hear about it without opening the portal.',
-            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com'],
+            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com', 'graph.facebook.com'],
         ],
         'offsiteBackup' => [
             'name'      => 'Off-site backup',

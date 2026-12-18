@@ -345,6 +345,40 @@ $slot = (string) file_get_contents($root . '/web/_apps/rota/slot-save.php');
 check('H12 the rota save announces after the commit, never the person or the duty', strpos($slot, "ChatAlerts::notify('rota.changed'") > strpos($slot, '$db->commit();')
     && preg_match("~notify\\('rota\\.changed',\\s*\\['kind' => \\\$chatKind\\]~", $slot) === 1);
 
+// ── J. WhatsApp as a fourth service (official business service, group of a small team) ──
+echo "J. WhatsApp\n";
+$wa = '1234567890|GROUPabc123=|' . str_repeat('A1_-', 10);
+$waOk = ChatAlerts::checkAddress('whatsapp', $wa);
+check('J01 a phone-number|group|token line is accepted and kept as typed', $waOk['ok'] === true && $waOk['url'] === $wa);
+foreach (['no bars' => 'abc', 'two parts' => '12345|GROUPabc', 'letters in the phone id' => '12ab5|GROUPabc|' . str_repeat('A', 30),
+          'a web address' => 'https://graph.facebook.com/v21.0/1/messages', 'token too short' => '12345|GROUPabc|short',
+          'a slash in the id' => '12/45|GROUPabc|' . str_repeat('A', 30), 'four parts' => '12345|GROUPabc|' . str_repeat('A', 30) . '|x',
+          'a space in the group' => '12345|GROUP abc|' . str_repeat('A', 30)] as $label => $typed) {
+    $r = ChatAlerts::checkAddress('whatsapp', $typed);
+    check('J02 refused: ' . $label, $r['ok'] === false && $r['url'] === '' && $r['reason'] !== '' && str_contains($r['reason'], 'GROUPabc') === false);
+}
+check('J03 a WhatsApp line is not accepted for another service, nor a web address for WhatsApp', ChatAlerts::checkAddress('slack', $wa)['ok'] === false);
+check('J04 the host shown is the business service and never a part of the line', ChatAlerts::hostToShow($wa) === 'graph.facebook.com');
+$waCalls = [];
+ChatAlerts::useTransportForTests(static function (string $url, string $body, array $headers) use (&$waCalls): array {
+    $waCalls[] = [$url, $body, $headers];
+    return ['ok' => true];
+});
+check('J05 a good send answers sent', ChatAlerts::deliver('whatsapp', $wa, $text, $link) === 'sent' && count($waCalls) === 1);
+$waBody = json_decode($waCalls[0][1], true);
+check('J06 it posts to the business service address with the phone id, and the token is NOT in the address or the body',
+    $waCalls[0][0] === 'https://graph.facebook.com/v21.0/1234567890/messages'
+    && str_contains($waCalls[0][0], 'A1_-') === false && str_contains($waCalls[0][1], 'A1_-') === false);
+check('J07 the token travels in the Authorization header', in_array('Authorization: Bearer ' . str_repeat('A1_-', 10), $waCalls[0][2], true) === true);
+check('J08 the body is a group text holding the fixed words and the link',
+    is_array($waBody) === true && ($waBody['recipient_type'] ?? '') === 'group' && ($waBody['to'] ?? '') === 'GROUPabc123='
+    && ($waBody['messaging_product'] ?? '') === 'whatsapp' && ($waBody['type'] ?? '') === 'text'
+    && ($waBody['text']['body'] ?? '') === $text . ' ' . $link);
+$waCalls = [];
+check('J09 a bad line is never sent', ChatAlerts::deliver('whatsapp', '12345|bad', $text) === 'bad-address' && count($waCalls) === 0);
+check('J10 WhatsApp is offered as a service', (ChatAlerts::SERVICES['whatsapp'] ?? '') !== '' && count(ChatAlerts::SERVICES) === 4);
+ChatAlerts::useTransportForTests(static fn (): array => ['ok' => true]);
+
 $card = require $core . 'apps/chat-alerts.php';
 check('G10 the app card ships with its own switch and admin page', ($card['slug'] ?? '') === 'chat-alerts' && ($card['settingKey'] ?? '') === 'chatAlerts.enabled' && ($card['route'] ?? '') === 'admin/integrations/chat-alerts');
 $mig = (string) file_get_contents($root . '/web/_sql/380_chat_alerts.sql');

@@ -584,6 +584,8 @@ $keys = [
     'teams.enabled'      => $oz,
     // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
     'chatAlerts.enabled' => $oz,
+    // ── WhatsApp public messages ──
+    'whatsapp.selfApprove' => $oz,
 
     'activityLog.cleanedThrough' => $txt(100),
 ];

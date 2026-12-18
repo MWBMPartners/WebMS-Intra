@@ -509,6 +509,7 @@ foreach ([
     // pointing at anything at all with every check green. That is #739's worst
     // finding, and it nearly handed the donor list to the wrong role.
     Capabilities::PHOTOS_VOLUNTEER   => 'Cap Volunteer',
+    Capabilities::WHATSAPP_APPROVE   => 'Cap WhatsApp',
     // #477: the read-only "Check this portal" page. Added HERE in the same
     // change that adds it to the registry, for the reason in the comment
     // above — a capability missing from this list and `$shouldShipWith`
@@ -582,6 +583,8 @@ $OTHERS = [
     // what it shows is what a TESTER is most likely to hit and least able to
     // describe, so the narrowest gate would defeat the point.
     Capabilities::PORTAL_CHECK,
+    // Public WhatsApp messages: who approves a message for the public.
+    Capabilities::WHATSAPP_APPROVE,
     // #493 P1 (D-077): who may put an event on the public website.
     Capabilities::WEBSITE_PUBLISH,
     // #493 P3 (D-085): who may set up the public website.
@@ -1551,6 +1554,7 @@ $shouldShipWith = [
     Capabilities::PHOTOS_STAFF       => 'staff',
     // #756 / D-047 — see the note beside `$capHolders`.
     Capabilities::PHOTOS_VOLUNTEER   => 'volunteer',
+    Capabilities::WHATSAPP_APPROVE   => 'announcement_approver',
     // #477: the read-only "Check this portal" page. Ships to `staff` because
     // what it shows is what a TESTER is most likely to hit and least able to
     // describe, so the narrowest gate would defeat the point.

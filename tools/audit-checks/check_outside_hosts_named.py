@@ -271,6 +271,10 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,
     },
+    'graph.facebook.com': {
+        '_core/ChatAlerts.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'hooks.slack.com': {
         '_core/ChatAlerts.php': 1,
         '_core/OutsideServices.php': 1,

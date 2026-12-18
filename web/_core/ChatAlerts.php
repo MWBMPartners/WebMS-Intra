@@ -89,7 +89,20 @@ final class ChatAlerts
         'teams'      => 'Microsoft Teams',
         'slack'      => 'Slack',
         'googlechat' => 'Google Chat',
+        // 💬 WhatsApp is different in kind: there is no incoming-webhook address.
+        //    The portal posts through Meta's official WhatsApp Business Platform
+        //    (the Groups API) into ONE group the organisation's own business
+        //    number created, which holds at most eight people. The "address" is
+        //    one pasted line, `phoneNumberId|groupId|accessToken`, sealed like
+        //    any other. It cannot post into an existing community, channel or
+        //    broadcast list (Meta offers no way), and it is for urgent TEAM
+        //    messages only; public messages go through the approval page.
+        'whatsapp'   => 'WhatsApp group (small team)',
     ];
+
+    /** The one host the WhatsApp business service is reached at, and the version of its address. */
+    public const WHATSAPP_HOST    = 'graph.facebook.com';
+    public const WHATSAPP_VERSION = 'v21.0';
 
     /**
      * What a channel can be told about, by key. Each is OFF for a new channel.
@@ -217,6 +230,14 @@ final class ChatAlerts
         if (strlen($typed) > self::MAX_ADDRESS_LENGTH) {
             return $no('That address is too long to be one of these chat addresses.');
         }
+        if ($service === 'whatsapp') {
+            $parts = self::whatsappParts($typed);
+            if ($parts === null) {
+                return $no('Paste three things from your WhatsApp business account, joined by a vertical bar: the phone number ID, the group ID and the access token, like this: 1234567890|GROUPID|TOKEN. The token needs permission to send messages.');
+            }
+
+            return ['ok' => true, 'url' => $parts['phoneId'] . '|' . $parts['groupId'] . '|' . $parts['token'], 'reason' => ''];
+        }
         $wrong = 'That is not an address ' . self::SERVICES[$service] . ' uses for this. Copy it again from '
             . self::SERVICES[$service] . ' and paste the whole thing.';
         // 🪤 Tricks aimed at a host test: a back slash or a user name before an
@@ -251,9 +272,35 @@ final class ChatAlerts
         return ['ok' => true, 'url' => $normal, 'reason' => ''];
     }
 
+    /**
+     * Split a pasted WhatsApp line into its three parts, or null when any part
+     * is not the shape Meta uses. Strict on purpose: the phone number ID goes
+     * into the address of the request, so only digits are let through.
+     *
+     * @return array{phoneId: string, groupId: string, token: string}|null
+     */
+    public static function whatsappParts(string $typed): ?array
+    {
+        $bits = explode('|', trim($typed));
+        if (count($bits) !== 3) {
+            return null;
+        }
+        [$phone, $group, $token] = array_map('trim', $bits);
+        if (preg_match('/^[0-9]{5,30}$/D', $phone) !== 1
+            || preg_match('/^[A-Za-z0-9_=.@-]{5,200}$/D', $group) !== 1
+            || preg_match('/^[A-Za-z0-9_-]{20,400}$/D', $token) !== 1) {
+            return null;
+        }
+
+        return ['phoneId' => $phone, 'groupId' => $group, 'token' => $token];
+    }
+
     /** Is this (lower-case) host one this service uses? Whole name, or a real sub-name. */
     public static function hostBelongsTo(string $service, string $host): bool
     {
+        if ($service === 'whatsapp') {
+            return $host === self::WHATSAPP_HOST;
+        }
         $rules = match ($service) {
             'teams'      => self::TEAMS_HOSTS,
             'slack'      => self::SLACK_HOSTS,
@@ -277,6 +324,10 @@ final class ChatAlerts
     /** The host name to SHOW for a stored address, or '' (never the secret path). */
     public static function hostToShow(string $address): string
     {
+        // A WhatsApp line is not an address: show the business service's host only.
+        if (preg_match('/^[0-9]{5,30}\|/', $address) === 1) {
+            return self::WHATSAPP_HOST;
+        }
         $parts = parse_url($address);
 
         return is_array($parts) === true ? strtolower((string) ($parts['host'] ?? '')) : '';
@@ -421,11 +472,30 @@ final class ChatAlerts
                 return 'bad-address';
             }
             $headers = ['Content-Type: application/json', 'User-Agent: WebMS-Intra-ChatAlerts/1.0'];
-            $body    = self::payloadFor($service, $text, $url);
-            if (self::$transport !== null) {
-                $answer = (self::$transport)($checked['url'], $body, $headers);
+            $target  = $checked['url'];
+            if ($service === 'whatsapp') {
+                $parts = self::whatsappParts($checked['url']);
+                if ($parts === null) {
+                    return 'bad-address';
+                }
+                $link = self::linkIsUsable($url) === true ? ' ' . $url : '';
+                $body = (string) json_encode([
+                    'messaging_product' => 'whatsapp',
+                    'recipient_type'    => 'group',
+                    'to'                => $parts['groupId'],
+                    'type'              => 'text',
+                    'text'              => ['preview_url' => false, 'body' => $text . $link],
+                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                // The token travels in a header, never in the address.
+                $headers[] = 'Authorization: Bearer ' . $parts['token'];
+                $target    = 'https://' . self::WHATSAPP_HOST . '/' . self::WHATSAPP_VERSION . '/' . $parts['phoneId'] . '/messages';
             } else {
-                $answer = SafeFetch::post($checked['url'], $body, $headers, [
+                $body = self::payloadFor($service, $text, $url);
+            }
+            if (self::$transport !== null) {
+                $answer = (self::$transport)($target, $body, $headers);
+            } else {
+                $answer = SafeFetch::post($target, $body, $headers, [
                     'timeoutSeconds'        => self::TIMEOUT_SECONDS,
                     'connectTimeoutSeconds' => self::CONNECT_SECONDS,
                     'httpsOnly'             => true,

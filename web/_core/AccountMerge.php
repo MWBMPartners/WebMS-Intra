@@ -164,7 +164,7 @@ final class AccountMerge
             // is chosen over teaching each permission check about merged numbers: one place, rather than
             // every page that asks, and a page that forgot would quietly lose the person's right.
             'tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
-            'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblTasks.createdByID',
+            'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblTasks.createdByID', 'tblWhatsAppPublicPost.requestedByID',
         ],
 
         // 🤝 The two copies say the same thing (the same group, role, meeting,
@@ -225,7 +225,7 @@ final class AccountMerge
         //    because its account is closed (`Sms::whyNotThisPerson()`).
         self::KEEP => [
             'tblAccountMergeRequest.requestedByID', 'tblAccountMergeSide.userID', 'tblActivityLogs.userID',
-            'tblAiUsage.userID', 'tblAnnouncements.createdByID', 'tblAnnouncements.updatedByID',
+            'tblAiUsage.userID', 'tblWhatsAppPublicPost.decidedByID', 'tblAnnouncements.createdByID', 'tblAnnouncements.updatedByID',
             'tblApiKeys.createdByID', 'tblApiKeys.revokedByID', 'tblAssetAudit.actorUserID',
             'tblAssetEventAssignments.assignedByID', 'tblAssetIdentifiers.createdByID',
             'tblAssetKioskTokens.createdByID', 'tblAssetLicenseAssignments.linkedByID',
