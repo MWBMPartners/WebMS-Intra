@@ -313,7 +313,8 @@ appended with its real date and a note that it was added later.
 | [D-255](255-address-suggestions-are-an-accepted-use-and-the-terms-will-say-so.md) | 2026-12-17 | D-255 · Address suggestions while typing are an accepted use, and the terms will say so | in force |
 | [D-256](256-address-suggestions-are-on-by-default.md) | 2026-12-17 | D-256 · Address suggestions while typing are on by default | in force |
 | [D-257](257-anonymous-prayer-requests-have-their-own-chat-notice.md) | 2026-12-18 | D-257 · Anonymous prayer requests have their own chat notice | in force |
+| [D-258](258-a-moving-logo-without-a-still-picture-is-accepted-with-a-warning.md) | 2026-12-18 | D-258 · A moving logo with no still picture is accepted, with a warning | in force |
 
-*257 decisions. This index is checked against the folder by
+*258 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
