@@ -739,6 +739,33 @@ if (mkdir($statementDir, 0700, true) === false) {
 }
 define('PORTAL_ROOT', $scratch);
 
+// 📬 Mailercloud (the erasure removes a person's contact from the outside list BEFORE their rows go, and
+//    THROWS when it cannot). The made-up world holds a member row for the person, so the step needs a
+//    key it can open and a web request that answers "removed": both made here, nothing is sent anywhere.
+//    The key file and the two helpers are what bootstrap.php provides in the real portal.
+mkdir($scratch . DIRECTORY_SEPARATOR . '_auth_keys', 0700, true);
+file_put_contents($scratch . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key', 'selftest-mailercloud-key-for-erasure');
+if (function_exists('encrypt_setting') === false) {
+    function encrypt_setting(string $plain): string
+    {
+        $k = sodium_hex2bin(hash('sha256', (string) file_get_contents(PORTAL_ROOT . '/_auth_keys/enc.key')));
+        $n = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+
+        return base64_encode($n . sodium_crypto_secretbox($plain, $n, $k));
+    }
+    function decrypt_setting(string $enc): string
+    {
+        $k = sodium_hex2bin(hash('sha256', (string) file_get_contents(PORTAL_ROOT . '/_auth_keys/enc.key')));
+        $r = base64_decode($enc, true);
+        if ($r === false) {
+            return '';
+        }
+        $p = sodium_crypto_secretbox_open(substr($r, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), substr($r, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), $k);
+
+        return $p === false ? '' : $p;
+    }
+}
+
 // Classes one by one, never through bootstrap.php: this test must not read
 // the portal's real connection file or its encryption key.
 $coreDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR;
@@ -1513,6 +1540,34 @@ function ge_audit(int $requestId): array
  *
  * @return array{person: int, email: string, instructions: array, rows: array, allowed: array<string, true>, demo: array, emailLog: array}
  */
+/**
+ * 📬 Give every organisation that holds a made-up Mailercloud member row a setup with a key the step can
+ * open, and make the outside request answer "removed". Called after each world is built.
+ */
+function ge_mailercloudStandIn(): void
+{
+    global $mysqli;
+    foreach (['SecretSettings', 'SafeFetch', 'Mailercloud'] as $needed) {
+        if (class_exists('Portal\\Core\\' . $needed) === false) {
+            require_once dirname(__DIR__) . '/web/_core/' . $needed . '.php';
+        }
+    }
+    \Portal\Core\Mailercloud::useTransportForTests(static fn (string $m, string $u, string $b, string $k): array => ['ok' => true, 'status' => 200]);
+    $sealed = \Portal\Core\SecretSettings::seal('k-0123456789abcdefghij');
+    if ($sealed === null) {
+        throw new RuntimeException('the self-test could not seal a Mailercloud key');
+    }
+    $mysqli->query('SET FOREIGN_KEY_CHECKS = 0');
+    foreach (ge_q('SELECT DISTINCT siteID FROM tblMailercloudMember') as $one) {
+        $site = (int) $one['siteID'];
+        $stmt = $mysqli->prepare("INSERT INTO tblMailercloudSetup (siteID, isActive, apiKeySealed, listId) VALUES (?, 1, ?, 'list_selftest') ON DUPLICATE KEY UPDATE apiKeySealed = VALUES(apiKeySealed)");
+        $stmt->bind_param('is', $site, $sealed);
+        $stmt->execute();
+        $stmt->close();
+    }
+    $mysqli->query('SET FOREIGN_KEY_CHECKS = 1');
+}
+
 function ge_buildWorld(int $person, string $email, string $name): array
 {
     global $mysqli;
@@ -2352,6 +2407,9 @@ function ge_checkAudit(array $world, array $lines, bool $demoLine, array $failTa
     // the change history (and before the merged-in accounts' details are emptied):
     // the walk empties the addresses they are found by. The made-up worlds hold no
     // such position.
+    // The Mailercloud package: the person's list contact is removed from Mailercloud first (made-up world: a
+    // stand-in answers "removed"; a second run finds nothing held).
+    $expected[] = ['tblMailercloudMember', ['delete', 'none']];
     $expected[] = ['tblGeocodeCache', ['none']];
     $expected[] = ['tblAuditTrail', ['none']];
     $rowsFor = [];
@@ -2395,6 +2453,10 @@ function ge_checkAudit(array $world, array $lines, bool $demoLine, array $failTa
             // donor's name. The made-up ones do not, and have already lost
             // their donor by now, so this instruction finds nothing and must
             // say so.
+            $expected[] = [$table, ['none']];
+        } elseif ($table === 'tblMailercloudMember') {
+            // The Mailercloud step above already removed the person's rows (after taking them out of
+            // the outside list), so the walk's own instruction for this table finds nothing.
             $expected[] = [$table, ['none']];
         } elseif ($action === 'retain') {
             $expected[] = [$table, ['retain']];
@@ -2482,6 +2544,7 @@ $GLOBALS['ge_partStatement'][C] = $controlPartFile;
 $mysqli->query('SET FOREIGN_KEY_CHECKS = 1');
 
 $worldA = ge_buildWorld(P_A, 'pat.erased@selftest.invalid', 'Pat Erased');
+ge_mailercloudStandIn();
 ge_request(REQ_A, P_A, 'pat.erased@selftest.invalid', 'Pat Erased', 'processing', 'Pat rang the office about this.');
 ge_request(REQ_A_DUP, P_A, 'pat.erased@selftest.invalid', 'Pat Erased', 'pending_review');
 ge_request(REQ_A_OLD, P_A, 'pat.old-address@selftest.invalid', 'Pat Erased', 'cancelled', 'Pat changed their mind.');
@@ -2609,8 +2672,8 @@ ge_ok('it reports no failed step, and the number of steps it ran',
     // CHANGED by #1064 round 5: + 2 more when the person has an earlier address
     // (the mail queue and send log searched by it too).
     $resultA['failed'] === 0 && $resultA['changed'] === true
-        && $resultA['steps'] === $instructionCount + 9 + 2 * $worldA['earlier'],
-    json_encode($resultA) . ' (expected steps: ' . ($instructionCount + 9 + 2 * $worldA['earlier']) . ')');
+        && $resultA['steps'] === $instructionCount + 10 + 2 * $worldA['earlier'],
+    json_encode($resultA) . ' (expected steps: ' . ($instructionCount + 10 + 2 * $worldA['earlier']) . ')');
 
 $reqA = ge_one('SELECT * FROM tblErasureRequest WHERE requestID = ?', 'i', [REQ_A]);
 ge_ok('the request row still exists and is "completed"', $reqA !== null && $reqA['status'] === 'completed', json_encode($reqA));
@@ -2744,9 +2807,10 @@ ge_ok('exactly one line per instruction, each for the right table, with the righ
 ge_ok('the number of lines is the instructions, the Demo Data step, the giving-records lines (' . $givingCountA
     // CHANGED by mail package M3: four dedicated lines became five (the mail queue's).
     // CHANGED by #707: five became six (the change history about the person).
-    . ', one per organisation), the six dedicated lines and the closing line',
+    // CHANGED by the Mailercloud package: six became seven (the list contact removed from Mailercloud).
+    . ', one per organisation), the seven dedicated lines and the closing line',
     // CHANGED by #1064 round 5: + 2 when the person has an earlier address.
-    count($auditA) === $instructionCount + 9 + 2 * $worldA['earlier'] + $givingCountA && $givingCountA >= 3,
+    count($auditA) === $instructionCount + 10 + 2 * $worldA['earlier'] + $givingCountA && $givingCountA >= 3,
     count($auditA) . ' lines for ' . $instructionCount . ' instructions and ' . $givingCountA . ' organisations');
 ge_ok('the chain of the audit trail verifies', GdprEraser::verifyAuditChain(REQ_A) === true);
 // CHANGED by roll-out package A2b, in two ways. The giving-records step
@@ -3518,6 +3582,7 @@ ge_ok('the person\'s address written with capitals, and with no space after the 
 ge_section('6', 'A step that fails: recorded, the rest still run, and a second run finishes');
 // =============================================================================
 $worldB = ge_buildWorld(P_B, 'bo.second@selftest.invalid', 'Bo Second');
+ge_mailercloudStandIn();
 ge_request(REQ_B, P_B, 'bo.second@selftest.invalid', 'Bo Second', 'processing', 'Bo asked by letter.');
 $worldB['allowed'][ge_keyText('tblErasureRequest', ['requestID' => REQ_B])] = true;
 $beforeRowsB = [];
@@ -3536,7 +3601,7 @@ ge_ok('the run still ends without an exception, and reports exactly one failed s
     // CHANGED by #707: + 7 became + 8 (the change-history step).
     // CHANGED by #1064 round 5: + 2 when the person has an earlier address.
     is_array($resultB1) === true && $resultB1['failed'] === 1
-        && $resultB1['steps'] === $instructionCount + 9 + 2 * $worldB['earlier'],
+        && $resultB1['steps'] === $instructionCount + 10 + 2 * $worldB['earlier'],
     $resultB1 instanceof Throwable ? get_class($resultB1) . ': ' . $resultB1->getMessage() : json_encode($resultB1));
 $reqB = ge_one('SELECT * FROM tblErasureRequest WHERE requestID = ?', 'i', [REQ_B]);
 ge_ok('the request is back at "pending review" with its account number, name, address and notes all still on it',
@@ -3549,7 +3614,7 @@ ge_ok('the audit trail has a line for EVERY instruction: one "failed", and nothi
     $auditB1Problems === [], implode('; ', array_slice($auditB1Problems, 0, 8)));
 $summary = $auditB1[count($auditB1) - 1] ?? ['details' => ''];
 ge_ok('its last line says how many steps failed and that the request can be run again',
-    str_contains((string) $summary['details'], '1 of ' . ($instructionCount + 9 + 2 * $worldB['earlier']) . ' steps failed')
+    str_contains((string) $summary['details'], '1 of ' . ($instructionCount + 10 + 2 * $worldB['earlier']) . ' steps failed')
     && str_contains((string) $summary['details'], 'back at pending review'), (string) $summary['details']);
 $rowsB1 = ge_checkRows($worldB, $beforeRowsB, ['tblExternalFeedRuns.triggeredByID']);
 ge_ok('the failed table\'s row is untouched, and every other instruction still did its work',
@@ -3597,7 +3662,7 @@ ge_ok('the second run also wrote one line per instruction, most of them "nothing
     // (And one line for the counted envelopes, which is why "- 1" below.)
     // CHANGED by mail package M3: + 5 became + 6 (the mail queue's line).
     // CHANGED by #707: + 6 became + 7 (the change-history step's line).
-    count($auditB2) === $instructionCount + 8 + $givingCountB2 && $givingCountB2 >= 3 && $noneLines > 100
+    count($auditB2) === $instructionCount + 9 + $givingCountB2 && $givingCountB2 >= 3 && $noneLines > 100
     && ($auditB2[count($auditB2) - 1]['action'] ?? '') === 'completed'
     && count(array_filter($auditB2, static fn (array $l): bool => $l['tableName'] === 'GivingRecords'
         && str_contains((string) $l['details'], 'already dealt with by an earlier run')
@@ -3606,7 +3671,7 @@ ge_ok('the second run also wrote one line per instruction, most of them "nothing
     // The expected count printed here said "+ 6" after #707 made the check
     // "+ 7", so a failure here printed a wrong expectation. It prints the
     // number the check really asks for, and the "not overwritten" count.
-    count($auditB2) . ' lines, expected ' . ($instructionCount + 8 + $givingCountB2) . '; "already dealt with ... nothing was overwritten" lines: '
+    count($auditB2) . ' lines, expected ' . ($instructionCount + 9 + $givingCountB2) . '; "already dealt with ... nothing was overwritten" lines: '
     . count(array_filter($auditB2, static fn (array $l): bool => $l['tableName'] === 'GivingRecords'
         && str_contains((string) $l['details'], 'nothing was overwritten'))) . ', expected ' . ($givingCountB2 - 1));
 $lateNow = ge_row($lateLog);
@@ -3670,10 +3735,13 @@ ge_ok('run again with the audit trail working: completed, and the first step is 
     && ($offC === 0 || ((ge_audit(REQ_PC)[4]['tableName'] ?? '') === 'tblMailQueue' && (ge_audit(REQ_PC)[3 + $offC]['tableName'] ?? '') === 'tblEmailLog'))
     // CHANGED by #1067: the remembered map positions come first, also before the
     // walk, then the change history, so the first instruction's line is the seventh.
-    && (ge_audit(REQ_PC)[4 + $offC]['tableName'] ?? '') === 'tblGeocodeCache'
-    && (ge_audit(REQ_PC)[5 + $offC]['tableName'] ?? '') === 'tblAuditTrail'
-    && (ge_audit(REQ_PC)[6 + $offC]['tableName'] ?? '') === (string) $first['table']
-    && in_array(ge_audit(REQ_PC)[6 + $offC]['action'] ?? '', ['anonymise', 'delete'], true),
+    // CHANGED by the Mailercloud package: its list-contact line comes before the map positions,
+    // so the first instruction's line is the eighth.
+    && (ge_audit(REQ_PC)[4 + $offC]['tableName'] ?? '') === 'tblMailercloudMember'
+    && (ge_audit(REQ_PC)[5 + $offC]['tableName'] ?? '') === 'tblGeocodeCache'
+    && (ge_audit(REQ_PC)[6 + $offC]['tableName'] ?? '') === 'tblAuditTrail'
+    && (ge_audit(REQ_PC)[7 + $offC]['tableName'] ?? '') === (string) $first['table']
+    && in_array(ge_audit(REQ_PC)[7 + $offC]['action'] ?? '', ['anonymise', 'delete'], true),
     $resultC2 instanceof Throwable ? $resultC2->getMessage() : json_encode([$resultC2, $reqPc2, ge_audit(REQ_PC)[0] ?? null, ge_audit(REQ_PC)[4] ?? null]));
 
 // =============================================================================

@@ -584,6 +584,15 @@ $keys = [
     'zoom.webhookSecret' => $sec,
     // ── Microsoft Teams (no keys of its own: it uses the Microsoft sign-in app's) ──
     'teams.enabled'      => $oz,
+    // ── Linking files from OneDrive and Google Drive (D-253) ──
+    'fileLinks.enabled'                => $oz,
+    'fileLinks.microsoft.clientID'     => $txt(255),
+    'fileLinks.microsoft.clientSecret' => $sec,
+    'fileLinks.microsoft.tenant'       => $txt(255),
+    'fileLinks.google.clientID'        => $txt(255),
+    'fileLinks.google.clientSecret'    => $sec,
+    'fileLinks.google.apiKey'          => $txt(255),
+    'fileLinks.google.appID'           => $txt(255),
     // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
     'chatAlerts.enabled' => $oz,
     // ── WhatsApp public messages ──
