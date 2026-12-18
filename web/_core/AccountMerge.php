@@ -270,7 +270,7 @@ final class AccountMerge
             'tblSmallGroupMeetings.recordedByID', 'tblSmallGroupMembers.addedByID',
             'tblSmallGroupPlaces.placeEnteredByID', 'tblSmallGroups.createdByID', 'tblSmallGroups.placeEnteredByID',
             'tblSmsMessage.recipientUserID', 'tblSongs.createdByID', 'tblUserDepts.addedByID',
-            'tblUserGroups.addedByID', 'tblUserRoles.grantedByID', 'tblSsoGroupRoleMap.createdByID', 'tblSsoGroupAllow.createdByID', 'tblVenueAgreementFiles.uploadedByID',
+            'tblUserGroups.addedByID', 'tblUserRoles.grantedByID', 'tblSsoGroupRoleMap.createdByID', 'tblSsoGroupAllow.createdByID', 'tblSharedLibrary.createdByID', 'tblVenueAgreementFiles.uploadedByID',
             'tblVenueAgreements.createdByID', 'tblVenueBookingGroups.createdByID', 'tblVenueBookings.createdByID',
             'tblVenueBookings.updatedByID', 'tblVenueImportBatches.createdByID',
             'tblVenueInvoicePayments.recordedByID', 'tblVenueInvoices.createdByID',

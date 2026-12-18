@@ -1410,6 +1410,11 @@ return [
         'reason'   => 'Which directory groups may sign in with Microsoft is the organisation\'s own setting, not a person\'s record. Only the administrator who added a group is named, by number; the number is cut when that account is erased and the list keeps working.',
         'columns'  => ['createdByID'],
     ],
+    'tblSharedLibrary' => [
+        'decision' => 'unlink',
+        'reason'   => 'The SharePoint libraries and Google shared drives an organisation names are its own, not a person\'s record. Only the administrator who added one is named, by number; the number is cut when that account is erased and the list keeps working.',
+        'columns'  => ['createdByID'],
+    ],
     'tblSsoGroupRoleMap' => [
         'decision' => 'unlink',
         'reason'   => 'An organisation\'s own rule: which Microsoft group gives which role. It names no member; only who wrote it (createdByID) is detached.',

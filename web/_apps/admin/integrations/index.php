@@ -418,6 +418,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-gate'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-door-closed me-1" aria-hidden="true"></i>Who may sign in with Microsoft</a>
             &middot;
             <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-address-book me-1" aria-hidden="true"></i>Directory sync: leavers and people not yet invited</a>
+            &middot;
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/shared-libraries'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-book-bookmark me-1" aria-hidden="true"></i>Shared libraries: SharePoint and Google shared drives</a>
         </p>
         <div class="portal-data-list">
             <?php foreach ($ms365OAuthStatus as $item): ?>

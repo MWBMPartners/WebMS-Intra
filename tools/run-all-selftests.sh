@@ -212,6 +212,7 @@ chat-alerts|tools/chat-alerts-selftest.php|-|
 admin-help|tools/admin-help-selftest.php|-|
 sso-group-roles|tools/sso-group-roles-selftest.php|-|
 sso-test-sign-in|tools/sso-test-sign-in-selftest.php|-|
+shared-libraries|tools/shared-libraries-selftest.php|-|
 sso-group-gate|tools/sso-group-gate-selftest.php|selftest_ssogate|
 sso-gate-pages|tools/sso-gate-pages-selftest.php|selftest_ssogatepages|SELFTEST_WEB_PORT=9942
 directory-sync|tools/directory-sync-selftest.php|-|

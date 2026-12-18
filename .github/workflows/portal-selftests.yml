@@ -291,6 +291,10 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/sso-test-sign-in-selftest.php
 
+      - name: 'Shared libraries self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/shared-libraries-selftest.php
+
       # 🗂️ Directory sync from Microsoft Entra ID: reading a page of Graph's answer,
       #    and the plan (never an administrator, never on an empty or halved read,
       #    never past the cap, never against a person switched back on by hand).
