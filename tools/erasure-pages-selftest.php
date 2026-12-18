@@ -4375,13 +4375,13 @@ $m2hPlant = static function (string $from, string $to, string $who, int $uid) us
     return [$applied, $rows];
 };
 // (1) offboarding's old statement (no date): the date check goes red.
-[$p1, $r1] = $m2hPlant('`leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0', '`isActive` = 0', 'root', M2H_GLOBAL);
+[$p1, $r1] = $m2hPlant("SET `leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0 '\n        . 'WHERE `userID` = ? AND `isActive` = 1'", "SET `isActive` = 0 '\n        . 'WHERE `userID` = ? AND `isActive` = 1'", 'root', M2H_GLOBAL);
 $p1Red = $p1 === true && $m2hDate($r1['off'], ORG_A) === null;
 // (2) rehire that does not empty the date: the all-empty check goes red.
 [$p2, $r2] = $m2hPlant('SET `isActive` = 1, `leftAtUtc` = NULL WHERE `userID` = ?\'', 'SET `isActive` = 1 WHERE `userID` = ?\'', 'root', M2H_GLOBAL);
 $p2Red = $p2 === true && $m2hDate($r2['re'], ORG_A) !== null && $m2hDate($r2['re'], ORG_A) !== '(no row)';
 // (3) switch-off without AND isActive = 1: the membership that left long ago is re-dated to now.
-[$p3, $r3] = $m2hPlant(' AND `isActive` = 1\'', '\'', 'root', M2H_GLOBAL);
+[$p3, $r3] = $m2hPlant("`isActive` = 0 '\n        . 'WHERE `userID` = ? AND `isActive` = 1'", "`isActive` = 0 '\n        . 'WHERE `userID` = ?'", 'root', M2H_GLOBAL);
 $p3Red = $p3 === true && $m2hDate($r3['off'], M2H_ORG_X) !== M2H_OLD && $m2hDate($r3['off'], M2H_ORG_X) !== '(no row)';
 ok('M13v each plant is applied to the running copy and goes red: offboarding without the date (A stays empty), a rehire that leaves the date (A keeps one), a switch-off without "AND isActive = 1" (the old date of X is overwritten); and the file is restored exactly',
     $p1Red === true && $p2Red === true && $p3Red === true && (string) file_get_contents($m2hMemPath) === $m2hMemOrig,
