@@ -271,6 +271,10 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/chat-alerts-selftest.php
 
+      - name: 'Admin help links self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/admin-help-selftest.php
+
       # 🔑 Roles from Microsoft sign-in groups: reading the token (including
       #    "too many groups"), and the plan that gives and takes away only what
       #    the portal itself gave. Needs no database and no network.
@@ -285,6 +289,12 @@ jobs:
       - name: 'Directory sync self-test'
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/directory-sync-selftest.php
+
+      # 🔎 Google groups to roles and the Google directory sync (D-260): the key file,
+      #    the signed request, paging, every refusal, the nightly rules. No database, no network.
+      - name: 'Google directory self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/google-directory-selftest.php
 
       # 🔗 Links to files in SharePoint, OneDrive or Google Drive: which addresses
       #    are accepted, the look-alikes that are refused, and that a linked

@@ -22,6 +22,13 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Admin pages now show a "Help for this page" link, for administrators, to the guide that covers that part of Admin.
+
+- The Gift Aid declaration form now suggests addresses as you type, like the other address forms.
+
+- Roles can now come from Google Workspace groups, as they already could from Microsoft groups. A Google administrator makes a read-only "service account" once; the page Admin, Integrations, Google directory explains each step, and the key is stored sealed and never shown again.
+- The directory sync can now read your people list from Google Workspace as well as Microsoft, with the same preview first and the same safety brakes.
+- The directory sync now also runs by itself each night once your hosting company's scheduler calls it (a new job on Admin, Scheduled jobs; each organisation can switch the nightly run off). The night run refuses, and says why, wherever a hand run would be refused.
 - Saving a moving (animated SVG) logo with no still picture now works and shows a note advising a still picture for people who prefer less motion.
 
 - Chat alerts can now announce an anonymous prayer request, through its own notice that is off until an administrator switches it on for a channel. The notice never says it was anonymous and carries no words or name.

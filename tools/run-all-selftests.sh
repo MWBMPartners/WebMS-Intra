@@ -209,8 +209,10 @@ event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
 teams-meetings|tools/teams-meetings-selftest.php|-|
 chat-alerts|tools/chat-alerts-selftest.php|-|
+admin-help|tools/admin-help-selftest.php|-|
 sso-group-roles|tools/sso-group-roles-selftest.php|-|
 directory-sync|tools/directory-sync-selftest.php|-|
+google-directory|tools/google-directory-selftest.php|-|
 document-links|tools/document-links-selftest.php|-|
 qr|tools/qr-selftest.php|-|QRENCODE
 db-server|tools/db-server-selftest.php|-|

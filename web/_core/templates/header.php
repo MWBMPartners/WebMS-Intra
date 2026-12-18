@@ -484,4 +484,16 @@ if (count($breadcrumbs) > 0) {
     echo '</ol>';
     echo '</nav>';
 }
+
+// 🛟 "Help for this page": on an admin address, for administrators, one link to
+//    the guide that covers it (\Portal\Core\AdminHelp is the one list). Words
+//    only, no script. It names a whole guide and never a heading inside one.
+if (defined('PORTAL_CURRENT_ROUTE') === true && \Portal\Core\App::isAdmin() === true) {
+    $adminGuide = \Portal\Core\AdminHelp::guideFor((string) PORTAL_CURRENT_ROUTE);
+    if ($adminGuide !== null) {
+        echo '<p class="small text-end mb-2 portal-admin-help"><a href="'
+            . htmlspecialchars(\Portal\Core\Site::url($adminGuide), ENT_QUOTES, 'UTF-8')
+            . '"><i class="fa-solid fa-circle-question me-1" aria-hidden="true"></i>Help for this page</a></p>';
+    }
+}
 ?>
