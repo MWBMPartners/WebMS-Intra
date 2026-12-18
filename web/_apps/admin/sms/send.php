@@ -48,6 +48,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $body = mb_substr($body, 0, 480);
     }
     $result = Sms::sendCategory($siteId, $category, $body);
+    // 💬 Chat alerts: an emergency or critical-alert broadcast (Sms::NEVER_HELD) is also announced in the
+    //    organisation's chat channels that chose "urgent text". Fixed words only: the text itself is never sent.
+    if (in_array($category, Sms::NEVER_HELD, true) === true) {
+        \Portal\Core\ChatAlerts::notify('urgent.text', [], $siteId);
+    }
     Logger::activity('SmsBroadcast', 'Broadcast to ' . $category . ': ' . $result['sent'] . ' sent, ' . (int) ($result['held'] ?? 0) . ' held for quiet hours', $userId);
     // 🗣️ The sentence used to be "N sent, M skipped", with the held texts
     //    counted as skipped. Since #610 a held text is sent when the person's

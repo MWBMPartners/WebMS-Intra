@@ -56,7 +56,9 @@
  * the web server to close the visitor's connection where it can
  * (`fastcgi_finish_request()`), so a slow chat service never makes somebody
  * wait. There is a short timeout, at most `MAX_CHANNELS_PER_NOTICE` channels
- * are tried for one notice, and nothing is retried: a missed chat notice is a
+ * are tried for one notice. A notice that could not be delivered because the chat
+ * service was unreachable or too slow is kept in `tblChatAlertRetry` and tried again
+ * by the webhook retry job (`retryDue()`); any other failure is not retried. A missed chat notice is a
  * convenience lost, not data lost.
  *
  * WHAT THIS CANNOT DO
@@ -115,6 +117,12 @@ final class ChatAlerts
         'visitor.waiting'  => ['label' => 'A new visitor is waiting for follow-up',
                                'help'  => 'Says how many new visitors are waiting, with a link. No names.',
                                'route' => 'visitors'],
+        'urgent.text'      => ['label' => 'An emergency or critical-alert text message is sent',
+                               'help'  => 'Says that an urgent text message was just sent to the congregation, with a link to the portal. The words of the text are never sent to the chat, only that it went out.',
+                               'route' => ''],
+        'rota.changed'     => ['label' => 'A duty on the rota is added, changed or swapped',
+                               'help'  => 'Says that a duty was added, changed or swapped, with a link to the rota. It does not say which duty, which day or who.',
+                               'route' => 'rota'],
         'service.reminder' => ['label' => 'Events are coming up soon',
                                'help'  => 'Says how many events are coming up soon, with a link to the calendar.',
                                'route' => 'calendar'],
@@ -161,6 +169,21 @@ final class ChatAlerts
 
     /** The fixed "kinds" an event.changed notice may say. */
     private const CHANGE_KINDS = ['cancelled', 'postponed', 'moved'];
+
+    /** Every fixed kind word a notice may carry (events and the rota); the only words a retry row may hold. */
+    private const KIND_WORDS = ['cancelled', 'postponed', 'moved', 'added', 'changed', 'swapped'];
+
+    /** Results worth another try: the chat service could not be reached in time. The rest will not change by waiting. */
+    private const RETRY_WORDS = ['unreachable', 'too-slow', 'failed'];
+
+    /** Tries in all, the first included; then the notice is dropped. */
+    public const MAX_ATTEMPTS = 6;
+
+    /** A notice older than this is no longer news, so it is dropped rather than sent late. */
+    public const RETRY_KEEP_HOURS = 24;
+
+    /** Longest wait between two tries, in seconds (the first wait is 60 and doubles). */
+    public const RETRY_MAX_WAIT = 21600;
 
     /** @var null|\Closure(string, string, list<string>): array{ok: bool, reason: string} */
     private static ?\Closure $transport = null;
@@ -295,6 +318,21 @@ final class ChatAlerts
                 // The SAME words for both: the notice never says a request was
                 // anonymous, and never carries a name or any of its words.
                 return 'A new prayer request was shared.';
+            case 'urgent.text':
+                return 'An urgent text message was just sent to the congregation.';
+            case 'rota.changed':
+                $what = $context['kind'] ?? '';
+                if ($what === 'added') {
+                    return 'A duty was added to the rota.';
+                }
+                if ($what === 'swapped') {
+                    return 'Two people agreed to swap a duty on the rota.';
+                }
+                if ($what === 'changed') {
+                    return 'A duty on the rota was changed.';
+                }
+
+                return 'The rota was changed.';
             case 'expense.waiting':
                 return 'A new expense claim is waiting for approval.';
             case 'visitor.waiting':
@@ -516,6 +554,145 @@ final class ChatAlerts
             $address = SecretSettings::open((string) $row['webhookSealed']);
             $word    = $address === null ? 'not-set-up' : self::deliver((string) $row['service'], $address, $text, $url);
             self::recordResult($db, (int) $row['channelID'], $siteId, $word);
+            if (in_array($word, self::RETRY_WORDS, true) === true) {
+                self::keepForRetry($db, (int) $row['channelID'], $event, $context);
+            }
+        }
+    }
+
+    /**
+     * Keep a notice that could not be delivered, for another try. Stores only the
+     * channel, the notice key, one fixed kind word and a whole number: the words
+     * are built again from those, so nothing a person typed can be kept here.
+     * Never throws; a notice that cannot be kept is simply lost, as before.
+     *
+     * @param array<string, mixed> $context
+     */
+    private static function keepForRetry(\mysqli $db, int $channelId, string $event, array $context): void
+    {
+        try {
+            $kind  = is_string($context['kind'] ?? null) === true && in_array($context['kind'], self::KIND_WORDS, true) === true ? (string) $context['kind'] : '';
+            $count = is_int($context['count'] ?? null) === true && $context['count'] > 0 && $context['count'] < 100000 ? (int) $context['count'] : null;
+            $stmt = $db->prepare(
+                'INSERT INTO `tblChatAlertRetry` (`channelID`, `eventKey`, `kindWord`, `countValue`, `attemptCount`, `nextRetryAt`) '
+                . 'VALUES (?, ?, ?, ?, 1, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 60 SECOND))'
+            );
+            if ($stmt !== false) {
+                $stmt->bind_param('issi', $channelId, $event, $kind, $count);
+                $stmt->execute();
+                $stmt->close();
+            }
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
+     * The retry sweep, called by the webhook retry job. Picks notices whose time has
+     * come, claims each one so two overlapping runs never send it twice, checks the
+     * channel still exists, is switched on and still wants that notice, sends it, and
+     * deletes it when it is delivered, when the failure will not change by waiting,
+     * or after MAX_ATTEMPTS tries. Notices older than RETRY_KEEP_HOURS are dropped.
+     * Never throws.
+     *
+     * @return array{checked: int, delivered: int, retryLater: int, dropped: int}
+     */
+    public static function retryDue(?\mysqli $db = null): array
+    {
+        $out = ['checked' => 0, 'delivered' => 0, 'retryLater' => 0, 'dropped' => 0];
+        try {
+            if ($db === null) {
+                global $mysqli;
+                $db = $mysqli ?? null;
+            }
+            if (($db instanceof \mysqli) === false) {
+                return $out;
+            }
+            $stale = self::RETRY_KEEP_HOURS;
+            $old = $db->prepare('DELETE FROM `tblChatAlertRetry` WHERE `createdAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR)');
+            if ($old !== false) {
+                $old->bind_param('i', $stale);
+                $old->execute();
+                $out['dropped'] += max(0, (int) $old->affected_rows);
+                $old->close();
+            }
+            $res = $db->query(
+                'SELECT r.`retryID`, r.`eventKey`, r.`kindWord`, r.`countValue`, r.`attemptCount`, '
+                . 'c.`channelID`, c.`siteID`, c.`service`, c.`webhookSealed`, c.`eventKeys`, c.`isActive` '
+                . 'FROM `tblChatAlertRetry` r JOIN `tblChatAlertChannel` c ON c.`channelID` = r.`channelID` '
+                . 'WHERE r.`nextRetryAt` <= UTC_TIMESTAMP() ORDER BY r.`nextRetryAt` LIMIT 20'
+            );
+            if ($res === false) {
+                return $out;
+            }
+            $rows = $res->fetch_all(MYSQLI_ASSOC);
+            $res->free();
+            foreach ($rows as $row) {
+                $retryId = (int) $row['retryID'];
+                // Claim: push the time out 15 minutes in ONE statement; only the run that changes the row sends it.
+                $claim = $db->prepare(
+                    'UPDATE `tblChatAlertRetry` SET `nextRetryAt` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE) '
+                    . 'WHERE `retryID` = ? AND `nextRetryAt` <= UTC_TIMESTAMP()'
+                );
+                if ($claim === false) {
+                    continue;
+                }
+                $claim->bind_param('i', $retryId);
+                $claim->execute();
+                $won = $claim->affected_rows === 1;
+                $claim->close();
+                if ($won === false) {
+                    continue;
+                }
+                $out['checked']++;
+                $siteId = (int) $row['siteID'];
+                $event  = (string) $row['eventKey'];
+                $text   = self::messageFor($event, ['kind' => (string) $row['kindWord'], 'count' => $row['countValue'] === null ? null : (int) $row['countValue']]);
+                $wanted = (int) $row['isActive'] === 1
+                    && $text !== ''
+                    && in_array($event, self::splitEvents((string) $row['eventKeys']), true) === true
+                    && AppRegistry::isEnabledForSite('chat-alerts', $siteId) === true;
+                $address = $wanted === true ? SecretSettings::open((string) $row['webhookSealed']) : null;
+                if ($address === null) {
+                    self::dropRetry($db, $retryId);
+                    $out['dropped']++;
+                    continue;
+                }
+                $url  = PortalAddress::absolute((string) (self::EVENTS[$event]['route'] ?? ''), $siteId);
+                $word = self::deliver((string) $row['service'], $address, $text, $url);
+                self::recordResult($db, (int) $row['channelID'], $siteId, $word);
+                $made = (int) $row['attemptCount'] + 1;
+                if ($word === 'sent') {
+                    self::dropRetry($db, $retryId);
+                    $out['delivered']++;
+                } elseif (in_array($word, self::RETRY_WORDS, true) === false || $made > self::MAX_ATTEMPTS) {
+                    self::dropRetry($db, $retryId);
+                    $out['dropped']++;
+                } else {
+                    $wait = min(self::RETRY_MAX_WAIT, 60 * (2 ** ($made - 1)));
+                    $again = $db->prepare(
+                        'UPDATE `tblChatAlertRetry` SET `attemptCount` = ?, `nextRetryAt` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND) WHERE `retryID` = ?'
+                    );
+                    if ($again !== false) {
+                        $again->bind_param('iii', $made, $wait, $retryId);
+                        $again->execute();
+                        $again->close();
+                    }
+                    $out['retryLater']++;
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return $out;
+    }
+
+    private static function dropRetry(\mysqli $db, int $retryId): void
+    {
+        $del = $db->prepare('DELETE FROM `tblChatAlertRetry` WHERE `retryID` = ?');
+        if ($del !== false) {
+            $del->bind_param('i', $retryId);
+            $del->execute();
+            $del->close();
         }
     }
 

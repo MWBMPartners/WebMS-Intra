@@ -271,7 +271,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>The saved address is never shown again; each channel shows only which chat service it points at and when it last sent.</li>
-        <li>Notices are sent as the page finishes, so a slow chat tool never makes anybody wait. A notice that cannot be delivered is missed, not retried.</li>
+        <li>Notices are sent as the page finishes, so a slow chat tool never makes anybody wait. If the chat service could not be reached or was too slow, the notice is tried again a few times over the next hours (by the scheduled webhook retry job) and then dropped; a notice the chat service refuses is not retried.</li>
         <li>If the page says addresses cannot be saved safely, the server has no working key file: ask whoever looks after the server.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>

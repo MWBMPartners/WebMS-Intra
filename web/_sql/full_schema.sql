@@ -4857,6 +4857,25 @@ ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 INSERT INTO `tblMigrations` (`filename`) VALUES ('380_chat_alerts.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- Chat alerts retry (migration 482): notices kept for another try.
+CREATE TABLE IF NOT EXISTS `tblChatAlertRetry` (
+    `retryID`       INT         NOT NULL AUTO_INCREMENT,
+    `channelID`     INT         NOT NULL,
+    `eventKey`      VARCHAR(40) NOT NULL COMMENT 'A key of ChatAlerts::EVENTS',
+    `kindWord`      VARCHAR(20) NOT NULL DEFAULT '' COMMENT 'One of the fixed kind words, or empty',
+    `countValue`    INT         DEFAULT NULL COMMENT 'A whole number for notices that say how many',
+    `attemptCount`  INT         NOT NULL DEFAULT 1 COMMENT 'Tries made so far',
+    `nextRetryAt`   DATETIME    NOT NULL COMMENT 'A moment, in UTC',
+    `createdAt`     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'A moment, in UTC',
+    PRIMARY KEY (`retryID`),
+    KEY `idx_car_due` (`nextRetryAt`),
+    KEY `idx_car_channel` (`channelID`),
+    CONSTRAINT `fk_car_channel` FOREIGN KEY (`channelID`) REFERENCES `tblChatAlertChannel`(`channelID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('482_chat_alert_retry.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- =============================================================================
 -- Newsletter (migration 093, #269)
 -- =============================================================================

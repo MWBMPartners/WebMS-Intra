@@ -22242,6 +22242,20 @@ and the script are. `renderPage()` is pure (given what `events()` and `posters()
   name server changing its answer mid-request (part A3 fakes it exactly as safefetch part E does).
 - Web Push still does not use SafeFetch (it posts to the push service a browser named; unchanged).
 
+### Chat alerts: urgent text, rota and retry ported (migration 482)
+
+A second chat-alerts build (own class, `tblChatAlerts`, address in settings) was made in parallel and closed as PR 1250 once
+the branch's own build (`tblChatAlertChannel`, `notify()` from seven callers) landed. Four things were wanted from it. Ported:
+`urgent.text` (called from `admin/sms/send.php` only for `Sms::NEVER_HELD` categories; **fixed words, the text itself is never sent**,
+which is stricter than the closed build), `rota.changed` (kinds added, changed, swapped; no role, day or name; called after the
+commit in `rota/slot-save.php` and on accept in `rota/swap-respond.php`), and the retry queue. Retry: only `unreachable`,
+`too-slow` and `failed` are kept (`RETRY_WORDS`); a rejection or a refused address will not change by waiting. `tblChatAlertRetry`
+holds the channel, notice key, one fixed kind word and a count, so no words or address can be kept; `retryDue()` is swept by
+`cron/webhook-retry.php` in BOTH its branches (the chat queue is not switched by `webhooks.enabled`), claims a row in one
+conditional UPDATE, re-checks that the channel is active, still chooses the notice and the app is on, and drops after six tries
+or a day. NOT ported: the settings-editor lock (there is no address in settings to lock). Tests: `tools/chat-alerts-selftest.php`
+section H and `tools/chat-alerts-retry-selftest.php` (real database, 14 checks).
+
 ### Come-back addresses and the one judge (#620)
 
 - `Auth::safeRedirectUrl()` is the ONE judge of an address taken from a

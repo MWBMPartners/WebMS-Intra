@@ -988,6 +988,11 @@ return [
         'reason'   => 'A team chat channel an organisation posts short notices into (Chat alerts): the organisation, what the administrator calls the channel, which chat service, the channel\'s secret address (kept scrambled), which notices it gets and the one-word result of the last send. It holds no person\'s details and no account number, and the notices sent are fixed words, counts and a link only. Who added or changed a channel is in the activity log, not here.',
         'columns'  => [],
     ],
+    'tblChatAlertRetry' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A chat notice waiting for another try (Chat alerts): which channel, which notice key, one fixed kind word, a whole-number count and when to try again. It holds no words a person typed, no address and no account number; the channel\'s own secret address stays on its row. A row is dropped when delivered, after six tries, or when its channel is removed.',
+        'columns'  => [],
+    ],
     'tblNoticeboardFoyer' => [
         'decision' => 'not-personal',
         'reason'   => 'The foyer slideshow\'s secret link, one per organisation (#493 P2b): an organisation, a random '

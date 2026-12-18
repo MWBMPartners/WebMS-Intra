@@ -159,7 +159,9 @@ check('B08 any other kind gives the general sentence', ChatAlerts::messageFor('e
 $prayer = ChatAlerts::messageFor('prayer.shared', ['subject' => 'ZED', 'body' => 'ZED']);
 check('B09 a prayer notice says only that one was shared', $prayer === 'A new prayer request was shared.');
 check('B09b the anonymous prayer notice uses the same words and says nothing more', ChatAlerts::messageFor('prayer.anonymous', ['subject' => 'ZED', 'body' => 'ZED']) === 'A new prayer request was shared.');
-check('B10 the offered notices are exactly the approved seven', array_keys(ChatAlerts::EVENTS) === ['event.published', 'event.changed', 'prayer.shared', 'prayer.anonymous', 'expense.waiting', 'visitor.waiting', 'service.reminder']);
+// The owner's approved seven, plus the two ported from the first chat-alerts build at the owner's request
+// (urgent text message sent, rota changed). Pinned WHOLE so a tenth cannot arrive unseen.
+check('B10 the offered notices are exactly the approved seven plus urgent text and rota', array_keys(ChatAlerts::EVENTS) === ['event.published', 'event.changed', 'prayer.shared', 'prayer.anonymous', 'expense.waiting', 'visitor.waiting', 'urgent.text', 'rota.changed', 'service.reminder']);
 
 // ── C. Bodies ────────────────────────────────────────────────────────────
 echo "C. The body sent\n";
@@ -282,6 +284,9 @@ $callers = [
     'web/_apps/calendar/manage/save.php'        => ['event.published', 'event.changed'],
     'web/_apps/admin/calendar/moderate.php'     => ['event.published'],
     'web/_apps/events/api/update.php'           => ['event.published', 'event.changed'],
+    'web/_apps/admin/sms/send.php'              => ['urgent.text'],
+    'web/_apps/rota/slot-save.php'              => ['rota.changed'],
+    'web/_apps/rota/swap-respond.php'           => ['rota.changed'],
 ];
 $seen = [];
 foreach ($callers as $file => $keys) {
@@ -316,6 +321,29 @@ foreach ($callers as $file => $_) {
 }
 check('G09 no caller passes a name, title or subject to notify()',
     preg_match("~ChatAlerts::notify\\([^)]*(subject|name|title|body|email|amount)~i", $notice) !== 1);
+
+// ── H. Urgent text, rota, retry (ported from the first chat-alerts build) ──
+echo "H. Urgent text, rota, retry\n";
+check('H01 urgent text says only that a text went out', ChatAlerts::messageFor('urgent.text', ['body' => 'Fire at the hall', 'count' => 5]) === 'An urgent text message was just sent to the congregation.');
+check('H02 rota words are fixed per kind', ChatAlerts::messageFor('rota.changed', ['kind' => 'added']) === 'A duty was added to the rota.'
+    && ChatAlerts::messageFor('rota.changed', ['kind' => 'swapped']) === 'Two people agreed to swap a duty on the rota.'
+    && ChatAlerts::messageFor('rota.changed', ['kind' => 'changed']) === 'A duty on the rota was changed.');
+check('H03 an unknown rota kind, or a name, falls back and is never echoed', ChatAlerts::messageFor('rota.changed', ['kind' => 'Alice on Sunday']) === 'The rota was changed.');
+check('H04 both new notices are offered, with labels and routes', isset(ChatAlerts::EVENTS['urgent.text'], ChatAlerts::EVENTS['rota.changed'])
+    && ChatAlerts::EVENTS['rota.changed']['route'] === 'rota');
+check('H05 both round-trip through the saved list', ChatAlerts::splitEvents('urgent.text,rota.changed,nonsense') === ['urgent.text', 'rota.changed']);
+check('H06 the retry sweep never throws with no database and reports zeros', ChatAlerts::retryDue(null) === ['checked' => 0, 'delivered' => 0, 'retryLater' => 0, 'dropped' => 0]);
+$retrySrc = $src;
+check('H07 only transient results are kept for another try', preg_match("~RETRY_WORDS\s*=\s*\['unreachable',\s*'too-slow',\s*'failed'\]~", $retrySrc) === 1);
+$mig2 = (string) file_get_contents($root . '/web/_sql/482_chat_alert_retry.sql');
+check('H09 the retry table has no address or text column', preg_match('~`(webhook|address|url|body|text|title)[A-Za-z]*`~i', substr($mig2, (int) strpos($mig2, 'CREATE TABLE'))) !== 1);
+$cron = (string) file_get_contents($root . '/web/_apps/cron/webhook-retry.php');
+check('H10 the webhook retry job sweeps the chat queue in both branches', substr_count($cron, 'ChatAlerts::retryDue(') === 2);
+$smsSrc = (string) file_get_contents($root . '/web/_apps/admin/sms/send.php');
+check('H11 only the never-held SMS categories reach chat', str_contains($smsSrc, "in_array(\$category, Sms::NEVER_HELD, true) === true") === true);
+$slot = (string) file_get_contents($root . '/web/_apps/rota/slot-save.php');
+check('H12 the rota save announces after the commit, never the person or the duty', strpos($slot, "ChatAlerts::notify('rota.changed'") > strpos($slot, '$db->commit();')
+    && preg_match("~notify\\('rota\\.changed',\\s*\\['kind' => \\\$chatKind\\]~", $slot) === 1);
 
 $card = require $core . 'apps/chat-alerts.php';
 check('G10 the app card ships with its own switch and admin page', ($card['slug'] ?? '') === 'chat-alerts' && ($card['settingKey'] ?? '') === 'chatAlerts.enabled' && ($card['route'] ?? '') === 'admin/integrations/chat-alerts');
