@@ -197,5 +197,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <p><a href="<?php echo $e(Site::url('admin/integrations')); ?>" class="btn btn-outline-secondary">Back to Integrations</a></p>
 
+<?php $ssoTestProvider = 'ms365'; $ssoTestReady = $hasId === true && $hasSecret === true && $hasTenant === true; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sso-test-panel.php'; ?>
 <?php $dsWhich = 'microsoft'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'directory-sources.php'; ?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

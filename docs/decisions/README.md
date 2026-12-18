@@ -319,7 +319,8 @@ appended with its real date and a note that it was added later.
 | [D-261](261-directory-sync-waits-before-switching-off-and-stops-at-a-large-change.md) | 2026-12-18 | D-261 · The directory sync waits before switching somebody off, and stops at a large change | in force |
 | [D-262](262-directory-sync-can-make-accounts-only-when-a-person-presses-the-button.md) | 2026-12-18 | D-262 · The directory sync can make accounts, but only when a person presses a button | in force |
 | [D-263](263-sign-in-groups-can-be-forbidden-for-the-whole-installation.md) | 2026-12-18 | D-263 · Sign-in groups can be forbidden for the whole installation | in force |
+| [D-264](264-test-sign-in-button-on-the-microsoft-and-google-guides.md) | 2026-12-18 | D-264 · A "Test sign-in" button on the Microsoft 365 and Google guides | in force |
 
-*263 decisions. This index is checked against the folder by
+*264 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

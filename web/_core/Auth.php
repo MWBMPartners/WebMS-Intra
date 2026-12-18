@@ -2590,6 +2590,14 @@ class Auth
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
 
+        // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
+        //    here, after the state is proven. A test stops after the token is checked and
+        //    never signs in, creates, links or changes anything.
+        $setupTest = SsoSetupTest::take('ms365', App::isAdmin() === true);
+        if (SsoSetupTest::wasTurnedDown() === true) {
+            SsoSetupTest::fail('ms365', 'test_expired', 'The test sign-in ran out of time or no longer matched. Nothing was changed. Start the test again.');
+        }
+
         $code         = $_GET['code'];
         $clientId     = $SETTINGS['auth']['ms365']['enduser']['clientID'];
         $clientSecret = $SETTINGS['auth']['ms365']['enduser']['clientSecret'];
@@ -2653,6 +2661,11 @@ class Auth
         if ($email === '') {
             Logger::errorPlatform('Auth', 'Error', 'NO_EMAIL', 'No email in ID token payload', '');
             self::oauthError(SsoSignInProblem::NO_EMAIL, 'Microsoft');
+        }
+
+        // 🧪 End of a test sign-in (before any account is looked at). Never returns.
+        if ($setupTest === true) {
+            SsoSetupTest::finish(SsoSetupTest::microsoftResult($mysqli, $payload, (string) $tenantId, SsoSetupTest::siteId()));
         }
 
         // 🚪 The sign-in group list: when an organisation has switched it on, only people in a listed
@@ -2955,6 +2968,14 @@ class Auth
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
 
+        // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
+        //    here, after the state is proven. A test stops after the token is checked and
+        //    never signs in, creates, links or changes anything.
+        $setupTest = SsoSetupTest::take('google', App::isAdmin() === true);
+        if (SsoSetupTest::wasTurnedDown() === true) {
+            SsoSetupTest::fail('google', 'test_expired', 'The test sign-in ran out of time or no longer matched. Nothing was changed. Start the test again.');
+        }
+
         $code         = $_GET['code'];
         $clientId     = $SETTINGS['auth']['google']['clientID'];
         $clientSecret = $SETTINGS['auth']['google']['clientSecret'];
@@ -3038,6 +3059,15 @@ class Auth
                 Logger::errorPlatform('Auth', 'Error', 'HD_MISMATCH', 'Google domain mismatch: expected ' . $requiredHd . ', got ' . $tokenHd, '');
                 self::oauthError(SsoSignInProblem::DOMAIN, 'Google');
             }
+        }
+
+        // 🧪 End of a test sign-in (before any account is looked at). Never returns.
+        if ($setupTest === true) {
+            SsoSetupTest::finish([
+                'provider' => 'google',
+                'ok'       => true,
+                'words'    => 'Google accepted the sign-in and the portal could read it. Nothing was changed on your account.',
+            ]);
         }
 
         /* ----------------------- 5. Find or create user -------------------- */
@@ -5349,6 +5379,10 @@ class Auth
     private static function oauthError(string $problem, string $provider, int $httpCode = 400): never
     {
         self::ensureSession();
+        // 🧪 A test sign-in lands back on its guide page, in the same words.
+        if (SsoSetupTest::isActive() === true) {
+            SsoSetupTest::fail(strtolower($provider) === 'microsoft' ? 'ms365' : 'google', $problem, SsoSignInProblem::words($problem, $provider, false));
+        }
         http_response_code($httpCode);
         $signedIn = self::check() === true;
         // #1042: under the sign-in problem's OWN key. It used to be the general

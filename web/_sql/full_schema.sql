@@ -12999,3 +12999,11 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('483_sso_group_gate.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 488_sso_test_sign_in.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/sso-guide/test', 'admin/integrations/sso-guide/test.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('488_sso_test_sign_in.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
