@@ -326,6 +326,15 @@ final class Capabilities
     public const SERVICE_PLANS_EDIT = 'serviceplans.edit';
 
     /**
+     * D-254: who, beside administrators, may link a file from their own
+     * OneDrive or Google Drive into Documents. Ships pointing at
+     * `document_linker`, which migration 338 seeds and grants to NOBODY, so out
+     * of the box only administrators link files (as only they upload). The
+     * installation's own client settings stay a global administrator's.
+     */
+    public const DOCUMENTS_LINK = 'documents.link';
+
+    /**
      * #1221: who, beside administrators, service plan editors and the people
      * presenting in a plan, may watch a service's CONFIDENCE MONITOR (the
      * full-screen clock and the operator's messages). For sound, projection
@@ -354,6 +363,18 @@ final class Capabilities
     public const SETTINGS_SMALL_GROUPS  = 'settings.topic.app.smallgroups';
     public const SETTINGS_RECORDINGS    = 'settings.topic.app.recordings';
     public const SETTINGS_WORSHIP       = 'settings.topic.app.worship';
+
+    /**
+     * D-250 (the owner, 17 December 2026): who, beside administrators, may read
+     * the API documentation: the browsable page at `/api-docs` and, signed in,
+     * the description at `/openapi.json`. Asked in ONE place,
+     * `ApiDescriptionAccess::enforce()`. Ships pointing at `api_user`, held by
+     * nobody (migration 420), so out of the box nothing changes: administrators
+     * and API key holders only, as D-215 said. It only reveals documentation —
+     * the list of API addresses and fields, never anybody's data — so an
+     * organisation's own administrator may hand it out like any other role.
+     */
+    public const API_DOCS               = 'api.docs';
 
     /**
      * Every field an entry in either list MUST declare, in the order the
@@ -1228,6 +1249,30 @@ final class Capabilities
             ],
         ],
 
+        // 🔗 D-254: linking a file from OneDrive or Google Drive into Documents.
+        self::DOCUMENTS_LINK => [
+            'label' => 'Link files into Documents',
+            'opens' => 'Connecting your own OneDrive or Google Drive, choosing a file there and adding a '
+                . 'link to it in the Documents library, and checking again who can open a linked file. '
+                . 'It stores only the link and the title, never the file. It does not allow uploading '
+                . 'files, editing or deleting documents, or changing the installation\'s Microsoft and '
+                . 'Google settings.',
+            'standard' => ['document_linker'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => false,
+            'emptyMeans' => 'No role will link files. Administrators of this organisation will still be '
+                . 'able to, because the gate lets an administrator in as well. Everybody who can open '
+                . 'Documents can still open files already linked.',
+            'askedAt' => [
+                'web/_apps/documents/link/_gate.php',
+                'web/_apps/documents/index.php',
+                'web/_apps/account/integrations/files.php',
+                'web/_apps/account/integrations/files-connect.php',
+                'web/_apps/account/integrations/files-callback.php',
+            ],
+        ],
+
         // #1221: the confidence monitor on its own, for sound, projection and
         // stage teams. See the constant's note: watching only.
         self::SERVICE_CONFIDENCE => [
@@ -1347,6 +1392,30 @@ final class Capabilities
                 . 'still can, and so can anybody named on that page of Settings.',
             'askedAt' => [
                 'web/_core/SettingsAccess.php',
+            ],
+        ],
+
+        // 📚 THE API DOCUMENTATION (D-250). The Swagger UI page and the
+        //    description of every API address and field. Administrators and
+        //    API keys already reach it (D-215); this decides who ELSE does, so
+        //    a developer working for the organisation can read how the API
+        //    works without being made an administrator.
+        self::API_DOCS => [
+            'label' => 'Read the API documentation',
+            'opens' => 'The API documentation page (Swagger UI), which lists every address and field of the '
+                . 'portal\'s API and lets the reader try them out with their own sign-in, and the description of the API '
+                . 'behind it. It never shows anybody\'s data, only how the API works. It does not make or show API keys. '
+                . 'The app can also be switched off altogether in Admin, Apps.',
+            'standard' => ['api_user'],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => false,
+            'emptyMeans' => 'No role will open the API documentation through this setting. Administrators of this '
+                . 'organisation will still be able to read it while the API documentation app is switched on, and so will a program that sends a valid API key '
+                . 'to the description.',
+            'askedAt' => [
+                'web/_core/ApiDescriptionAccess.php',
+                'web/_core/AppRegistry.php',
             ],
         ],
 

@@ -126,6 +126,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (($registry[$slug]['isCore'] ?? false) === true) {
             $flash = 'Core apps cannot be disabled.';
             $flashType = 'danger';
+        } elseif (($registry[$slug]['comingSoon'] ?? false) === true && $action === 'enable') {
+            // 🚧 Not built yet: nothing to switch on. Refused here as well as
+            //    hidden on the card, because a form can be sent without the page.
+            $flash = (string) $registry[$slug]['name'] . ' is coming soon and cannot be switched on yet.';
+            $flashType = 'danger';
         } else {
             $settingKey = (string) $registry[$slug]['settingKey'];
             $value = $action === 'enable' ? '1' : '0';
@@ -257,16 +262,19 @@ $csrf = Auth::csrfToken();
         <?php foreach ($apps as $slug => $meta):
             $enabled = AppRegistry::isEnabled($slug);
             $isCore  = (bool) ($meta['isCore'] ?? false);
+            $comingSoon = ($meta['comingSoon'] ?? false) === true;
         ?>
             <div class="col-md-6 col-lg-4">
-                <div class="card h-100 <?php echo $enabled === true ? 'border-success' : ''; ?>">
+                <div class="card h-100 <?php echo $enabled === true ? 'border-success' : ($comingSoon === true ? 'border-info' : ''); ?>">
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-2">
                             <span style="color:<?php echo htmlspecialchars((string) $meta['color'], ENT_QUOTES, 'UTF-8'); ?>;font-size:1.25rem;margin-right:.5rem;">
                                 <i class="<?php echo htmlspecialchars((string) $meta['icon'], ENT_QUOTES, 'UTF-8'); ?>"></i>
                             </span>
                             <strong><?php echo htmlspecialchars((string) $meta['name'], ENT_QUOTES, 'UTF-8'); ?></strong>
-                            <?php if ($isCore === true): ?>
+                            <?php if ($comingSoon === true): ?>
+                                <span class="badge bg-info text-dark ms-auto"><i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i>Coming soon</span>
+                            <?php elseif ($isCore === true): ?>
                                 <span class="badge bg-secondary ms-auto">Core</span>
                             <?php elseif ($enabled === true): ?>
                                 <span class="badge bg-success ms-auto">Enabled</span>
@@ -286,7 +294,9 @@ $csrf = Auth::csrfToken();
                         // 🔒 No Enable / Disable buttons for somebody who may not
                         //    use them. A courtesy only: the refusal at the top of
                         //    this file is what actually stops the change.
-                        if ($isCore === false && $mayChangePortalWideSettings === true): ?>
+                        if ($comingSoon === true): ?>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" disabled>Not available yet</button>
+                        <?php elseif ($isCore === false && $mayChangePortalWideSettings === true): ?>
                             <form method="post" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">

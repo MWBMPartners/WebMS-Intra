@@ -90,6 +90,21 @@ $visible = static function (string $slug, array $t) use ($isAdmin): array {
 };
 $sections = $visible($current, $topic);
 
+// 🔒 Topics this person cannot open. Somebody who was handed only a page or two
+//    used to see just those and nothing else, so they could not tell whether
+//    the rest did not exist or was kept from them. They are listed now, greyed
+//    and marked with a padlock, with the reason in plain words. Names only: no
+//    answer is shown, and the page itself still refuses (403) if its address
+//    is typed in. An administrator opens every topic, so the list is empty.
+$lockedTopics = [];
+if ($isAdmin === false) {
+    foreach (SettingSchema::topics() as $lockedSlug => $lockedPage) {
+        if (isset($topics[$lockedSlug]) === false && $lockedSlug !== 'advanced') {
+            $lockedTopics[$lockedSlug] = $lockedPage;
+        }
+    }
+}
+
 // The stored rows behind this topic's questions.
 $siteId  = Site::id();
 $wanted  = [];
@@ -173,12 +188,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <i class="<?php echo $h((string) $t['icon']); ?> fa-fw me-2" aria-hidden="true"></i><?php echo $h((string) $t['title']); ?>
                 </a>
             <?php endforeach; ?>
+            <?php foreach ($lockedTopics as $t): ?>
+                <span class="list-group-item portal-settings-locked-topic" aria-disabled="true"
+                      title="Your role does not include this part of Settings. Ask an administrator if you need it.">
+                    <i class="fa-solid fa-lock fa-fw me-2" aria-hidden="true"></i><?php echo $h((string) $t['title']); ?>
+                    <span class="visually-hidden"> (locked: your role does not include this part of Settings)</span>
+                </span>
+            <?php endforeach; ?>
         </nav>
         <form method="get" action="<?php echo $h($settingsUrl); ?>" class="d-flex d-md-none gap-2">
             <label class="visually-hidden" for="settings-topic">Choose a topic</label>
             <select class="form-select" id="settings-topic" name="topic" data-portal-submit-on-change>
                 <?php foreach ($topics as $slug => $t): ?>
                     <option value="<?php echo $h((string) $slug); ?>"<?php echo $slug === $menuCurrent ? ' selected' : ''; ?>><?php echo $h((string) $t['title']); ?></option>
+                <?php endforeach; ?>
+                <?php foreach ($lockedTopics as $t): ?>
+                    <option disabled>&#128274; <?php echo $h((string) $t['title']); ?> (locked)</option>
                 <?php endforeach; ?>
             </select>
             <button type="submit" class="btn btn-outline-secondary">Go</button>
@@ -238,9 +263,27 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($sections as $si => $section):
                 $fields = $section['fields'] ?? [];
                 $links  = $section['links'] ?? [];
+                // 🔒 A section where EVERY question is read-only for this person
+                //    (a whole-installation answer an organisation cannot change)
+                //    wears a padlock in its heading, so nobody opens it hoping
+                //    to change something.
+                $sectionLocked = $fields !== [];
+                foreach ($fields as $lf) {
+                    $lk  = (string) $lf['key'];
+                    $lh  = $rows[strtolower($lk)] ?? [];
+                    if ($isRoot === true || array_key_exists('own', $lh) === true || SettingsAccess::mayAnswer($current, $lk) === true) {
+                        $sectionLocked = false;
+                        break;
+                    }
+                }
                 ?>
-                <details class="card mb-3 portal-settings-section" open>
-                    <summary class="card-header fw-semibold"><?php echo $h((string) $section['title']); ?></summary>
+                <details class="card mb-3 portal-settings-section<?php echo $sectionLocked === true ? ' portal-settings-locked' : ''; ?>" open>
+                    <summary class="card-header fw-semibold">
+                        <?php echo $h((string) $section['title']); ?>
+                        <?php if ($sectionLocked === true): ?>
+                            <span class="badge text-bg-secondary ms-2"><i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Locked for you</span>
+                        <?php endif; ?>
+                    </summary>
                     <div class="card-body">
                     <?php foreach ($fields as $field):
                         $key   = (string) $field['key'];
@@ -261,9 +304,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         ?>
                         <div class="mb-4" id="<?php echo $h($id); ?>">
                         <?php if ($mayEdit === false): ?>
-                            <div class="fw-medium"><?php echo $h((string) $field['q']); ?></div>
-                            <div><?php echo $h($words($key, $drawn)); ?></div>
-                            <div class="form-text">This is set for the whole installation by its administrator.</div>
+                            <div class="portal-settings-locked-field">
+                                <div class="fw-medium"><i class="fa-solid fa-lock me-1 text-body-secondary" aria-hidden="true"></i><?php echo $h((string) $field['q']); ?>
+                                    <span class="badge text-bg-secondary ms-1">Locked for you</span></div>
+                                <div><?php echo $h($words($key, $drawn)); ?></div>
+                                <div class="form-text">This is set for the whole installation by its administrator, so it cannot be changed from here.</div>
+                            </div>
                         <?php else: ?>
                             <input type="hidden" name="was[<?php echo $h($key); ?>]" value="<?php echo $h($drawn); ?>">
                             <?php if (($spec['t'] ?? '') === 'bool' && ($value === $spec['spell'][0] || $value === $spec['spell'][1])): ?>
@@ -273,6 +319,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <input class="form-check-input<?php echo $bad; ?>" type="checkbox" role="switch" id="<?php echo $h($id); ?>-i"
                                            name="<?php echo $h($name); ?>" value="<?php echo $h((string) $spec['spell'][0]); ?>"<?php echo $value === $spec['spell'][0] ? ' checked' : ''; ?>>
                                 </div>
+                            <?php elseif (\Portal\Core\SettingPickers::forKey($key) !== null):
+                                // 🔎 A setting that really names roles, people or a venue: an
+                                //    auto-suggest box (the server still checks the value on Save).
+                                $pickSpec = \Portal\Core\SettingPickers::forKey($key);
+                                $suggestControl = [
+                                    'id' => $id . '-i', 'name' => $name, 'value' => $value,
+                                    'kind' => $pickSpec['kind'], 'multi' => $pickSpec['multi'], 'invalid' => $err !== '',
+                                ];
+                                ?>
+                                <label class="form-label fw-medium" for="<?php echo $h($id); ?>-i"><?php echo $h((string) $field['q']); ?></label>
+                                <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'suggest-control.php'; ?>
                             <?php elseif ($choices !== null || ($spec['t'] ?? '') === 'locale'):
                                 if ($choices === null) {
                                     $choices = [];
@@ -364,6 +421,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     .portal-settings-section:not([open]) > summary { border-bottom: 0; }
     .portal-settings-number { max-width: 16rem; }
     .portal-settings-switch .form-check-input { width: 2.75em; height: 1.5em; }
+    .portal-settings-locked-topic { color: var(--bs-secondary-color); background: var(--bs-tertiary-bg); cursor: not-allowed; }
+    .portal-settings-locked-field { opacity: .8; padding: .5rem .75rem; border-left: .25rem solid var(--bs-secondary-border-subtle); background: var(--bs-tertiary-bg); border-radius: .25rem; }
+    .portal-settings-locked > .card-header { background: var(--bs-tertiary-bg); }
 </style>
 
 <?php

@@ -71,7 +71,7 @@ if ($requestId <= 0 || $action === '') {
 
 // 🔍 Load the row (siteID-scoped — prevents cross-site tampering)
 $stmt = $mysqli->prepare(
-    'SELECT requestID, status, visibility, assignedToUserID FROM tblPrayerRequests '
+    'SELECT requestID, status, visibility, assignedToUserID, isAnonymous FROM tblPrayerRequests '
     // 🛡️ kind = 'request' — defense in depth so this handler can never
     // approve/archive/assign-a-partner-to a Praise (#260) row even if a
     // request is forged with a praise post's requestID; the row simply
@@ -248,6 +248,17 @@ if ($ok === false) {
     //    above, which has already committed.
     if ($action === 'assign' && $assignToUserId !== null && $assignToUserId > 0 && $reassigned === true) {
         PrayerChain::notifyAssignment($siteId, $requestId, $assignToUserId);
+    }
+
+    // 💬 Chat alerts: ONLY a request that has just become shared with
+    //    everyone AND is live, never an anonymous one, and the notice says
+    //    nothing but "a request was shared" (no words, no name). Never throws.
+    $nowStatus     = $newStatus ?? (string) $row['status'];
+    $nowVisibility = $newVisibility ?? (string) $row['visibility'];
+    $becameShared  = $nowStatus === 'active' && $nowVisibility === 'congregation'
+        && ((string) $row['status'] !== 'active' || (string) $row['visibility'] !== 'congregation');
+    if ($becameShared === true && (int) ($row['isAnonymous'] ?? 0) !== 1) {
+        \Portal\Core\ChatAlerts::notify('prayer.shared', [], $siteId);
     }
 }
 

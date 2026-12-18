@@ -603,7 +603,7 @@ $silentFinding = static function (array $f): ?array {
 };
 
 // ⚠️ THE COUNT IS JOBS, NOT TOKENS, AND THAT CHANGED DELIBERATELY (#775
-//    round 3). There are twelve tokens and sixteen jobs, and
+//    round 3). There are eleven tokens and fifteen jobs, and
 //    `maintenance.cronToken` alone covers five — so this finding used to
 //    report ONE while the all-clear beside it said "the 5 with no token …
 //    each is reported above". One page, two numbers for one fact, differing
@@ -611,22 +611,21 @@ $silentFinding = static function (array $f): ?array {
 //    has its own table, and the number an administrator needs is how many
 //    JOBS are dead.
 $fresh = $silentFinding(PortalCheck::run($db, ORG));
-// ⚠️ FOURTEEN, NOT SIXTEEN, AND THAT IS #793 ROUND 1's RULE. `full_schema.sql`
-//    seeds `giving.enabled` as '0' and `directorysync.enabled` as 'false', so
-//    on a fresh install Giving and directory sync are off for every
-//    organisation and their jobs have nothing to do
+// ⚠️ FOURTEEN, NOT FIFTEEN, AND THAT IS #793 ROUND 1's RULE. `full_schema.sql`
+//    seeds `giving.enabled` as '0', so on a fresh install Giving is off for
+//    every organisation and its statements job has nothing to do
 //    (`PortalCheck::JOB_NEEDS_FEATURE`). Typed, not counted from the class.
 check('O3 a fresh install reports every JOB it needs as unable to run, not every token — 14, '
-    . 'because Giving and directory sync ship switched off and their jobs are not needed',
+    . 'because Giving ships switched off and its job is not needed',
     $fresh === null ? -1 : (int) $fresh['count'], 14);
 check('O4 and it is a PROBLEM, not a note',
     $fresh === null ? '' : $fresh['severity'], PortalCheck::PROBLEM);
-// Switch Giving on, as a portal that uses it has it: now fifteen of the sixteen are
-// needed (directory sync stays off). Left on through sections O and P; section Q switches it off again
+// Switch Giving on, as a portal that uses it has it: now all fifteen are
+// needed. Left on through sections O and P; section Q switches it off again
 // and tidyUp() puts the seeded value back.
 setSwitch($db, 'giving.enabled', '1');
 $freshGiving = $silentFinding(PortalCheck::run($db, ORG));
-check('O3b with Giving switched on, 15 of the 16 jobs are reported as unable to run (directory sync is still off)',
+check('O3b with Giving switched on, all 15 jobs are reported as unable to run',
     $freshGiving === null ? -1 : (int) $freshGiving['count'], 15);
 
 // Give every job a token and the finding must go entirely.
@@ -760,14 +759,11 @@ foreach (inArea(PortalCheck::run($db, ORG), 'Scheduled jobs') as $one) {
 }
 check('P4 with every job just finished, the all-clear gives every allowance, as typed here',
     $allClear === null ? '' : $allClear['why'],
-    '15 of the 16 recorded a FINISH inside the time allowed for it. '
+    '15 of the 15 recorded a FINISH inside the time allowed for it. '
     . 'That allowance is set for each job from what it is for and how often it is meant to run: '
     . '15 minutes (the mail queue), 30 minutes (the live-stream push), 45 minutes (2 jobs), '
     . '2 hours (event reminders), 3 hours (4 jobs), 6 hours (feed imports), 36 hours (4 jobs) '
-    . 'and 8 days (giving statements). '
-    . 'Also not counted, because the feature it serves is switched off for every active '
-    . 'organisation here and none of its work is waiting, so there is nothing for it to do: '
-    . ScheduledJobs::JOBS['cron/directory-sync']['whatStops'] . '.');
+    . 'and 8 days (giving statements).');
 $db->query('DELETE FROM `tblScheduledJobRun`');
 
 echo "Q. A job whose app is switched off everywhere is neither a problem nor counted (#793 round 1)\n";
@@ -811,13 +807,13 @@ check('Q2 and the all-clear says it can speak only for the jobs it counts',
     'Every scheduled job this page can speak for has run recently enough.');
 check('Q2b and says, word for word, which job it left out and why',
     $clear === null ? '' : $clear['why'],
-    '14 of the 16 recorded a FINISH inside the time allowed for it. '
+    '14 of the 15 recorded a FINISH inside the time allowed for it. '
     . 'That allowance is set for each job from what it is for and how often it is meant to run: '
     . '15 minutes (the mail queue), 30 minutes (the live-stream push), 45 minutes (2 jobs), '
     . '2 hours (event reminders), 3 hours (4 jobs), 6 hours (feed imports) and 36 hours (4 jobs). '
-    . 'Also not counted, because the features they serve are switched off for every active '
-    . 'organisation here and none of their work is waiting, so there is nothing for them to do: '
-    . 'Sending giving statements, and ' . ScheduledJobs::JOBS['cron/directory-sync']['whatStops'] . '.');
+    . 'Also not counted, because the feature it serves is switched off for every active '
+    . 'organisation here and none of its work is waiting, so there is nothing for it to do: '
+    . 'Sending giving statements.');
 $db->query(
     "UPDATE `tblScheduledJobRun` SET `startedAtUtc` = UTC_TIMESTAMP() - INTERVAL 10 DAY, "
     . "`finishedAtUtc` = UTC_TIMESTAMP() - INTERVAL 10 DAY WHERE `jobKey` = 'cron/giving-statements'"

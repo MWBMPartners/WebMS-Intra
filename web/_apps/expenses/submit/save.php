@@ -762,5 +762,8 @@ $_SESSION['flash_type'] = $told['type'];
 unset($_SESSION[ExpenseRules::DRAFT_SESSION_KEY]);
 // What a second press of the same Submit button is recognised by (see the top).
 $_SESSION['expense_last_submitted'] = ['claimID' => $claimID, 'userID' => $userId, 'siteID' => $siteId, 'token' => hash('sha256', $postedToken)];
+// 💬 Chat alerts: "a claim is waiting for approval" — no amount, no name, no title.
+//    Never throws and never waits (it sends after the page has finished).
+\Portal\Core\ChatAlerts::notify('expense.waiting', [], $siteId);
 header('Location: ' . Router::url('expenses/submit') . '?success=' . $claimID);
 exit();

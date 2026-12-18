@@ -29,10 +29,13 @@
  *
  * WHO CAN SEE THIS PAGE
  * ---------------------
- * Signed-in ADMINISTRATORS only, on every channel (D-215, #1131). A signed-out
- * visitor is sent to the sign-in page and brought back here afterwards; a
- * signed-in person who is not an administrator gets the portal's ordinary 404
- * page. The rule lives in Portal\Core\ApiDescriptionAccess, which the
+ * Signed-in ADMINISTRATORS, and signed-in people holding the permission "Read
+ * the API documentation" (the "API User" role, which an organisation may give
+ * to anybody; D-250), on every channel. A signed-out visitor is sent to the
+ * sign-in page and brought back here afterwards; any other signed-in person
+ * gets the portal's ordinary 404 page, and so does everybody while the "API
+ * documentation" app is switched off in Admin, Apps. The rule lives in
+ * Portal\Core\ApiDescriptionAccess, which the
  * description at /openapi.json asks too. Somebody who holds an API key reads
  * the same description from /openapi.json by sending the key in an
  * `Authorization: Bearer` header; the page ignores keys, because a browser
@@ -71,7 +74,7 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   1.4.0
+ * @version   1.5.0
  * -----------------------------------------------------------------------------
  */
 

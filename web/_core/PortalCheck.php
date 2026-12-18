@@ -96,7 +96,7 @@ final class PortalCheck
      *    is silently doing nothing**, which is knowable from the database and
      *    was reported by nothing until #477.
      *
-     *    Eleven jobs carry their own token so it can be rotated independently;
+     *    Ten jobs carry their own token so it can be rotated independently;
      *    five share `maintenance.cronToken`. The sentence beside each says what
      *    STOPS if it never runs, in terms of what happens to a person — not
      *    what happens to the code.
@@ -116,7 +116,6 @@ final class PortalCheck
         // in `ScheduledJobs::JOBS`. This said "Retrying payment webhooks".
         'webhooks.cron_token' => 'Retrying the webhooks this portal sends, when one failed',
         'workflows.cron_token' => 'Chasing approvals that have timed out',
-        'directorysync.cron_token' => 'Adding and switching off people from the Microsoft 365 or Google directory',
     ];
 
     /**
@@ -169,7 +168,6 @@ final class PortalCheck
     public const JOB_NEEDS_FEATURE = [
         'cron/giving-statements'  => 'giving.enabled',
         'cron/discipleship-sweep' => 'discipleship.enabled',
-        'cron/directory-sync'     => 'directorysync.enabled',
     ];
 
     /**
@@ -825,7 +823,7 @@ final class PortalCheck
         }
 
         // ⚠️ COUNT JOBS, NOT TOKENS, BECAUSE EVERY OTHER NUMBER ON THIS PAGE
-        //    COUNTS JOBS. There are twelve tokens and sixteen jobs, and
+        //    COUNTS JOBS. There are eleven tokens and fifteen jobs, and
         //    `maintenance.cronToken` alone covers five — so with only that one
         //    empty the page said "Some scheduled jobs can never run" with a
         //    count of ONE, beside a sentence saying "the 5 with no token …

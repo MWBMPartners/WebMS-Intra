@@ -169,6 +169,11 @@ if ($stmt !== false) {
             $_SESSION['moderation_result'] = ['type' => 'info', 'words' => 'Rejected. Nothing was sent to the person who suggested it.'];
         }
 
+        if ($action === 'approve') {
+            // 💬 Chat alerts: fixed words and a link only, no event name. Never throws; sends after the page ends.
+            \Portal\Core\ChatAlerts::notify('event.published', [], $siteId);
+        }
+
         // 🪝 Webhook on moderation (#324).
         if (class_exists(\Portal\Core\WebhookDispatcher::class) === true) {
             \Portal\Core\WebhookDispatcher::emit(

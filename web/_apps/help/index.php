@@ -52,315 +52,111 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
-<!-- Help Topic Cards Grid -->
+<?php
+// 🗂️ The topics, under plain headings. `apps` lists the apps a guide is about: the card is shown
+//    only while at least one of them is switched on for this portal, so nobody is pointed at a guide
+//    for something they do not have. An empty list means the guide is about the portal itself and is
+//    always shown. Colours and icons are only decoration.
+$helpIsOn = static fn (string $slug): bool => \Portal\Core\AppRegistry::isEnabled($slug) === true;
+$helpGroups = [
+    'Start here' => [
+        ['getting-started', 'Getting Started', 'fa-rocket', 'primary', 'Logging in, navigating the portal, first-time setup, and personalising your experience.', []],
+        ['signing-in', 'Signing In and Staying Secure', 'fa-right-to-bracket', 'success', 'Passwords, forgotten passwords, two-step sign-in, backup codes and passkeys.', []],
+        ['my-account', 'My Account', 'fa-user-gear', 'info', 'Your profile, language, notifications, privacy choices, and downloading or erasing your data.', []],
+        ['finding-things', 'Finding Your Way Around', 'fa-compass', 'warning', 'The top bar, the Apps menu, the Dashboard and where to search.', []],
+        ['phone-and-offline', 'Phone, App and Offline Use', 'fa-mobile-screen', 'secondary', 'Putting the portal on your phone, and what happens when your connection drops.', []],
+    ],
+    'Calendar, news and people' => [
+        ['calendar', 'Calendar', 'fa-calendar-days', 'primary', 'Viewing events, RSVPing, and subscribing from your own calendar app.', ['calendar']],
+        ['noticeboard', 'Noticeboard', 'fa-thumbtack', 'warning', 'The visual poster wall: seeing posters and, where allowed, adding them.', ['noticeboard']],
+        ['news-and-updates', 'News, Praise and Live Streams', 'fa-bullhorn', 'danger', 'Announcements, newsletters, sharing praise and watching a livestream.', ['announcements', 'newsletter', 'praise', 'livestream']],
+        ['people-and-community', 'People and Community', 'fa-address-book', 'success', 'The directory, milestones and leadership, and what you choose to share.', ['directory', 'milestones', 'leadership']],
+        ['small-groups', 'Small Groups', 'fa-people-group', 'info', 'Groups, classes and Bible studies: joining, meeting rolls, and who sees the meeting address.', ['small-groups']],
+        ['prayer-requests', 'Prayer Requests', 'fa-hands-praying', 'primary', 'Asking for prayer, praying for others, and keeping things private.', ['prayer-requests']],
+        ['translations', 'Translations', 'fa-language', 'secondary', 'Changing your language and translating the things you read.', ['translation']],
+    ],
+    'Serving and planning' => [
+        ['serving-and-planning', 'Serving and Planning', 'fa-clipboard-user', 'success', 'Tasks, the duty roster and swaps, service plans, room booking and attendance.', ['tasks', 'rota', 'service-plans', 'resources', 'attendance', 'worship']],
+        ['venues', 'Venue Bookings', 'fa-building-columns', 'primary', 'Recording bookings of a building you hire, hire agreements and invoices.', ['venues']],
+        ['forms', 'Forms Builder', 'fa-clipboard-list', 'success', 'Building your own forms, publishing them, and reviewing the answers.', ['forms']],
+        ['assets', 'Asset Tracker', 'fa-boxes-stacked', 'info', 'Keeping track of equipment, loans, maintenance and licences.', ['assets']],
+        ['children-visitors-and-care', 'Children, Visitors and Pastoral Care', 'fa-children', 'danger', "Children's check-in, visitor follow-up, discipleship pathways, the decision card and the care register.", ['kids', 'visitors', 'discipleship', 'salvation', 'care']],
+    ],
+    'Files and media' => [
+        ['files-and-media', 'Files, Photos and Recordings', 'fa-folder-open', 'primary', 'Documents, photo albums, recordings and reading plans.', ['documents', 'photos', 'recordings', 'reading-plans']],
+        ['linked-files', 'Linking Files from OneDrive and Google Drive', 'fa-link', 'primary', 'Adding a file from your own OneDrive or Google Drive to Documents as a link, and what the sharing warning means.', ['documents']],
+    ],
+    'Money' => [
+        ['giving-and-pledges', 'Giving and Pledges', 'fa-hand-holding-dollar', 'success', 'Your giving record, year-end statements, Gift Aid and project pledges.', ['giving', 'projects']],
+        ['expenses', 'Expenses', 'fa-receipt', 'success', 'Submitting expense claims, uploading receipts, tracking statuses, and understanding the workflow.', ['expenses']],
+        ['approvals', 'Approvals', 'fa-check-double', 'warning', 'For approvers: reviewing claims, making decisions, and leaving comments.', ['approvals', 'expenses']],
+        ['treasury', 'Treasury', 'fa-money-bill-wave', 'info', 'For treasury staff: recording reimbursements, payment references, and generating PDFs.', ['expenses']],
+        ['reports', 'Reports', 'fa-chart-bar', 'info', 'The ready-made dashboards, and building your own report.', ['reports']],
+    ],
+    'Answers and support' => [
+        ['faq', 'FAQ', 'fa-comments', 'secondary', 'Frequently asked questions covering login issues, expenses, permissions, and more.', []],
+        ['support', 'Getting Support', 'fa-headset', 'secondary', 'How to report a problem, what information to include, and what happens next.', []],
+    ],
+    'For administrators' => [
+        ['admin-first-steps', 'Admin First Steps', 'fa-screwdriver-wrench', 'danger', 'For a brand-new portal: the order to set things up in.', []],
+        ['admin-people-and-roles', 'People, Roles and Access', 'fa-users-gear', 'danger', 'Adding people, inviting them, choosing roles and who can open what, merging duplicates, and leavers.', []],
+        ['admin-settings', 'How Settings Works', 'fa-sliders', 'danger', 'Finding and changing settings, locked items, handing a page to somebody else, and Advanced.', []],
+        ['admin-apps', 'Apps and Organisations', 'fa-cubes', 'danger', 'Switching parts of the portal on and off, and running more than one organisation.', []],
+        ['admin-branding', 'Branding and Logos', 'fa-palette', 'danger', 'Your name, colour and logos, including dark-mode and moving logos.', []],
+        ['admin-sign-in', 'Sign-in and Who Gets In', 'fa-right-to-bracket', 'danger', 'Password rules, two-step sign-in, Microsoft 365 and Google, roles from groups, directory sync.', []],
+        ['admin-integrations', 'Connecting Other Services', 'fa-plug', 'danger', 'E-mail, Microsoft Teams, Zoom, chat alerts and links to SharePoint and Google Drive files.', []],
+        ['admin-api-and-alerts', 'API, Webhooks and Notifications', 'fa-code', 'danger', 'API keys and documentation, webhooks, phone notifications and text messages.', []],
+        ['admin-safety', 'Keeping the Portal Safe', 'fa-life-ring', 'danger', 'Backups, upgrades, scheduled jobs, health pages and the emergency shutdown button.', []],
+        ['admin-privacy', 'Privacy, Keeping Data and Erasure', 'fa-user-shield', 'danger', 'How long things are kept, erasure requests, outside companies and your Privacy page.', []],
+        ['admin-running-the-portal', 'Day-to-Day Running', 'fa-list-check', 'danger', 'A tour of the other administrator screens: moderation, workflows, reports, care and the public website.', []],
+        ['admin', 'Admin Guide', 'fa-gear', 'danger', 'The longer reference: groups and departments, giving records and erasure, SMTP and Microsoft 365 mail, and more.', []],
+        ['calendar-imports', 'Outside Calendars', 'fa-file-import', 'primary', 'For administrators: copying events in from outside calendars.', ['calendar']],
+        ['disaster-recovery', 'Disaster Recovery', 'fa-life-ring', 'warning', 'What to do if something goes badly wrong: backups, restoring, and who to contact.', []],
+    ],
+];
+?>
+<!-- Help Topic Cards, under headings -->
+<?php foreach ($helpGroups as $helpGroupTitle => $helpTopics):
+    // 🪞 The administrator guides describe screens members cannot open, so their cards are shown to
+    //    administrators only. (The pages themselves tell a member who opens one that it is for
+    //    administrators; this is a courtesy, not the lock.)
+    if ($helpGroupTitle === 'For administrators' && \Portal\Core\App::isAdmin() === false) {
+        continue;
+    }
+    $helpShown = array_values(array_filter($helpTopics, static function (array $t) use ($helpIsOn): bool {
+        if ($t[5] === []) {
+            return true;
+        }
+        foreach ($t[5] as $helpAppSlug) {
+            if ($helpIsOn($helpAppSlug) === true) {
+                return true;
+            }
+        }
+        return false;
+    }));
+    if ($helpShown === []) {
+        continue;
+    }
+?>
+<h2 class="h5 mt-5 mb-3"><?php echo htmlspecialchars($helpGroupTitle, ENT_QUOTES, 'UTF-8'); ?></h2>
 <div class="row g-4">
-
-    <!-- Getting Started -->
+    <?php foreach ($helpShown as $helpTopic): ?>
     <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/getting-started'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/' . $helpTopic[0]), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
             <div class="portal-card portal-card-branded h-100 p-4">
                 <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-rocket fa-lg"></i>
+                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-<?php echo htmlspecialchars($helpTopic[3], ENT_QUOTES, 'UTF-8'); ?> bg-opacity-10 text-<?php echo htmlspecialchars($helpTopic[3], ENT_QUOTES, 'UTF-8'); ?>" style="width:48px;height:48px;">
+                        <i class="fa-solid <?php echo htmlspecialchars($helpTopic[2], ENT_QUOTES, 'UTF-8'); ?> fa-lg"></i>
                     </span>
-                    <h5 class="mb-0">Getting Started</h5>
+                    <h5 class="mb-0"><?php echo htmlspecialchars($helpTopic[1], ENT_QUOTES, 'UTF-8'); ?></h5>
                 </div>
-                <p class="text-secondary mb-0 small">Logging in, navigating the portal, first-time setup, and personalising your experience.</p>
+                <p class="text-secondary mb-0 small"><?php echo htmlspecialchars($helpTopic[4], ENT_QUOTES, 'UTF-8'); ?></p>
             </div>
         </a>
     </div>
-
-    <!-- Expenses -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/expenses'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-10 text-success" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-receipt fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Expenses</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Submitting expense claims, uploading receipts, tracking statuses, and understanding the workflow.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Approvals -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/approvals'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-10 text-warning" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-check-double fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Approvals</h5>
-                </div>
-                <p class="text-secondary mb-0 small">For approvers: reviewing claims, making decisions, and leaving comments.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Treasury -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/treasury'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-10 text-info" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-money-bill-wave fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Treasury</h5>
-                </div>
-                <p class="text-secondary mb-0 small">For treasury staff: recording reimbursements, payment references, and generating PDFs.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Admin -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-danger bg-opacity-10 text-danger" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-gear fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Admin Guide</h5>
-                </div>
-                <p class="text-secondary mb-0 small">For administrators: managing settings, user roles, Gatekeeper access, and viewing logs.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Calendar -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-calendar-days fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Calendar</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Seven view modes (day / week / month / year planner / list), date navigation, filters, and admin tools for categories and month themes.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Prayer Requests -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/prayer-requests'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-10 text-success" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-hands-praying fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Prayer Requests</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Submitting prayer requests, choosing visibility, anonymous submissions, and the moderation lifecycle.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Noticeboard -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/noticeboard'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-10 text-info" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-thumbtack fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Noticeboard</h5>
-                </div>
-                <p class="text-secondary mb-0 small">The visual poster wall — Canva, image, video and text posters, weekday scheduling, styling, and QR sharing.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Asset Tracker -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/assets'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-10 text-success" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-boxes-stacked fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Asset Tracker</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Adding assets, ownership, lending and borrowing, maintenance logs, licences, printed labels, and the public lost-and-found page.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Small Groups -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/small-groups'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-10 text-info" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-people-group fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Small Groups</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Groups and classes, member roles, join requests, meeting rolls, and the optional Attendance headcount link.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Outside Calendars (#514 part 8). Its link comes from Site::url(), so it
-         keeps the organisation's own address prefix. -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/calendar-imports'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-rss fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Outside Calendars</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Copying events in from a published calendar, who sees them, choices, rules, approval, and API keys.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Translations & Languages -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/translations'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-globe fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Translations</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Changing your language, contributing translations, and managing multilingual support.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- FAQ -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/faq'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-10 text-secondary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-comments fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">FAQ</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Frequently asked questions covering login issues, expenses, permissions, and more.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- ⚠️ These six guides already existed and already had working addresses,
-         but nothing on this page linked to them, so nobody could find them
-         unless they knew the address by heart. Added 2026-09-07. -->
-
-    <!-- Venue Bookings -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/venues'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-building-columns fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Venue Bookings</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Recording bookings of a building you hire, hire agreements, invoices, and the "is it booked?" warnings on the calendar.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Directory sync -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-10 text-info" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-people-arrows fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Directory sync</h5>
-                </div>
-                <p class="text-secondary mb-0 small">For administrators: keeping accounts in step with your Microsoft 365 or Google Workspace directory, with a preview first.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Forms Builder -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/forms'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-10 text-success" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-clipboard-list fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Forms Builder</h5>
-                </div>
-                <p class="text-secondary mb-0 small">Building your own forms, publishing them inside the portal or as a public link, and reviewing the answers people send.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Reports -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/reports'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-info bg-opacity-10 text-info" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-chart-bar fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Reports</h5>
-                </div>
-                <p class="text-secondary mb-0 small">The ready-made dashboards, and building your own report by choosing columns, filters and totals.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Admin First Steps -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin-first-steps'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-danger bg-opacity-10 text-danger" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-screwdriver-wrench fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Admin First Steps</h5>
-                </div>
-                <p class="text-secondary mb-0 small">For a brand-new portal: the order to set things up in, so nothing is missed before you invite anyone.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Disaster Recovery -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/disaster-recovery'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-warning bg-opacity-10 text-warning" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-life-ring fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Disaster Recovery</h5>
-                </div>
-                <p class="text-secondary mb-0 small">What to do if something goes badly wrong — backups, restoring, and who to contact.</p>
-            </div>
-        </a>
-    </div>
-
-    <!-- Getting Support -->
-    <div class="col-12 col-sm-6 col-lg-4">
-        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/support'), ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none text-reset">
-            <div class="portal-card portal-card-branded h-100 p-4">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-secondary bg-opacity-10 text-secondary" style="width:48px;height:48px;">
-                        <i class="fa-solid fa-headset fa-lg"></i>
-                    </span>
-                    <h5 class="mb-0">Getting Support</h5>
-                </div>
-                <p class="text-secondary mb-0 small">How to report a problem, what information to include, and what happens next.</p>
-            </div>
-        </a>
-    </div>
-
+    <?php endforeach; ?>
 </div>
+<?php endforeach; ?>
 
 <!-- Need more help -->
 <div class="card mt-5 border-0 bg-body-tertiary">

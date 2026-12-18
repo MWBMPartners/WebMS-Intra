@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\DocumentLinks;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
@@ -78,6 +79,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $eventId = null;
         }
+    }
+
+    // 🔗 A LINK to a file kept in SharePoint, OneDrive or Google Drive instead of an upload.
+    //    Nothing is fetched and nothing is copied: DocumentLinks::check() judges the typed text only,
+    //    and the row stores the tidied address. fileName / filePath stay '' (NOT NULL columns, no file
+    //    on disk) and fileSize 0. Visibility is the ordinary tblDocuments rule: the same row, the same queries.
+    if (($_POST['mode'] ?? 'file') === 'link') {
+        $judged = DocumentLinks::check((string) ($_POST['linkUrl'] ?? ''));
+        if ($judged['ok'] !== true) {
+            $_SESSION['flash_msg']  = $judged['why'];
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('documents/upload'));
+            exit();
+        }
+        if ($title === '') {
+            $title = DocumentLinks::defaultTitle($judged['service']);
+        }
+        $title = mb_substr($title, 0, 255);
+        $stmt = $mysqli->prepare(
+            'INSERT INTO tblDocuments (siteID, categoryID, eventID, kind, linkUrl, linkService, title, description, fileName, filePath, fileSize, mimeType, uploadedByID) '
+            . "VALUES (?, ?, ?, 'link', ?, ?, ?, ?, '', '', 0, NULL, ?)"
+        );
+        if ($stmt === false) {
+            $_SESSION['flash_msg']  = 'The link could not be saved.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('documents/upload'));
+            exit();
+        }
+        $linkUrl = $judged['url'];
+        $linkSvc = $judged['service'];
+        $stmt->bind_param('iiissssi', $siteId, $categoryId, $eventId, $linkUrl, $linkSvc, $title, $description, $userId);
+        $saved = $stmt->execute();
+        $stmt->close();
+        if ($saved !== true) {
+            $_SESSION['flash_msg']  = 'The link could not be saved.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('documents/upload'));
+            exit();
+        }
+        // Numbers and the service name only: the address and title are never logged.
+        Logger::activity('DocumentLinked', 'Added a ' . DocumentLinks::serviceName($linkSvc) . ' link to the library', $userId);
+        $_SESSION['flash_msg']  = 'Link added to the library.';
+        $_SESSION['flash_type'] = 'success';
+        header('Location: ' . Site::url('documents'));
+        exit();
     }
 
     // 🔍 Validate file
@@ -191,24 +237,55 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <!-- 📤 Upload Form -->
-<h1 class="mb-4"><i class="fa-solid fa-upload me-2"></i>Upload Document</h1>
+<h1 class="mb-4"><i class="fa-solid fa-upload me-2"></i>Add a Document</h1>
 
 <div class="card">
     <div class="card-body">
         <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
-            <div class="mb-3">
+            <!-- 🔗 Two ways to add a document: keep a copy here, or link to the original. -->
+            <div class="mb-3" role="radiogroup" aria-label="How to add the document">
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="mode" id="modeFile" value="file" checked>
+                    <label class="form-check-label" for="modeFile">Upload a file <small class="text-muted">(the portal keeps a copy)</small></label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="mode" id="modeLink" value="link">
+                    <label class="form-check-label" for="modeLink">Link to a file in SharePoint or Google Drive <small class="text-muted">(the file stays where it is)</small></label>
+                </div>
+            </div>
+
+            <div class="mb-3" id="fileBox">
                 <label for="document" class="form-label">File <span class="text-danger">*</span></label>
                 <input type="file" class="form-control" id="document" name="document" required
                        accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/*,text/plain,text/csv">
                 <small class="text-muted">Maximum size: <?php echo round($maxSize / 1048576, 1); ?> MB · iOS users will see Photo Library + Files alongside the file picker.</small>
             </div>
 
+            <div class="mb-3" id="linkBox" hidden>
+                <label for="linkUrl" class="form-label">Share link <span class="text-danger">*</span></label>
+                <input type="url" class="form-control" id="linkUrl" name="linkUrl" maxlength="1000" disabled
+                       placeholder="https://…">
+                <div class="form-text">
+                    Paste the share link of a file or folder in <strong>SharePoint</strong>, <strong>OneDrive</strong> or <strong>Google Drive</strong>.
+                    <ul class="mb-1 mt-1">
+                        <li><strong>SharePoint or OneDrive:</strong> open the file, choose <em>Share</em>, then <em>Copy link</em>.</li>
+                        <li><strong>Google Drive:</strong> right-click the file, choose <em>Share</em>, then <em>Copy link</em>.</li>
+                    </ul>
+                    The portal only keeps the link. It does not copy the file and cannot change who is allowed to open it over there.
+                    <strong>People also need access in SharePoint or Google Drive itself</strong>: showing the link in the portal does not give them that.
+                    Choose a sharing setting that suits the people who should open it.
+                    A pasted link is <strong>not checked</strong> either: the portal cannot tell who can open it.
+                    To have the portal check this and warn you when the file is not shared widely enough, use
+                    <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>">Link a file from your own account</a> instead.
+                </div>
+            </div>
+
             <div class="mb-3">
                 <label for="title" class="form-label">Title</label>
                 <input type="text" class="form-control" id="title" name="title" maxlength="255"
-                       placeholder="Leave blank to use filename">
+                       placeholder="Leave blank to use the file name (or the service name for a link)">
             </div>
 
             <div class="mb-3">
@@ -240,13 +317,40 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-primary">
-                    <i class="fa-solid fa-upload me-1"></i>Upload
+                    <i class="fa-solid fa-upload me-1"></i>Save
                 </button>
                 <a href="<?php echo htmlspecialchars(Site::url('documents'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>
     </div>
 </div>
+
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+// 🔀 Show the file picker or the link box, and only require the one that is showing.
+document.addEventListener('DOMContentLoaded', function () {
+    var modeLink = document.getElementById('modeLink');
+    var modeFile = document.getElementById('modeFile');
+    var fileBox = document.getElementById('fileBox');
+    var linkBox = document.getElementById('linkBox');
+    var fileIn = document.getElementById('document');
+    var linkIn = document.getElementById('linkUrl');
+    if (!modeLink || !modeFile || !fileBox || !linkBox || !fileIn || !linkIn) {
+        return;
+    }
+    function apply() {
+        var isLink = modeLink.checked;
+        fileBox.hidden = isLink;
+        linkBox.hidden = !isLink;
+        fileIn.disabled = isLink;
+        fileIn.required = !isLink;
+        linkIn.disabled = !isLink;
+        linkIn.required = isLink;
+    }
+    modeLink.addEventListener('change', apply);
+    modeFile.addEventListener('change', apply);
+    apply();
+});
+</script>
 
 <?php
 // 📄 Include shared footer template

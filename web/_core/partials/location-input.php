@@ -47,6 +47,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\Geocoder;
 use Portal\Core\What3Words;
 
 if (function_exists('portal_location_input') === false) {
@@ -122,9 +123,21 @@ if (function_exists('portal_location_input') === false) {
             $showCountry = $showField('countryCode') && (bool) ($cfg['showCountry'] ?? true);
 
             if ($showField('line1') === true) {
+                // 💡 Address suggestions (only while a global administrator has
+                //    switched them on): the first line gets a suggestion list, and
+                //    choosing one fills the other address boxes and the position.
+                $suggest = Geocoder::suggestEnabled() === true;
                 echo '<div class="col-12 ' . ($showLine2 === true ? 'col-md-6' : '') . '">'
                     . '<label class="' . $lblClass . '" for="' . $name('line1') . '">' . $esc(t('location.address_line1')) . '</label>'
-                    . '<input type="text" class="' . $ctrlClass . '" id="' . $name('line1') . '" name="' . $name('line1') . '" maxlength="255" value="' . $val('line1') . '">'
+                    . '<input type="text" class="' . $ctrlClass . '" id="' . $name('line1') . '" name="' . $name('line1') . '" maxlength="255" value="' . $val('line1') . '"'
+                    . ($suggest === true
+                        ? ' data-address-suggest autocomplete="off" list="' . $name('line1') . '_suggest"'
+                            . ' data-s-city="' . $name('city') . '" data-s-region="' . $name('region') . '"'
+                            . ' data-s-postcode="' . $name('postcode') . '" data-s-country="' . $name('countryCode') . '"'
+                            . ' data-s-lat="' . $name('lat') . '" data-s-lng="' . $name('lng') . '"'
+                        : '')
+                    . '>'
+                    . ($suggest === true ? '<datalist id="' . $name('line1') . '_suggest"></datalist>' : '')
                     . '</div>';
             }
 

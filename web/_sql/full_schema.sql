@@ -379,6 +379,25 @@ CREATE TABLE IF NOT EXISTS `tblUserSites` (
 COMMENT='Maps users to sites with per-site admin role flags (4-tier hierarchy).';
 
 
+-- 🖼️ tblSiteLogos — an organisation's uploaded logos (migration 350)
+CREATE TABLE IF NOT EXISTS `tblSiteLogos` (
+    `siteLogoID`    INT         NOT NULL AUTO_INCREMENT,
+    `siteID`        INT         NOT NULL COMMENT 'FK → tblSites.siteID',
+    `shape`         VARCHAR(10) NOT NULL COMMENT 'square | wide | signin',
+    `mode`          VARCHAR(10) NOT NULL COMMENT 'normal | dark | cb | still',
+    `fileName`      VARCHAR(64) NOT NULL COMMENT 'Stored name in _uploads/brand: 32 hex characters and an extension',
+    `isAnimated`    TINYINT(1)  NOT NULL DEFAULT 0 COMMENT '1 = animated SVG or APNG',
+    `stillFileName` VARCHAR(64) NULL DEFAULT NULL COMMENT 'For an APNG: the still picture made from it at upload. NULL otherwise',
+    `updatedAt`     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`siteLogoID`),
+    UNIQUE KEY `uq_sitelogo` (`siteID`, `shape`, `mode`),
+    KEY `idx_sitelogo_file` (`fileName`),
+    CONSTRAINT `fk_sitelogo_site` FOREIGN KEY (`siteID`)
+        REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='An organisation''s uploaded logos, one row per shape and mode.';
+
+
 -- -----------------------------------------------------------------------------
 -- 🔑 tblLocalAccounts — local username/password credentials
 -- Linked 1:1 with tblUsers for local authentication
@@ -1696,6 +1715,9 @@ CREATE TABLE IF NOT EXISTS `tblDocuments` (
     `siteID`        INT          NOT NULL DEFAULT 1,
     `categoryID`    INT          DEFAULT NULL,
     `eventID`       INT          DEFAULT NULL COMMENT 'Optional FK → tblEvents — scope this document to a single event (#351, migration 113)',
+    `kind`          ENUM('file','link') NOT NULL DEFAULT 'file' COMMENT 'file = an uploaded copy; link = a share address in SharePoint, OneDrive or Google Drive (migration 390)',
+    `linkUrl`       VARCHAR(1000) DEFAULT NULL COMMENT 'Share address when kind = link; judged again by DocumentLinks::openAddress() every time it is shown',
+    `linkService`   VARCHAR(20)  DEFAULT NULL COMMENT 'sharepoint, onedrive, googledrive or googledocs when kind = link',
     `title`         VARCHAR(255) NOT NULL,
     `description`   TEXT         DEFAULT NULL,
     `fileName`      VARCHAR(255) NOT NULL COMMENT 'Original upload filename',
@@ -2702,6 +2724,12 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
 VALUES ('admin/sites/users', 'admin/sites/users.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- Logos page and its save handler (migration 350).
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/sites/logos',      'admin/sites/logos.php',      1),
+    ('admin/sites/logos/save', 'admin/sites/logos-save.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
@@ -3808,6 +3836,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'api.events.list.enabled',          'true', 'true', 0),
     (NULL, 'api.events.detail.enabled',        'true', 'true', 0),
     (NULL, 'api.users.list.enabled',           'true', 'true', 0),
+    (NULL, 'api.users.suggest.enabled',        'true', 'true', 0),
     (NULL, 'api.events.create.enabled',        'true', 'true', 0),
     (NULL, 'api.events.update.enabled',        'true', 'true', 0),
     (NULL, 'api.events.delete.enabled',        'true', 'true', 0),
@@ -4676,6 +4705,157 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'zoom.clientSecret',    '', '', 1),
     (NULL, 'zoom.webhookSecret',   '', '', 1)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+-- =============================================================================
+-- Microsoft Teams online meetings for events (migration 344). Each person
+-- connects their own Microsoft account; there is no organisation-wide one.
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS `tblTeamsAccount` (
+    `accountID`            INT          NOT NULL AUTO_INCREMENT,
+    `siteID`               INT          NOT NULL DEFAULT 1,
+    `userID`               INT          NOT NULL COMMENT 'The person whose Microsoft account this is; there is no organisation-wide Teams account',
+    `teamsUserId`          VARCHAR(100) NOT NULL COMMENT 'Microsoft''s own identifier for the account',
+    `teamsAccountEmail`    VARCHAR(255) DEFAULT NULL COMMENT 'The Microsoft account''s e-mail or sign-in name',
+    `refreshTokenEnc`      TEXT         NOT NULL COMMENT 'Sealed with SecretSettings::seal()',
+    `accessTokenEnc`       TEXT         DEFAULT NULL COMMENT 'Sealed with SecretSettings::seal()',
+    `accessTokenExpiresAt` DATETIME     DEFAULT NULL COMMENT 'A moment, in UTC',
+    `scopes`               VARCHAR(500) DEFAULT NULL,
+    `createdAt`            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`accountID`),
+    UNIQUE KEY `uq_ta_site_user` (`siteID`, `userID`),
+    KEY `idx_ta_user` (`userID`),
+    CONSTRAINT `fk_ta_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`),
+    CONSTRAINT `fk_ta_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `tblTeamsMeeting` (
+    `meetingID`      INT           NOT NULL AUTO_INCREMENT,
+    `siteID`         INT           NOT NULL DEFAULT 1,
+    `eventID`        INT           DEFAULT NULL,
+    `accountID`      INT           NOT NULL,
+    `teamsMeetingId` VARCHAR(255)  NOT NULL COMMENT 'Microsoft Graph''s identifier for the meeting',
+    `joinUrl`        VARCHAR(1000) NOT NULL,
+    `subject`        VARCHAR(255)  DEFAULT NULL,
+    `createdByID`    INT           DEFAULT NULL,
+    `createdAt`      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`meetingID`),
+    UNIQUE KEY `uq_tm_event` (`eventID`),
+    KEY `idx_tm_account` (`accountID`),
+    CONSTRAINT `fk_tm_site`    FOREIGN KEY (`siteID`)      REFERENCES `tblSites`(`siteID`),
+    CONSTRAINT `fk_tm_account` FOREIGN KEY (`accountID`)   REFERENCES `tblTeamsAccount`(`accountID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_tm_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`)          ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/teams',              'admin/integrations/teams/index.php',      1),
+    ('account/integrations/teams',            'account/integrations/teams/index.php',    1),
+    ('account/integrations/teams/connect',    'account/integrations/teams/connect.php',  1),
+    ('account/integrations/teams/callback',   'account/integrations/teams/callback.php', 1),
+    ('account/integrations/teams/disconnect', 'account/integrations/teams/disconnect.php', 1),
+    ('calendar/teams-create',                 'calendar/teams-create.php',               1),
+    ('calendar/teams-remove',                 'calendar/teams-remove.php',               1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'teams.enabled',     '0', '0', 0),
+    (NULL, 'teams.displayName', 'Microsoft Teams', 'Microsoft Teams', 0),
+    (NULL, 'teams.displayIcon', 'fa-brands fa-microsoft', 'fa-brands fa-microsoft', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('344_teams_meetings.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- Settings auto-suggest lookup switch (migration 370).
+INSERT INTO `tblMigrations` (`filename`) VALUES ('370_settings_suggest.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 🔑 Sign-in groups → roles (migration 360). Microsoft group ids (carried in the
+--    sign-in token) are mapped to portal roles, per organisation. OFF by default.
+--    `tblSsoGroupRoleMap` is what an administrator wrote; `tblSsoGroupRoleGrant`
+--    is the portal's own memory of which role holdings it handed out (state
+--    'applied') or would hand out / take away in preview ('would_add',
+--    'would_remove'), so a role an administrator gave by hand is never touched.
+CREATE TABLE IF NOT EXISTS `tblSsoGroupRoleMap` (
+    `mapID`       INT          NOT NULL AUTO_INCREMENT,
+    `siteID`      INT          NOT NULL,
+    `provider`    VARCHAR(20)  NOT NULL DEFAULT 'ms365' COMMENT 'Which sign-in the group comes from: ms365 today (google is not built)',
+    `groupRef`    VARCHAR(128) NOT NULL COMMENT 'The provider''s own id for the group (a Microsoft group object id), lower case',
+    `groupLabel`  VARCHAR(150) DEFAULT NULL COMMENT 'A name the administrator typed to remember it by; never read by the sign-in',
+    `roleKey`     VARCHAR(50)  NOT NULL COMMENT 'The role this group gives (tblRoles.roleKey in the same organisation)',
+    `createdByID` INT          DEFAULT NULL,
+    `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`mapID`),
+    UNIQUE KEY `uq_ssomap` (`siteID`, `provider`, `groupRef`, `roleKey`),
+    KEY `idx_ssomap_creator` (`createdByID`),
+    CONSTRAINT `fk_ssomap_site`    FOREIGN KEY (`siteID`)      REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ssomap_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `tblSsoGroupRoleGrant` (
+    `grantID`  INT         NOT NULL AUTO_INCREMENT,
+    `siteID`   INT         NOT NULL,
+    `userID`   INT         NOT NULL,
+    `roleID`   INT         NOT NULL,
+    `provider` VARCHAR(20) NOT NULL DEFAULT 'ms365',
+    `state`    VARCHAR(12) NOT NULL DEFAULT 'applied' COMMENT 'applied | would_add | would_remove',
+    `seenAt`   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the portal last saw this, on the database clock',
+    PRIMARY KEY (`grantID`),
+    UNIQUE KEY `uq_ssograntstate` (`siteID`, `userID`, `roleID`, `state`),
+    KEY `idx_ssogrant_user` (`userID`),
+    KEY `idx_ssogrant_role` (`roleID`),
+    CONSTRAINT `fk_ssogrant_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ssogrant_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ssogrant_role` FOREIGN KEY (`roleID`) REFERENCES `tblRoles`(`roleID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/sso-groups',         'admin/integrations/sso-groups/index.php',    1),
+    ('admin/integrations/sso-groups/save',    'admin/integrations/sso-groups/save.php',     1),
+    ('admin/integrations/sso-guide/microsoft', 'admin/integrations/sso-guide/microsoft.php', 1),
+    ('admin/integrations/sso-guide/google',   'admin/integrations/sso-guide/google.php',    1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+-- (No installation-wide rows for auth.ssoGroups.mode / absentMeansNone: each organisation's own row is the only one read.)
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('360_sso_group_roles.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- =============================================================================
+-- Chat alerts (migration 380): notices posted into a team chat channel.
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS `tblChatAlertChannel` (
+    `channelID`     INT          NOT NULL AUTO_INCREMENT,
+    `siteID`        INT          NOT NULL DEFAULT 1,
+    `channelLabel`  VARCHAR(100) NOT NULL COMMENT 'What the administrator calls this channel, for the admin page only',
+    `service`       VARCHAR(20)  NOT NULL COMMENT 'teams, slack or googlechat',
+    `webhookSealed` TEXT         NOT NULL COMMENT 'The incoming webhook address, sealed with SecretSettings::seal(); a secret',
+    `eventKeys`     VARCHAR(500) NOT NULL DEFAULT '' COMMENT 'Comma list of ChatAlerts::EVENTS keys this channel is told about',
+    `isActive`      TINYINT(1)   NOT NULL DEFAULT 1,
+    `lastResult`    VARCHAR(20)  DEFAULT NULL COMMENT 'One word from ChatAlerts::RESULT_WORDS',
+    `lastAttemptAt` DATETIME     DEFAULT NULL COMMENT 'A moment, in UTC',
+    `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`channelID`),
+    KEY `idx_cac_site` (`siteID`, `isActive`),
+    CONSTRAINT `fk_cac_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/chat-alerts',      'admin/integrations/chat-alerts/index.php', 1),
+    ('admin/integrations/chat-alerts/save', 'admin/integrations/chat-alerts/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'chatAlerts.enabled',     '0', '0', 0),
+    (NULL, 'chatAlerts.displayName', 'Chat alerts', 'Chat alerts', 0),
+    (NULL, 'chatAlerts.displayIcon', 'fa-solid fa-comment-dots', 'fa-solid fa-comment-dots', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('380_chat_alerts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- =============================================================================
 -- Newsletter (migration 093, #269)
@@ -9623,6 +9803,7 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'w3w.apiKey',               '',      '',      1),
     (NULL, 'geo.google.apiKey',        '',      '',      1),
     (NULL, 'geo.autoGeocode',          'false', 'false', 0),
+    (NULL, 'geo.addressSuggest',       'true',  'true',  0),
     (NULL, 'geo.nominatim.lastCallAt', '',      '',      0),
     (NULL, 'org.address.line1',        '',      '',      0),
     (NULL, 'org.address.line2',        '',      '',      0),
@@ -9646,7 +9827,8 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
     ('admin/settings/organisation',        'admin/settings/organisation/index.php',   1),
     ('admin/settings/organisation/save',   'admin/settings/organisation/save.php',    1),
     ('geo/w3w-suggest',                    'geo/w3w-suggest.php',                     1),
-    ('geo/lookup',                         'geo/lookup.php',                          1)
+    ('geo/lookup',                         'geo/lookup.php',                          1),
+    ('geo/suggest',                        'geo/suggest.php',                         1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('180_location_geocoding.sql')
@@ -12146,6 +12328,25 @@ UPDATE `tblRoles` r
 INSERT INTO `tblMigrations` (`filename`) VALUES ('315_service_plan_editor_permission.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 338_document_link_permission.sql (D-250) ─────────────────────────────
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'document_linker', 'Document Linker',
+       'Holds "Link files into Documents": connects their own OneDrive or Google Drive and adds a link to one of their files to the Documents library',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'document_linker'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'document_linker' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('338_document_link_permission.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
 -- ── from 320_project_pledge_cancel.sql (money sweep P5) ─────────────────────
 -- The two columns and their key are in tblProjectPledge above. This is the record.
 INSERT INTO `tblMigrations` (`filename`) VALUES ('320_project_pledge_cancel.sql')
@@ -12394,74 +12595,230 @@ WHERE NOT EXISTS (
 INSERT INTO `tblMigrations` (`filename`) VALUES ('336_first_run_choose_apps.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
--- ── from 337_directory_sync.sql (directory user sync) ─────────────────────
-CREATE TABLE IF NOT EXISTS `tblDirectorySyncPerson` (
-    `personID`          INT          NOT NULL AUTO_INCREMENT,
-    `siteID`            INT          NOT NULL COMMENT 'The organisation whose directory sync manages this person',
-    `provider`          VARCHAR(20)  NOT NULL COMMENT 'ms365 or google',
-    `directoryKey`      CHAR(64)     NOT NULL COMMENT 'SHA-256 of the provider and the directory''s own identifier for the person. A one-way fingerprint: it cannot be turned back into a name or an address, and it is all that is kept once the account is erased',
-    `userID`            INT          DEFAULT NULL COMMENT 'The account. EMPTY means the account was erased or removed: the row is kept so the sync never creates that person again',
-    `firstSeenAtUtc`    DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC: when the sync first saw this person in the directory',
-    `lastSeenAtUtc`     DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC: the last complete directory read that listed this person as active',
-    `goneSinceUtc`      DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC: when a complete directory read first found them missing or disabled. Empty while they are in the directory. The account is switched off only after the waiting period',
-    `switchedOffBySync` TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 when THIS sync switched the account off. Only such an account is switched back on by the sync when the person returns; one an administrator switched off stays off',
-    PRIMARY KEY (`personID`),
-    UNIQUE KEY `uq_dirsyncperson_site_provider_key` (`siteID`, `provider`, `directoryKey`),
-    KEY `idx_dirsyncperson_user` (`userID`),
-    CONSTRAINT `fk_dirsyncperson_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
-    CONSTRAINT `fk_dirsyncperson_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+-- ── from 337_linked_files.sql ──────────────────────────────────────────────
+-- 🔑 A person's own connection. One row per person, per organisation, per company
+--    (UNIQUE below), so connecting again replaces the keys rather than adding a
+--    second row. The keys are encrypted with the same routine as every other
+--    secret in the portal (encrypt_setting). Deleting the person deletes the row
+--    (fk_fla_user), and so does the erasure routine (GdprEraser::catalogue()).
+CREATE TABLE IF NOT EXISTS `tblFileLinkAccount` (
+    `accountID`               INT          NOT NULL AUTO_INCREMENT,
+    `siteID`                  INT          NOT NULL COMMENT 'The organisation the person connected it in',
+    `userID`                  INT          NOT NULL COMMENT 'The person whose own account this is',
+    `provider`                VARCHAR(20)  NOT NULL COMMENT 'microsoft or google',
+    `providerAccountID`       VARCHAR(190) NOT NULL DEFAULT '' COMMENT 'The company''s own number for the account (Microsoft: the drive; Google: the permission id)',
+    `accountLabel`            VARCHAR(255) DEFAULT NULL COMMENT 'What the person is shown to know which account it is: the name or e-mail address the company gave',
+    `refreshTokenEnc`         TEXT         NOT NULL COMMENT 'Encrypted. Lets the portal ask for a new short-lived key without the person present',
+    `accessTokenEnc`          TEXT         DEFAULT NULL COMMENT 'Encrypted. The short-lived key itself',
+    `accessTokenExpiresAtUtc` DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC, written with gmdate()',
+    `scopes`                  VARCHAR(500) DEFAULT NULL COMMENT 'What the company says the person agreed to',
+    `createdAt`               DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`               DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`accountID`),
+    UNIQUE KEY `uq_fla_site_user_provider` (`siteID`, `userID`, `provider`),
+    KEY `idx_fla_user` (`userID`),
+    CONSTRAINT `fk_fla_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_fla_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
-COMMENT='People whose accounts the directory sync manages (one-way fingerprints only). A row with no account is a standing "do not create again" mark.';
+COMMENT='A person''s own connection to Microsoft or Google, so they can pick a file to link into Documents';
 
-CREATE TABLE IF NOT EXISTS `tblDirectorySyncRun` (
-    `runID`             INT          NOT NULL AUTO_INCREMENT,
-    `siteID`            INT          NOT NULL,
-    `provider`          VARCHAR(20)  NOT NULL DEFAULT '' COMMENT 'ms365 or google, as set when the run began',
-    `startedAtUtc`      DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP()',
-    `finishedAtUtc`     DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC. Empty means the run began and never finished',
-    `kind`              ENUM('preview','scheduled','manual') NOT NULL COMMENT 'preview: looked and changed nothing. scheduled: the scheduled job. manual: an administrator pressed Run now',
-    `outcome`           VARCHAR(20)  NOT NULL DEFAULT '' COMMENT 'ok, refused (it deliberately did nothing) or failed. One word, never the words of a fault',
-    `reason`            VARCHAR(40)  NOT NULL DEFAULT '' COMMENT 'One fixed word saying why a run was refused or failed, from DirectorySync::REASONS. Never a message from the provider',
-    `directoryCount`    INT          NOT NULL DEFAULT 0 COMMENT 'How many active people the directory listed',
-    `createdCount`      INT          NOT NULL DEFAULT 0,
-    `switchedOffCount`  INT          NOT NULL DEFAULT 0,
-    `switchedOnCount`   INT          NOT NULL DEFAULT 0,
-    `heldBackCount`     INT          NOT NULL DEFAULT 0 COMMENT 'People the sync saw and deliberately left alone',
-    PRIMARY KEY (`runID`),
-    KEY `idx_dirsyncrun_site_started` (`siteID`, `startedAtUtc`),
-    CONSTRAINT `fk_dirsyncrun_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
+-- 🔗 A document that is a link. The file itself is never copied: only its address
+--    is kept, here, beside the ordinary tblDocuments row that holds the title,
+--    the category and who added it. Deleting the document deletes this row.
+CREATE TABLE IF NOT EXISTS `tblDocumentLinks` (
+    `linkID`              INT           NOT NULL AUTO_INCREMENT,
+    `documentID`          INT           NOT NULL,
+    `siteID`              INT           NOT NULL,
+    `provider`            VARCHAR(20)   NOT NULL COMMENT 'microsoft or google',
+    `webUrl`              VARCHAR(2000) NOT NULL COMMENT 'The address the company gave for opening the file',
+    `providerItemID`      VARCHAR(255)  NOT NULL COMMENT 'The company''s own number for the file, kept so the sharing check can be run again',
+    `sharingVerdict`      VARCHAR(20)   NOT NULL DEFAULT 'unknown' COMMENT 'anyone, organisation, people or unknown: who could open it when it was last checked',
+    `sharingCheckedAtUtc` DATETIME      NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP()',
+    `createdAt`           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`linkID`),
+    UNIQUE KEY `uq_doclink_document` (`documentID`),
+    KEY `idx_doclink_site` (`siteID`),
+    CONSTRAINT `fk_doclink_document` FOREIGN KEY (`documentID`) REFERENCES `tblDocuments`(`documentID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_doclink_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
-COMMENT='One row per directory sync preview or run: counts and one word. Nothing about any person.';
+COMMENT='For a document that is a link to a file at Microsoft or Google: where it is, and who could open it when checked';
 
--- Settings. Everything ships off and empty. The three secrets (the Microsoft
--- client secret, the Google service-account key and the scheduled job's token)
--- are seeded with the secret mark on.
-INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'directorysync.enabled',                   'false', 'false', 0),
-    (NULL, 'directorysync.provider',                  '',      '',      0),
-    (NULL, 'directorysync.createAccounts',            'true',  'true',  0),
-    (NULL, 'directorysync.switchOffLeavers',          'true',  'true',  0),
-    (NULL, 'directorysync.graceHours',                '24',    '24',    0),
-    (NULL, 'directorysync.maxSwitchOffPercent',       '20',    '20',    0),
-    (NULL, 'directorysync.previewedAtUtc',            '',      '',      0),
-    (NULL, 'directorysync.ms365.tenantID',            '',      '',      0),
-    (NULL, 'directorysync.ms365.clientID',            '',      '',      0),
-    (NULL, 'directorysync.ms365.clientSecret',        '',      '',      1),
-    (NULL, 'directorysync.google.adminEmail',         '',      '',      0),
-    (NULL, 'directorysync.google.serviceAccountJson', '',      '',      1),
-    (NULL, 'directorysync.cron_token',                '',      '',      1)
-ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
-
--- Addresses. The four admin pages check the signed-in administrator inside
--- themselves (isProtected = 1). The scheduled job checks its own token.
+-- 🛣️ The pages. Clean addresses; the files they point at are under web/_apps/.
 INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
-    ('cron/directory-sync',                       'cron/directory-sync.php',                       0),
-    ('admin/integrations/directory-sync',         'admin/integrations/directory-sync/index.php',   1),
-    ('admin/integrations/directory-sync/save',    'admin/integrations/directory-sync/save.php',    1),
-    ('admin/integrations/directory-sync/preview', 'admin/integrations/directory-sync/preview.php', 1),
-    ('admin/integrations/directory-sync/run',     'admin/integrations/directory-sync/run.php',     1),
-    ('help/directory-sync',                       'help/directory-sync.php',                       0)
+    ('documents/link',                   'documents/link/index.php',               1),
+    ('documents/link/microsoft',         'documents/link/microsoft.php',           1),
+    ('documents/link/google',            'documents/link/google.php',              1),
+    ('documents/link/select',            'documents/link/select.php',              1),
+    ('documents/link/confirm',           'documents/link/confirm.php',             1),
+    ('documents/link/recheck',           'documents/link/recheck.php',             1),
+    ('account/integrations/files',            'account/integrations/files.php',            1),
+    ('account/integrations/files/connect',    'account/integrations/files-connect.php',    1),
+    ('account/integrations/files/callback',   'account/integrations/files-callback.php',   1),
+    ('account/integrations/files/disconnect', 'account/integrations/files-disconnect.php', 1),
+    ('admin/integrations/files',         'admin/integrations/files/index.php',     1),
+    ('admin/integrations/files/save',    'admin/integrations/files/save.php',      1),
+    ('help/linked-files',                'help/linked-files.php',                  0)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
-INSERT INTO `tblMigrations` (`filename`) VALUES ('337_directory_sync.sql')
+-- ⚙️ The installation-wide settings. Linking is OFF until a global administrator
+--    switches it on and types in each company's app details. The two secrets are
+--    marked sensitive so they are stored encrypted and never shown back.
+INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `defaultValue`)
+SELECT s.`k`, s.`v`, s.`sens`, s.`v`
+FROM (
+    SELECT 'fileLinks.enabled'                AS `k`, '0'      AS `v`, 0 AS `sens`
+    UNION ALL SELECT 'fileLinks.microsoft.clientID',     '',       0
+    UNION ALL SELECT 'fileLinks.microsoft.clientSecret', '',       1
+    UNION ALL SELECT 'fileLinks.microsoft.tenant',       'common', 0
+    UNION ALL SELECT 'fileLinks.google.clientID',        '',       0
+    UNION ALL SELECT 'fileLinks.google.clientSecret',    '',       1
+    UNION ALL SELECT 'fileLinks.google.apiKey',          '',       0
+    UNION ALL SELECT 'fileLinks.google.appID',           '',       0
+) AS s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblSettings` t WHERE t.`settingKey` = s.`k` AND t.`siteID` IS NULL
+);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('337_linked_files.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- =============================================================================
+-- Emergency shutdown (migration 340)
+-- =============================================================================
+
+INSERT IGNORE INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/maintenance/emergency', 'admin/maintenance/emergency.php', 1);
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'portal.emergency.active', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('340_emergency_shutdown.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('390_document_links.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- 🖼️ Custom logos (migration 350): table and routes are above.
+INSERT INTO `tblMigrations` (`filename`) VALUES ('350_custom_logos.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 420_api_user_role.sql (D-250) ───────────────────────────────────────
+-- Who may read the API documentation is a permission (`api.docs`), shipped
+-- pointing at this new standard role, which nobody holds until an organisation
+-- grants it. See the migration.
+INSERT INTO `tblRoles` (`siteID`, `roleKey`, `roleName`, `description`, `isStandard`)
+SELECT s.`siteID`, 'api_user', 'API User',
+       'Holds "Read the API documentation": can open the API documentation page and read how to use the API',
+       1
+FROM `tblSites` s
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tblRoles` r
+    WHERE r.`siteID` = s.`siteID` AND r.`roleKey` = 'api_user'
+);
+
+UPDATE `tblRoles` r
+   SET r.`isStandard` = 1
+ WHERE r.`roleKey` = 'api_user' AND r.`isStandard` <> 1
+   AND NOT EXISTS (SELECT 1 FROM `tblUserRoles` ur WHERE ur.`roleID` = r.`roleID`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('420_api_user_role.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 450_address_suggest.sql ─────────────────────────────────────────────
+-- (the setting and route are seeded above; this block carries only the mark)
+INSERT INTO `tblMigrations` (`filename`) VALUES ('450_address_suggest.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 421_api_docs_app.sql (D-250) ────────────────────────────────────────
+-- The on/off switch of the "API documentation" app. Ships ON.
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'api-docs.enabled', '1', '1', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('421_api_docs_app.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 430_help_user_guides.sql ────────────────────────────────────────────
+-- Ten in-app help guides written for everyday users. Open, like the other help pages.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/signing-in',                'help/signing-in.php',                0),
+    ('help/my-account',                'help/my-account.php',                0),
+    ('help/phone-and-offline',         'help/phone-and-offline.php',         0),
+    ('help/finding-things',            'help/finding-things.php',            0),
+    ('help/news-and-updates',          'help/news-and-updates.php',          0),
+    ('help/people-and-community',      'help/people-and-community.php',      0),
+    ('help/serving-and-planning',      'help/serving-and-planning.php',      0),
+    ('help/files-and-media',           'help/files-and-media.php',           0),
+    ('help/giving-and-pledges',        'help/giving-and-pledges.php',        0),
+    ('help/children-visitors-and-care','help/children-visitors-and-care.php',0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('430_help_user_guides.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 440_help_admin_guides.sql ───────────────────────────────────────────
+-- Ten in-app help guides written for administrators. Protected, like help/admin-first-steps.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/admin-people-and-roles',    'help/admin-people-and-roles.php',    1),
+    ('help/admin-settings',            'help/admin-settings.php',            1),
+    ('help/admin-apps',                'help/admin-apps.php',                1),
+    ('help/admin-branding',            'help/admin-branding.php',            1),
+    ('help/admin-sign-in',             'help/admin-sign-in.php',             1),
+    ('help/admin-integrations',        'help/admin-integrations.php',        1),
+    ('help/admin-api-and-alerts',      'help/admin-api-and-alerts.php',      1),
+    ('help/admin-safety',              'help/admin-safety.php',              1),
+    ('help/admin-privacy',             'help/admin-privacy.php',             1),
+    ('help/admin-running-the-portal',  'help/admin-running-the-portal.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('440_help_admin_guides.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 400_directory_sync.sql ─────────────────────────────────────────────
+-- 🗂️ Directory sync (migration 400). `tblDirectorySync` is one row per
+--    organisation: whether the sync is off, preview only or on, the most
+--    switch-offs one run may make, and COUNTS from the last run (never a name
+--    or an e-mail address). A missing row means off.
+CREATE TABLE IF NOT EXISTS `tblDirectorySync` (
+    `siteID`          INT         NOT NULL,
+    `syncMode`        VARCHAR(8)  NOT NULL DEFAULT 'off' COMMENT 'off | preview | on',
+    `switchOffCap`    INT         NOT NULL DEFAULT 20 COMMENT 'The most people one run may switch off; past it the run switches off nobody. 1 to 100',
+    `lastSeenCount`   INT         DEFAULT NULL COMMENT 'How many directory people the last good read returned; a read under half of it is refused',
+    `lastRunAt`       DATETIME    DEFAULT NULL COMMENT 'When the last run finished, on the database clock',
+    `lastOutcome`     VARCHAR(20) DEFAULT NULL COMMENT 'A fixed word: done, preview, empty, shrunk, over_cap, no_token, no_permission, unreachable, bad_answer, not_set_up, could_not_read',
+    `lastSwitchedOff` INT         NOT NULL DEFAULT 0,
+    `lastWouldSwitchOff` INT      NOT NULL DEFAULT 0,
+    `lastHeldBack`    INT         NOT NULL DEFAULT 0 COMMENT 'Administrators and kept-on people listed for a human instead',
+    `runningSince`    DATETIME    DEFAULT NULL COMMENT 'Set while a run is going, so two cannot overlap; a claim older than ten minutes is ignored',
+    PRIMARY KEY (`siteID`),
+    CONSTRAINT `fk_dirsync_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 🧠 The portal's memory about one person it has matched to the directory:
+--    `seen` (found switched on there), `switched_off` (the sync switched their
+--    membership off, because of `cause`) or `kept_on` (an administrator
+--    switched them back on, so the sync leaves them alone until the
+--    directory's answer for them changes).
+CREATE TABLE IF NOT EXISTS `tblDirectorySyncPerson` (
+    `personID` INT         NOT NULL AUTO_INCREMENT,
+    `siteID`   INT         NOT NULL,
+    `userID`   INT         NOT NULL,
+    `syncState` VARCHAR(12) NOT NULL DEFAULT 'seen' COMMENT 'seen | switched_off | kept_on',
+    `cause`    VARCHAR(10) DEFAULT NULL COMMENT 'disabled | missing; empty for seen',
+    `changedAt` DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'When the portal last changed this note, on the database clock',
+    PRIMARY KEY (`personID`),
+    UNIQUE KEY `uq_dirsyncperson` (`siteID`, `userID`),
+    KEY `idx_dirsyncperson_user` (`userID`),
+    CONSTRAINT `fk_dirsyncperson_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_dirsyncperson_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers`(`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/directory-sync',      'admin/integrations/directory-sync/index.php', 1),
+    ('admin/integrations/directory-sync/save', 'admin/integrations/directory-sync/save.php',  1),
+    ('admin/integrations/directory-sync/run',  'admin/integrations/directory-sync/run.php',   1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('400_directory_sync.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

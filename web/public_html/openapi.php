@@ -20,8 +20,9 @@
  *   targetFile = 'openapi.php'
  *   isProtected = 0  ON PURPOSE: the router's sign-in redirect would turn
  *                    away a program sending an API key. Who may read this is
- *                    decided by Portal\Core\ApiDescriptionAccess (D-215, #1131):
- *                    a signed-in administrator or a valid `Bearer wbms_` key;
+ *                    decided by Portal\Core\ApiDescriptionAccess (D-215, #1131, D-250):
+ *                    a signed-in administrator, a signed-in holder of "Read
+ *                    the API documentation", or a valid `Bearer wbms_` key;
  *                    a bad key gets 401, anybody else the 404 page. (On a
  *                    pre-release copy the staff gate answers first.)
  *
@@ -45,7 +46,7 @@ use Portal\Core\PublisherWebsite;
 use Portal\Core\ApiDescriptionAccess;
 use Portal\Core\Site;
 
-// 🔐 D-215 (#1131): administrators and API key holders only. Before anything
+// 🔐 D-215 (#1131), D-250: administrators, people holding "Read the API documentation", and API key holders only. Before anything
 //    else is read or printed.
 ApiDescriptionAccess::enforce(false);
 

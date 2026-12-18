@@ -304,13 +304,15 @@ appended with its real date and a note that it was added later.
 | [D-246](246-activity-log-and-audit-trail-share-one-history-page.md) | 2026-12-16 | D-246 · The activity log and the audit trail share one History page | in force |
 | [D-247](247-a-members-home-page-shows-whats-coming-up-first.md) | 2026-12-16 | D-247 · A member's home page shows what is coming up first | in force |
 | [D-248](248-every-update-given-to-an-installation-takes-a-new-semantic-version-number.md) | 2026-12-17 | D-248 · Every update given to an installation takes a new semantic version number | in force |
-| [D-249](249-directory-sync-is-off-until-it-has-been-previewed-and-turned-on.md) | 2026-12-17 | D-249 · Directory sync is off until an administrator has seen a preview and turned it on | in force |
-| [D-250](250-people-who-leave-the-directory-are-switched-off-never-deleted.md) | 2026-12-17 | D-250 · People who leave the directory are switched off, never deleted, and only if the sync has seen them | in force |
-| [D-251](251-an-erased-person-stays-remembered-by-a-one-way-fingerprint-so-they-are-not-recreated.md) | 2026-12-17 | D-251 · An erased person stays remembered by a one-way fingerprint, with no account, so they are not created again | in force |
-| [D-252](252-directory-sync-brings-back-only-people-it-switched-off-itself.md) | 2026-12-17 | D-252 · Directory sync brings back only the people it switched off itself; offboarded people need Rehire | in force |
-| [D-253](253-directory-sync-runs-once-a-day-and-counts-as-stopped-after-36-hours.md) | 2026-12-17 | D-253 · Directory sync runs once a day and is reported as stopped after 36 hours | in force |
-| [D-254](254-the-outside-companies-directory-sync-reaches-are-listed-with-those-an-organisation-chooses.md) | 2026-12-17 | D-254 · Microsoft and Google, as used for directory sync, are listed with the companies an organisation chooses to use | in force |
+| [D-249](249-an-emergency-shutdown-takes-the-portal-offline-by-button-or-file.md) | 2026-12-17 | D-249 · An emergency shutdown takes the portal offline, by a button or by a file | in force |
+| [D-250](250-the-api-documentation-is-an-app-that-designated-people-may-read.md) | 2026-12-17 | D-250 · The API documentation is its own app, and people the organisation designates may read it | in force |
+| [D-251](251-an-app-that-is-not-built-yet-stays-off-and-is-labelled-coming-soon.md) | 2026-12-17 | D-251 · An app that is not built yet stays off and is labelled "Coming soon" | in force |
+| [D-252](252-custom-logos-may-be-animated-and-every-svg-is-cleaned-on-upload.md) | 2026-12-17 | D-252 · Custom logos may be animated, and every SVG is cleaned when it is uploaded | in force |
+| [D-253](253-linking-files-from-onedrive-and-google-drive.md) | 2026-12-17 | D-253 · Linking files from OneDrive and Google Drive | in force |
+| [D-254](254-linking-files-is-a-capability.md) | 2026-12-17 | D-254 · Linking files into Documents is a capability | in force |
+| [D-255](255-address-suggestions-are-an-accepted-use-and-the-terms-will-say-so.md) | 2026-12-17 | D-255 · Address suggestions while typing are an accepted use, and the terms will say so | in force |
+| [D-256](256-address-suggestions-are-on-by-default.md) | 2026-12-17 | D-256 · Address suggestions while typing are on by default | in force |
 
-*254 decisions. This index is checked against the folder by
+*256 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

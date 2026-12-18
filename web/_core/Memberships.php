@@ -57,11 +57,10 @@ final class Memberships
         . 'WHERE `userID` = ? AND `isActive` = 1';
 
     /**
-     * Switch off ONE membership of one person (the directory sync: somebody left one
-     * organisation's directory, which says nothing about their other organisations)
-     * and stamp the moment. Two `?`: the account number, then the organisation. Like
-     * SWITCH_OFF_ALL_SQL, the test is in the WHERE, so a membership already off keeps
-     * the date it has.
+     * Switch off ONE membership of one person (one organisation) and stamp the
+     * moment. Only a membership that is on is touched, so one that already left
+     * keeps its true date. Used by the directory sync (a person switched off in
+     * the company's own directory). Two `?`: the account number, then the organisation.
      */
     public const SWITCH_OFF_ONE_SQL = 'UPDATE `tblUserSites` SET `leftAtUtc` = UTC_TIMESTAMP(), `isActive` = 0 '
         . 'WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 1';

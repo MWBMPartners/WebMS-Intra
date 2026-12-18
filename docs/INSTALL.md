@@ -456,9 +456,8 @@ or by typing its address.
    at least as often as the second column says. Each address takes its token as shown: the value of the setting
    named, which Admin, Scheduled jobs makes for you. A job whose token is empty refuses every call.
 
-   Three of these jobs may be left out while what they serve is not in use: `/cron/discipleship-sweep`
-   (Discipleship Pathways), `/cron/giving-statements` (Giving) and `/cron/directory-sync` (directory sync, Admin,
-   Integrations, which ships switched off). **While that app or feature is switched off for every
+   Two of these jobs may be left out while the app they serve is not in use: `/cron/discipleship-sweep`
+   (Discipleship Pathways) and `/cron/giving-statements` (Giving). **While that app is switched off for every
    active organisation (Admin, Apps) and none of the job's work is waiting, the job has nothing to do: you may
    leave its token empty and not schedule it, and Check this portal neither reports it nor counts it.** For
    Giving, "work waiting" means statements a treasurer has already started e-mailing: the job sends those even
@@ -487,7 +486,6 @@ or by typing its address.
    | `/cron/backup-check` | once a day | `?token=`, `maintenance.cronToken` | 36 hours |
    | `/cron/discipleship-sweep` | once a day, while Discipleship Pathways is switched on | `?key=`, `discipleship.cron_token` | 36 hours |
    | `/cron/giving-statements` | at least once a week, while Giving is switched on or statements are waiting to be sent | `?key=`, `giving.cron_token` | 8 days |
-   | `/cron/directory-sync` | once a day, while directory sync is switched on | `?key=`, `directorysync.cron_token` | 36 hours |
 7. **Name your organisation as the data controller.** The Privacy page tells members and visitors who is
    responsible for their personal details and how to reach them. In Admin, Settings, set `privacy.controllerName`
    (your organisation's legal name) and `privacy.contactEmail` (where people write about their data). Until both

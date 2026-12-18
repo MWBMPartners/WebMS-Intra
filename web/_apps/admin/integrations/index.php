@@ -410,6 +410,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             These settings control end-user login via Microsoft 365. Configure them in
             <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a>.
         </p>
+        <p class="small mb-3">
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-guide/microsoft'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-book-open me-1" aria-hidden="true"></i>Step-by-step guide: set up sign-in with Microsoft 365</a>
+            &middot;
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-users-gear me-1" aria-hidden="true"></i>Sign-in groups: roles from Microsoft groups</a>
+            &middot;
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-address-book me-1" aria-hidden="true"></i>Directory sync: leavers and people not yet invited</a>
+        </p>
         <div class="portal-data-list">
             <?php foreach ($ms365OAuthStatus as $item): ?>
                 <div class="portal-data-row">
@@ -731,6 +738,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             Google Workspace OAuth settings for user login. Configure in
             <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Admin Settings</a>.
         </p>
+        <p class="small mb-3">
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-guide/google'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-book-open me-1" aria-hidden="true"></i>Step-by-step guide: set up sign-in with Google Workspace</a>
+        </p>
         <div class="portal-data-list">
             <?php foreach ($googleStatus as $item): ?>
                 <div class="portal-data-row">
@@ -887,30 +897,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </p>
         <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/cloudflare-stream'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Cloudflare Stream
-        </a>
-    </div>
-</div>
-
-<!-- ====================================================================== -->
-<!-- 🔄 Directory sync — Microsoft 365 / Google Workspace people              -->
-<!-- ====================================================================== -->
-<div class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="fa-solid fa-people-arrows me-2" aria-hidden="true"></i>Directory sync</h5>
-        <?php $dirSyncOn = ((string) (App::settings('directorysync.enabled') ?? 'false')) === 'true'; ?>
-        <?php if ($dirSyncOn === true): ?>
-            <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Enabled</span>
-        <?php else: ?>
-            <span class="badge bg-secondary"><i class="fa-solid fa-circle-minus me-1" aria-hidden="true"></i>Disabled</span>
-        <?php endif; ?>
-    </div>
-    <div class="card-body">
-        <p class="text-secondary small mb-3">
-            Create accounts for new people in your Microsoft 365 or Google Workspace directory, and switch off (never delete) people who leave it.
-            Nothing happens until you have seen a preview and turned it on.
-        </p>
-        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/directory-sync'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
-            <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Directory sync
         </a>
     </div>
 </div>

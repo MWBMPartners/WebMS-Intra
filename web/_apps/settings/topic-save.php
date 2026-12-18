@@ -186,6 +186,13 @@ try {
             $errors[$key] = $check['problem'];
             continue;
         }
+        // 🔎 A setting that names roles, people or a venue must name real ones
+        //    of this organisation. The auto-suggest box is only a courtesy.
+        $pointsAt = \Portal\Core\SettingPickers::whyRefused($db, $key, $check['value'], ($own === null && $newOwn === false) ? null : $siteId);
+        if ($pointsAt !== '') {
+            $errors[$key] = $pointsAt;
+            continue;
+        }
         $problem = SettingSchema::crossCheck($key, $check['value'], static function (string $other) use ($values, $fields): string {
             if (isset($fields[$other]) === true && is_string($values[$other] ?? null) === true && $other !== 'payments.test_mode') {
                 return trim($values[$other]);

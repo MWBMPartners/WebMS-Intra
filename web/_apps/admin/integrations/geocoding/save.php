@@ -82,6 +82,7 @@ if (App::isRootAdmin() === false) {
 
 $googleApiKey = trim((string) ($_POST['googleApiKey'] ?? ''));
 $autoGeocode  = isset($_POST['autoGeocode']) === true ? 'true' : 'false';
+$addressSuggest = isset($_POST['addressSuggest']) === true ? 'true' : 'false';
 
 $db = App::db();
 
@@ -117,6 +118,7 @@ $upsert = static function (mysqli $db, string $key, string $value, bool $isSensi
 };
 
 $upsert($db, 'geo.autoGeocode', $autoGeocode, false);
+$upsert($db, 'geo.addressSuggest', $addressSuggest, false);
 if ($googleApiKey !== '') {
     $upsert($db, 'geo.google.apiKey', $googleApiKey, true);
 }

@@ -4,7 +4,7 @@
  * -----------------------------------------------------------------------------
  * Scheduled jobs ⏰ — the one record of whether each job actually ran
  * -----------------------------------------------------------------------------
- * Sixteen addresses under `cron/` are called by whatever runs scheduled tasks
+ * Fifteen addresses under `cron/` are called by whatever runs scheduled tasks
  * on a customer's hosting. Until #775 only ONE of them left any trace: the
  * mail queue, through `MailRoutes::jobRan()`. So a portal could silently stop
  * sending reminders, stop clearing out personal data past its retention
@@ -405,12 +405,6 @@ final class ScheduledJobs
             'overdue'   => self::OVERDUE_WORKFLOW_TIMEOUTS,
             'name'      => 'approval chasing',
         ],
-        'cron/directory-sync' => [
-            'whatStops' => 'Adding people who join the Microsoft 365 or Google directory and switching off those who leave it',
-            'token'     => 'directorysync.cron_token',
-            'overdue'   => self::OVERDUE_NIGHTLY,
-            'name'      => 'the directory sync',
-        ],
     ];
 
     /**
@@ -445,7 +439,6 @@ final class ScheduledJobs
         'cron/push-golive'        => ['param' => 'key',   'cron' => '*/5 * * * *',  'every' => 'every 5 minutes'],
         'cron/webhook-retry'      => ['param' => 'key',   'cron' => '*/10 * * * *', 'every' => 'every 5 to 15 minutes'],
         'cron/workflow-timeouts'  => ['param' => 'key',   'cron' => '20 * * * *',   'every' => 'every hour'],
-        'cron/directory-sync'     => ['param' => 'key',   'cron' => '45 3 * * *',   'every' => 'once a day'],
     ];
 
     /** Answered by state(): this job has never written a record (D-071). */

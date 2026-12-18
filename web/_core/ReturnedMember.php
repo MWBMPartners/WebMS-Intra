@@ -56,12 +56,12 @@ final class ReturnedMember
     /**
      * @param \mysqli  $db           The caller's connection, inside its transaction.
      * @param int      $userId       The account that has come back.
-     * @param int|null $actorId      The administrator who brought them back, or null when nobody did (the directory sync).
+     * @param int      $actorId      The administrator who brought them back.
      * @param int|null $offboardingId The row being undone (Rehire), or null for "every open row".
      *
      * @return array{marked: int, cancelled: int} Rows marked, requests cancelled.
      */
-    public static function record(\mysqli $db, int $userId, ?int $actorId, ?int $offboardingId = null): array
+    public static function record(\mysqli $db, int $userId, int $actorId, ?int $offboardingId = null): array
     {
         if ($userId <= 0) {
             return ['marked' => 0, 'cancelled' => 0];

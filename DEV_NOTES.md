@@ -73,7 +73,7 @@ ONE place it is read.** `tblScheduledJobRun` holds one row per job: the job's
 own address under `cron/`, when it last began, when it last finished, and how
 it ended.
 
-Sixteen addresses under `cron/` are called by whatever runs scheduled tasks on
+Fifteen addresses under `cron/` are called by whatever runs scheduled tasks on
 a customer's hosting. Until #775 only ONE left any trace — the mail queue,
 through `MailRoutes::jobRan()` — so a portal could silently stop sending
 reminders, stop clearing out personal data past its retention period, or stop
@@ -25662,63 +25662,57 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
 
-## Directory user sync (D-249 to D-254)
+## Emergency shutdown (D-249, 17 December 2026)
 
-Adds people who join an organisation's Microsoft 365 or Google Workspace directory, and switches off (never deletes)
-people who leave it. Migration 337. Admin pages: `_apps/admin/integrations/directory-sync/` (settings, preview, run
-now). Job: `_apps/cron/directory-sync.php`.
+- `Maintenance::emergencyState()` is the ONE rule (pure, tested in `tools/emergency-offline-selftest.php`); `isEmergency()`
+  reads the `.offline` file and the loaded `portal.emergency.active` setting. `isActive()` returns true first when it is on,
+  so every existing consumer of the closing gate (index.php, api-docs, public door, health) follows it.
+- A stored value that is not plainly `1` is OFF; the file wins the label when both are set.
+- `Mailer::send()` and `Sms::send()` refuse while it is on. Nothing is queued, so nothing goes out after reopening.
+- **Not verified here (no running portal or MySQL on the build machine):** the real 503 on a page, the button's three steps in
+  order (close, copies, end sign-ins), and `EmergencyFilesBackup::create()` on a real tree. Check those by hand on a
+  test installation before relying on this.
+- The file switch cannot end sign-ins (it cannot write to the database); the shutdown gate itself blocks them.
 
-**Three classes, three jobs.**
-- `DirectoryFetch` reads the directory and returns ONE shape (`id`, `email`, `altEmail`, `name`, `active`) whichever
-  company it came from. It decides nothing. Any problem (no token, refused request, bad answer, too many pages, an empty
-  directory) throws `DirectoryFetchException` with one fixed word from `DirectorySync::REASONS`; the caller then changes
-  nothing. A failed read must never look like "everybody left".
-- `DirectorySyncPlan` is a pure function: directory list + accounts + remembered rows + options in, a plan out. No
-  database, no clock. The preview prints the plan and apply does exactly the plan, so what an administrator sees and
-  what happens cannot differ. All the rules (never recreate an erased person, never touch an administrator, waiting
-  period, safety stop, bring back only what the sync switched off) are in its header.
-- `DirectorySync` holds the settings, builds the plan's inputs from the database, applies the plan, and records the run.
-  Each person is changed in their own transaction, and `AccountGuard::facts()` is asked again inside it, so an erasure or
-  merge that landed after the plan was made still stops that change.
+## Microsoft Teams meetings (December 2026)
 
-**The plan/apply split is the thing to keep.** Do not add a rule in `apply()`: add it to the plan, give it a fixed
-reason word, and test it in the plan's own tests.
+- `Portal\Core\Teams` is the ONE place that talks to Microsoft about a Teams meeting. Meetings belong to the person who
+  presses the button (owner's choice), so `tblTeamsAccount.userID` is NOT NULL and there is no organisation account.
+- It reuses the sign-in app (`auth.ms365.tenantID`, `auth.ms365.enduser.clientID` / `clientSecret`), read from the merged
+  settings, which already hold the real secret. A missing or unsafe tenant is "not ready", never `common`.
+- Graph's `onlineMeeting` takes a moment with an offset, not a reading plus a zone, so `meetingPayload()` builds each
+  moment on the EVENT's clock with `I18n::wallClockInstant()`. The test pins the clock-change morning beside the naive
+  two-hour answer.
+- The callback refuses unless the stored state is a non-empty string equal to the returned one AND the account that
+  started is the one signed in. Keys that cannot be sealed are refused, never stored readable.
+- The return address is `PortalAddress::absolute('account/integrations/teams/callback')`, shown on the admin page to
+  copy into Entra. Several organisations at different addresses need one entry each (the wider question of provider
+  return addresses is still open on #536).
+- **Not verified:** nothing here has talked to a real Microsoft tenant, and the database-backed self-tests (data copy,
+  erasure, outside services, series pages) could not run on the build machine (no MySQL).
 
-**Adding a provider.** (1) Add it to `DirectorySync::PROVIDERS`, its settings to `SETTING_KEYS`, `settings()` and
-`isConfigured()`, and its secrets to the migration as `isSensitive` rows (and so to the secret-settings list). (2) Add a
-reader to `DirectoryFetch` that returns the shape above, takes the transport as its last argument, and throws
-`DirectoryFetchException` on every failure. (3) Branch on the provider where `run()` calls the reader. (4) Add the company
-to `OutsideServices::USED_BY_ORGANISATION` and keep `check_outside_hosts_named.py` green. (5) Add a migration, and the
-same rows to `full_schema.sql`. (6) The provider's key for a person is hashed with the provider's name, so the same
-identifier from two providers never collides.
 
-**The transport hook.** A reader takes `callable(string $method, string $url, array $headers, ?string $body):
-array{0:int,1:string}` returning [HTTP status, body]. `curlTransport()` is the real one; the test passes a fake that
-answers from a script, so no test reaches the internet. A "next page" link from Microsoft is followed only if it points
-at `graph.microsoft.com`, because the token is sent to it.
+## Packages of 17 December 2026: what was and was not run
 
-**Two tables.** `tblDirectorySyncPerson` keeps one row per managed person with a ONE-WAY fingerprint (`directoryKey`,
-SHA-256 of provider plus the directory's identifier). When the account is erased the row stays and `userID` is emptied:
-that is what stops the next run creating them again. The catalogue decision is `unlink`, not delete. `tblDirectorySyncRun`
-is the run record: when, kind (`preview`, `scheduled`, `manual`), counts and one fixed word. Never a name, an address or the
-provider's own message (it can quote a secret). The activity log gets fixed words and account NUMBERS only.
+Built by parallel agents, each with its own migration range (350 logos, 360 sign-in groups, 370 suggestions, 380 chat alerts, 390 document links, 400 directory sync, 420-421 API docs, 430+ help). **None of the database-backed self-tests or the migration harness ran: the build machine had no MySQL.** Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow before the pull request merges. Each package's limits are in `.claude-work/notes-*.md`. Lessons worth keeping: an agent that commits "only its own hunks" can leave the other half of a feature in the working tree (the Advanced-tabs data hooks were left out of the first commit and found only by reading `git diff`); a directory read that is empty or halved must never switch anybody off; a chat webhook address is a secret and a chat message holds fixed words and a count only; an SVG is re-built from an allow-list, never stored as uploaded.
 
-**Switching it on.** `directorysync.enabled` ships `false`. A preview writes `directorysync.previewedAtUtc`; saving the
-provider or any credential empties it (`DirectorySync::forgetPreview()`); `run()` refuses with `not_previewed` while it
-is empty, so a row written by hand in the settings editor cannot skip the preview.
+## Linked files from OneDrive and Google Drive (D-253)
 
-**Traps.**
-- Membership switch-off for ONE organisation is `Memberships::SWITCH_OFF_ONE_SQL`; do not write your own `UPDATE`.
-- `ReturnedMember::record()` takes a null acting person, for a job with nobody signed in.
-- One run at a time per organisation (`GET_LOCK`), so the job and "Run now" cannot overlap.
-- Accounts the sync creates have no password and no role. A person signs in with Microsoft or Google and is matched by
-  e-mail address. Mapping directory groups to portal roles is not built.
+**D-254: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
 
-**The job.** `/cron/directory-sync?key=` with `directorysync.cron_token`, once a day (03:45), reported as stopped after
-36 hours (`ScheduledJobs::OVERDUE_NIGHTLY`, D-253). It is in `PortalCheck::JOB_NEEDS_FEATURE`, so while directory sync is
-off for every active organisation Check this portal neither reports nor counts it. It records its start only after the
-token was accepted (#775).
+`Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
+(`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of
+four sharing verdicts (`anyone`, `organisation`, `people`, `unknown`). Every request is a GET except the token POST, and
+a file's contents are never asked for; `tools/linked-files-selftest.php` fails if that changes.
 
-**Tests.** `tools/directory-sync-selftest.php` (the plan's rules, the readers against a scripted transport, the apply
-step against a real database, and planted faults). The job lists in `tools/scheduled-jobs-selftest.php`,
-`tools/portal-check-selftest.php` and `tools/scheduled-jobs-page-selftest.php` now count sixteen jobs.
+- **Google needs the browser.** `drive.file` only covers files the person picks with Google's Picker, so the Google page
+  hands the browser a short-lived access token and the picker settings (never the client secret) and the browser posts
+  back only the file id. The page opts in to Google's script and frame hosts with `$cspScriptExtra` / `$cspFrameExtra`
+  / `$cspConnectExtra`; no other page does. The picker has not been run in a real browser against Google.
+- **A verdict never reassures without evidence.** A failed or unreadable permissions answer is `unknown`, which warns.
+- **The return address comes from `PortalAddress::absolute()`.** `Zoom` builds its own from `HTTP_HOST`, which breaks the
+  no-hard-coded-address rule; found, not changed here.
+- **`1drv.ms` short links are accepted in code but cannot be listed** in `OutsideServices::NAMED` because the host check's
+  reader does not recognise that name as a host (a comment there says so).
+- Under `Files.Read`, SharePoint document libraries outside the person's own drive cannot be listed; the permissions
+  listing for a file is an assumption not yet checked against Microsoft (an error becomes `unknown`).

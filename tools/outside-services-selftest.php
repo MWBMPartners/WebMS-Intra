@@ -2637,15 +2637,19 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 //    the list being tested would pass on a list that had quietly lost an entry.
 $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
-    'named'        => ['what3words', 'addressLookup', 'placeMaps', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
-    'organisation' => ['signIn', 'email', 'textMessages', 'payments', 'videoMeetings', 'videoUploads', 'transcription', 'translation', 'pushNotifications',
-                       'webhooks', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
+    'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
+    'organisation' => ['signIn', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'documentLinks', 'videoUploads', 'transcription', 'translation',
+                       'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).
 $wantFrom = [
     'what3words' => 'server', 'addressLookup' => 'server', 'placeMaps' => 'browser', 'embeddedContent' => 'browser',
     'sharedLibraries' => 'browser', 'robotCheck' => 'both', 'errorMonitoring' => 'server',
+    // Added since this list was last pinned: the address suggestions and the chat alerts and the directory sync are
+    // all the portal's server talking; a pasted document link is only ever opened by the browser; and linking a
+    // file from a connected account is both (the server reads the listing, Google's own picker runs in the browser).
+    'addressSuggest' => 'server', 'linkedFiles' => 'both', 'directorySync' => 'server', 'documentLinks' => 'browser', 'chatAlerts' => 'server',
     'signIn' => 'both', 'email' => 'server', 'textMessages' => 'server', 'payments' => 'both', 'videoMeetings' => 'both',
     'videoUploads' => 'both', 'transcription' => 'server', 'translation' => 'server', 'pushNotifications' => 'both',
     'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',
@@ -2683,7 +2687,7 @@ $wantSaid = [
     'sharedLibraries' => 'jsDelivr, and cdnjs (which is run by Cloudflare)',
     // ✋ Round 2 of the check: each of these was untrue or missing, and is pinned WHOLE.
     'payments#kept'     => 'The portal never sees your card details. Afterwards the company sends this portal a message about the payment, which can carry the name, e-mail address and billing or delivery address you gave it; the portal keeps that message whole for the period this installation sets (90 days unless it is changed), and then the nightly clear-out empties it, once that scheduled job has been set up, unless this installation has chosen to keep them for ever. The message carries the portal\'s own payment number, which links it to your payment record, and through that to your account until an erasure removes the link. A gift paid this way that the organisation must keep for tax is the exception: its record keeps that payment number with your account number and name until its keep-until date, so until then the message can still be matched to you. An erasure request does not reach the message itself; only the clear-out can empty it.',
-    'videoMeetings'     => 'where this installation is set to let each person connect their own Zoom account, any signed-in member can connect theirs on their own account page. Either way, the browser of whoever connects is sent to Zoom to agree, and the account is connected for one organisation.',
+    'videoMeetings'     => 'where this installation is set to let each person connect their own Zoom account, any signed-in member can connect theirs on their own account page. A Microsoft Teams meeting is always made in the account of the person who creates it, so each person who wants to create one connects their own Microsoft account on their own account page. Either way, the browser of whoever connects is sent to Zoom or Microsoft to agree, and the account is connected for one organisation.',
     'videoMeetings#recording' => 'Zoom can tell the portal where it is, if it has been set up to.',
     'pushNotifications' => 'Your browser registers with that company and stays in touch with it, so the company receives your internet address and browser.',
     'webhooks'          => 'A short message about what happened, with the organisation\'s number and the time. What else it holds depends on what happened. An event registration: the registered person\'s full name and school year, which is often a child\'s. A suggested event: its name, which may have been typed by a visitor, and the account number of whoever suggested it. A prayer request: its subject, whether it was sent anonymously, and who may see it. A response card (the card somebody fills in after a service): the kind of step they ticked, such as baptism or membership. A registration accepted, turned down or put on the waiting list: the account number of whoever decided. An event approved or rejected, a filled-in form, or a finished approval process: reference numbers and the outcome only. The portal keeps a copy of each message. Once it has been delivered, or given up on after six tries, the nightly clear-out empties the copy after the period that applies to this organisation, once that scheduled job has been set up. That period is this organisation\'s own figure where it has set one no longer than the whole installation\'s, and otherwise the installation\'s. Copies are kept for ever only if the whole installation keeps them for ever and this organisation has not set a shorter period. A message still waiting to be tried again is kept until it is delivered or given up on, and the further tries need the scheduled retry job.',

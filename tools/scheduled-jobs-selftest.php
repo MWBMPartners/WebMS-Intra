@@ -402,7 +402,6 @@ $owners = [
     'cron/push-golive'        => 1800,     // 30 minutes (D-076) — "every 5 minutes", the floor
     'cron/webhook-retry'      => 2700,     // 45 minutes (D-076) — "every 5-15 minutes"
     'cron/workflow-timeouts'  => 10800,    // 3 hours (D-076) — "called hourly"
-    'cron/directory-sync'     => 129600,   // 36 hours (D-253) — "once a day", like the other daily jobs
 ];
 check(
     'E4 every job\'s allowance is the figure the owner chose (D-070, D-076), as typed in this test',
@@ -532,7 +531,6 @@ $gaps = [
     'cron/backup-check'       => ['guide' => 'once a day', 'header' => 'Meant for a daily call', 'gap' => 86400],
     'cron/discipleship-sweep' => ['guide' => 'once a day, while Discipleship Pathways is switched on', 'header' => null, 'gap' => 86400],
     'cron/giving-statements'  => ['guide' => 'at least once a week, while Giving is switched on or statements are waiting to be sent', 'header' => null, 'gap' => 604800],
-    'cron/directory-sync'     => ['guide' => 'once a day, while directory sync is switched on', 'header' => null, 'gap' => 86400],
 ];
 $gapJobs   = array_keys($gaps);
 $ownerJobs = array_keys($owners);
@@ -1346,7 +1344,7 @@ check(
 );
 check(
     'H0c the number it DOES give excludes the mid-run job, and says what it is out of',
-    str_contains($text, (string) (count(ScheduledJobs::JOBS) - 2) . ' of the '
+    str_contains($text, (string) (count(ScheduledJobs::JOBS) - 1) . ' of the '
         . count(ScheduledJobs::JOBS) . ' recorded a FINISH'),
     true
 );
@@ -1367,16 +1365,13 @@ check(
 //    allowance at DOUBLE its length left the whole suite green. The whole
 //    reason, figures included, is typed below; a change to the wording or to
 //    any figure must be made here too, deliberately.
-$expectedWhy = '14 of the 16 recorded a FINISH inside the time allowed for it. '
+$expectedWhy = '14 of the 15 recorded a FINISH inside the time allowed for it. '
     . 'That allowance is set for each job from what it is for and how often it is meant to run: '
     . '15 minutes (the mail queue), 30 minutes (the live-stream push), 45 minutes (2 jobs), '
     . '2 hours (event reminders), 3 hours (4 jobs), 6 hours (feed imports), 36 hours (4 jobs) '
     . 'and 8 days (giving statements). '
     . 'Not counted here: the 1 part-way through, which has not recorded a finish '
-    . '— it is reported above. '
-    . 'Also not counted, because the feature it serves is switched off for every active '
-    . 'organisation here and none of its work is waiting, so there is nothing for it to do: '
-    . ScheduledJobs::JOBS['cron/directory-sync']['whatStops'] . '.';
+    . '— it is reported above.';
 $allClearWhy = null;
 foreach ($found as $finding) {
     if (str_contains($finding['what'], 'has run recently enough') === true) {

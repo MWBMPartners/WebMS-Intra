@@ -2,20 +2,24 @@
 // Path: _apps/admin/integrations/directory-sync/index.php
 /**
  * -----------------------------------------------------------------------------
- * Admin — Directory sync 🔄
+ * Admin — Directory sync: compare your accounts with Microsoft Entra ID 🗂️
  * -----------------------------------------------------------------------------
- * Connect an organisation's Microsoft 365 or Google Workspace directory so new
- * people get an account and people who leave the directory are switched off.
- * The settings belong to the open organisation. Nothing is automatic until an
- * administrator turns it on, and it cannot be turned on until a preview of the
- * current connection has been seen (save.php enforces that, not only this page).
+ * Where an administrator reads the plain-English guide (how to let the portal
+ * READ the company's people list), chooses off / preview / on, sets the most
+ * people one run may switch off, sees what the last run did, and presses
+ * "Run now". Everything that decides is in `Portal\Core\DirectorySync`; this
+ * page only draws it. Saving is `save.php`, the run is `run.php`.
+ *
+ * The run is by hand only (there is no scheduled run yet), and the page says so.
+ * Mode and cap are THIS organisation's own (`tblDirectorySync`), never merged.
+ * No address from the company's directory is shown here: those appear only in
+ * the answer to "Run now".
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
  * @version   1.0.0
- * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
@@ -23,9 +27,10 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\DirectorySync;
-use Portal\Core\I18n;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Router;
 use Portal\Core\Site;
+use Portal\Core\Teams;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -34,23 +39,22 @@ if (App::isAdmin() === false) {
     return;
 }
 
-$db       = App::db();
-$siteId   = Site::id();
-$s        = DirectorySync::settings($db, $siteId);
-$runs     = DirectorySync::recentRuns($db, $siteId, 10);
-$provider = isset(DirectorySync::PROVIDERS[$s['provider']]) === true ? $s['provider'] : '';
+$db      = App::db();
+$siteId  = Site::id();
+$state   = DirectorySync::stateFor($db, $siteId);
+$mode    = $state['mode'];
+$ready   = Teams::appCredentials(is_array($SETTINGS ?? null) === true ? $SETTINGS : []) !== null;
+// 🔐 Whose Microsoft details these are decides who may run it (D-013).
+$source  = DirectorySync::credentialSource(is_array($SETTINGS ?? null) === true ? $SETTINGS : [], InstallationSettings::layer());
+$blocked = DirectorySync::whyNotAllowed($source, App::isRootAdmin());
 
-$configured = DirectorySync::isConfigured($s);
-$previewed  = $s['previewedAtUtc'] !== '';
-$enabled    = $s['enabled'] === 'true';
-
-$e = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
+$csrf = Auth::csrfToken();
+$e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
+$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-
-$csrf = $e(Auth::csrfToken());
+$saveUrl = Site::url('admin/integrations/directory-sync/save');
+$runUrl  = Site::url('admin/integrations/directory-sync/run');
 
 $pageTitle   = 'Directory sync';
 $pageSection = 'admin';
@@ -58,227 +62,140 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'In
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType !== '' ? $flashType : 'info'); ?>">
-        <?php echo $e($flashMsg); ?>
-    </div>
-<?php endif; ?>
-
-<h1 class="mb-3"><i class="fa-solid fa-people-arrows me-2" aria-hidden="true"></i>Directory sync</h1>
+<h1 class="mb-3"><i class="fa-solid fa-address-book me-2" aria-hidden="true"></i>Directory sync</h1>
 <p class="text-secondary">
-    Keep this organisation's accounts in step with your Microsoft 365 or Google Workspace directory:
-    people who join the directory get an account, and people who leave it are switched off.
-    <a href="<?php echo $e(Site::url('help/directory-sync')); ?>">Read the guide</a>.
+    Compare the portal's accounts with your company's Microsoft people list (Microsoft Entra ID). It finds two things:
+    people in Microsoft who have no portal account yet, so you can invite them, and portal accounts whose person has been
+    switched off in Microsoft, so a leaver does not keep their access.
 </p>
 
-<div class="alert alert-info small">
-    <ul class="mb-0">
-        <li><strong>Nothing is automatic</strong> until an administrator turns it on, and it cannot be turned on until you have seen a preview.</li>
-        <li>People who leave the directory are <strong>switched off, never deleted</strong>. Nothing they did is lost.</li>
-        <li>People an administrator switched off are <strong>not brought back</strong> by the sync.</li>
-        <li>The sync never touches administrators, erased or merged accounts, or people who belong to other organisations.</li>
-    </ul>
+<?php if ($flashMsg !== ''): ?>
+    <div class="alert alert-<?php echo $e($flashType); ?>" role="alert"><?php echo $e($flashMsg); ?></div>
+<?php endif; ?>
+
+<div class="alert alert-light border">
+    <strong>Good to know.</strong>
+    This is run by hand: nothing happens until an administrator presses <em>Run now</em> below, and a scheduled run is not built yet.
+    It never deletes anybody, never creates an account, and never touches an administrator. A company's own on-site Active Directory
+    reaches the portal only after Microsoft's "Entra Connect" tool has copied it up to Microsoft Entra ID.
+    <a href="<?php echo $e(Site::url('admin/integrations/sso-guide/microsoft')); ?>">Set up sign-in with Microsoft 365 first</a>:
+    this uses the same Microsoft app.
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><strong>Status</strong></div>
-    <div class="card-body">
-        <div class="portal-data-list">
-            <div class="portal-data-row"><div class="portal-data-row-main">Directory:
-                <strong><?php echo $e($provider !== '' ? DirectorySync::PROVIDERS[$provider] : 'Not chosen yet'); ?></strong></div></div>
-            <div class="portal-data-row"><div class="portal-data-row-main">Connection:
-                <?php echo $configured === true ? '<span class="badge bg-success">Complete</span>' : '<span class="badge bg-secondary">Not complete</span>'; ?></div></div>
-            <div class="portal-data-row"><div class="portal-data-row-main">Last preview:
-                <?php echo $previewed === true ? $e(I18n::formatMoment($s['previewedAtUtc'])) : 'Not yet'; ?></div></div>
-            <div class="portal-data-row"><div class="portal-data-row-main">Sync:
-                <?php echo $enabled === true ? '<span class="badge bg-success">On</span>' : '<span class="badge bg-secondary">Off</span>'; ?></div></div>
-        </div>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><strong>Connection and options</strong></div>
-    <div class="card-body">
-        <form method="post" action="<?php echo $e(Site::url('admin/integrations/directory-sync/save')); ?>" class="row g-3">
-            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-
-            <div class="col-12">
-                <span class="form-label d-block">Which directory?</span>
-                <?php foreach (DirectorySync::PROVIDERS as $key => $label): ?>
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="provider" id="dsProvider_<?php echo $e($key); ?>"
-                               value="<?php echo $e($key); ?>" <?php echo $provider === $key ? 'checked' : ''; ?>>
-                        <label class="form-check-label" for="dsProvider_<?php echo $e($key); ?>"><?php echo $e($label); ?></label>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-
-            <div class="col-12">
-                <details <?php echo $provider !== 'google' ? 'open' : ''; ?> class="mb-2">
-                    <summary><strong>Microsoft 365: what you need to set up first</strong></summary>
-                    <ol class="small mt-2">
-                        <li>In the Microsoft Entra admin centre, register a new app for this portal.</li>
-                        <li>Under API permissions, add the <strong>application</strong> permission <code>User.Read.All</code> (not a "delegated" one).</li>
-                        <li>Choose <strong>Grant admin consent</strong>. Nothing works until an administrator has done this.</li>
-                        <li>Create a client secret for the app and copy it straight away; Microsoft only shows it once.</li>
-                        <li>Copy the tenant ID, the client (application) ID and the secret into the boxes below.</li>
-                    </ol>
-                </details>
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="dsTenant">Microsoft tenant ID</label>
-                        <input type="text" id="dsTenant" name="ms365_tenantID" class="form-control font-monospace" maxlength="100" autocomplete="off"
-                               value="<?php echo $e($s['ms365.tenantID']); ?>">
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label" for="dsClient">Microsoft client ID</label>
-                        <input type="text" id="dsClient" name="ms365_clientID" class="form-control font-monospace" maxlength="100" autocomplete="off"
-                               value="<?php echo $e($s['ms365.clientID']); ?>">
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label" for="dsSecret">Microsoft client secret
-                            <?php echo $s['ms365.clientSecret'] !== '' ? '<span class="badge bg-success">saved</span>' : '<span class="badge bg-secondary">not set</span>'; ?></label>
-                        <input type="password" id="dsSecret" name="ms365_clientSecret" class="form-control" autocomplete="new-password"
-                               placeholder="<?php echo $s['ms365.clientSecret'] !== '' ? 'Leave blank to keep the saved secret' : ''; ?>">
-                        <small class="text-muted">Never shown again once saved.</small>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12">
-                <details <?php echo $provider === 'google' ? 'open' : ''; ?> class="mb-2">
-                    <summary><strong>Google Workspace: what you need to set up first</strong></summary>
-                    <ol class="small mt-2">
-                        <li>In the Google Cloud console, create a <strong>service account</strong> and download its JSON key.</li>
-                        <li>Turn on <strong>domain-wide delegation</strong> for it.</li>
-                        <li>In the Google Admin console (Security, API controls, Domain-wide delegation), add the service account's client ID with the scope
-                            <code>https://www.googleapis.com/auth/admin.directory.user.readonly</code>.</li>
-                        <li>Choose a Google Workspace <strong>administrator</strong> for the service account to act as, and type their e-mail address below.</li>
-                        <li>Paste the whole JSON key file into the box below.</li>
-                    </ol>
-                </details>
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="dsAdminEmail">Google administrator e-mail</label>
-                        <input type="email" id="dsAdminEmail" name="google_adminEmail" class="form-control" maxlength="255" autocomplete="off"
-                               value="<?php echo $e($s['google.adminEmail']); ?>">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label" for="dsKey">Google service-account key (JSON)
-                            <?php echo $s['google.serviceAccountJson'] !== '' ? '<span class="badge bg-success">saved</span>' : '<span class="badge bg-secondary">not set</span>'; ?></label>
-                        <textarea id="dsKey" name="google_serviceAccountJson" class="form-control font-monospace" rows="4" autocomplete="off"
-                                  placeholder="<?php echo $s['google.serviceAccountJson'] !== '' ? 'Leave blank to keep the saved key' : 'Paste the whole JSON file'; ?>"></textarea>
-                        <small class="text-muted">Never shown again once saved.</small>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12"><hr class="my-1"></div>
-
-            <div class="col-md-6">
-                <div class="form-check">
-                    <input type="checkbox" class="form-check-input" id="dsCreate" name="createAccounts" value="1" <?php echo $s['createAccounts'] === 'true' ? 'checked' : ''; ?>>
-                    <label class="form-check-label" for="dsCreate">Create accounts for new people in the directory</label>
-                </div>
-                <div class="form-check mt-2">
-                    <input type="checkbox" class="form-check-input" id="dsLeavers" name="switchOffLeavers" value="1" <?php echo $s['switchOffLeavers'] === 'true' ? 'checked' : ''; ?>>
-                    <label class="form-check-label" for="dsLeavers">Switch off people who leave the directory</label>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label" for="dsGrace">Wait this many hours first</label>
-                <input type="number" id="dsGrace" name="graceHours" class="form-control" min="0" max="720" value="<?php echo $e($s['graceHours']); ?>">
-                <small class="text-muted">How long somebody must be missing before they are switched off.</small>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label" for="dsMax">Safety limit (per cent)</label>
-                <input type="number" id="dsMax" name="maxSwitchOffPercent" class="form-control" min="1" max="100" value="<?php echo $e($s['maxSwitchOffPercent']); ?>">
-                <small class="text-muted">If more people than this would be switched off at once, nobody is.</small>
-            </div>
-
-            <div class="col-12">
-                <div class="form-check form-switch">
-                    <input type="checkbox" class="form-check-input" role="switch" id="dsEnabled" name="enabled" value="1"
-                           <?php echo $enabled === true ? 'checked' : ''; ?>
-                           <?php echo ($configured === false || $previewed === false) && $enabled === false ? 'disabled' : ''; ?>>
-                    <label class="form-check-label" for="dsEnabled">Turn on directory sync (it then runs by itself every night)</label>
-                </div>
-                <?php if ($configured === false || $previewed === false): ?>
-                    <small class="text-muted">This can be turned on once the connection is complete and you have pressed Preview. Changing the connection turns it off again.</small>
-                <?php endif; ?>
-            </div>
-
-            <div class="col-12">
-                <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>Save settings</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><strong>Preview and run</strong></div>
+    <div class="card-header"><strong>1. Let the portal read your people list (once, by your Microsoft administrator)</strong></div>
     <div class="card-body">
         <p class="small text-secondary">
-            A preview reads the directory and shows who would be created or switched off. It changes nothing.
-            Save any changes above first.
+            The portal asks Microsoft for one permission, called <strong>User.Read.All</strong>, of the "Application" kind (it works
+            without anybody signed in). It lets the portal <em>read</em> your people list and nothing else: it cannot change, add or
+            remove anybody in Microsoft. Microsoft's permission is a little wider than what the portal uses: it would allow reading
+            names and phone numbers too. The portal asks only for each person's e-mail address and whether their account is switched on,
+            and keeps neither. Somebody who can "grant admin consent" must do this, usually a Global Administrator or Privileged Role
+            Administrator of your company's Microsoft account.
         </p>
-        <div class="d-flex flex-wrap gap-3 align-items-start">
-            <form method="post" action="<?php echo $e(Site::url('admin/integrations/directory-sync/preview')); ?>">
-                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                <button class="btn btn-outline-primary" type="submit" <?php echo $configured === false ? 'disabled' : ''; ?>>
-                    <i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Preview
-                </button>
-            </form>
-            <?php if ($enabled === true): ?>
-                <form method="post" action="<?php echo $e(Site::url('admin/integrations/directory-sync/run')); ?>"
-                      data-confirm="Run the directory sync now? Accounts will be created and people who left will be switched off, as in the last preview.">
-                    <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                    <button class="btn btn-warning" type="submit"><i class="fa-solid fa-play me-1" aria-hidden="true"></i>Run now</button>
-                    <div class="form-check mt-2 small">
-                        <input type="checkbox" class="form-check-input" id="dsLarge" name="confirmLarge" value="1">
-                        <label class="form-check-label" for="dsLarge">I have checked the preview and accept switching off a large number of people</label>
-                    </div>
-                </form>
-            <?php else: ?>
-                <span class="small text-muted align-self-center">Run now appears once the sync is turned on.</span>
-            <?php endif; ?>
-        </div>
+        <ol>
+            <li>Sign in to the <strong>Microsoft Entra admin centre</strong> as that administrator.</li>
+            <li>In the left menu choose <strong>Entra ID</strong>, then <strong>App registrations</strong>, then the <strong>All applications</strong> tab.
+                Open the app the portal uses for "Sign in with Microsoft" (the guide above shows its <em>Application (client) ID</em>).</li>
+            <li>In the left menu of that app choose <strong>API permissions</strong>, then <strong>Add a permission</strong>.</li>
+            <li>Choose <strong>Microsoft Graph</strong>, then <strong>Application permissions</strong> (not "Delegated permissions").</li>
+            <li>Type <strong>User.Read.All</strong> in the search box, tick it, and press <strong>Add permissions</strong>.</li>
+            <li>Back on the permissions list, press <strong>Grant admin consent for</strong> your company's name, then <strong>Yes</strong>.
+                The permission's status should now show a green tick and "Granted for".</li>
+            <li>Come back here, choose <strong>Preview</strong> below, save, and press <strong>Run now</strong>.</li>
+        </ol>
+        <p class="small text-secondary mb-0">
+            If a run says "Microsoft refused to share the people list", step 6 was missed or has not finished: wait a minute and try again.
+            If it says Microsoft "would not give the portal a key", the app's client secret has run out: make a new one under
+            <em>Certificates &amp; secrets</em> and put it in Admin, Settings.
+        </p>
     </div>
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><strong>Last 10 runs</strong></div>
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>2. Switch it on</strong>
+        <span class="badge bg-<?php echo $mode === 'on' ? 'success' : ($mode === 'preview' ? 'info' : 'secondary'); ?>">
+            <?php echo $mode === 'on' ? 'On' : ($mode === 'preview' ? 'Preview only' : 'Off'); ?>
+        </span>
+    </div>
     <div class="card-body">
-        <?php if (count($runs) === 0): ?>
-            <p class="text-muted small mb-0">Nothing has run yet.</p>
-        <?php else: ?>
-            <div class="portal-data-list">
-                <?php foreach ($runs as $run):
-                    $kindWord = ['preview' => 'Preview', 'scheduled' => 'Nightly run', 'manual' => 'Run now'][(string) $run['kind']] ?? 'Run';
-                    $outcome  = (string) $run['outcome'];
-                    $badge    = $outcome === 'ok' ? 'bg-success' : ($outcome === 'failed' ? 'bg-danger' : 'bg-warning text-dark');
-                    $reasonTx = DirectorySync::REASONS[(string) $run['reason']] ?? '';
-                    ?>
-                    <div class="portal-data-row">
-                        <div class="portal-data-row-main">
-                            <strong><?php echo $e($kindWord); ?></strong>
-                            <span class="badge <?php echo $e($badge); ?> ms-1"><?php echo $e($outcome === 'ok' ? 'Done' : ($outcome === 'failed' ? 'Failed' : 'Not run')); ?></span>
-                            <span class="text-muted small ms-2"><?php echo $e(I18n::formatMoment((string) $run['startedAtUtc'])); ?></span>
-                            <div class="small text-muted">
-                                <?php echo $e((int) $run['directoryCount']); ?> in the directory &middot;
-                                <?php echo $e((int) $run['createdCount']); ?> created &middot;
-                                <?php echo $e((int) $run['switchedOffCount']); ?> switched off &middot;
-                                <?php echo $e((int) $run['switchedOnCount']); ?> switched back on &middot;
-                                <?php echo $e((int) $run['heldBackCount']); ?> left alone
-                            </div>
-                            <?php if ($reasonTx !== ''): ?>
-                                <div class="small text-danger"><?php echo $e($reasonTx); ?></div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
+        <?php if ($blocked !== null): ?>
+            <div class="alert alert-warning" role="alert"><?php echo $e($blocked); ?></div>
+        <?php elseif ($source === DirectorySync::CREDS_SHARED): ?>
+            <div class="alert alert-info">These Microsoft details are shared by the whole installation. You can run this because you are a global administrator.</div>
         <?php endif; ?>
+        <?php if ($ready === false): ?>
+            <div class="alert alert-warning">The Microsoft app for sign-in is not fully set up yet (its tenant ID, client ID or client secret is missing), so a run cannot work.
+                <a href="<?php echo $e(Site::url('admin/integrations/sso-guide/microsoft')); ?>">Follow the Microsoft 365 guide</a>.</div>
+        <?php endif; ?>
+        <form method="POST" action="<?php echo $e($saveUrl); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="set_mode">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="mode" id="dsync-off" value="off"<?php echo $mode === 'off' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="dsync-off"><strong>Off.</strong> Nothing is read from Microsoft.</label>
+            </div>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="mode" id="dsync-preview" value="preview"<?php echo $mode === 'preview' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="dsync-preview"><strong>Preview.</strong> Safe to try first. A run reads your people list and shows you
+                    what it <em>would</em> do. Nobody's access is changed.</label>
+            </div>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="radio" name="mode" id="dsync-on" value="on"<?php echo $mode === 'on' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="dsync-on"><strong>On.</strong> A run also switches off the people Microsoft says are switched off
+                    (their place in <em>this</em> organisation only), and signs them out of their other browsers.</label>
+            </div>
+            <button type="submit" class="btn btn-primary"<?php echo $blocked !== null ? ' disabled' : ''; ?>>Save</button>
+        </form>
+        <hr>
+        <form method="POST" action="<?php echo $e($saveUrl); ?>" class="row g-2 align-items-end">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="set_cap">
+            <div class="col-sm-4 col-md-3">
+                <label class="form-label" for="dsync-cap">Most people one run may switch off</label>
+                <input class="form-control" type="number" id="dsync-cap" name="cap" min="1" max="<?php echo (int) DirectorySync::MAX_CAP; ?>" value="<?php echo (int) $state['cap']; ?>" required>
+            </div>
+            <div class="col-auto"><button type="submit" class="btn btn-outline-primary"<?php echo $blocked !== null ? ' disabled' : ''; ?>>Save limit</button></div>
+            <div class="col-12 form-text">
+                A safety brake. If a run would switch off <em>more</em> people than this, it switches off <strong>nobody</strong> and shows you the list instead.
+                From 1 to <?php echo (int) DirectorySync::MAX_CAP; ?>.
+            </div>
+        </form>
+        <hr>
+        <p class="small text-secondary mb-0">
+            <strong>What the portal never does:</strong> it never deletes or erases anybody, never creates an account, and never switches off
+            a global administrator or an administrator of this organisation (they are listed for a person to decide). It acts on nobody if Microsoft
+            sends back an empty list, or fewer than half the people it sent last time. Somebody Microsoft no longer lists is only switched off if the portal
+            has seen them there before, so members from outside the company are safe, and the first run only records who is there.
+            If you switch somebody back on by hand, the portal leaves them alone until Microsoft's answer for them changes.
+            Switching someone off ends their place in this organisation only; switch them back on in Admin, Users.
+        </p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><strong>3. Run it</strong></div>
+    <div class="card-body">
+        <?php if ($state['lastRunAt'] !== null): ?>
+            <p class="small mb-3">
+                <strong>Last run:</strong> <?php echo $e((string) $state['lastRunAt']); ?> (UTC). <?php echo $e(DirectorySync::outcomeWords((string) $state['lastOutcome'], (int) $state['cap'])); ?>
+                Switched off: <strong><?php echo (int) $state['lastSwitchedOff']; ?></strong>.
+                Would switch off: <strong><?php echo (int) $state['lastWouldSwitchOff']; ?></strong>.
+                Left for a person to decide: <strong><?php echo (int) $state['lastHeldBack']; ?></strong>.
+            </p>
+        <?php else: ?>
+            <p class="text-muted">Not run yet.</p>
+        <?php endif; ?>
+        <form method="POST" action="<?php echo $e($runUrl); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <button type="submit" class="btn btn-success"<?php echo ($mode === 'off' || $ready === false || $blocked !== null) ? ' disabled' : ''; ?>>
+                <i class="fa-solid fa-play me-1" aria-hidden="true"></i>Run now
+            </button>
+            <span class="small text-secondary ms-2">
+                <?php echo $mode === 'on' ? 'This will switch people off, up to your limit.' : ($mode === 'preview' ? 'Preview: nothing will be changed.' : 'Choose Preview or On above first.'); ?>
+            </span>
+        </form>
     </div>
 </div>
 
