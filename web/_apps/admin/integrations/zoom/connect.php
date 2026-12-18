@@ -32,6 +32,12 @@ if ($mode === 'org' && App::isAdmin() === false) {
 }
 
 $settings     = App::settings()['zoom'] ?? [];
+// A person may connect their OWN Zoom account only when the organisation has chosen
+// "each person connects their own" (#1090). Otherwise the link does nothing.
+if ($mode === 'user' && (string) ($settings['mode'] ?? 'org') !== 'user') {
+    Router::renderError(403);
+    return;
+}
 $clientId     = (string) ($settings['clientID'] ?? '');
 $clientSecret = (string) ($settings['clientSecret'] ?? '');
 if ($clientId === '' || $clientSecret === '') {

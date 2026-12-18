@@ -697,7 +697,10 @@ $passwordPolicy = Auth::passwordPolicy();
         <button class="btn btn-primary w-100" type="submit">Create my account</button>
     </form>
     <?php if ($signedInAs > 0): ?>
-        <p class="small text-body-secondary mt-3 mb-0">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>">Sign out</a>, sign in with it, and open this link again.</p>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('logout'), ENT_QUOTES, 'UTF-8'); ?>" class="small text-body-secondary mt-3 mb-0">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+            Already have an account here? <button type="submit" class="btn btn-link btn-sm p-0 align-baseline">Sign out</button>, sign in with it, and open this link again.
+        </form>
     <?php else: ?>
         <p class="small text-body-secondary mt-3 mb-0">Already have an account here? <a href="<?php echo htmlspecialchars(Site::url('login') . '?redirect=' . rawurlencode(Site::url($acceptPath)), ENT_QUOTES, 'UTF-8'); ?>">Sign in to accept</a></p>
     <?php endif; ?>

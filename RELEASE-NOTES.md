@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The "Sign out" on the invitation page is now a real button that signs you out, and a person can connect their own Zoom account only when the organisation has chosen that setting.
+
 - Security hardening: logo files that claim a non-UTF-8 encoding are refused; the emergency shutdown switch can no longer be changed on the general Settings page or overridden by one organisation; Google share links that go through Google's redirector are refused; roles from Google groups are looked up only when Google says the address is verified and names a Workspace domain.
 
 - New page, Admin, Integrations, Shared libraries: name the SharePoint libraries and Google shared drives your organisation links files from. This first stage only keeps the list; nothing is connected to Microsoft or Google yet.
