@@ -5426,7 +5426,7 @@ function pw_run(): void
             in_array(false, $toldSaid50, true) === false,
             pa_show($toldSaid50)
         );
-        $hi50 = pw_main(pw_req($m, 'GET', PW_A . '/help')['body']);
+        $hi50 = pw_main(pw_req($sa, 'GET', PW_A . '/help')['body']);
         $hc50 = $section84(pw_req($m, 'GET', PW_A . '/help/calendar')['body'], 'imported');
         $ha50 = pw_main(pw_req($m, 'GET', PW_A . '/help/approvals')['body']);
         pa_ok(

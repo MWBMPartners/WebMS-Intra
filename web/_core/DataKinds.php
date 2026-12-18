@@ -222,6 +222,8 @@ final class DataKinds
         'tblZoomAccount'                 => 'A Zoom account you connected',
         'tblSsoGroupRoleGrant'           => 'Roles given to you because of your Microsoft sign-in groups',
         'tblSsoGroupRoleMap'             => 'Sign-in group rules you wrote',
+        'tblSsoGroupAllow'               => 'Microsoft groups you added to the list of who may sign in',
+        'tblSharedLibrary'               => 'Shared SharePoint libraries and Google shared drives you named',
         'tblDirectorySyncPerson'         => 'A note that your account was matched to your company\'s Microsoft people list',
         'tblZoomMeeting'                 => 'Zoom meetings you created',
         'tblTeamsAccount'                => 'A Microsoft account you connected for Teams meetings',

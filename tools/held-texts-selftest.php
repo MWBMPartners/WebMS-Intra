@@ -320,7 +320,7 @@ if (($job['task'] ?? '') === 'page') {
 // `DbBackup.php` is for part I; `MailQueue.php` and `MailRoutes.php` are for
 // the two sentences in part L that ask whether the scheduled job is running.
 // `ProviderSpend.php` is where a text's cost is priced and recorded (#993).
-foreach (['App.php', 'Sabbath.php', 'Site.php', 'Sms.php', 'ProviderSpend.php', 'DbBackup.php', 'MailQueue.php', 'MailRoutes.php'] as $classFile) {
+foreach (['App.php', 'Sabbath.php', 'Site.php', 'Sms.php', 'ProviderSpend.php', 'DbBackup.php', 'MailQueue.php', 'MailRoutes.php', 'Maintenance.php'] as $classFile) {
     require_once $coreDir . $classFile;
 }
 
