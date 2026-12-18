@@ -517,7 +517,9 @@ try {
 
 <!-- ➕ Create event form (collapsible) -->
 <?php // Open when a refused form is coming back, or when "Add event" on the calendar was pressed (?new=1). ?>
-<div class="collapse<?php echo $draftEvent !== null || ($_GET['new'] ?? null) === '1' ? ' show' : ''; ?> mb-4" id="createEventForm">
+<?php // The create form opens by itself when a draft is being kept or the address asks for it ("?new=1"). Only a fixed word is printed.
+$createFormOpen = $draftEvent !== null || ($_GET['new'] ?? null) === '1'; ?>
+<div class="collapse<?php echo $createFormOpen === true ? ' show' : ''; ?> mb-4" id="createEventForm">
     <div class="card">
         <div class="card-header"><h5 class="mb-0">Create New Event</h5></div>
         <div class="card-body">

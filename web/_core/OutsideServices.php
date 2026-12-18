@@ -697,7 +697,7 @@ final class OutsideServices
             'hosts'     => ['fcm.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com'],
         ],
         'webhooks' => [
-            'name'      => 'Messages to another system (webhooks)',
+            'name'      => 'Messages to another service (webhooks)',
             'setUp'     => 'organisation',
             'companies' => 'Whatever address this organisation\'s administrator has typed in, such as a booking or '
                          . 'church-management system.',

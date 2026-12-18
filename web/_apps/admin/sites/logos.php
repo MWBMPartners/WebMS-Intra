@@ -159,9 +159,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php if ($cell !== null && $cell['animated'] === true): ?>
                                 <span class="badge text-bg-info mb-1">Moving</span>
                             <?php endif; ?>
-                            <input type="file" class="form-control form-control-sm" id="<?php echo $idBase; ?>"
+                            <input type="file" class="form-control form-control-sm" id="<?php echo $idBase; ?>" accept="image/svg+xml,image/png,image/jpeg,image/webp,.svg,.png,.jpg,.jpeg,.webp"
                                    name="logo[<?php echo $shapeKey; ?>][<?php echo $modeKey; ?>]"
-                                   accept="image/svg+xml,image/png,image/jpeg,image/webp,.svg,.png,.jpg,.jpeg,.webp"
                                    aria-describedby="<?php echo $idBase; ?>-help">
                             <div class="form-text" id="<?php echo $idBase; ?>-help"><?php echo htmlspecialchars($lookHelp, ENT_QUOTES, 'UTF-8'); ?></div>
                             <?php if ($cell !== null): ?>
