@@ -171,11 +171,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card mb-4 border-primary">
             <div class="card-body">
                 <p class="mb-2">You have allowed making accounts from this report. Pressing the button makes an account for each address below that <strong>no account anywhere on the portal holds</strong>,
-                    as an ordinary member of this organisation with no role and no password (they sign in with <?php echo $e($whoName); ?>). It runs again first and makes no more than
-                    <strong><?php echo count($report['listed']); ?></strong> accounts. Somebody who asked for their details to be erased may still be in your directory: look at the list.</p>
+                    as an ordinary member of this organisation with no role and no password (they sign in with <?php echo $e($whoName); ?>). It runs again first and makes accounts only for addresses on the list below, and only one account for each person (their main address, not an alias). Somebody who asked for their details to be erased may still be in your directory: look at the list.</p>
                 <form method="POST" action="<?php echo $e(Site::url('admin/integrations/directory-sync/create')); ?>" class="m-0">
                     <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-                    <input type="hidden" name="confirmCount" value="<?php echo count($report['listed']); ?>">
+                    <?php foreach ($report['listed'] as $address): ?>
+                        <input type="hidden" name="shown[]" value="<?php echo $e($address); ?>">
+                    <?php endforeach; ?>
                     <button type="submit" class="btn btn-primary">Create accounts</button>
                 </form>
             </div>

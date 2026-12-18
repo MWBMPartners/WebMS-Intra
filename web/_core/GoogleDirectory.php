@@ -272,6 +272,7 @@ final class GoogleDirectory
             $next = $decoded['nextPageToken'];
         }
         $addresses = [];
+        $primaries = []; // ONE address per switched-on person: the primary one (never an alias)
         $people    = 0;
         foreach ($rows as $row) {
             if (is_array($row) === false) {
@@ -296,6 +297,9 @@ final class GoogleDirectory
                 continue;
             }
             $people++;
+            if ($enabled === true && $primary !== '') {
+                $primaries[$primary] = true;
+            }
             foreach ($emails as $em) {
                 // A repeat keeps the ON reading: somebody switched on under any
                 // of their addresses is switched on.
@@ -303,7 +307,7 @@ final class GoogleDirectory
             }
         }
 
-        return ['ok' => true, 'next' => $next, 'people' => $people, 'addresses' => $addresses];
+        return ['ok' => true, 'next' => $next, 'people' => $people, 'addresses' => $addresses, 'primaries' => $primaries];
     }
 
     /**
@@ -460,7 +464,7 @@ final class GoogleDirectory
      */
     public static function fetchDirectory(array $creds, ?callable $send = null, ?int $now = null): array
     {
-        $fail = static fn (string $word): array => ['outcome' => $word, 'people' => 0, 'addresses' => []];
+        $fail = static fn (string $word): array => ['outcome' => $word, 'people' => 0, 'addresses' => [], 'primaries' => []];
         $send ??= self::transport();
         $now  ??= time();
         if (function_exists('openssl_sign') === false) {
@@ -474,6 +478,7 @@ final class GoogleDirectory
             return $fail($t['outcome']);
         }
         $addresses = [];
+        $primaries = [];
         $people    = 0;
         $pageToken = null;
         for ($page = 0; $page < self::MAX_PAGES; $page++) {
@@ -502,8 +507,9 @@ final class GoogleDirectory
             foreach ($parsed['addresses'] as $email => $enabled) {
                 $addresses[$email] = ($addresses[$email] ?? false) || $enabled;
             }
+            $primaries += $parsed['primaries'];
             if ($parsed['next'] === null) {
-                return ['outcome' => self::OUT_DONE, 'people' => $people, 'addresses' => $addresses];
+                return ['outcome' => self::OUT_DONE, 'people' => $people, 'addresses' => $addresses, 'primaries' => $primaries];
             }
             $pageToken = $parsed['next'];
         }

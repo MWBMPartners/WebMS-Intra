@@ -217,15 +217,16 @@ final class DirectorySync
      *
      * @param array<string, mixed> $decoded The reply, decoded.
      *
-     * @return array{ok: bool, people: int, addresses: array<string, bool>, next: ?string}
+     * @return array{ok: bool, people: int, addresses: array<string, bool>, next: ?string, primaries: array<string, true>}
      */
     public static function parsePage(array $decoded): array
     {
-        $none = ['ok' => false, 'people' => 0, 'addresses' => [], 'next' => null];
+        $none = ['ok' => false, 'people' => 0, 'addresses' => [], 'next' => null, 'primaries' => []];
         if (isset($decoded['value']) === false || is_array($decoded['value']) === false) {
             return $none;
         }
         $addresses = [];
+        $primaries = []; // ONE address per switched-on person: their mail address, else a sign-in name that looks like an address (never a guest's `#EXT#` name)
         $people    = 0;
         foreach ($decoded['value'] as $row) {
             if (is_array($row) === false) {
@@ -233,6 +234,7 @@ final class DirectorySync
             }
             $people++;
             $enabled = ($row['accountEnabled'] ?? true) !== false;
+            $primary = '';
             foreach (['mail', 'userPrincipalName'] as $field) {
                 $raw = $row[$field] ?? null;
                 if (is_string($raw) === false) {
@@ -243,12 +245,18 @@ final class DirectorySync
                     continue;
                 }
                 $addresses[$email] = ($addresses[$email] ?? false) || $enabled;
+                if ($primary === '' && str_contains($raw, '#') === false) {
+                    $primary = $email;
+                }
+            }
+            if ($enabled === true && $primary !== '') {
+                $primaries[$primary] = true;
             }
         }
         $next = $decoded['@odata.nextLink'] ?? null;
         $next = is_string($next) === true && self::nextLinkIsSafe($next) === true ? $next : null;
 
-        return ['ok' => true, 'people' => $people, 'addresses' => $addresses, 'next' => $next];
+        return ['ok' => true, 'people' => $people, 'addresses' => $addresses, 'next' => $next, 'primaries' => $primaries];
     }
 
     /** Is this "next page" address Microsoft's own Graph address for the users list, with nothing odd in it? */
@@ -564,7 +572,7 @@ final class DirectorySync
      */
     public static function fetchDirectory(array $creds): array
     {
-        $fail = static fn (string $word): array => ['outcome' => $word, 'people' => 0, 'addresses' => []];
+        $fail = static fn (string $word): array => ['outcome' => $word, 'people' => 0, 'addresses' => [], 'primaries' => []];
         if (Teams::tenantIsUsable($creds['tenantId']) === false || function_exists('curl_init') === false) {
             return $fail(self::OUTCOME_NOT_SET_UP);
         }
@@ -593,6 +601,7 @@ final class DirectorySync
 
         $url       = self::GRAPH_BASE . self::FIRST_PAGE;
         $addresses = [];
+        $primaries = [];
         $people    = 0;
         for ($page = 0; $page < self::MAX_PAGES; $page++) {
             if (microtime(true) > $deadline) {
@@ -617,8 +626,9 @@ final class DirectorySync
             foreach ($parsed['addresses'] as $email => $enabled) {
                 $addresses[$email] = ($addresses[$email] ?? false) || $enabled;
             }
+            $primaries += $parsed['primaries'];
             if ($parsed['next'] === null) {
-                return ['outcome' => self::OUTCOME_DONE, 'people' => $people, 'addresses' => $addresses];
+                return ['outcome' => self::OUTCOME_DONE, 'people' => $people, 'addresses' => $addresses, 'primaries' => $primaries];
             }
             $url = $parsed['next'];
         }
@@ -875,7 +885,10 @@ final class DirectorySync
      * The rules, all refusing before anything is written:
      *  - the organisation switched "Create accounts" on, and the sync is On or Preview-ready details exist;
      *  - sign-in may make new accounts here (`SsoNewAccounts`, the stricter of installation and organisation);
-     *  - at most MAX_CREATE people, and no more than `$confirmedCount`, the number the person was shown;
+     *  - at most MAX_CREATE people, and ONLY addresses on the list the person was shown (`$shown`): anybody else who
+     *    has appeared since stops the whole press, so nobody is made whom nobody looked at;
+     *  - ONE address per person: their primary address (Microsoft: mail, else a sign-in name that is an address;
+     *    Google: the primary, never an alias), so a person with several addresses gets one account, not several;
      *  - only an address no account anywhere holds (so an existing, switched-off, offboarded, merged-away
      *    or other-organisation account is never touched or joined here: those are done by hand);
      *  - the new account is an ordinary member of THIS organisation only: not an administrator, no role,
@@ -884,11 +897,12 @@ final class DirectorySync
      * asked to be erased: that is why a person sees the list and presses the button.
      *
      * @param array<string, mixed> $settings The merged settings (the directory details).
+     * @param list<string>         $shown    The addresses the person was shown on the report (lower case).
      *
      * @return array{outcome: string, created: list<string>, skipped: int}
      *   outcome: done | not_enabled | not_allowed | too_many | stale | no_directory | <a read outcome word>
      */
-    public static function createAccounts(mysqli $db, int $siteId, int $actorId, array $settings, int $confirmedCount): array
+    public static function createAccounts(mysqli $db, int $siteId, int $actorId, array $settings, array $shown): array
     {
         $out = ['outcome' => 'done', 'created' => [], 'skipped' => 0];
         $state = self::stateFor($db, $siteId);
@@ -922,8 +936,8 @@ final class DirectorySync
                 return $out;
             }
             $wanted = [];
-            foreach ($read['addresses'] as $email => $enabled) {
-                if ($enabled === true && filter_var((string) $email, FILTER_VALIDATE_EMAIL) !== false && strlen((string) $email) <= 255) {
+            foreach (array_keys($read['primaries'] ?? []) as $email) {
+                if (filter_var((string) $email, FILTER_VALIDATE_EMAIL) !== false && strlen((string) $email) <= 255) {
                     $wanted[] = (string) $email;
                 }
             }
@@ -942,7 +956,9 @@ final class DirectorySync
             }
             $toMake = array_values(array_filter($wanted, static fn (string $e): bool => isset($held[$e]) === false));
             $out['skipped'] = count($wanted) - count($toMake);
-            if (count($toMake) > self::MAX_CREATE || count($toMake) > max(0, $confirmedCount)) {
+            $shownSet = array_flip(array_map('strval', $shown));
+            $unseen   = array_filter($toMake, static fn (string $e): bool => isset($shownSet[$e]) === false);
+            if (count($toMake) > self::MAX_CREATE || $unseen !== []) {
                 $out['outcome'] = count($toMake) > self::MAX_CREATE ? 'too_many' : 'stale';
 
                 return $out;

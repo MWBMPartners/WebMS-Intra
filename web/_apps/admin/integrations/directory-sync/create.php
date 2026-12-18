@@ -54,18 +54,26 @@ if ($why !== null) {
     exit();
 }
 
-// The number of people the person was SHOWN: the run allows no more than that (a bigger list stops).
-$confirmCount = (isset($_POST['confirmCount']) === true && is_string($_POST['confirmCount']) === true && preg_match('/^\d{1,3}$/', $_POST['confirmCount']) === 1) ? (int) $_POST['confirmCount'] : 0;
-$result = DirectorySync::createAccounts($db, $siteId, $actorId, $merged, $confirmCount);
+// The addresses the person was SHOWN: only those may be made (anybody else who has appeared stops the press).
+$shown = [];
+if (isset($_POST['shown']) === true && is_array($_POST['shown']) === true) {
+    foreach (array_slice($_POST['shown'], 0, 200) as $one) {
+        if (is_string($one) === true && DirectorySync::normaliseEmail($one) !== '') {
+            $shown[] = DirectorySync::normaliseEmail($one);
+        }
+    }
+}
+$result = DirectorySync::createAccounts($db, $siteId, $actorId, $merged, $shown);
 
 $words = match ($result['outcome']) {
-    'done'        => count($result['created']) . ' account(s) made. ' . ($result['skipped'] > 0 ? $result['skipped'] . ' address(es) were left alone because an account already holds them, or could not be made.' : ''),
+    'done'        => count($result['created']) . ' account(s) made. ' . ($result['skipped'] > 0 ? $result['skipped'] . ' address(es) were left alone because an account already holds them, they are not a person\'s main address, or they could not be made.' : ''),
     'not_enabled' => 'Making accounts from a report is not switched on for this organisation, or the sync is off. Nothing was made.',
     'not_allowed' => 'New accounts by Microsoft or Google sign-in are switched off here, and the portal follows that rule. Nothing was made.',
     'too_many'    => 'That is more than ' . DirectorySync::MAX_CREATE . ' people at once. Nothing was made: invite them in smaller groups.',
-    'stale'       => 'The directory now lists more people without an account than the list you were shown, so nothing was made. Run again and look at the new list.',
+    'stale'       => 'The directory now lists somebody without an account who was not on the list you were shown, so nothing was made. Run again and look at the new list.',
     DirectorySync::OUTCOME_SHRUNK => 'The directory sent back far fewer people than last time, which looks like a failed read, so nothing was made.',
-    default       => DirectorySync::outcomeWords((string) $result['outcome'], 0, $provider) . ' Nothing was made.',
+    default       => DirectorySync::outcomeWords((string) $result['outcome'], 0, $provider)
+        . (count($result['created']) > 0 ? ' ' . count($result['created']) . ' account(s) were made before it stopped; they are listed below.' : ' Nothing was made.'),
 };
 $good = $result['outcome'] === 'done';
 

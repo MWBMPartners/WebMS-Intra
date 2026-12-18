@@ -304,6 +304,13 @@ preg_match_all('/^([ \t]*)if \(\$action === \'(set_[a-z]+)\'\) \{/m', $saveSrc, 
 $nested = array_filter($m, static fn (array $x): bool => $x[1] !== '');
 check('F19 every save action sits at the top level of save.php (one was once pasted inside another and could never run)', count($m) >= 5 && $nested === [] && in_array('set_grace', array_column($m, 2), true));
 check('F20 names from addresses', DirectorySync::nameFromAddress('jane.smith@x.org') === 'Jane Smith' && DirectorySync::nameFromAddress('bob-jones+tag@x.org') === 'Bob Jones Tag' && DirectorySync::nameFromAddress('@x.org') === 'New member');
+$pp = DirectorySync::parsePage(['value' => [
+    ['mail' => 'Jane@X.org', 'userPrincipalName' => 'jane.s@x.org', 'accountEnabled' => true],
+    ['mail' => null, 'userPrincipalName' => 'bob@x.org', 'accountEnabled' => true],
+    ['mail' => 'guest_gmail.com#EXT#@t.onmicrosoft.com', 'userPrincipalName' => 'guest_gmail.com#EXT#@t.onmicrosoft.com', 'accountEnabled' => true],
+    ['mail' => 'off@x.org', 'accountEnabled' => false],
+]]);
+check('F21 one main address per switched-on person: mail, else a sign-in name; never a guest name or a switched-off person', array_keys($pp['primaries']) === ['jane@x.org', 'bob@x.org']);
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);
