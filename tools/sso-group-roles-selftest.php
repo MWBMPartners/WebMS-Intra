@@ -104,9 +104,13 @@ for ($i = 0; $i < 1500; $i++) {
     $many[] = sprintf('00000000-0000-0000-0000-%012d', $i);
 }
 $r = SsoGroupRoles::groupsFromClaims(['groups' => $many]);
-check('B16 no installation-wide rows are seeded for the two settings (nothing would read them)',
-    str_contains((string) file_get_contents(dirname(__DIR__) . '/web/_sql/full_schema.sql'), "NULL, 'auth.ssoGroups.") === false
+$schemaText = (string) file_get_contents(dirname(__DIR__) . '/web/_sql/full_schema.sql');
+preg_match_all("~NULL, 'auth\\.ssoGroups\\.([A-Za-z.]+)'~", $schemaText, $seedM);
+check('B16 the only installation-wide row seeded is the installation\'s own allow switch (the organisation settings are read from its own row, so nothing would read the others)',
+    $seedM[1] === ['installationAllowed']
     && str_contains((string) file_get_contents(dirname(__DIR__) . '/web/_sql/360_sso_group_roles.sql'), "NULL, 'auth.ssoGroups.") === false);
+check('B16b the allow switch is refused by the general editor, and an unset layer forbids', SsoGroupRoles::lockedInGeneralEditor('auth.ssoGroups.installationAllowed') === true
+    && SsoGroupRoles::installationAllows() === false);
 check('B10 no more than the stated ceiling is read', count($r['groups']) === SsoGroupRoles::MAX_GROUPS_READ, (string) count($r['groups']));
 $r = SsoGroupRoles::groupsFromClaims(['groups' => ['Finance', 'CONTOSO\\Staff']]);
 check('B11 a list holding only NAMES is not "in no group": it is its own status and changes nothing', $r['status'] === 'names' && SsoGroupRoles::groupsToActOn($r, true) === null && SsoGroupRoles::groupsToActOn($r, false) === null, json_encode($r));

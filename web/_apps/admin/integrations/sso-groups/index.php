@@ -163,6 +163,29 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     groups up to Microsoft 365; the portal never talks to Active Directory directly.
 </div>
 
+<?php $installAllows = SsoGroupRoles::installationAllows(); ?>
+<?php if ($installAllows === false): ?>
+<div class="alert alert-warning">
+    <i class="fa-solid fa-lock me-1"></i>
+    The administrator of the whole installation has switched sign-in groups off for every organisation, so they stay off
+    here whatever is chosen below. Roles already given by a group stay as they are.
+</div>
+<?php endif; ?>
+<?php if (App::isRootAdmin() === true): ?>
+<div class="card mb-4">
+    <div class="card-header"><strong>Whole installation (global administrators only)</strong></div>
+    <div class="card-body">
+        <form method="POST" action="<?php echo $e($saveUrl); ?>" class="d-flex align-items-center gap-3">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="action" value="set_installation_allowed">
+            <input type="hidden" name="allowed" value="<?php echo $installAllows === true ? '0' : '1'; ?>">
+            <span class="small">Organisations on this installation <?php echo $installAllows === true ? 'may' : 'may not'; ?> use sign-in groups.</span>
+            <button type="submit" class="btn btn-sm btn-outline-<?php echo $installAllows === true ? 'danger' : 'primary'; ?>"><?php echo $installAllows === true ? 'Forbid for every organisation' : 'Allow again'; ?></button>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
         <strong>1. Switch it on</strong>

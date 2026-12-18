@@ -72,6 +72,25 @@ $field = static function (string $name): ?string {
 
 $action = $field('action') ?? '';
 
+// 🏢 The installation's own say (D-263). Only a GLOBAL administrator may change
+//    it; while it says no, an organisation may still switch its own groups OFF
+//    but never to preview or on (the reading side, `modeFor()`, agrees).
+if ($action === 'set_installation_allowed') {
+    if (App::isRootAdmin() === false) {
+        $finish('Nothing was saved. Only a global administrator can change this.', 'warning');
+    }
+    $allow = $field('allowed') === '1';
+    SsoGroupRoles::saveInstallationAllowed($db, $allow);
+    Logger::activity('SsoGroupRolesInstallationChoice', 'Sign-in groups ' . ($allow === true ? 'allowed' : 'forbidden') . ' for every organisation on this installation', $actorId > 0 ? $actorId : null);
+    $finish($allow === true
+        ? 'Saved. Each organisation may use sign-in groups if its own administrator turns them on.'
+        : 'Saved. No organisation can use sign-in groups now. Roles already given stay as they are, and each organisation\'s own choice is kept for if you allow it again.', 'success');
+}
+if (($action === 'set_mode' || $action === 'set_mode_google') && SsoGroupRoles::installationAllows() === false
+    && in_array($field('mode'), [SsoGroupRoles::MODE_PREVIEW, SsoGroupRoles::MODE_ON], true) === true) {
+    $finish('Nothing was saved. The administrator of the whole installation has switched sign-in groups off for every organisation.', 'warning');
+}
+
 if ($action === 'set_mode') {
     $mode = $field('mode');
     if ($mode !== SsoGroupRoles::MODE_OFF && $mode !== SsoGroupRoles::MODE_PREVIEW && $mode !== SsoGroupRoles::MODE_ON) {

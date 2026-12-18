@@ -12871,3 +12871,11 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('463_directory_sync_create_accounts.sql')
     ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 481_sso_groups_installation_allowed.sql ──
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'auth.ssoGroups.installationAllowed', 'true', 'true', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('481_sso_groups_installation_allowed.sql')
+    ON DUPLICATE KEY UPDATE `filename` = `filename`;

@@ -87,6 +87,16 @@ final class SsoGroupRoles
 
     /** The two settings, each read from the organisation's OWN row only. */
     public const KEY_MODE   = 'auth.ssoGroups.mode';
+
+    /**
+     * The installation's own say (D-263): 'false' means NO organisation here may
+     * use sign-in groups, whatever its own mode says. Installation-wide row only,
+     * written only by a global administrator on the Sign-in groups page. A
+     * missing row means allowed (that is how the feature has always shipped);
+     * a layer that cannot be read counts as NOT allowed, the safer direction
+     * (roles already given stay as they are; nothing new is handed out).
+     */
+    public const KEY_ALLOWED = 'auth.ssoGroups.installationAllowed';
     public const KEY_ABSENT = 'auth.ssoGroups.absentMeansNone';
 
     public const MODE_OFF     = 'off';
@@ -353,12 +363,43 @@ final class SsoGroupRoles
     public static function lockedInGeneralEditor(string $key): bool
     {
         return strcasecmp($key, self::KEY_MODE) === 0 || strcasecmp($key, self::KEY_ABSENT) === 0
-            || strcasecmp($key, self::KEY_MODE_GOOGLE) === 0;
+            || strcasecmp($key, self::KEY_MODE_GOOGLE) === 0 || strcasecmp($key, self::KEY_ALLOWED) === 0;
     }
 
-    /** The organisation's mode: 'off' unless its own row says 'preview' or 'on'. */
+    /** May organisations on this installation use sign-in groups at all? (D-263.) */
+    public static function installationAllows(): bool
+    {
+        if (InstallationSettings::known() === false) {
+            return false;
+        }
+        $v = InstallationSettings::value(self::KEY_ALLOWED);
+
+        return !($v === 'false' || $v === '0' || $v === false || $v === 0);
+    }
+
+    /** Write the installation-wide choice (a global administrator's page only; the caller checks). */
+    public static function saveInstallationAllowed(mysqli $db, bool $allowed): void
+    {
+        $v = $allowed === true ? 'true' : 'false';
+        $key = self::KEY_ALLOWED;
+        $stmt = $db->prepare(
+            'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, ?, \'true\', 0) '
+            . 'ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)'
+        );
+        if ($stmt === false) {
+            return;
+        }
+        $stmt->bind_param('ss', $key, $v);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    /** The organisation's mode: 'off' unless its own row says 'preview' or 'on', and always 'off' while the installation forbids it. */
     public static function modeFor(mysqli $db, int $siteId, string $provider = self::PROVIDER_MS): string
     {
+        if (self::installationAllows() === false) {
+            return self::MODE_OFF;
+        }
         $v = self::ownSetting($db, $siteId, $provider === self::PROVIDER_GOOGLE ? self::KEY_MODE_GOOGLE : self::KEY_MODE);
         if ($v === self::MODE_ON || $v === self::MODE_PREVIEW) {
             return $v;

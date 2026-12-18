@@ -181,6 +181,26 @@ foreach ($allRoles as $r) {
     $roleNamesById[$r['roleID']] = $r['roleName'];
 }
 $holdingsByUser = Roles::holdingsForSite($mysqli, Site::id());
+
+// 🔑👥 Roles that came from a sign-in group (Microsoft or Google), so they can
+//    carry a small badge: what `SsoGroupRoles` wrote down as 'applied'. It
+//    stays quiet when the table is not there yet (files can reach a server
+//    before "Run migrations"); the badge then simply is not drawn.
+$fromGroupRoles = []; // userID => [roleID => true]
+try {
+    $gq = $mysqli->prepare("SELECT `userID`, `roleID` FROM `tblSsoGroupRoleGrant` WHERE `siteID` = ? AND `state` = 'applied'");
+    if ($gq !== false) {
+        $gsite = Site::id();
+        $gq->bind_param('i', $gsite);
+        $gq->execute();
+        foreach ($gq->get_result()->fetch_all(MYSQLI_ASSOC) as $g) {
+            $fromGroupRoles[(int) $g['userID']][(int) $g['roleID']] = true;
+        }
+        $gq->close();
+    }
+} catch (\Throwable $e) {
+    $fromGroupRoles = [];
+}
 $userRoles = [];
 foreach ($holdingsByUser as $uid => $held) {
     $userRoles[$uid] = array_values($held);
@@ -439,8 +459,8 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
             <div class="col-12 col-md-2">
                 <span class="d-md-none fw-semibold">Roles: </span>
                 <?php if (count($roles) > 0): ?>
-                    <?php foreach ($roles as $role): ?>
-                        <span class="badge bg-secondary me-1"><?php echo htmlspecialchars($role, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <?php foreach (($holdingsByUser[$uid] ?? []) as $heldRoleId => $role): ?>
+                        <span class="badge bg-secondary me-1"><?php echo htmlspecialchars((string) $role, ENT_QUOTES, 'UTF-8'); ?><?php if (isset($fromGroupRoles[$uid][(int) $heldRoleId]) === true): ?> <i class="fa-solid fa-users-gear ms-1" title="Given by a sign-in group. It is checked again at every sign-in, so removing it by hand only lasts until the next one." aria-label="given by a sign-in group"></i><?php endif; ?></span>
                     <?php endforeach; ?>
                 <?php else: ?>
                     <span class="text-muted small">No roles</span>
