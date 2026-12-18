@@ -44,12 +44,10 @@ declare(strict_types=1);
  *
  * @param list<string> $names     The names it answers for.
  * @param list<string> $alsoTrust Authority files the server must go on trusting.
- * @param bool         $direct    The stand-in answers a DIRECT connection (see its header, --direct)
- *                                instead of acting as a proxy: for a caller that ignores proxies.
  *
  * @return array{proc: mixed, pipe: mixed, dir: string, port: int, bundle: string}
  */
-function httpsStandinStart(string $dir, array $names, array $alsoTrust, callable $refuse, bool $direct = false): array
+function httpsStandinStart(string $dir, array $names, array $alsoTrust, callable $refuse): array
 {
     if (file_exists($dir) === true || @mkdir($dir, 0700) === false) {
         $refuse("the HTTPS stand-in's folder '{$dir}' could not be made new");
@@ -58,7 +56,7 @@ function httpsStandinStart(string $dir, array $names, array $alsoTrust, callable
     // A LIST, no shell; `--watch-parent` with a pipe nobody writes to, so the
     // stand-in stops when the test does, however the test ends.
     $proc = proc_open(
-        array_merge([PHP_BINARY, __DIR__ . DIRECTORY_SEPARATOR . 'https-standin.php', $dir, implode(',', $names), '--watch-parent'], $direct === true ? ['--direct'] : []),
+        [PHP_BINARY, __DIR__ . DIRECTORY_SEPARATOR . 'https-standin.php', $dir, implode(',', $names), '--watch-parent'],
         [0 => ['pipe', 'r'], 1 => ['file', $dir . DIRECTORY_SEPARATOR . 'standin.out', 'w'], 2 => ['file', $dir . DIRECTORY_SEPARATOR . 'standin.err', 'w']],
         $pipes
     );

@@ -2764,6 +2764,12 @@ class Auth
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
 
+        // 🔑👥 Roles from Microsoft sign-in groups (migration 360). Off unless an
+        //    organisation switched it on; never throws into this sign-in; only
+        //    roles the portal itself handed out are ever taken away.
+        //    `SsoGroupRoles` is the ONE place that decides what the groups mean.
+        SsoGroupRoles::reconcileAtSignIn($mysqli, $userId, is_array($payload) === true ? $payload : []);
+
         // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
         //    `SelfServicePassword` is the ONE place that records and reads
         //    that proof, and this is one of the FOUR paths allowed to record
@@ -3113,6 +3119,14 @@ class Auth
 
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
+
+        // 🔑👥 Roles from Google groups (D-260). Google's token carries no group
+        //    list, so this asks Google's directory with the service account an
+        //    administrator set up. Off unless an organisation switched it on;
+        //    never throws into this sign-in; when Google cannot answer, no role
+        //    is changed. `SsoGroupRoles` is the ONE place that decides what the
+        //    groups mean.
+        SsoGroupRoles::reconcileGoogleAtSignIn($mysqli, $userId, $email);
 
         // 🔑 RECORD THAT THIS PERSON HAS JUST PROVED WHO THEY ARE (#731).
         //    `SelfServicePassword` is the ONE place that records and reads

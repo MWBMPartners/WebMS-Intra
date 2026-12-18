@@ -446,6 +446,45 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// 🎥 Online meetings (Zoom #274, Microsoft Teams). The join link is shown to a
+//    signed-in viewer who may see the event's full details; the add and remove
+//    buttons only to the people the two create/remove handlers accept (an
+//    administrator, or a coordinator of this event), and never on an imported
+//    event, which is read-only. Each provider's button appears only while that
+//    app is switched on. A failed read (a table not there yet because the
+//    upgrade has not been run) shows no meeting rather than breaking the page.
+$meetingSettings  = App::settings();
+$zoomOn           = (string) ($meetingSettings['zoom']['enabled'] ?? '0') === '1';
+$teamsOn          = (string) ($meetingSettings['teams']['enabled'] ?? '0') === '1';
+$zoomMeeting      = null;
+$teamsMeeting     = null;
+$canManageMeeting = Auth::check() === true && $isImported === false
+    && (App::isAdmin() === true || Auth::isCoordinatorOf((int) $event['eventID']) === true);
+if (Auth::check() === true && $canSeeFull === true) {
+    foreach (['zoom' => 'SELECT `joinUrl` FROM `tblZoomMeeting` WHERE `eventID` = ? AND `siteID` = ? LIMIT 1',
+              'teams' => 'SELECT `joinUrl` FROM `tblTeamsMeeting` WHERE `eventID` = ? AND `siteID` = ? LIMIT 1'] as $provider => $sql) {
+        try {
+            $mStmt = $mysqli->prepare($sql);
+            if ($mStmt !== false) {
+                $mEventId = (int) $event['eventID'];
+                $mStmt->bind_param('ii', $mEventId, $siteId);
+                $mStmt->execute();
+                $found = $mStmt->get_result()->fetch_assoc();
+                $mStmt->close();
+                if ($provider === 'zoom') {
+                    $zoomMeeting = $found;
+                } else {
+                    $teamsMeeting = $found;
+                }
+            }
+        } catch (\mysqli_sql_exception $e) {
+            // Leave it null: no meeting is shown.
+        }
+    }
+}
+$showMeetingCard = ($zoomMeeting !== null || $teamsMeeting !== null)
+    || ($canManageMeeting === true && ($zoomOn === true || $teamsOn === true));
+
 // 🕰️ #777 part two. These are readings on the EVENT's own clock, used below
 //    only to print the date and the time. `new DateTime()` read them on PHP's
 //    default zone, so on the morning the clocks go forward a start inside the
@@ -920,6 +959,46 @@ endif;
                 </div>
             </div>
 
+            <!-- 🎥 Online meeting (Zoom / Microsoft Teams) -->
+            <?php if ($showMeetingCard === true): ?>
+                <div class="card mb-4" data-event-online-meeting>
+                    <div class="card-header"><h5 class="mb-0"><i class="fa-solid fa-video me-2"></i>Online meeting</h5></div>
+                    <div class="card-body">
+                        <?php foreach ([
+                            ['zoom', 'Zoom', 'fa-solid fa-video', $zoomOn, $zoomMeeting, 'calendar/zoom-create', 'calendar/zoom-remove'],
+                            ['teams', 'Microsoft Teams', 'fa-brands fa-microsoft', $teamsOn, $teamsMeeting, 'calendar/teams-create', 'calendar/teams-remove'],
+                        ] as [$mKey, $mName, $mIcon, $mOn, $mRow, $mCreate, $mRemove]): ?>
+                            <?php if ($mRow !== null && (string) ($mRow['joinUrl'] ?? '') !== ''): ?>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                    <a href="<?php echo htmlspecialchars((string) $mRow['joinUrl'], ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-primary" target="_blank" rel="noopener noreferrer">
+                                        <i class="<?php echo htmlspecialchars($mIcon, ENT_QUOTES, 'UTF-8'); ?> me-1"></i>Join on <?php echo htmlspecialchars($mName, ENT_QUOTES, 'UTF-8'); ?>
+                                    </a>
+                                    <?php if ($canManageMeeting === true): ?>
+                                        <form method="post" action="<?php echo htmlspecialchars(Site::url($mRemove), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Remove the <?php echo htmlspecialchars($mName, ENT_QUOTES, 'UTF-8'); ?> meeting from this event?">Remove</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            <?php elseif ($canManageMeeting === true && $mOn === true): ?>
+                                <form method="post" action="<?php echo htmlspecialchars(Site::url($mCreate), ENT_QUOTES, 'UTF-8'); ?>" class="mb-2">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="eventID" value="<?php echo (int) $event['eventID']; ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">
+                                        <i class="<?php echo htmlspecialchars($mIcon, ENT_QUOTES, 'UTF-8'); ?> me-1"></i>Add a <?php echo htmlspecialchars($mName, ENT_QUOTES, 'UTF-8'); ?> meeting
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                        <?php if ($canManageMeeting === true && $teamsOn === true && $teamsMeeting === null): ?>
+                            <p class="small text-muted mb-0">A Teams meeting is created in your own Microsoft account. Connect it once on
+                                <a href="<?php echo htmlspecialchars(Site::url('account/integrations/teams'), ENT_QUOTES, 'UTF-8'); ?>">My Account, Microsoft Teams</a>.</p>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <!-- 🎟️ RSVP -->
             <?php if (Auth::check() === true && $rsvpEnabled === true): ?>
                 <div class="card mb-4">
@@ -1114,7 +1193,7 @@ endif;
                                         <div class="small text-muted mt-1"><?php echo htmlspecialchars(mb_substr((string) $doc['description'], 0, 200), ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                     <div class="small text-muted">
-                                        <?php if ($doc['fileSize'] !== null): ?>
+                                        <?php if ($doc['fileSize'] !== null && (int) $doc['fileSize'] > 0): ?>
                                             <i class="fa-solid fa-database me-1"></i><?php echo round((int) $doc['fileSize'] / 1024); ?> KB
                                             &middot;
                                         <?php endif; ?>

@@ -81,20 +81,9 @@ if ($result['outcome'] === RotaSwaps::DONE) {
     Logger::activity($logged[$action][0], 'Rota swap request #' . $swapId . ' ' . $logged[$action][1] . ' (duty #' . $result['slotID'] . ')');
 
     if ($action === RotaSwaps::ACCEPT) {
-        // 💬 Chat alerts: a swap was agreed. The role and the day only, never who swapped.
-        $swapped = $db->prepare('SELECT `roleTypeID`, `slotDate` FROM `tblRotaSlot` WHERE `slotID` = ? AND `siteID` = ?');
-        if ($swapped !== false) {
-            $slotNo = (int) $result['slotID'];
-            $swapped->bind_param('ii', $slotNo, $siteId);
-            $swapped->execute();
-            $duty = $swapped->get_result()->fetch_assoc();
-            $swapped->close();
-            if ($duty !== null) {
-                \Portal\Core\ChatAlerts::rotaChanged($db, $siteId, (int) $duty['roleTypeID'], (string) $duty['slotDate'], 'swapped');
-            }
-        }
+        // 💬 Chat alerts: a swap was agreed. Fixed words only, never who swapped or which duty.
+        \Portal\Core\ChatAlerts::notify('rota.changed', ['kind' => 'swapped'], $siteId);
     }
-
     if ($action !== RotaSwaps::WITHDRAW) {
         // An e-mail to the asker is ATTEMPTED after the commit, built from
         // what respond() established inside its transaction; its outcome is

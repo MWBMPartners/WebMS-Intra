@@ -269,6 +269,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             header('Location: ' . Site::url('settings'));
             exit();
         }
+        // 🔑 The two sign-in group settings (SsoGroupRoles): set only on the Sign-in groups page.
+        if ($lockedKey !== null && \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a sign-in groups setting and can only be changed at Admin, Integrations, Sign-in groups',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\SsoGroupRoles::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
         // 🌍 The country (#967): deleting the installation's row here would leave
         //    every organisation following it with no country, and an
         //    organisation's own with no check at all. Changed only at Admin,
@@ -511,20 +523,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
                 $_SESSION['user_id'] ?? null
             );
             $_SESSION['flash_msg']  = \Portal\Core\OutsideServices::LOCKED_MESSAGE;
-            $_SESSION['flash_type'] = 'danger';
-            header('Location: ' . Site::url('settings'));
-            exit();
-        }
-
-        // 💬 Chat alerts: nor the channel's address or the kinds that post. Deleting the row would
-        //    quietly stop the posts, a change nobody recorded. See ChatAlerts::lockedInGeneralEditor().
-        if ($lockedKey !== null && \Portal\Core\ChatAlerts::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
-            Logger::activity(
-                'SettingsDeleteRefused',
-                'Refused: "' . (string) $lockedKey['settingKey'] . '" belongs to chat alerts and cannot be deleted here',
-                $_SESSION['user_id'] ?? null
-            );
-            $_SESSION['flash_msg']  = \Portal\Core\ChatAlerts::LOCKED_MESSAGE;
             $_SESSION['flash_type'] = 'danger';
             header('Location: ' . Site::url('settings'));
             exit();
@@ -834,12 +832,45 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="text-muted small mb-2"><i class="fa-solid fa-circle-info me-1"></i>JavaScript is disabled — all settings groups are expanded. Search filtering requires JavaScript.</p>
 </noscript>
 
+<?php
+// 🗂️ Tabs (settings-pickers package): the groups are gathered into a few tabs so a
+//    page of dozens of groups is not one long scroll. The groups are ALL written
+//    into the page whatever the tab, so with no JavaScript every one is there,
+//    stacked; assets/js/portal-settings-tabs.js hides the other tabs' groups and
+//    shows them all again while somebody is searching. ?tab= names a tab, so
+//    one can be linked to. Nothing here changes how a setting is saved.
+$advancedTabs = \Portal\Core\SettingPickers::advancedTabs(array_map('strval', array_keys($groups)));
+$tabOfGroup   = [];
+foreach ($advancedTabs as $tabSlug => $tabInfo) {
+    foreach ($tabInfo['groups'] as $tabGroup) {
+        $tabOfGroup[$tabGroup] = $tabSlug;
+    }
+}
+$askedTab  = is_string($_GET['tab'] ?? null) === true ? $_GET['tab'] : '';
+$activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) array_key_first($advancedTabs);
+?>
+<?php if (count($advancedTabs) > 1): ?>
+    <ul class="nav nav-tabs mb-3 portal-settings-tabs" id="settingsTabs" role="tablist" aria-label="Kinds of settings" hidden>
+        <?php foreach ($advancedTabs as $tabSlug => $tabInfo): ?>
+            <li class="nav-item" role="presentation">
+                <a class="nav-link<?php echo $tabSlug === $activeTab ? ' active' : ''; ?>" role="tab" data-tab="<?php echo htmlspecialchars((string) $tabSlug, ENT_QUOTES, 'UTF-8'); ?>"
+                   aria-selected="<?php echo $tabSlug === $activeTab ? 'true' : 'false'; ?>"
+                   href="<?php echo htmlspecialchars(Site::url('settings?topic=advanced&tab=' . rawurlencode((string) $tabSlug)), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($tabInfo['title'], ENT_QUOTES, 'UTF-8'); ?></a>
+            </li>
+        <?php endforeach; ?>
+    </ul>
+    <style nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+        .portal-settings-tabs-on .portal-settings-group[data-tab]:not([data-tab-active]) { display: none; }
+    </style>
+    <script defer src="/assets/js/portal-settings-tabs.js"></script>
+<?php endif; ?>
+
 <!-- 📋 Grouped settings accordion -->
-<div class="accordion" id="settingsAccordion">
+<div class="accordion" id="settingsAccordion" data-active-tab="<?php echo htmlspecialchars($activeTab, ENT_QUOTES, 'UTF-8'); ?>">
     <?php $groupIndex = 0; ?>
     <?php foreach ($groups as $groupName => $groupRows): ?>
         <?php $groupIndex++; ?>
-        <div class="accordion-item portal-settings-group" data-group="<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>">
+        <div class="accordion-item portal-settings-group" data-group="<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>"<?php echo isset($tabOfGroup[(string) $groupName]) === true ? ' data-tab="' . htmlspecialchars($tabOfGroup[(string) $groupName], ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
             <h2 class="accordion-header">
                 <button class="accordion-button <?php echo ($groupIndex > 1) ? 'collapsed' : ''; ?>" type="button"
                         data-bs-toggle="collapse" data-bs-target="#group-<?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?>"
@@ -979,8 +1010,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     $foyerLocked = \Portal\Core\NoticeboardFoyer::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And for which port numbers a webhook may use (#615, D-102).
                                     $webhookPortsLocked = \Portal\Core\WebhookPorts::lockedInGeneralEditor((string) $row['settingKey']);
-                                    // 💬 And for chat alerts: the channel's address and the kinds that post.
-                                    $chatAlertsLocked = \Portal\Core\ChatAlerts::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: how long transcripts are kept (#722) and the currency
                                     //    (#966). Both handlers refused them, but this drawing never
                                     //    asked, so the row offered an Edit button (and, to a global
@@ -993,6 +1022,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     $countryLocked    = \Portal\Core\Countries::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the exchange-rate switch (#993), changed on its own page.
                                     $exchangeRatesLocked = \Portal\Core\ExchangeRates::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🔒 And the two sign-in group settings, changed on the Sign-in groups page.
+                                    $ssoGroupsLocked = \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: ONE answer each to "is Edit offered" and "is Delete
                                     //    offered", built from the methods' answers above and nothing
                                     //    else. They used to be two separate chains — the Edit chain
@@ -1024,8 +1055,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                         || $versionLocked === true || $capabilityLocksLocked === true || $zoneLocked === true
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
-                                        || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true || $chatAlertsLocked === true
-                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $rowRefusal !== null;
+                                        || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
+                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
                                     <?php if ($editLocked === true): ?>
@@ -1062,8 +1093,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <?php elseif ($copiedRuleLocked === true): ?>
                                         <?php // No link: this viewer cannot change it there (D-085, D-094). Who CAN is said per key, by PublicWebsite::lockedPageFor(). ?>
                                         <span class="small text-secondary" data-locked-page="<?php echo htmlspecialchars((string) ($publicWebsitePage['route'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">Changed by <?php echo htmlspecialchars((string) ($publicWebsitePage['who'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>, at <?php echo htmlspecialchars((string) ($publicWebsitePage['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
-                                    <?php elseif ($chatAlertsLocked === true): ?>
-                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/chat-alerts'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Chat alerts</a>
                                     <?php elseif ($webhookPortsLocked === true): ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/webhooks'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $isRoot === true ? 'Changed at Admin, Integrations, Webhooks' : 'Changed by a global administrator, at Admin, Integrations, Webhooks'; ?></a>
                                     <?php elseif ($foyerLocked === true): ?>
@@ -1101,6 +1130,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <?php elseif ($exchangeRatesLocked === true): ?>
                                         <?php /* #993: the switch is the installation's, a global administrator's, set on the rates page. */ ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Exchange rates</a>
+                                    <?php elseif ($ssoGroupsLocked === true): ?>
+                                        <?php /* Each organisation's own choice, set on the Sign-in groups page. */ ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Sign-in groups</a>
                                     <?php elseif ($rowRefusal !== null): ?>
                                         <?php /* #1021: no link — there is no page where this person could change it either. */ ?>
                                         <span class="small text-secondary" data-row-refusal="<?php echo htmlspecialchars($rowRefusal, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(SettingsRowRule::noteWords($rowRefusal), ENT_QUOTES, 'UTF-8'); ?></span>

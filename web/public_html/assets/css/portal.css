@@ -358,8 +358,27 @@ textarea:focus-visible,
        account menus had the same fault on any page with such buttons. 1020 is
        Bootstrap's own level for a bar that stays at the top: above the page,
        below the cookie notices (1080), dialogs (1055) and tooltips. */
-    position: relative;
+    position: sticky;
+    top: 0;
     z-index: 1020;
+}
+
+/* 📌 The bar stays at the top while the page scrolls (17 December 2026), so the
+   menus are always in reach. Sticky, not fixed, so it still takes up its own
+   room and nothing slides underneath it. Two knock-on rules: a link to a
+   heading further down the page must not land hidden behind the bar, and an
+   opened menu on a phone can be taller than the screen, so it scrolls inside
+   itself instead of running off the bottom where nothing can reach it. */
+html { scroll-padding-top: 5rem; }
+@media (max-width: 991.98px) {
+    .portal-navbar .navbar-collapse.show,
+    .portal-navbar .navbar-collapse.collapsing {
+        max-height: calc(100vh - 4.5rem);
+        overflow-y: auto;
+    }
+}
+@media print {
+    .portal-navbar { position: static; }
 }
 
 /* ----- Brand (logo + wordmark) ----- */
@@ -409,6 +428,21 @@ textarea:focus-visible,
 [data-bs-theme="dark"] .portal-logo-light { display: none !important; }
 [data-bs-theme="dark"] .portal-logo-dark { display: inline-block !important; }
 [data-bs-theme="dark"] img.portal-logo-backing {
+    background-color: #f3f4f8;
+    border-radius: 0.375rem;
+    box-shadow: 0 0 0 2px #f3f4f8;
+}
+
+/* ----- The colour-blind-safe logo -----
+   Printed only when the organisation uploaded one. Hidden until the
+   colour-blind setting is on; then it replaces the other looks (marked
+   `portal-has-cb`). It has no dark copy, so in dark mode it gets the same
+   light backing as a logo with no dark version. The `img` in these selectors
+   keeps them more specific than the dark-mode rules above. */
+.portal-logo-cb { display: none !important; }
+[data-portal-cb="on"] img.portal-has-cb { display: none !important; }
+[data-portal-cb="on"] img.portal-logo-cb { display: inline-block !important; }
+[data-bs-theme="dark"] img.portal-logo-cb {
     background-color: #f3f4f8;
     border-radius: 0.375rem;
     box-shadow: 0 0 0 2px #f3f4f8;

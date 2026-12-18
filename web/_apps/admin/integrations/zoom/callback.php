@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\PortalAddress;
 use Portal\Core\Site;
 use Portal\Core\Zoom;
 
@@ -38,8 +39,15 @@ $settings     = App::settings()['zoom'] ?? [];
 $clientId     = (string) ($settings['clientID'] ?? '');
 $clientSecret = (string) ($settings['clientSecret'] ?? '');
 
-$scheme = (($_SERVER['HTTPS'] ?? '') !== '' && (string) ($_SERVER['HTTPS'] ?? '') !== 'off') ? 'https' : 'http';
-$redirect = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? '') . '/admin/integrations/zoom/callback';
+// The return address comes from the saved portal address, never from the host name the
+// visitor typed (#500): a visitor-chosen host would be sent to Zoom as the place to return to.
+$redirect = PortalAddress::absolute('admin/integrations/zoom/callback');
+if ($redirect === '') {
+    $_SESSION['flash_msg']  = 'This installation has no web address saved yet, so Zoom cannot send you back. Ask a global administrator to set it.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . $returnTo);
+    exit();
+}
 
 $tokens = Zoom::exchangeCode($clientId, $clientSecret, $code, $redirect);
 if ($tokens === null || isset($tokens['access_token']) === false) {

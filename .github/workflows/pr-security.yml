@@ -1407,6 +1407,13 @@ jobs:
       # the noticeboard bundle's api.qrserver.com fallback went unnoticed. It is
       # unreachable only because the noticeboard page hands the board the
       # portal's own address; this also checks that guard is still there.
+      # Custom logos: every page draws a logo through Site::logoFor() /
+      # logoImagesFor(); only the listed files may read the logo tables.
+      - name: 'Logos go through one resolver (hard gate)'
+        id: logo_one_resolver
+        if: always()
+        run: python3 tools/audit-checks/check_logo_one_resolver.py
+
       - name: 'No KNOWN outside QR service is reachable (hard gate, #623)'
         id: no_outside_qr_service
         if: always()

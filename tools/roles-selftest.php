@@ -95,7 +95,11 @@ echo "=== STANDARD — the standard roles every organisation starts with ===\n";
 //    the role `attendance.reports` ships pointing at, seeded by migration 271.
 // 🔁 NINETEEN SINCE 16 December 2026: `service_plan_editor`, the role
 //    `serviceplans.edit` ships pointing at, seeded by migration 315.
-assertTrue('STANDARD has exactly 19 keys', count(Roles::STANDARD) === 19);
+// 🔁 TWENTY SINCE 17 December 2026 (D-250 of the API documentation): `api_user`, the role
+//    `api.docs` ships pointing at, seeded by migration 420.
+// 🔁 TWENTY-ONE SINCE 17 December 2026 (D-254): `document_linker`, the role
+//    `documents.link` ships pointing at, seeded by migration 338.
+assertTrue('STANDARD has exactly 21 keys', count(Roles::STANDARD) === 21);
 foreach (Roles::STANDARD as $key => $role) {
     assertTrue(
         "key '{$key}' matches ^[a-z][a-z0-9_]{1,49}\$",
@@ -127,9 +131,13 @@ $expectedKeys = [
     'attendance_coordinator',
     // Migration 315, 16 December 2026. Last, for the same reason.
     'service_plan_editor',
+    // Migration 420, 17 December 2026. Last, for the same reason.
+    'api_user',
+    // Migration 338, 17 December 2026 (D-254). Last, for the same reason.
+    'document_linker',
 ];
 assertTrue(
-    'STANDARD keys are exactly the nineteen expected keys, in order',
+    'STANDARD keys are exactly the twenty-one expected keys, in order',
     array_keys(Roles::STANDARD) === $expectedKeys
 );
 

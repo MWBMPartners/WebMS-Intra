@@ -119,7 +119,7 @@ $exists = static function (string $sql, int $id, int $site) use ($db): bool {
 };
 
 $message  = '';
-$chatWhat = '';
+$chatKind = '';
 $type     = 'success';
 try {
     // One transaction for the checks and the write. On an edit the duty's own
@@ -176,7 +176,7 @@ try {
         $stmt->execute();
         $stmt->close();
         $message = 'Duty added.';
-        $chatWhat = 'added';
+        $chatKind = 'added';
     } else {
         $stmt = $db->prepare(
             'UPDATE `tblRotaSlot` SET `roleTypeID` = ?, `slotDate` = ?, `startTime` = ?, `endTime` = ?, `assignedToID` = ?, `notes` = ? '
@@ -188,7 +188,7 @@ try {
         $message = 'Duty saved.';
         $reassigned = $a !== $currentWho;
         // 💬 Chat alerts: only a change somebody would act on (a new person, day or role), never a notes edit.
-        $chatWhat = ($reassigned === true || $slotDate !== $currentDate || $roleTypeID !== $currentRole) ? 'changed' : '';
+        $chatKind = ($reassigned === true || $slotDate !== $currentDate || $roleTypeID !== $currentRole) ? 'changed' : '';
         if ($reassigned === true || $slotDate !== $currentDate) {
             // Whoever holds it now, on whatever day it is now, has not been
             // reminded of THIS duty yet. RotaSwaps does the same when a swap moves one.
@@ -210,9 +210,9 @@ try {
         }
     }
     $db->commit();
-    // 💬 Posted after the commit, so a rolled-back save never announces anything. Role and day only, never a name.
-    if ($chatWhat !== '') {
-        \Portal\Core\ChatAlerts::rotaChanged($db, $siteId, $roleTypeID, $slotDate, $chatWhat);
+    // 💬 Posted after the commit, so a rolled-back save never announces anything. Fixed words only: no role, day or name.
+    if ($chatKind !== '') {
+        \Portal\Core\ChatAlerts::notify('rota.changed', ['kind' => $chatKind], $siteId);
     }
 } catch (\Throwable $e) {
     try {

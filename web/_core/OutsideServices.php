@@ -306,6 +306,21 @@ final class OutsideServices
             'why'       => 'To find where the address is, so that a map can be drawn or directions given.',
             'hosts'     => ['maps.googleapis.com', 'nominatim.openstreetmap.org'],
         ],
+        'addressSuggest' => [
+            'name'      => 'Suggesting addresses while you type',
+            'companies' => 'Photon (a look-up service run by komoot that uses OpenStreetMap data)',
+            'from'      => 'server',
+            'when'      => 'Unless a global administrator has switched address suggestions off. It happens while '
+                         . 'somebody types an address into a form that has an address box, after the first few '
+                         . 'letters, and the portal itself makes the request.',
+            'sends'     => 'The letters of the address typed so far and, where the form has one, its country. The '
+                         . 'request also carries this portal\'s privacy contact e-mail address (or, if none is set, '
+                         . 'the address the portal sends e-mail from). Half-typed home addresses are sent too, '
+                         . 'because the portal cannot tell a home from a public place until the form is saved. The '
+                         . 'portal keeps nothing of what was typed.',
+            'why'       => 'To offer matching addresses so they do not have to be typed in full.',
+            'hosts'     => ['photon.komoot.io'],
+        ],
         'placeMaps' => [
             'name'      => 'Maps of venues and of where events are held',
             'companies' => 'OpenStreetMap',
@@ -323,6 +338,39 @@ final class OutsideServices
                          . 'with your internet address, your browser and this portal\'s web address.',
             'why'       => 'To show where the place is.',
             'hosts'     => ['.tile.openstreetmap.org'],
+        ],
+        // 🔗 Files linked into Documents from OneDrive, SharePoint or Google Drive. Checked against
+        //    LinkedFiles.php, documents/link/*.php, account/integrations/files-*.php and the picker script
+        //    on 17 December 2026. `from` is `both`: the administrator's BROWSER goes to the company's sign-in
+        //    page, and (Google) loads Google's picker; the SERVER asks Microsoft Graph and Google Drive.
+        //    A member opening a linked file is sent by their own browser to the company's address for it.
+        'linkedFiles' => [
+            'name'      => 'Files linked into Documents from OneDrive, SharePoint or Google Drive',
+            'companies' => 'Microsoft (its sign-in service, and Microsoft Graph, which holds OneDrive and SharePoint files) or '
+                         . 'Google (its sign-in service, Google Drive, and Google\'s file picker).',
+            'from'      => 'both',
+            'when'      => 'Only if a global administrator has switched this on and set it up. It happens when an administrator '
+                         . 'connects their own account, when they choose a file to link, and when they ask for who can open a '
+                         . 'linked file to be checked again. A member who simply opens a linked file is sent by their browser to '
+                         . 'the company\'s own address for that file.',
+            'sends'     => 'The company learns which of its accounts is connecting and which file is being looked at. For the '
+                         . 'administrator, their browser is sent to the company\'s own sign-in page (and, for Google, loads '
+                         . 'Google\'s picker), so the company receives their internet address, browser and this portal\'s web '
+                         . 'address. This portal\'s server then collects from the company the account\'s name or e-mail address, '
+                         . 'the file\'s name, size, type and web address, and a list of who the file is shared with. It keeps the '
+                         . 'sign-in keys, encrypted, the account\'s name or e-mail address, and for each linked file its name, size, '
+                         . 'type, web address and the answer to who can open it. It never copies the file\'s contents and never '
+                         . 'changes who can open a file. A member who opens a linked file tells the company their internet '
+                         . 'address and browser, as with any web address; whether they may open it is the company\'s decision.',
+            'why'       => 'So that a document can be a link to a file that stays where its owner keeps it, instead of a copy that '
+                         . 'goes out of date, and so that an administrator is warned when members may not be able to open it.',
+            'hosts'     => ['login.microsoftonline.com', 'graph.microsoft.com', 'accounts.google.com', 'oauth2.googleapis.com',
+                            'www.googleapis.com', 'apis.google.com', 'docs.google.com', 'www.gstatic.com',
+                            // Where a stored link may point (LinkedFiles::LINK_HOSTS): a member's browser is sent there.
+                            '.sharepoint.com', '.sharepoint.us', '.sharepoint.de', '.sharepoint.cn', 'onedrive.live.com',
+                            // (1drv.ms, Microsoft's short-address host, is also accepted by LinkedFiles but this check's
+                            //  reader does not recognise that ending as a host, so it cannot be listed here.)
+                            'drive.google.com'],
         ],
         'embeddedContent' => [
             'name'      => 'Videos, designs and pictures shown inside a page',
@@ -419,7 +467,7 @@ final class OutsideServices
      * Checked against the code on 16 November 2026: Auth.php (Microsoft and
      * Google sign-in), Mailer.php and MailerGoogle.php, Sms.php (Twilio,
      * MessageBird, Amazon SNS), Payments.php (Stripe, PayPal), Zoom.php and
-     * calendar/zoom-create.php, CloudflareStream.php and calendar/event-hub.php,
+     * calendar/zoom-create.php, Teams.php (Microsoft Teams, added December 2026), CloudflareStream.php and calendar/event-hub.php,
      * Transcription.php (AssemblyAI, OpenAI), Translation.php (Anthropic,
      * OpenAI, Google, DeepL, LibreTranslate) and WebPush.php with the push
      * allow-list seeded in full_schema.sql. ExchangeRates.php (the European Central
@@ -526,20 +574,62 @@ final class OutsideServices
         'videoMeetings' => [
             'name'      => 'Video meetings',
             'setUp'     => 'both',
-            'companies' => 'Zoom',
+            'companies' => 'Zoom, or Microsoft (Microsoft Teams)',
             'from'      => 'both',
-            'when'      => 'When a Zoom account is connected, and when a meeting is created for an event. Usually an '
+            'when'      => 'When a Zoom or Microsoft account is connected, and when a meeting is created for an event. Usually an '
                          . 'administrator connects the organisation\'s own Zoom account; where this installation is set '
                          . 'to let each person connect their own Zoom account, any signed-in member can connect theirs on '
-                         . 'their own account page. Either way, the browser of whoever connects is sent to Zoom to agree, '
-                         . 'and the account is connected for one organisation.',
-            'sends'     => 'For a meeting: the event\'s name, when it starts, how long it lasts and its time zone. When '
-                         . 'an account is connected, the portal receives and keeps that Zoom account\'s e-mail address '
-                         . 'and identifier, and the keys that let it act for the account (stored scrambled). When a '
-                         . 'meeting\'s recording is ready, Zoom can tell the portal where it is, if it has been set up '
-                         . 'to. Joining a meeting is between you and Zoom.',
+                         . 'their own account page. A Microsoft Teams meeting is always made in the account of the person '
+                         . 'who creates it, so each person who wants to create one connects their own Microsoft account on '
+                         . 'their own account page. Either way, the browser of whoever connects is sent to Zoom or Microsoft '
+                         . 'to agree, and the account is connected for one organisation.',
+            'sends'     => 'For a meeting: the event\'s name, when it starts, and how long it lasts (to Zoom with its time '
+                         . 'zone, to Microsoft as a start and an end). When an account is connected, the portal receives '
+                         . 'and keeps that account\'s e-mail address and identifier, and the keys that let it act for the '
+                         . 'account (stored scrambled). When a Zoom meeting\'s recording is ready, Zoom can tell the '
+                         . 'portal where it is, if it has been set up to. Joining a meeting is between you and Zoom or '
+                         . 'Microsoft.',
             'why'       => 'To set up the meeting.',
-            'hosts'     => ['api.zoom.us', 'zoom.us'],
+            'hosts'     => ['api.zoom.us', 'zoom.us', 'graph.microsoft.com', 'login.microsoftonline.com', 'teams.microsoft.com', 'teams.live.com'],
+        ],
+        'directorySync' => [
+            'name'      => 'Comparing accounts with your company\'s people list (Microsoft or Google)',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (Microsoft Entra ID), or Google (Google Workspace): the one the organisation chose',
+            'from'      => 'server',
+            'when'      => 'When an administrator presses "Run now" on the Directory sync page of an organisation that has switched it on (preview or on), '
+                         . 'and every night by itself for an organisation that has also left the nightly run ticked, once its host\'s scheduler is set up to call it.',
+            'sends'     => 'The portal\'s server sends the company the identity and secret the organisation set up for it (Microsoft: the sign-in app\'s; Google: a read-only "service account" key, '
+                         . 'acting as one named Workspace administrator), and asks for each person\'s e-mail address and whether their account is switched on. '
+                         . 'Nothing about any member of this portal is sent. The e-mail addresses that come back are compared here and not kept.',
+            'why'       => 'To show who is in the company\'s list without an account here, and to switch off the account of somebody the company has switched off.',
+            'hosts'     => ['graph.microsoft.com', 'login.microsoftonline.com', 'admin.googleapis.com', 'oauth2.googleapis.com'],
+        ],
+        'googleGroups' => [
+            'name'      => 'Roles from Google groups',
+            'setUp'     => 'organisation',
+            'companies' => 'Google (Google Workspace)',
+            'from'      => 'server',
+            'when'      => 'Each time somebody signs in with Google, and only for an organisation of theirs that has switched Google groups on (preview or on) and set up a Google service account.',
+            'sends'     => 'The portal\'s server sends Google the organisation\'s read-only service account key (a signed request, acting as one named Workspace administrator) and '
+                         . 'the e-mail address of the person who is signing in, which Google already knows, and asks which groups that person belongs to. '
+                         . 'Nothing else about the person is sent, and the groups that come back are used to line up their roles and are not kept.',
+            'why'       => 'To give people their roles from the Google groups they already belong to, instead of setting each person up by hand.',
+            'hosts'     => ['admin.googleapis.com', 'oauth2.googleapis.com'],
+        ],
+        'documentLinks' => [
+            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',
+            'setUp'     => 'organisation',
+            'companies' => 'Microsoft (SharePoint, OneDrive), or Google (Google Drive, Docs, Sheets, Slides)',
+            'from'      => 'browser',
+            'when'      => 'Only when somebody clicks a document in the Documents library that an administrator added as a link '
+                         . 'to a file in one of these services. The portal never contacts these companies itself for a link.',
+            'sends'     => 'Nothing from the portal\'s server. The address of the link is stored in the portal and is opened by '
+                         . 'the clicker\'s own browser, which then sends the company that browser\'s usual details (their internet '
+                         . 'address, browser and sign-in with that company) and that the link was followed; the portal\'s own '
+                         . 'address is not sent along. Who may open the file is decided by the company, not the portal.',
+            'why'       => 'So the library can point to a file that is kept there instead of holding a copy.',
+            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com'],
         ],
         'videoUploads' => [
             'name'      => 'Uploading a video',
@@ -624,26 +714,20 @@ final class OutsideServices
             'hosts'     => [],
         ],
         'chatAlerts' => [
-            'name'      => 'Chat alerts',
+            'name'      => 'Chat alerts (Microsoft Teams, Slack or Google Chat)',
             'setUp'     => 'organisation',
-            'companies' => 'The company that runs the chat channel this organisation\'s administrator chose: Microsoft '
-                         . '(Teams), Slack (Salesforce) or Google (Google Chat).',
+            'companies' => 'Microsoft (Teams), Slack, or Google (Google Chat), whichever this organisation\'s administrator '
+                         . 'connected a channel of.',
             'from'      => 'server',
-            'when'      => 'Only if this organisation\'s administrator has pasted a channel\'s address, on Admin, '
-                         . 'Integrations, Chat alerts. Then when an announcement is published, an urgent announcement or '
-                         . 'an emergency or critical-alert text is sent, or a duty on the rota is added, moved or swapped, '
-                         . '(whichever of those the administrator ticked), when the administrator presses the test button, '
-                         . 'and again later if a first try failed.',
-            'sends'     => 'A short note: for an announcement, its title and a link to it (not its words); for an urgent alert, '
-                         . 'the words that were broadcast; for the rota, the role and the day and a link (never who is on it). '
-                         . 'Everybody in the channel can read it and the company keeps it. Nothing about a person is sent: prayer '
-                         . 'requests, thanks and praise, pastoral care, children\'s check-in, giving, visitors and the member '
-                         . 'directory can never be posted. The portal keeps a copy of each note, with whether it arrived, and '
-                         . 'deletes it 30 days after it is delivered or given up on (after six tries), once the scheduled retry '
-                         . 'job has been set up. The channel\'s address is kept encrypted and is never written to a log.',
-            'why'       => 'So that the people in the organisation\'s own chat channel hear about it straight away.',
-            'hosts'     => ['.logic.azure.com', '.api.powerplatform.com', '.webhook.office.com', 'hooks.slack.com',
-                            'chat.googleapis.com'],
+            'when'      => 'When something the administrator chose happens, such as a new event, a prayer request shared '
+                         . 'with everyone, an expense claim waiting for approval or a new visitor, and when the '
+                         . 'administrator presses "Send a test message".',
+            'sends'     => 'One short notice in fixed words, such as "A new event was published.", sometimes with a '
+                         . 'number (how many visitors are waiting) and a link to a page of this portal. Never a name, a '
+                         . 'title, an amount or anything a person typed, and never the words of a prayer request. The '
+                         . 'channel\'s secret address is kept scrambled on this server and is used only to send.',
+            'why'       => 'So that the people in a team chat hear about it without opening the portal.',
+            'hosts'     => ['outlook.office.com', 'webhook.office.com', 'logic.azure.com', 'api.powerplatform.com', 'hooks.slack.com', 'chat.googleapis.com'],
         ],
         'offsiteBackup' => [
             'name'      => 'Off-site backup',

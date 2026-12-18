@@ -116,6 +116,7 @@ final class PortalCheck
         // in `ScheduledJobs::JOBS`. This said "Retrying payment webhooks".
         'webhooks.cron_token' => 'Retrying the webhooks this portal sends, when one failed',
         'workflows.cron_token' => 'Chasing approvals that have timed out',
+        'directorysync.cron_token' => 'The nightly check of the company\'s people list',
     ];
 
     /**

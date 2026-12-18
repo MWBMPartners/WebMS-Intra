@@ -347,6 +347,12 @@ class GdprEraser
             ['table' => 'tblPasswordResets',   'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblUserSites',        'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblUserRoles',        'userCol' => 'userID', 'action' => 'delete'],
+            // Roles the portal handed out (or would hand out, in preview) from Microsoft sign-in groups: a note about the holder, so it goes with them.
+            ['table' => 'tblSsoGroupRoleGrant', 'userCol' => 'userID', 'action' => 'delete'],
+            // The portal's note that this account was matched to the company's Microsoft people list: about the person, so it goes with them.
+            ['table' => 'tblDirectorySyncPerson', 'userCol' => 'userID', 'action' => 'delete'],
+            // A mapping an administrator wrote stays; only who wrote it is detached.
+            ['table' => 'tblSsoGroupRoleMap',  'userCol' => 'createdByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the mapping is the organisation\'s own rule, not about the person who wrote it; who wrote it is detached'],
             // #516 — a role holding names WHO GRANTED IT (grantedByID) as
             // well as who holds it. The row above already removes every
             // holding belonging to the erased person; this second entry
@@ -458,6 +464,19 @@ class GdprEraser
             // A meeting they merely created through SOMEBODY ELSE'S
             // connection is kept, and only their number is taken off it.
             ['table' => 'tblZoomAccount',      'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Zoom. The meetings made through it are rooms in their Zoom account and are deleted with it; a meeting they made through somebody else\'s connection is kept'],
+            // 🔗 The person's own connection to Microsoft or Google for linking files (migration 337):
+            //    which account it is and the encrypted keys that let the portal read their files.
+            //    Theirs alone and useless without them, so deleted. The documents they LINKED are
+            //    the organisation's and stay (see tblDocuments / tblDocumentLinks in the catalogue):
+            //    a link is only an address, and the company decides who may open it.
+            ['table' => 'tblFileLinkAccount',  'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Microsoft or Google for linking files: the account it is and the keys that let the portal read their files. Documents they linked stay, as links'],
+            // The person's own connection to Microsoft Teams: the same shape as
+            // Zoom's above. The links to meetings made through it go with it
+            // (`fk_tm_account`, ON DELETE CASCADE): each meeting is in THEIR
+            // Microsoft account, which the portal cannot reach once the keys
+            // are gone. Every Teams connection is one person's (there is no
+            // organisation-wide account), so nothing here reaches anybody else.
+            ['table' => 'tblTeamsAccount',     'userCol' => 'userID', 'action' => 'delete', 'reason' => 'the person\'s own connection to Microsoft Teams. The links to meetings made through it are deleted with it, because each meeting is in their own Microsoft account'],
             ['table' => 'tblUserTranslationPref','userCol' => 'userID', 'action' => 'delete'],
             // 🛂 #778: the person's own choices about outside services. Theirs,
             //    and meaningless once they are gone, so deleted.

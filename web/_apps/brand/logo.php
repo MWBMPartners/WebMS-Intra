@@ -32,6 +32,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\ByteRange;
 use Portal\Core\OrganisationLogo;
+use Portal\Core\SvgSanitiser;
 use Portal\Core\Router;
 
 $requested = $_GET['f'] ?? '';
@@ -68,8 +69,27 @@ if ($row === null) {
     }
 }
 
+// Or it is one of the new logos (migration 350), stored by bare name, either
+// as the logo itself or as the still picture cut from an animated one. Asked
+// on its own because that table does not exist until the migration has run.
+if ($row === null) {
+    try {
+        $newStmt = $db->prepare('SELECT ? AS `logoPath` FROM `tblSiteLogos` WHERE `fileName` = ? OR `stillFileName` = ? LIMIT 1');
+        if ($newStmt !== false) {
+            $newStmt->bind_param('sss', $stored, $requested, $requested);
+            $newStmt->execute();
+            $row = $newStmt->get_result()->fetch_assoc();
+            $newStmt->close();
+        }
+    } catch (\mysqli_sql_exception $e) {
+        $row = null;
+    }
+}
+
 // The column ignores capitals when it compares, so the answer is compared
-// again here, character for character.
+// again here, character for character. (For the new table the "answer" is the
+// name asked for itself, so the real check is the database's own match above;
+// the comparison below still refuses anything of the wrong shape.)
 if ($row === null || (string) $row['logoPath'] !== $stored) {
     Router::renderError(404);
     return;
@@ -85,8 +105,33 @@ if ($name === '' || is_file($filePath) === false || is_readable($filePath) === f
 // The type comes from the extension, which the portal chose when it checked
 // the file's bytes on the way in. A new upload always gets a new name, so a
 // browser may keep this answer for good.
-$types = array_flip(OrganisationLogo::TYPES);
-header('Content-Type: ' . $types[pathinfo($name, PATHINFO_EXTENSION)]);
+$types     = array_flip(OrganisationLogo::SERVED_TYPES);
+$extension = pathinfo($name, PATHINFO_EXTENSION);
+
+if ($extension === 'svg') {
+    // 🛡️ An SVG is a small web page, so it gets three walls. (1) It was
+    //    re-written by SvgSanitiser when uploaded. (2) It is re-checked HERE,
+    //    so a file put into the folder by any other means is refused too.
+    //    (3) The headers below tell a browser to run nothing from it even if
+    //    somebody opens its address directly: no script, no other site, and a
+    //    sandbox without the right to do anything but draw.
+    $raw = file_get_contents($filePath);
+    $checked = is_string($raw) === true ? SvgSanitiser::sanitise($raw) : ['ok' => false, 'svg' => null];
+    if ($checked['ok'] !== true || $checked['svg'] === null) {
+        Router::renderError(404);
+        return;
+    }
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    header('Content-Disposition: inline; filename="logo.svg"');
+    header('Cache-Control: public, max-age=31536000, immutable');
+    header('Content-Length: ' . strlen($checked['svg']));
+    echo $checked['svg'];
+    exit();
+}
+
+header('Content-Type: ' . $types[$extension]);
 header('Cache-Control: public, max-age=31536000, immutable');
 header('X-Content-Type-Options: nosniff');
 if (ByteRange::send($filePath) === false) {

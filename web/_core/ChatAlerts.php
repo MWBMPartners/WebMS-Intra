@@ -2,925 +2,766 @@
 // Path: _core/ChatAlerts.php
 /**
  * -----------------------------------------------------------------------------
- * Chat alerts: a short message in the organisation's own chat channel 💬🔔
+ * Chat alerts 💬🔔: short notices in a team chat channel
  * -----------------------------------------------------------------------------
- * An organisation's administrator pastes the "incoming webhook" address that a
- * Microsoft Teams, Slack or Google Chat channel gave them, ticks which kinds of
- * event may post there, and presses "Send a test message". From then on the
- * portal posts a short note in that channel when one of the ticked things
- * happens. This class is the ONE place that decides whether, what and where.
+ * An organisation can have the portal post a short notice into a channel of
+ * its team chat: Microsoft Teams, Slack or Google Chat. Each of the three
+ * gives a channel an "incoming webhook address": a long secret web address
+ * that anybody holding it can post into that one channel. The organisation's
+ * administrator creates it in the chat tool and pastes it into the portal
+ * (Admin, Integrations, Chat alerts).
  *
- * THE THREE KINDS, AND NOTHING ELSE (KINDS)
- *   announcements  an announcement has been published: its title and a link.
- *   urgent_alerts  an urgent announcement, or an emergency or critical-alert
- *                  text broadcast (Admin, SMS): the words that went out.
- *   rota_changes   a duty on the rota was added, moved or changed hands: the
- *                  role, the day and a link. NEVER who holds it.
+ * THIS CLASS IS THE ONLY SENDER. A page that wants to tell a channel
+ * something calls `ChatAlerts::notify('event.published', [...])` and nothing
+ * else; no page builds a message, opens a webhook address or talks to a chat
+ * service itself.
  *
- * WHAT MAY NEVER GO TO A CHAT CHANNEL (NEVER)
- *   Prayer requests, thanks and praise, pastoral care, children's check-in,
- *   giving, visitors, decision cards, the member directory, attendance,
- *   expenses, birthdays and anniversaries, discipleship: anything that is
- *   about a PERSON. A chat channel is read by everybody in it, is kept by a
- *   company outside this portal, and cannot be recalled. The rule is kept two
- *   ways. `emit()` accepts only the three kinds above, so a call with any
- *   other name sends nothing; and the self-test (tools/chat-alerts-selftest.php)
- *   reads the source of each of those apps and fails if one mentions this
- *   class. A new kind needs a decision from the owner, never a tidy-up.
- *   Each message is built from a TITLE, a SHORT NOTE and a LINK that the
- *   caller supplies, and the callers supply public words only: an
- *   announcement's title (never its body), a rota role and day (never a name).
+ * WHAT A MESSAGE CONTAINS: FIXED WORDS, A COUNT AND A LINK, NOTHING ELSE
+ * ----------------------------------------------------------------------
+ * A chat channel is read by people who are not necessarily allowed to see
+ * what the portal holds, and a chat service keeps what it is sent. So a
+ * message never carries a name, a title, an amount or any words a person
+ * typed. In particular a prayer request is a person's own words about
+ * themselves or somebody else (D-016, #715): the notice says only that "a new
+ * prayer request was shared", and only for the "shared with everyone" kind
+ * (the caller decides that; it must never call this for a private one).
+ * `messageFor()` builds the words from a fixed table; the only caller-supplied
+ * facts it accepts are a count (a whole number), one of a few fixed "kinds"
+ * and a link. Anything else in the context is ignored, so a caller cannot
+ * smuggle a name in by mistake.
  *
- * THE ADDRESS IS A SECRET (#497, #597)
- *   The address itself is the credential: whoever holds it can post in the
- *   channel. It is stored in this organisation's own row of `tblSettings`
- *   (`chatAlerts.address`) with the secret mark set and the text encrypted by
- *   `SecretSettings::seal()`; if it cannot be encrypted NOTHING is stored. It
- *   is read here for ONE organisation by number, never from the merged
- *   settings and never from the installation's row, so no organisation can
- *   post into another's channel. It is never shown again after it is saved
- *   (the page says only that one is set, and for which company), and it is
- *   never written to the activity log, the error log or the queue table. A
- *   failure is recorded as one word from `SafeFetch::POST_REASONS`.
+ * WHERE THE ADDRESS MAY POINT
+ * ---------------------------
+ * `checkAddress()` accepts an address only when it is an https address on the
+ * chat service's own hosts (and, for Slack and Google Chat, on that service's
+ * own path), so this feature cannot be used to make the server call somebody
+ * else's machine. The host is compared WHOLE (or as a real sub-name after a
+ * dot), so `hooks.slack.com.evil.example`, `evilhooks.slack.com` and
+ * `hooks.slack.com@evil.example` are all refused. The address is then sent to
+ * ONLY through `SafeFetch::post()` (which checks again where the name leads at
+ * the moment of sending, pins the connection, follows no redirect and never
+ * records the address).
  *
- * WHERE IT MAY GO (SafeFetch, D-102's standard ports)
- *   Only an https address on a host listed in PROVIDERS is accepted, on the
- *   standard port, with no user name or password. Every send goes through
- *   `SafeFetch::post()`, which checks the address AT THE MOMENT OF SENDING,
- *   pins the connection to the checked answer, follows no redirect and reads
- *   none of the reply. The companies are named for members on both privacy
- *   pages through `OutsideServices::USED_BY_ORGANISATION['chatAlerts']`.
+ * THE ADDRESS IS A SECRET
+ * -----------------------
+ * It is stored sealed (`SecretSettings::seal()`), never printed back, never
+ * logged and never put in an error or an activity line. The admin page shows
+ * the chat service's host name and nothing after it. A failed send leaves ONE
+ * fixed word (`RESULT_WORDS`) on the channel's row and nothing else.
  *
- * WHEN A POST FAILS (tblChatAlerts)
- *   The note is queued first and then sent at once. A failure is tried again
- *   by `retryDue()`, which `cron/webhook-retry.php` runs after the webhooks
- *   (the same backoff: 60 seconds doubling, capped at six hours; dead after
- *   six tries). Delivered and dead rows are deleted after 30 days. The queue
- *   holds the note's words and a link, never the address: a retry reads the
- *   organisation's CURRENT address, so a replaced address is used and a
- *   removed one ends the queue for that organisation.
+ * A FAILED SEND NEVER BREAKS THE ACTION THAT CAUSED IT
+ * ----------------------------------------------------
+ * `notify()` never throws. It does not send at once: it remembers the notice
+ * and sends it when the page has finished (a shutdown function), after asking
+ * the web server to close the visitor's connection where it can
+ * (`fastcgi_finish_request()`), so a slow chat service never makes somebody
+ * wait. There is a short timeout, at most `MAX_CHANNELS_PER_NOTICE` channels
+ * are tried for one notice. A notice that could not be delivered because the chat
+ * service was unreachable or too slow is kept in `tblChatAlertRetry` and tried again
+ * by the webhook retry job (`retryDue()`); any other failure is not retried. A missed chat notice is a
+ * convenience lost, not data lost.
  *
- *   QUIET HOURS DO NOT APPLY. `Sms::NEVER_HELD` exists because a text lands
- *   on one person's phone at night. A channel is not a person and holds
- *   nothing back, so nothing here is delayed for the Sabbath. Urgent alerts
- *   are chosen on their own: an organisation that ticks only "urgent alerts"
- *   hears every urgent one and none of the others.
+ * WHAT THIS CANNOT DO
+ * -------------------
+ * - It cannot tell whether anybody READ the notice, or whether the chat tool
+ *   showed it: a 200 from the chat service means "accepted".
+ * - Microsoft changes how Teams addresses look from time to time; the list of
+ *   Teams hosts (`TEAMS_HOSTS`) is the one place to change then.
+ * - It cannot prove an address belongs to the organisation: whoever holds a
+ *   valid address can post into that channel, which is the chat service's own
+ *   model.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
  * @version   1.0.0
- * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
 
 namespace Portal\Core;
 
-use mysqli;
-
 final class ChatAlerts
 {
-    // 🔑 =========================================================================
-    // The two settings, per organisation
-    // ===========================================================================
-
-    /** The secret: the channel's incoming-webhook address. Marked secret, sealed. */
-    public const ADDRESS_KEY = 'chatAlerts.address';
-
-    /** The kinds that may post, as a comma-separated list of KINDS keys. */
-    public const EVENTS_KEY = 'chatAlerts.events';
-
-    /** What the general settings editor says when it refuses one of the keys. */
-    public const LOCKED_MESSAGE = 'Chat alerts are set on Admin, Integrations, Chat alerts, which checks the address, '
-        . 'keeps it encrypted and records the change. They cannot be changed here.';
-
-    // 📋 =========================================================================
-    // What may post
-    // ===========================================================================
-
-    public const KIND_ANNOUNCEMENTS = 'announcements';
-    public const KIND_URGENT        = 'urgent_alerts';
-    public const KIND_ROTA          = 'rota_changes';
-
-    /**
-     * The ONLY kinds that exist. `emit()` refuses any other name.
-     *
-     * @var array<string, array{name: string, says: string}>
-     */
-    public const KINDS = [
-        self::KIND_ANNOUNCEMENTS => [
-            'name' => 'New announcements',
-            'says' => 'The title of an announcement when it is published, with a link to it. Never the words of the announcement.',
-        ],
-        self::KIND_URGENT => [
-            'name' => 'Urgent alerts',
-            'says' => 'An announcement marked urgent, and an emergency or critical-alert text sent from Admin, SMS: the '
-                . 'words that were sent. Whoever types a broadcast is typing for a channel as well, so it is not for names or private details.',
-        ],
-        self::KIND_ROTA => [
-            'name' => 'Rota changes',
-            'says' => 'That a duty was added, moved or changed hands: the role and the day, with a link. Never who is on it.',
-        ],
+    /** The three chat services, by the word stored on a channel. */
+    public const SERVICES = [
+        'teams'      => 'Microsoft Teams',
+        'slack'      => 'Slack',
+        'googlechat' => 'Google Chat',
     ];
 
     /**
-     * Everything that must NEVER be added to KINDS. The self-test fails if a
-     * name here is also a key of KINDS, and if the source of the matching app
-     * mentions this class (`NEVER_APPS`).
+     * What a channel can be told about, by key. Each is OFF for a new channel.
+     * `label` and `help` are what the admin page prints; the words that go to
+     * the chat are in `messageFor()`, never here.
      *
-     * @var list<string>
+     * @var array<string, array{label: string, help: string, route: string}>
      */
-    public const NEVER = [
-        'prayer_requests', 'praise', 'care', 'kids', 'giving', 'visitors', 'salvation', 'directory',
-        'attendance', 'expenses', 'milestones', 'discipleship', 'personal',
+    public const EVENTS = [
+        'event.published'  => ['label' => 'A new event is published',
+                               'help'  => 'Says that an event was published, with a link to the calendar.',
+                               'route' => 'calendar'],
+        'event.changed'    => ['label' => 'An event is cancelled or moved',
+                               'help'  => 'Says that an event was cancelled, postponed or moved, with a link to the calendar. It does not say which event.',
+                               'route' => 'calendar'],
+        'prayer.shared'    => ['label' => 'A prayer request is shared with everyone',
+                               'help'  => 'Says only that a new prayer request was shared, with a link. The request\'s words and who sent it are never sent. Private requests are never announced, and anonymous ones only through the separate switch below.',
+                               'route' => 'prayer-requests'],
+        'prayer.anonymous' => ['label' => 'An ANONYMOUS prayer request is shared with everyone',
+                               'help'  => 'Says only that a new prayer request was shared, with a link, exactly as above, for requests whose sender chose to stay anonymous. Off for every channel unless you switch it on (the owner\'s choice, D-257). Think before you do: a notice that appears just after a request is posted can let people in your team guess who sent it. The wording itself never says it was anonymous and never names anybody.',
+                               'route' => 'prayer-requests'],
+        'expense.waiting'  => ['label' => 'An expense claim is waiting for approval',
+                               'help'  => 'Says that a claim is waiting, with a link. No amount and no name.',
+                               'route' => 'expenses/approve'],
+        'visitor.waiting'  => ['label' => 'A new visitor is waiting for follow-up',
+                               'help'  => 'Says how many new visitors are waiting, with a link. No names.',
+                               'route' => 'visitors'],
+        'urgent.text'      => ['label' => 'An emergency or critical-alert text message is sent',
+                               'help'  => 'Says that an urgent text message was just sent to the congregation, with a link to the portal. The words of the text are never sent to the chat, only that it went out.',
+                               'route' => ''],
+        'rota.changed'     => ['label' => 'A duty on the rota is added, changed or swapped',
+                               'help'  => 'Says that a duty was added, changed or swapped, with a link to the rota. It does not say which duty, which day or who.',
+                               'route' => 'rota'],
+        'service.reminder' => ['label' => 'Events are coming up soon',
+                               'help'  => 'Says how many events are coming up soon, with a link to the calendar.',
+                               'route' => 'calendar'],
     ];
+
+    /** The word kept on a channel after a send. Never anything the other server said. */
+    public const RESULT_WORDS = [
+        'sent'          => 'The chat service accepted the message.',
+        'bad-address'   => 'The address is not an address this chat service uses.',
+        'refused'       => 'The portal would not send to that address: it leads somewhere private, or its name could not be found.',
+        'unreachable'   => 'The chat service could not be reached.',
+        'too-slow'      => 'The chat service took too long to answer.',
+        'rejected'      => 'The chat service answered but did not accept the message. The address may have been deleted or switched off in the chat tool.',
+        'not-set-up'    => 'The portal could not read the saved address. Save it again.',
+        'no-curl'       => 'This server cannot make outside web requests.',
+        'failed'        => 'The message could not be sent.',
+    ];
+
+    /** Most channels one notice is sent to, so one busy action cannot take long. */
+    public const MAX_CHANNELS_PER_NOTICE = 6;
+
+    /** Most channels an organisation may keep. */
+    public const MAX_CHANNELS = 10;
+
+    /** Seconds to wait for a chat service in all, and to connect. */
+    public const TIMEOUT_SECONDS = 5;
+    public const CONNECT_SECONDS = 3;
+
+    /** Longest address kept. The column holds the sealed text, which is longer. */
+    public const MAX_ADDRESS_LENGTH = 500;
 
     /**
-     * The app folders (under `_apps/`) whose source must never name this class.
-     *
-     * @var list<string>
+     * Host rules. An entry is a whole host name, or (starting with a dot) any
+     * real sub-name under it. Microsoft Teams' newer "Workflows" addresses live
+     * under logic.azure.com or api.powerplatform.com, its older "connector"
+     * addresses under outlook.office.com or webhook.office.com.
      */
-    public const NEVER_APPS = [
-        'prayer-requests', 'praise', 'care', 'kids', 'giving', 'visitors', 'salvation', 'directory',
-        'attendance', 'expenses', 'milestones', 'discipleship',
-    ];
+    private const TEAMS_HOSTS = ['outlook.office.com', '.webhook.office.com', '.logic.azure.com', '.api.powerplatform.com'];
+    private const SLACK_HOSTS = ['hooks.slack.com'];
+    private const CHAT_HOSTS  = ['chat.googleapis.com'];
 
-    // 🏢 =========================================================================
-    // The companies
-    // ===========================================================================
+    /** The path a Slack or Google Chat address must start with. */
+    private const PATH_PREFIX = ['slack' => '/services/', 'googlechat' => '/v1/spaces/'];
 
-    public const TEAMS      = 'teams';
-    public const SLACK      = 'slack';
-    public const GOOGLECHAT = 'googlechat';
+    /** The fixed "kinds" an event.changed notice may say. */
+    private const CHANGE_KINDS = ['cancelled', 'postponed', 'moved'];
 
-    /**
-     * Who may be pasted, and the host names their addresses have. A host with a
-     * leading dot stands for every name ending in it. These are the ONLY
-     * companies the portal posts to; each is also named in
-     * `OutsideServices::USED_BY_ORGANISATION['chatAlerts']`, which
-     * `tools/audit-checks/check_outside_hosts_named.py` holds to this list.
-     *
-     * Microsoft changed the Teams address in 2024: a "Workflows" webhook lives
-     * on `logic.azure.com` or the Power Platform's `api.powerplatform.com`, and
-     * the older Office 365 connector on `webhook.office.com`.
-     *
-     * @var array<string, array{name: string, company: string, hosts: list<string>}>
-     */
-    public const PROVIDERS = [
-        self::TEAMS => [
-            'name'    => 'Microsoft Teams',
-            'company' => 'Microsoft',
-            'hosts'   => ['.logic.azure.com', '.api.powerplatform.com', '.webhook.office.com'],
-        ],
-        self::SLACK => [
-            'name'    => 'Slack',
-            'company' => 'Slack (Salesforce)',
-            'hosts'   => ['hooks.slack.com'],
-        ],
-        self::GOOGLECHAT => [
-            'name'    => 'Google Chat',
-            'company' => 'Google',
-            'hosts'   => ['chat.googleapis.com'],
-        ],
-    ];
+    /** Every fixed kind word a notice may carry (events and the rota); the only words a retry row may hold. */
+    private const KIND_WORDS = ['cancelled', 'postponed', 'moved', 'added', 'changed', 'swapped'];
 
-    // 🔁 =========================================================================
-    // Sending and trying again
-    // ===========================================================================
+    /** Results worth another try: the chat service could not be reached in time. The rest will not change by waiting. */
+    private const RETRY_WORDS = ['unreachable', 'too-slow', 'failed'];
 
-    /** The most tries one note gets before it is given up on. */
+    /** Tries in all, the first included; then the notice is dropped. */
     public const MAX_ATTEMPTS = 6;
 
-    /** How many days a delivered or given-up note stays in the queue. */
-    public const KEEP_DAYS = 30;
+    /** A notice older than this is no longer news, so it is dropped rather than sent late. */
+    public const RETRY_KEEP_HOURS = 24;
 
-    /** The longest the title and the note may be, in characters. */
-    public const MAX_TITLE = 200;
-    public const MAX_TEXT  = 1000;
+    /** Longest wait between two tries, in seconds (the first wait is 60 and doubles). */
+    public const RETRY_MAX_WAIT = 21600;
 
-    /** Seconds one send may take. A note is sent inside the request that caused it. */
-    private const TIMEOUT_SECONDS = 8;
+    /** @var null|\Closure(string, string, list<string>): array{ok: bool, reason: string} */
+    private static ?\Closure $transport = null;
 
-    /** The word kept when an organisation has no usable address by the time a retry runs. */
-    public const REASON_NOT_SET_UP = 'not-set-up';
+    /** @var list<array{event: string, siteId: int, context: array<string, mixed>}> */
+    private static array $pending = [];
+
+    private static bool $flushRegistered = false;
 
     // =========================================================================
-    // 🔍 Addresses: which company, and may it be saved
+    // 🔎 The address
     // =========================================================================
 
     /**
-     * Which company's channel an address belongs to, from its host name alone,
-     * or null. Only an `https://` address qualifies, and only a host named in
-     * PROVIDERS: anything else is not a chat channel this portal posts to.
-     * Pure: no network, no database.
+     * May this address be used for this chat service? Pure: it looks nothing
+     * up, so it can run anywhere. The answer is the address in its one
+     * standard spelling, or a plain reason.
+     *
+     * @return array{ok: bool, url: string, reason: string}
      */
-    public static function providerFor(string $address): ?string
+    public static function checkAddress(string $service, string $typed): array
     {
-        if (preg_match('~^https://~i', $address) !== 1) {
-            return null;
+        $no = static fn (string $why): array => ['ok' => false, 'url' => '', 'reason' => $why];
+        if (array_key_exists($service, self::SERVICES) === false) {
+            return $no('Choose Microsoft Teams, Slack or Google Chat.');
         }
-        $host = parse_url($address, PHP_URL_HOST);
-        if (is_string($host) === false || $host === '') {
-            return null;
+        $typed = trim($typed);
+        if ($typed === '') {
+            return $no('Paste the address the chat tool gave you.');
         }
-        $host = strtolower(rtrim($host, '.'));
-        foreach (self::PROVIDERS as $key => $provider) {
-            foreach ($provider['hosts'] as $suffix) {
-                if ($suffix[0] === '.') {
-                    // `.logic.azure.com` stands for every name ENDING in it; the bare
-                    // name itself is not a channel address.
-                    if (str_ends_with($host, $suffix) === true && strlen($host) > strlen($suffix)) {
-                        return (string) $key;
-                    }
-                } elseif ($host === $suffix) {
-                    return (string) $key;
+        if (strlen($typed) > self::MAX_ADDRESS_LENGTH) {
+            return $no('That address is too long to be one of these chat addresses.');
+        }
+        $wrong = 'That is not an address ' . self::SERVICES[$service] . ' uses for this. Copy it again from '
+            . self::SERVICES[$service] . ' and paste the whole thing.';
+        // 🪤 Tricks aimed at a host test: a back slash or a user name before an
+        //    "@" make some readers see a different host from the one that is
+        //    connected to. Refused outright, before any reading.
+        if (preg_match('~^https://~i', $typed) !== 1 || str_contains($typed, '\\') === true) {
+            return $no($wrong);
+        }
+        $afterScheme = substr($typed, 8);
+        $authorityEnd = strcspn($afterScheme, '/?#');
+        if (str_contains(substr($afterScheme, 0, $authorityEnd), '@') === true) {
+            return $no($wrong);
+        }
+        $normal = SafeFetch::normaliseUrl($typed);
+        if ($normal === null || str_starts_with($normal, 'https://') === false) {
+            return $no($wrong);
+        }
+        $parts = parse_url($normal);
+        $host  = is_array($parts) === true ? strtolower((string) ($parts['host'] ?? '')) : '';
+        $path  = is_array($parts) === true ? (string) ($parts['path'] ?? '') : '';
+        if ($host === '' || self::hostBelongsTo($service, $host) === false) {
+            return $no($wrong);
+        }
+        $needs = self::PATH_PREFIX[$service] ?? '';
+        if ($needs !== '' && str_starts_with($path, $needs) === false) {
+            return $no($wrong);
+        }
+        if (strlen($normal) > self::MAX_ADDRESS_LENGTH) {
+            return $no('That address is too long to be one of these chat addresses.');
+        }
+
+        return ['ok' => true, 'url' => $normal, 'reason' => ''];
+    }
+
+    /** Is this (lower-case) host one this service uses? Whole name, or a real sub-name. */
+    public static function hostBelongsTo(string $service, string $host): bool
+    {
+        $rules = match ($service) {
+            'teams'      => self::TEAMS_HOSTS,
+            'slack'      => self::SLACK_HOSTS,
+            'googlechat' => self::CHAT_HOSTS,
+            default      => [],
+        };
+        foreach ($rules as $rule) {
+            if ($rule[0] === '.') {
+                // A real sub-name: at least one label before the dot.
+                if (strlen($host) > strlen($rule) && str_ends_with($host, $rule) === true) {
+                    return true;
                 }
+            } elseif ($host === $rule) {
+                return true;
             }
         }
 
-        return null;
+        return false;
     }
 
-    /**
-     * May this typed address be saved? Returns the address in SafeFetch's one
-     * standard spelling (what is stored is what was checked) and the company,
-     * or an error in plain words. NEVER puts any part of the address in the
-     * error. `refused` is true when SafeFetch said the address leads somewhere
-     * it may not, which is worth recording.
-     *
-     * @return array{url: string, provider: string, error: string, refused: bool}
-     */
-    public static function checkAddress(string $typed): array
+    /** The host name to SHOW for a stored address, or '' (never the secret path). */
+    public static function hostToShow(string $address): string
     {
-        $typed = trim($typed);
-        $fail  = static fn (string $why, bool $refused = false): array => ['url' => '', 'provider' => '', 'error' => $why, 'refused' => $refused];
-        if ($typed === '') {
-            return $fail('Paste the channel\'s address first.');
-        }
-        if (mb_strlen($typed) > 2000) {
-            return $fail('That address is too long to be a chat channel\'s.');
-        }
-        $normal = preg_match('~^https://~i', $typed) === 1 ? SafeFetch::normaliseUrl($typed, false) : null;
-        $provider = $normal === null ? null : self::providerFor($normal);
-        if ($normal === null || $provider === null) {
-            return $fail('That does not look like the address of a Microsoft Teams (Workflows), Slack or Google Chat '
-                . 'incoming webhook. It must begin https:// and come from one of those companies; see the help page for '
-                . 'where to find it.');
-        }
-        if (mb_strlen($normal) > 1000) {
-            return $fail('That address is too long to be a chat channel\'s.');
-        }
-        if (SafeFetch::check($normal, false)['ok'] === false) {
-            return $fail(SafeFetch::REFUSED_MESSAGE, true);
-        }
+        $parts = parse_url($address);
 
-        return ['url' => $normal, 'provider' => $provider, 'error' => '', 'refused' => false];
+        return is_array($parts) === true ? strtolower((string) ($parts['host'] ?? '')) : '';
     }
 
     // =========================================================================
-    // 🗄️ One organisation's settings
+    // ✍️ The words
     // =========================================================================
 
     /**
-     * What this organisation has set, read for ONE organisation by number from
-     * ITS OWN rows (never the installation's row, never the merged settings).
+     * The words of a notice: fixed text, and a count where one is asked for.
+     * Context accepted: `count` (whole number), `kind` (one of CHANGE_KINDS).
+     * Anything else is ignored. Returns '' for a key that is not offered.
      *
-     *   address   the readable address, or '' when none is set or it cannot be read
-     *   isSet     a row with something in it exists
-     *   readable  false when it exists but this installation's key does not open it
-     *   provider  the company the address belongs to, or null
-     *   events    the ticked kinds, in the order of KINDS, unknown names dropped
-     *
-     * @return array{address: string, isSet: bool, readable: bool, provider: ?string, events: list<string>}
+     * @param array<string, mixed> $context
      */
-    public static function settingsFor(mysqli $db, int $siteId): array
+    public static function messageFor(string $event, array $context = []): string
     {
-        $out  = ['address' => '', 'isSet' => false, 'readable' => true, 'provider' => null, 'events' => []];
-        $stmt = $db->prepare('SELECT `settingKey`, `settingValue`, `isSensitive` FROM `tblSettings` WHERE `siteID` = ? AND `settingKey` IN (?, ?)');
+        $count = $context['count'] ?? null;
+        $count = is_int($count) === true && $count > 0 && $count < 100000 ? $count : null;
+        switch ($event) {
+            case 'event.published':
+                return 'A new event was published.';
+            case 'event.changed':
+                $kind = $context['kind'] ?? '';
+                if ($kind === 'cancelled') {
+                    return 'An event was cancelled.';
+                }
+                if ($kind === 'postponed') {
+                    return 'An event was postponed.';
+                }
+                if ($kind === 'moved') {
+                    return 'An event was moved to a new time.';
+                }
+
+                return 'An event was cancelled or moved.';
+            case 'prayer.shared':
+            case 'prayer.anonymous':
+                // The SAME words for both: the notice never says a request was
+                // anonymous, and never carries a name or any of its words.
+                return 'A new prayer request was shared.';
+            case 'urgent.text':
+                return 'An urgent text message was just sent to the congregation.';
+            case 'rota.changed':
+                $what = $context['kind'] ?? '';
+                if ($what === 'added') {
+                    return 'A duty was added to the rota.';
+                }
+                if ($what === 'swapped') {
+                    return 'Two people agreed to swap a duty on the rota.';
+                }
+                if ($what === 'changed') {
+                    return 'A duty on the rota was changed.';
+                }
+
+                return 'The rota was changed.';
+            case 'expense.waiting':
+                return 'A new expense claim is waiting for approval.';
+            case 'visitor.waiting':
+                if ($count === null || $count === 1) {
+                    return '1 new visitor is waiting for follow-up.';
+                }
+
+                return $count . ' new visitors are waiting for follow-up.';
+            case 'service.reminder':
+                if ($count === null) {
+                    return 'Events are coming up soon.';
+                }
+
+                return $count === 1 ? '1 event is coming up soon.' : $count . ' events are coming up soon.';
+            case 'test':
+                return 'This is a test message from the portal. If you can read it, chat alerts are working for this channel.';
+        }
+
+        return '';
+    }
+
+    /**
+     * Is this a link we may put in a message? An ordinary https (or http)
+     * address with no spaces and none of the characters chat tools read as
+     * mark-up. Anything else is dropped, never repaired.
+     */
+    public static function linkIsUsable(string $url): bool
+    {
+        return $url !== ''
+            && strlen($url) <= 500
+            && preg_match('#^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&\'()*+,;=:@%/?-]*)?$#D', $url) === 1;
+    }
+
+    /**
+     * The body to POST for this chat service. The text is always one of
+     * `messageFor()`'s; the link is optional.
+     */
+    public static function payloadFor(string $service, string $text, string $url = ''): string
+    {
+        $link = self::linkIsUsable($url) === true ? $url : '';
+        $label = 'Open in the portal';
+        if ($service === 'slack' || $service === 'googlechat') {
+            // Both read <address|words> as a link. `linkIsUsable()` has kept
+            // `|`, `<` and `>` out of the address.
+            $body = ['text' => $link === '' ? $text : $text . ' <' . $link . '|' . $label . '>'];
+        } else {
+            $card = [
+                '$schema' => 'http://adaptivecards.io/schemas/adaptive-card.json',
+                'type'    => 'AdaptiveCard',
+                'version' => '1.4',
+                'body'    => [['type' => 'TextBlock', 'text' => $text, 'wrap' => true]],
+            ];
+            if ($link !== '') {
+                $card['actions'] = [['type' => 'Action.OpenUrl', 'title' => $label, 'url' => $link]];
+            }
+            $body = [
+                'type'        => 'message',
+                'attachments' => [[
+                    'contentType' => 'application/vnd.microsoft.card.adaptive',
+                    'contentUrl'  => null,
+                    'content'     => $card,
+                ]],
+            ];
+        }
+
+        return (string) json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    // =========================================================================
+    // 📤 Sending
+    // =========================================================================
+
+    /**
+     * Send one message to one channel's address. NEVER throws and never
+     * returns anything but one of `RESULT_WORDS`' keys.
+     *
+     * @return string One of the keys of RESULT_WORDS.
+     */
+    public static function deliver(string $service, string $address, string $text, string $url = ''): string
+    {
+        try {
+            // Judged again at the moment of sending, so a row written by hand
+            // or restored from somewhere else is held to the same rule.
+            $checked = self::checkAddress($service, $address);
+            if ($checked['ok'] === false) {
+                return 'bad-address';
+            }
+            $headers = ['Content-Type: application/json', 'User-Agent: WebMS-Intra-ChatAlerts/1.0'];
+            $body    = self::payloadFor($service, $text, $url);
+            if (self::$transport !== null) {
+                $answer = (self::$transport)($checked['url'], $body, $headers);
+            } else {
+                $answer = SafeFetch::post($checked['url'], $body, $headers, [
+                    'timeoutSeconds'        => self::TIMEOUT_SECONDS,
+                    'connectTimeoutSeconds' => self::CONNECT_SECONDS,
+                    'httpsOnly'             => true,
+                    'maxBytes'              => 8192,
+                ]);
+            }
+            if (($answer['ok'] ?? false) === true) {
+                return 'sent';
+            }
+            return match ((string) ($answer['reason'] ?? '')) {
+                'refused', 'not-allowed' => 'refused',
+                'too-slow'               => 'too-slow',
+                'unreachable'            => 'unreachable',
+                'http-status'            => 'rejected',
+                'no-curl'                => 'no-curl',
+                default                  => 'failed',
+            };
+        } catch (\Throwable) {
+            // Nothing from the exception is kept: its words can quote the address.
+            return 'failed';
+        }
+    }
+
+    /**
+     * TEST ONLY. Replaces the web request with a function taking the address,
+     * the body and the header lines and answering `['ok' => bool, 'reason' =>
+     * string]`; null puts the real one back. Nothing under web/ calls it.
+     */
+    public static function useTransportForTests(?\Closure $transport): void
+    {
+        self::$transport = $transport;
+    }
+
+    /**
+     * Tell the channels of an organisation about something. Never throws and
+     * never waits: the sending happens when the page is done. A page calls
+     * this AFTER its own work is saved, and ignores the result.
+     *
+     * @param array<string, mixed> $context `count`, `kind`; see messageFor().
+     */
+    public static function notify(string $event, array $context = [], ?int $siteId = null): void
+    {
+        try {
+            if (array_key_exists($event, self::EVENTS) === false) {
+                return;
+            }
+            $siteId ??= Site::id();
+            if (AppRegistry::isEnabledForSite('chat-alerts', $siteId) === false) {
+                return;
+            }
+            self::$pending[] = ['event' => $event, 'siteId' => $siteId, 'context' => $context];
+            if (self::$flushRegistered === false) {
+                self::$flushRegistered = true;
+                register_shutdown_function(static function (): void {
+                    ChatAlerts::flush();
+                });
+            }
+        } catch (\Throwable) {
+            // A chat notice is never worth breaking the action for.
+        }
+    }
+
+    /**
+     * Send what has been asked for. Runs as the page ends; public so a
+     * scheduled job that does not end like a page can call it. Never throws.
+     */
+    public static function flush(): void
+    {
+        $work = self::$pending;
+        self::$pending = [];
+        if (count($work) === 0) {
+            return;
+        }
+        try {
+            // Let the visitor's page finish first where the server allows it.
+            if (function_exists('fastcgi_finish_request') === true) {
+                @fastcgi_finish_request();
+            }
+            @ignore_user_abort(true);
+            \Portal\Core\TimeLimit::atLeast(40);
+            foreach ($work as $item) {
+                self::sendNotice($item['event'], $item['siteId'], $item['context']);
+            }
+        } catch (\Throwable) {
+            // See notify().
+        }
+    }
+
+    /**
+     * One notice to every channel of the organisation that asked for it.
+     *
+     * @param array<string, mixed> $context
+     */
+    private static function sendNotice(string $event, int $siteId, array $context): void
+    {
+        global $mysqli;
+        $db = $mysqli ?? null;
+        if (($db instanceof \mysqli) === false) {
+            return;
+        }
+        $text = self::messageFor($event, $context);
+        if ($text === '') {
+            return;
+        }
+        $url = PortalAddress::absolute((string) (self::EVENTS[$event]['route'] ?? ''), $siteId);
+        $stmt = $db->prepare(
+            'SELECT `channelID`, `service`, `webhookSealed`, `eventKeys` FROM `tblChatAlertChannel` '
+            . 'WHERE `siteID` = ? AND `isActive` = 1 ORDER BY `channelID` LIMIT 50'
+        );
         if ($stmt === false) {
-            return $out;
+            return;
         }
-        $a = self::ADDRESS_KEY;
-        $e = self::EVENTS_KEY;
-        $stmt->bind_param('iss', $siteId, $a, $e);
+        $stmt->bind_param('i', $siteId);
         $stmt->execute();
-        $res = $stmt->get_result();
-        $ticked = [];
-        while (($row = $res->fetch_assoc()) !== null) {
-            $stored = is_string($row['settingValue']) === true ? $row['settingValue'] : '';
-            if ($row['settingKey'] === self::ADDRESS_KEY) {
-                if ($stored === '') {
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $tried = 0;
+        foreach ($rows as $row) {
+            if (in_array($event, self::splitEvents((string) $row['eventKeys']), true) === false) {
+                continue;
+            }
+            if ($tried >= self::MAX_CHANNELS_PER_NOTICE) {
+                break;
+            }
+            $tried++;
+            $address = SecretSettings::open((string) $row['webhookSealed']);
+            $word    = $address === null ? 'not-set-up' : self::deliver((string) $row['service'], $address, $text, $url);
+            self::recordResult($db, (int) $row['channelID'], $siteId, $word);
+            if (in_array($word, self::RETRY_WORDS, true) === true) {
+                self::keepForRetry($db, (int) $row['channelID'], $event, $context);
+            }
+        }
+    }
+
+    /**
+     * Keep a notice that could not be delivered, for another try. Stores only the
+     * channel, the notice key, one fixed kind word and a whole number: the words
+     * are built again from those, so nothing a person typed can be kept here.
+     * Never throws; a notice that cannot be kept is simply lost, as before.
+     *
+     * @param array<string, mixed> $context
+     */
+    private static function keepForRetry(\mysqli $db, int $channelId, string $event, array $context): void
+    {
+        try {
+            $kind  = is_string($context['kind'] ?? null) === true && in_array($context['kind'], self::KIND_WORDS, true) === true ? (string) $context['kind'] : '';
+            $count = is_int($context['count'] ?? null) === true && $context['count'] > 0 && $context['count'] < 100000 ? (int) $context['count'] : null;
+            $stmt = $db->prepare(
+                'INSERT INTO `tblChatAlertRetry` (`channelID`, `eventKey`, `kindWord`, `countValue`, `attemptCount`, `nextRetryAt`) '
+                . 'VALUES (?, ?, ?, ?, 1, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 60 SECOND))'
+            );
+            if ($stmt !== false) {
+                $stmt->bind_param('issi', $channelId, $event, $kind, $count);
+                $stmt->execute();
+                $stmt->close();
+            }
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
+     * The retry sweep, called by the webhook retry job. Picks notices whose time has
+     * come, claims each one so two overlapping runs never send it twice, checks the
+     * channel still exists, is switched on and still wants that notice, sends it, and
+     * deletes it when it is delivered, when the failure will not change by waiting,
+     * or after MAX_ATTEMPTS tries. Notices older than RETRY_KEEP_HOURS are dropped.
+     * Never throws.
+     *
+     * @return array{checked: int, delivered: int, retryLater: int, dropped: int}
+     */
+    public static function retryDue(?\mysqli $db = null): array
+    {
+        $out = ['checked' => 0, 'delivered' => 0, 'retryLater' => 0, 'dropped' => 0];
+        try {
+            if ($db === null) {
+                global $mysqli;
+                $db = $mysqli ?? null;
+            }
+            if (($db instanceof \mysqli) === false) {
+                return $out;
+            }
+            $stale = self::RETRY_KEEP_HOURS;
+            $old = $db->prepare('DELETE FROM `tblChatAlertRetry` WHERE `createdAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? HOUR)');
+            if ($old !== false) {
+                $old->bind_param('i', $stale);
+                $old->execute();
+                $out['dropped'] += max(0, (int) $old->affected_rows);
+                $old->close();
+            }
+            $res = $db->query(
+                'SELECT r.`retryID`, r.`eventKey`, r.`kindWord`, r.`countValue`, r.`attemptCount`, '
+                . 'c.`channelID`, c.`siteID`, c.`service`, c.`webhookSealed`, c.`eventKeys`, c.`isActive` '
+                . 'FROM `tblChatAlertRetry` r JOIN `tblChatAlertChannel` c ON c.`channelID` = r.`channelID` '
+                . 'WHERE r.`nextRetryAt` <= UTC_TIMESTAMP() ORDER BY r.`nextRetryAt` LIMIT 20'
+            );
+            if ($res === false) {
+                return $out;
+            }
+            $rows = $res->fetch_all(MYSQLI_ASSOC);
+            $res->free();
+            foreach ($rows as $row) {
+                $retryId = (int) $row['retryID'];
+                // Claim: push the time out 15 minutes in ONE statement; only the run that changes the row sends it.
+                $claim = $db->prepare(
+                    'UPDATE `tblChatAlertRetry` SET `nextRetryAt` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE) '
+                    . 'WHERE `retryID` = ? AND `nextRetryAt` <= UTC_TIMESTAMP()'
+                );
+                if ($claim === false) {
                     continue;
                 }
-                $out['isSet'] = true;
-                $plain        = SecretSettings::forReader($row['isSensitive'], $stored);
-                // A secret that does not open comes back as the scramble: it is not an address.
-                $provider = is_string($plain) === true ? self::providerFor($plain) : null;
-                if ($provider === null) {
-                    $out['readable'] = false;
-                } else {
-                    $out['address']  = (string) $plain;
-                    $out['provider'] = $provider;
+                $claim->bind_param('i', $retryId);
+                $claim->execute();
+                $won = $claim->affected_rows === 1;
+                $claim->close();
+                if ($won === false) {
+                    continue;
                 }
-            } else {
-                $ticked = array_filter(array_map('trim', explode(',', $stored)), static fn (string $k): bool => $k !== '');
+                $out['checked']++;
+                $siteId = (int) $row['siteID'];
+                $event  = (string) $row['eventKey'];
+                $text   = self::messageFor($event, ['kind' => (string) $row['kindWord'], 'count' => $row['countValue'] === null ? null : (int) $row['countValue']]);
+                $wanted = (int) $row['isActive'] === 1
+                    && $text !== ''
+                    && in_array($event, self::splitEvents((string) $row['eventKeys']), true) === true
+                    && AppRegistry::isEnabledForSite('chat-alerts', $siteId) === true;
+                $address = $wanted === true ? SecretSettings::open((string) $row['webhookSealed']) : null;
+                if ($address === null) {
+                    self::dropRetry($db, $retryId);
+                    $out['dropped']++;
+                    continue;
+                }
+                $url  = PortalAddress::absolute((string) (self::EVENTS[$event]['route'] ?? ''), $siteId);
+                $word = self::deliver((string) $row['service'], $address, $text, $url);
+                self::recordResult($db, (int) $row['channelID'], $siteId, $word);
+                $made = (int) $row['attemptCount'] + 1;
+                if ($word === 'sent') {
+                    self::dropRetry($db, $retryId);
+                    $out['delivered']++;
+                } elseif (in_array($word, self::RETRY_WORDS, true) === false || $made > self::MAX_ATTEMPTS) {
+                    self::dropRetry($db, $retryId);
+                    $out['dropped']++;
+                } else {
+                    $wait = min(self::RETRY_MAX_WAIT, 60 * (2 ** ($made - 1)));
+                    $again = $db->prepare(
+                        'UPDATE `tblChatAlertRetry` SET `attemptCount` = ?, `nextRetryAt` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND) WHERE `retryID` = ?'
+                    );
+                    if ($again !== false) {
+                        $again->bind_param('iii', $made, $wait, $retryId);
+                        $again->execute();
+                        $again->close();
+                    }
+                    $out['retryLater']++;
+                }
             }
-        }
-        $stmt->close();
-        foreach (array_keys(self::KINDS) as $kind) {
-            if (in_array($kind, $ticked, true) === true) {
-                $out['events'][] = $kind;
-            }
+        } catch (\Throwable) {
         }
 
         return $out;
     }
 
-    /**
-     * Save one organisation's choice. `$typedAddress` null leaves the stored
-     * address alone (the page never shows it, so a blank box means "keep").
-     * `$events` replaces the ticked kinds (unknown names are dropped).
-     *
-     * Nothing is written unless EVERYTHING can be: an address that cannot be
-     * encrypted stores nothing and says so. The activity log records that
-     * something changed and for which organisation, never the address.
-     *
-     * @param list<string> $events
-     *
-     * @return array{saved: bool, message: string, refused: bool}
-     */
-    public static function save(mysqli $db, int $siteId, ?string $typedAddress, array $events, ?int $userId): array
+    private static function dropRetry(\mysqli $db, int $retryId): void
     {
-        $kinds = array_values(array_filter(array_keys(self::KINDS), static fn (string $k): bool => in_array($k, $events, true) === true));
-        $sealed  = null;
-        $changed = false;
-        if ($typedAddress !== null && trim($typedAddress) !== '') {
-            $checked = self::checkAddress($typedAddress);
-            if ($checked['error'] !== '') {
-                if ($checked['refused'] === true) {
-                    Logger::activity(
-                        'ChatAlertsAddressRefused',
-                        'A chat alerts address was refused for organisation #' . $siteId
-                        . ' because it points at a private or internal network, or its name could not be found; the address is deliberately not recorded',
-                        $userId
-                    );
-                }
-
-                return ['saved' => false, 'message' => $checked['error'] . ' Nothing was saved.', 'refused' => $checked['refused']];
-            }
-            $sealed = SecretSettings::seal($checked['url']);
-            if ($sealed === null || $sealed === '') {
-                return ['saved' => false, 'refused' => false, 'message' => 'This portal could not encrypt the address, so it was not stored. '
-                    . 'Nothing was saved. Ask whoever runs the installation to check its key file (Admin, Maintenance, Health).'];
-            }
-            $changed = true;
+        $del = $db->prepare('DELETE FROM `tblChatAlertRetry` WHERE `retryID` = ?');
+        if ($del !== false) {
+            $del->bind_param('i', $retryId);
+            $del->execute();
+            $del->close();
         }
-        $hasAddress = $changed === true || self::settingsFor($db, $siteId)['isSet'] === true;
-        if ($hasAddress === false && $kinds !== []) {
-            return ['saved' => false, 'refused' => false, 'message' => 'Paste the channel\'s address before choosing what to post. Nothing was saved.'];
-        }
-
-        $db->begin_transaction();
-        try {
-            if ($sealed !== null) {
-                self::put($db, $siteId, self::ADDRESS_KEY, $sealed, 1);
-            }
-            self::put($db, $siteId, self::EVENTS_KEY, implode(',', $kinds), 0);
-            $db->commit();
-        } catch (\Throwable $e) {
-            try {
-                $db->rollback();
-            } catch (\Throwable $ignored) {
-                // The connection has gone; nothing is left to roll back.
-            }
-            // The class, never the message: a message can quote what it was handed.
-            error_log('ChatAlerts::save() failed (' . get_class($e) . ', code ' . (string) $e->getCode() . ')');
-
-            return ['saved' => false, 'refused' => false, 'message' => 'The chat alerts could not be saved. Nothing was changed.'];
-        }
-        Logger::activity(
-            'ChatAlertsSaved',
-            'Chat alerts saved for organisation #' . $siteId . ': posts ' . ($kinds === [] ? 'nothing' : implode(', ', $kinds))
-            . ($changed === true ? '; the channel address was replaced (not recorded)' : ''),
-            $userId
-        );
-
-        return ['saved' => true, 'refused' => false, 'message' => $changed === true
-            ? 'Saved. Press "Send a test message" to see it arrive in the channel.'
-            : 'Saved.'];
     }
 
-    /**
-     * Forget the address and stop posting. Both rows are removed. Queued notes
-     * for this organisation are given up on by the next retry (no address).
-     *
-     * @return array{saved: bool, message: string}
-     */
-    public static function remove(mysqli $db, int $siteId, ?int $userId): array
-    {
-        $stmt = $db->prepare('DELETE FROM `tblSettings` WHERE `siteID` = ? AND `settingKey` IN (?, ?)');
-        if ($stmt === false) {
-            return ['saved' => false, 'message' => 'The chat alerts could not be removed. Nothing was changed.'];
-        }
-        $a = self::ADDRESS_KEY;
-        $e = self::EVENTS_KEY;
-        $stmt->bind_param('iss', $siteId, $a, $e);
-        $stmt->execute();
-        $stmt->close();
-        Logger::activity('ChatAlertsRemoved', 'Chat alerts address removed for organisation #' . $siteId, $userId);
-
-        return ['saved' => true, 'message' => 'The channel address has been removed and nothing will be posted.'];
-    }
-
-    /** Write one of this organisation's own settings rows. */
-    private static function put(mysqli $db, int $siteId, string $key, string $value, int $secret): void
-    {
-        $stmt = $db->prepare(
-            'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (?, ?, ?, \'\', ?) '
-            . 'ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`), `isSensitive` = VALUES(`isSensitive`)'
-        );
-        if ($stmt === false) {
-            throw new \RuntimeException('prepare failed');
-        }
-        $stmt->bind_param('issi', $siteId, $key, $value, $secret);
-        $stmt->execute();
-        $stmt->close();
-    }
-
-    /**
-     * 🔒 May the GENERAL settings editor change, add or delete this key? No:
-     * the address would skip the company and address checks, the encryption
-     * and the activity log. Compared without regard to capitals, as the
-     * database does.
-     */
-    public static function lockedInGeneralEditor(string $key): bool
-    {
-        $key = trim($key);
-
-        return strcasecmp($key, self::ADDRESS_KEY) === 0 || strcasecmp($key, self::EVENTS_KEY) === 0;
-    }
-
-    // =========================================================================
-    // 📣 The three things that post
-    // =========================================================================
-
-    /**
-     * An announcement has just become visible. An urgent one is the urgent
-     * kind; the rest are the announcements kind. Only the TITLE and a link are
-     * sent. A post scheduled for a later moment is not sent (nothing wakes
-     * this up when its time comes). Never throws.
-     */
-    public static function announcementPublished(mysqli $db, int $siteId, int $announcementId): void
+    /** Keep the one word, and when. Never throws; a failed write is not worth more. */
+    public static function recordResult(\mysqli $db, int $channelId, int $siteId, string $word): void
     {
         try {
-            $stmt = $db->prepare(
-                'SELECT `title`, `slug`, `priority`, `isPublished`, `publishAt`, `expiresAt` FROM `tblAnnouncements` '
-                . 'WHERE `announcementID` = ? AND `siteID` = ? AND `isDeleted` = 0'
-            );
-            if ($stmt === false) {
-                return;
-            }
-            $stmt->bind_param('ii', $announcementId, $siteId);
-            $stmt->execute();
-            $row = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
-            if ($row === null || (int) $row['isPublished'] !== 1) {
-                return;
-            }
-            $now = time();
-            if ($row['publishAt'] !== null && strtotime((string) $row['publishAt'] . ' UTC') > $now) {
-                return;
-            }
-            if ($row['expiresAt'] !== null && strtotime((string) $row['expiresAt'] . ' UTC') <= $now) {
-                return;
-            }
-            $urgent = (string) $row['priority'] === 'urgent';
-            self::emit(
-                $urgent === true ? self::KIND_URGENT : self::KIND_ANNOUNCEMENTS,
-                ($urgent === true ? 'Urgent: ' : 'New announcement: ') . (string) $row['title'],
-                '',
-                PortalAddress::absolute('announcements/view?slug=' . rawurlencode((string) $row['slug']), $siteId),
-                $siteId
-            );
-        } catch (\Throwable $e) {
-            error_log('ChatAlerts::announcementPublished() failed (' . get_class($e) . ')');
-        }
-    }
-
-    /** Announcements waiting for the end of the request: siteID => announcement numbers. @var array<int, list<int>> */
-    private static array $afterCommit = [];
-
-    /** Has the end-of-request step been registered? */
-    private static bool $shutdownRegistered = false;
-
-    /**
-     * The same as `announcementPublished()`, but for a caller that is still
-     * INSIDE a database transaction: it only notes the announcement, and the
-     * post is made when the request ends, by which time the transaction has
-     * committed or rolled back. `announcementPublished()` reads the row, so a
-     * rolled-back approval (still unpublished) posts nothing. Never throws.
-     */
-    public static function announcementPublishedAfterCommit(int $siteId, int $announcementId): void
-    {
-        self::$afterCommit[$siteId][] = $announcementId;
-        if (self::$shutdownRegistered === false) {
-            self::$shutdownRegistered = true;
-            register_shutdown_function(static function (): void {
-                self::flushAfterCommit();
-            });
-        }
-    }
-
-    /** Post what `announcementPublishedAfterCommit()` noted. Public so a test can call it. Never throws. */
-    public static function flushAfterCommit(): void
-    {
-        $waiting            = self::$afterCommit;
-        self::$afterCommit  = [];
-        try {
-            $db = App::db();
-            if ($db instanceof mysqli === false) {
-                return;
-            }
-            foreach ($waiting as $siteId => $ids) {
-                foreach (array_unique($ids) as $id) {
-                    self::announcementPublished($db, (int) $siteId, $id);
-                }
-            }
-        } catch (\Throwable $e) {
-            error_log('ChatAlerts::flushAfterCommit() failed (' . get_class($e) . ')');
-        }
-    }
-
-    /**
-     * An emergency or critical-alert text has been broadcast. The kinds that
-     * count are the ones `Sms::NEVER_HELD` names (the ONE list of what is
-     * urgent enough to ignore quiet hours); any other category is not sent
-     * here. Never throws.
-     */
-    public static function textBroadcast(int $siteId, string $category, string $words): void
-    {
-        if (in_array($category, Sms::NEVER_HELD, true) === false) {
-            return;
-        }
-        self::emit(self::KIND_URGENT, 'Urgent alert', $words, '', $siteId);
-    }
-
-    /**
-     * A duty on the rota was added, moved or changed hands. `$what` is a
-     * fixed word from the caller ('added', 'changed', 'swapped'). Only the
-     * role's name and the day go out; nobody's name does. Never throws.
-     */
-    public static function rotaChanged(mysqli $db, int $siteId, int $roleTypeId, string $slotDate, string $what): void
-    {
-        try {
-            $stmt = $db->prepare('SELECT `name` FROM `tblRotaRoleType` WHERE `roleTypeID` = ? AND `siteID` = ?');
-            if ($stmt === false) {
-                return;
-            }
-            $stmt->bind_param('ii', $roleTypeId, $siteId);
-            $stmt->execute();
-            $role = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
-            $day = date_create_immutable($slotDate);
-            if ($role === null || $day === false) {
-                return;
-            }
-            $what = in_array($what, ['added', 'changed', 'swapped'], true) === true ? $what : 'changed';
-            self::emit(
-                self::KIND_ROTA,
-                'Rota ' . ($what === 'swapped' ? 'swap agreed' : 'duty ' . $what),
-                (string) $role['name'] . ' on ' . $day->format('l j F Y') . '.',
-                PortalAddress::absolute('rota', $siteId),
-                $siteId
-            );
-        } catch (\Throwable $e) {
-            error_log('ChatAlerts::rotaChanged() failed (' . get_class($e) . ')');
-        }
-    }
-
-    // =========================================================================
-    // 📤 Queue, send, try again
-    // =========================================================================
-
-    /**
-     * Post a note if this organisation has chat alerts set up for `$kind`.
-     * Queued first, sent at once, and tried again later on a failure.
-     * Returns whether a note was queued. NEVER throws: the caller is a
-     * business flow that has already succeeded.
-     */
-    public static function emit(string $kind, string $title, string $text = '', string $link = '', ?int $siteId = null): bool
-    {
-        try {
-            if (array_key_exists($kind, self::KINDS) === false) {
-                return false;
-            }
-            $db = App::db();
-            if ($db instanceof mysqli === false) {
-                return false;
-            }
-            $siteId ??= Site::id();
-            $cfg = self::settingsFor($db, $siteId);
-            if ($cfg['address'] === '' || in_array($kind, $cfg['events'], true) === false) {
-                return false;
-            }
-            $title = self::clean($title, self::MAX_TITLE);
-            $text  = self::clean($text, self::MAX_TEXT);
-            $link  = preg_match('~^https://[^\s]{1,480}$~', $link) === 1 ? $link : '';
-            if ($title === '') {
-                return false;
+            if (array_key_exists($word, self::RESULT_WORDS) === false) {
+                $word = 'failed';
             }
             $stmt = $db->prepare(
-                'INSERT INTO `tblChatAlerts` (`siteID`, `kind`, `title`, `body`, `linkUrl`, `status`, `attemptCount`) '
-                . 'VALUES (?, ?, ?, ?, ?, \'pending\', 0)'
+                'UPDATE `tblChatAlertChannel` SET `lastResult` = ?, `lastAttemptAt` = UTC_TIMESTAMP() '
+                . 'WHERE `channelID` = ? AND `siteID` = ?'
             );
-            if ($stmt === false) {
-                return false;
+            if ($stmt !== false) {
+                $stmt->bind_param('sii', $word, $channelId, $siteId);
+                $stmt->execute();
+                $stmt->close();
             }
-            $stmt->bind_param('issss', $siteId, $kind, $title, $text, $link);
-            $stmt->execute();
-            $id = (int) $db->insert_id;
-            $stmt->close();
-            if ($id < 1) {
-                return false;
-            }
-            self::attempt($db, $id, $cfg['address'], (string) $cfg['provider'], $title, $text, $link, 0);
-
-            return true;
-        } catch (\Throwable $e) {
-            error_log('ChatAlerts::emit() failed (' . get_class($e) . ', code ' . (string) $e->getCode() . ')');
-
-            return false;
+        } catch (\Throwable) {
+            // See notify().
         }
     }
 
-    /**
-     * Send a clearly labelled test message for one organisation, NOW, and say
-     * what happened. Not queued and not tried again. Never throws; the answer
-     * never contains the address.
-     *
-     * @return array{ok: bool, message: string, reason: string}
-     */
-    public static function sendTest(mysqli $db, int $siteId, ?int $userId): array
-    {
-        $cfg = self::settingsFor($db, $siteId);
-        if ($cfg['isSet'] === false) {
-            return ['ok' => false, 'reason' => self::REASON_NOT_SET_UP, 'message' => 'There is no channel address saved yet. Paste one and press Save first.'];
-        }
-        if ($cfg['address'] === '') {
-            return ['ok' => false, 'reason' => 'unreadable', 'message' => 'The saved address cannot be read by this installation (its encryption key has '
-                . 'changed). Paste the address again and press Save.'];
-        }
-        $name = Site::productName();
-        $sent = self::send(
-            $cfg['address'],
-            (string) $cfg['provider'],
-            'Test message from ' . $name,
-            'If you can read this, chat alerts are working. No action is needed.',
-            ''
-        );
-        // The word, never the address and never the other company's reply.
-        Logger::activity(
-            'ChatAlertsTest',
-            'A chat alerts test message for organisation #' . $siteId . ' ' . ($sent['ok'] === true ? 'was delivered' : 'failed (' . $sent['reason'] . ')'),
-            $userId
-        );
-        $company = self::PROVIDERS[(string) $cfg['provider']]['name'];
+    // =========================================================================
+    // 🧾 The list of events a channel has
+    // =========================================================================
 
-        return $sent['ok'] === true
-            ? ['ok' => true, 'reason' => '', 'message' => 'The test message was accepted by ' . $company . '. Look for it in the channel.']
-            : ['ok' => false, 'reason' => $sent['reason'], 'message' => 'The test message did not arrive: ' . self::reasonWords($sent['reason'], $company)];
+    /**
+     * The event keys in a stored list, only those still offered.
+     *
+     * @return list<string>
+     */
+    public static function splitEvents(string $stored): array
+    {
+        $keys = [];
+        foreach (explode(',', $stored) as $key) {
+            $key = trim($key);
+            if (array_key_exists($key, self::EVENTS) === true && in_array($key, $keys, true) === false) {
+                $keys[] = $key;
+            }
+        }
+
+        return $keys;
     }
 
     /**
-     * Try again every note that is due, then delete old finished ones. Called
-     * by `cron/webhook-retry.php`. NEVER throws.
+     * The stored list for a set of posted keys: only offered ones, in the
+     * order they are offered, so the same choice always stores the same text.
      *
-     * @return array{checked: int, delivered: int, failed: int, dead: int, deleted: int}
+     * @param mixed $posted
      */
-    public static function retryDue(): array
+    public static function joinEvents(mixed $posted): string
     {
-        $summary = ['checked' => 0, 'delivered' => 0, 'failed' => 0, 'dead' => 0, 'deleted' => 0];
-        try {
-            $db = App::db();
-            if ($db instanceof mysqli === false) {
-                return $summary;
-            }
-            $max  = self::MAX_ATTEMPTS;
-            $stmt = $db->prepare(
-                'SELECT `alertID`, `siteID`, `title`, `body`, `linkUrl`, `attemptCount` FROM `tblChatAlerts` '
-                . 'WHERE (`status` = \'failed\' AND `attemptCount` < ? AND (`nextRetryAt` IS NULL OR `nextRetryAt` <= NOW())) '
-                . '   OR (`status` = \'pending\' AND `createdAt` < DATE_SUB(NOW(), INTERVAL 5 MINUTE)) '
-                . 'ORDER BY `createdAt` ASC LIMIT 100'
-            );
-            if ($stmt === false) {
-                return $summary;
-            }
-            $stmt->bind_param('i', $max);
-            $stmt->execute();
-            $res  = $stmt->get_result();
-            $rows = [];
-            while (($row = $res->fetch_assoc()) !== null) {
-                $rows[] = $row;
-            }
-            $stmt->close();
-
-            $cache = [];
-            foreach ($rows as $row) {
-                $summary['checked']++;
-                $siteId = (int) $row['siteID'];
-                $cache[$siteId] ??= self::settingsFor($db, $siteId);
-                $cfg = $cache[$siteId];
-                if ($cfg['address'] === '') {
-                    // No address any more: nothing to send to, and nothing will change that by waiting.
-                    self::record($db, (int) $row['alertID'], 'dead', 0, self::REASON_NOT_SET_UP, (int) $row['attemptCount']);
-                    $summary['dead']++;
-                    continue;
-                }
-                $status = self::attempt(
-                    $db,
-                    (int) $row['alertID'],
-                    $cfg['address'],
-                    (string) $cfg['provider'],
-                    (string) $row['title'],
-                    (string) $row['body'],
-                    (string) $row['linkUrl'],
-                    (int) $row['attemptCount']
-                );
-                if (isset($summary[$status]) === true) {
-                    $summary[$status]++;
+        $chosen = [];
+        if (is_array($posted) === true) {
+            foreach ($posted as $key) {
+                if (is_string($key) === true) {
+                    $chosen[$key] = true;
                 }
             }
-
-            $keep = self::KEEP_DAYS;
-            $del  = $db->prepare(
-                'DELETE FROM `tblChatAlerts` WHERE `status` IN (\'delivered\', \'dead\') '
-                . 'AND `createdAt` < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 500'
-            );
-            if ($del !== false) {
-                $del->bind_param('i', $keep);
-                $del->execute();
-                $summary['deleted'] = max(0, (int) $del->affected_rows);
-                $del->close();
+        }
+        $out = [];
+        foreach (array_keys(self::EVENTS) as $key) {
+            if (isset($chosen[$key]) === true) {
+                $out[] = $key;
             }
-        } catch (\Throwable $e) {
-            error_log('ChatAlerts::retryDue() failed (' . get_class($e) . ', code ' . (string) $e->getCode() . ')');
         }
 
-        return $summary;
-    }
-
-    /**
-     * One attempt at one queued note, recorded on its row. Returns the row's
-     * new status: delivered, failed or dead. Never throws.
-     */
-    private static function attempt(mysqli $db, int $alertId, string $address, string $provider, string $title, string $text, string $link, int $before): string
-    {
-        $sent  = self::send($address, $provider, $title, $text, $link);
-        $count = $before + 1;
-        if ($sent['ok'] === true) {
-            $status = 'delivered';
-        } elseif ($count >= self::MAX_ATTEMPTS) {
-            $status = 'dead';
-        } else {
-            $status = 'failed';
-        }
-        self::record($db, $alertId, $status, $sent['status'], $sent['ok'] === true ? null : $sent['reason'], $count);
-
-        return $status;
-    }
-
-    /** Write an attempt's result on its row. Backoff is worked out by the database's own clock. */
-    private static function record(mysqli $db, int $alertId, string $status, int $code, ?string $reason, int $count): void
-    {
-        try {
-            $backoff = $status === 'failed' ? min(21600, 60 * (2 ** $count)) : 0;
-            $next    = $status === 'failed' ? 'DATE_ADD(NOW(), INTERVAL ? SECOND)' : 'NULL';
-            $stmt    = $db->prepare(
-                'UPDATE `tblChatAlerts` SET `status` = ?, `responseCode` = ?, `reason` = ?, `attemptCount` = ?, '
-                . '`lastAttemptAt` = NOW(), `nextRetryAt` = ' . $next . ' WHERE `alertID` = ?'
-            );
-            if ($stmt === false) {
-                return;
-            }
-            if ($status === 'failed') {
-                $stmt->bind_param('sisiii', $status, $code, $reason, $count, $backoff, $alertId);
-            } else {
-                $stmt->bind_param('sisii', $status, $code, $reason, $count, $alertId);
-            }
-            $stmt->execute();
-            $stmt->close();
-        } catch (\Throwable $e) {
-            error_log('ChatAlerts::record() failed (' . get_class($e) . ')');
-        }
-    }
-
-    /**
-     * The one send: build the company's own message shape and post it through
-     * `SafeFetch::post()`. https only, standard ports only.
-     *
-     * @return array{ok: bool, status: int, reason: string}
-     */
-    private static function send(string $address, string $provider, string $title, string $text, string $link): array
-    {
-        try {
-            $body = json_encode(self::payloadFor($provider, $title, $text, $link), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            if ($body === false) {
-                return ['ok' => false, 'status' => 0, 'reason' => 'unreachable'];
-            }
-            $sent = SafeFetch::post(
-                $address,
-                $body,
-                ['Content-Type: application/json; charset=utf-8', 'User-Agent: WebMS-Intra-ChatAlert/1.0'],
-                [
-                    'timeoutSeconds'        => self::TIMEOUT_SECONDS,
-                    'connectTimeoutSeconds' => 5,
-                    'maxBytes'              => 65536,
-                    'httpsOnly'             => true,
-                    'anyPort'               => false,
-                ]
-            );
-
-            return ['ok' => $sent['ok'] === true, 'status' => (int) $sent['status'], 'reason' => $sent['ok'] === true ? '' : (string) $sent['reason']];
-        } catch (\Throwable $e) {
-            // The class, never the message: it can quote the address.
-            error_log('ChatAlerts::send() failed (' . get_class($e) . ')');
-
-            return ['ok' => false, 'status' => 0, 'reason' => 'unreachable'];
-        }
-    }
-
-    /**
-     * What each company's channel expects as a body. Pure.
-     *
-     * @return array<string, mixed>
-     */
-    public static function payloadFor(string $provider, string $title, string $text, string $link): array
-    {
-        if ($provider === self::SLACK) {
-            // Slack reads &, < and > as its own markup; the rest is shown as typed.
-            $esc   = static fn (string $s): string => str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $s);
-            $lines = ['*' . $esc($title) . '*'];
-            if ($text !== '') {
-                $lines[] = $esc($text);
-            }
-            if ($link !== '') {
-                $lines[] = '<' . $esc($link) . '|Open in the portal>';
-            }
-
-            return ['text' => implode("\n", $lines)];
-        }
-        if ($provider === self::GOOGLECHAT) {
-            $lines = ['*' . $title . '*'];
-            if ($text !== '') {
-                $lines[] = $text;
-            }
-            if ($link !== '') {
-                $lines[] = $link;
-            }
-
-            return ['text' => implode("\n", $lines)];
-        }
-        // 🟦 Teams (a Workflows webhook): an adaptive card in a message.
-        $body = [['type' => 'TextBlock', 'text' => $title, 'weight' => 'Bolder', 'size' => 'Medium', 'wrap' => true]];
-        if ($text !== '') {
-            $body[] = ['type' => 'TextBlock', 'text' => $text, 'wrap' => true];
-        }
-        $card = ['type' => 'AdaptiveCard', 'version' => '1.4', 'body' => $body];
-        if ($link !== '') {
-            $card['actions'] = [['type' => 'Action.OpenUrl', 'title' => 'Open in the portal', 'url' => $link]];
-        }
-
-        return ['type' => 'message', 'attachments' => [['contentType' => 'application/vnd.microsoft.card.adaptive', 'content' => $card]]];
-    }
-
-    /** Plain words for a failure, for the test button. Never the address or the reply. */
-    public static function reasonWords(string $reason, string $company): string
-    {
-        return match ($reason) {
-            'refused'     => 'the address was refused: it points at a private or internal network, or its name could not be found.',
-            'not-allowed' => 'the address is written in a way that is not allowed here.',
-            'too-slow'    => $company . ' took too long to answer.',
-            'unreachable' => $company . ' could not be reached.',
-            'http-status' => $company . ' answered with an error. The address may have been deleted or switched off in the channel; make a new one and paste it here.',
-            'no-curl'     => 'this server cannot send to outside addresses (the PHP curl extension is missing).',
-            default       => 'something went wrong.',
-        };
-    }
-
-    /**
-     * Make a caller's words safe to post: control characters are removed, every
-     * run of white space (line breaks included) becomes one space, invalid text
-     * is dropped and the length is capped.
-     */
-    public static function clean(string $words, int $max): string
-    {
-        $words = mb_convert_encoding($words, 'UTF-8', 'UTF-8');
-        $words = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $words);
-        $words = (string) preg_replace('/\s+/u', ' ', $words);
-        $words = trim($words);
-
-        return mb_strlen($words) > $max ? rtrim(mb_substr($words, 0, $max - 1)) . '…' : $words;
+        return implode(',', $out);
     }
 }

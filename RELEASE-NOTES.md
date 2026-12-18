@@ -7,6 +7,7 @@ what appears on each GitHub release and is carried inside every package.
 
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
+
     per change, starting "- "; a long one carries on with an indented line.
   - Say what somebody using or running the portal will notice. No file names,
     table names or code.
@@ -21,11 +22,75 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- A global administrator can now forbid sign-in groups (roles from Microsoft or Google groups) for every organisation on the installation. Roles already given stay as they are.
+
+- The Users list marks a role that came from a sign-in group with a small icon.
+
+- Directory sync can now make accounts for people your company list has and the portal does not. It is off until you tick a box, and nothing is made until a person presses "Create accounts" on a run's report, which lists the people first. It follows your setting for new accounts by Microsoft or Google sign-in, never touches an account that already exists, and the new members have no role and no administrator rights.
+
+- Directory sync is now more careful before it switches anybody off. A person the company list no longer shows is switched off only after the sync has seen them gone for a waiting time you choose (24 hours to begin with), and a run that would switch off a lot of people at once stops and shows you the list, with a "Run anyway" button, instead of acting. The nightly run never presses that button by itself.
+
+- Chat alerts for a published, cancelled, postponed or moved event now also fire when the change is made through the events API, not only on the Manage Events form.
+
+- Admin pages now show a "Help for this page" link, for administrators, to the guide that covers that part of Admin.
+
+- The Gift Aid declaration form now suggests addresses as you type, like the other address forms.
+
+- Roles can now come from Google Workspace groups, as they already could from Microsoft groups. A Google administrator makes a read-only "service account" once; the page Admin, Integrations, Google directory explains each step, and the key is stored sealed and never shown again.
+- The directory sync can now read your people list from Google Workspace as well as Microsoft, with the same preview first and the same safety brakes.
+- The directory sync now also runs by itself each night once your hosting company's scheduler calls it (a new job on Admin, Scheduled jobs; each organisation can switch the nightly run off). The night run refuses, and says why, wherever a hand run would be refused.
+- Saving a moving (animated SVG) logo with no still picture now works and shows a note advising a still picture for people who prefer less motion.
+
+- Chat alerts can now announce an anonymous prayer request, through its own notice that is off until an administrator switches it on for a channel. The notice never says it was anonymous and carries no words or name.
+
+- The "Look up coordinates" button, what3words suggestions and address suggestions now also work on the venue, event and small-group meeting-place forms, where the button did nothing before. The script that does this no longer comes bundled with the map library, so those forms contact no outside map host.
+
+- The top navigation bar now stays at the top of the screen while you scroll, so the menus are always in reach. On a phone, a long opened menu scrolls inside itself.
+- Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
+
+- On the Manage Venues page, the venue name box suggests venues already on your list as you type, and says so
+  at once if the name is already a venue, with a link to edit that one instead of adding a second. Saving a venue whose name is already on the list now needs a tick saying it is a different place with the same name.
+
+- On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
+
+- Connecting Zoom now sends Zoom back to the web address saved for the installation, not to whatever host name the visitor typed. If no address has been saved yet, the connect button says so and stops.
+
+- The page for adding a pasted link in Documents now says plainly that a pasted link is not checked for who can open it, and points to linking from your own account, which does check.
+
+- Address boxes can now suggest addresses while someone types, and choosing one fills in the town, region, postcode, country and map position. It is on by default; a global administrator can untick "Suggest addresses while people type" on the Geocoding page, because it sends the half-typed address to an outside company (Photon). The privacy pages list it, and the portal keeps nothing of what was typed.
+
+- Directory sync now refuses an organisation's own administrators when the Microsoft details it would use are shared by the whole installation: only a global administrator can run it then, and the page says so. Sign-in groups also change nothing when Microsoft sends group names instead of group IDs, and a role an administrator gives or removes by hand is no longer taken back by the sign-in groups.
+- The Help Centre has ten new plain-English guides for administrators (shown only to administrators under "For administrators"): people, roles and groups; the settings topic pages and locked settings; apps and organisations; name, colours and logos; signing in and accounts; e-mail, Teams, Zoom and document links; the API, webhooks, push and texts; health, backups, upgrades and emergency shutdown; privacy, retention and erasure; and running the portal day to day. The older Admin Guide now points to them.
+- Admin, Integrations, Directory sync compares the portal's accounts with your company's Microsoft people list: it
+  shows people with no account yet (with an Invite button) and, once switched on, switches off the place of anybody
+  Microsoft says is switched off. It starts in preview, is run by hand, and never touches an administrator.
+- The Help Centre has ten new plain-English guides for everyday users: signing in and two-step sign-in, My account, phone and offline use, finding your way around, news and live streams, people and community, serving and planning, files and media, giving and pledges, and children, visitors and care. The Help home page is now grouped under headings and only lists guides for the parts of the portal that are switched on.
+- Chat alerts can now also tell a channel that an urgent text message was sent, or that a duty on the rota was added, changed or swapped (both in fixed words, with no names, no roles and no text). A notice that failed because the chat service could not be reached is now tried again several times over the next hours, by the existing webhook retry job.
+- New app, Chat alerts (Admin, Integrations, Chat alerts; off until switched on): post short notices into a Microsoft Teams, Slack or Google Chat channel when an event is published, cancelled or moved, a prayer request is shared with everyone, an expense claim is waiting, a new visitor is waiting, or events are coming up. Each channel chooses its own notices (all off to start), the page explains how to make the address in each chat tool and has a "Send a test message" button. A notice is a few fixed words, sometimes a number, and a link: never a name, title, amount or the words of a prayer request.
+- Microsoft 365 sign-in can now give people their roles from the groups they belong to in Microsoft (Admin, Integrations, Sign-in groups). It is off until an organisation switches it on, has a preview mode that changes nothing, and only ever takes away roles it gave itself; roles you gave by hand, and roles that only a person should hand out (such as setting up the public website), are never touched. Groups in an on-site Active Directory work once Microsoft's Entra Connect has copied them to Microsoft 365. Google groups are not supported yet.
+- New step-by-step guides on Admin, Integrations for setting up sign-in with Microsoft 365 and with Google Workspace, showing the exact return address to copy.
+- In Settings, a setting that names roles, people or a venue (such as "Which roles should get that list?") now suggests real ones as you type; pick with the arrow keys and Enter, or click. Roles or venues that do not exist are refused with a clear message when you save. The Advanced settings are now split into tabs (search still looks through all of them, and a tab can be linked to).
+- Documents can now be a link to a file or folder in SharePoint, OneDrive or Google Drive instead of an uploaded copy. On the Add a Document page choose "Link to a file", paste the share link and save; the library shows the service's icon and opens it in a new tab. The portal only stores the link: it does not copy the file or change who can open it, so people also need access in SharePoint or Google Drive itself.
+- Admin, Apps can now show an app as "Coming soon": it has a badge, no Enable button, and cannot be switched on until it is built. Google Meet is listed this way.
+- Custom logos: an organisation can upload its own logo in three shapes (square emblem; wide emblem with name; a taller one for sign-in screens), each in Normal, Dark mode and Colour-blind safe versions, from the new Logos button on each organisation (Admin, Organisations). SVG is preferred and PNG with see-through areas also works; moving logos (animated SVG and animated PNG) are supported, with an optional still picture shown to people who ask their device for less motion. Every SVG is checked and rewritten when uploaded (scripts and links to other sites are removed) and a file that cannot be made safe is refused with the reason. If you upload nothing, WebMS-Intra's own logo is used. Needs the database upgrade (migration 350).
+- In Settings, topics and questions you do not have access to now show a padlock and a plain "Locked for you" label instead of being hidden or looking editable.
+
+- The API documentation is now its own app (Admin, Apps, "API documentation"), switched on as before. A new "API User" role lets you give a developer the API documentation page without making them an administrator: give them the role in Admin, Roles, or point "Read the API documentation" at a role of your own. Administrators keep access, and a program sending an API key can still fetch the description. If you switch the app off, the page and the signed-in way to the description show "page not found".
+
 - This update is version 1.5.0.
-- New: chat alerts. An administrator can paste the address of a Microsoft Teams, Slack or Google Chat channel on Admin,
-  Integrations, Chat alerts, choose which things may post there (new announcements, urgent alerts, rota changes) and press
-  "Send a test message". Prayer requests and anything else about a person are never posted. The address is kept encrypted
-  and is never shown again.
+- Events can now have a Microsoft Teams meeting. Whoever looks after an event connects their own work or school
+  Microsoft account once (My Account, Microsoft Teams) and presses "Add a Microsoft Teams meeting" on the event; the
+  meeting is made in their account. Members who can see the event get a "Join on Teams" link. An administrator switches
+  it on in Admin, Apps; Admin, Integrations, Microsoft Teams has the step-by-step set-up in Microsoft Entra.
+- The Zoom meeting button is now on the event page too ("Online meeting"), with the join link for members.
+- Global administrators have an Emergency shutdown on Admin, Maintenance. It takes the whole portal offline at once,
+  for a security incident or other emergency, and can first take a copy of the database and of the files. A file named
+  .offline on the server does the same without signing in. Only global administrators can still sign in; no e-mail or
+  text is sent, and API keys, the public website and scheduled jobs are turned away.
+- Administrators can now add a file from OneDrive or Google Drive to Documents as a link. The portal keeps only the link and
+  title, never a copy, and never changes who the file is shared with: if the file is not open to everyone who can see
+  Documents, you are shown a warning first. Switch it on at Admin, Integrations, Linked files. Administrators can link
+  files; an organisation can also give the new "Link files into Documents" permission (Document Linker role) to others.
 - On Admin, Apps, switching an app on or off now shows the new state straight away. Before, the first press
   looked as if it had done nothing and you had to press again.
 - The small green dot at the bottom of every page is gone. In its place a short message floats at the top of the

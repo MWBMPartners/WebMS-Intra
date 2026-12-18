@@ -22242,23 +22242,19 @@ and the script are. `renderPage()` is pure (given what `events()` and `posters()
   name server changing its answer mid-request (part A3 fakes it exactly as safefetch part E does).
 - Web Push still does not use SafeFetch (it posts to the push service a browser named; unchanged).
 
-### Chat alerts (Teams, Slack, Google Chat)
+### Chat alerts: urgent text, rota and retry ported (migration 482)
 
-`Portal\Core\ChatAlerts` is the ONE place an alert is worded, queued and sent. The address lives in
-`tblSettings` as `chatAlerts.address` (sealed through `SecretSettings`, `isSensitive = 1`), the chosen kinds in
-`chatAlerts.events`; both are the ORGANISATION's own rows only (`settingsFor()` never falls back to the installation's,
-because a hosting provider's channel must not receive another customer's alerts). Only https, standard port, no
-credentials, and a host on the three companies' own lists (`PROVIDERS`). Kinds: announcements (title and link only),
-urgent alerts (urgent announcements and emergency/critical text broadcasts, i.e. `Sms::NEVER_HELD`), rota changes
-(role and day only, never a name). `NEVER` / `NEVER_APPS` record what must not be added; the test scans those apps for
-the class name. Failed posts wait in `tblChatAlerts` and are retried by `cron/webhook-retry.php` (60s doubling to 6h,
-dead after 6 tries, rows removed after 30 days) so no scheduled job was added. A workflow approval publishes inside a
-transaction, so `announcementPublishedAfterCommit()` posts at shutdown after re-reading that the row is published.
-The address is never in an activity record, error or reason word. The general settings editor refuses both keys
-(`lockedInGeneralEditor()`). Not covered: announcements scheduled for later are not posted when they go live; the test
-button's rate limit is per session. Test stand-in: `tools/https-standin.php --direct` answers TLS directly because
-`SafeFetch` ignores proxies; the self-test re-runs itself with the trust-file options because `openssl.cafile` cannot
-be set at run time. Test: `tools/chat-alerts-selftest.php`.
+A second chat-alerts build (own class, `tblChatAlerts`, address in settings) was made in parallel and closed as PR 1250 once
+the branch's own build (`tblChatAlertChannel`, `notify()` from seven callers) landed. Four things were wanted from it. Ported:
+`urgent.text` (called from `admin/sms/send.php` only for `Sms::NEVER_HELD` categories; **fixed words, the text itself is never sent**,
+which is stricter than the closed build), `rota.changed` (kinds added, changed, swapped; no role, day or name; called after the
+commit in `rota/slot-save.php` and on accept in `rota/swap-respond.php`), and the retry queue. Retry: only `unreachable`,
+`too-slow` and `failed` are kept (`RETRY_WORDS`); a rejection or a refused address will not change by waiting. `tblChatAlertRetry`
+holds the channel, notice key, one fixed kind word and a count, so no words or address can be kept; `retryDue()` is swept by
+`cron/webhook-retry.php` in BOTH its branches (the chat queue is not switched by `webhooks.enabled`), claims a row in one
+conditional UPDATE, re-checks that the channel is active, still chooses the notice and the app is on, and drops after six tries
+or a day. NOT ported: the settings-editor lock (there is no address in settings to lock). Tests: `tools/chat-alerts-selftest.php`
+section H and `tools/chat-alerts-retry-selftest.php` (real database, 14 checks).
 
 ### Come-back addresses and the one judge (#620)
 
@@ -25679,3 +25675,58 @@ organisation's activity log said 14:32 at 22:32. Every test ran on a UTC server,
 - To see this class of fault at all a test needs a server that is NOT on UTC. `tools/db-session-zone-selftest.php`
   sets the server's global zone to America/Los_Angeles for its run. A `DATETIME` written and read in the same wrong
   zone looks right, so its main check compares with the real time, not with what was stored.
+
+## Emergency shutdown (D-249, 17 December 2026)
+
+- `Maintenance::emergencyState()` is the ONE rule (pure, tested in `tools/emergency-offline-selftest.php`); `isEmergency()`
+  reads the `.offline` file and the loaded `portal.emergency.active` setting. `isActive()` returns true first when it is on,
+  so every existing consumer of the closing gate (index.php, api-docs, public door, health) follows it.
+- A stored value that is not plainly `1` is OFF; the file wins the label when both are set.
+- `Mailer::send()` and `Sms::send()` refuse while it is on. Nothing is queued, so nothing goes out after reopening.
+- **Not verified here (no running portal or MySQL on the build machine):** the real 503 on a page, the button's three steps in
+  order (close, copies, end sign-ins), and `EmergencyFilesBackup::create()` on a real tree. Check those by hand on a
+  test installation before relying on this.
+- The file switch cannot end sign-ins (it cannot write to the database); the shutdown gate itself blocks them.
+
+## Microsoft Teams meetings (December 2026)
+
+- `Portal\Core\Teams` is the ONE place that talks to Microsoft about a Teams meeting. Meetings belong to the person who
+  presses the button (owner's choice), so `tblTeamsAccount.userID` is NOT NULL and there is no organisation account.
+- It reuses the sign-in app (`auth.ms365.tenantID`, `auth.ms365.enduser.clientID` / `clientSecret`), read from the merged
+  settings, which already hold the real secret. A missing or unsafe tenant is "not ready", never `common`.
+- Graph's `onlineMeeting` takes a moment with an offset, not a reading plus a zone, so `meetingPayload()` builds each
+  moment on the EVENT's clock with `I18n::wallClockInstant()`. The test pins the clock-change morning beside the naive
+  two-hour answer.
+- The callback refuses unless the stored state is a non-empty string equal to the returned one AND the account that
+  started is the one signed in. Keys that cannot be sealed are refused, never stored readable.
+- The return address is `PortalAddress::absolute('account/integrations/teams/callback')`, shown on the admin page to
+  copy into Entra. Several organisations at different addresses need one entry each (the wider question of provider
+  return addresses is still open on #536).
+- **Not verified:** nothing here has talked to a real Microsoft tenant, and the database-backed self-tests (data copy,
+  erasure, outside services, series pages) could not run on the build machine (no MySQL).
+
+
+## Packages of 17 December 2026: what was and was not run
+
+Built by parallel agents, each with its own migration range (350 logos, 360 sign-in groups, 370 suggestions, 380 chat alerts, 390 document links, 400 directory sync, 420-421 API docs, 430+ help). **None of the database-backed self-tests or the migration harness ran: the build machine had no MySQL.** Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow before the pull request merges. Each package's limits are in `.claude-work/notes-*.md`. Lessons worth keeping: an agent that commits "only its own hunks" can leave the other half of a feature in the working tree (the Advanced-tabs data hooks were left out of the first commit and found only by reading `git diff`); a directory read that is empty or halved must never switch anybody off; a chat webhook address is a secret and a chat message holds fixed words and a count only; an SVG is re-built from an allow-list, never stored as uploaded.
+
+## Linked files from OneDrive and Google Drive (D-253)
+
+**D-254: the gate is the capability `documents.link`** (`Capabilities::DOCUMENTS_LINK`, role `document_linker`, migration 338, granted to nobody). `App::isAdmin() || App::can(...)` in `documents/link/_gate.php` and the three `account/integrations/files*` pages; the installation's client settings page stays a global administrator's.
+
+`Portal\Core\LinkedFiles` is the ONE place that talks to either company, builds the sign-in address, judges a link
+(`acceptableLink()`: https, the company's own hosts, no port or sign-in details) and turns a company's answer into one of
+four sharing verdicts (`anyone`, `organisation`, `people`, `unknown`). Every request is a GET except the token POST, and
+a file's contents are never asked for; `tools/linked-files-selftest.php` fails if that changes.
+
+- **Google needs the browser.** `drive.file` only covers files the person picks with Google's Picker, so the Google page
+  hands the browser a short-lived access token and the picker settings (never the client secret) and the browser posts
+  back only the file id. The page opts in to Google's script and frame hosts with `$cspScriptExtra` / `$cspFrameExtra`
+  / `$cspConnectExtra`; no other page does. The picker has not been run in a real browser against Google.
+- **A verdict never reassures without evidence.** A failed or unreadable permissions answer is `unknown`, which warns.
+- **The return address comes from `PortalAddress::absolute()`.** `Zoom` builds its own from `HTTP_HOST`, which breaks the
+  no-hard-coded-address rule; found, not changed here.
+- **`1drv.ms` short links are accepted in code but cannot be listed** in `OutsideServices::NAMED` because the host check's
+  reader does not recognise that name as a host (a comment there says so).
+- Under `Files.Read`, SharePoint document libraries outside the person's own drive cannot be listed; the permissions
+  listing for a file is an assumption not yet checked against Microsoft (an error becomes `unknown`).

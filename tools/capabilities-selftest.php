@@ -527,8 +527,11 @@ foreach ([
     Capabilities::VISITORS_FOLLOW_UP => 'Cap Visitors',
     // Who may change and publish service plans. Added HERE with the registry entry (#739's rule).
     Capabilities::SERVICE_PLANS_EDIT => 'Cap Service Plans',
+    Capabilities::DOCUMENTS_LINK => 'Cap Document Linker',
     // #1221: watching the confidence monitor. Added HERE with the registry entry (#739's rule).
     Capabilities::SERVICE_CONFIDENCE => 'Cap Confidence',
+    // D-250: who may read the API documentation. Added HERE with the registry entry (#739's rule).
+    Capabilities::API_DOCS           => 'Cap Api Docs',
 ] as $capabilityKey => $personName) {
     $shippedRole = Capabilities::standardRoleKeys($capabilityKey)[0];
     $personId    = $capNewUser($personName, false);
@@ -592,6 +595,7 @@ $OTHERS = [
     Capabilities::VISITORS_FOLLOW_UP,
     // Who may change and publish service plans.
     Capabilities::SERVICE_PLANS_EDIT,
+    Capabilities::DOCUMENTS_LINK,
     // #1221: who may watch the confidence monitor.
     Capabilities::SERVICE_CONFIDENCE,
     // #1240: the pages of Settings an organisation may hand out. In declared order.
@@ -602,6 +606,8 @@ $OTHERS = [
     Capabilities::SETTINGS_SMALL_GROUPS,
     Capabilities::SETTINGS_RECORDINGS,
     Capabilities::SETTINGS_WORSHIP,
+    // D-250: who may read the API documentation. Declared last.
+    Capabilities::API_DOCS,
 ];
 
 // =============================================================================
@@ -1571,10 +1577,16 @@ $shouldShipWith = [
     // Ships pointing at the new Service Plan Editor role, which migration 315
     // seeds and grants to NOBODY.
     Capabilities::SERVICE_PLANS_EDIT => 'service_plan_editor',
+    // D-254: ships pointing at the new Document Linker role (migration 338), granted to NOBODY.
+    Capabilities::DOCUMENTS_LINK => 'document_linker',
     // #1221: ships with the role whose holders could already watch the monitor,
     // so the upgrade opens it to nobody new. NOT `volunteer`: that would open it
     // to every volunteer on upgrade.
     Capabilities::SERVICE_CONFIDENCE => 'service_plan_editor',
+    // D-250: ships pointing at the new API User role, which migration 420 seeds
+    // and grants to NOBODY — out of the box only administrators (and API keys,
+    // for the description) read the API documentation, as D-215 said.
+    Capabilities::API_DOCS           => 'api_user',
 ];
 foreach ($shouldShipWith as $capabilityKey => $shippedRole) {
     cap_check(

@@ -136,6 +136,7 @@ Central operations hub for admins / site admins.
 | `/admin/integrations` | Live integration diagnostics (MS365 OAuth/Graph, Google OAuth/Gmail) |
 | `/admin/sites` | Umbrella admin: site CRUD + per-site user management |
 | ↳ **Transcript retention, per organisation (#722)** — `/admin/settings/transcription`. An organisation's own administrator sets how long that organisation keeps the written-out words of a recording, up to what the installation allows; an empty box follows the installation. The installation's own figure stays on Admin, Transcription, where only a global administrator may change it. | #722 | 244 | ✅ |
+| ↳ **Emergency shutdown (D-249)** — Admin, Maintenance, Emergency shutdown (global administrators) takes the whole portal offline at once; a `.offline` file on the server does the same without the database. Only global administrators can sign in; no e-mail or text is sent; API keys, public feeds and scheduled-job addresses are turned away. The button can first copy the database and the files and ends every sign-in. | D-249 | 340 | ✅ |
 | ↳ **Attendance detail retention is now HELD to the installation's figure (#685)** — unchanged as a feature, but an organisation that had already stored more than the installation allows is no longer obeyed: the nightly clear-out, the "In force now" card and the maintenance page all read the capped figure, and each says when a figure is being held down. **A save-time cap was not a cap** — a row written by SQL, predating the check or restored from a backup was still obeyed. It shortens retention of data already held, which is the safe direction and still a change. | #685 | — | ✅ |
 | ↳ **The activity log and the error log are cleared PER ORGANISATION now** (#491, 3 November 2026). Both clear-outs used to read **one** organisation's figure and then delete rows for **every** organisation, so an administrator choosing "keep seven days" shortened every other organisation's history too — including one that had deliberately chosen a year — and run from the scheduled job, which has no current organisation, whichever figure happened to resolve decided for everybody. Each organisation's rows now follow its own figure, held to the installation's ceiling, and **records belonging to no organisation follow the installation's own** rather than being kept for ever. For the activity log those ownerless rows hold the sender's address, the browser description and the session facts. **For the error log, 0 is not "for ever"** — written down beside the code, because reading it that way would mean a log was never cleared. **For the activity log, 0 means "never delete" since #932 (D-117)**: an organisation may choose it only where the installation has chosen it too, its own administrator sets it on Admin → Maintenance → Retention (D-118), and the installation cannot be lowered below a figure an organisation has chosen (D-119). **What members read about it is the real figure (#940):** the privacy page and notice print this organisation's period, or say who chose "kept for ever"; every erasure sentence says the log may be kept for ever by choice, and that an organisation's administrator sets its period. | #491 | — | ✅ |
 | ↳ **Three migrations no longer switch an app back on when replayed** (#481). `008` forced `calendar.enabled` **and** the calendar icon, `009` forced `attendance.enabled`, `017` forced `leadership.enabled` — **four statements, not the three the issue named** — so an administrator who had switched the calendar off found it back on after an upgrade retry, with nothing saying why. All four now leave an existing row alone, as #466 did for 012 and 021. Measured both ways on a real database: with the fix every chosen value survives a replay, with the old statements all three apps come back on and the icon resets. **Nothing can be done for an installation where the value was already forced** — the old statement left no record of what it overwrote, so a chosen value and a forced one are indistinguishable, and the migration says so. | #481 | — | ✅ |
@@ -973,8 +974,12 @@ File library with categories.
   not by behaviour (#725), and whether `move_uploaded_file()` can report success after a partial write
   is not established either way (#726).
 - Category management.
+- **Linked files (D-253, D-254).** An administrator, or anybody holding the `documents.link` permission (Document Linker role, granted to nobody by default), connects their own OneDrive or Google Drive (Admin, Integrations, Linked
+  files, switched off by default) and links a file instead of uploading one. Only the address and titles are kept; the
+  portal asks the company how the file is shared and warns (with a tick box) unless anybody with the link can open it.
+  Not tried against the real companies yet; SharePoint libraries outside a person's own OneDrive are not reachable.
 
-**Tables:** `tblDocuments`, `tblDocCategories`
+**Tables:** `tblDocuments`, `tblDocCategories`, `tblDocumentLinks`, `tblFileLinkAccount`
 *(Named `tblDocumentCategories` here until 29 October 2026; the table is `tblDocCategories`.)*
 
 ---
@@ -1532,6 +1537,11 @@ Latest additions:
 
 ---
 
+## Added 17 December 2026
+
+Microsoft Teams meetings on events; emergency shutdown (button or `.offline` file); "Coming soon" apps; padlocks on locked settings; animated and light/dark/colour-blind logos in three shapes; roles from Microsoft and Google sign-in groups with step-by-step guides; role and venue suggestion boxes and Advanced-settings tabs; chat alerts to Teams, Slack and Google Chat; document links to SharePoint, OneDrive and Google Drive; directory sync from Microsoft Entra or Google Workspace (by hand, and nightly as a scheduled job, with a waiting time before a switch-off and a stop at a large change); API documentation as its own app for designated people; ten everyday-user help guides and administrator guides. Chat alerts also post urgent texts and rota changes, and retry failed posts.
+
+
 ## In-flight PR stack
 
 | PR | Title | Status |
@@ -1587,7 +1597,8 @@ setting seeds.
 | Service Plans (run-sheet builder, printable; live runtime + confidence monitor + operator→monitor messaging, #300) | #262 | 089 | ✅ |
 | Livestream (YouTube/Vimeo/Twitch/Facebook embed + countdown; a schedule slot's time zone starts on the organisation's own and must be one the portal knows, #782) | #273, #782 | 090, 273 | ✅ |
 | Recordings (RSS podcast feed + HTTP Range streaming + FULLTEXT search) | #264 | 091 | ✅ |
-| Zoom (OAuth, webhook HMAC) — **meeting creation is NOT reachable:** the handlers `calendar/zoom-create` and `zoom-remove` have addresses but no page posts to them, and no page shows a member a join link | #274 | 092 | 🟡 |
+| Zoom (OAuth, webhook HMAC) — meetings are created and removed from the event page's "Online meeting" card (administrator or the event's coordinator), which also shows signed-in members who can see the event the join link | #274 | 092 | ✅ |
+| Microsoft Teams meetings for events — each person connects their OWN Microsoft account (My Account, Microsoft Teams) and the meeting is made in it; reuses the "Sign in with Microsoft" app; admin page is a step-by-step Entra guide plus who has connected. Not tested against a real Microsoft tenant | — | 344 | 🟡 |
 | Newsletter (composer with auto-pulled content blocks) | #269 | 093 | ✅ |
 | ↳ **Click counting (#620, migration 268):** a counted link carries a random token for an address recorded with that newsletter when it is sent, and the counter forwards only to that address; anything else gets "this link is no longer valid". Links from newsletters sent before #620 stop working. Click counting ships switched off. | #620 | 268 | ✅ |
 | ↳ **Only the portal's own mailer is implemented.** `newsletter.provider` accepts `mailermatt` and `mailchimp`, but there is no adapter behind either: both fall back to the internal mailer, so newsletters still go out. No admin page offers them — reaching that state means typing the value into the general Settings editor — and since 29 October 2026 the Newsletter page SAYS so when it happens. | #269 | 093 | ⚠️ slot empty |
@@ -1656,7 +1667,6 @@ setting seeds.
 | New write endpoints: Attendance + Documents (create/update/delete), Expenses (create/delete), Users (create/update, admin-gated + default-off flags) | #323 Phase 2 (#157 remnant) | #372 | ✅ (Expenses status-transition update deferred to Phase 3) |
 | Canonical `ApiKey::SCOPES` vocabulary + rotation grace windows; admin API-keys UI scope checkbox multi-select (server-validated) + grace selector + "rotated" badge; audit viewer source (session/apikey) badge + key-prefix | #323 Phase 2 | #372 | ✅ |
 | OpenAPI spec (`api-spec.json`) documents every `/api/v1/*` path + `bearerAuth` scheme alongside the existing legacy aliases | #323 Phase 2 | #372 | ✅ |
-| Chat alerts — an organisation's administrator pastes a Teams, Slack or Google Chat incoming-webhook address (sealed, never shown again), picks which events post (announcements, urgent alerts, rota changes; never prayer requests or names) and can send a test; failed posts are retried by the webhook retry job | — | 337 | ✅ |
 | Outbound webhooks admin CRUD UI — targets are checked when saved and again at every delivery (`SafeFetch`, #615): ordinary public http/https addresses only, on ports 443/80 unless the installation's global administrator allows other ports (D-102, `WebhookPorts`); a failed delivery shows its reason in words and the receiver's reply is not kept | #324 | #372 | ✅ |
 
 ---

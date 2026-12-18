@@ -32,6 +32,7 @@
  *     'requires'    => [],                           (other app slugs)
  *     'version'     => '1.0.0',
  *     'isCore'      => false,                        (core apps can't be disabled)
+ *     'comingSoon'  => false,                        (true = not built yet: shown as "Coming soon", can never be switched on)
  *   ]
  *
  * @package   Portal\Core
@@ -177,6 +178,15 @@ class AppRegistry
         'account/calendar-feed' => 'calendar',   // the page that hands a member their feed link
         'recordings.rss'        => 'recordings', // the recordings feed
         'visit'                 => 'visitors',   // the public "I'm new" form
+        // A member's own Microsoft Teams connection lives on their account
+        // page, not under the Teams app's admin address. The two calendar
+        // buttons (`calendar/teams-create`, `calendar/teams-remove`) are NOT
+        // listed: their address starts `calendar/`, which the prefix test
+        // gives to Calendar first, so each handler tests `teams.enabled` itself.
+        'account/integrations/teams'            => 'teams',
+        'account/integrations/teams/connect'    => 'teams',
+        'account/integrations/teams/callback'   => 'teams',
+        'account/integrations/teams/disconnect' => 'teams',
     ];
 
     /**
@@ -390,6 +400,7 @@ class AppRegistry
                         'requires'    => [],
                         'version'     => '1.0.0',
                         'isCore'      => false,
+                        'comingSoon'  => false,
                     ];
                 }
             }
@@ -470,6 +481,9 @@ class AppRegistry
             'invites', 'newsletter', 'offboarding', 'payments' => false,
             'visitors' => App::can(Capabilities::VISITORS_FOLLOW_UP),
             'kids'     => App::can(Capabilities::KIDS_CHECKIN),
+            // 📚 The API documentation: only those who may open it (D-250), so
+            //    the menu and the dashboard never offer a page that would 404.
+            'api-docs' => App::can(Capabilities::API_DOCS),
             default    => true,
         };
     }
@@ -487,6 +501,12 @@ class AppRegistry
         $meta = $all[$slug];
         if (($meta['isCore'] ?? false) === true) {
             return true;
+        }
+        // 🚧 An app marked "coming soon" has no working pages yet, so it is
+        //    off whatever a stored setting says (a row left by hand, or a
+        //    restore, must not open a door onto nothing).
+        if (($meta['comingSoon'] ?? false) === true) {
+            return false;
         }
         // 🪞 Setting lookup honours the dot-notation path stored in
         //    `settingKey` — e.g. 'rota.enabled' → $SETTINGS['rota']['enabled'].
@@ -534,6 +554,9 @@ class AppRegistry
         }
         if (($all[$slug]['isCore'] ?? false) === true) {
             return true;
+        }
+        if (($all[$slug]['comingSoon'] ?? false) === true) {
+            return false;
         }
         $value = App::settingForSite((string) $all[$slug]['settingKey'], $siteId);
 

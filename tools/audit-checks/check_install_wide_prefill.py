@@ -245,6 +245,13 @@ LEVEL_CHOSEN_AT_RUN_TIME = {
         "Countries::installationStoredText() and Currency::installationStoredText(), all of "
         "which query `siteID IS NULL` directly (#500). Driven over HTTP by the "
         "'organisation-installation' page in tools/install-wide-prefill-selftest.php.",
+    "web/_apps/admin/integrations/google-directory/save.php":
+        "D-260 — one $write() helper, always bound to the OPEN organisation's own row "
+        "(`auth.google.directory.serviceKey`, a sealed secret, and `auth.google.directory.adminEmail`); "
+        "nothing here writes installation-wide. Its sibling page shows the administrator's address "
+        "from the merged settings, so the handler writes that address only when it DIFFERS from "
+        "the effective one (an untouched Save never copies the installation's value into the "
+        "organisation's row, #677), and the key box is never prefilled at all.",
     "web/_apps/admin/settings/repeats/save.php":
         "#668 — writes a per-organisation limit that the installation's value caps. Both it and "
         "its sibling page read `InstallationSettings::layer()`, so `reads_layer()` would skip "

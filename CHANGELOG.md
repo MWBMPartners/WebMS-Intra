@@ -3,16 +3,97 @@
 
 ## [Unreleased] (alpha)
 
-### Chat alerts (Teams, Slack, Google Chat)
+### Directory sync: optional account creation (18 December 2026, D-262)
 
-- An administrator pastes one incoming-webhook address per organisation (Admin, Integrations, Chat alerts), chooses
-  which events post (announcements, urgent alerts, rota changes) and has a "Send test" button. Prayer requests and
-  anything personal never post (`ChatAlerts::NEVER`).
-- The address is a secret: stored through `SecretSettings`, never shown again, never logged, sent only through
-  `SafeFetch` to the three companies' own hosts. Failed posts are kept in `tblChatAlerts` (migration 337) and retried
-  by the existing webhook retry job with the webhooks' back-off; no new scheduled job.
-- The three companies are named in `OutsideServices::USED_BY_ORGANISATION`. Test: `tools/chat-alerts-selftest.php`
-  (stand-in server via `tools/https-standin.php --direct`).
+- `DirectorySync::createAccounts()`; page `admin/integrations/directory-sync/create`; `tblDirectorySync.createAccounts` (migration 463, off by default). Hand-pressed only, follows `SsoNewAccounts`, makes only ordinary one-organisation members for addresses no account holds, no more than the number shown (at most 50). Not built: bringing back or joining existing accounts by the sync (a person does that by hand), and remembering an erased person's address (a person sees the list first for that reason). Tests: section D of `tools/directory-sync-grace-selftest.php`; six faults planted, each caught. Codex has not reviewed it.
+
+### Directory sync: a waiting time and a large-change stop (18 December 2026, D-261)
+
+- `DirectorySync::plan()` takes `$absentHours`, `$graceHours` and `$confirmedUpTo`. A person seen gone for the first time by a run in On mode only starts a clock (`tblDirectorySyncPerson.absentSince`, migration 462); they are switched off when a later run still sees them gone after `tblDirectorySync.graceHours` (default 24, 0 to 720). Preview never starts the clock; a person back in the list has it stopped.
+- A run that would switch off more than 3 people and more than 20 in 100 of those the sync looks after switches off nobody and offers "Run anyway", which covers only the number of people shown and is honoured only for a hand run. The hard limit is still checked first.
+- Tests: `tools/directory-sync-selftest.php` (F, no database) and `tools/directory-sync-grace-selftest.php` (real database, Microsoft replaced by a stand-in; seven faults planted, each caught). Not run: the migration harness, a real Microsoft call, a browser. Codex has not reviewed it.
+
+### Google groups to roles, Google directory sync, nightly directory sync (18 December 2026, D-260)
+
+- `GoogleDirectory` (new): service-account key (stored only sealed through `SecretSettings`), signed assertion, Admin SDK Directory reads (users, a person's groups), injectable transport, fixed outcome words. Pages `admin/integrations/google-directory` (+ `/save`).
+- `SsoGroupRoles` takes a provider; `reconcileGoogleAtSignIn()` is called from the Google callback in `Auth.php` after the session exists. Same reserved-role and "never change on an unreadable answer" rules. Step 5 on Sign-in groups.
+- `DirectorySync` takes a provider (`tblDirectorySync.syncProvider`, migration 460), a per-organisation nightly switch, `runNightly()` and `whyNightlyRefused()` (shared credentials refused, "On" only after a hand run), `lastRunBy`/`lastHandRunAt`.
+- New job `cron/directory-sync` (`directorysync.cron_token`, migration 461, `ScheduledJobs`, `PortalCheck`, INSTALL.md).
+- Tests: `tools/google-directory-selftest.php` (124 checks, no database, no network); scheduled-job test counts moved from 15 to 16 jobs (database tests, not run on this machine). Not run: any real Google call, MySQL tests, migration harness.
+
+### Manage Venues: same-name venue needs a confirm tick (18 December 2026)
+
+`venues/venue-save.php` refuses a save whose name matches another venue of the organisation (capitals ignored, before the first write) unless `confirmDuplicateName=1` is posted; the page shows the tick-box only while the typed name matches. Owner's choice, asked as a question. Not browser-tested; Codex has not reviewed it.
+
+### Manage Venues: existing-venue suggestions and duplicate warning (17 December 2026)
+
+`venues/manage.php`: the venue-name box uses a native `<datalist>` of this organisation's venues (no outside request) and a nonce'd script shows an "already on your list, edit that one" notice when the typed name matches another venue. Checks added to `tools/event-venue-suggest-selftest.php`. Not driven in a browser; Codex has not reviewed it.
+
+### Event form: venue-name suggestions and "add this place" (17 December 2026)
+
+- `calendar/manage/_event_form.php`: the Venue Name box offers a native list built from the venues already loaded for the venue picker (no outside request) and picks the matching venue when one is chosen. `calendar/manage/save.php`: a venue manager's tick-box (`rememberVenue`) adds an unknown place through `Venues::saveVenue()` only for a public-place address with no venue chosen; a known name is linked; a failure is said in the flash, never blocks the event. Test: `tools/event-venue-suggest-selftest.php` (reads the code as text; nothing presses the buttons).
+
+### Linked files, follow-up (17 December 2026, #1251)
+
+- **Zoom's return address (D-253 follow-up).** `admin/integrations/zoom/connect.php` and `callback.php` built the address Zoom sends the person back to from `HTTP_HOST`, a host name the visitor chose; both now ask `PortalAddress::absolute()` and stop with a plain message when no address is saved (#500).
+- **A pasted link says it is not checked.** `documents/upload.php` tells the person adding a pasted-address link that the portal cannot tell who can open it, and links to the account-connected way, which can.
+- **`tools/outside-services-selftest.php`'s hand-pinned lists** now include `addressSuggest`, `linkedFiles`, `directorySync`, `documentLinks` and `chatAlerts`; they were stale and failed V02/V03b on every run.
+- Measured on a real MySQL 8.0.46 (unpacked from the Ubuntu package, own port): `data-copy` 3, `account-merge` 303, `document-links` 91 and `linked-files` 68 all pass. `gdpr-eraser` 326 pass, 8 fail, all about files or logs that "cannot be deleted" (running as root can delete anything). `erasure-pages` needs PHP 8.4's `Dom\HTMLDocument` and this machine has 8.3.
+
+### Apps, Settings, logos, integrations and help (17 December 2026)
+
+- **"Coming soon" apps (D-251).** An app card may carry `comingSoon`: badge, no Enable button, refused in the handler, always off. Google Meet is listed this way.
+- **Locked settings are shown (not hidden).** Settings topic pages draw topics a person cannot open as locked in the menu, whole read-only sections with a "Locked for you" badge, and each read-only question with the reason.
+- **Apps toggle fixed.** Admin, Apps now redirects after saving, so the card shows the new state at once (the settings array was loaded before the save).
+- **Connection indicator** (`portal-offline.js`) is a floating strip at the top of the page, shown only when offline or when saved changes wait.
+- **Custom logos (D-252, migration 350).** `tblSiteLogos`; `SvgSanitiser` and `PngInspector`; `Site::logoFor()` is the ONE resolver; page `admin/sites/logos`; hard gate `check_logo_one_resolver.py`; test `tools/logo-svg-selftest.php`.
+- **Roles from Microsoft sign-in groups (migration 360).** `Portal\Core\SsoGroupRoles`, page `admin/integrations/sso-groups`, plain guides `admin/integrations/sso-guide/microsoft` and `/google`. Google groups are not built.
+- **Settings suggestions and Advanced tabs (migration 370).** `SettingPickers`, `api/users/suggest`, `suggest-control.php`, `portal-suggest.js`, `portal-settings-tabs.js`.
+- **Chat alerts (migration 380).** `Portal\Core\ChatAlerts` is the ONE sender (Teams, Slack, Google Chat webhooks); app `chat-alerts`, off by default.
+- **Chat alerts, ported pieces (migration 482).** Two more notices (`urgent.text`: an emergency or critical-alert text message went out; `rota.changed`: a duty was added, changed or swapped) with fixed words only, and a retry queue `tblChatAlertRetry`: a notice that failed because the chat service was unreachable or too slow is tried again by the webhook retry job (60 s, doubling, at most 6 h apart, six tries, dropped after a day). The row holds no words and no address. Ported from a duplicate build that was closed (PR 1250); its settings-editor lock was not needed because channel addresses live in `tblChatAlertChannel`, not in settings.
+- **Document links (migration 390).** `DocumentLinks` judges SharePoint, OneDrive and Google Drive share addresses; documents gain `kind`, `linkUrl`, `linkService`.
+- **Directory sync (migration 400).** `Portal\Core\DirectorySync`, page `admin/integrations/directory-sync`, run by hand only.
+- **API documentation is an app (D-250, migrations 420-421).** Role `api_user`, permission `api.docs`, app `api-docs`.
+- **Help (migrations 430 and later).** Ten everyday-user guides under `web/_apps/help/`, then the administrator guides.
+- Notes from each package are in `.claude-work/notes-*.md` (limits, what was not run).
+
+### Microsoft Teams meetings for events
+
+- New `Portal\Core\Teams` (Microsoft identity platform v2 code flow, scopes `offline_access OnlineMeetings.ReadWrite
+  User.Read`; Graph `POST /me/onlineMeetings`). Reuses the "Sign in with Microsoft" app (`auth.ms365.*`); no keys of its
+  own. Keys sealed with `SecretSettings::seal()`.
+- Per-person accounts only (owner's choice): `account/integrations/teams` (+ `connect`, `callback`, `disconnect`),
+  `calendar/teams-create`, `calendar/teams-remove`, and a read-only admin guide at `admin/integrations/teams`. App card
+  `teams` (switch `teams.enabled`, shipped off).
+- Removing a meeting deletes it from Teams only when the person pressing is the account it was made in; otherwise the
+  link is removed and the page says the meeting is still in its creator's calendar.
+- The event page has an "Online meeting" card: add/remove buttons for Zoom and Teams (administrator or the event's
+  coordinator, not on imported events) and the join links for signed-in members who can see the event. The Zoom admin
+  page's "meetings cannot yet be created" notice is removed because that became untrue.
+- Migration 344: `tblTeamsAccount`, `tblTeamsMeeting` (unique on `eventID`), routes and settings. Registered in
+  `SeriesRepattern::ATTACHMENTS`, `AccountMerge`, the personal-data catalogue, `GdprEraser`, `DataKinds`, the data copy
+  and `OutsideServices` (video meetings now names Microsoft). Test: `tools/teams-meetings-selftest.php` (no database).
+
+### Emergency shutdown (D-249)
+
+- New page Admin, Maintenance, Emergency shutdown, for global administrators. Switching it on closes the portal with the
+  upgrade's closing page, lets only global administrators sign in, stops e-mail and texts, turns away API keys, public
+  website feeds and scheduled-job addresses, and ends every sign-in. It can first copy the database and the files.
+- A file named `.offline` beside `_core` is a second switch that needs no database. Only deleting it reopens the portal
+  by that route.
+- Migration 340 adds the page's address and the `portal.emergency.active` setting.
+
+### Linking files from OneDrive and Google Drive (D-253, D-254)
+
+**D-254:** who may link a file is the permission `documents.link` (role `document_linker`, migration 338, granted to nobody), not a fixed administrator check. Administrators still always may.
+
+- Documents can hold a link to a file in an administrator's own OneDrive or Google Drive. Only the address, title and the
+  company's file name are stored; the file is never copied, sharing is never changed, and a warning plus a tick box
+  appears unless the file is open to anybody with the link. Scopes: Microsoft `Files.Read offline_access`; Google `drive.file`.
+- New: `LinkedFiles`, `documents/link/*`, `account/integrations/files*`, `admin/integrations/files`, migration 337
+  (`tblFileLinkAccount`, `tblDocumentLinks`, 13 routes, 8 `fileLinks.*` settings), help page `help/linked-files`.
+- Named in `OutsideServices::NAMED['linkedFiles']`; erasure catalogue, data copy and account merge cover both tables.
+- Test: `tools/linked-files-selftest.php` (64 checks, HTTPS stand-in; nothing tried against the real companies).
 
 ### UX update from the first pilot install (#1238)
 

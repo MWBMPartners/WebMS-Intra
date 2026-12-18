@@ -191,6 +191,7 @@ TESTS=$(cat <<'LIST'
 gdpr-coverage|tools/gdpr-coverage-selftest.php|-|
 giving-retention|tools/giving-retention-selftest.php|-|
 php-runtime|tools/php-runtime-selftest.php|-|
+logo-svg|tools/logo-svg-selftest.php|-|
 newsletter-url|tools/newsletter-url-selftest.php|-|
 markdown|tools/markdown-selftest.php|-|
 job-tokens-secret|tools/job-tokens-secret-selftest.php|-|
@@ -206,6 +207,14 @@ pdf-write|tools/pdf-write-selftest.php|-|
 asset-identifier|tools/asset-identifier-selftest.php|-|
 event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
+teams-meetings|tools/teams-meetings-selftest.php|-|
+chat-alerts|tools/chat-alerts-selftest.php|-|
+admin-help|tools/admin-help-selftest.php|-|
+sso-group-roles|tools/sso-group-roles-selftest.php|-|
+directory-sync|tools/directory-sync-selftest.php|-|
+directory-sync-grace|tools/directory-sync-grace-selftest.php|selftest_dirsyncgrace|
+google-directory|tools/google-directory-selftest.php|-|
+document-links|tools/document-links-selftest.php|-|
 qr|tools/qr-selftest.php|-|QRENCODE
 db-server|tools/db-server-selftest.php|-|
 roles|tools/roles-selftest.php|-|
@@ -241,6 +250,7 @@ webhook-retention|tools/webhook-retention-selftest.php|selftest_webhookret|
 webhook-delivery|tools/webhook-delivery-selftest.php|selftest_webhookdelivery|SELFTEST_WEB_PORT=10930 WEBHOOK_SELFTEST_RECEIVER_PORT=10931
 reserved-words-live|tools/reserved-words-live-selftest.php|selftest_reservedwords|
 event-visibility|tools/event-visibility-selftest.php|selftest_visibility|
+event-venue-suggest|tools/event-venue-suggest-selftest.php||
 feed-resolver|tools/feed-resolver-selftest.php|selftest_resolver|
 import-notifier|tools/import-notifier-selftest.php|selftest_notifier|
 feed-admin|tools/feed-admin-selftest.php|selftest_feedadmin|web:feed-admin
@@ -284,6 +294,7 @@ site-addresses|tools/site-addresses-selftest.php|selftest_siteaddresses|web:site
 come-back-addresses|tools/come-back-addresses-selftest.php|selftest_comeback|web:come-back SELFTEST_WEB_PORT=11320
 page-scripts|tools/page-scripts-selftest.php|selftest_pagescripts|web:page-scripts SELFTEST_WEB_PORT=9651
 help-pages|tools/help-pages-selftest.php|selftest_helppages|web:help-pages SELFTEST_WEB_PORT=9663
+linked-files|tools/linked-files-selftest.php|selftest_linkedfiles|web:linked-files SELFTEST_WEB_PORT=9681
 attendance-walkins|tools/attendance-walkins-selftest.php|selftest_attwalkins|web:attendance-walkins SELFTEST_WEB_PORT=9655
 outside-services|tools/outside-services-selftest.php|selftest_outside|SELFTEST_WEB_PORT=9778
 series-suggestion-host|tools/series-suggestion-host-selftest.php|selftest_seriessuggest|SELFTEST_WEB_PORT=9847
@@ -297,6 +308,7 @@ settings-locks|tools/settings-locks-selftest.php|selftest_locks|SELFTEST_WEB_POR
 settings-schema|tools/settings-schema-selftest.php|selftest_settingsschema|
 settings-topics|tools/settings-topics-selftest.php|selftest_settingstopics|web:settings-topics SELFTEST_WEB_PORT=9947
 settings-delegation|tools/settings-delegation-selftest.php|selftest_settingsdelegation|web:settings-delegation SELFTEST_WEB_PORT=9949
+settings-pickers|tools/settings-pickers-selftest.php|selftest_settingspickers|
 settings-row-rule-sql|tools/settings-row-rule-sql-selftest.php|selftest_rowrule|
 position-refusal|tools/position-refusal-selftest.php|selftest_position|SELFTEST_WEB_PORT=9030
 currency|tools/currency-selftest.php|selftest_currency|SELFTEST_WEB_PORT=9966

@@ -1,27 +1,18 @@
 <?php
 // Path: _apps/admin/integrations/chat-alerts/index.php
 /**
- * -----------------------------------------------------------------------------
- * Admin — Chat alerts 💬
- * -----------------------------------------------------------------------------
- * Where an organisation's administrator pastes a Microsoft Teams (Workflows),
- * Slack or Google Chat incoming-webhook address, chooses which kinds of event
- * post in that channel, and presses "Send a test message".
+ * Admin — Chat alerts: the step-by-step guide for each chat tool, the list of
+ * channels with the notices each one gets, and a "Send a test message" button.
  *
- * The address is a SECRET: it is never drawn back onto this page, not even in
- * part. The page says only whether one is set and for which company. All the
- * rules live in `Portal\Core\ChatAlerts`; the writes are in `save.php`.
- *
- * Routes (seeded by migration 337 and full_schema.sql):
- *   admin/integrations/chat-alerts       → this file
- *   admin/integrations/chat-alerts/save  → save.php (POST: save, test, remove)
+ * The saved address is a SECRET and is never printed back: each row shows only
+ * which chat service's host it points at. Everything saved goes through the
+ * handler beside this page (`chat-alerts/save`).
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
  * @version   1.0.0
- * -----------------------------------------------------------------------------
  */
 
 declare(strict_types=1);
@@ -29,6 +20,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\ChatAlerts;
+use Portal\Core\I18n;
+use Portal\Core\SecretSettings;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -39,145 +32,218 @@ if (App::isAdmin() === false) {
 }
 
 $siteId = Site::id();
-$cfg    = ChatAlerts::settingsFor($mysqli, $siteId);
+$esc    = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+$csrf   = $esc(Auth::csrfToken());
+$post   = Site::url('admin/integrations/chat-alerts/save');
 
-// 📨 The last few notes for this organisation: the words, the state and ONE reason word, never an address.
-$recent = [];
-$stmt   = $mysqli->prepare(
-    'SELECT `kind`, `title`, `status`, `attemptCount`, `reason`, `createdAt` FROM `tblChatAlerts` '
-    . 'WHERE `siteID` = ? ORDER BY `createdAt` DESC, `alertID` DESC LIMIT 10'
+$channels = [];
+$stmt = $mysqli->prepare(
+    'SELECT `channelID`, `channelLabel`, `service`, `webhookSealed`, `eventKeys`, `isActive`, `lastResult`, `lastAttemptAt` '
+    . 'FROM `tblChatAlertChannel` WHERE `siteID` = ? ORDER BY `channelLabel`, `channelID` LIMIT 50'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $siteId);
     $stmt->execute();
-    $res = $stmt->get_result();
-    while (($r = $res->fetch_assoc()) !== null) {
-        $recent[] = $r;
-    }
+    $channels = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
+$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
+$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+if (in_array($flashType, ['success', 'danger', 'warning', 'info'], true) === false) {
+    $flashType = 'info';
+}
+
+$appOn = \Portal\Core\AppRegistry::isEnabledForSite('chat-alerts', $siteId);
+
+/** The tick-boxes for a set of chosen notice keys. */
+$eventBoxes = static function (array $chosen, string $idPrefix) use ($esc): string {
+    $out = '<input type="hidden" name="eventKeys_shown" value="1">';
+    foreach (ChatAlerts::EVENTS as $key => $meta) {
+        $id   = $esc($idPrefix . '-' . str_replace('.', '-', $key));
+        $out .= '<div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="eventKeys[]" value="' . $esc($key) . '" id="' . $id . '"'
+            . (in_array($key, $chosen, true) === true ? ' checked' : '') . '>'
+            . '<label class="form-check-label" for="' . $id . '">' . $esc($meta['label'])
+            . '<span class="d-block small text-muted">' . $esc($meta['help']) . '</span></label></div>';
+    }
+
+    return $out;
+};
 
 $pageTitle   = 'Chat alerts';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Chat alerts' => ''];
-$csrf        = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
-$saveUrl     = htmlspecialchars(Site::url('admin/integrations/chat-alerts/save'), ENT_QUOTES, 'UTF-8');
-$e           = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
-
-if ($flashMsg !== '') {
-    echo '<div class="alert alert-' . $e($flashType !== '' ? (string) $flashType : 'info') . '">' . $e((string) $flashMsg) . '</div>';
-}
-
-$reasonWords = [
-    'refused'     => 'the address was refused',
-    'not-allowed' => 'the address is written in a way that is not allowed',
-    'too-slow'    => 'the chat company took too long',
-    'unreachable' => 'the chat company could not be reached',
-    'http-status' => 'the chat company answered with an error',
-    'no-curl'     => 'this server cannot send outside',
-    'not-set-up'  => 'no address was saved any more',
-];
 ?>
-<div class="container py-3" style="max-width:960px;">
-    <h1 class="h4 mb-2"><i class="fa-solid fa-comments me-2 text-primary"></i>Chat alerts</h1>
-    <p class="text-muted small">
-        Post a short note in your organisation's own Microsoft Teams, Slack or Google Chat channel when something happens
-        here. Paste the channel's <strong>incoming webhook</strong> address, choose what may post, and send a test.
-        <a href="<?php echo $e(Site::url('help/chat-alerts')); ?>">How do I get that address?</a>
-    </p>
 
-    <div class="card mb-3">
-        <div class="card-body">
-            <h2 class="h6">Channel</h2>
-            <?php if ($cfg['isSet'] === false): ?>
-                <p class="mb-2"><span class="badge text-bg-secondary">Not set up</span> Nothing is posted until an address is saved.</p>
-            <?php elseif ($cfg['readable'] === false): ?>
-                <p class="mb-2"><span class="badge text-bg-danger">Cannot be read</span>
-                    An address is saved, but this installation's encryption key no longer opens it. Paste the address again.</p>
-            <?php else: ?>
-                <p class="mb-2"><span class="badge text-bg-success">Set up</span>
-                    An address for <strong><?php echo $e(ChatAlerts::PROVIDERS[(string) $cfg['provider']]['name']); ?></strong> is saved.
-                    For safety it is never shown again, not even in part. Paste a new one to replace it.</p>
-            <?php endif; ?>
+<h1 class="mb-3"><i class="fa-solid fa-comment-dots me-2"></i>Chat alerts</h1>
+<p class="text-secondary">
+    Post short notices into a channel of your team chat (Microsoft Teams, Slack or Google Chat) when something happens in the portal.
+    Each notice is a few fixed words, sometimes a number, and a link back to the portal. <strong>Names, titles, amounts and anything a person typed are never sent</strong>,
+    and a prayer request is announced only as "a new prayer request was shared". An anonymous request is announced only if you tick its own separate notice for a channel.
+</p>
 
-            <form method="post" action="<?php echo $saveUrl; ?>" autocomplete="off">
-                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                <input type="hidden" name="action" value="save">
-                <div class="mb-3">
-                    <label for="chatAddress" class="form-label">
-                        <?php echo $cfg['isSet'] === true ? 'Replace the address (leave empty to keep it)' : 'Incoming webhook address'; ?>
-                    </label>
-                    <input type="password" class="form-control" id="chatAddress" name="address" maxlength="2000"
-                           autocomplete="off" spellcheck="false" placeholder="https://…">
-                    <div class="form-text">
-                        It must begin <code>https://</code> and come from Microsoft Teams (a Workflows webhook), Slack or Google Chat.
-                        Anyone holding this address can post in the channel, so it is stored encrypted and is never written to a log.
-                    </div>
-                </div>
+<?php if ($flashMsg !== ''): ?>
+    <div class="alert alert-<?php echo $esc($flashType); ?>" role="status"><?php echo $esc($flashMsg); ?></div>
+<?php endif; ?>
+<?php if ($appOn === false): ?>
+    <div class="alert alert-warning">Chat alerts are switched off for this organisation, so nothing is being sent. Switch the app on at
+        <a href="<?php echo $esc(Site::url('admin/apps')); ?>">Admin, Apps</a>.</div>
+<?php endif; ?>
+<?php if (SecretSettings::seal('check') === null): ?>
+    <div class="alert alert-danger">This installation has no working key file, so addresses cannot be saved safely. Ask whoever looks after the server to check it.</div>
+<?php endif; ?>
 
-                <h3 class="h6">What may post</h3>
-                <?php foreach (ChatAlerts::KINDS as $kind => $info): ?>
-                    <div class="form-check mb-2">
-                        <input class="form-check-input" type="checkbox" name="events[]" id="ev_<?php echo $e($kind); ?>"
-                               value="<?php echo $e($kind); ?>"<?php echo in_array($kind, $cfg['events'], true) === true ? ' checked' : ''; ?>>
-                        <label class="form-check-label" for="ev_<?php echo $e($kind); ?>">
-                            <strong><?php echo $e($info['name']); ?></strong>
-                            <span class="d-block small text-muted"><?php echo $e($info['says']); ?></span>
-                        </label>
-                    </div>
-                <?php endforeach; ?>
-                <p class="small text-muted mt-3">
-                    <i class="fa-solid fa-lock me-1"></i>Prayer requests, thanks and praise, pastoral care, children's check-in, giving,
-                    visitors and anything else about a person are <strong>never</strong> posted, whatever is ticked.
-                </p>
-                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-1"></i>Save</button>
-            </form>
-
-            <?php if ($cfg['isSet'] === true): ?>
-                <hr>
-                <div class="d-flex flex-wrap gap-2">
-                    <form method="post" action="<?php echo $saveUrl; ?>">
-                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                        <input type="hidden" name="action" value="test">
-                        <button type="submit" class="btn btn-outline-primary"><i class="fa-solid fa-paper-plane me-1"></i>Send a test message</button>
-                    </form>
-                    <form method="post" action="<?php echo $saveUrl; ?>">
-                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
-                        <input type="hidden" name="action" value="remove">
-                        <button type="submit" class="btn btn-outline-danger"
-                                data-confirm="Remove the channel address and stop posting? You will have to paste it again to turn chat alerts back on.">
-                            <i class="fa-solid fa-trash me-1"></i>Remove the address
-                        </button>
-                    </form>
-                </div>
-            <?php endif; ?>
-        </div>
+<div class="card mb-4">
+    <div class="card-header"><strong>Step 1. Make an address in your chat tool</strong></div>
+    <div class="card-body">
+        <p class="mb-2">Each channel you want notices in needs its own "incoming webhook address". It is a long secret web address: anyone who has it can post into that one channel, so treat it like a password. You paste it into Step 2 below and the portal keeps it scrambled and never shows it again.</p>
+        <details class="mb-2">
+            <summary class="fw-semibold">Microsoft Teams</summary>
+            <ol class="mt-2">
+                <li>Open the Teams channel you want the notices in.</li>
+                <li>Next to the channel name, choose the three dots (<em>More options</em>), then <em>Workflows</em>.</li>
+                <li>Search for <em>Post to a channel when a webhook request is received</em> and choose it.</li>
+                <li>Give the workflow a name (for example "Portal notices") and choose <em>Next</em>.</li>
+                <li>Check the team and channel are the right ones, then choose <em>Add workflow</em>.</li>
+                <li>Teams shows an address. Choose <em>Copy link</em> and keep it for Step 2.</li>
+            </ol>
+            <p class="small text-muted">If you do not see Workflows, your Microsoft 365 administrator may have switched it off. Older "Incoming Webhook" connector addresses also work, until Microsoft retires them.</p>
+        </details>
+        <details class="mb-2">
+            <summary class="fw-semibold">Slack</summary>
+            <ol class="mt-2">
+                <li>Go to api.slack.com/apps and choose <em>Create New App</em>, then <em>From scratch</em>.</li>
+                <li>Name it (for example "Portal notices"), pick your workspace and choose <em>Create App</em>.</li>
+                <li>In the left-hand list choose <em>Incoming Webhooks</em> and turn the switch <em>On</em>.</li>
+                <li>At the bottom choose <em>Add New Webhook to Workspace</em>, pick the channel and choose <em>Allow</em>.</li>
+                <li>Copy the <em>Webhook URL</em> shown in the table and keep it for Step 2.</li>
+            </ol>
+        </details>
+        <details class="mb-2">
+            <summary class="fw-semibold">Google Chat</summary>
+            <ol class="mt-2">
+                <li>Open the Google Chat space you want the notices in (on the web, at chat.google.com).</li>
+                <li>Click the space's name at the top, then <em>Apps &amp; integrations</em>.</li>
+                <li>Choose <em>Webhooks</em>, then <em>Add webhook</em>.</li>
+                <li>Give it a name (for example "Portal notices") and choose <em>Save</em>.</li>
+                <li>Choose the copy button beside the address and keep it for Step 2.</li>
+            </ol>
+            <p class="small text-muted">Webhooks in Google Chat are only available on Google Workspace accounts, and your Workspace administrator may need to allow them.</p>
+        </details>
     </div>
+</div>
 
-    <h2 class="h6">Recent notes</h2>
-    <?php if ($recent === []): ?>
-        <p class="text-muted small">Nothing has been posted yet.</p>
-    <?php else: ?>
-        <div class="portal-data-list">
-            <?php foreach ($recent as $r): ?>
-                <div class="portal-data-row">
-                    <div class="fw-semibold"><?php echo $e((string) $r['title']); ?></div>
-                    <div class="small text-muted">
-                        <?php echo $e(ChatAlerts::KINDS[(string) $r['kind']]['name'] ?? (string) $r['kind']); ?>
-                        &middot; <?php echo $e((string) $r['status']); ?>
-                        <?php if ($r['reason'] !== null && $r['reason'] !== ''): ?>
-                            &middot; <?php echo $e($reasonWords[(string) $r['reason']] ?? 'it did not arrive'); ?>
-                        <?php endif; ?>
-                        &middot; <?php echo $e((string) $r['createdAt']); ?> UTC
+<div class="card mb-4">
+    <div class="card-header"><strong>Step 2. Add the channel to the portal</strong></div>
+    <div class="card-body">
+        <form method="post" action="<?php echo $esc($post); ?>" class="row g-3">
+            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+            <input type="hidden" name="action" value="add">
+            <div class="col-md-5">
+                <label class="form-label" for="ca-label">A name for this channel</label>
+                <input class="form-control" id="ca-label" name="channelLabel" maxlength="100" required placeholder="For example: Office team">
+                <div class="form-text">Only you see this name. It is never sent to the chat.</div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="ca-service">Chat tool</label>
+                <select class="form-select" id="ca-service" name="service" required>
+                    <?php foreach (ChatAlerts::SERVICES as $key => $name): ?>
+                        <option value="<?php echo $esc($key); ?>"><?php echo $esc($name); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="ca-address">The address you copied</label>
+                <input class="form-control" id="ca-address" name="address" type="password" autocomplete="off" required spellcheck="false">
+                <div class="form-text">Only addresses that really belong to the chat tool you chose are accepted. It is hidden as you paste it, and it is kept scrambled.</div>
+            </div>
+            <div class="col-12">
+                <div class="fw-semibold mb-1">What should this channel be told about?</div>
+                <div class="form-text mb-2">Everything is off until you tick it. You can change this later.</div>
+                <?php echo $eventBoxes([], 'ca-new'); ?>
+            </div>
+            <div class="col-12"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-plus me-1"></i>Add channel</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><strong>Your channels</strong></div>
+    <div class="card-body">
+        <?php if (count($channels) === 0): ?>
+            <p class="text-muted mb-0">No channels yet. Follow the two steps above to add one.</p>
+        <?php endif; ?>
+        <?php foreach ($channels as $c):
+            $cid     = (int) $c['channelID'];
+            $address = SecretSettings::open((string) $c['webhookSealed']);
+            $host    = $address === null ? '' : ChatAlerts::hostToShow($address);
+            $chosen  = ChatAlerts::splitEvents((string) $c['eventKeys']);
+            $result  = (string) ($c['lastResult'] ?? '');
+            ?>
+            <div class="border rounded p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <strong><?php echo $esc((string) $c['channelLabel']); ?></strong>
+                        <span class="badge bg-secondary ms-1"><?php echo $esc(ChatAlerts::SERVICES[(string) $c['service']] ?? (string) $c['service']); ?></span>
+                        <?php if ((int) $c['isActive'] === 1): ?><span class="badge bg-success">on</span><?php else: ?><span class="badge bg-warning text-dark">switched off</span><?php endif; ?>
+                        <div class="small text-muted">
+                            <?php if ($host !== ''): ?>Address saved (points at <?php echo $esc($host); ?>).<?php else: ?><span class="text-danger">The saved address could not be read. Paste it again below.</span><?php endif; ?>
+                            <?php if ($result !== ''): ?>
+                                Last send: <?php echo $esc(ChatAlerts::RESULT_WORDS[$result] ?? 'unknown'); ?>
+                                <?php if ((string) ($c['lastAttemptAt'] ?? '') !== ''): ?>(<?php echo $esc(I18n::formatMoment((string) $c['lastAttemptAt'])); ?>)<?php endif; ?>
+                            <?php else: ?>Nothing sent yet.<?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <form method="post" action="<?php echo $esc($post); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                            <input type="hidden" name="action" value="test">
+                            <input type="hidden" name="channelID" value="<?php echo $cid; ?>">
+                            <button class="btn btn-sm btn-outline-primary" type="submit"><i class="fa-solid fa-paper-plane me-1"></i>Send a test message</button>
+                        </form>
+                        <form method="post" action="<?php echo $esc($post); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                            <input type="hidden" name="action" value="toggle">
+                            <input type="hidden" name="channelID" value="<?php echo $cid; ?>">
+                            <button class="btn btn-sm btn-outline-secondary" type="submit"><?php echo (int) $c['isActive'] === 1 ? 'Switch off' : 'Switch on'; ?></button>
+                        </form>
                     </div>
                 </div>
-            <?php endforeach; ?>
-        </div>
-    <?php endif; ?>
+                <details class="mt-2">
+                    <summary class="small">Change name, notices or address</summary>
+                    <form method="post" action="<?php echo $esc($post); ?>" class="row g-3 mt-1">
+                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                        <input type="hidden" name="action" value="update">
+                        <input type="hidden" name="channelID" value="<?php echo $cid; ?>">
+                        <div class="col-md-6">
+                            <label class="form-label" for="ca-l-<?php echo $cid; ?>">Name</label>
+                            <input class="form-control" id="ca-l-<?php echo $cid; ?>" name="channelLabel" maxlength="100" required value="<?php echo $esc((string) $c['channelLabel']); ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ca-a-<?php echo $cid; ?>">New address (leave empty to keep the saved one)</label>
+                            <input class="form-control" id="ca-a-<?php echo $cid; ?>" name="address" type="password" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div class="col-12"><?php echo $eventBoxes($chosen, 'ca-' . $cid); ?></div>
+                        <div class="col-12"><button class="btn btn-primary btn-sm" type="submit">Save changes</button></div>
+                    </form>
+                    <form method="post" action="<?php echo $esc($post); ?>" class="mt-2">
+                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                        <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="channelID" value="<?php echo $cid; ?>">
+                        <button class="btn btn-outline-danger btn-sm" type="submit">Delete this channel</button>
+                        <span class="small text-muted ms-2">Deleting it here does not remove the address in your chat tool. Remove it there too if you no longer want it to work.</span>
+                    </form>
+                </details>
+            </div>
+        <?php endforeach; ?>
+    </div>
 </div>
+
+<p class="small text-muted">
+    Notices are sent as the page finishes, so a slow chat tool never makes anybody wait, and a notice that cannot be delivered is simply missed (it is not tried again).
+    The portal keeps one word about the last attempt on each channel, never what the chat tool said.
+</p>
+
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

@@ -165,11 +165,6 @@ if ($announcementId > 0) {
 
     Logger::activity('AnnouncementUpdated', 'Updated announcement: ' . $title, $userId);
 
-    // 💬 Chat alerts: only the moment it BECOMES visible posts, never a later edit.
-    if ($storedPublished === 0 && $isPublished === 1) {
-        \Portal\Core\ChatAlerts::announcementPublished($mysqli, $siteId, $announcementId);
-    }
-
     if ($isPublishRequest === true) {
         announcementsHandlePublishRequest($mysqli, $siteId, $announcementId, $userId, $title, $slug, 'updated');
     } else {
@@ -215,11 +210,6 @@ if ($announcementId > 0) {
     }
 
     Logger::activity('AnnouncementCreated', 'Created announcement: ' . $title, $userId);
-
-    // 💬 Chat alerts: a new announcement that is visible at once posts.
-    if ($isPublished === 1 && $announcementId > 0) {
-        \Portal\Core\ChatAlerts::announcementPublished($mysqli, $siteId, $announcementId);
-    }
 
     if ($isPublishRequest === true) {
         announcementsHandlePublishRequest($mysqli, $siteId, $announcementId, $userId, $title, $slug, 'created');
