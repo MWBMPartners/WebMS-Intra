@@ -1109,7 +1109,7 @@ def self_test() -> int:
         append("_apps/privacy/index.php", "<?php $cspFrameExtra = 'https://github.com'; ?>\n"),
         "puts github.com where a browser fetches it by itself")
     run("S30 a host with no scheme added to the page rule's script-src fails",
-        replace("_core/templates/header.php", "'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com{$cspCaptchaScript}; ",
+        replace("_core/templates/header.php", "'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com{$cspCaptchaScript}{$cspScriptExtra}; ",
                 "'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com cdn.newtracker.io; "),
         new + " cdn.newtracker.io")
     run("S31 a wildcard host with no scheme in a page's $cspImgExtra fails",
