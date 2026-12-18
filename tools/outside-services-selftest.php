@@ -2638,7 +2638,7 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
     'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
-    'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'documentLinks', 'videoUploads', 'transcription', 'translation',
+    'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'googleGroups', 'documentLinks', 'videoUploads', 'transcription', 'translation',
                        'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
@@ -2649,7 +2649,7 @@ $wantFrom = [
     // Added since this list was last pinned: the address suggestions and the chat alerts and the directory sync are
     // all the portal's server talking; a pasted document link is only ever opened by the browser; and linking a
     // file from a connected account is both (the server reads the listing, Google's own picker runs in the browser).
-    'addressSuggest' => 'server', 'linkedFiles' => 'both', 'directorySync' => 'server', 'documentLinks' => 'browser', 'chatAlerts' => 'server',
+    'addressSuggest' => 'server', 'linkedFiles' => 'both', 'directorySync' => 'server', 'googleGroups' => 'server', 'documentLinks' => 'browser', 'chatAlerts' => 'server',
     'signIn' => 'both', 'mailercloud' => 'server', 'email' => 'server', 'textMessages' => 'server', 'payments' => 'both', 'videoMeetings' => 'both',
     'videoUploads' => 'both', 'transcription' => 'server', 'translation' => 'server', 'pushNotifications' => 'both',
     'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',

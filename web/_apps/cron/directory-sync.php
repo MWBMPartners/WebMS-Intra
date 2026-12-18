@@ -4,7 +4,7 @@
  * -----------------------------------------------------------------------------
  * Cron — Nightly directory sync 🗂️🌙 (D-260)
  * -----------------------------------------------------------------------------
- * Endpoint expected to be called ONCE A NIGHT by an external scheduler. It runs
+ * Endpoint expected to be called once a night by an external scheduler. It runs
  * the directory sync (Microsoft Entra ID or Google Workspace, whichever each
  * organisation chose) for every organisation that has it in Preview or On and
  * has not switched the nightly run off (Admin, Integrations, Directory sync).

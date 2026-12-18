@@ -399,10 +399,10 @@ $owners = [
     'cron/asset-reminders'    => 10800,    // 3 hours (D-076) — "every 15-60 minutes"
     'cron/venue-reminders'    => 10800,    // 3 hours (D-076) — "every 30-60 minutes"
     'cron/discipleship-sweep' => 129600,   // 36 hours (D-076) — optional, works by the day
-    'cron/directory-sync'     => 129600,   // 36 hours (D-260) — "once a night"
     'cron/push-golive'        => 1800,     // 30 minutes (D-076) — "every 5 minutes", the floor
     'cron/webhook-retry'      => 2700,     // 45 minutes (D-076) — "every 5-15 minutes"
     'cron/workflow-timeouts'  => 10800,    // 3 hours (D-076) — "called hourly"
+    'cron/directory-sync'     => 129600,   // 36 hours (D-260) — "once a night"
 ];
 check(
     'E4 every job\'s allowance is the figure the owner chose (D-070, D-076), as typed in this test',

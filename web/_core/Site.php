@@ -2823,6 +2823,12 @@ class Site
      */
     public static function url(string $routeKey): string
     {
+        // The browsable API description is a real folder in the web root, answered by the web server
+        // itself with no organisation's part: a part in front of it would be a page not found.
+        $firstSegment = explode('/', ltrim($routeKey, '/'), 2)[0];
+        if ($firstSegment === 'api-docs') {
+            return '/' . ltrim($routeKey, '/');
+        }
         if (self::$enabled === true && self::$mode === 'path' && self::$pathPrefix !== '') {
             return '/' . self::$pathPrefix . '/' . ltrim($routeKey, '/');
         }

@@ -860,8 +860,8 @@ plant('P10', $classFile, [['$designated = $signedIn === true && $administrator =
     array_merge(['A02a', 'A02b', 'A02c', 'B02']), array_merge($ids('A03'), $ids('A07'), ['B03', 'B12']), false, 'every signed-in person counts as designated (fails open: a plain member reads the documentation)');
 plant('P11', $classFile, [['$appOn = $keySent === true || AppRegistry::isEnabled(self::APP) === true;', '$appOn = true;']],
     ['E01p', 'E01d', 'E02p', 'E02d', 'E03p', 'E03d', 'E04'], array_merge($ids('A03'), $ids('A07'), ['B03', 'B12', 'E05', 'E06', 'E07']), false, 'the app switch is ignored: the page and the signed-in description stay open while the app is off');
-plant('P12', $classFile, [['$appOn = $keySent === true || AppRegistry::isEnabled(self::APP) === true;', '$appOn = AppRegistry::isEnabled(self::APP) === true;']],
-    ['E05', 'E06'], array_merge($ids('A03'), $ids('A07'), ['B03', 'B05', 'B12', 'E07']), false, 'the app switch also shuts the API KEY way in, which D-250 says it must not');
+plant('P12', $classFile, [['if ($forThePage === false && $keySent === true) {', 'if ($forThePage === false && $keySent === true && $appOn === true) {']],
+    ['E05', 'E06'], array_merge($ids('A03'), $ids('A07'), ['B03', 'B05', 'B12', 'E07']), true, 'the app switch also shuts the API KEY way in, which D-250 says it must not');
 
 // The class file's own plants above also changed what the table sees; the repository's own copy is untouched.
 ok('D99 the repository\'s own files were never touched (the plants are in the scratch copy)', hash_file('sha256', $webSrc . $sep . '_core' . $sep . 'ApiDescriptionAccess.php') === hash_file('sha256', $classFile));

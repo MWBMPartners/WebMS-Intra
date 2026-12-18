@@ -1130,7 +1130,7 @@ if ($only === []) {
         $calendarOff['status'] === 200 && in_array($feedsAddress, addressesIn($menuOff[0] ?? ''), true) === false
         && str_contains($calendarOffAdmin['body'], 'data-outside-calendars-tile') === false, said($calendarOff));
 
-    ok('F04 the menu holds no bare address at all, not even one the check would excuse', array_filter($menuLinks, static fn (string $a): bool => str_starts_with($a, '/') === true && str_starts_with($a, B . '/') === false && str_starts_with($a, '/assets/') === false) === [],
+    ok('F04 the menu holds no bare address at all, not even one the check would excuse (except the API description, a real folder in the web root that the web server answers with no part: Site::url keeps it bare)', array_filter($menuLinks, static fn (string $a): bool => str_starts_with($a, '/') === true && str_starts_with($a, B . '/') === false && str_starts_with($a, '/assets/') === false && $a !== '/api-docs') === [],
         implode(', ', array_filter($menuLinks, static fn (string $a): bool => str_starts_with($a, '/') === true && str_starts_with($a, B . '/') === false)));
     $verdict = judge(addressesIn(furniture($front['body'])), B);
     ok('F05 every address in the page head, the menu and the footer keeps the part, or is a real file with none (' . $verdict['judged'] . ' read)', $verdict['judged'] >= 40 && wrong($verdict) === '', $verdict['judged'] . ' read; ' . wrong($verdict));
