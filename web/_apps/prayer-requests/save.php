@@ -148,10 +148,16 @@ PrayerChain::maybeAutoAssign($siteId, $newId);
     'visibility'   => $visibility,
 ]);
 
-// 💬 Chat alerts: only a request that is live AND shared with everyone, and never
-//    an anonymous one. The notice carries no words and no name. Never throws.
-if ($initialStatus === 'active' && $visibility === 'congregation' && $isAnonymous !== 1) {
-    \Portal\Core\ChatAlerts::notify('prayer.shared', [], $siteId);
+// 💬 Chat alerts: only a request that is live AND shared with everyone. An
+//    anonymous one is announced only through its OWN switch (`prayer.anonymous`,
+//    off for every channel until an administrator ticks it, D-257). The notice
+//    carries no words and no name either way. Never throws.
+if ($initialStatus === 'active' && $visibility === 'congregation') {
+    if ($isAnonymous === 1) {
+        \Portal\Core\ChatAlerts::notify('prayer.anonymous', [], $siteId);
+    } else {
+        \Portal\Core\ChatAlerts::notify('prayer.shared', [], $siteId);
+    }
 }
 
 // 🔀 Redirect — pending shows a "thanks, awaiting review" message; active jumps straight to view

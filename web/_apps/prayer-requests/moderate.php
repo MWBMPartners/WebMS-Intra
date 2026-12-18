@@ -251,14 +251,20 @@ if ($ok === false) {
     }
 
     // 💬 Chat alerts: ONLY a request that has just become shared with
-    //    everyone AND is live, never an anonymous one, and the notice says
-    //    nothing but "a request was shared" (no words, no name). Never throws.
+    //    everyone AND is live, and the notice says nothing but "a request was
+    //    shared" (no words, no name). An anonymous one goes through its own
+    //    switch, `prayer.anonymous`, off until an administrator ticks it (D-257).
+    //    Never throws.
     $nowStatus     = $newStatus ?? (string) $row['status'];
     $nowVisibility = $newVisibility ?? (string) $row['visibility'];
     $becameShared  = $nowStatus === 'active' && $nowVisibility === 'congregation'
         && ((string) $row['status'] !== 'active' || (string) $row['visibility'] !== 'congregation');
-    if ($becameShared === true && (int) ($row['isAnonymous'] ?? 0) !== 1) {
-        \Portal\Core\ChatAlerts::notify('prayer.shared', [], $siteId);
+    if ($becameShared === true) {
+        if ((int) ($row['isAnonymous'] ?? 0) === 1) {
+            \Portal\Core\ChatAlerts::notify('prayer.anonymous', [], $siteId);
+        } else {
+            \Portal\Core\ChatAlerts::notify('prayer.shared', [], $siteId);
+        }
     }
 }
 

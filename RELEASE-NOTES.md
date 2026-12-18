@@ -22,6 +22,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Chat alerts can now announce an anonymous prayer request, through its own notice that is off until an administrator switches it on for a channel. The notice never says it was anonymous and carries no words or name.
+
 - The "Look up coordinates" button, what3words suggestions and address suggestions now also work on the venue, event and small-group meeting-place forms, where the button did nothing before. The script that does this no longer comes bundled with the map library, so those forms contact no outside map host.
 
 - The top navigation bar now stays at the top of the screen while you scroll, so the menus are always in reach. On a phone, a long opened menu scrolls inside itself.
