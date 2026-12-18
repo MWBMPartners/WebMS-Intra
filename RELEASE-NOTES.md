@@ -28,7 +28,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 - Logos: a drawing that uses parts of itself in a loop (or uses too many repeated parts) is now refused when uploaded, and the sign-in page now shows the colour-blind-safe logo for people who have switched that look on.
 
 - On the Manage Venues page, the venue name box suggests venues already on your list as you type, and says so
-  at once if the name is already a venue, with a link to edit that one instead of adding a second.
+  at once if the name is already a venue, with a link to edit that one instead of adding a second. Saving a venue whose name is already on the list now needs a tick saying it is a different place with the same name.
 
 - On the event form, the Venue Name box now suggests the venues your organisation already holds, and choosing one picks it in the venue list and fills in its address if that box is empty. Anyone who manages venues also gets a tick-box to add a new place to the venue list when the address is marked as a public place; a home is never added, and a name already on the list is linked rather than added twice. Nothing is sent to an outside company.
 

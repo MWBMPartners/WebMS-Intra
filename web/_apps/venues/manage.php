@@ -134,6 +134,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </datalist>
                 <div class="form-text" id="venueNameHelp">Venues already on your list are suggested as you type.</div>
                 <div class="form-text text-warning-emphasis" id="venueNameDup" role="status" hidden></div>
+                <div class="form-check mt-1" id="venueNameDupConfirm" hidden>
+                    <input class="form-check-input" type="checkbox" name="confirmDuplicateName" value="1" id="confirmDuplicateName">
+                    <label class="form-check-label small" for="confirmDuplicateName">Yes, this is a different place with the same name</label>
+                </div>
             </div>
             <div class="col-md-4">
                 <label class="form-label small" for="landlordOrgID">Landlord</label>
@@ -384,7 +388,9 @@ foreach ($venues as $listed) {
 (function () {
     var box = document.getElementById('venueName');
     var note = document.getElementById('venueNameDup');
-    if (box === null || note === null) { return; }
+    var confirmRow = document.getElementById('venueNameDupConfirm');
+    var confirmBox = document.getElementById('confirmDuplicateName');
+    if (box === null || note === null || confirmRow === null || confirmBox === null) { return; }
     var venues = <?php echo json_encode($venueDupList, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
     var editing = <?php echo $editVenue !== null ? (int) $editVenue['venueID'] : 0; ?>;
     var editBase = <?php echo json_encode(Site::url('venues/manage') . '?edit=', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
@@ -396,7 +402,7 @@ foreach ($venues as $listed) {
                 if (venues[i].id !== editing && venues[i].name.trim().toLowerCase() === typed) { hit = venues[i]; break; }
             }
         }
-        if (hit === null) { note.hidden = true; note.textContent = ''; return; }
+        if (hit === null) { note.hidden = true; note.textContent = ''; confirmRow.hidden = true; confirmBox.checked = false; return; }
         note.textContent = '';
         note.appendChild(document.createTextNode('A venue called \u201c' + hit.name + '\u201d is already on your list. '));
         var a = document.createElement('a');
@@ -404,6 +410,7 @@ foreach ($venues as $listed) {
         a.textContent = 'Edit that one instead';
         note.appendChild(a);
         note.hidden = false;
+        confirmRow.hidden = false;
     }
     box.addEventListener('input', check);
     box.addEventListener('change', check);

@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Manage Venues: same-name venue needs a confirm tick (18 December 2026)
+
+`venues/venue-save.php` refuses a save whose name matches another venue of the organisation (capitals ignored, before the first write) unless `confirmDuplicateName=1` is posted; the page shows the tick-box only while the typed name matches. Owner's choice, asked as a question. Not browser-tested; Codex has not reviewed it.
+
 ### Manage Venues: existing-venue suggestions and duplicate warning (17 December 2026)
 
 `venues/manage.php`: the venue-name box uses a native `<datalist>` of this organisation's venues (no outside request) and a nonce'd script shows an "already on your list, edit that one" notice when the typed name matches another venue. Checks added to `tools/event-venue-suggest-selftest.php`. Not driven in a browser; Codex has not reviewed it.

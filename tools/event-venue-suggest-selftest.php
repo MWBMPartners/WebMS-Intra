@@ -65,6 +65,11 @@ $check('venues page: name box offers the existing venues', is_string($manage) &&
 $check('venues page: duplicate notice links to editing the existing venue', is_string($manage) && str_contains($manage, 'id="venueNameDup"') && str_contains($manage, 'Edit that one instead'));
 $check('venues page: the venue being edited is not called its own duplicate', is_string($manage) && str_contains($manage, 'venues[i].id !== editing'));
 $check('venues page: script carries the nonce, no element handlers', is_string($manage) && str_contains($manage, '<script nonce=') && preg_match('/\son(click|change|input)=/i', $manage) === 0);
+$saveVenue = file_get_contents(dirname($root, 2) . '/venues/venue-save.php');
+$check('venue save: an exact same name needs the confirm tick', is_string($saveVenue) && str_contains($saveVenue, "(\$_POST['confirmDuplicateName'] ?? '') !== '1'") && str_contains($saveVenue, 'mb_strtolower'));
+$check('venue save: the check comes before the first write', is_string($saveVenue) && strpos($saveVenue, "confirmDuplicateName") < strpos($saveVenue, 'THE FIRST WRITE.'));
+$check('venue save: the venue being edited is not its own duplicate', is_string($saveVenue) && str_contains($saveVenue, "(int) \$listedVenue['venueID'] !== \$venueId"));
+$check('venues page: tick-box appears only for a matching name', is_string($manage) && str_contains($manage, 'id="venueNameDupConfirm" hidden') && str_contains($manage, 'confirmRow.hidden = false'));
 
 echo "\n" . ($total - $failed) . " of $total checks passed.\n";
 exit($failed === 0 ? 0 : 1);

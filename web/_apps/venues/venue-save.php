@@ -185,6 +185,25 @@ if ($action === 'save') {
         exit();
     }
 
+    // 🏛️ A name already on this organisation's list needs a deliberate "yes, a different place"
+    //    (owner's choice, 18 December 2026). Capitals are ignored, the venue being edited is
+    //    not its own duplicate, and the check is made BEFORE the first write like every other
+    //    refusal. Two real places with one name are allowed, once somebody has said so.
+    if (($_POST['confirmDuplicateName'] ?? '') !== '1') {
+        $typedName = mb_strtolower(trim($data['venueName']));
+        foreach (Venues::listVenues($siteId, false) as $listedVenue) {
+            if ((int) $listedVenue['venueID'] !== $venueId
+                && mb_strtolower(trim((string) $listedVenue['venueName'])) === $typedName) {
+                $_SESSION['flash_msg']  = 'A venue called "' . trim((string) $listedVenue['venueName'])
+                    . '" is already on your list, so nothing was saved. If this is a different place with the same name, '
+                    . 'type it again and tick "Yes, this is a different place with the same name".';
+                $_SESSION['flash_type'] = 'warning';
+                header('Location: ' . Site::url('venues/manage') . ($isCreate ? '' : '?edit=' . $venueId));
+                exit();
+            }
+        }
+    }
+
     // ✍️ THE FIRST WRITE. Nothing above this line writes anything.
     // 🆕 An inline "new landlord" name always wins over the picked select —
     // create the org (site-scoped, tblAssetOrgs) and use its id.
