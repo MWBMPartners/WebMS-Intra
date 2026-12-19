@@ -766,6 +766,22 @@ def guard_listing(pkg: Package, report: Report) -> None:
     for rel, wanted in sorted(pkg.from_git.items()):
         if rel not in pkg.files:
             problems.append(f"{rel} — in git at this commit, missing from the package")
+        elif rel == "public_html/sw.js":
+            # The ONE file the build edits (#1249): its CACHE_VERSION line is named after the
+            # package. Put the git line back and the rest must match git exactly, and the line
+            # itself must be the package's own version and commit.
+            data = pkg.files[rel].read_bytes()
+            stamped = re.search(rb"^var CACHE_VERSION = 'portal-([A-Za-z0-9._-]+)';$", data, re.M)
+            if stamped is None:
+                problems.append(f"{rel} — has no CACHE_VERSION line, so it cannot be named after the package")
+            else:
+                original = git_file(pkg.repo, pkg.commit, "web/public_html/sw.js")
+                git_line = re.search(rb"^var CACHE_VERSION = 'portal-[A-Za-z0-9._-]*';$", original, re.M)
+                restored = data[: stamped.start()] + (git_line.group(0) if git_line else b"") + data[stamped.end():]
+                if git_line is None or blob_id(restored, wanted) != wanted:
+                    problems.append(f"{rel} — differs from the copy in git at this commit by more than its CACHE_VERSION line")
+                if re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?-[0-9a-f]{7,40}", stamped.group(1)) is None:
+                    problems.append(f"{rel} — CACHE_VERSION is portal-{stamped.group(1).decode()}; it must be portal-<version>-<commit>")
         elif blob_id(pkg.files[rel].read_bytes(), wanted) != wanted:
             problems.append(f"{rel} — differs from the copy in git at this commit")
 

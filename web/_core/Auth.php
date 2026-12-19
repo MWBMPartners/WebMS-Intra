@@ -3558,7 +3558,7 @@ class Auth
                 . 'FROM tblLocalAccounts LA '
                 . 'JOIN tblUsers U ON U.userID = LA.userID '
                 . 'WHERE LA.username = ? OR U.emailAddress = ? '
-                . 'LIMIT 1'
+                . 'ORDER BY LA.localID LIMIT 2'
             );
         } catch (\mysqli_sql_exception $unknownColumn) {
             if ($unknownColumn->getCode() !== 1054) {
@@ -3571,7 +3571,7 @@ class Auth
                 . 'FROM tblLocalAccounts LA '
                 . 'JOIN tblUsers U ON U.userID = LA.userID '
                 . 'WHERE LA.username = ? OR U.emailAddress = ? '
-                . 'LIMIT 1'
+                . 'ORDER BY LA.localID LIMIT 2'
             );
         }
 
@@ -3584,7 +3584,24 @@ class Auth
         $stmt->execute();
         $result = $stmt->get_result();
         $row    = $result->fetch_assoc();
+        // 🔀 AMBIGUOUS TEXT (#1246). One text can match two DIFFERENT people: one
+        //    account's sign-in name can equal another person's e-mail address
+        //    (a name set to an address that later changed hands). The old query
+        //    took whichever row the database happened to return first, so the
+        //    right person might be unable to sign in with their e-mail address,
+        //    and the wrong account could be the one that was tried. REFUSING
+        //    BEATS CHOOSING (#728's rule): when the text names two different
+        //    people, nobody is signed in by it; each can still use the
+        //    sign-in name that is only theirs. The refusal reads exactly like a
+        //    wrong password, so it tells a stranger nothing. A second row for
+        //    the SAME person (two local accounts, which no key forbids) is not
+        //    ambiguous; the first by number is used, the same every time.
+        $second = $row !== null ? $result->fetch_assoc() : null;
         $stmt->close();
+        if ($row !== null && $second !== null && (int) $second['userID'] !== (int) $row['userID']) {
+            Logger::errorPlatform('Auth', 'Warning', 'LOGIN_NAME_AMBIGUOUS', 'A sign-in text matched two different accounts, so it was refused (#1246)', '');
+            $row = null;
+        }
 
         // 🧮 The name this try is counted under (#580): the account's user
         //    name when there is an account, whichever of the user name and

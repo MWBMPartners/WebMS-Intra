@@ -22,6 +22,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Signing in: if one sign-in text is one person's e-mail address and another account's sign-in name, it no longer signs in the wrong person; nobody is signed in by that text and each can use the name that is only theirs.
+- After an update, browsers no longer keep the old stylesheet and script: each package names its offline store after its own version.
+
 - The "Sign out" on the invitation page is now a real button that signs you out, and a person can connect their own Zoom account only when the organisation has chosen that setting.
 
 - Security hardening: logo files that claim a non-UTF-8 encoding are refused; the emergency shutdown switch can no longer be changed on the general Settings page or overridden by one organisation; Google share links that go through Google's redirector are refused; roles from Google groups are looked up only when Google says the address is verified and names a Workspace domain.
