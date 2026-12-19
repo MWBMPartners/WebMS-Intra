@@ -22,6 +22,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- A global administrator can now sign everybody out in one step, and can make everybody who signs in with a password choose a new one first (Admin, Maintenance); people who use a passkey, Microsoft or Google are not affected.
+- Backups: putting a whole backup back, or deleting one, now needs the backup's name typed in; a safety copy is taken first and the restore stops if it cannot be made; the only finished backup cannot be deleted.
+- Emergency shutdown: the copy of uploaded files is listed on the Backup page, can be deleted there, and removes itself after 7 days.
 - Signing in: if one sign-in text is one person's e-mail address and another account's sign-in name, it no longer signs in the wrong person; nobody is signed in by that text and each can use the name that is only theirs.
 - After an update, browsers no longer keep the old stylesheet and script: each package names its offline store after its own version.
 
