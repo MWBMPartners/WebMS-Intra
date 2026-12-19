@@ -111,7 +111,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="mb-0"><i class="fa-solid fa-folder-open me-2"></i>Documents</h1>
     <?php if (App::isAdmin() === true): ?>
         <div class="d-flex gap-2">
-            <?php if (LinkedFiles::readyProviders() !== []): ?>
+            <?php if (LinkedFiles::readyProviders(App::db(), Site::id()) !== []): ?>
                 <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary order-last">
                     <i class="fa-solid fa-link me-1"></i>Link a file
                 </a>
@@ -124,7 +124,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </a>
         </div>
     <?php endif; ?>
-    <?php if (App::isAdmin() === false && App::can(Capabilities::DOCUMENTS_LINK) === true && LinkedFiles::readyProviders() !== []): ?>
+    <?php if (App::isAdmin() === false && App::can(Capabilities::DOCUMENTS_LINK) === true && LinkedFiles::readyProviders(App::db(), Site::id()) !== []): ?>
         <div class="d-flex gap-2">
             <a href="<?php echo htmlspecialchars(Site::url('documents/link'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary">
                 <i class="fa-solid fa-link me-1"></i>Link a file

@@ -578,7 +578,7 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_apps/admin/integrations/index.php': 1,
         '_core/Auth.php': 1,
         '_core/GoogleDirectory.php': 3,
-        '_core/LinkedFiles.php': 2,
+        '_core/LinkedFiles.php': 3,
         '_core/MailerGoogle.php': 1,
         '_core/OutsideServices.php': 2,
     },

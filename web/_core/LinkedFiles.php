@@ -106,6 +106,24 @@ final class LinkedFiles
         self::GOOGLE    => 'https://www.googleapis.com/auth/drive.file',
     ];
 
+    /**
+     * The WIDER read permissions asked for only in 'wide' mode (D-266). Each is
+     * still read-only. Pinned by the self-test like SCOPES.
+     */
+    public const WIDE_SCOPES = [
+        self::MICROSOFT => 'Files.Read.All Sites.Read.All offline_access',
+        self::GOOGLE    => 'https://www.googleapis.com/auth/drive.readonly',
+    ];
+
+    /** The word in a stored scope list that shows the wider permission was really granted. */
+    private const WIDE_MARKER = [
+        self::MICROSOFT => 'files.read.all',
+        self::GOOGLE    => 'drive.readonly',
+    ];
+
+    /** The three modes, narrowest first. A later one is wider than an earlier one. */
+    public const MODES = ['links', 'named', 'wide'];
+
     private const MS_LOGIN_BASE = 'https://login.microsoftonline.com/';
     private const MS_GRAPH      = 'https://graph.microsoft.com/v1.0';
     private const G_AUTH        = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -144,6 +162,72 @@ final class LinkedFiles
         return self::setting('fileLinks.enabled') === '1';
     }
 
+    /**
+     * 🔒 The mode the INSTALLATION has chosen, and the only place it is read.
+     * 'wide' counts only when a global administrator also ticked the warning
+     * (`fileLinks.wideAcknowledged`); without that it is treated as 'named'.
+     * Anything unreadable or unknown is 'named', the default.
+     */
+    public static function installationMode(): string
+    {
+        $mode = self::setting('fileLinks.mode');
+        if (in_array($mode, self::MODES, true) === false) {
+            return 'named';
+        }
+        if ($mode === 'wide' && self::setting('fileLinks.wideAcknowledged') !== '1') {
+            return 'named';
+        }
+
+        return $mode;
+    }
+
+    /**
+     * 🔒 The mode in force for ONE organisation: the installation's, or the
+     * organisation's own when that is the same or NARROWER, never wider
+     * (D-266, D-013). An organisation's own row that is unknown or wider is
+     * ignored. The organisation's row is read here, not from the merged
+     * settings, so the rule cannot be bypassed by the merge.
+     */
+    public static function modeFor(\mysqli $db, int $siteId): string
+    {
+        $installation = self::installationMode();
+        $own          = '';
+        $stmt         = $db->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ? LIMIT 1');
+        if ($stmt !== false) {
+            $key = 'fileLinks.orgMode';
+            $stmt->bind_param('si', $key, $siteId);
+            $stmt->execute();
+            $value = null;
+            $stmt->bind_result($value);
+            if ($stmt->fetch() === true && is_string($value) === true) {
+                $own = trim($value);
+            }
+            $stmt->close();
+        }
+        if (in_array($own, self::MODES, true) === false) {
+            return $installation;
+        }
+
+        return array_search($own, self::MODES, true) <= array_search($installation, self::MODES, true) ? $own : $installation;
+    }
+
+    /** The sign-in permission list asked for in this mode. */
+    public static function scopeFor(string $provider, string $mode): string
+    {
+        if ($mode === 'wide' && isset(self::WIDE_SCOPES[$provider]) === true) {
+            return self::WIDE_SCOPES[$provider];
+        }
+
+        return self::SCOPES[$provider] ?? '';
+    }
+
+    /** Has this stored connection really been given the wider permission? */
+    public static function connectionIsWide(string $provider, string $storedScopes): bool
+    {
+        return isset(self::WIDE_MARKER[$provider]) === true
+            && str_contains(strtolower($storedScopes), self::WIDE_MARKER[$provider]) === true;
+    }
+
     /** Has the installation filled in everything that company needs? */
     public static function providerReady(string $provider): bool
     {
@@ -167,8 +251,13 @@ final class LinkedFiles
     }
 
     /** @return list<string> The companies that are ready, in the order shown. */
-    public static function readyProviders(): array
+    public static function readyProviders(?\mysqli $db = null, ?int $siteId = null): array
     {
+        // 'links' mode: pasted addresses only, so no connected account is offered.
+        if ($db !== null && $siteId !== null && self::modeFor($db, $siteId) === 'links') {
+            return [];
+        }
+
         return array_values(array_filter(self::PROVIDERS, static fn (string $p): bool => self::providerReady($p)));
     }
 
@@ -341,9 +430,9 @@ final class LinkedFiles
     // ===========================================================================
 
     /** The company's sign-in page address for this person, or null when not set up. */
-    public static function authorizeUrl(string $provider, string $redirectUri, string $state): ?string
+    public static function authorizeUrl(string $provider, string $redirectUri, string $state, string $mode = 'named'): ?string
     {
-        if (self::providerReady($provider) === false || $redirectUri === '') {
+        if (self::providerReady($provider) === false || $redirectUri === '' || $mode === 'links') {
             return null;
         }
         if ($provider === self::MICROSOFT) {
@@ -352,7 +441,7 @@ final class LinkedFiles
                 'response_type' => 'code',
                 'redirect_uri'  => $redirectUri,
                 'response_mode' => 'query',
-                'scope'         => self::SCOPES[self::MICROSOFT],
+                'scope'         => self::scopeFor(self::MICROSOFT, $mode),
                 'state'         => $state,
                 // Always show the account picker: a person on a shared computer must not
                 // be connected to whichever account the browser last used.
@@ -364,7 +453,7 @@ final class LinkedFiles
             'client_id'     => self::setting('fileLinks.google.clientID'),
             'response_type' => 'code',
             'redirect_uri'  => $redirectUri,
-            'scope'         => self::SCOPES[self::GOOGLE],
+            'scope'         => self::scopeFor(self::GOOGLE, $mode),
             'state'         => $state,
             // offline + consent: without both Google gives no renewal key the second time.
             'access_type'   => 'offline',
@@ -517,6 +606,14 @@ final class LinkedFiles
     {
         $row = self::connection($db, $siteId, $userId, $provider);
         if ($row === null || self::providerReady($provider) === false) {
+            return null;
+        }
+        // 🔒 The mode decides whether a stored connection may be used at all
+        //    (D-266): none in 'links' mode, and in 'wide' mode only one that
+        //    was really given the wider permission, so a person who connected
+        //    before the change must agree again.
+        $mode = self::modeFor($db, $siteId);
+        if ($mode === 'links' || ($mode === 'wide' && self::connectionIsWide($provider, (string) ($row['scopes'] ?? '')) === false)) {
             return null;
         }
         $access  = $row['accessTokenEnc'] !== null ? decrypt_setting((string) $row['accessTokenEnc']) : '';

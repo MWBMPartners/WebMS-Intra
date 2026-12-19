@@ -12754,7 +12754,10 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'fileLinks.google.clientID',        '',       '',       0),
     (NULL, 'fileLinks.google.clientSecret',    '',       '',       1),
     (NULL, 'fileLinks.google.apiKey',          '',       '',       0),
-    (NULL, 'fileLinks.google.appID',           '',       '',       0)
+    (NULL, 'fileLinks.google.appID',           '',       '',       0),
+    (NULL, 'fileLinks.mode',                   'named',  'named',  0),
+    (NULL, 'fileLinks.wideAcknowledged',       '0',      '0',      0),
+    (NULL, 'fileLinks.orgMode',                '',       '',       0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('337_linked_files.sql')
@@ -13049,4 +13052,8 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('491_encryption_key_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 493_linked_files_mode.sql ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('493_linked_files_mode.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

@@ -61,6 +61,10 @@ if (LinkedFiles::providerReady($provider) === false) {
     $finish('That service has been switched off for this installation.', 'danger');
 }
 
+if (LinkedFiles::modeFor(App::db(), Site::id()) === 'links') {
+    $finish('Connecting an account is switched off for this organisation: only pasted web addresses can be linked.', 'danger');
+}
+
 $tokens = LinkedFiles::exchangeCode($provider, $code, PortalAddress::absolute('account/integrations/files/callback'));
 if ($tokens === null || $tokens['refresh'] === '') {
     $finish('The company did not give the portal what it needs to stay connected, so nothing was connected. Please try again.', 'danger');

@@ -32,7 +32,7 @@ if (App::isAdmin() !== true && App::can(Capabilities::DOCUMENTS_LINK) !== true) 
     Router::renderError(403);
     exit();
 }
-if (LinkedFiles::readyProviders() === []) {
+if (LinkedFiles::readyProviders(App::db(), Site::id()) === []) {
     $_SESSION['flash_msg']  = 'Linking files from Microsoft or Google is not switched on for this installation.';
     $_SESSION['flash_type'] = 'info';
     header('Location: ' . Site::url('documents'));

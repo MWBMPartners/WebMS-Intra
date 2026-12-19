@@ -593,6 +593,9 @@ $keys = [
     'fileLinks.google.clientSecret'    => $sec,
     'fileLinks.google.apiKey'          => $txt(255),
     'fileLinks.google.appID'           => $txt(255),
+    'fileLinks.mode'                   => $enum(['links' => 'Pasted web addresses only', 'named' => 'Their own files and named libraries', 'wide' => 'Wider reading (with a warning)']),
+    'fileLinks.wideAcknowledged'       => $oz,
+    'fileLinks.orgMode'                => $enum(['links' => 'Pasted web addresses only', 'named' => 'Their own files and named libraries', 'wide' => 'Wider reading (with a warning)'], true),
     // ── Chat alerts (channels live in tblChatAlertChannel, not in settings) ──
     'chatAlerts.enabled' => $oz,
     // ── WhatsApp public messages ──

@@ -45,7 +45,7 @@ $fail     = static function (string $message) use ($back): void {
     exit();
 };
 
-if (in_array($provider, LinkedFiles::PROVIDERS, true) === false || LinkedFiles::providerReady($provider) === false) {
+if (in_array($provider, LinkedFiles::PROVIDERS, true) === false || in_array($provider, LinkedFiles::readyProviders(App::db(), Site::id()), true) === false) {
     $fail('That service is not switched on for this installation.');
 }
 $redirect = PortalAddress::absolute('account/integrations/files/callback');
@@ -56,7 +56,7 @@ if ($redirect === '') {
 $state = bin2hex(random_bytes(16));
 $_SESSION['file_link_oauth'] = ['state' => $state, 'provider' => $provider, 'at' => time()];
 
-$url = LinkedFiles::authorizeUrl($provider, $redirect, $state);
+$url = LinkedFiles::authorizeUrl($provider, $redirect, $state, LinkedFiles::modeFor(App::db(), Site::id()));
 if ($url === null) {
     $fail('The sign-in address could not be made.');
 }

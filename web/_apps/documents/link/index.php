@@ -48,7 +48,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </p>
 
 <div class="row g-3">
-    <?php foreach (LinkedFiles::readyProviders() as $provider): ?>
+    <?php foreach (LinkedFiles::readyProviders(App::db(), Site::id()) as $provider): ?>
         <?php $connected = LinkedFiles::connection($db, Site::id(), $userId, $provider); ?>
         <div class="col-md-6">
             <div class="card h-100">
