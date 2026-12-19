@@ -931,7 +931,32 @@ class DbBackup
         if (is_link($path) === false && is_dir($path) === false) {
             return false;
         }
+        // 🛑 NEVER REMOVE THE ONLY FINISHED BACKUP (a pattern from iHymns, adopted
+        //    19 December 2026). An unfinished folder may always go.
+        if ($this->isTheOnlyFinishedSnapshot($name) === true) {
+            return false;
+        }
         return $this->rmdirRecursive($path);
+    }
+
+    /**
+     * Is this the one finished snapshot there is? The page says why a delete was
+     * refused with {@see self::onlySnapshotWords()}, so the two cannot differ.
+     */
+    public function isTheOnlyFinishedSnapshot(string $name): bool
+    {
+        $finished = array_values(array_filter(
+            $this->listSnapshots(),
+            static fn (array $snap): bool => $snap['complete'] === true
+        ));
+
+        return count($finished) === 1 && $finished[0]['name'] === $name;
+    }
+
+    /** The sentence shown when a delete is refused because it is the only finished backup. */
+    public static function onlySnapshotWords(): string
+    {
+        return 'This is the only finished backup, so it was not deleted. Take another one first.';
     }
 
     // =========================================================================

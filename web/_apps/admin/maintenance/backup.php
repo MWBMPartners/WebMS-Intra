@@ -302,6 +302,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash     = 'Missing or invalid snapshot name. Nothing was changed.';
             $flashType = 'danger';
             $action    = '';
+        } elseif (in_array($action, ['restore_full', 'delete'], true) === true
+            && hash_equals((string) $name, (string) $posted('confirmName')) === false
+        ) {
+            // ⌨️ TYPED CONFIRMATION, CHECKED HERE (#1226 round: iHymns checks its
+            //    typed word only in the browser, which anything can skip). The
+            //    administrator must type the backup's own name, which also shows
+            //    them WHICH backup they are about to use or remove.
+            $flash     = 'To go ahead, type the name of the snapshot exactly as shown (' . (string) $name . '). Nothing was changed.';
+            $flashType = 'danger';
+            $action    = '';
         } elseif ($action === 'restore_table' && DbBackup::isTableName($table) === false) {
             $flash     = 'Missing or invalid table name. Nothing was changed.';
             $flashType = 'danger';
@@ -320,6 +330,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash     = (string) DbBackup::wholeDatabaseOnlyReason((string) $table);
             $flashType = 'danger';
             $action    = '';
+        } elseif ($action === 'restore_full') {
+            // 🛟 A SAFETY COPY OF WHAT IS THERE NOW, TAKEN BEFORE ANYTHING IS
+            //    CLOSED OR REPLACED. A restore that fails changes nothing, but a
+            //    restore that SUCCEEDS with the wrong snapshot cannot be taken
+            //    back. iHymns only warns when its safety copy fails; the owner
+            //    chose to REFUSE here (19 December 2026): no way back is worse
+            //    than no restore. The copy is named in the success message.
+            $safetyCopy = $backup->snapshot('before-restore-of-' . (string) $name);
+            if ($safetyCopy['success'] !== true) {
+                $flash     = 'Nothing was restored: a safety copy of the current data could not be taken first, so there would be no way back. '
+                    . (string) ($safetyCopy['error'] ?? '');
+                $flashType = 'danger';
+                $action    = '';
+                $safetyCopy = null;
+            }
         }
 
         // ⏱️ Every action below can run for minutes on a large database.
@@ -616,6 +641,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $result['rows_restored'],
                     $notes
                 ));
+                if (is_array($safetyCopy ?? null) === true && isset($safetyCopy['directory']) === true) {
+                    $flash .= ' A copy of what was there before is kept as ' . basename((string) $safetyCopy['directory']) . '.';
+                }
                 $flashType = $notes === '' ? 'success' : 'warning';
                 // The three ways the restorer's own sign-in can end, each its
                 // own whole sentence, because what they can do next differs
@@ -745,6 +773,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($backup->deleteSnapshot($name) === true) {
                 $flash = sprintf('Snapshot %s deleted.', $name);
                 $flashType = 'success';
+            } elseif ($backup->isTheOnlyFinishedSnapshot((string) $name) === true) {
+                $flash = DbBackup::onlySnapshotWords();
+                $flashType = 'danger';
             } else {
                 $flash = sprintf('Could not delete %s.', $name);
                 $flashType = 'danger';
@@ -1467,6 +1498,9 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="restore_full">
                 <input type="hidden" name="name" value="<?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?>">
+                <label class="form-label small mb-1" for="confirmRestoreName">To go ahead, type the snapshot's name: <code><?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?></code></label>
+                <input type="text" class="form-control form-control-sm mb-2" id="confirmRestoreName" name="confirmName" autocomplete="off" required spellcheck="false">
+                <p class="text-muted small">A copy of what is there now is taken first and kept; if that copy cannot be made, nothing is restored.</p>
                 <button type="submit" class="btn btn-danger btn-sm">
                     <i class="fa-solid fa-rotate-left me-1"></i> Restore ALL tables
                 </button>
@@ -1555,6 +1589,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="delete">
                                 <input type="hidden" name="name" value="<?php echo htmlspecialchars($snap['name'], ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="text" class="form-control form-control-sm d-inline-block w-auto mb-1" name="confirmName" placeholder="type its name to delete" aria-label="Type the snapshot's name to delete it" autocomplete="off" required spellcheck="false" size="22">
                                 <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
                             </form>
                         </div>
