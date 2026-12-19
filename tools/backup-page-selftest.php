@@ -346,6 +346,31 @@ function bps_press(string $jar, array $fields, ?string $tokenInstead = null): ar
     return bps_request($jar, 'POST', '/admin/maintenance/backup', array_merge(['csrf_token' => $token], $fields));
 }
 
+/**
+ * Move EVERY finished snapshot out of the backups folder, into a folder of this run's own, and
+ * back. A whole restore now takes a safety copy first, so by the middle of this file there are
+ * several finished snapshots, not the one or two the older sections were written around. The
+ * sections that need "only an unfinished folder" or "no snapshot at all" set them all aside.
+ */
+function bps_setAsideAllFinished(): void
+{
+    global $backups, $child;
+    @mkdir($child . '/set-aside-all', 0750);
+    foreach (glob($backups . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        if (is_file($dir . '/_manifest.json') === true) {
+            rename($dir, $child . '/set-aside-all/' . basename($dir));
+        }
+    }
+}
+
+function bps_putBackAllFinished(): void
+{
+    global $backups, $child;
+    foreach (glob($child . '/set-aside-all/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        rename($dir, $backups . '/' . basename($dir));
+    }
+}
+
 /** The types of the activity-log lines written since the mark, oldest first. */
 function bps_newLines(): array
 {
@@ -769,8 +794,10 @@ brs_check(
     substr($health, (int) strpos($health, 'Backups'), 200)
 );
 // With ONLY the unfinished folder left, nothing may call that a backup.
-rename($backups . '/' . $good, $child . '/set-aside-good');
-rename($backups . '/' . $bad, $child . '/set-aside-bad');
+bps_setAsideAllFinished();
+if (is_dir($backups . '/' . $bad) === true) {
+    rename($backups . '/' . $bad, $child . '/set-aside-bad');
+}
 $fresh = bps_request($jar['root'], 'GET', '/admin/maintenance/backup-check')['body'];
 brs_check(
     str_contains(bps_text($fresh), 'CRITICAL — No finished snapshot found') === true,
@@ -783,7 +810,11 @@ brs_removeFolder($backups . '/' . $unfinished);
 bps_settle();
 
 echo "\nG. Names sent from a browser\n";
-rename($child . '/set-aside-good', $backups . '/' . $good);
+bps_putBackAllFinished();
+// $bad stays out, as it always did.
+if (is_dir($backups . '/' . $bad) === true) {
+    rename($backups . '/' . $bad, $child . '/set-aside-bad');
+}
 // Things OUTSIDE the backups folder that must survive, and things inside it
 // that are not snapshots.
 mkdir($child . '/outside', 0750);
@@ -953,7 +984,7 @@ if (brs_check($count === 1, 'the fault is planted in the scratch copy of the cla
         brs_check($same === true, 'the database is as it should be: ' . ($action === 'check_snapshot' ? 'identical' : 'every value as the snapshot held it, which is how it stood'), brs_differences($state, brs_fingerprint()));
     }
 }
-rename($backups . '/' . $good, $child . '/set-aside-good');
+bps_setAsideAllFinished();
 
 echo "\nF. The upgrade page\n";
 // One made-up migration that does nothing, so the upgrade page has something waiting.
