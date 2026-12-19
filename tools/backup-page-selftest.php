@@ -242,6 +242,15 @@ function bps_portAnswers(int $port): bool
 function bps_request(string $jar, string $method, string $path, ?array $post = null): array
 {
     global $bps, $password, $child;
+    // The page now wants the snapshot's own name typed for a whole restore and for a delete, and
+    // checks it on the server. Every press in this file means to confirm, so the name is added
+    // unless a check supplies its own `confirmName` (an empty or wrong one) to prove the refusal.
+    if ($method === 'POST' && $path === '/admin/maintenance/backup' && is_array($post) === true
+        && in_array($post['action'] ?? '', ['restore_full', 'delete'], true) === true
+        && is_string($post['name'] ?? null) === true && array_key_exists('confirmName', $post) === false
+    ) {
+        $post['confirmName'] = $post['name'];
+    }
     if (($bps['resignDue'] ?? false) === true) {
         // A whole restore ended every session (#1137); see below.
         $bps['resignDue'] = false;
