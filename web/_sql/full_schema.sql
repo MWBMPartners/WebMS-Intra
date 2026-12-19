@@ -411,6 +411,7 @@ CREATE TABLE IF NOT EXISTS `tblLocalAccounts` (
     `isVerified`   TINYINT(1)   NOT NULL DEFAULT 0
                    COMMENT 'Whether the email was verified before activation. Admins created via the installer are auto-verified (=1).',
     `lastLogin`    DATETIME     DEFAULT NULL,
+    `mustChangePasswordAt` DATETIME DEFAULT NULL COMMENT 'UTC moment an administrator asked everybody to choose a new password (#582). While set, a correct old password does not sign the person in; they are told to use Forgot your password. Set only by Auth::requireNewPasswordFromEveryone(), cleared only by Auth::setPassword() and setUnusablePassword().',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`localID`),
     UNIQUE KEY `username` (`username`),
@@ -13030,3 +13031,14 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('489_shared_libraries.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 492_sign_out_and_force_password_pages.sql ──
+-- The column mustChangePasswordAt is in tblLocalAccounts above.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/maintenance/sign-everyone-out',   'admin/maintenance/sign-everyone-out.php',   1),
+    ('admin/maintenance/force-new-passwords', 'admin/maintenance/force-new-passwords.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('492_sign_out_and_force_password_pages.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+

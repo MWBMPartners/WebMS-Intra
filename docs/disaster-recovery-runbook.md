@@ -516,9 +516,11 @@ Not tested: we did not run a real upgrade that failed.
 
 ## 7. After a break-in
 
-**The portal has no button that signs everybody out, and none that makes
-everybody choose a new password.** The steps below are what works today.
-Do them in this order. The order is what stops you locking yourself out.
+**The portal now has a page for each** (a global administrator only):
+`/admin/maintenance/sign-everyone-out` (7.5) and
+`/admin/maintenance/force-new-passwords` (7.3). Each asks you to type a phrase
+before it does anything. The command-line and database steps below still work
+and are what to use when you cannot sign in at all. Do the steps in this order. The order is what stops you locking yourself out.
 
 ### 7.1 Close the portal
 
@@ -549,7 +551,20 @@ SELECT COUNT(*) AS password_accounts, SUM(passwordHash = '') AS now_unusable FRO
 
 *Tested (17).* The two numbers must be the same.
 
-What this does: nobody can sign in with a password until they have set a new
+**While you can still sign in, the page does this without touching a single
+password:** `/admin/maintenance/force-new-passwords` (type
+`MAKE EVERYONE CHOOSE A NEW PASSWORD`). Everybody who has a password is asked
+to choose a new one: a person who types their old, correct password is told to
+use "Forgot your password?" and is not signed in. Your own password is left
+alone so that you cannot lock yourself out. It leaves passkey, Microsoft and
+Google sign-ins untouched, and it needs the portal to be able to send e-mail
+(7.2) or an administrator to set each person's password. The SQL above is the
+harder version: it empties the stored passwords themselves, and it works when
+you cannot sign in. *The page was tested by the portal's own page test
+(`tools/sign-out-and-new-passwords-selftest.php`); it was not run on a live
+portal.*
+
+What the SQL does: nobody can sign in with a password until they have set a new
 one. What it does **not** do:
 
 - People who are signed in **stay** signed in. That is step 7.5.
@@ -610,6 +625,13 @@ If you are not signed in, it will not save, or the new password does not let
 you in, do [7.8](#78-no-administrator-can-get-in) instead.
 
 ### 7.5 Sign everybody out
+
+**The easy way, while you can still sign in:** open
+`/admin/maintenance/sign-everyone-out`, type `SIGN EVERYONE OUT` and press the
+button. Every sign-in ends, yours included; people sign in again. It does not
+close the portal and does not change any password. *Tested by the portal's own
+page test; not run on a live portal.* The steps below are for when you cannot
+sign in, or want to be sure about files on the server.
 
 The portal keeps each signed-in person in a small file on the server. Deleting
 the files signs everybody out, you included.

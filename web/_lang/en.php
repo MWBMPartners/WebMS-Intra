@@ -89,6 +89,7 @@ return [
     'auth.invalid_credentials'      => 'That sign-in name or password is not right.',
     'auth.too_many_attempts'        => 'Too many failed attempts. Please try again in :minutes minutes.',
     'auth.too_many_attempts_one'    => 'Too many failed attempts. Please try again in 1 minute.',
+    'auth.must_choose_new_password' => 'Your password was right, but an administrator has asked everybody to choose a new one. Please use "Forgot your password?" below to choose a new password, then sign in. If you sign in with a passkey, Microsoft or Google, nothing has changed for you.',
     'auth.signin_unavailable'       => 'Signing in with a password is temporarily unavailable. Please try again later; if this continues, tell whoever looks after this portal.',
     'auth.new_password'             => 'New Password',
     'auth.confirm_password'         => 'Confirm Password',
