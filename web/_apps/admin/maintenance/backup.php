@@ -107,6 +107,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\BackupArchive;
 use Portal\Core\DbBackup;
+use Portal\Core\EmergencyFilesBackup;
 use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Maintenance;
@@ -296,13 +297,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         //    before anything is closed, changed or deleted. See
         //    DbBackup::isSnapshotName() for the test and for what each
         //    action's own weaker test used to let through.
-        if (in_array($action, ['check_snapshot', 'restore_table', 'restore_full', 'delete'], true) === true
+        if ($action === 'delete_files_copy' && EmergencyFilesBackup::isCopyName($name) === false) {
+            $flash     = 'Missing or invalid file-copy name. Nothing was changed.';
+            $flashType = 'danger';
+            $action    = '';
+        } elseif (in_array($action, ['check_snapshot', 'restore_table', 'restore_full', 'delete'], true) === true
             && DbBackup::isSnapshotName($name) === false
         ) {
             $flash     = 'Missing or invalid snapshot name. Nothing was changed.';
             $flashType = 'danger';
             $action    = '';
-        } elseif (in_array($action, ['restore_full', 'delete'], true) === true
+        } elseif (in_array($action, ['restore_full', 'delete', 'delete_files_copy'], true) === true
             && hash_equals((string) $name, (string) $posted('confirmName')) === false
         ) {
             // ⌨️ TYPED CONFIRMATION, CHECKED HERE (#1226 round: iHymns checks its
@@ -778,6 +783,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashType = 'danger';
             } else {
                 $flash = sprintf('Could not delete %s.', $name);
+                $flashType = 'danger';
+            }
+        } elseif ($action === 'delete_files_copy') {
+            // 🗑️ One copy of the files made at an emergency shutdown (#1252). The class
+            //    refuses any name that is not exactly the shape it writes.
+            if (EmergencyFilesBackup::deleteCopy((string) $name) === true) {
+                $flash = 'The copy of the files was deleted.';
+                $flashType = 'success';
+                $record('BackupFilesCopyDeleted', 'A copy of the files made at an emergency shutdown was deleted.');
+            } else {
+                $flash = 'That copy of the files could not be deleted.';
                 $flashType = 'danger';
             }
         } elseif ($action === 'put_held_back' || $action === 'discard_held') {
@@ -1553,6 +1569,29 @@ $scheduleBadge    = $scheduleFrequency === 'off'
 
 <div class="card">
     <div class="card-body">
+        <?php $fileCopies = EmergencyFilesBackup::listCopies(); ?>
+        <?php if ($fileCopies !== []): ?>
+        <div class="alert alert-warning">
+            <h2 class="h5"><i class="fa-solid fa-file-zipper me-2"></i>Copies of the files (emergency shutdown)</h2>
+            <p class="small mb-2">
+                These zip files hold <strong>uploaded files such as receipts and safeguarding documents, and they are
+                NOT encrypted</strong>. Copy one somewhere safe over SFTP, then delete it here. Each one is removed
+                automatically after <?php echo (int) EmergencyFilesBackup::EXPIRES_AFTER_DAYS; ?> days
+                (when the scheduled backup job next runs).
+            </p>
+            <?php foreach ($fileCopies as $fileCopy): ?>
+                <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" value="delete_files_copy">
+                    <input type="hidden" name="name" value="<?php echo htmlspecialchars($fileCopy['name'], ENT_QUOTES, 'UTF-8'); ?>">
+                    <code><?php echo htmlspecialchars($fileCopy['name'], ENT_QUOTES, 'UTF-8'); ?></code>
+                    <span class="small"><?php echo htmlspecialchars(number_format($fileCopy['bytes'] / 1048576, 1) . ' MB, removed on ' . gmdate('j M Y', $fileCopy['expiresAt']) . ' (UTC)', ENT_QUOTES, 'UTF-8'); ?></span>
+                    <input type="text" class="form-control form-control-sm w-auto" name="confirmName" placeholder="type its name to delete" aria-label="Type the file name to delete it" autocomplete="off" required spellcheck="false" size="30">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                </form>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
         <h2 class="h5">Snapshots</h2>
         <?php if (count($snapshots) === 0): ?>
             <p class="text-muted mb-0">No snapshots yet. Click "Run snapshot now" to create the first one.</p>
