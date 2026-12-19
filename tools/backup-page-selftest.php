@@ -3475,6 +3475,8 @@ brs_removeFolder($backups . '/' . $qSnap5);
 echo "\nR. Typed name for a whole restore and for a delete\n";
 // The earlier sections ended every session; sign Rae in again for this one.
 $rJar = $child . '/jar-root-r.txt';
+// The last restore above put back a snapshot in which she is not a global administrator.
+Brs::$writer->query('UPDATE `tblUsers` SET `isRootAdmin` = 1, `isActive` = 1 WHERE `userID` = ' . BPS_ROOT);
 $qSignIn($rJar, 'root');
 // The earlier sections have used up and removed their snapshots, so take a fresh
 // one through the page: it is the spare this section tries to delete.
@@ -3506,17 +3508,23 @@ foreach (['missing' => ['_noConfirmName' => true], 'empty' => ['confirmName' => 
 bps_settle();
 brs_checkSame($rBefore, 'R03 after all eight refusals the database is exactly as it was');
 $said = bps_message(bps_press($rJar, ['action' => 'delete', 'name' => $rName])['body']);
+clearstatcache();
 brs_check(is_dir($rFolder) === false, 'R04 with the right name the same delete works', $said);
-// The last finished snapshot is never deleted, even with the right name typed.
-$rAll = array_map('basename', glob($backups . '/upgrade-*', GLOB_ONLYDIR) ?: []);
+// The last finished snapshot is never deleted, even with the right name typed. Imported
+// backups ("imported-...") are finished snapshots too, so every folder counts.
+$rEvery = static fn (): array => array_values(array_filter(array_map('basename', glob($backups . '/*', GLOB_ONLYDIR) ?: []), static fn (string $n): bool => is_file($backups . '/' . $n . '/_manifest.json')));
+clearstatcache();
+$rAll = $rEvery();
 sort($rAll);
 $rLast = (string) array_pop($rAll);
 foreach ($rAll as $rOne) {
     bps_press($rJar, ['action' => 'delete', 'name' => $rOne]);
 }
-$rFinished = array_filter(array_map('basename', glob($backups . '/upgrade-*', GLOB_ONLYDIR) ?: []), static fn (string $n): bool => is_file($backups . '/' . $n . '/_manifest.json'));
+clearstatcache();
+$rFinished = $rEvery();
 $said = bps_message(bps_press($rJar, ['action' => 'delete', 'name' => $rLast])['body']);
-brs_check(count($rFinished) === 1 && is_dir($backups . '/' . $rLast) === true && str_starts_with($said, '[success]') === false, 'R05 the only finished snapshot is not deleted, even with its right name typed', $said);
+clearstatcache();
+brs_check(count($rFinished) === 1 && is_dir($backups . '/' . $rLast) === true && str_starts_with($said, '[success]') === false, 'R05 the only finished snapshot is not deleted, even with its right name typed', $said . ' | finished before the last press: ' . implode(',', $rFinished));
 bps_settle();
 
 // =============================================================================
