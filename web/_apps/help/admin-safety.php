@@ -315,6 +315,7 @@ $show = [
     <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Global administrators only.</p>
     <h3 class="h6 text-uppercase text-secondary">What this is for</h3>
     <p>A big red button for when the portal must stop answering now: a security incident, a flaw being used against you, or anything where letting people in is the bigger risk. It uses the same "closed" page as an upgrade.</p>
+    <p class="small text-secondary">Two smaller tools sit beside it, also for global administrators: <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/maintenance/sign-everyone-out'), ENT_QUOTES, 'UTF-8'); ?>">Sign everybody out</a> (ends every sign-in, yours included, and nothing else) and <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/maintenance/force-new-passwords'), ENT_QUOTES, 'UTF-8'); ?>">New passwords for everybody</a> (everybody who signs in with a password must choose a new one; passkey, Microsoft and Google sign-ins are not affected, and your own password is left alone).</p>
     <h3 class="h6 text-uppercase text-secondary">Before you start</h3>
     <ul class="mb-3">
         <li>It buys time. It does not clean up. It cannot stop code that is already running, and it does not remove anything planted on the server.</li>

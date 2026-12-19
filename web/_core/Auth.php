@@ -1392,6 +1392,26 @@ class Auth
     }
 
     /**
+     * 🚪 END EVERY SIGN-IN ON PURPOSE (#582 item 1).
+     *
+     * The same act as {@see endEverySessionAfterRestore()}, under the name that
+     * says what it does when no restore is involved: the Emergency shutdown page
+     * and `admin/maintenance/sign-everyone-out` call it. It is a wrapper, not a
+     * second copy, because "every session ends" must be ONE rule (a number no
+     * account holds, so each browser is ended on its next request). That also
+     * ends the PRESSING administrator's own sign-in, which the pages say.
+     * Callers outside a restore have no transaction around it: it is one
+     * statement, so it is all-or-nothing by itself.
+     *
+     * @return bool True when every session will be ended; false when the
+     *              database has no column to record it in (migration 270).
+     */
+    public static function endEverySession(\mysqli $db): bool
+    {
+        return self::endEverySessionAfterRestore($db);
+    }
+
+    /**
      * The number the last endOtherSessionsOf() produced, waiting for its
      * caller's commit; null when none is waiting. See passwordChangeCommitted().
      *
@@ -3295,6 +3315,19 @@ class Auth
     /** True when the last loginLocal() refused because the sign-in lock could not be asked for at all (#887). */
     private static bool $localSignInFault = false;
 
+    /** True when the last loginLocal() held a CORRECT password back because a new one must be chosen (#582 item 2). */
+    private static bool $localMustChoose = false;
+
+    /**
+     * 🔁 True when the last loginLocal() said no only because an administrator
+     * asked everybody to choose a new password and this person has not yet.
+     * The sign-in page words it; see mustChooseNewPassword().
+     */
+    public static function localMustChooseNewPassword(): bool
+    {
+        return self::$localMustChoose;
+    }
+
     /** What takeSignInLock() answers: taken, held by another try, or not askable at all. */
     private const LOCK_TAKEN = 'taken';
     private const LOCK_BUSY  = 'busy';
@@ -3396,6 +3429,7 @@ class Auth
 
         self::$localSignInWait  = 0;
         self::$localSignInFault = false;
+        self::$localMustChoose  = false;
         $identifier = strtolower(trim($identifier));
         $ip         = RateLimiter::clientIp();
 
@@ -3558,7 +3592,7 @@ class Auth
                 . 'FROM tblLocalAccounts LA '
                 . 'JOIN tblUsers U ON U.userID = LA.userID '
                 . 'WHERE LA.username = ? OR U.emailAddress = ? '
-                . 'LIMIT 1'
+                . 'ORDER BY LA.localID LIMIT 2'
             );
         } catch (\mysqli_sql_exception $unknownColumn) {
             if ($unknownColumn->getCode() !== 1054) {
@@ -3571,7 +3605,7 @@ class Auth
                 . 'FROM tblLocalAccounts LA '
                 . 'JOIN tblUsers U ON U.userID = LA.userID '
                 . 'WHERE LA.username = ? OR U.emailAddress = ? '
-                . 'LIMIT 1'
+                . 'ORDER BY LA.localID LIMIT 2'
             );
         }
 
@@ -3584,7 +3618,24 @@ class Auth
         $stmt->execute();
         $result = $stmt->get_result();
         $row    = $result->fetch_assoc();
+        // 🔀 AMBIGUOUS TEXT (#1246). One text can match two DIFFERENT people: one
+        //    account's sign-in name can equal another person's e-mail address
+        //    (a name set to an address that later changed hands). The old query
+        //    took whichever row the database happened to return first, so the
+        //    right person might be unable to sign in with their e-mail address,
+        //    and the wrong account could be the one that was tried. REFUSING
+        //    BEATS CHOOSING (#728's rule): when the text names two different
+        //    people, nobody is signed in by it; each can still use the
+        //    sign-in name that is only theirs. The refusal reads exactly like a
+        //    wrong password, so it tells a stranger nothing. A second row for
+        //    the SAME person (two local accounts, which no key forbids) is not
+        //    ambiguous; the first by number is used, the same every time.
+        $second = $row !== null ? $result->fetch_assoc() : null;
         $stmt->close();
+        if ($row !== null && $second !== null && (int) $second['userID'] !== (int) $row['userID']) {
+            Logger::errorPlatform('Auth', 'Warning', 'LOGIN_NAME_AMBIGUOUS', 'A sign-in text matched two different accounts, so it was refused (#1246)', '');
+            $row = null;
+        }
 
         // 🧮 The name this try is counted under (#580): the account's user
         //    name when there is an account, whichever of the user name and
@@ -3627,6 +3678,22 @@ class Auth
         // See: https://www.php.net/manual/en/function.password-verify.php
         if (password_verify($password, $row['passwordHash']) === false) {
             Logger::activity('LoginFailed', RateLimiter::FAILED_WRONG_PASSWORD . $countedAs);
+            return false;
+        }
+
+        // 🔁 AN ADMINISTRATOR HAS ASKED EVERYBODY TO CHOOSE A NEW PASSWORD
+        //    (#582 item 2). The password above is right, so this person is who
+        //    they say they are; they are simply not let in on the OLD password.
+        //    They are told to choose a new one through "Forgot your password?",
+        //    the machinery that already proves e-mail ownership and ends other
+        //    sessions. Asked only AFTER a correct password, so the message
+        //    tells a stranger nothing (a wrong password gets the usual refusal).
+        //    No session is started and nothing is counted as a failure.
+        //    A person who signs in another way (passkey, Microsoft, Google)
+        //    never reaches this function, which is why they are not affected.
+        if (self::mustChooseNewPassword($mysqli, (int) $row['localID']) === true) {
+            self::$localMustChoose = true;
+            Logger::activity('LoginNewPasswordNeeded', 'Sign-in held back: an administrator asked for a new password to be chosen first.');
             return false;
         }
 
@@ -4075,6 +4142,12 @@ class Auth
             $write->execute();
             $write->close();
             $wroteRow = $existing;
+            // 🔁 A new password ends "choose a new password" (#582 item 2), in
+            //    its own statement so a database still waiting for migration
+            //    492 (no column, error 1054) keeps working. Any password
+            //    storing, the unusable marker included, clears it: a row with
+            //    no usable password has nothing to be asked about.
+            self::clearMustChoosePassword($db, $existing);
         } else {
             if ($signName === null || trim($signName) === '') {
                 return [
@@ -4159,6 +4232,129 @@ class Auth
         self::markWayInChangedByOther($db, $userId);
 
         return ['ok' => true, 'created' => $created, 'why' => ''];
+    }
+
+    /**
+     * 🔁 ASK EVERYBODY WITH A PASSWORD TO CHOOSE A NEW ONE (#582 item 2).
+     * The ONE place the flag `tblLocalAccounts.mustChangePasswordAt` is SET
+     * (see also clearMustChoosePassword() and mustChooseNewPassword(); the hard
+     * gate `check_one_must_choose_password_flag.py` fails when any other file
+     * writes it).
+     *
+     * One statement. It marks only rows that HAVE a usable password
+     * (`passwordHash <> ''`, the empty-string marker of #728 stays exactly as
+     * it is and is never touched), and leaves the row of `$exceptUserId` alone:
+     * the administrator pressing the button must not lock themselves out on a
+     * portal whose e-mail may be the very thing that is broken. A person with
+     * no password row at all (passkey, Microsoft or Google only) has nothing to
+     * mark and is not affected. Rows already marked keep their ORIGINAL moment.
+     *
+     * @return int|null Rows newly marked, or null when the database has no
+     *                  column yet (migration 492 not run; error 1054). Any
+     *                  other database error is thrown.
+     */
+    public static function requireNewPasswordFromEveryone(\mysqli $db, int $exceptUserId): ?int
+    {
+        try {
+            $stmt = $db->prepare(
+                'UPDATE `tblLocalAccounts` SET `mustChangePasswordAt` = UTC_TIMESTAMP() '
+                . 'WHERE `passwordHash` <> \'\' AND `mustChangePasswordAt` IS NULL AND `userID` <> ?'
+            );
+        } catch (\mysqli_sql_exception $unknownColumn) {
+            if ($unknownColumn->getCode() !== 1054) {
+                throw $unknownColumn;
+            }
+
+            return null;
+        }
+        if ($stmt === false) {
+            return null;
+        }
+        $stmt->bind_param('i', $exceptUserId);
+        $stmt->execute();
+        $marked = (int) $stmt->affected_rows;
+        $stmt->close();
+
+        return $marked;
+    }
+
+    /**
+     * 🔁 How many people have a usable password and how many of those are still
+     * waiting to choose a new one, for the "Make everybody choose a new
+     * password" page (read only). Null when it could not be read (no column yet
+     * or a database fault), so the page can say so instead of showing 0.
+     *
+     * @return array{withPassword:int, waiting:int}|null
+     */
+    public static function newPasswordCounts(\mysqli $db): ?array
+    {
+        try {
+            $res = $db->query(
+                'SELECT COUNT(DISTINCT `userID`) AS `withPassword`, '
+                . 'COUNT(DISTINCT CASE WHEN `mustChangePasswordAt` IS NOT NULL THEN `userID` END) AS `waiting` '
+                . 'FROM `tblLocalAccounts` WHERE `passwordHash` <> \'\''
+            );
+            if ($res === false) {
+                return null;
+            }
+            $row = $res->fetch_assoc();
+            $res->free();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return ['withPassword' => (int) ($row['withPassword'] ?? 0), 'waiting' => (int) ($row['waiting'] ?? 0)];
+    }
+
+    /**
+     * 🔁 Has this sign-in row been asked to choose a new password? Read by
+     * loginLocalOneAtATime() after a correct password. A database without the
+     * column (error 1054) answers false: nobody can have been asked yet. Any
+     * other error is thrown, so a failed read never reads as "no" quietly.
+     */
+    private static function mustChooseNewPassword(\mysqli $db, int $localId): bool
+    {
+        try {
+            $stmt = $db->prepare('SELECT `mustChangePasswordAt` FROM `tblLocalAccounts` WHERE `localID` = ?');
+        } catch (\mysqli_sql_exception $unknownColumn) {
+            if ($unknownColumn->getCode() !== 1054) {
+                throw $unknownColumn;
+            }
+
+            return false;
+        }
+        if ($stmt === false) {
+            return false;
+        }
+        $stmt->bind_param('i', $localId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row !== null && $row['mustChangePasswordAt'] !== null;
+    }
+
+    /**
+     * 🔁 Clear the flag on ONE sign-in row (storeHash() calls it, and nothing
+     * else). Same 1054 allowance as the other two.
+     */
+    private static function clearMustChoosePassword(\mysqli $db, int $localId): void
+    {
+        try {
+            $stmt = $db->prepare('UPDATE `tblLocalAccounts` SET `mustChangePasswordAt` = NULL WHERE `localID` = ?');
+        } catch (\mysqli_sql_exception $unknownColumn) {
+            if ($unknownColumn->getCode() !== 1054) {
+                throw $unknownColumn;
+            }
+
+            return;
+        }
+        if ($stmt === false) {
+            return;
+        }
+        $stmt->bind_param('i', $localId);
+        $stmt->execute();
+        $stmt->close();
     }
 
     /**

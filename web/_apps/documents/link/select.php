@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 $provider = (string) ($_POST['provider'] ?? '');
 $itemId   = (string) ($_POST['itemID'] ?? '');
 $back     = Site::url('documents/link');
-if (in_array($provider, LinkedFiles::readyProviders(), true) === false || LinkedFiles::idLooksValid($provider, $itemId) === false) {
+if (in_array($provider, LinkedFiles::readyProviders(App::db(), Site::id()), true) === false || LinkedFiles::idLooksValid($provider, $itemId) === false) {
     $reply(false, 'That file could not be used.', $back);
 }
 

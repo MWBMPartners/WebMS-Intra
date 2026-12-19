@@ -411,6 +411,7 @@ CREATE TABLE IF NOT EXISTS `tblLocalAccounts` (
     `isVerified`   TINYINT(1)   NOT NULL DEFAULT 0
                    COMMENT 'Whether the email was verified before activation. Admins created via the installer are auto-verified (=1).',
     `lastLogin`    DATETIME     DEFAULT NULL,
+    `mustChangePasswordAt` DATETIME DEFAULT NULL COMMENT 'UTC moment an administrator asked everybody to choose a new password (#582). While set, a correct old password does not sign the person in; they are told to use Forgot your password. Set only by Auth::requireNewPasswordFromEveryone(), cleared only by Auth::setPassword() and setUnusablePassword().',
     `createdAt`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`localID`),
     UNIQUE KEY `username` (`username`),
@@ -4650,8 +4651,8 @@ CREATE TABLE IF NOT EXISTS `tblZoomAccount` (
     `userID`               INT          DEFAULT NULL,
     `zoomUserId`           VARCHAR(100) NOT NULL,
     `zoomAccountEmail`     VARCHAR(255) DEFAULT NULL,
-    `refreshTokenEnc`      TEXT         NOT NULL,
-    `accessTokenEnc`       TEXT         DEFAULT NULL,
+    `refreshTokenEnc`      TEXT         NOT NULL COMMENT 'Sealed with the installation''s key (encrypt_setting()); re-sealed when the key is changed (KeyRotation)',
+    `accessTokenEnc`       TEXT         DEFAULT NULL COMMENT 'Sealed with the installation''s key (encrypt_setting()); re-sealed when the key is changed (KeyRotation)',
     `accessTokenExpiresAt` DATETIME     DEFAULT NULL,
     `scopes`               VARCHAR(500) DEFAULT NULL,
     `createdAt`            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -12753,7 +12754,10 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
     (NULL, 'fileLinks.google.clientID',        '',       '',       0),
     (NULL, 'fileLinks.google.clientSecret',    '',       '',       1),
     (NULL, 'fileLinks.google.apiKey',          '',       '',       0),
-    (NULL, 'fileLinks.google.appID',           '',       '',       0)
+    (NULL, 'fileLinks.google.appID',           '',       '',       0),
+    (NULL, 'fileLinks.mode',                   'named',  'named',  0),
+    (NULL, 'fileLinks.wideAcknowledged',       '0',      '0',      0),
+    (NULL, 'fileLinks.orgMode',                '',       '',       0)
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('337_linked_files.sql')
@@ -13029,4 +13033,27 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('489_shared_libraries.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 492_sign_out_and_force_password_pages.sql ──
+-- The column mustChangePasswordAt is in tblLocalAccounts above.
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/maintenance/sign-everyone-out',   'admin/maintenance/sign-everyone-out.php',   1),
+    ('admin/maintenance/force-new-passwords', 'admin/maintenance/force-new-passwords.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('492_sign_out_and_force_password_pages.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 491_encryption_key_page.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/maintenance/encryption-key',      'admin/maintenance/encryption-key.php',      1),
+    ('admin/maintenance/encryption-key/save', 'admin/maintenance/encryption-key-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('491_encryption_key_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 493_linked_files_mode.sql ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('493_linked_files_mode.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

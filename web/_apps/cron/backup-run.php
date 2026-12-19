@@ -71,6 +71,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\DbBackup;
+use Portal\Core\EmergencyFilesBackup;
 use Portal\Core\Logger;
 use Portal\Core\ScheduledJobs;
 
@@ -329,6 +330,8 @@ if (($result['success'] ?? false) !== true) {
 $pruned = ['pruned' => 0, 'kept' => 0, 'errors' => []];
 try {
     $pruned = $backup->prune($keep);
+    // The emergency files copy is unencrypted and holds uploads: it removes itself after 7 days (#1252).
+    EmergencyFilesBackup::pruneExpired();
 } catch (\Throwable $e) {
     // A snapshot that was taken is worth reporting even if the tidying failed.
     // Nothing is lost by keeping too many; the disk filling is what the

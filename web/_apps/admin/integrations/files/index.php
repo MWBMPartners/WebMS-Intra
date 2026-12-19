@@ -119,7 +119,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 domain name to allow one organisation's accounts only.</small>
             </div>
             <div class="col-12"><small class="text-muted">In Microsoft Entra, give the app only the delegated permission
-                <code>Files.Read</code> (plus <code>offline_access</code>). Nothing wider is needed.</small></div>
+                <code>Files.Read</code> (plus <code>offline_access</code>). Nothing wider is needed unless you choose "Wider reading" below, which also
+                needs <code>Files.Read.All</code> and <code>Sites.Read.All</code> listed.</small></div>
 
             <div class="col-12"><h2 class="h5 mb-0">Google Drive</h2></div>
             <div class="col-md-6">
@@ -142,9 +143,70 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="text" id="gAppID" name="gAppID" class="form-control" value="<?php echo $h($get('fileLinks.google.appID')); ?>" autocomplete="off">
             </div>
             <div class="col-12"><small class="text-muted">In Google Cloud, turn on the Google Drive API and the Google Picker API, and
-                give the consent screen only the scope <code>drive.file</code>.</small></div>
+                give the consent screen only the scope <code>drive.file</code> (and <code>drive.readonly</code> as well only if you choose "Wider reading").</small></div>
+
+            <div class="col-12"><h2 class="h5 mb-0">How far people may reach</h2></div>
+            <div class="col-12">
+                <?php $modeNow = LinkedFiles::installationMode(); ?>
+                <div class="form-check"><input class="form-check-input" type="radio" name="mode" id="modeNamed" value="named" <?php echo $modeNow === 'named' ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="modeNamed"><strong>Their own files, and libraries an administrator has named</strong> (the default, and the safest connected choice)</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="mode" id="modeLinks" value="links" <?php echo $modeNow === 'links' ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="modeLinks"><strong>Pasted web addresses only.</strong> Nobody connects an account. The portal cannot check who can open such a file.</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="mode" id="modeWide" value="wide" <?php echo $modeNow === 'wide' ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="modeWide"><strong>Wider reading</strong> (for every person who connects)</label></div>
+                <div class="alert alert-warning mt-2 mb-2">
+                    <strong>Read this before choosing "Wider reading".</strong> Each person who connects is asked to let the portal
+                    <em>read every file they can reach</em> at Microsoft (<code>Files.Read.All</code>, <code>Sites.Read.All</code>) or Google
+                    (<code>drive.readonly</code>), not only the ones they pick. The portal still stores only a link and a title, but the
+                    permission it holds is wider, and Google treats it as a restricted permission that its own review may be needed for. Microsoft's
+                    app registration must list the wider permissions too. People already connected will be asked to connect again. This choice is logged.
+                </div>
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="wideAck" name="wideAck" value="1" <?php echo $modeNow === 'wide' ? 'checked' : ''; ?>>
+                    <label class="form-check-label" for="wideAck">I have read the warning and understand the wider permission people will be asked for.</label>
+                </div>
+            </div>
 
             <div class="col-12"><button class="btn btn-primary" type="submit">Save</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><strong>This organisation's own choice</strong></div>
+    <div class="card-body">
+        <?php
+        $orgNow = '';
+        $q = App::db()->prepare('SELECT `settingValue` FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ? LIMIT 1');
+        if ($q !== false) {
+            $k = 'fileLinks.orgMode';
+            $sid = Site::id();
+            $q->bind_param('si', $k, $sid);
+            $q->execute();
+            $val = null;
+            $q->bind_result($val);
+            if ($q->fetch() === true && is_string($val) === true) {
+                $orgNow = $val;
+            }
+            $q->close();
+        }
+        $limit = LinkedFiles::installationMode();
+        ?>
+        <p>This organisation may follow the installation (currently <strong><?php echo $h($limit); ?></strong>) or choose something narrower. It can never choose something wider.</p>
+        <form method="post" action="<?php echo $h(Site::url('admin/integrations/files/save')); ?>" class="row g-2">
+            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="section" value="org">
+            <div class="col-md-6">
+                <select name="orgMode" class="form-select" aria-label="This organisation's choice">
+                    <option value="">Follow the installation</option>
+                    <?php foreach (LinkedFiles::MODES as $m): ?>
+                        <?php if (array_search($m, LinkedFiles::MODES, true) <= array_search($limit, LinkedFiles::MODES, true)): ?>
+                            <option value="<?php echo $h($m); ?>" <?php echo $orgNow === $m ? 'selected' : ''; ?>><?php echo $h($m); ?></option>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-6"><button class="btn btn-outline-primary" type="submit">Save this organisation's choice</button></div>
         </form>
     </div>
 </div>

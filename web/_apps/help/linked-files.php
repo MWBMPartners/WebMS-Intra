@@ -77,7 +77,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <section class="mb-5">
     <h2 class="h4 mb-3">What it can and cannot reach</h2>
     <ul>
-        <li><strong>Microsoft</strong>: files in your own OneDrive (the permission is <code>Files.Read</code>). A work or school OneDrive is kept in SharePoint, so those files work. A SharePoint team site's document library that is not in your OneDrive cannot be browsed: that would need a wider permission, <code>Files.Read.All</code>, which this feature deliberately does not ask for.</li>
+        <li><strong>Microsoft</strong>: files in your own OneDrive (the permission is <code>Files.Read</code>). A work or school OneDrive is kept in SharePoint, so those files work. A SharePoint team site's document library that is not in your OneDrive cannot be browsed: that would need a wider permission, <code>Files.Read.All</code>, which this feature does not ask for unless a global administrator has chosen "Wider reading" (Admin, Integrations, Linking files). Even then the portal does not yet list other libraries for you to browse: the wider permission only lets it describe a file you can open elsewhere.</li>
         <li><strong>Google</strong>: only the files you pick in Google's window (the permission is <code>drive.file</code>). The portal cannot see the rest of your Drive.</li>
         <li>Folders cannot be linked, only files.</li>
         <li>If you leave, or your account is disconnected, links already added stay. Opening one depends only on the company and the member's own access.</li>
@@ -88,7 +88,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h2 class="h4 mb-3">Setting it up (global administrators)</h2>
     <p>Go to <strong>Admin, Linking files</strong>. It is off until you switch it on and give it each company's app details. Register one app with each company, and give both the return address shown on that page.</p>
     <ul>
-        <li><strong>Microsoft</strong> (Entra admin centre, App registrations): add a <em>Web</em> redirect with the return address, create a client secret, and give the app only the delegated permissions <code>Files.Read</code> and <code>offline_access</code>.</li>
+        <li><strong>Microsoft</strong> (Entra admin centre, App registrations): add a <em>Web</em> redirect with the return address, create a client secret, and give the app only the delegated permissions <code>Files.Read</code> and <code>offline_access</code> (plus <code>Files.Read.All</code> and <code>Sites.Read.All</code> if "Wider reading" is chosen).</li>
         <li><strong>Google</strong> (Google Cloud console): turn on the Google Drive API and the Google Picker API, create an OAuth client for a web application with the return address, create a browser key restricted to this portal's web address, and ask on the consent screen for only <code>drive.file</code>. The project number goes in the last box.</li>
     </ul>
     <p>Linking is named on the Privacy pages as soon as it is switched on, so people can see which companies are involved.</p>

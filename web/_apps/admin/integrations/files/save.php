@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\LinkedFiles;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -40,6 +41,51 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 }
 
 $back = Site::url('admin/integrations/files');
+
+// 🏢 An ORGANISATION's own choice of how far its people may reach (D-266). Any
+//    administrator of the open organisation may set it, but only to the same as
+//    the installation or NARROWER, never wider. An empty choice deletes the
+//    organisation's row so that it follows the installation again (a stored
+//    empty value would win the merge and mean something else).
+if (($_POST['section'] ?? '') === 'org') {
+    $db     = App::db();
+    $siteId = Site::id();
+    $choice = trim((string) ($_POST['orgMode'] ?? ''));
+    $limit  = LinkedFiles::installationMode();
+    if ($choice !== '' && in_array($choice, LinkedFiles::MODES, true) === false) {
+        $_SESSION['flash_msg']  = 'That is not one of the choices. Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . $back);
+        exit();
+    }
+    if ($choice !== '' && array_search($choice, LinkedFiles::MODES, true) > array_search($limit, LinkedFiles::MODES, true)) {
+        Logger::activity('FileLinksOrgModeRefused', 'Refused: an organisation asked for a wider way of linking files than the installation allows', $_SESSION['user_id'] ?? null);
+        $_SESSION['flash_msg']  = 'This organisation may choose the same as the installation or something narrower, not wider. Nothing was saved.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . $back);
+        exit();
+    }
+    $key = 'fileLinks.orgMode';
+    $del = $db->prepare('DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ?');
+    if ($del !== false) {
+        $del->bind_param('si', $key, $siteId);
+        $del->execute();
+        $del->close();
+    }
+    if ($choice !== '') {
+        $ins = $db->prepare('INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`, `updatedAt`) VALUES (?, ?, 0, ?, NOW())');
+        if ($ins !== false) {
+            $ins->bind_param('ssi', $key, $choice, $siteId);
+            $ins->execute();
+            $ins->close();
+        }
+    }
+    Logger::activity('FileLinksOrgModeSaved', 'Changed how far this organisation\'s people may reach when linking files', $_SESSION['user_id'] ?? null);
+    $_SESSION['flash_msg']  = 'Saved.';
+    $_SESSION['flash_type'] = 'success';
+    header('Location: ' . $back);
+    exit();
+}
 
 // 🚧 Installation-wide, so a global administrator only (see the header).
 if (App::isRootAdmin() === false) {
@@ -68,6 +114,25 @@ if (preg_match('/^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$/', $tenant) !== 1) {
     header('Location: ' . $back);
     exit();
 }
+
+// 🔒 How far people may reach (D-266). Judged BEFORE anything is written, so a
+//    refused choice leaves every other box unsaved too, never half a save.
+//    'wide' asks Microsoft or Google for a wider READ permission and needs the
+//    box ticked every time it is saved as 'wide'.
+$mode = trim((string) ($_POST['mode'] ?? LinkedFiles::installationMode()));
+if (in_array($mode, LinkedFiles::MODES, true) === false) {
+    $_SESSION['flash_msg']  = 'That is not one of the choices for how far people may reach. Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . $back);
+    exit();
+}
+if ($mode === 'wide' && isset($_POST['wideAck']) === false) {
+    $_SESSION['flash_msg']  = 'The wide choice needs the warning box ticked. Nothing was saved.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . $back);
+    exit();
+}
+$modeBefore = LinkedFiles::installationMode();
 
 // 📝 One row, written installation-wide. A secret is stored encrypted; a blank secret keeps the stored one.
 $upsert = static function (mysqli $db, string $key, string $value, bool $secret): void {
@@ -113,6 +178,18 @@ $upsert($db, 'fileLinks.google.clientID', trim((string) ($_POST['gClientID'] ?? 
 $upsert($db, 'fileLinks.google.clientSecret', trim((string) ($_POST['gClientSecret'] ?? '')), true);
 $upsert($db, 'fileLinks.google.apiKey', trim((string) ($_POST['gApiKey'] ?? '')), false);
 $upsert($db, 'fileLinks.google.appID', trim((string) ($_POST['gAppID'] ?? '')), false);
+
+$upsert($db, 'fileLinks.mode', $mode, false);
+$upsert($db, 'fileLinks.wideAcknowledged', $mode === 'wide' ? '1' : '0', false);
+if ($mode !== $modeBefore) {
+    // Fixed words only: which way it went, and nothing a person typed.
+    Logger::activity(
+        'FileLinksModeChanged',
+        'Changed how far people may reach when linking files, from "' . $modeBefore . '" to "' . $mode . '"'
+            . ($mode === 'wide' ? ' (the warning was acknowledged)' : ''),
+        $_SESSION['user_id'] ?? null
+    );
+}
 
 Logger::activity('FileLinksSettingsSaved', 'Changed the settings for linking files from Microsoft and Google', $_SESSION['user_id'] ?? null);
 $_SESSION['flash_msg']  = 'Saved.';

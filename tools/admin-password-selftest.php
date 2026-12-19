@@ -102,7 +102,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED = 53; // eight added by #598 (part G, D-108)
+const EXPECTED = 56; // eight added by #598 (part G, D-108)
 
 // 👥 The made-up people. Every one of these numbers is this test's own.
 const ADMIN    = 927001; // a global administrator, who does the editing
@@ -114,6 +114,8 @@ const LONGMAIL = 927006; // a member with no sign-in row whose address is too lo
 const CLASH    = 927007; // a member with no sign-in row whose address is already a sign-in name
 const PLANT1   = 927008; // a member with no sign-in row, kept for the first plant
 const PLANT2   = 927009; // a member with no sign-in row, kept for the second plant
+const AMBIGA   = 927010; // #1246: a member whose e-mail address is ALSO another account's sign-in name
+const AMBIGB   = 927011; // #1246: the account whose sign-in NAME is AMBIGA's e-mail address
 
 /** The sign-in name WITHPWD is given, which is also CLASH's e-mail address — that is the clash. */
 const TAKEN_NAME = 'selftest-586-taken@admin-pwd.invalid';
@@ -401,6 +403,8 @@ $people = [
     CLASH    => ['name' => 'Admin Password Selftest Name Taken',   'admin' => 0],
     PLANT1   => ['name' => 'Admin Password Selftest Plant One',    'admin' => 0],
     PLANT2   => ['name' => 'Admin Password Selftest Plant Two',    'admin' => 0],
+    AMBIGA   => ['name' => 'Admin Password Selftest Ambiguous A',  'admin' => 0],
+    AMBIGB   => ['name' => 'Admin Password Selftest Ambiguous B',  'admin' => 0],
 ];
 foreach ($people as $id => $who) {
     q('INSERT INTO tblUsers (userID, fullName, emailAddress, phoneNumber, isActive, isAdmin, isRootAdmin) VALUES (?, ?, ?, ?, 1, ?, ?)',
@@ -416,6 +420,12 @@ q('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VAL
     'iss', [ADMIN, 'selftest-586-admin', $oldHash]);
 q('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VALUES (?, ?, ?, 1)',
     'iss', [WITHPWD, TAKEN_NAME, $oldHash]);
+// #1246: two DIFFERENT people one text can name. AMBIGA signs in as 'selftest-1246-a'
+// and has an e-mail address; AMBIGB's sign-in NAME is AMBIGA's e-mail address.
+q('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VALUES (?, ?, ?, 1)',
+    'iss', [AMBIGA, 'selftest-1246-a', $oldHash]);
+q('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VALUES (?, ?, ?, 1)',
+    'iss', [AMBIGB, $address(AMBIGA), $oldHash]);
 // One linked Microsoft account, and one passkey, each on its own person — two
 // separate people on purpose. Auth::countLoginMethods() adds three sources up,
 // so one person holding both could not tell you which source was being read.
@@ -1047,6 +1057,14 @@ ok('G08 a save of the administrator\'s OWN password that fails AT ITS COMMIT rol
         && req($adminJar, 'GET', '/admin/users')['status'] === 200 && $sessionNumber($adminJar) === $adminNumberBefore
         && (string) file_get_contents($savePage) === $saveAsWas,
     $failedSave['type'] . ': ' . $failedSave['flash'] . '; session ' . var_export($sessionNumber($adminJar), true) . ', account ' . $adminNumberBefore);
+
+// =============================================================================
+// H. #1246: ONE TEXT THAT NAMES TWO DIFFERENT PEOPLE SIGNS NOBODY IN
+// =============================================================================
+head('H. A sign-in text that is one person\'s e-mail address and another\'s sign-in name (#1246)');
+ok('H01 the ambiguous text signs nobody in (refusing beats choosing)', trySignIn($address(AMBIGA), $oldPassword) === '');
+ok('H02 the first person still signs in with the sign-in name that is only theirs', trySignIn('selftest-1246-a', $oldPassword) !== '');
+ok('H03 and the second signs in with their own e-mail address, which names nobody else', trySignIn($address(AMBIGB), $oldPassword) !== '');
 
 // =============================================================================
 // 🧾 The count, the clean-up, and the verdict

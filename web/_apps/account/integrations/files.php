@@ -34,7 +34,7 @@ if (App::isAdmin() === false && App::can(Capabilities::DOCUMENTS_LINK) === false
 $db     = App::db();
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
-$ready  = LinkedFiles::readyProviders();
+$ready  = LinkedFiles::readyProviders(App::db(), Site::id());
 $rows   = [];
 foreach ($ready as $p) {
     $rows[$p] = LinkedFiles::connection($db, $siteId, $userId, $p);
@@ -62,7 +62,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     (Google) or anything but your own files (Microsoft).
 </p>
 
-<?php if ($ready === []): ?>
+<?php if ($ready === [] && LinkedFiles::modeFor($db, $siteId) === 'links'): ?>
+    <div class="alert alert-info">This organisation allows only pasted web addresses, so there is no account to connect. Add a link on the Documents page instead.</div>
+<?php elseif ($ready === []): ?>
     <div class="alert alert-info">Linking files from Microsoft or Google is not switched on for this installation.
         <?php if (App::isRootAdmin() === true): ?>
             <a href="<?php echo $h(Site::url('admin/integrations/files')); ?>">Set it up</a>.

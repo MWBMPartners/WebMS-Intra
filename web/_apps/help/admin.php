@@ -277,6 +277,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     //    live chat. They have no challenge, and answered "Verification
     //    failed". Both now say why, and the sentence says where.
     ?>
+    <h5 class="mt-3 mb-2">Changing the portal's key file</h5>
+    <p>
+        A global administrator can change <code>enc.key</code> on
+        <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/encryption-key'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Maintenance, Encryption key</a>.
+        The portal first takes a database backup (and stops if it cannot), asks you to sign in again and to type a
+        confirmation phrase, then makes a random new key and re-seals every stored secret. The old key goes into
+        <code>_auth_keys/retired-keys.json</code> so older backups can still be opened. <strong>Afterwards take a fresh copy of
+        both <code>enc.key</code> and <code>retired-keys.json</code> and keep it away from the server.</strong>
+        The page shows only a fingerprint, never the key. If the key itself leaked, delete the retired key on that page too
+        and make new secrets at each outside service. There is no swap-back button: the way back is the backup taken first,
+        together with the retired key.
+    </p>
     <h5 class="mt-3 mb-2">If the stored keys cannot be read</h5>
     <p>
         The keys are stored encrypted with the portal's key file (<code>enc.key</code>). If that file is lost or replaced, the keys

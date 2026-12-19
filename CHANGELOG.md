@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### Backups, key change, sign-out pages and linked-file modes (19 December 2026, D-265 to D-267)
+
+- Backup page: a whole restore and a delete need the snapshot's own name typed (checked on the server); a whole restore first takes a safety copy and stops if it cannot; the only finished snapshot cannot be deleted; the emergency shutdown's files copy is listed, deletable and removed after 7 days (#1252).
+- Uploaded logos are copied into every snapshot (`logo_<name>`, listed in the manifest's `files` with size and SHA-256), checked before a restore changes anything and written back after the database is permanent (#1226). `DbBackup::LOGO_NAME_PATTERN` copies `OrganisationLogo::NAME_PATTERN`; proof 33 fails if they differ.
+- Admin, Maintenance: Encryption key (`KeyRotation`, migration 491), Sign everybody out and Make everybody choose a new password (`mustChangePasswordAt`, migration 492) (#582).
+- Linked files: `fileLinks.mode` (`links` / `named` / `wide`), `fileLinks.wideAcknowledged`, `fileLinks.orgMode` (migration 493). `LinkedFiles::modeFor()` is the ONE place that decides; an organisation may only narrow; `wide` asks for read-only `Files.Read.All Sites.Read.All` / `drive.readonly`, needs the warning ticked, and a connection made before it must be made again (#1251). Library browsing for named libraries and wide mode is not built.
+- Sign-in: a sign-in text that is one account's name and another's e-mail address is refused (#1246); the offline store is named per build (#1249).
+
 ### Sign-in group list: only people in listed Microsoft groups may sign in with Microsoft
 
 - `Portal\Core\SsoGroupGate` (migration 483, `tblSsoGroupAllow`, `auth.sso.groupGate.enabled`, page `admin/integrations/sso-gate`): an optional per-organisation list. When on, `callbackMS365()` refuses a verified sign-in in none of the listed groups, before anything can update, link, create or sign in. Fails closed (no groups claim, over-200 overage, names-only or malformed list, other tenant, empty or unreadable list), one sentence for every reason (`SsoSignInProblem::GROUP_REQUIRED`). A sign-in is judged by every active organisation the identified account belongs to (the address's organisation only for a newcomer). Cannot be switched on empty; the last group cannot go while on. Google is not covered (no groups). Test: `tools/sso-group-gate-selftest.php`; M27b of the two-step test drives it signed in. Guide: `docs/sso-sign-in-group-list.md`.

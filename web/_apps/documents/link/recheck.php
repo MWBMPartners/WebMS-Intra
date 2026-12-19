@@ -52,7 +52,7 @@ $stmt->bind_param('ii', $documentId, $siteId);
 $stmt->execute();
 $row = $stmt->get_result()->fetch_assoc();
 $stmt->close();
-if ($row === null || in_array($row['provider'], LinkedFiles::readyProviders(), true) === false) {
+if ($row === null || in_array($row['provider'], LinkedFiles::readyProviders(App::db(), Site::id()), true) === false) {
     $say('That link cannot be checked: it was not found, or its service is switched off.', 'warning');
 }
 $provider = (string) $row['provider'];

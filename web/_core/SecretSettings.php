@@ -615,8 +615,28 @@ final class SecretSettings
      *
      * The cheap tests come first, so an ordinary plain value is turned away
      * before the key file is touched.
+     *
+     * WHICH KEY (#582 item 3): the CURRENT key first, then each RETIRED key
+     * in the order the retired-keys file lists them (see keyRing()). A stored
+     * value carries no key number, but a wrong key fails the check that is
+     * built into every value, so "try each in turn" is exact: it can never
+     * hand back rubbish, only the real value or nothing. That is what keeps a
+     * database half way through a key change, or restored from before one,
+     * readable.
      */
     private static function openOnce(string $text): ?string
+    {
+        $found = self::openOnceWithKey($text);
+
+        return $found === null ? null : $found['plain'];
+    }
+
+    /**
+     * 🔓 As openOnce(), and also says WHICH key opened it.
+     *
+     * @return array{plain: string, fp: string, retired: bool}|null
+     */
+    private static function openOnceWithKey(string $text): ?array
     {
         try {
             if ($text === '') {
@@ -630,17 +650,16 @@ final class SecretSettings
                 || strlen($bytes) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
                 return null;
             }
-            $key = self::key();
-            if ($key === null) {
-                return null;
+            $nonce  = substr($bytes, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+            $cipher = substr($bytes, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+            foreach (self::keyRing() as $entry) {
+                $plain = sodium_crypto_secretbox_open($cipher, $nonce, $entry['key']);
+                if ($plain !== false) {
+                    return ['plain' => $plain, 'fp' => $entry['fp'], 'retired' => $entry['retired']];
+                }
             }
-            $plain = sodium_crypto_secretbox_open(
-                substr($bytes, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES),
-                substr($bytes, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES),
-                $key
-            );
 
-            return $plain === false ? null : $plain;
+            return null;
         } catch (\Throwable) {
             // A PHP without libsodium, or anything else unexpected: "not
             // ours", so the caller falls back to the stored text.
@@ -672,7 +691,7 @@ final class SecretSettings
     /** Where the key file is. */
     private static function keyFilePath(): string
     {
-        return PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key';
+        return PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . self::KEY_FILE;
     }
 
     /**
@@ -726,6 +745,186 @@ final class SecretSettings
         $contents = file_get_contents($path);
 
         return ($contents === false || $contents === '') ? null : $contents;
+    }
+
+    // =========================================================================
+    // 🗝️ The key ring: the current key and the retired ones (#582 item 3)
+    // =========================================================================
+
+    /** The key file's name inside `_auth_keys`. The ONE place the name is written (the installer writes its own). */
+    public const KEY_FILE = 'enc.key';
+
+    /** The new key while a change is being made. Written only by KeyRotation. */
+    public const NEW_KEY_FILE = 'enc.key.new';
+
+    /** The protected file holding every key that has been replaced. Written only by KeyRotation. */
+    public const RETIRED_FILE = 'retired-keys.json';
+
+    /** A retired-keys file bigger than this is not read (it holds one short entry per change). */
+    private const RETIRED_FILE_MAX_BYTES = 1048576;
+
+    /**
+     * The keys, current first, in the form openOnceWithKey() uses; built once
+     * per request. EMPTY when there is no current key: with the key file gone
+     * nothing opens, as it always did, rather than the retired keys quietly
+     * standing in for a key file nobody can write with.
+     *
+     * @var list<array{key: string, fp: string, retired: bool}>|null
+     */
+    private static ?array $ring = null;
+
+    /** @return list<array{key: string, fp: string, retired: bool}> */
+    private static function keyRing(): array
+    {
+        if (self::$ring === null) {
+            self::$ring = [];
+            $current = self::keyFileContents();
+            if ($current !== null) {
+                self::$ring[] = [
+                    'key' => sodium_hex2bin(hash('sha256', $current)),
+                    'fp' => self::fingerprintOf($current), 'retired' => false,
+                ];
+                foreach (self::retiredKeys() as $old) {
+                    self::$ring[] = [
+                        'key' => sodium_hex2bin(hash('sha256', $old['contents'])),
+                        'fp' => $old['fp'], 'retired' => true,
+                    ];
+                }
+            }
+        }
+
+        return self::$ring;
+    }
+
+    /**
+     * ♻️ Forget the key worked out earlier in this request. KeyRotation calls
+     * it the moment it swaps the key file; a test calls it after changing one.
+     */
+    public static function resetKeyCache(): void
+    {
+        self::$key  = null;
+        self::$ring = null;
+    }
+
+    /**
+     * 🔖 The fingerprint of a key file's contents: the first 16 hex letters
+     * of their SHA-256. The ONLY form of a key the portal ever shows or logs.
+     * It tells two keys apart; it cannot be turned back into a key.
+     */
+    public static function fingerprintOf(string $contents): string
+    {
+        return substr(hash('sha256', $contents), 0, 16);
+    }
+
+    /** The fingerprint of the key in use, or null when there is none. */
+    public static function currentFingerprint(): ?string
+    {
+        $contents = self::keyFileContents();
+
+        return $contents === null ? null : self::fingerprintOf($contents);
+    }
+
+    /**
+     * 🗄️ The retired keys, oldest first, read afresh from the protected file.
+     * An entry that is damaged, or whose contents do not match its own
+     * fingerprint, is left out: a retired key that cannot be trusted is
+     * worth nothing and must not make a good one unreadable. Never throws.
+     *
+     * SENSITIVE: `contents` is a whole old key file. Keep it out of every
+     * page, log and message; only fingerprints are ever shown.
+     *
+     * @return list<array{fp: string, retiredAtUtc: string, contents: string}>
+     */
+    public static function retiredKeys(): array
+    {
+        try {
+            $path = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . self::RETIRED_FILE;
+            if (is_file($path) === false || is_readable($path) === false) {
+                return [];
+            }
+            $size = filesize($path);
+            if ($size === false || $size === 0 || $size > self::RETIRED_FILE_MAX_BYTES) {
+                return [];
+            }
+            $raw  = file_get_contents($path);
+            $data = $raw === false ? null : json_decode($raw, true);
+            if (is_array($data) === false || ($data['v'] ?? null) !== 1 || is_array($data['keys'] ?? null) === false) {
+                return [];
+            }
+            $out = [];
+            foreach ($data['keys'] as $entry) {
+                if (is_array($entry) === false || is_string($entry['b64'] ?? null) === false
+                    || is_string($entry['fp'] ?? null) === false) {
+                    continue;
+                }
+                $contents = base64_decode($entry['b64'], true);
+                if ($contents === false || $contents === '' || self::fingerprintOf($contents) !== $entry['fp']) {
+                    continue;
+                }
+                $out[] = [
+                    'fp' => $entry['fp'],
+                    'retiredAtUtc' => is_string($entry['retiredAtUtc'] ?? null) ? $entry['retiredAtUtc'] : '',
+                    'contents' => $contents,
+                ];
+            }
+
+            return $out;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * 🧰 Every key file's contents that could open something, current first:
+     * what a backup made with the "passphrase and key file" option is tried
+     * against when it is imported (a backup made before a key change carries
+     * the OLD key file's contents in its own key). Empty with no current key.
+     *
+     * @return list<string>
+     */
+    public static function keyRingContents(): array
+    {
+        $current = self::keyFileContents();
+        if ($current === null) {
+            return [];
+        }
+        $out = [$current];
+        foreach (self::retiredKeys() as $old) {
+            $out[] = $old['contents'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * 🔍 Which key opens this stored value (outer layer only), or null when
+     * none does. For KeyRotation's re-seal pass and the page's counts.
+     *
+     * @return array{fp: string, retired: bool}|null
+     */
+    public static function whichKeyOpens(string $stored): ?array
+    {
+        $found = self::openOnceWithKey($stored);
+
+        return $found === null ? null : ['fp' => $found['fp'], 'retired' => $found['retired']];
+    }
+
+    /** Does this stored value open ONLY with a retired key (so it needs re-sealing)? */
+    public static function sealedWithRetired(string $stored): bool
+    {
+        $which = self::whichKeyOpens($stored);
+
+        return $which !== null && $which['retired'] === true;
+    }
+
+    /**
+     * 📖 One layer opened with the key ring, for the two older helper
+     * functions in bootstrap.php (decrypt_setting() delegates here so that
+     * everything that reads a secret follows the key ring). null: not ours.
+     */
+    public static function openOneLayer(string $stored): ?string
+    {
+        return self::openOnce($stored);
     }
 
     /**

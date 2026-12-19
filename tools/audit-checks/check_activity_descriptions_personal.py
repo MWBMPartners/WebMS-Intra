@@ -185,6 +185,10 @@ PASS_THROUGH_ON_PURPOSE = {
     ("_apps/admin/maintenance/backup.php", "closure"):
         "`$record`, called only on this page, with table and snapshot names, "
         "counts and the restore's own outcome words",
+    ("_core/KeyRotation.php", "record"):
+        "`record`, private, called only inside KeyRotation with fixed sentences made of "
+        "numbers, a reason CODE and at most the first eight characters of a key "
+        "fingerprint - never a key and never a person's details",
 }
 
 # Statements pinned WHOLE, as text, where a description is built from a local

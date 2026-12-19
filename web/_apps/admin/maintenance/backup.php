@@ -107,6 +107,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\BackupArchive;
 use Portal\Core\DbBackup;
+use Portal\Core\EmergencyFilesBackup;
 use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Maintenance;
@@ -296,10 +297,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         //    before anything is closed, changed or deleted. See
         //    DbBackup::isSnapshotName() for the test and for what each
         //    action's own weaker test used to let through.
-        if (in_array($action, ['check_snapshot', 'restore_table', 'restore_full', 'delete'], true) === true
+        if ($action === 'delete_files_copy' && EmergencyFilesBackup::isCopyName($name) === false) {
+            $flash     = 'Missing or invalid file-copy name. Nothing was changed.';
+            $flashType = 'danger';
+            $action    = '';
+        } elseif (in_array($action, ['check_snapshot', 'restore_table', 'restore_full', 'delete'], true) === true
             && DbBackup::isSnapshotName($name) === false
         ) {
             $flash     = 'Missing or invalid snapshot name. Nothing was changed.';
+            $flashType = 'danger';
+            $action    = '';
+        } elseif (in_array($action, ['restore_full', 'delete', 'delete_files_copy'], true) === true
+            && hash_equals((string) $name, (string) $posted('confirmName')) === false
+        ) {
+            // ⌨️ TYPED CONFIRMATION, CHECKED HERE (#1226 round: iHymns checks its
+            //    typed word only in the browser, which anything can skip). The
+            //    administrator must type the backup's own name, which also shows
+            //    them WHICH backup they are about to use or remove.
+            $flash     = 'To go ahead, type the name of the snapshot exactly as shown (' . (string) $name . '). Nothing was changed.';
             $flashType = 'danger';
             $action    = '';
         } elseif ($action === 'restore_table' && DbBackup::isTableName($table) === false) {
@@ -320,6 +335,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash     = (string) DbBackup::wholeDatabaseOnlyReason((string) $table);
             $flashType = 'danger';
             $action    = '';
+        } elseif ($action === 'restore_full') {
+            // 🛟 A SAFETY COPY OF WHAT IS THERE NOW, TAKEN BEFORE ANYTHING IS
+            //    CLOSED OR REPLACED. A restore that fails changes nothing, but a
+            //    restore that SUCCEEDS with the wrong snapshot cannot be taken
+            //    back. iHymns only warns when its safety copy fails; the owner
+            //    chose to REFUSE here (19 December 2026): no way back is worse
+            //    than no restore. The copy is named in the success message.
+            $safetyCopy = $backup->snapshot('before-restore-of-' . (string) $name);
+            if ($safetyCopy['success'] !== true) {
+                $flash     = 'Nothing was restored: a safety copy of the current data could not be taken first, so there would be no way back. '
+                    . (string) ($safetyCopy['error'] ?? '');
+                $flashType = 'danger';
+                $action    = '';
+                $safetyCopy = null;
+            }
         }
 
         // ⏱️ Every action below can run for minutes on a large database.
@@ -616,6 +646,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $result['rows_restored'],
                     $notes
                 ));
+                if (is_array($safetyCopy ?? null) === true && isset($safetyCopy['directory']) === true) {
+                    $flash .= ' A copy of what was there before is kept as ' . basename((string) $safetyCopy['directory']) . '.';
+                }
                 $flashType = $notes === '' ? 'success' : 'warning';
                 // The three ways the restorer's own sign-in can end, each its
                 // own whole sentence, because what they can do next differs
@@ -745,8 +778,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($backup->deleteSnapshot($name) === true) {
                 $flash = sprintf('Snapshot %s deleted.', $name);
                 $flashType = 'success';
+            } elseif ($backup->isTheOnlyFinishedSnapshot((string) $name) === true) {
+                $flash = DbBackup::onlySnapshotWords();
+                $flashType = 'danger';
             } else {
                 $flash = sprintf('Could not delete %s.', $name);
+                $flashType = 'danger';
+            }
+        } elseif ($action === 'delete_files_copy') {
+            // 🗑️ One copy of the files made at an emergency shutdown (#1252). The class
+            //    refuses any name that is not exactly the shape it writes.
+            if (EmergencyFilesBackup::deleteCopy((string) $name) === true) {
+                $flash = 'The copy of the files was deleted.';
+                $flashType = 'success';
+                $record('BackupFilesCopyDeleted', 'A copy of the files made at an emergency shutdown was deleted.');
+            } else {
+                $flash = 'That copy of the files could not be deleted.';
                 $flashType = 'danger';
             }
         } elseif ($action === 'put_held_back' || $action === 'discard_held') {
@@ -1467,6 +1514,9 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="restore_full">
                 <input type="hidden" name="name" value="<?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?>">
+                <label class="form-label small mb-1" for="confirmRestoreName">To go ahead, type the snapshot's name: <code><?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?></code></label>
+                <input type="text" class="form-control form-control-sm mb-2" id="confirmRestoreName" name="confirmName" autocomplete="off" required spellcheck="false">
+                <p class="text-muted small">A copy of what is there now is taken first and kept; if that copy cannot be made, nothing is restored.</p>
                 <button type="submit" class="btn btn-danger btn-sm">
                     <i class="fa-solid fa-rotate-left me-1"></i> Restore ALL tables
                 </button>
@@ -1519,6 +1569,29 @@ $scheduleBadge    = $scheduleFrequency === 'off'
 
 <div class="card">
     <div class="card-body">
+        <?php $fileCopies = EmergencyFilesBackup::listCopies(); ?>
+        <?php if ($fileCopies !== []): ?>
+        <div class="alert alert-warning">
+            <h2 class="h5"><i class="fa-solid fa-file-zipper me-2"></i>Copies of the files (emergency shutdown)</h2>
+            <p class="small mb-2">
+                These zip files hold <strong>uploaded files such as receipts and safeguarding documents, and they are
+                NOT encrypted</strong>. Copy one somewhere safe over SFTP, then delete it here. Each one is removed
+                automatically after <?php echo (int) EmergencyFilesBackup::EXPIRES_AFTER_DAYS; ?> days
+                (when the scheduled backup job next runs).
+            </p>
+            <?php foreach ($fileCopies as $fileCopy): ?>
+                <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" value="delete_files_copy">
+                    <input type="hidden" name="name" value="<?php echo htmlspecialchars($fileCopy['name'], ENT_QUOTES, 'UTF-8'); ?>">
+                    <code><?php echo htmlspecialchars($fileCopy['name'], ENT_QUOTES, 'UTF-8'); ?></code>
+                    <span class="small"><?php echo htmlspecialchars(number_format($fileCopy['bytes'] / 1048576, 1) . ' MB, removed on ' . gmdate('j M Y', $fileCopy['expiresAt']) . ' (UTC)', ENT_QUOTES, 'UTF-8'); ?></span>
+                    <input type="text" class="form-control form-control-sm w-auto" name="confirmName" placeholder="type its name to delete" aria-label="Type the file name to delete it" autocomplete="off" required spellcheck="false" size="30">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                </form>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
         <h2 class="h5">Snapshots</h2>
         <?php if (count($snapshots) === 0): ?>
             <p class="text-muted mb-0">No snapshots yet. Click "Run snapshot now" to create the first one.</p>
@@ -1555,6 +1628,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="delete">
                                 <input type="hidden" name="name" value="<?php echo htmlspecialchars($snap['name'], ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="text" class="form-control form-control-sm d-inline-block w-auto mb-1" name="confirmName" placeholder="type its name to delete" aria-label="Type the snapshot's name to delete it" autocomplete="off" required spellcheck="false" size="22">
                                 <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
                             </form>
                         </div>

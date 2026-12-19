@@ -46,5 +46,28 @@ $check('backup keeps the uploads', EmergencyFilesBackup::isSkipped('_uploads') =
 $check('a similar name is not skipped', EmergencyFilesBackup::isSkipped('_backups2') === false);
 $check('the switch file name is .offline', Maintenance::EMERGENCY_FILE === '.offline');
 
+// 🧹 The copies expire (#1252).
+// The class reads PORTAL_ROOT, which this test sets to the temp folder, so the copies go under it.
+$real = sys_get_temp_dir() . DIRECTORY_SEPARATOR . '_backups';
+$hadFolder = is_dir($real);
+@mkdir($real, 0700, true);
+$old = $real . DIRECTORY_SEPARATOR . 'emergency-files-20200101-000000-aaaaaaaa.zip';
+$new = $real . DIRECTORY_SEPARATOR . 'emergency-files-20200102-000000-bbbbbbbb.zip';
+$odd = $real . DIRECTORY_SEPARATOR . 'emergency-files-notmine.zip';
+foreach ([$old, $new, $odd] as $p) {
+    file_put_contents($p, 'x');
+}
+touch($old, time() - (EmergencyFilesBackup::EXPIRES_AFTER_DAYS * 86400 + 60));
+touch($new, time() - 3600);
+touch($odd, time() - 90 * 86400);
+$check('a name that is not exactly ours is not a copy', EmergencyFilesBackup::isCopyName('emergency-files-notmine.zip') === false && EmergencyFilesBackup::isCopyName('../x.zip') === false && EmergencyFilesBackup::isCopyName(['a']) === false);
+$check('both our copies are listed, the odd file is not', count(EmergencyFilesBackup::listCopies()) === 2);
+$check('pruning removes the old copy only', EmergencyFilesBackup::pruneExpired() === 1 && is_file($old) === false && is_file($new) === true && is_file($odd) === true);
+$check('a copy can be deleted by name, and an odd file cannot', EmergencyFilesBackup::deleteCopy('emergency-files-20200102-000000-bbbbbbbb.zip') === true && is_file($new) === false && EmergencyFilesBackup::deleteCopy('emergency-files-notmine.zip') === false && is_file($odd) === true);
+@unlink($old); @unlink($new); @unlink($odd);
+if ($hadFolder === false) {
+    @rmdir($real);
+}
+
 echo $fail === 0 ? "\nAll checks passed.\n" : "\n$fail check(s) FAILED.\n";
 exit($fail === 0 ? 0 : 1);

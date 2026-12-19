@@ -336,7 +336,7 @@ LINE_ALLOWLIST: dict[tuple[str, int], tuple[str, str]] = {
     #    makes the breakage say "stale entry" rather than something mysterious
     #    — but it still has to be edited by hand each time. Worth replacing
     #    with a text-only entry one day; see the note in the run's report.
-    ("_core/DbBackup.php", 183): (
+    ("_core/DbBackup.php", 192): (
         "'tblEvents' => ['eventTimezone'],",
         "names tblEvents in the backup's list of removed columns; no row of any event is read on this line",
     ),

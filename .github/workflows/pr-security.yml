@@ -2154,6 +2154,15 @@ jobs:
         if: always()
         run: python3 -I tools/audit-checks/check_one_password_writer.py
 
+      # 🔁 The "choose a new password" mark has one setter and one clearer, both
+      #    in Auth.php (#582 item 2). Its own self-test plants each fault.
+      - name: 'One place sets and clears the choose-a-new-password mark (hard gate)'
+        id: one_must_choose_password_flag
+        if: always()
+        run: |
+          python3 -I tools/audit-checks/check_one_must_choose_password_flag.py
+          python3 -I tools/audit-checks/check_one_must_choose_password_flag.py --self-test
+
       # 🚪 A membership is switched off or on, and its leaving moment written, by
       #    ONE class (#934, D-211): `Portal\Core\Memberships`. A second writer
       #    would make "has this person left?" mean two things and could start a
@@ -2210,6 +2219,25 @@ jobs:
         id: no_float_money
         if: always()
         run: python3 -I tools/audit-checks/check_no_float_money.py
+
+      # 🔑 #582 item 3: changing the encryption key. Three hard gates, each
+      #    with its own --self-test run by the audit self-tests step (#919):
+      #    one writer of the key files (KeyRotation, plus the installer), one
+      #    reader (SecretSettings), and every sealed column in the re-seal list.
+      - name: 'Only KeyRotation writes the encryption key files (hard gate, #582)'
+        id: one_key_writer
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_key_writer.py
+
+      - name: 'Only SecretSettings reads the encryption key file (hard gate, #582)'
+        id: one_key_reader
+        if: always()
+        run: python3 -I tools/audit-checks/check_one_key_reader.py
+
+      - name: 'Every sealed column is in the key-change list (hard gate, #582)'
+        id: sealed_columns_listed
+        if: always()
+        run: python3 -I tools/audit-checks/check_sealed_columns_listed.py
 
       # 🧹 #1003: no call to a function PHP deprecates (asks PHP for the list;
       #    php -l exits 0 on a deprecation). Its own --self-test is found and

@@ -356,7 +356,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     try {
-        $unpacked = BackupArchive::unpack($sourceFile, $intoDir, $passphrase, $keyFile);
+        // 🔑 A backup made with "passphrase and key file" carries the key file
+        //    that was in use WHEN IT WAS MADE. After a key change (#582 item 3)
+        //    that is a retired key, so try the current key file first and then
+        //    each retired one. A wrong one fails cleanly (unpack() removes what
+        //    it started to write), so trying the next is safe. Only for that
+        //    kind of backup; a passphrase-only backup has one candidate: none.
+        $keyCandidates = $keyFile === null ? [null] : \Portal\Core\SecretSettings::keyRingContents();
+        if ($keyCandidates === []) {
+            $keyCandidates = [$keyFile];
+        }
+        $unpacked   = null;
+        $lastFailed = null;
+        foreach ($keyCandidates as $candidate) {
+            try {
+                $unpacked = BackupArchive::unpack($sourceFile, $intoDir, $passphrase, $candidate);
+                break;
+            } catch (\Throwable $attempt) {
+                $lastFailed = $attempt;
+            }
+        }
+        if ($unpacked === null) {
+            throw $lastFailed ?? new \RuntimeException('The backup could not be opened.');
+        }
     } catch (\Throwable $e) {
         if ($temporary !== '') {
             @unlink($temporary);

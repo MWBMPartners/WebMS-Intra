@@ -243,10 +243,13 @@ that also holds the tables' structure.
 ### 2.2 What to keep somewhere other than the server
 
 - A recent **full dump** of the database ([section 9](#9-the-second-kind-of-backup-a-full-dump)).
-- The three files in `_auth_keys/`: `auth_creds.php` (how to reach the
-  database), `enc.key` (unlocks every secret stored in the database) and
+- The files in `_auth_keys/`: `auth_creds.php` (how to reach the
+  database), `enc.key` (unlocks every secret stored in the database),
+  `retired-keys.json` (only once the encryption key has been changed on the
+  portal's own page: the old keys, which older backups still need) and
   `offsite.key` (unlocks the off-site copies). **Keep the files themselves**,
-  not text copied out of them.
+  not text copied out of them. After every key change take a fresh copy of
+  `enc.key` AND `retired-keys.json` together.
 - The `_uploads/` folder. Nothing in the portal copies it anywhere.
 - The off-site copy described in `docs/offsite-backup-setup.md`.
 
@@ -516,9 +519,11 @@ Not tested: we did not run a real upgrade that failed.
 
 ## 7. After a break-in
 
-**The portal has no button that signs everybody out, and none that makes
-everybody choose a new password.** The steps below are what works today.
-Do them in this order. The order is what stops you locking yourself out.
+**The portal now has a page for each** (a global administrator only):
+`/admin/maintenance/sign-everyone-out` (7.5) and
+`/admin/maintenance/force-new-passwords` (7.3). Each asks you to type a phrase
+before it does anything. The command-line and database steps below still work
+and are what to use when you cannot sign in at all. Do the steps in this order. The order is what stops you locking yourself out.
 
 ### 7.1 Close the portal
 
@@ -549,7 +554,20 @@ SELECT COUNT(*) AS password_accounts, SUM(passwordHash = '') AS now_unusable FRO
 
 *Tested (17).* The two numbers must be the same.
 
-What this does: nobody can sign in with a password until they have set a new
+**While you can still sign in, the page does this without touching a single
+password:** `/admin/maintenance/force-new-passwords` (type
+`MAKE EVERYONE CHOOSE A NEW PASSWORD`). Everybody who has a password is asked
+to choose a new one: a person who types their old, correct password is told to
+use "Forgot your password?" and is not signed in. Your own password is left
+alone so that you cannot lock yourself out. It leaves passkey, Microsoft and
+Google sign-ins untouched, and it needs the portal to be able to send e-mail
+(7.2) or an administrator to set each person's password. The SQL above is the
+harder version: it empties the stored passwords themselves, and it works when
+you cannot sign in. *The page was tested by the portal's own page test
+(`tools/sign-out-and-new-passwords-selftest.php`); it was not run on a live
+portal.*
+
+What the SQL does: nobody can sign in with a password until they have set a new
 one. What it does **not** do:
 
 - People who are signed in **stay** signed in. That is step 7.5.
@@ -610,6 +628,13 @@ If you are not signed in, it will not save, or the new password does not let
 you in, do [7.8](#78-no-administrator-can-get-in) instead.
 
 ### 7.5 Sign everybody out
+
+**The easy way, while you can still sign in:** open
+`/admin/maintenance/sign-everyone-out`, type `SIGN EVERYONE OUT` and press the
+button. Every sign-in ends, yours included; people sign in again. It does not
+close the portal and does not change any password. *Tested by the portal's own
+page test; not run on a live portal.* The steps below are for when you cannot
+sign in, or want to be sure about files on the server.
 
 The portal keeps each signed-in person in a small file on the server. Deleting
 the files signs everybody out, you included.
@@ -759,11 +784,28 @@ after `mysql -e` on a command line: the `$` signs would be changed.
 
 ### 7.9 Secrets and keys
 
-**The file `_auth_keys/enc.key`.** The portal has no tool that changes this
-key. **Do not replace the file by hand.** Everything stored with the old key
-becomes unreadable at once: every integration's secret, and every person's
-two-factor sign-in. Putting the old file back makes it readable again.
-*Tested (18).*
+**The file `_auth_keys/enc.key`.** A global administrator changes this key on
+the portal's own page, **Admin, Maintenance, Encryption key**
+(`/admin/maintenance/encryption-key`). The page takes a database backup first
+(and refuses if it cannot), asks for a fresh sign-in and a typed phrase, makes
+a random new key, keeps the old one in `_auth_keys/retired-keys.json` (so older
+backups still open), and re-seals every stored secret with the new key. It
+shows only a fingerprint, never a key. **Do not replace the file by hand.**
+Everything stored with the old key becomes unreadable at once: every
+integration's secret, and every person's two-factor sign-in. Putting the old
+file back makes it readable again. There is no swap-back button: the way back
+is the safety backup together with the retired key. *Tested by
+`tools/encryption-key-selftest.php` and `tools/encryption-key-pages-selftest.php`;
+a real crash half way, and two administrators pressing at once, were not run.*
+
+**If the key itself leaked** (a copy of `enc.key` was read): change the key,
+then press "Delete" on the retired key's line so that the leaked key no longer
+exists on the server, and make new secrets at each outside service (steps below):
+re-sealing protects the stored copies, not a secret the intruder already read.
+What the key does NOT cover (the page lists these too): password hashes and
+backup codes (one-way), webhook signing secrets, API keys, the database login,
+the off-site key, web push encryption, and backups already made (they carry
+values under the key of their own day, which the retired key opens).
 
 What to do instead, after a break-in:
 
@@ -1032,7 +1074,8 @@ somebody who has a command line.
 Use the off-site copy, if you set one up (`docs/offsite-backup-setup.md`).
 
 1. Get the portal's files back onto a server. *Your host.*
-2. Put your safe copies of `auth_creds.php`, `enc.key` and `offsite.key` back
+2. Put your safe copies of `auth_creds.php`, `enc.key`, `retired-keys.json`
+   (if the key was ever changed on the portal's page) and `offsite.key` back
    into `_auth_keys/`.
 3. Fetch the newest file from your destination into the portal's `_backups`
    folder. It is named `upgrade-YYYYMMDD-HHMMSS.tar.gz.enc`. One of:

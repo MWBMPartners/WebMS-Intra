@@ -529,6 +529,7 @@ $settingKeys = [
     'fileLinks.enabled' => '1', 'fileLinks.microsoft.clientID' => 'ms-client-id', 'fileLinks.microsoft.clientSecret' => 'ms-client-secret',
     'fileLinks.google.clientID' => 'g-client-id', 'fileLinks.google.clientSecret' => 'g-client-secret',
     'fileLinks.google.apiKey' => 'g-api-key', 'fileLinks.google.appID' => 'g-app-id',
+    'fileLinks.mode' => 'named', 'fileLinks.wideAcknowledged' => '0', 'fileLinks.orgMode' => '',
 ];
 $savedSettings = [];
 foreach ($settingKeys as $key => $value) {
@@ -796,6 +797,75 @@ $beforeRefresh = (string) one('SELECT `refreshTokenEnc` AS r FROM `tblFileLinkAc
 $probe = req($admin, 'GET', '/documents/link/google');
 $afterRefresh = (string) one('SELECT `refreshTokenEnc` AS r FROM `tblFileLinkAccount` WHERE `userID` = ? AND `provider` = ?', 'is', [ADMIN, 'google'])['r'];
 ok('F08 a refresh that brings no new refresh token still leaves one stored', $probe['status'] === 200 && $afterRefresh !== '' && $afterRefresh !== $beforeRefresh);
+
+// =============================================================================
+// G. HOW FAR PEOPLE MAY REACH (#1251, D-266)
+// =============================================================================
+head('G. The three modes, the warning, and an organisation that may only narrow');
+$modeNow = static fn (): string => (string) (one('SELECT `settingValue` AS v FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', ['fileLinks.mode'])['v'] ?? '');
+$saveFiles = static function (array $fields) use ($admin): array {
+    $page = req($admin, 'GET', '/admin/integrations/files');
+    return req($admin, 'POST', '/admin/integrations/files/save', array_merge(['csrf_token' => token($page['body']), 'enabled' => '1', 'msClientID' => 'ms-client-id', 'msTenant' => 'common', 'gClientID' => 'g-client-id', 'gApiKey' => 'g-api-key', 'gAppID' => 'g-app-id'], $fields));
+};
+$connectScope = static function (string $provider) use ($admin): string {
+    $go = req($admin, 'GET', '/account/integrations/files/connect?provider=' . $provider);
+    parse_str((string) parse_url($go['location'], PHP_URL_QUERY), $q);
+    return $go['status'] === 302 ? (string) ($q['scope'] ?? ('NO-SCOPE ' . $go['location'])) : 'REFUSED';
+};
+$activityCount = static fn (string $type): int => (int) one('SELECT COUNT(*) AS n FROM `tblActivityLogs` WHERE `activityType` = ?', 's', [$type])['n'];
+
+ok('G01 the shipped default is "named", with no acknowledgement', $modeNow() === 'named' && (string) one('SELECT `settingValue` AS v FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL', 's', ['fileLinks.wideAcknowledged'])['v'] === '0');
+
+// A wide choice without the tick is refused and writes nothing.
+$r = $saveFiles(['mode' => 'wide']);
+ok('G02 "wide" without the warning ticked is refused and nothing changes', $modeNow() === 'named' && str_contains($r['body'] . $r['head'], '') === true && $r['status'] === 302);
+$r = $saveFiles(['mode' => 'nonsense']);
+ok('G03 an unknown mode is refused', $modeNow() === 'named');
+
+// Wide WITH the tick: stored, logged, and the wider scope is what a person is sent to Microsoft and Google for.
+$before = $activityCount('FileLinksModeChanged');
+$saveFiles(['mode' => 'wide', 'wideAck' => '1']);
+ok('G04 "wide" with the warning ticked is stored with its acknowledgement and logged once', $modeNow() === 'wide' && $activityCount('FileLinksModeChanged') === $before + 1);
+$gMs = $connectScope('microsoft');
+$gGo = $connectScope('google');
+ok('G05 in wide mode Microsoft and Google are asked for the wider read permissions', str_contains($gMs, 'Files.Read.All') && $gGo === 'https://www.googleapis.com/auth/drive.readonly', $gMs . ' | ' . $gGo);
+
+// A connection made BEFORE the change (narrow scopes) must not be used in wide mode: the person has to agree again.
+$row = one('SELECT `accountID` FROM `tblFileLinkAccount` WHERE `userID` = ? AND `provider` = ?', 'is', [ADMIN, 'microsoft']);
+if ($row !== null) {
+    $browse = req($admin, 'GET', '/documents/link/microsoft');
+    ok('G06 a connection made with the narrow permission is not used in wide mode (nobody is browsed with a token that was never given the wider permission)', str_contains($browse['body'], 'Pat Example') === false || str_contains($browse['body'], 'connect again') === true || str_contains($browse['body'], 'could not') === true, 'HTTP ' . $browse['status']);
+}
+
+// "wide" with no acknowledgement row set to 1 counts as "named", whatever the mode row says.
+q('UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = ? AND `siteID` IS NULL', 'ss', ['0', 'fileLinks.wideAcknowledged']);
+ok('G07 the word "wide" without the acknowledgement counts for nothing: the narrow permission is asked for', $connectScope('microsoft') === 'Files.Read offline_access');
+q('UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = ? AND `siteID` IS NULL', 'ss', ['1', 'fileLinks.wideAcknowledged']);
+
+// An organisation may be narrower than the installation, never wider.
+$orgRow = static fn (): ?string => one('SELECT `settingValue` AS v FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ?', 'si', ['fileLinks.orgMode', $site])['v'] ?? null;
+$orgSave = static function (string $choice) use ($admin): array {
+    $page = req($admin, 'GET', '/admin/integrations/files');
+    return req($admin, 'POST', '/admin/integrations/files/save', ['csrf_token' => token($page['body']), 'section' => 'org', 'orgMode' => $choice]);
+};
+$orgSave('named');
+ok('G08 under a wide installation the organisation may choose "named", and its people are then asked for the narrow permission', $orgRow() === 'named' && $connectScope('microsoft') === 'Files.Read offline_access');
+$orgSave('links');
+ok('G09 the organisation may choose "links": nobody can connect, and no account page offers a company', $orgRow() === 'links' && str_starts_with($connectScope('microsoft'), 'NO-SCOPE') === true
+    && str_contains(req($admin, 'GET', '/account/integrations/files')['body'], 'integrations/files/connect?provider=microsoft') === false);
+$orgSave('');
+ok('G10 an empty choice deletes the organisation\'s row, so it follows the installation again', $orgRow() === null && str_contains($connectScope('microsoft'), 'Files.Read.All'));
+$saveFiles(['mode' => 'named']);
+$orgSave('wide');
+ok('G11 an organisation asking for something WIDER than the installation is refused, with no row written and the refusal recorded', $orgRow() === null && $activityCount('FileLinksOrgModeRefused') >= 1);
+q('INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`, `updatedAt`) VALUES (?, ?, 0, ?, NOW())', 'ssi', ['fileLinks.orgMode', 'wide', $site]);
+ok('G12 even a "wide" row put there by other means cannot widen the installation: the narrow permission is asked for', $connectScope('microsoft') === 'Files.Read offline_access');
+q('DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ?', 'si', ['fileLinks.orgMode', $site]);
+
+// An ordinary member cannot change any of it.
+$m = req($member, 'POST', '/admin/integrations/files/save', ['csrf_token' => 'x', 'mode' => 'links']);
+ok('G13 an ordinary member cannot change the mode', $modeNow() === 'named' && in_array($m['status'], [302, 400, 403, 404], true));
+q('UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = ? AND `siteID` IS NULL', 'ss', ['0', 'fileLinks.wideAcknowledged']);
 
 // =============================================================================
 // E. WHAT THE PORTAL SAID TO THE OUTSIDE

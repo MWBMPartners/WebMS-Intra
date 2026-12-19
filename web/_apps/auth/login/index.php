@@ -185,6 +185,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorMsg = t('auth.signin_unavailable');
         } elseif ($waitMinutes > 0) {
             $errorMsg = t((int) $waitMinutes === 1 ? 'auth.too_many_attempts_one' : 'auth.too_many_attempts', ['minutes' => $waitMinutes]);
+        } elseif (Auth::localMustChooseNewPassword() === true) {
+            // 🔁 The password was RIGHT but an administrator has asked everybody
+            //    to choose a new one (#582 item 2). Said only after a correct
+            //    password, so it gives a stranger nothing.
+            $errorMsg = t('auth.must_choose_new_password');
         } else {
             $errorMsg = t('auth.invalid_credentials');
         }

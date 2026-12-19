@@ -320,7 +320,10 @@ appended with its real date and a note that it was added later.
 | [D-262](262-directory-sync-can-make-accounts-only-when-a-person-presses-the-button.md) | 2026-12-18 | D-262 · The directory sync can make accounts, but only when a person presses a button | in force |
 | [D-263](263-sign-in-groups-can-be-forbidden-for-the-whole-installation.md) | 2026-12-18 | D-263 · Sign-in groups can be forbidden for the whole installation | in force |
 | [D-264](264-test-sign-in-button-on-the-microsoft-and-google-guides.md) | 2026-12-18 | D-264 · A "Test sign-in" button on the Microsoft 365 and Google guides | in force |
+| [D-265](265-backups-need-a-typed-name-a-safety-copy-and-a-last-copy.md) | 2026-12-19 | D-265 · Backups: a typed name, a safety copy first, never delete the last copy, and the emergency file copy expires | in force |
+| [D-266](266-company-libraries-are-chosen-by-the-installation-with-ample-warnings.md) | 2026-12-19 | D-266 · How people link files from company SharePoint libraries and shared drives | in force |
+| [D-267](267-changing-the-encryption-key-is-a-guarded-admin-page.md) | 2026-12-19 | D-267 · Changing the encryption key is a guarded administrator page | in force |
 
-*264 decisions. This index is checked against the folder by
+*267 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

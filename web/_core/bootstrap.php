@@ -265,15 +265,9 @@ if (function_exists('encrypt_setting') === false) {
      */
     function portal_key_file_contents(): ?string
     {
-        $keyPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key';
-        // is_file() first: is_readable() says yes to a folder, and reading one
-        // gives nothing at all plus a PHP notice on every request.
-        if (is_file($keyPath) === false || is_readable($keyPath) === false) {
-            return null;
-        }
-        $contents = file_get_contents($keyPath);
-
-        return ($contents === false || $contents === '') ? null : $contents;
+        // One reader of the key file (#582 item 3): SecretSettings, which
+        // also holds the retired keys. The test described above lives there.
+        return \Portal\Core\SecretSettings::keyFileContents();
     }
 
     /**
@@ -293,7 +287,7 @@ if (function_exists('encrypt_setting') === false) {
             // that is there and empty.
             throw new \RuntimeException(
                 'Encryption key file is missing, is empty or cannot be read: '
-                . PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key'
+                . PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . \Portal\Core\SecretSettings::KEY_FILE
             );
         }
 
@@ -328,23 +322,14 @@ if (function_exists('encrypt_setting') === false) {
             return '';
         }
 
-        // 🔓 Split nonce from ciphertext
-        $nonce  = substr($bin, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-        $cipher = substr($bin, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-
-        // No key (see portal_key_file_contents()): nothing can be opened.
-        $keyFile = portal_key_file_contents();
-        if ($keyFile === null) {
-            return '';
-        }
-
-        // 🔑 Derive the same key used during encryption
-        $keyHash = hash('sha256', $keyFile);
-        $key     = sodium_hex2bin($keyHash);
-
-        // 🔓 Attempt decryption - returns false if tampered or wrong key
-        $plain = sodium_crypto_secretbox_open($cipher, $nonce, $key);
-        if ($plain === false) {
+        // 🔓 Open it with the key ring: the current key, then each retired
+        //    one (#582 item 3). SecretSettings is the one place that does it,
+        //    so everything that reads a secret through this helper (Auth,
+        //    MailQueue, Zoom, the licence keys) follows a key change. It
+        //    never throws; "no key", a wrong key and a damaged value all
+        //    answer '' as before.
+        $plain = \Portal\Core\SecretSettings::openOneLayer($encoded);
+        if ($plain === null) {
             return '';
         }
 

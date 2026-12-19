@@ -50,6 +50,7 @@ return [
     'auth.username_or_email'        => 'Enw Defnyddiwr neu E-bost',
     'auth.password'                 => 'Cyfrinair',
     'auth.forgot_password'          => 'Wedi anghofio\'ch cyfrinair?',
+    'auth.must_choose_new_password' => 'Roedd eich cyfrinair yn gywir, ond mae gweinyddwr wedi gofyn i bawb ddewis un newydd. Defnyddiwch "Wedi anghofio\'ch cyfrinair?" isod i ddewis cyfrinair newydd, yna mewngofnodwch. Os byddwch yn mewngofnodi gyda passkey, Microsoft neu Google, nid oes dim wedi newid i chi.',
     'auth.forgot_password_title'    => 'Anghofio Cyfrinair',
     'auth.reset_password_title'     => 'Ailosod Cyfrinair',
     'auth.sign_in_with_ms365'       => 'Mewngofnodi gyda Microsoft 365',

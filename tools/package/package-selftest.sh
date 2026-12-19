@@ -526,6 +526,7 @@ PLANTED_BY_THE_CHECK=(
     "login|_core/auth_creds.php.txt" "login|_core/auth_creds.old.php" "login|_apps/_auth_keys_copy/creds.php"
     "login|public_html/_auth_keys/db.php" "txt|public_html/_backups/portal-2026-09-13.sql"
     "txt|public_html/_uploads/member-photo.jpg" "key|_core/_auth_keys/enc.key.old"
+    "key|_auth_keys/retired-keys.json" "txt|_core/retired-keys.json"
     $'txt|_core/secret.key\n|_core/secret.key\\n' "txt|_core/x.key |_core/x.key '" "txt|_core/x.key.|_core/x.key.'"
     "txt|_core/co:lon.txt" 'txt|_core/back\slash.txt|_core/back\\slash.txt'
 )

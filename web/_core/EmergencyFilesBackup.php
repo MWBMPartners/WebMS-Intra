@@ -47,6 +47,75 @@ final class EmergencyFilesBackup
         return in_array($firstSegment, self::SKIPPED_FOLDERS, true);
     }
 
+    /** A copy is removed by itself after this many days (the owner, 19 December 2026, #1252). */
+    public const EXPIRES_AFTER_DAYS = 7;
+
+    /** The only name a copy has: the same shape create() writes. Nothing else is ever listed or deleted. */
+    public const NAME_PATTERN = '/^emergency-files-\d{8}-\d{6}-[0-9a-f]{8}\.zip$/';
+
+    /** Is this the name of one of our copies? */
+    public static function isCopyName(mixed $name): bool
+    {
+        return is_string($name) === true && preg_match(self::NAME_PATTERN, $name) === 1;
+    }
+
+    /**
+     * The copies on the server, newest first. A copy holds uploaded files
+     * (receipts, safeguarding documents), is NOT encrypted, and is not part of
+     * a database backup, so the Backup page lists each one and can remove it.
+     *
+     * @return array<int, array{name: string, bytes: int, madeAt: int, expiresAt: int}>
+     */
+    public static function listCopies(): array
+    {
+        $folder = rtrim(PORTAL_ROOT, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_backups';
+        $found  = [];
+        foreach (glob($folder . DIRECTORY_SEPARATOR . 'emergency-files-*.zip') ?: [] as $path) {
+            $name = basename($path);
+            if (self::isCopyName($name) === false || is_link($path) === true || is_file($path) === false) {
+                continue;
+            }
+            $madeAt  = (int) (filemtime($path) ?: 0);
+            $found[] = [
+                'name'      => $name,
+                'bytes'     => (int) (filesize($path) ?: 0),
+                'madeAt'    => $madeAt,
+                'expiresAt' => $madeAt + self::EXPIRES_AFTER_DAYS * 86400,
+            ];
+        }
+        usort($found, static fn (array $x, array $y): int => $y['madeAt'] <=> $x['madeAt']);
+
+        return $found;
+    }
+
+    /** Remove one copy by name. A link is never followed and any other name is refused. */
+    public static function deleteCopy(string $name): bool
+    {
+        if (self::isCopyName($name) === false) {
+            return false;
+        }
+        $path = rtrim(PORTAL_ROOT, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_backups' . DIRECTORY_SEPARATOR . $name;
+        if (is_file($path) === false && is_link($path) === false) {
+            return false;
+        }
+
+        return @unlink($path);
+    }
+
+    /** Remove every copy older than EXPIRES_AFTER_DAYS. Returns how many went. */
+    public static function pruneExpired(?int $now = null): int
+    {
+        $now  = $now ?? time();
+        $gone = 0;
+        foreach (self::listCopies() as $copy) {
+            if ($copy['expiresAt'] <= $now && self::deleteCopy($copy['name']) === true) {
+                $gone++;
+            }
+        }
+
+        return $gone;
+    }
+
     /**
      * @return array{success: bool, file: string, files: int, bytes: int, error: string}
      */

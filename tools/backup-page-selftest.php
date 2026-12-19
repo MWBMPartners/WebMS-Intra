@@ -242,6 +242,18 @@ function bps_portAnswers(int $port): bool
 function bps_request(string $jar, string $method, string $path, ?array $post = null): array
 {
     global $bps, $password, $child;
+    // The page now wants the snapshot's own name typed for a whole restore and for a delete, and
+    // checks it on the server. Every press in this file means to confirm, so the name is added
+    // unless a check supplies its own `confirmName` (an empty or wrong one) to prove the refusal.
+    if ($method === 'POST' && $path === '/admin/maintenance/backup' && is_array($post) === true
+        && in_array($post['action'] ?? '', ['restore_full', 'delete'], true) === true
+        && is_string($post['name'] ?? null) === true && array_key_exists('confirmName', $post) === false
+        && ($post['_noConfirmName'] ?? false) !== true
+    ) {
+        $post['confirmName'] = $post['name'];
+    }
+    // A check proving "no name typed at all" sets this marker; it is never sent.
+    unset($post['_noConfirmName']);
     if (($bps['resignDue'] ?? false) === true) {
         // A whole restore ended every session (#1137); see below.
         $bps['resignDue'] = false;
@@ -332,6 +344,31 @@ function bps_press(string $jar, array $fields, ?string $tokenInstead = null): ar
     $page  = bps_request($jar, 'GET', '/admin/maintenance/backup');
     $token = $tokenInstead ?? bps_token($page['body']);
     return bps_request($jar, 'POST', '/admin/maintenance/backup', array_merge(['csrf_token' => $token], $fields));
+}
+
+/**
+ * Move EVERY finished snapshot out of the backups folder, into a folder of this run's own, and
+ * back. A whole restore now takes a safety copy first, so by the middle of this file there are
+ * several finished snapshots, not the one or two the older sections were written around. The
+ * sections that need "only an unfinished folder" or "no snapshot at all" set them all aside.
+ */
+function bps_setAsideAllFinished(): void
+{
+    global $backups, $child;
+    @mkdir($child . '/set-aside-all', 0750);
+    foreach (glob($backups . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        if (is_file($dir . '/_manifest.json') === true) {
+            rename($dir, $child . '/set-aside-all/' . basename($dir));
+        }
+    }
+}
+
+function bps_putBackAllFinished(): void
+{
+    global $backups, $child;
+    foreach (glob($child . '/set-aside-all/*', GLOB_ONLYDIR) ?: [] as $dir) {
+        rename($dir, $backups . '/' . basename($dir));
+    }
 }
 
 /** The types of the activity-log lines written since the mark, oldest first. */
@@ -757,8 +794,10 @@ brs_check(
     substr($health, (int) strpos($health, 'Backups'), 200)
 );
 // With ONLY the unfinished folder left, nothing may call that a backup.
-rename($backups . '/' . $good, $child . '/set-aside-good');
-rename($backups . '/' . $bad, $child . '/set-aside-bad');
+bps_setAsideAllFinished();
+if (is_dir($backups . '/' . $bad) === true) {
+    rename($backups . '/' . $bad, $child . '/set-aside-bad');
+}
 $fresh = bps_request($jar['root'], 'GET', '/admin/maintenance/backup-check')['body'];
 brs_check(
     str_contains(bps_text($fresh), 'CRITICAL — No finished snapshot found') === true,
@@ -771,7 +810,11 @@ brs_removeFolder($backups . '/' . $unfinished);
 bps_settle();
 
 echo "\nG. Names sent from a browser\n";
-rename($child . '/set-aside-good', $backups . '/' . $good);
+bps_putBackAllFinished();
+// $bad stays out, as it always did.
+if (is_dir($backups . '/' . $bad) === true) {
+    rename($backups . '/' . $bad, $child . '/set-aside-bad');
+}
 // Things OUTSIDE the backups folder that must survive, and things inside it
 // that are not snapshots.
 mkdir($child . '/outside', 0750);
@@ -941,7 +984,7 @@ if (brs_check($count === 1, 'the fault is planted in the scratch copy of the cla
         brs_check($same === true, 'the database is as it should be: ' . ($action === 'check_snapshot' ? 'identical' : 'every value as the snapshot held it, which is how it stood'), brs_differences($state, brs_fingerprint()));
     }
 }
-rename($backups . '/' . $good, $child . '/set-aside-good');
+bps_setAsideAllFinished();
 
 echo "\nF. The upgrade page\n";
 // One made-up migration that does nothing, so the upgrade page has something waiting.
@@ -3455,6 +3498,65 @@ brs_check(
 );
 bps_settle();
 brs_removeFolder($backups . '/' . $qSnap5);
+
+// =============================================================================
+// R. The typed name: a whole restore or a delete with the name missing, empty
+//    or wrong changes nothing, and the right name still works
+// =============================================================================
+echo "\nR. Typed name for a whole restore and for a delete\n";
+// The earlier sections ended every session; sign Rae in again for this one.
+$rJar = $child . '/jar-root-r.txt';
+// The last restore above put back a snapshot in which she is not a global administrator.
+Brs::$writer->query('UPDATE `tblUsers` SET `isRootAdmin` = 1, `isActive` = 1 WHERE `userID` = ' . BPS_ROOT);
+$qSignIn($rJar, 'root');
+// The earlier sections have used up and removed their snapshots, so take a fresh
+// one through the page: it is the spare this section tries to delete.
+// A second one is taken first so that the one deleted is never the ONLY finished snapshot
+// (which the page refuses to delete, and which has its own check elsewhere).
+$rSaid1 = bps_message(bps_press($rJar, ['action' => 'snapshot_now'])['body']);
+sleep(1);
+$rBeforeList = array_map('basename', glob($backups . '/upgrade-*', GLOB_ONLYDIR) ?: []);
+$rAns2  = bps_press($rJar, ['action' => 'snapshot_now']);
+$rSaid2 = bps_message($rAns2['body']) . ' [HTTP ' . $rAns2['status'] . ': ' . substr(bps_text($rAns2['body']), 0, 160) . ']';
+$rNew    = array_values(array_diff(array_map('basename', glob($backups . '/upgrade-*', GLOB_ONLYDIR) ?: []), $rBeforeList));
+$rName   = (string) ($rNew[0] ?? '');
+$rFolder = $backups . '/' . $rName;
+$good    = $rName !== '' ? $rName : $good;
+brs_check($rName !== '' && is_file($rFolder . '/_manifest.json') === true, 'R00 premise: a fresh finished snapshot exists to delete', implode(', ', $rNew) . ' | ' . $rSaid1 . ' | ' . $rSaid2);
+bps_settle();
+$rBefore = brs_fingerprint();
+foreach (['missing' => ['_noConfirmName' => true], 'empty' => ['confirmName' => ''], 'wrong' => ['confirmName' => $rName . 'x'], 'another snapshot\'s' => ['confirmName' => 'upgrade-20000101-000000']] as $words => $extra) {
+    bps_newLines();
+    $said = bps_message(bps_press($rJar, array_merge(['action' => 'restore_full', 'name' => $rName], $extra))['body']);
+    brs_check(
+        str_starts_with($said, '[success]') === false && isset(bps_newLines()['BackupRestored']) === false,
+        'R01 a whole restore with the name ' . $words . ' is refused and nothing is restored',
+        $said
+    );
+    $said = bps_message(bps_press($rJar, array_merge(['action' => 'delete', 'name' => $rName], $extra))['body']);
+    brs_check(is_dir($rFolder) === true && str_starts_with($said, '[success]') === false, 'R02 a delete with the name ' . $words . ' is refused and the folder is still there', $said);
+}
+bps_settle();
+brs_checkSame($rBefore, 'R03 after all eight refusals the database is exactly as it was');
+$said = bps_message(bps_press($rJar, ['action' => 'delete', 'name' => $rName])['body']);
+clearstatcache();
+brs_check(is_dir($rFolder) === false, 'R04 with the right name the same delete works', $said);
+// The last finished snapshot is never deleted, even with the right name typed. Imported
+// backups ("imported-...") are finished snapshots too, so every folder counts.
+$rEvery = static fn (): array => array_values(array_filter(array_map('basename', glob($backups . '/*', GLOB_ONLYDIR) ?: []), static fn (string $n): bool => is_file($backups . '/' . $n . '/_manifest.json')));
+clearstatcache();
+$rAll = $rEvery();
+sort($rAll);
+$rLast = (string) array_pop($rAll);
+foreach ($rAll as $rOne) {
+    bps_press($rJar, ['action' => 'delete', 'name' => $rOne]);
+}
+clearstatcache();
+$rFinished = $rEvery();
+$said = bps_message(bps_press($rJar, ['action' => 'delete', 'name' => $rLast])['body']);
+clearstatcache();
+brs_check(count($rFinished) === 1 && is_dir($backups . '/' . $rLast) === true && str_starts_with($said, '[success]') === false, 'R05 the only finished snapshot is not deleted, even with its right name typed', $said . ' | finished before the last press: ' . implode(',', $rFinished));
+bps_settle();
 
 // =============================================================================
 $failed = Brs::$proofOk === false;

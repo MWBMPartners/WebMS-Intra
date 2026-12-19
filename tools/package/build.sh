@@ -305,6 +305,19 @@ VERSION="$(sed -n "s/^return '\([^']*\)';.*/\1/p" "$STAGE/_core/version.php")"
 PACKAGE_VERSION="$VERSION"
 [[ -n "$TAG" ]] && PACKAGE_VERSION="${TAG#v}"
 
+# 🧹 THE SERVICE WORKER'S CACHE NAME FOLLOWS THE PACKAGE (#1249). sw.js keeps the
+#    pages' stylesheet and script in a browser store named by CACHE_VERSION, and a
+#    browser only drops the old store when that name changes. It used to be raised
+#    by hand, and an update that forgot left the OLD portal.css in use (the pilot
+#    showed both logos at once). Every package now names its store after its own
+#    version and commit, so no update can leave an old one behind. check-package.py
+#    (G1) allows this ONE edit to sw.js and requires it to be exactly this value.
+SW_FILE="$STAGE/$STAFF_WEB_FOLDER/sw.js"
+if [[ -f "$SW_FILE" ]]; then
+    grep -q "^var CACHE_VERSION = 'portal-[A-Za-z0-9._-]*';\$" "$SW_FILE" || stop "sw.js has no 'var CACHE_VERSION = ...;' line to name after this package"
+    sed -i.bak "s/^var CACHE_VERSION = 'portal-[A-Za-z0-9._-]*';\$/var CACHE_VERSION = 'portal-${PACKAGE_VERSION}-${SHORT}';/" "$SW_FILE" && rm -f "$SW_FILE.bak"
+fi
+
 # NO .channel FILE IS WRITTEN INTO A PACKAGE. Until 13 October 2026 this step
 # wrote one, so unpacking a newer package over an installation REPLACED that
 # installation's own word with the package's: a test copy given a live package
