@@ -54,6 +54,21 @@
       "type": "integer",
       "minimum": 1
     },
+    "files": {
+      "description": "The organisations' uploaded logo pictures held in this snapshot, keyed by the file's name inside the snapshot (always 'logo_' then the 32-letter-and-digit name, then the picture's own ending). Each entry records the file's size in bytes and its SHA-256, which a restore checks BEFORE changing anything. Absent when the installation had no uploaded logo, and in every snapshot written before 19 December 2026 (#1226), which a restore leaves the logo folder alone for.",
+      "$comment": "FOR MAINTAINERS. Added 19 December 2026 (#1226), still form 2 and deliberately NOT in 'required', for the reasons given above for 'whole_database': an older snapshot does not carry it and must still validate and restore. Only files matching OrganisationLogo::NAME_PATTERN are ever copied. A restore writes them back AFTER the database is permanent and never deletes a logo that is on disk.",
+      "type": "object",
+      "propertyNames": { "pattern": "^logo_[a-f0-9]{32}\\.(png|jpg|webp|svg)$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bytes", "sha256"],
+        "properties": {
+          "bytes": { "description": "The file's size in bytes.", "type": "integer", "minimum": 0 },
+          "sha256": { "description": "The file's SHA-256, 64 lower-case letters and digits.", "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    },
     "tables": {
       "description": "One entry per table in the snapshot, keyed by the table's name. Only tables whose names start with tbl are copied.",
       "type": "object",

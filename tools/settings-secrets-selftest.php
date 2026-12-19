@@ -2174,6 +2174,22 @@ ok(
 $keyBack = upgrade($global);
 ok('With the key file back, the next Upgrade encrypts it', ($keyBack['lists']['encrypted'] ?? null) === ['translation.deepl.apiKey'] && unseal((string) row('translation.deepl.apiKey')['settingValue']) === $S['up8'], json_encode($keyBack['lists']));
 
+// How many lock waits the server shows right now. MySQL says so in
+// performance_schema.data_lock_waits; MariaDB has no such table and says it in
+// information_schema.INNODB_LOCK_WAITS, so ask each in turn rather than
+// letting this test die on the engine it was not written for.
+function lockWaitCount(): int
+{
+    foreach (['performance_schema.data_lock_waits', 'information_schema.INNODB_LOCK_WAITS'] as $table) {
+        try {
+            return (int) one('SELECT COUNT(*) AS n FROM ' . $table)['n'];
+        } catch (\Throwable $e) {
+            continue;
+        }
+    }
+    return 0;
+}
+
 // Somebody saves a setting while the upgrade is in the middle of its work.
 // This test holds that row's lock, so the upgrade has to wait at exactly that
 // row; the new value is then saved, and the upgrade is let go.
@@ -2196,7 +2212,7 @@ $sawWaiting = false;
 $until      = microtime(true) + 90;
 do {
     curl_multi_exec($raceMulti, $raceRunning);
-    $sawWaiting = (int) one('SELECT COUNT(*) AS n FROM performance_schema.data_lock_waits')['n'] > 0;
+    $sawWaiting = lockWaitCount() > 0;
     if ($sawWaiting === false) {
         usleep(100000);
     }

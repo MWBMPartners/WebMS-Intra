@@ -248,9 +248,12 @@ function bps_request(string $jar, string $method, string $path, ?array $post = n
     if ($method === 'POST' && $path === '/admin/maintenance/backup' && is_array($post) === true
         && in_array($post['action'] ?? '', ['restore_full', 'delete'], true) === true
         && is_string($post['name'] ?? null) === true && array_key_exists('confirmName', $post) === false
+        && ($post['_noConfirmName'] ?? false) !== true
     ) {
         $post['confirmName'] = $post['name'];
     }
+    // A check proving "no name typed at all" sets this marker; it is never sent.
+    unset($post['_noConfirmName']);
     if (($bps['resignDue'] ?? false) === true) {
         // A whole restore ended every session (#1137); see below.
         $bps['resignDue'] = false;
@@ -3464,6 +3467,34 @@ brs_check(
 );
 bps_settle();
 brs_removeFolder($backups . '/' . $qSnap5);
+
+// =============================================================================
+// R. The typed name: a whole restore or a delete with the name missing, empty
+//    or wrong changes nothing, and the right name still works
+// =============================================================================
+echo "\nR. Typed name for a whole restore and for a delete\n";
+$rFolder = $backups . '/upgrade-20990101-000000';
+exec('cp -r ' . escapeshellarg($backups . '/' . $good) . ' ' . escapeshellarg($rFolder));
+$rName   = basename($rFolder);
+brs_check(is_dir($rFolder) === true, 'R00 premise: a spare finished copy of a snapshot exists to delete', $rFolder);
+bps_settle();
+$rBefore = brs_fingerprint();
+foreach (['missing' => ['_noConfirmName' => true], 'empty' => ['confirmName' => ''], 'wrong' => ['confirmName' => $rName . 'x'], 'another snapshot\'s' => ['confirmName' => $good]] as $words => $extra) {
+    bps_newLines();
+    $said = bps_message(bps_press($jar['root'], array_merge(['action' => 'restore_full', 'name' => $rName], $extra))['body']);
+    brs_check(
+        str_starts_with($said, '[success]') === false && isset(bps_newLines()['BackupRestored']) === false,
+        'R01 a whole restore with the name ' . $words . ' is refused and nothing is restored',
+        $said
+    );
+    $said = bps_message(bps_press($jar['root'], array_merge(['action' => 'delete', 'name' => $rName], $extra))['body']);
+    brs_check(is_dir($rFolder) === true && str_starts_with($said, '[success]') === false, 'R02 a delete with the name ' . $words . ' is refused and the folder is still there', $said);
+}
+bps_settle();
+brs_checkSame($rBefore, 'R03 after all eight refusals the database is exactly as it was');
+$said = bps_message(bps_press($jar['root'], ['action' => 'delete', 'name' => $rName])['body']);
+brs_check(is_dir($rFolder) === false, 'R04 with the right name the same delete works', $said);
+bps_settle();
 
 // =============================================================================
 $failed = Brs::$proofOk === false;

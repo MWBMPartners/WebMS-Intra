@@ -22,6 +22,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Backups: your organisations' uploaded logos are now inside every backup and come back when it is restored (older backups have none, and restoring one leaves your logos alone).
 - A global administrator can now change the portal's encryption key from Admin, Maintenance, Encryption key. It takes a database backup first, asks for a fresh sign-in and a typed phrase, keeps the old key in a protected file and re-seals every stored secret. Keep a fresh copy of both key files afterwards.
 - A global administrator can now sign everybody out in one step, and can make everybody who signs in with a password choose a new one first (Admin, Maintenance); people who use a passkey, Microsoft or Google are not affected.
 - Backups: putting a whole backup back, or deleting one, now needs the backup's name typed in; a safety copy is taken first and the restore stops if it cannot be made; the only finished backup cannot be deleted.

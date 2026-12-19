@@ -148,6 +148,15 @@ use RuntimeException;
 
 class DbBackup
 {
+    /**
+     * The one shape of an uploaded logo's file name. A COPY of
+     * OrganisationLogo::NAME_PATTERN, on purpose: this class loads on its own
+     * (the backup job and the self-tests have no autoloader), so it cannot
+     * reach that class. Proof 33 of tools/backup-restore-selftest.php fails if
+     * the two ever differ.
+     */
+    public const LOGO_NAME_PATTERN = '/\A[a-f0-9]{32}\.(png|jpg|webp|svg)\z/';
+
     /** The form this release writes. A manifest with no `format` is form 1. */
     public const FORMAT = 2;
 
@@ -2316,6 +2325,15 @@ class DbBackup
             // key (one written before snapshots looked) cannot say.
             $manifest['unlisted_values'] = $unlisted;
 
+            // 🖼️ The organisations' uploaded logos (#1226). A logo is a file on
+            //    disk and the database holds only its name, so a snapshot of the
+            //    tables alone brought back a logo name pointing at nothing.
+            //    Copied BEFORE the manifest, which marks the snapshot finished.
+            [$logoFiles, $logoWarnings] = $this->copyLogosInto($dir);
+            if ($logoFiles !== []) {
+                $manifest['files'] = $logoFiles;
+            }
+
             // 📝 The manifest is what marks a snapshot FINISHED, so it is
             //    written last, under another name, and then renamed. A rename
             //    happens all at once: the manifest is either wholly there or
@@ -2338,6 +2356,9 @@ class DbBackup
             $finished = true;
             $warning  = self::unlistedWarning($unlisted);
             $warnings = $warning === '' ? [] : [$warning];
+            foreach ($logoWarnings as $oneLogoWarning) {
+                $warnings[] = $oneLogoWarning;
+            }
             // 🧊 SAY IT HERE TOO, not only in the manifest. Nobody reads a
             //    manifest until the day they need the backup, which is the one
             //    day this is no use to them.
@@ -4021,6 +4042,14 @@ class DbBackup
             return $fail('This snapshot contains no tables. Nothing has been changed.');
         }
 
+        // 🖼️ Logos the snapshot carries (#1226): refuse BEFORE anything is
+        //    changed when one is damaged, so a restore never ends half-done
+        //    for want of a picture.
+        $logoProblem = $this->logoFilesProblem($dir, $manifest);
+        if ($logoProblem !== '') {
+            return $fail($logoProblem . ' Nothing has been changed.');
+        }
+
         // ---------------------------------------------------------------
         // 🛡️ IS THIS REALLY A WHOLE SNAPSHOT?
         //
@@ -4582,6 +4611,15 @@ class DbBackup
             $this->putTimeZoneBack($zoneWas);
         }
 
+        // 🖼️ Only a real restore puts the logo files back, and only AFTER the
+        //    database is permanent: the files are copies of what the snapshot
+        //    held, written beside whatever is there, never deleting anything.
+        if ($dryRun === false) {
+            foreach ($this->putLogosBack($dir, $manifest) as $oneLogoWarning) {
+                $warnings[] = $oneLogoWarning;
+            }
+        }
+
         return [
             'success'              => true,
             'tables_restored'      => $tablesDone,
@@ -4593,6 +4631,130 @@ class DbBackup
             'sessions_ended'       => $sessionsEnded,
             'connection_closed'    => false,
         ];
+    }
+
+    /** Where the organisations' uploaded logos live: beside the backups folder, never typed in. */
+    private function logoFolder(): string
+    {
+        return dirname($this->backupsRoot) . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'brand';
+    }
+
+    /** The one shape of logo file name (OrganisationLogo's), or '' when that class is not loaded. */
+    private function logoNameOk(string $name): bool
+    {
+        return preg_match(self::LOGO_NAME_PATTERN, $name) === 1;
+    }
+
+    /**
+     * 🖼️ Copy every uploaded logo into the snapshot folder, as `logo_<name>`.
+     *
+     * A snapshot folder holds flat files only, so the name gets a prefix and no
+     * subfolder. Each copy is checked by its SHA-256, written into the manifest.
+     * A logo that cannot be copied is a WARNING, not a failure: one unreadable
+     * picture must not stop the nightly database backup, but the page says so.
+     *
+     * @return array{0: array<string, array{bytes: int, sha256: string}>, 1: list<string>}
+     */
+    private function copyLogosInto(string $dir): array
+    {
+        $files    = [];
+        $warnings = [];
+        $source   = $this->logoFolder();
+        if (is_dir($source) === false) {
+            return [$files, $warnings];
+        }
+        $items = scandir($source);
+        if ($items === false) {
+            return [$files, ['The logo folder could not be read, so no logos are in this snapshot.']];
+        }
+        $failed = 0;
+        foreach ($items as $item) {
+            $path = $source . DIRECTORY_SEPARATOR . $item;
+            if ($this->logoNameOk($item) === false || is_link($path) === true || is_file($path) === false) {
+                continue;
+            }
+            $target = $dir . DIRECTORY_SEPARATOR . 'logo_' . $item;
+            if (copy($path, $target) === false || is_file($target) === false) {
+                $failed++;
+                @unlink($target);
+                continue;
+            }
+            $hash = hash_file('sha256', $target);
+            if ($hash === false || $hash !== hash_file('sha256', $path)) {
+                $failed++;
+                @unlink($target);
+                continue;
+            }
+            $files['logo_' . $item] = ['bytes' => (int) filesize($target), 'sha256' => $hash];
+        }
+        if ($failed > 0) {
+            $warnings[] = $failed . ' uploaded logo file(s) could not be copied into this snapshot, so a restore of it will not bring them back.';
+        }
+        return [$files, $warnings];
+    }
+
+    /**
+     * 🖼️ Does every logo the manifest names exist in the snapshot, with the
+     * recorded size and fingerprint, and a name this portal would write?
+     * '' means yes (or there are none); otherwise a sentence.
+     *
+     * @param array<string, mixed> $manifest
+     */
+    private function logoFilesProblem(string $dir, array $manifest): string
+    {
+        $listed = $manifest['files'] ?? [];
+        if (is_array($listed) === false) {
+            return 'This snapshot\'s list of logo files is damaged.';
+        }
+        foreach ($listed as $name => $fact) {
+            $name = (string) $name;
+            if (str_starts_with($name, 'logo_') === false || $this->logoNameOk(substr($name, 5)) === false || is_array($fact) === false) {
+                return 'This snapshot names a logo file this portal would never write.';
+            }
+            $path = $dir . DIRECTORY_SEPARATOR . $name;
+            if (is_file($path) === false || is_link($path) === true
+                || hash_file('sha256', $path) !== (string) ($fact['sha256'] ?? '')
+            ) {
+                return 'A logo file in this snapshot is missing or does not match its fingerprint.';
+            }
+        }
+        return '';
+    }
+
+    /**
+     * 🖼️ Write the snapshot's logo files back, after the database is permanent.
+     * Never deletes; writes a temporary name and renames, so a half-written
+     * picture is never served.
+     *
+     * @param array<string, mixed> $manifest
+     * @return list<string> Warnings.
+     */
+    private function putLogosBack(string $dir, array $manifest): array
+    {
+        $listed = $manifest['files'] ?? [];
+        if (is_array($listed) === false || $listed === []) {
+            return [];
+        }
+        $target = $this->logoFolder();
+        if (is_dir($target) === false && mkdir($target, 0750, true) === false && is_dir($target) === false) {
+            return ['The logo folder could not be made, so the ' . count($listed) . ' logo file(s) in the snapshot were not put back.'];
+        }
+        $failed = 0;
+        foreach (array_keys($listed) as $name) {
+            $name = (string) $name;
+            $real = substr($name, 5);
+            if ($this->logoNameOk($real) === false) {
+                $failed++;
+                continue;
+            }
+            $to  = $target . DIRECTORY_SEPARATOR . $real;
+            $tmp = $to . '.part';
+            if (copy($dir . DIRECTORY_SEPARATOR . $name, $tmp) === false || rename($tmp, $to) === false) {
+                @unlink($tmp);
+                $failed++;
+            }
+        }
+        return $failed === 0 ? [] : [$failed . ' logo file(s) could not be put back. The database is restored; upload those logos again.'];
     }
 
     /**

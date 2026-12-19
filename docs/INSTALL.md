@@ -397,8 +397,9 @@ or by typing its address.
    choose Download, or Compress and then download the result), and keep it with every backup of the database. It
    holds `enc.key`, which every password and key saved in the portal's Settings is encrypted with. A database
    restored without it loses every one of them. **If you later upload a logo for your organisation, it is a file in
-   `_uploads/brand/` and is not in a database backup:** copy that folder too when you move the portal to another
-   server.
+   `_uploads/brand/`. The portal's own backups (Admin, Maintenance, Backup) now carry it and put it back on a
+   restore, but a database export made in your hosting panel does not:** copy that folder too when you move the
+   portal to another server that way.
 2. **Sign in** with the administrator's e-mail address and password. The installer's last page has a button to
    the sign-in page; so does the portal's plain address.
 3. **Check your organisation's name, country, currency and time zone.** The installer set the name you typed at

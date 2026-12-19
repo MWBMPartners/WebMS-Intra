@@ -159,6 +159,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/../web/_core/DbBackup.php';
+require __DIR__ . '/../web/_core/OrganisationLogo.php';
 
 use Portal\Core\DbBackup;
 
@@ -5801,6 +5802,89 @@ function brs_proof32(): void
     Brs::$writer->query('DELETE FROM `tblUsers` WHERE `userID` IN (970901, 970902)');
 }
 
+/**
+ * PROOF 33 (#1226). Uploaded logos travel with a snapshot.
+ *
+ * A logo is a file; the database holds only its name. Before this, a restore
+ * onto a fresh server brought back a name pointing at nothing.
+ *
+ * A. a snapshot copies each well-named logo as `logo_<name>` and lists it in
+ *    the manifest's `files` with its size and SHA-256; a badly named file and
+ *    a link are NOT copied;
+ * B. a real restore puts a deleted logo back, byte for byte, and deletes
+ *    nothing that is there;
+ * C. a rehearsal writes no file;
+ * D. a logo file damaged inside the snapshot is refused BEFORE the database is
+ *    touched;
+ * E. a snapshot with no `files` (an older one) leaves the logo folder alone.
+ *
+ * WHAT IT CANNOT SHOW: a disk that fills part-way through putting the files back.
+ */
+function brs_proof33(): void
+{
+    $backup  = brs_backup('p33');
+    brs_check(DbBackup::LOGO_NAME_PATTERN === \Portal\Core\OrganisationLogo::NAME_PATTERN, 'the backup\'s copy of the logo name pattern is the same as OrganisationLogo\'s');
+    $folder  = Brs::$root . '/_uploads/brand';
+    if (is_dir($folder) === false) {
+        mkdir($folder, 0750, true);
+    }
+    $name    = str_repeat('ab', 16) . '.png';
+    $other   = str_repeat('cd', 16) . '.svg';
+    $bytes   = "\x89PNG-proof33-" . random_bytes(24);
+    file_put_contents($folder . '/' . $name, $bytes);
+    file_put_contents($folder . '/' . $other, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    file_put_contents($folder . '/notes.txt', 'not a logo');
+    $taken = $backup->snapshot('proof 33');
+    if (brs_check($taken['success'] === true, 'a snapshot is taken with logos on disk', brs_say($taken)) === false) {
+        return;
+    }
+    $dir      = (string) $taken['directory'];
+    $manifest = json_decode((string) file_get_contents($dir . '/_manifest.json'), true);
+    $files    = (array) ($manifest['files'] ?? []);
+    brs_check(
+        array_keys($files) === ['logo_' . $name, 'logo_' . $other]
+        && is_file($dir . '/logo_' . $name) === true && is_file($dir . '/logo_notes.txt') === false
+        && ($files['logo_' . $name]['sha256'] ?? '') === hash('sha256', $bytes) && ($files['logo_' . $name]['bytes'] ?? -1) === strlen($bytes),
+        'A. both logos are copied and listed with size and fingerprint; the stray text file is not',
+        brs_say($files)
+    );
+
+    unlink($folder . '/' . $name);
+    file_put_contents($folder . '/' . str_repeat('ef', 16) . '.png', 'newer logo');
+    $rehearsal = $backup->restoreAll($dir, true);
+    brs_check($rehearsal['success'] === true && is_file($folder . '/' . $name) === false, 'C. a rehearsal writes no logo file', brs_say($rehearsal));
+
+    // D: damage the copy inside the snapshot.
+    $good = (string) file_get_contents($dir . '/logo_' . $name);
+    file_put_contents($dir . '/logo_' . $name, $good . 'x');
+    $refused = $backup->restoreAll($dir, false);
+    brs_check(
+        $refused['success'] === false && str_contains((string) $refused['error'], 'logo') === true && str_contains((string) $refused['error'], 'Nothing has been changed') === true && is_file($folder . '/' . $name) === false,
+        'D. a damaged logo inside the snapshot is refused before anything changes',
+        brs_say($refused)
+    );
+    file_put_contents($dir . '/logo_' . $name, $good);
+
+    $back = $backup->restoreAll($dir, false);
+    brs_check(
+        $back['success'] === true && (string) @file_get_contents($folder . '/' . $name) === $bytes
+        && is_file($folder . '/' . str_repeat('ef', 16) . '.png') === true && glob($folder . '/*.part') === [],
+        'B. the deleted logo is back byte for byte, the newer one is still there, no temporary file is left',
+        brs_say($back)
+    );
+
+    // E: an older snapshot (no files) must not touch the folder.
+    unset($manifest['files']);
+    file_put_contents($dir . '/_manifest.json', json_encode($manifest));
+    unlink($folder . '/' . $name);
+    $old = $backup->restoreAll($dir, false);
+    brs_check($old['success'] === true && is_file($folder . '/' . $name) === false, 'E. a snapshot with no logo list leaves the logo folder alone', brs_say($old));
+
+    foreach (glob($folder . '/*') ?: [] as $one) {
+        unlink($one);
+    }
+}
+
 $proofs = [
     1  => ['Imported calendar events with awkward raw bytes (#577)', 'brs_proof1', false],
     2  => ['Rows that point at rows of their own table (#578)', 'brs_proof2', false],
@@ -5829,6 +5913,7 @@ $proofs = [
     30 => ['This month\'s translation counters are not put back by a restore (#801)', 'brs_proof30', false],
     31 => ['A snapshot taken before migration 290 puts no remembered map answer back (#1037, D-183)', 'brs_proof31', false],
     32 => ['A whole restore moves every account\'s sign-in number, so every session ends (#1137)', 'brs_proof32', false],
+    33 => ['Uploaded logos travel with a snapshot and are checked before a restore (#1226)', 'brs_proof33', false],
     // These four need the large table, so they run together at the end.
     5  => ['A large table under a fixed memory limit (#579)', 'brs_proof5', true],
     7  => ['A snapshot that fails or is killed is never counted as a backup', 'brs_proof7', true],
