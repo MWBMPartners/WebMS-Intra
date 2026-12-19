@@ -2303,7 +2303,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 //    installSecretsThisKeyCannotOpen() and warned about on the
                 //    finish page and the last page (#1193).
                 $error = 'These files were not connected and nothing has been changed. This portal keeps saved passwords and keys '
-                       . 'locked with its key file, and there is no key file here. Copy enc.key from the old copy\'s _auth_keys '
+                       . 'locked with its key file, and there is no key file here. Copy enc.key (and retired-keys.json, if the old copy has one) from the old copy\'s _auth_keys '
                        . 'folder into this copy\'s _auth_keys folder, or tick the box to start with a new key.';
             }
         }
@@ -4864,7 +4864,7 @@ header('X-Robots-Tag: noindex, nofollow');
                 <div class="alert alert-warning" id="install-finish-wrong-key">
                     <strong>The key file here may be the wrong one.</strong>
                     It does not open <?php echo $finishCannotOpen === 1 ? '1 of the passwords or keys' : (int) $finishCannotOpen . ' of the passwords and keys'; ?> this portal has saved. That usually means it is another copy&rsquo;s <code>enc.key</code>.
-                    Replace <code>enc.key</code> in this copy&rsquo;s <code>_auth_keys</code> folder with the one from the old copy, then reload this page: this message goes when the file is right.
+                    Replace <code>enc.key</code> in this copy&rsquo;s <code>_auth_keys</code> folder with the one from the old copy (and copy <code>retired-keys.json</code> too if the old copy has one: it holds earlier keys that older saved values may still need), then reload this page: this message goes when the files are right.
                     You can finish as it is, but <?php echo $finishCannotOpen === 1 ? 'that one' : 'those'; ?> will not work until the right file is there or somebody types <?php echo $finishCannotOpen === 1 ? 'it' : 'them'; ?> in again in Settings.
                 </div>
                 <?php endif; ?>
@@ -4872,11 +4872,11 @@ header('X-Robots-Tag: noindex, nofollow');
                 <div class="alert alert-warning" id="install-finish-key">
                     <?php if ($finishSecrets > 0): ?>
                     <strong>This portal keeps <?php echo $finishSecrets === 1 ? '1 saved password or key' : $finishSecrets . ' saved passwords and keys'; ?> locked with its key file.</strong>
-                    Copy the file <code>enc.key</code> from the old copy&rsquo;s <code>_auth_keys</code> folder into this copy&rsquo;s <code>_auth_keys</code> folder, then reload this page.
+                    Copy the file <code>enc.key</code>, and <code>retired-keys.json</code> if there is one, from the old copy&rsquo;s <code>_auth_keys</code> folder into this copy&rsquo;s <code>_auth_keys</code> folder, then reload this page.
                     If that file is lost, tick the box: the portal will start with a new key, and <?php echo $finishSecrets === 1 ? 'it' : 'each of those ' . $finishSecrets; ?> will have to be typed in again in Settings.
                     <?php else: ?>
                     <strong>This portal may keep saved passwords and keys locked with its key file.</strong> The installer could not count them.
-                    Copy the file <code>enc.key</code> from the old copy&rsquo;s <code>_auth_keys</code> folder into this copy&rsquo;s <code>_auth_keys</code> folder, then reload this page.
+                    Copy the file <code>enc.key</code>, and <code>retired-keys.json</code> if there is one, from the old copy&rsquo;s <code>_auth_keys</code> folder into this copy&rsquo;s <code>_auth_keys</code> folder, then reload this page.
                     If that file is lost, tick the box: the portal will start with a new key, and anything locked with the old one will have to be typed in again in Settings.
                     <?php endif; ?>
                     <div class="form-check mt-2">

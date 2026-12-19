@@ -633,6 +633,16 @@ function maintenance_health_probes(\mysqli $db): array
             ];
         } elseif ($keyFileNote !== '') {
             $probes['Stored secrets'] = ['state' => 'warn', 'label' => 'Key file needs a look', 'detail' => trim($keyFileNote)];
+        } elseif (($stillRetired = \Portal\Core\KeyRotation::stillOnRetiredKeys($db)) > 0) {
+            // 🔑 A third state (#582 item 3): readable, but not yet sealed with the
+            //    CURRENT key (a key change that stopped part way, or a database
+            //    restored from before one). A warning, never "unreadable".
+            $probes['Stored secrets'] = [
+                'state'  => 'warn',
+                'label'  => sprintf('%d still use a retired key', $stillRetired),
+                'detail' => sprintf('%d stored values are still sealed with a retired encryption key. They can be read, but deleting that key would lose them. '
+                    . 'Open Admin, Maintenance, Encryption key and press Finish.', $stillRetired),
+            ];
         } else {
             $probes['Stored secrets'] = ['state' => 'ok', 'label' => 'Readable', 'detail' => 'Every stored secret is encrypted and can be read.'];
         }

@@ -243,10 +243,13 @@ that also holds the tables' structure.
 ### 2.2 What to keep somewhere other than the server
 
 - A recent **full dump** of the database ([section 9](#9-the-second-kind-of-backup-a-full-dump)).
-- The three files in `_auth_keys/`: `auth_creds.php` (how to reach the
-  database), `enc.key` (unlocks every secret stored in the database) and
+- The files in `_auth_keys/`: `auth_creds.php` (how to reach the
+  database), `enc.key` (unlocks every secret stored in the database),
+  `retired-keys.json` (only once the encryption key has been changed on the
+  portal's own page: the old keys, which older backups still need) and
   `offsite.key` (unlocks the off-site copies). **Keep the files themselves**,
-  not text copied out of them.
+  not text copied out of them. After every key change take a fresh copy of
+  `enc.key` AND `retired-keys.json` together.
 - The `_uploads/` folder. Nothing in the portal copies it anywhere.
 - The off-site copy described in `docs/offsite-backup-setup.md`.
 
@@ -781,11 +784,28 @@ after `mysql -e` on a command line: the `$` signs would be changed.
 
 ### 7.9 Secrets and keys
 
-**The file `_auth_keys/enc.key`.** The portal has no tool that changes this
-key. **Do not replace the file by hand.** Everything stored with the old key
-becomes unreadable at once: every integration's secret, and every person's
-two-factor sign-in. Putting the old file back makes it readable again.
-*Tested (18).*
+**The file `_auth_keys/enc.key`.** A global administrator changes this key on
+the portal's own page, **Admin, Maintenance, Encryption key**
+(`/admin/maintenance/encryption-key`). The page takes a database backup first
+(and refuses if it cannot), asks for a fresh sign-in and a typed phrase, makes
+a random new key, keeps the old one in `_auth_keys/retired-keys.json` (so older
+backups still open), and re-seals every stored secret with the new key. It
+shows only a fingerprint, never a key. **Do not replace the file by hand.**
+Everything stored with the old key becomes unreadable at once: every
+integration's secret, and every person's two-factor sign-in. Putting the old
+file back makes it readable again. There is no swap-back button: the way back
+is the safety backup together with the retired key. *Tested by
+`tools/encryption-key-selftest.php` and `tools/encryption-key-pages-selftest.php`;
+a real crash half way, and two administrators pressing at once, were not run.*
+
+**If the key itself leaked** (a copy of `enc.key` was read): change the key,
+then press "Delete" on the retired key's line so that the leaked key no longer
+exists on the server, and make new secrets at each outside service (steps below):
+re-sealing protects the stored copies, not a secret the intruder already read.
+What the key does NOT cover (the page lists these too): password hashes and
+backup codes (one-way), webhook signing secrets, API keys, the database login,
+the off-site key, web push encryption, and backups already made (they carry
+values under the key of their own day, which the retired key opens).
 
 What to do instead, after a break-in:
 
@@ -1054,7 +1074,8 @@ somebody who has a command line.
 Use the off-site copy, if you set one up (`docs/offsite-backup-setup.md`).
 
 1. Get the portal's files back onto a server. *Your host.*
-2. Put your safe copies of `auth_creds.php`, `enc.key` and `offsite.key` back
+2. Put your safe copies of `auth_creds.php`, `enc.key`, `retired-keys.json`
+   (if the key was ever changed on the portal's page) and `offsite.key` back
    into `_auth_keys/`.
 3. Fetch the newest file from your destination into the portal's `_backups`
    folder. It is named `upgrade-YYYYMMDD-HHMMSS.tar.gz.enc`. One of:

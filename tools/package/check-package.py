@@ -508,6 +508,10 @@ DENY = [
     (r"(^|/)_backups[^/]*(/|$)", "the folder that holds database backups, or a copy of it"),
     (r"(^|/)[^/]*auth_creds[^/]*$", "the database login, or a copy of it"),
     (r"(^|/)enc\.key[^/]*$", "the encryption key, or a copy of it"),
+    # 🔑 #582 item 3: the retired keys file KeyRotation keeps in _auth_keys. The
+    # _auth_keys rule above already refuses its folder; this one refuses a copy
+    # of the file left anywhere else.
+    (r"(^|/)retired-keys[^/]*$", "the retired encryption keys, or a copy of them"),
     # ".env", ".env.local", ".env-backup", ".envrc" ...
     (r"(^|/)\.env[^/]*$", "an environment file, which usually holds passwords"),
     # ... and "prod.env", "prod.env.bak". The approved design had "\.env$";

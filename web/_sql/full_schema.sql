@@ -4651,8 +4651,8 @@ CREATE TABLE IF NOT EXISTS `tblZoomAccount` (
     `userID`               INT          DEFAULT NULL,
     `zoomUserId`           VARCHAR(100) NOT NULL,
     `zoomAccountEmail`     VARCHAR(255) DEFAULT NULL,
-    `refreshTokenEnc`      TEXT         NOT NULL,
-    `accessTokenEnc`       TEXT         DEFAULT NULL,
+    `refreshTokenEnc`      TEXT         NOT NULL COMMENT 'Sealed with the installation''s key (encrypt_setting()); re-sealed when the key is changed (KeyRotation)',
+    `accessTokenEnc`       TEXT         DEFAULT NULL COMMENT 'Sealed with the installation''s key (encrypt_setting()); re-sealed when the key is changed (KeyRotation)',
     `accessTokenExpiresAt` DATETIME     DEFAULT NULL,
     `scopes`               VARCHAR(500) DEFAULT NULL,
     `createdAt`            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -13042,3 +13042,11 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 INSERT INTO `tblMigrations` (`filename`) VALUES ('492_sign_out_and_force_password_pages.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 491_encryption_key_page.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/maintenance/encryption-key',      'admin/maintenance/encryption-key.php',      1),
+    ('admin/maintenance/encryption-key/save', 'admin/maintenance/encryption-key-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('491_encryption_key_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

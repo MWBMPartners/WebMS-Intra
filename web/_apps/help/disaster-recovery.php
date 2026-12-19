@@ -160,9 +160,13 @@ must-know shortcuts.</p>
             and make everybody choose a new password
             (<a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/force-new-passwords'), ENT_QUOTES, 'UTF-8'); ?>">New passwords for everybody</a>)</strong>
             &mdash; section&nbsp;7 gives the steps for when you cannot sign in, some of which need a command line on the server.
-            <strong>Do not replace <code>_auth_keys/enc.key</code> by hand.</strong> Nothing
-            re-encrypts what it protects, so every integration's secret and every person's
-            two-factor sign-in becomes unreadable the moment you swap it, and only putting
+            <strong>Do not replace <code>_auth_keys/enc.key</code> by hand.</strong> A
+            global administrator changes it safely on
+            <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/encryption-key'), ENT_QUOTES, 'UTF-8'); ?>">Encryption key</a>
+            (it makes a backup first and keeps the old key in <code>retired-keys.json</code>:
+            keep a fresh copy of both files away from the server). Swapping the file by hand
+            makes every integration's secret and every person's
+            two-factor sign-in unreadable, and only putting
             the old file back makes them readable again. Make a new secret at each outside
             service instead, cancel the old one, and type the new one into that service's
             page under

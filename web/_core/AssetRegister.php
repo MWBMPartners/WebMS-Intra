@@ -1065,13 +1065,19 @@ class AssetRegister
      */
     private static function saltedHash(string $value): string
     {
-        $keyPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'enc.key';
-        // 🛟 Fall back to the portal version string when the key file isn't
-        //    readable (e.g. very early in the installer flow) — still a
+        // 🔑 The key file is asked of SecretSettings, the one reader of it
+        //    (#582 item 3: it used to be read here too, a second copy of a
+        //    test that also has to know about retired keys). Changing the
+        //    installation's encryption key changes this salt, so a scan's
+        //    stored hash no longer matches a new scan from the same device;
+        //    the page that changes the key says so.
+        // 🛟 Fall back to the portal version string when there is no key
+        //    (e.g. very early in the installer flow) — still a
         //    per-codebase-version salt rather than an unsalted hash, and
         //    this path should never be hit in a fully-installed portal.
-        $salt = is_readable($keyPath) === true
-            ? (string) file_get_contents($keyPath)
+        $keyContents = SecretSettings::keyFileContents();
+        $salt = $keyContents !== null
+            ? $keyContents
             : (defined('PORTAL_VERSION') ? (string) PORTAL_VERSION : 'webms-intra');
         return hash('sha256', $salt . '|' . $value);
     }

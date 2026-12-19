@@ -864,6 +864,34 @@ class Geocoder
     }
 
     /**
+     * 🗑️ Empty every remembered HOME position (#582 item 3, the owner's
+     * decision of 19 December 2026), and answer how many rows went.
+     *
+     * WHY: a home's cache key is the address fingerprinted with the
+     * installation's secret key (homeCacheKey()). When that key is changed,
+     * every such key stops matching anything: the rows could no longer be
+     * found by `rememberedKeysFor()`, so a person's erasure request would
+     * have left their remembered position behind with nobody able to reach
+     * it. Forgetting them costs one fresh look-up each; a public place's row
+     * (a venue, the organisation) is a plain hash that does not change and
+     * is NOT touched.
+     *
+     * Like forgetRemembered(), THIS THROWS: a key change that believes the
+     * rows are gone when they are not would say so on the page.
+     */
+    public static function forgetAllHomeEntries(\mysqli $db): int
+    {
+        $stmt = $db->prepare("DELETE FROM `tblGeocodeCache` WHERE `addressKind` = 'home'");
+        if ($stmt === false || $stmt->execute() === false) {
+            throw new \RuntimeException('the remembered home positions could not be deleted');
+        }
+        $gone = (int) $stmt->affected_rows;
+        $stmt->close();
+
+        return $gone;
+    }
+
+    /**
      * @return array{lat: float, lng: float, formatted: ?string, source: string}|null
      */
     private static function cacheGet(string $hash): ?array
