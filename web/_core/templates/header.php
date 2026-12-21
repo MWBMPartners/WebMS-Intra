@@ -274,6 +274,13 @@ header("Content-Security-Policy: default-src 'self'; "
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+    <?php
+    // 🔐 The key that locks a browser-side draft (#1263 M27, D-273). EMPTY (the
+    //    tag is still printed) for a visitor or a kiosk browser: the script reads
+    //    "present but empty" as "nobody may keep a draft here" and erases every
+    //    draft it finds. The key is never the session id (FormKeep::draftKey()).
+    ?>
+    <meta name="portal-draft-key" content="<?php echo htmlspecialchars(\Portal\Core\FormKeep::draftKeyNow(), ENT_QUOTES, 'UTF-8'); ?>">
 <?php if (Site::pathPrefix() !== ''): ?>
     <meta name="portal-base" content="<?php echo htmlspecialchars($portalBaseAddress, ENT_QUOTES, 'UTF-8'); ?>">
 <?php endif; ?>

@@ -5381,6 +5381,19 @@ class Auth
 <script nonce="' . $nonceAttr . '">
 (function () {
     "use strict";
+    // 💾 Saved drafts (#1263 M27, D-273): signing out erases every draft this
+    //    browser holds for the portal. portal-form-keep.js does the same when
+    //    the sign-out button is pressed and on every later page, but this page
+    //    is where a sign-out that began elsewhere (an old link, another tab)
+    //    always arrives, and it must not depend on any other file loading.
+    try {
+        var draftKeys = [];
+        for (var d = 0; d < window.localStorage.length; d++) {
+            var dk = window.localStorage.key(d);
+            if (dk !== null && dk.indexOf("portal-draft:") === 0) { draftKeys.push(dk); }
+        }
+        draftKeys.forEach(function (k) { window.localStorage.removeItem(k); });
+    } catch (e) { /* storage unavailable: nothing was kept */ }
     var ALWAYS_KEEP = ["/offline/", "/offline", "/manifest.json"];
     // 📋 Stores a worker from before #507 could have written. Frozen: the
     //    code of that old worker never changes again, so it can only ever be

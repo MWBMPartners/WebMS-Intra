@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\FormKeep;
 use Portal\Core\Site;
 
 // 📌 Page metadata
@@ -59,6 +60,11 @@ $errorWords = [
 $errorCode  = isset($_GET['err']) === true && is_string($_GET['err']) === true ? $_GET['err'] : '';
 $flashError = $errorWords[$errorCode] ?? '';
 
+// 💾 What the member typed last time, if that attempt was sent back (#1263 M13).
+//    Handed back ONCE, to this account in this organisation, within fifteen minutes.
+$kept = FormKeep::takeNow('prayer', Site::id()) ?? [];
+$keptVis = ($kept['visibility'] ?? 'leadership') === 'congregation' && $congregationEnabled === true ? 'congregation' : 'leadership';
+
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -79,7 +85,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="card shadow-sm">
     <div class="card-body">
-        <form method="post" action="<?php echo htmlspecialchars(Site::url('prayer-requests/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('prayer-requests/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate
+              data-portal-draft="prayer" data-portal-warn-unsaved>
 <p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
 
             <input type="hidden" name="csrf_token"
@@ -92,7 +99,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </label>
                 <input type="text" class="form-control" id="subject" name="subject"
                        maxlength="255" required autofocus
-                       placeholder="A short title (e.g. 'Healing for my mother')">
+                       placeholder="A short title (e.g. 'Healing for my mother')"
+                       value="<?php echo htmlspecialchars((string) ($kept['subject'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
             </div>
 
             <!-- 📜 Body -->
@@ -102,7 +110,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </label>
                 <textarea class="form-control" id="body" name="body" rows="6"
                           maxlength="4000" required
-                          placeholder="Share what you'd like prayer for…"></textarea>
+                          placeholder="Share what you'd like prayer for…"><?php echo htmlspecialchars((string) ($kept['body'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
                 <div class="form-text">Up to 4000 characters.</div>
             </div>
 
@@ -112,7 +120,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                 <div class="form-check">
                     <input class="form-check-input" type="radio" name="visibility"
-                           id="vis-leadership" value="leadership" checked>
+                           id="vis-leadership" value="leadership"<?php echo $keptVis === 'leadership' ? ' checked' : ''; ?>>
                     <label class="form-check-label" for="vis-leadership">
                         <i class="fa-solid fa-user-shield me-1"></i>
                         <strong>Leadership only</strong>
@@ -125,7 +133,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php if ($congregationEnabled === true): ?>
                     <div class="form-check mt-2">
                         <input class="form-check-input" type="radio" name="visibility"
-                               id="vis-congregation" value="congregation">
+                               id="vis-congregation" value="congregation"<?php echo $keptVis === 'congregation' ? ' checked' : ''; ?>>
                         <label class="form-check-label" for="vis-congregation">
                             <i class="fa-solid fa-people-group me-1"></i>
                             <strong>Share with the congregation</strong>
@@ -140,7 +148,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <!-- 🕶️ Anonymous toggle -->
             <div class="form-check mb-4">
                 <input class="form-check-input" type="checkbox" name="isAnonymous"
-                       id="isAnonymous" value="1">
+                       id="isAnonymous" value="1"<?php echo ($kept['isAnonymous'] ?? '') === '1' ? ' checked' : ''; ?>>
                 <label class="form-check-label" for="isAnonymous">
                     Display my name as <strong>Anonymous</strong> on the congregation feed
                 </label>

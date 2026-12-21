@@ -113,6 +113,11 @@ $productName   = Site::productName();
      file from the portal's own address is allowed. -->
 <script defer src="/assets/js/portal-actions.js"></script>
 
+<!-- 💾 Saved drafts for signed-in members, and "you have unsaved changes" (#1263 M27, A20;
+     D-273, D-277). Does nothing unless a form carries data-portal-draft or
+     data-portal-warn-unsaved. -->
+<script defer src="/assets/js/portal-form-keep.js"></script>
+
 <?php
 // 🌐 The "Translate" control (#485, #761). Does nothing at all unless the
 //    page carries the control's own attribute, which only
