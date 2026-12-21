@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboards: each board can now be put on its own website or foyer screen (a "Put this board on a website or screen" button gives the lines to paste and the board's own foyer link), a board can have its own colours (checked for readability), and administrators can make a combined board that shows the notices other boards have chosen to share.
 - The keyboard focus ring is now one clear 3px ring everywhere (buttons and tick boxes had none, or a faint one); the top bar keeps its own.
 - Accessibility fixes found by the new checker: the language button's name now ends with the language it shows ("Change language: English"); the "Powered by" words, green buttons, grey help text and warning-coloured text are darker so they are easier to read; on phones the top bar's name and menu button and the breadcrumb links are 44px tall.
 - Pictures uploaded to a noticeboard now have their hidden details (where the photo was taken, the phone) removed and are shrunk to 2000 pixels on the long side. The picture exactly as sent is kept privately and never shown. A GIF or video is stored as sent, and so is any picture this server cannot clean (the editor is told why).

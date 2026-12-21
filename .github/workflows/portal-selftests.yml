@@ -276,6 +276,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: php tools/image-clean-selftest.php
 
+      - name: "Noticeboards: colours (#1257)"
+        if: ${{ !cancelled() }}
+        run: php tools/noticeboard-colours-selftest.php
+
       - name: "Accessibility audit: its own test (#1263 F23)"
         if: ${{ !cancelled() }}
         run: node tools/a11y-audit-selftest.mjs
