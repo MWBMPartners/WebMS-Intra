@@ -37,6 +37,7 @@ use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
+use Portal\Core\NoticeboardSuggestions;
 use Portal\Core\NoticeboardVideo;
 use Portal\Core\Site;
 
@@ -228,6 +229,11 @@ try {
         } elseif ($hasRemove === false && ($current['eventID'] ?? null) !== null) {
             // 📅 #1257 PE: a notice built from an event is the event's own; removing it from the board is allowed, editing it is not.
             $refuse = [NoticeboardEvents::ownedWords(), 422];
+        } elseif ($hasRemove === false && $board !== null && NoticeboardSuggestions::isSuggestion($db, $siteId, $posterId) === true) {
+            // 📝 #1257 B4: a member's unfinished suggestion goes live ONLY through its own approve step (the Suggestions page).
+            //    Without this refusal a post of draft:false here (B2) would publish it unapproved, leaving its picture pending
+            //    and its sender's name on a live notice.
+            $refuse = [NoticeboardSuggestions::approveElsewhereWords(), 422];
         }
     }
 
@@ -401,19 +407,13 @@ if ($values !== null) {
 }
 
 // 🧾 #1257 (B2, item 2): who added, changed, removed or drafted a notice. Fixed words, the notice's number, its board's
-//    number and its TITLE only — the organisation's own label for the notice (D-138), cut to 60 characters with line breaks
-//    folded to spaces — never the details, the place, the link or anything else typed into it. After the commit, so a refused
+//    number only. NO title: a notice's title is often about a person ("Funeral: …") or is a member's own wording, and an
+//    erasure cannot reach text inside a log description; the five manage-page log lines are numbers only too. After the commit, so a refused
 //    request is never logged as done; Logger::activity() never throws.
 $logBoard = $board !== null ? ' on board #' . (int) $board['boardID'] : '';
-$logTitle = static function (string $t): string {
-    $t = trim((string) preg_replace('/\s+/u', ' ', $t));
-    return mb_strlen($t) > 60 ? mb_substr($t, 0, 59) . '…' : $t;
-};
 if ($values === null) {
-    $titleWords = $logTitle($wasTitle);
-    Logger::activity('NoticeboardNoticeRemoved', 'Notice #' . $savedId . ($titleWords !== '' ? ' “' . $titleWords . '”' : '') . $logBoard . ' removed.', $userId);
+    Logger::activity('NoticeboardNoticeRemoved', 'Notice #' . $savedId . $logBoard . ' removed.', $userId);
 } else {
-    $titleWords = $logTitle((string) $values['title']);
     if ($draft === true) {
         $logType = 'NoticeboardNoticeDrafted';
         $logVerb = $posterId === null ? 'added as a draft' : 'saved as a draft';
@@ -424,7 +424,7 @@ if ($values === null) {
         $logType = 'NoticeboardNoticeChanged';
         $logVerb = ($draft === false && $wasDraft === true) ? 'published' : 'changed';
     }
-    Logger::activity($logType, 'Notice #' . $savedId . ($titleWords !== '' ? ' “' . $titleWords . '”' : '') . $logBoard . ' ' . $logVerb . '.', $userId);
+    Logger::activity($logType, 'Notice #' . $savedId . $logBoard . ' ' . $logVerb . '.', $userId);
 }
 
 // 🗑️ #363 — clear out uploads nobody needs any more. AFTER the commit, and
