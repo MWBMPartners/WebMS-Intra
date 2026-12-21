@@ -461,6 +461,11 @@ final class NoticeboardManage
             if ($row === null) {
                 return ['ok' => false, 'message' => 'That notice is not on this board (it may have been removed).'];
             }
+            // 🔒 #1257 (P5): only a notice of a board open to EVERY member may be put on the public website.
+            //    Switching OFF is always allowed. Judged on the board row read under this transaction's lock.
+            if ($on === true && (string) $board['audience'] !== 'members') {
+                return ['ok' => false, 'message' => 'This noticeboard is not open to every member, so none of its notices can go on the public website.'];
+            }
             // Asked again here, inside the transaction, on the person's rights as they stand now.
             $judged = PublicWebsite::judgePosterFields(['showOnWebsite' => $on === true ? '1' : '0'], $row, PublicWebsite::mayPublish($db, $userId, $siteId));
             if ($judged['ok'] !== true) {
@@ -865,8 +870,11 @@ final class NoticeboardManage
      *
      * @return array{ok:bool, message:string, status:int, data?:int}
      */
-    public static function createBoard(\mysqli $db, int $userId, int $siteId, mixed $rawName, mixed $rawAudience): array
+    public static function createBoard(\mysqli $db, int $userId, int $siteId, mixed $rawName, mixed $rawAudience, mixed $rawKind = 'board'): array
     {
+        // 🔗 #1257 (P7): a COMBINED board holds no notices of its own and shows what other boards have shared
+        //    out. Only the two words are accepted: anything else makes an ordinary board.
+        $kind = $rawKind === 'aggregate' ? 'aggregate' : 'board';
         $name = self::cleanWord($rawName, 80);
         if ($name === null) {
             return ['ok' => false, 'message' => 'Type a name of one to 80 characters, with no line breaks.', 'status' => 422];
@@ -899,13 +907,16 @@ final class NoticeboardManage
             $order = (int) $counts['n'] + 1;
             $ins = $db->prepare(
                 'INSERT INTO `tblNoticeboards` (`siteID`, `name`, `kind`, `isDefault`, `audience`, `onPublicDoor`, `sortOrder`, `createdByID`, `updatedByID`, `updatedAtUtc`) '
-                . "VALUES (?, ?, 'board', 0, ?, 0, ?, ?, ?, UTC_TIMESTAMP())"
+                . 'VALUES (?, ?, ?, 0, ?, 0, ?, ?, ?, UTC_TIMESTAMP())'
             );
-            $ins->bind_param('issiii', $siteId, $name, $audience, $order, $userId, $userId);
+            $ins->bind_param('isssiii', $siteId, $name, $kind, $audience, $order, $userId, $userId);
             $ins->execute();
             $boardId = (int) $db->insert_id;
             $ins->close();
-            NoticeboardBoards::seedCategories($db, $boardId, $siteId);
+            // A combined board has no categories of its own: it shows its sources' (see index.php).
+            if ($kind === 'board') {
+                NoticeboardBoards::seedCategories($db, $boardId, $siteId);
+            }
             $db->commit();
         } catch (\Throwable $e) {
             try {
@@ -914,8 +925,10 @@ final class NoticeboardManage
             }
             throw $e;
         }
-        Logger::activity('NoticeboardBoardCreated', 'Noticeboard #' . $boardId . ' created.', $userId);
-        return ['ok' => true, 'message' => 'The noticeboard was made. It has no managers yet: administrators can manage it, and you can name managers below.', 'status' => 200, 'data' => $boardId];
+        Logger::activity('NoticeboardBoardCreated', 'Noticeboard #' . $boardId . ' created' . ($kind === 'aggregate' ? ' (combined).' : '.'), $userId);
+        return ['ok' => true, 'message' => $kind === 'aggregate'
+            ? 'The combined noticeboard was made. It shows the notices other boards have shared out; choose below which boards it draws from.'
+            : 'The noticeboard was made. It has no managers yet: administrators can manage it, and you can name managers below.', 'status' => 200, 'data' => $boardId];
     }
 
     /**
@@ -926,10 +939,15 @@ final class NoticeboardManage
      * be a role of THIS organisation. `$onDoor` null leaves the website switch
      * alone (the form did not draw it).
      *
+     * `$sources` (a combined board only, #1257 P7): the numbers of the boards it draws from; an empty list means
+     * "every board that has shared notices out". Null leaves them alone (the form did not draw them). Each must be
+     * an ordinary board of THIS organisation, not archived and open to every member.
+     *
      * @param list<string> $roleKeys
+     * @param list<int>|null $sources
      * @return array{ok:bool, message:string, status:int}
      */
-    public static function updateSettings(\mysqli $db, int $userId, int $siteId, int $boardId, mixed $rawName, mixed $rawAudience, array $roleKeys, ?bool $onDoor): array
+    public static function updateSettings(\mysqli $db, int $userId, int $siteId, int $boardId, mixed $rawName, mixed $rawAudience, array $roleKeys, ?bool $onDoor, ?array $sources = null): array
     {
         $name = self::cleanWord($rawName, 80);
         if ($name === null) {
@@ -938,10 +956,7 @@ final class NoticeboardManage
         if (is_string($rawAudience) === false || in_array($rawAudience, ['members', 'managers', 'roles'], true) === false) {
             return ['ok' => false, 'message' => 'Choose who may see this noticeboard.', 'status' => 422];
         }
-        $out = self::inBoard($db, $userId, $siteId, $boardId, 'boards', function (array $board) use ($db, $userId, $siteId, $boardId, $name, $rawAudience, $roleKeys, $onDoor): array {
-            if ($board['kind'] !== 'board') {
-                return ['ok' => false, 'message' => 'A combined noticeboard is set up elsewhere.'];
-            }
+        $out = self::inBoard($db, $userId, $siteId, $boardId, 'boards', function (array $board) use ($db, $userId, $siteId, $boardId, $name, $rawAudience, $roleKeys, $onDoor, $sources): array {
             $dup = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblNoticeboards` WHERE `siteID` = ? AND `boardID` <> ? AND LOWER(`name`) = LOWER(?)');
             $dup->bind_param('iis', $siteId, $boardId, $name);
             $dup->execute();
@@ -966,6 +981,11 @@ final class NoticeboardManage
                     return ['ok' => false, 'message' => 'Choose at least one role, or choose a different audience.'];
                 }
             }
+            // 🔒 The right to choose what is public is asked AGAIN here, under the board's lock: the page asked
+            //    it before, and a role may have been taken away since. Only a change of the switch needs it.
+            if ($onDoor !== null && PublicWebsite::mayPublish($db, $userId, $siteId) === false) {
+                return ['ok' => false, 'message' => 'You may not choose what appears on the public website (your access may have changed). Nothing was saved.'];
+            }
             $door = $onDoor === null ? (int) $board['onPublicDoor'] : ($onDoor === true ? 1 : 0);
             if ($door === 1 && $rawAudience !== 'members') {
                 return ['ok' => false, 'message' => 'Only a noticeboard open to every member can be put on the public website.'];
@@ -984,6 +1004,26 @@ final class NoticeboardManage
                 $ins->execute();
             }
             $ins->close();
+            // 🔗 A combined board's sources: replaced as a whole, each one asked again under the lock.
+            if ($sources !== null && $board['kind'] === 'aggregate') {
+                $okIds = array_map(static fn (array $b): int => (int) $b['boardID'], self::eligibleSources($db, $siteId));
+                $keep  = [];
+                foreach ($sources as $one) {
+                    if (is_int($one) === true && in_array($one, $okIds, true) === true) {
+                        $keep[$one] = $one;
+                    }
+                }
+                $dropAll = $db->prepare('DELETE FROM `tblNoticeboardAggregateSources` WHERE `aggregateBoardID` = ? AND `siteID` = ?');
+                $dropAll->bind_param('ii', $boardId, $siteId);
+                $dropAll->execute();
+                $dropAll->close();
+                $add = $db->prepare('INSERT INTO `tblNoticeboardAggregateSources` (`aggregateBoardID`, `sourceBoardID`, `siteID`) VALUES (?, ?, ?)');
+                foreach ($keep as $one) {
+                    $add->bind_param('iii', $boardId, $one, $siteId);
+                    $add->execute();
+                }
+                $add->close();
+            }
             return ['ok' => true, 'message' => 'The settings were saved.'];
         });
         if ($out['ok'] === true) {
@@ -1016,6 +1056,99 @@ final class NoticeboardManage
         }, true);
         if ($out['ok'] === true) {
             Logger::activity('NoticeboardBoardChanged', 'Noticeboard #' . $boardId . ' ' . ($archive === true ? 'archived' : 'restored') . '.', $userId);
+        }
+        return $out;
+    }
+
+    // =========================================================================
+    // 🎨 Colours, and the combined board's two extra questions (#1257, P6 and P7)
+    // =========================================================================
+
+    /**
+     * The boards a combined board may draw from: ordinary boards of this
+     * organisation, not archived and open to every member (a private board's
+     * notices are never offered out, whatever their ticks say).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function eligibleSources(\mysqli $db, int $siteId): array
+    {
+        $out = [];
+        foreach (self::allBoardsWithArchived($db, $siteId) as $b) {
+            if ($b['kind'] === 'board' && $b['isArchived'] === 0 && $b['audience'] === 'members') {
+                $out[] = $b;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Save a board's colours. `$typed` holds the four colours by short name
+     * (an empty one means "today's look"); `$tickedLow` is the box allowing a
+     * pair that is readable but weak; `$reset` clears all four. The WHOLE set
+     * is judged together by `NoticeboardColours::judge()` — a refusal changes
+     * nothing — and the question of who may is asked again under the lock.
+     *
+     * @param array<string,mixed> $typed
+     * @return array{ok:bool, message:string, status:int}
+     */
+    public static function setColours(\mysqli $db, int $userId, int $siteId, int $boardId, array $typed, bool $tickedLow, bool $reset): array
+    {
+        if ($reset === true) {
+            $values = ['wall' => null, 'heading' => null, 'accent' => null, 'text' => null];
+        } else {
+            $judged = NoticeboardColours::judge($typed, $tickedLow);
+            if ($judged['ok'] !== true) {
+                $words = $judged['problems'] !== []
+                    ? implode(' ', $judged['problems'])
+                    : implode(' ', $judged['weak']) . ' Tick the box to keep them anyway, or choose colours that stand out more.';
+                return ['ok' => false, 'message' => 'The colours were not saved. ' . $words, 'status' => 422];
+            }
+            $values = $judged['values'];
+        }
+        $out = self::inBoard($db, $userId, $siteId, $boardId, 'boards', function (array $board) use ($db, $userId, $siteId, $boardId, $values): array {
+            $upd = $db->prepare(
+                'UPDATE `tblNoticeboards` SET `colourWall` = ?, `colourHeading` = ?, `colourAccent` = ?, `colourText` = ?, '
+                . '`updatedByID` = ?, `updatedAtUtc` = UTC_TIMESTAMP() WHERE `boardID` = ? AND `siteID` = ?'
+            );
+            $upd->bind_param('ssssiii', $values['wall'], $values['heading'], $values['accent'], $values['text'], $userId, $boardId, $siteId);
+            $upd->execute();
+            $upd->close();
+            $any = array_filter($values, static fn (?string $c): bool => $c !== null) !== [];
+            return ['ok' => true, 'message' => $any === true ? 'The colours were saved.' : 'The noticeboard looks as it always did again.'];
+        });
+        if ($out['ok'] === true) {
+            // Numbers only: the colours themselves say nothing about anybody.
+            Logger::activity('NoticeboardBoardChanged', 'Noticeboard #' . $boardId . ' colours ' . ($reset === true ? 'reset.' : 'changed.'), $userId);
+        }
+        return $out;
+    }
+
+    /**
+     * Take every notice of ONE board back from the combined boards at once
+     * ("stop sharing everything from this board"). Only the board's own
+     * managers may; the tick on each notice is the managers' consent and the
+     * combined board's managers can never set it. Revisions are not moved (the
+     * board's own editor never sends this column), so an open board's next save
+     * does not look like a clash.
+     *
+     * @return array{ok:bool, message:string, status:int, data?:int}
+     */
+    public static function stopSharingAll(\mysqli $db, int $userId, int $siteId, int $boardId): array
+    {
+        $out = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId): array {
+            $bw  = NoticeboardBoards::boardWhere('', $board);
+            $upd = $db->prepare('UPDATE `tblNoticeboardPosters` SET `sharedOut` = 0 WHERE `siteID` = ? AND `isDeleted` = 0 AND `sharedOut` = 1' . $bw['sql']);
+            $upd->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
+            $upd->execute();
+            $n = $upd->affected_rows;
+            $upd->close();
+            return ['ok' => true, 'message' => $n > 0
+                ? 'Stopped sharing ' . $n . ' notice(s). They have gone from every combined noticeboard.'
+                : 'No notice of this board was being shared.', 'data' => (int) $n];
+        });
+        if ($out['ok'] === true && (int) ($out['data'] ?? 0) > 0) {
+            Logger::activity('NoticeboardSharingStopped', 'Noticeboard #' . $boardId . ': ' . (int) $out['data'] . ' notice(s) no longer shared.', $userId);
         }
         return $out;
     }

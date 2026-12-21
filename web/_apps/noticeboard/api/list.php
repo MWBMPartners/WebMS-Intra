@@ -83,6 +83,7 @@ if (NoticeboardBoards::ready($db) === true) {
 }
 
 $rows = [];
+$defaultBoardId = NoticeboardBoards::defaultBoardId($db, $siteId);
 $stmt = $db->prepare(
     'SELECT ' . NoticeboardPosters::columnsFor($db)
     . ' FROM `tblNoticeboardPosters` WHERE ' . ($board !== null && $board['kind'] === 'aggregate' ? '1 = 1' : '`siteID` = ? AND `isDeleted` = 0')
@@ -125,7 +126,9 @@ if ($stmt !== false) {
         }
         $shaped['share'] = $public !== ''
             ? ['url' => $public, 'isPublic' => true]
-            : ['url' => PortalAddress::forPage('noticeboard?notice=p' . $pid, $siteId), 'isPublic' => false];
+            // 📌 #1257 (P7): a members' link opens the notice on ITS OWN board (a combined board's shared notice
+            //    comes from another board, in that board's colours), never on whichever board is open.
+            : ['url' => PortalAddress::forPage(NoticeboardBoards::noticeRoute(($row['boardID'] ?? '') === '' ? null : (int) $row['boardID'], $defaultBoardId, $pid), $siteId), 'isPublic' => false];
         $rows[] = $shaped;
     }
 }

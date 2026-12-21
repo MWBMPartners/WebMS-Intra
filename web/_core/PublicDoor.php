@@ -460,11 +460,24 @@ final class PublicDoor
             // Read only the parts asked for, through the same readers as the
             // feeds, so the page can never show what a feed would not.
             $events  = $show === 'posters' ? null : self::events($db, $siteId, $limit);
-            $posters = $show === 'events' ? null : self::posters($db, $siteId, $limit);
-            $page    = self::renderPage($events, $posters);
+            // 📌 #1257 (P5): which board's notices. Asked only when posters are shown (the events part has
+            //    no board), and every way of not being a board on the door is the door's one 404.
+            $board = null;
+            if ($show !== 'events') {
+                $asked = NoticeboardBoards::forDoor($db, $siteId, $_GET['board'] ?? null);
+                if ($asked['ok'] === false) {
+                    self::notFound();
+                }
+                $board = $asked['board'];
+            }
+            $posters = $show === 'events' ? null : self::posters($db, $siteId, $limit, null, $board);
+            // 🎨 #1257 (P6): the board's own accent colour, only where it reads (NoticeboardColours::doorAccent()).
+            $accent  = $posters === null ? null : ($posters['board']['accent'] ?? null);
+            $css     = self::pageCss($accent);
+            $page    = self::renderPage($events, $posters, $accent);
             // frame-ancestors: the ONE place that decides it (D-082, D-094),
             // asked fresh for every answer. Never built here.
-            self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly);
+            self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly, $css);
             header('Content-Length: ' . (string) strlen($page));
             echo $page;
             exit();
@@ -477,10 +490,12 @@ final class PublicDoor
             if ($read['posters'] === []) {
                 self::notFound();
             }
-            $page = self::renderNotice($read, self::noticeAddresses($db, $siteId, $noticeId));
+            // 🎨 The notice's own board's accent colour (an aggregate's shared notice shows in ITS board's colours).
+            $css  = self::pageCss($read['board']['accent'] ?? null, self::NOTICE_CSS);
+            $page = self::renderNotice($read, self::noticeAddresses($db, $siteId, $noticeId), $css);
             // A single notice is never framed by another website: 'none' is
             // written here and not asked of the framing list (#1257).
-            self::sendPageHeaders("'none'", $testCopy, $testersOnly, self::NOTICE_CSS);
+            self::sendPageHeaders("'none'", $testCopy, $testersOnly, $css);
             header('Content-Length: ' . (string) strlen($page));
             echo $page;
             exit();
@@ -517,9 +532,19 @@ final class PublicDoor
             }
             exit();
         }
+        $board = null;
+        if ($surface === self::SURFACE_POSTERS) {
+            // 📌 #1257 (P5): `posters.json?board=N`. No `board` = the default board, so a snippet pasted
+            //    before boards existed keeps working; every other refusal is the door's one 404.
+            $asked = NoticeboardBoards::forDoor($db, $siteId, $_GET['board'] ?? null);
+            if ($asked['ok'] === false) {
+                self::notFound();
+            }
+            $board = $asked['board'];
+        }
         $body = $surface === self::SURFACE_EVENTS
             ? self::renderEvents(self::events($db, $siteId, $limit), self::nowUtc())
-            : self::renderPosters(self::posters($db, $siteId, $limit), self::nowUtc());
+            : self::renderPosters(self::posters($db, $siteId, $limit, null, $board), self::nowUtc());
         self::sendDataHeaders('application/json; charset=utf-8', $testCopy, $testersOnly);
         echo $body;
         exit();
@@ -893,12 +918,32 @@ final class PublicDoor
      * most `$limit`. A poster's uploaded media is pointed at the door's own
      * media address, and only when the upload is this organisation's.
      *
-     * @return array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>}
+     * `$board` (#1257, P5) limits the answer to one board that `NoticeboardBoards::forDoor()` allowed: an ordinary board's
+     * own notices, or — for a combined board — the notices other boards have shared out, each of which must ALSO pass
+     * the website rule and have its own board on the door. With no board (and for one notice's page) every board on
+     * the door counts. The answer says which board it is for, so the feed and the pages can carry its name and accent.
+     *
+     * @param array<string,mixed>|null $board
+     *
+     * @return array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>, board:array{name:string, accent:?string}|null}
      */
-    public static function posters(\mysqli $db, int $siteId, int $limit, ?int $onlyId = null): array
+    public static function posters(\mysqli $db, int $siteId, int $limit, ?int $onlyId = null, ?array $board = null): array
     {
         $org  = self::organisationFacts($db, $siteId);
-        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId), true);
+        $ready = NoticeboardBoards::ready($db) === true;
+        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId), true, $ready);
+        // 📌 The board part of the query: after migration 496 only, and only when a board was asked for.
+        $bSql = '';
+        $bTypes = '';
+        $bParams = [];
+        if ($ready === true && $board !== null) {
+            $bPart = (string) $board['kind'] === 'aggregate'
+                ? NoticeboardBoards::aggregateWhere('p', $board, $siteId, self::organisationToday($siteId))
+                : NoticeboardBoards::boardWhere('p', $board);
+            $bSql    = $bPart['sql'];
+            $bTypes  = $bPart['types'];
+            $bParams = $bPart['params'];
+        }
         // ⏰ #1257: after migration 496 the schedule's columns are read as well, and the ONE live rule
         //    (NoticeboardSchedule::liveRows()) decides which notices are shown: not a draft, inside its
         //    show-from and show-until days, not ended, and a filler notice only while its board has
@@ -909,10 +954,10 @@ final class PublicDoor
             'SELECT p.`posterID`, p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`, '
             . 'p.`location`, p.`link`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl`'
             . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
-            . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']
+            . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql'] . $bSql
             . ' ORDER BY p.`sortOrder` ASC, p.`posterID` ASC LIMIT 1000'
         );
-        $stmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
+        $stmt->bind_param('i' . $pw['types'] . $bTypes, ...array_merge([$siteId], $pw['params'], $bParams));
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
@@ -923,6 +968,14 @@ final class PublicDoor
             $rows = array_values(array_filter($rows, static fn (array $r): bool => (int) $r['posterID'] === $onlyId));
         }
         $rows = array_slice($rows, 0, max(0, $limit));
+
+        // 🏷️ Which board this answer is about, for its name and accent: the one asked for, or — for one
+        //    notice's page — the notice's own board (so a shared notice shows in ITS board's colours).
+        $about = $board;
+        if ($ready === true && $about === null && $onlyId !== null && $rows !== []) {
+            $about = NoticeboardBoards::boardOfNotice($db, $siteId, $rows[0]['boardID'] ?? null);
+        }
+        $aboutBoard = $about === null ? null : ['name' => (string) $about['name'], 'accent' => NoticeboardColours::doorAccent($about)];
 
         // Which of the uploads these posters name are THIS organisation's.
         $named = [];
@@ -996,7 +1049,7 @@ final class PublicDoor
             ];
         }
 
-        return ['organisation' => $org, 'posters' => $posters];
+        return ['organisation' => $org, 'posters' => $posters, 'board' => $aboutBoard];
     }
 
     /**
@@ -1026,8 +1079,9 @@ final class PublicDoor
         //    NoticeboardSchedule::liveRows() decides (not a draft, inside its show days, not ended, a
         //    filler only while its board has nothing live). Every notice the door could show is read,
         //    not just those naming this file, because whether a filler shows depends on the others.
-        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId), true);
         $rich = NoticeboardBoards::ready($db) === true;
+        // 📌 #1257 (P5): a file is served only while a notice that uses it has its OWN board on the door.
+        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId), true, $rich);
         $stmt = $db->prepare(
             'SELECT p.`posterID`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`, p.`mediaType`, p.`mediaUrl`, p.`thumbUrl`'
             . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
@@ -1059,6 +1113,22 @@ final class PublicDoor
         }
 
         return ['path' => $path, 'type' => $type, 'size' => (int) filesize($path)];
+    }
+
+    /**
+     * 🎨 The stylesheet a door page sends: `$base` (the door's own, or the one-notice page's), plus — only for a
+     * valid accent colour (`NoticeboardColours::isValid()`, asked again here) — two rules setting the accent for
+     * light and for dark. The CONTENT RULE's hash is worked out from what THIS returns, so the colour can never
+     * be a style the rule does not allow (`pageCsp()` takes this text). A board with no accent gets `$base`
+     * unchanged, byte for byte.
+     */
+    public static function pageCss(?string $accent, string $base = self::PAGE_CSS): string
+    {
+        if ($accent === null || NoticeboardColours::isValid($accent) === false) {
+            return $base;
+        }
+
+        return $base . ':root{--door-accent:' . $accent . ';}@media (prefers-color-scheme:dark){:root{--door-accent:' . $accent . ';}}';
     }
 
     /**
@@ -1126,17 +1196,25 @@ final class PublicDoor
     /**
      * The posters feed, as JSON. Pure.
      *
-     * @param array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>} $read
+     * @param array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>, board?:array{name:string, accent:?string}|null} $read
      */
     public static function renderPosters(array $read, string $generatedAt): string
     {
-        return self::json([
+        $out = [
             'format'       => self::POSTERS_FORMAT,
             'version'      => self::FORMAT_VERSION,
             'organisation' => $read['organisation'],
             'generatedAt'  => $generatedAt,
             'posters'      => $read['posters'],
-        ]);
+        ];
+        // 🏷️ #1257 (P5/P6): which board this is, with its accent colour where it chose one that reads.
+        //    OPTIONAL and additive, so the format's version does not move: a reader that ignores unknown
+        //    properties is unaffected, and the script checks the accent again before using it.
+        if (is_array($read['board'] ?? null) === true) {
+            $out['board'] = ['name' => (string) $read['board']['name'], 'accent' => $read['board']['accent'] ?? null];
+        }
+
+        return self::json($out);
     }
 
     /**
@@ -1171,7 +1249,7 @@ final class PublicDoor
      * @param array{organisation:array{name:string, timezone:string}, events:list<array<string,mixed>>}|null  $events
      * @param array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>}|null $posters
      */
-    public static function renderPage(?array $events, ?array $posters): string
+    public static function renderPage(?array $events, ?array $posters, ?string $accent = null): string
     {
         $org      = ($events ?? $posters ?? ['organisation' => ['name' => '', 'timezone' => '']])['organisation'];
         $both     = $events !== null && $posters !== null;
@@ -1184,7 +1262,7 @@ final class PublicDoor
             . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
             . "<meta name=\"referrer\" content=\"no-referrer\">\n"
             . '<title>' . self::text($title) . "</title>\n"
-            . '<style>' . self::PAGE_CSS . "</style>\n</head>\n<body>\n<main class=\"door\">\n";
+            . '<style>' . self::pageCss($accent) . "</style>\n</head>\n<body>\n<main class=\"door\">\n";
         if ($events !== null) {
             $out .= self::pageEvents($events['events'], $orgClock, $both);
         }
@@ -1246,7 +1324,7 @@ final class PublicDoor
      * @param array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>} $read
      * @param array{media:string, own:string} $addresses From noticeAddresses(): a renderer is given arrays only.
      */
-    private static function renderNotice(array $read, array $addresses): string
+    private static function renderNotice(array $read, array $addresses, string $css = self::NOTICE_CSS): string
     {
         $p       = $read['posters'][0];
         $orgName = trim((string) ($read['organisation']['name'] ?? ''));
@@ -1270,7 +1348,7 @@ final class PublicDoor
             . "<meta name=\"referrer\" content=\"no-referrer\">\n"
             . '<title>' . self::text($title . ($orgName === '' ? '' : ' - ' . $orgName)) . "</title>\n"
             . self::noticeMeta($addresses['own'], $title, $about, $orgName, $ogImage)
-            . '<style>' . self::NOTICE_CSS . "</style>\n</head>\n<body>\n<main class=\"door door__notice\" data-door-part=\"notice\">\n";
+            . '<style>' . $css . "</style>\n</head>\n<body>\n<main class=\"door door__notice\" data-door-part=\"notice\">\n";
         if ($src !== null) {
             $out .= '<img class="door__picture" src="' . self::text($src) . '" alt="" decoding="async" referrerpolicy="no-referrer">' . "\n";
         }

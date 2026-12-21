@@ -146,7 +146,7 @@ $richColumns = NoticeboardBoards::ready($mysqli) === true;   // #1257: the sched
 $orgZone     = Site::timezone($siteId);
 $stmt = $mysqli->prepare(
     'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil`'
-    . ($richColumns === true ? ', `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`' : '') . ' '
+    . ($richColumns === true ? ', `boardID`, `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`' : '') . ' '
     . 'FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 $stmt->bind_param('i', $siteId);
@@ -156,6 +156,31 @@ while ($r = $res->fetch_assoc()) {
     $posters[] = $r;
 }
 $stmt->close();
+
+// 📌 #1257 (P5): the notices are listed board by board, so a person looking for one finds it under its own
+//    board, and a board that is not on the public website says so once instead of on every notice. A notice with
+//    no board number is on the default board (NoticeboardBoards::boardWhere() is where that rule lives).
+$groups = [];
+if ($richColumns === true) {
+    $boardNames = [];
+    $defaultId  = NoticeboardBoards::defaultBoardId($mysqli, $siteId);
+    foreach (\Portal\Core\NoticeboardManage::allBoardsWithArchived($mysqli, $siteId) as $b) {
+        $boardNames[(int) $b['boardID']] = $b;
+    }
+    foreach ($posters as $p) {
+        $bid = $p['boardID'] === null ? (int) $defaultId : (int) $p['boardID'];
+        $groups[$bid]['rows'][] = $p;
+    }
+    foreach ($groups as $bid => $g) {
+        $b = $boardNames[$bid] ?? null;
+        $groups[$bid]['name']   = $b === null ? 'Noticeboard' : (string) $b['name'];
+        $groups[$bid]['onDoor'] = $b !== null && (int) $b['onPublicDoor'] === 1 && (int) $b['isArchived'] === 0 && (string) $b['audience'] === 'members';
+        $groups[$bid]['sort']   = $b === null ? 9999 : ((int) $b['isDefault'] === 1 ? -1 : (int) $b['sortOrder']);
+    }
+    uasort($groups, static fn (array $a, array $b): int => [$a['sort'], $a['name']] <=> [$b['sort'], $b['name']]);
+} elseif ($posters !== []) {
+    $groups[0] = ['name' => 'Noticeboard', 'onDoor' => true, 'rows' => $posters, 'sort' => 0];
+}
 
 // Which of them are on the public website today: the website's own ticks and days, then the ONE
 // live rule the door applies (not a draft, inside its show days, not ended, a filler notice only while
@@ -188,8 +213,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php if ($posters === []): ?>
         <p>There are no posters on the noticeboard yet.</p>
     <?php else: ?>
+        <?php foreach ($groups as $group): ?>
+        <?php if (count($groups) > 1 || $group['onDoor'] === false): ?>
+            <h2 class="h6 mt-4"><?php echo $esc($group['name']); ?></h2>
+            <?php if ($group['onDoor'] === false): ?>
+                <p class="small text-muted">This noticeboard is not on the public website (its settings page says whether it may be, and only a board open to every member can be), so none of its notices can appear there.</p>
+            <?php endif; ?>
+        <?php endif; ?>
         <div class="portal-data-list">
-            <?php foreach ($posters as $p): ?>
+            <?php foreach ($group['rows'] as $p): ?>
                 <?php
                 $pid  = (int) $p['posterID'];
                 $when = NoticeboardPosters::whenWords($p, $richColumns === true ? $orgZone : null);
@@ -210,6 +242,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <div class="small mt-1" data-poster-state="<?php echo $pid; ?>">
                             <?php if (isset($onToday[$pid]) === true): ?>
                                 <span class="badge text-bg-success">On the public website today</span>
+                            <?php elseif ($on === true && $group['onDoor'] === false): ?>
+                                <span class="badge text-bg-secondary">Ticked, but its noticeboard is not on the public website</span>
                             <?php elseif ($on === true && $isDraft === true): ?>
                                 <span class="badge text-bg-secondary">Ticked, but it is still a draft</span>
                             <?php elseif ($on === true && $isFallback === true): ?>
@@ -261,6 +295,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php endforeach; ?>
         </div>
+        <?php endforeach; ?>
     <?php endif; ?>
 </div>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

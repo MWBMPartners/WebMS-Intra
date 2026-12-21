@@ -1031,7 +1031,7 @@ final class NoticeboardSchedule
     {
         $zone  = Site::timezone($siteId);
         $today = substr(I18n::wallClockNow(self::zone($zone)), 0, 10);
-        $pw    = PublicWebsite::posterWhere('p', $today, true);
+        $pw    = PublicWebsite::posterWhere('p', $today, true, NoticeboardBoards::ready($db));
         $rich  = NoticeboardBoards::ready($db) === true;
         $stmt  = $db->prepare(
             'SELECT p.`posterID`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`'

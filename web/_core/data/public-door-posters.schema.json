@@ -30,6 +30,24 @@
       "type": "array",
       "maxItems": 50,
       "items": { "$ref": "#/$defs/poster" }
+    },
+    "board": {
+      "description": "Which noticeboard this answer is for (#1257): its name, and the accent colour its managers chose. OPTIONAL and added without moving `version`: a reader that ignores properties it does not know is unaffected, and an answer with no `board` (an older portal) reads as before. A reader must check `accent` itself before using it as a colour.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "accent"],
+      "properties": {
+        "name": {
+          "description": "The board's name as its managers typed it (1 to 80 characters). Text only: never put it in markup.",
+          "type": "string",
+          "maxLength": 80
+        },
+        "accent": {
+          "description": "The board's accent colour as # and six lower-case hexadecimal digits, or null when the board kept the door's own look or its chosen colour would not read on a page of unknown colour (the portal then leaves it out). The script checks the pattern again.",
+          "type": ["string", "null"],
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      }
     }
   },
   "$defs": {

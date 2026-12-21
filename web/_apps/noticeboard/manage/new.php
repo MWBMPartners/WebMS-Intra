@@ -37,16 +37,19 @@ $self    = Site::url('noticeboard/manage/new');
 $problem = '';
 $name    = '';
 $audience = 'members';
+$kind     = 'board';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $name     = is_string($_POST['name'] ?? null) ? (string) $_POST['name'] : '';
     $audience = is_string($_POST['audience'] ?? null) ? (string) $_POST['audience'] : 'members';
+    $kind     = ($_POST['kind'] ?? '') === 'aggregate' ? 'aggregate' : 'board';
     if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
         $problem = 'The form had expired. Nothing was made. Please try again.';
     } else {
-        $result = NoticeboardManage::createBoard($mysqli, $userId, $siteId, $name, $audience);
+        $result = NoticeboardManage::createBoard($mysqli, $userId, $siteId, $name, $audience, $kind);
         if ($result['ok'] === true) {
             NoticeboardManage::flash($result['message'], 'success');
-            header('Location: ' . Site::url('noticeboard/manage/managers') . '?board=' . (int) $result['data']);
+            // A combined board has no managers to name: it goes straight to its settings, where its sources are chosen.
+            header('Location: ' . Site::url($kind === 'aggregate' ? 'noticeboard/manage/settings' : 'noticeboard/manage/managers') . '?board=' . (int) $result['data']);
             exit();
         }
         $problem = $result['message'];
@@ -67,6 +70,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <input class="form-control" type="text" name="name" id="f-name" maxlength="80" required value="<?php echo $esc($name); ?>">
             <div class="form-text">For example "Youth notices". Members see this name.</div>
         </div>
+        <fieldset>
+            <legend class="form-label fs-6">What kind of noticeboard</legend>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="kind" id="kind-board" value="board"<?php echo $kind === 'board' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="kind-board">An ordinary noticeboard, with notices of its own</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="kind" id="kind-agg" value="aggregate"<?php echo $kind === 'aggregate' ? ' checked' : ''; ?>>
+                <label class="form-check-label" for="kind-agg">A combined noticeboard: it holds no notices of its own and shows the ones other boards' managers have chosen to share out</label>
+            </div>
+        </fieldset>
         <div>
             <label class="form-label" for="f-aud">Who may see it</label>
             <select class="form-select" name="audience" id="f-aud">

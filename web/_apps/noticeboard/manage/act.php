@@ -51,7 +51,10 @@ $posterId = NoticeboardManage::number($_POST['notice'] ?? null);
 $do       = is_string($_POST['do'] ?? null) ? (string) $_POST['do'] : '';
 $results  = [];
 
-if ($posterId <= 0) {
+if ($do === 'stopsharing') {
+    // 🔗 #1257 (P7): take EVERY notice of this board back from the combined boards at once. Needs no notice number.
+    $results[] = NoticeboardManage::stopSharingAll($mysqli, $userId, $siteId, $boardId);
+} elseif ($posterId <= 0) {
     $results[] = ['ok' => false, 'message' => 'Choose a notice.'];
 } elseif ($do === 'pin' || $do === 'unpin') {
     $results[] = NoticeboardManage::setFlag($mysqli, $userId, $siteId, $boardId, $posterId, 'pinned', $do === 'pin');

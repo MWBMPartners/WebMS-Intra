@@ -21,6 +21,11 @@
  *                 "next": a countdown to the next event — the old countdown
  *                 widget (#319) lives on as this mode (D-084).
  *   data-limit    how many to show, 1 to 50 (default 10). Ignored by "next".
+ *   data-board    "posters" only (#1257): the number of ONE noticeboard to show,
+ *                 from the board's "Put this board on a website" page. Without
+ *                 it the organisation's default board is shown, so a snippet
+ *                 pasted before there were several boards keeps working. A
+ *                 board that is not on the public website draws nothing.
  *   data-target   a CSS selector naming where to draw. Without it the script
  *                 draws just before its own <script> tag (or at the end of the
  *                 page when the tag sits in the page's <head>).
@@ -114,6 +119,17 @@
     }
     var limit = wholeNumber(me.getAttribute('data-limit'), 10, 1, 50);
     var refreshMinutes = wholeNumber(me.getAttribute('data-refresh'), 15, 1, 1440);
+    // 📌 #1257: which noticeboard. Nothing, or a whole number of one to nine digits with no leading
+    //    zero; anything else is a mistake in the pasted line, said once in the console.
+    var boardAttr = me.getAttribute('data-board');
+    var board = '';
+    if (boardAttr !== null && boardAttr !== '') {
+        if (!/^[1-9][0-9]{0,8}$/.test(boardAttr)) {
+            warn('data-board must be a whole number, such as "3"; nothing is shown');
+            return;
+        }
+        board = boardAttr;
+    }
     var locale = chooseLocale(me.getAttribute('data-lang') || document.documentElement.getAttribute('lang') || '');
 
     // 🔗 The feed beside this script: door.js → events.json / posters.json.
@@ -139,6 +155,9 @@
         //    and the countdown says "No upcoming events." although one exists
         //    (measured in #882's round 3 check). Accepted rather than solved.
         feedUrl.searchParams.set('limit', String(show === 'next' ? 50 : limit));
+        if (show === 'posters' && board !== '') {
+            feedUrl.searchParams.set('board', board);
+        }
     } catch (e) {
         return;
     }
@@ -256,6 +275,18 @@
     }
 
     function drawPosters(posters) {
+        // 🎨 #1257: the board's name labels the region, and its accent colour (when the feed sends one that is
+        //    exactly # and six lower-case hexadecimal digits) colours the kickers and links. The check is made
+        //    here again: the feed is data from another website's point of view, and a colour is put into a
+        //    style property. A name goes in as text only.
+        var info = feed && feed.board && typeof feed.board === 'object' ? feed.board : null;
+        if (info && text(info.name) !== '') {
+            box.setAttribute('role', 'region');
+            box.setAttribute('aria-label', text(info.name));
+        }
+        if (info && typeof info.accent === 'string' && /^#[0-9a-f]{6}$/.test(info.accent)) {
+            box.style.setProperty('--webms-door-accent', info.accent);
+        }
         if (posters.length === 0) {
             box.appendChild(el('p', 'door__empty', 'Nothing on the noticeboard just now.'));
             return;

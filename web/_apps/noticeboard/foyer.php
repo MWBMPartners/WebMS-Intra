@@ -71,6 +71,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\AppRegistry;
+use Portal\Core\NoticeboardColours;
 use Portal\Core\NoticeboardFoyer;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardVideo;
@@ -83,7 +84,10 @@ header('X-Content-Type-Options: nosniff');
 // page from anything else answering at the same address (see above).
 header('X-Portal-Foyer: 1');
 
-$siteId = NoticeboardFoyer::siteForToken($mysqli, $_GET['token'] ?? null);
+// 📌 #1257 (P5): the secret names an organisation AND a board (the default board where the link has none).
+//    A link whose board is archived, off the door or no longer open to every member is an unknown link.
+$target = NoticeboardFoyer::boardForToken($mysqli, $_GET['token'] ?? null);
+$siteId = $target === null ? null : $target['siteId'];
 if ($siteId === null || AppRegistry::isEnabledForSite('noticeboard', $siteId) === false) {
     http_response_code(404);
     header('Content-Type: text/plain; charset=utf-8');
@@ -91,7 +95,9 @@ if ($siteId === null || AppRegistry::isEnabledForSite('noticeboard', $siteId) ==
     return;
 }
 
-$posters = NoticeboardFoyer::posters($mysqli, $siteId);
+$posters = NoticeboardFoyer::posters($mysqli, $siteId, $target['board']);
+// 🎨 #1257 (P6): the board's own colours as custom properties; '' for a board that chose none.
+$boardCss = NoticeboardColours::foyerCss($target['board']);
 $nonce   = App::cspNonce();
 header("Content-Security-Policy: default-src 'none'; script-src 'nonce-" . $nonce . "'; style-src 'unsafe-inline'; connect-src 'self'; "
     . "img-src 'self' https: data:; media-src 'self' https:; frame-src https://www.canva.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
@@ -111,13 +117,17 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
     <title>Noticeboard</title>
     <link rel="icon" type="image/svg+xml" href="/assets/images/icon.svg">
     <style>
-        html, body { margin: 0; height: 100%; background: #0f1115; color: #e8eaf0; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+<?php if ($boardCss !== ''): ?>
+        <?php echo $boardCss; // only # and hexadecimal digits inside fixed names: NoticeboardColours re-checks every value ?>
+
+<?php endif; ?>
+        html, body { margin: 0; height: 100%; background: var(--nb-wall, #0f1115); color: var(--nb-text, #e8eaf0); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
         .slide { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; text-align: center; padding: 4vh 4vw; box-sizing: border-box; }
         .slide.on { display: flex; }
         .slide img, .slide video { max-width: 100%; max-height: 82vh; object-fit: contain; }
         .slide iframe { width: 80vw; height: 80vh; border: 0; }
-        .slide h1 { font-size: 5vh; margin: 2vh 0 1vh; }
-        .slide .kicker { font-size: 2.6vh; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
+        .slide h1 { font-size: 5vh; margin: 2vh 0 1vh; color: var(--nb-heading, inherit); }
+        .slide .kicker { font-size: 2.6vh; letter-spacing: .1em; text-transform: uppercase; opacity: .85; color: var(--nb-accent, inherit); }
         .slide .when { font-size: 3vh; margin-top: 1vh; }
         .slide .caption { font-size: 2.8vh; margin-top: 1.5vh; padding: 1vh 2vw; max-width: 100%; border-radius: 1vh; background: rgba(255, 255, 255, .1); }
         .empty { display: flex; height: 100%; align-items: center; justify-content: center; font-size: 3vh; }

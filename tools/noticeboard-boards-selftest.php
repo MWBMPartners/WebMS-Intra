@@ -60,6 +60,8 @@ spl_autoload_register(static function (string $class) use ($coreDir): void {
 
 use Portal\Core\Capabilities;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardFoyer;
+use Portal\Core\NoticeboardManage;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\Roles;
 
@@ -381,6 +383,146 @@ nb_check('judge refuses a word the board does not offer, naming the board\'s lis
 nb_check('judge with no list is as it always was: the nine', isset(NoticeboardPosters::judge(['title' => 'T', 'category' => 'Sport'])['values']) && isset(NoticeboardPosters::judge($base)['values']) === false);
 nb_check('an empty category becomes Other where offered', NoticeboardPosters::judge(['title' => 'T'], $offered)['values']['category'] ?? null, 'Other');
 nb_check('and the first word where the board has no Other', NoticeboardPosters::judge(['title' => 'T'], ['Youth club', 'Rota'])['values']['category'] ?? null, 'Youth club');
+
+// =============================================================================
+nb_section('I — the public door and the foyer, board by board (P5), colours (P6), combined boards (P7)');
+// =============================================================================
+$doorToday = '2026-12-21';
+$web = static function (bool $boardOnDoor) use ($doorToday, $siteA, $t): array {
+    return $t(nb_titles(\Portal\Core\PublicWebsite::posterWhere('p', $doorToday, true, $boardOnDoor), $siteA));
+};
+$webPoster = static function (string $title, ?int $boardId) use ($mysqli, $siteA, $tag): int {
+    return nb_exec(
+        'INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `boardID`, `showOnWebsite`) VALUES (?, ?, ?, 1)',
+        'isi',
+        [$siteA, $title . ' ' . $tag, $boardId]
+    );
+};
+// Three boards: the default (members), "Door" (members, on the door), "Private" (managers only, on the door).
+$doorBoard = nb_exec("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `audience`, `onPublicDoor`) VALUES (?, 'Door', 'members', 1)", 'i', [$siteA]);
+$privBoard = nb_exec("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `audience`, `onPublicDoor`) VALUES (?, 'Private', 'managers', 1)", 'i', [$siteA]);
+$goneBoard = nb_exec("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `audience`, `onPublicDoor`, `isArchived`) VALUES (?, 'Gone', 'members', 1, 1)", 'i', [$siteA]);
+nb_exec('UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = ?', 'i', [$defA]);
+$webPoster('W default empty', null);
+$webPoster('W default numbered', $defA);
+$webPoster('W on the door', $doorBoard);
+$webPoster('W private', $privBoard);
+$webPoster('W archived', $goneBoard);
+nb_check('before the per-board rule (ready() false) every ticked notice is on the website, as it always was',
+    array_values(array_intersect($web(false), ['W archived', 'W default empty', 'W default numbered', 'W on the door', 'W private'])),
+    ['W archived', 'W default empty', 'W default numbered', 'W on the door', 'W private']);
+nb_check('with the rule: only the board that is on the door, open to every member and not archived',
+    array_values(array_intersect($web(true), ['W archived', 'W default empty', 'W default numbered', 'W on the door', 'W private'])), ['W on the door']);
+nb_exec('UPDATE `tblNoticeboards` SET `onPublicDoor` = 1 WHERE `boardID` = ?', 'i', [$defA]);
+nb_check('switching the default board onto the door brings in its numbered AND its empty-numbered notices',
+    array_values(array_intersect($web(true), ['W default empty', 'W default numbered'])), ['W default empty', 'W default numbered']);
+nb_check('a managers-only board stays out even though it is "on the door" (coordinator finding)', in_array('W private', $web(true), true), false);
+nb_check('an archived board stays out', in_array('W archived', $web(true), true), false);
+$threw = false;
+try {
+    \Portal\Core\PublicWebsite::posterWhere('nbd', $doorToday, true, true);
+} catch (\InvalidArgumentException $e) {
+    $threw = true;
+}
+nb_check('the alias the rule uses inside is refused for a caller', $threw);
+
+// The foyer's "every notice" mode: the same board rule, without "on the door".
+$membersOnly = static function () use ($siteA, $t): array {
+    return $t(array_column(nb_rows(
+        'SELECT p.`title` FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ? AND p.`isDeleted` = 0' . NoticeboardBoards::membersBoardSql('p') . ' ORDER BY p.`title`',
+        'i',
+        [$siteA]
+    ), 'title'));
+};
+$seen = $membersOnly();
+nb_check('foyer "every notice": a private-board notice is never on it', in_array('W private', $seen, true), false);
+nb_check('foyer "every notice": an archived-board notice is never on it', in_array('W archived', $seen, true), false);
+nb_check('foyer "every notice": notices of members boards are', [in_array('W on the door', $seen, true), in_array('W default empty', $seen, true)], [true, true]);
+
+// forDoor: one refusal for every way of not being a door board.
+$refuse = [];
+foreach ([['Private', (string) $privBoard], ['Gone', (string) $goneBoard], ['another organisation', (string) $defB], ['not a number', 'abc'], ['a combined board', (string) $combined], ['unknown', '999999999']] as [$label, $raw]) {
+    $refuse[$label] = NoticeboardBoards::forDoor($mysqli, $siteA, $raw);
+}
+nb_check('forDoor refuses all six the same way', array_values(array_unique(array_map(static fn (array $r): string => json_encode($r), $refuse))), [json_encode(['ok' => false, 'board' => null])]);
+nb_exec('UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = ?', 'i', [$doorBoard]);
+nb_check('a members board switched OFF the door is refused too', NoticeboardBoards::forDoor($mysqli, $siteA, (string) $doorBoard)['ok'], false);
+nb_exec('UPDATE `tblNoticeboards` SET `onPublicDoor` = 1 WHERE `boardID` = ?', 'i', [$doorBoard]);
+$ok = NoticeboardBoards::forDoor($mysqli, $siteA, (string) $doorBoard);
+nb_check('and the door board is allowed', [$ok['ok'], (int) ($ok['board']['boardID'] ?? 0)], [true, $doorBoard]);
+nb_check('a missing board number is the default board (pasted snippets keep working)', (int) (NoticeboardBoards::forDoor($mysqli, $siteA, null)['board']['boardID'] ?? 0), $defA);
+
+// setWebsite: a notice of a managers board cannot be put on the website, server-side.
+$privNotice = (int) nb_rows('SELECT `posterID` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `title` = ?', 'is', [$siteA, 'W private ' . $tag])[0]['posterID'];
+nb_exec('UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 0 WHERE `posterID` = ?', 'i', [$privNotice]);
+$r = NoticeboardManage::setWebsite($mysqli, $admin, $siteA, $privBoard, $privNotice, true);
+nb_check('setWebsite on a managers-only board is refused', $r['ok'], false);
+nb_check('and nothing was ticked', (int) nb_rows('SELECT `showOnWebsite` AS s FROM `tblNoticeboardPosters` WHERE `posterID` = ?', 'i', [$privNotice])[0]['s'], 0);
+$doorNotice = (int) nb_rows('SELECT `posterID` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `title` = ?', 'is', [$siteA, 'W on the door ' . $tag])[0]['posterID'];
+nb_exec('UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 0 WHERE `posterID` = ?', 'i', [$doorNotice]);
+nb_check('setWebsite on a members board still works', NoticeboardManage::setWebsite($mysqli, $admin, $siteA, $doorBoard, $doorNotice, true)['ok'], true);
+nb_check('switching OFF on a managers-only board is still allowed', NoticeboardManage::setWebsite($mysqli, $admin, $siteA, $privBoard, $privNotice, false)['ok'], true);
+
+// The foyer's own links, board by board.
+$fa = NoticeboardFoyer::replaceToken($mysqli, $siteA, $doorBoard);
+$fd = NoticeboardFoyer::replaceToken($mysqli, $siteA, null);
+nb_check('two boards have two different foyer links', $fa !== $fd && strlen($fa) > 10);
+nb_check('the link names its board', (int) (NoticeboardFoyer::boardForToken($mysqli, $fa)['board']['boardID'] ?? 0), $doorBoard);
+nb_check('the default link names the default board', (int) (NoticeboardFoyer::boardForToken($mysqli, $fd)['board']['boardID'] ?? 0), $defA);
+nb_check('replacing one board\'s link leaves the other\'s alone', [NoticeboardFoyer::replaceToken($mysqli, $siteA, $doorBoard) !== $fa, NoticeboardFoyer::tokenFor($mysqli, $siteA, null)], [true, $fd]);
+nb_check('the old link no longer answers', NoticeboardFoyer::boardForToken($mysqli, $fa), null);
+nb_exec('UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = ?', 'i', [$doorBoard]);
+nb_check('a link for a board taken off the door answers nothing', NoticeboardFoyer::boardForToken($mysqli, (string) NoticeboardFoyer::tokenFor($mysqli, $siteA, $doorBoard)), null);
+nb_exec("UPDATE `tblNoticeboards` SET `onPublicDoor` = 1, `audience` = 'managers' WHERE `boardID` = ?", 'i', [$doorBoard]);
+nb_check('a link for a board narrowed to managers answers nothing', NoticeboardFoyer::boardForToken($mysqli, (string) NoticeboardFoyer::tokenFor($mysqli, $siteA, $doorBoard)), null);
+nb_exec("UPDATE `tblNoticeboards` SET `audience` = 'members' WHERE `boardID` = ?", 'i', [$doorBoard]);
+nb_check('and answers again when put back', (int) (NoticeboardFoyer::boardForToken($mysqli, (string) NoticeboardFoyer::tokenFor($mysqli, $siteA, $doorBoard))['board']['boardID'] ?? 0), $doorBoard);
+
+// The REAL foyer reader, in "every notice" mode (the installation permits the choice; this organisation chose it).
+nb_exec("DELETE FROM `tblSettings` WHERE `settingKey` IN ('noticeboard.foyer.permitted', 'noticeboard.foyer.shows') AND (`siteID` IS NULL OR `siteID` = ?)", 'i', [$siteA]);
+nb_exec("INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `siteID`) VALUES ('noticeboard.foyer.permitted', 'either', NULL)");
+nb_exec("INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `siteID`) VALUES ('noticeboard.foyer.shows', 'all', ?)", 'i', [$siteA]);
+$foyerTitles = static fn (?array $b): array => $t(array_column(NoticeboardFoyer::posters($mysqli, $siteA, $b), 'title'));
+$allShown = $foyerTitles(null);
+nb_check('the foyer in every-notice mode never shows a managers-board notice', in_array('W private', $allShown, true), false);
+nb_check('nor an archived board\'s notice', in_array('W archived', $allShown, true), false);
+nb_check('but does show a members board\'s', in_array('W default empty', $allShown, true), true);
+nb_check('one board\'s foyer shows only that board\'s', $foyerTitles(NoticeboardBoards::boardFor($mysqli, $siteA, (string) $doorBoard)), ['W on the door']);
+nb_exec("DELETE FROM `tblSettings` WHERE `settingKey` IN ('noticeboard.foyer.permitted', 'noticeboard.foyer.shows') AND (`siteID` IS NULL OR `siteID` = ?)", 'i', [$siteA]);
+
+// updateSettings asks again, under the lock, whether this person may choose what is on the public website.
+nb_check('a holder of "Manage every noticeboard" who may not publish cannot put a board on the door',
+    [\Portal\Core\PublicWebsite::mayPublish($mysqli, $holder, $siteA), NoticeboardManage::updateSettings($mysqli, $holder, $siteA, $extra2, 'Hall', 'members', [], true)['ok']], [false, false]);
+nb_check('and the board is still off the door', (int) nb_rows('SELECT `onPublicDoor` AS d FROM `tblNoticeboards` WHERE `boardID` = ?', 'i', [$extra2])[0]['d'], 0);
+nb_check('an administrator can', NoticeboardManage::updateSettings($mysqli, $admin, $siteA, $extra2, 'Hall', 'members', [], true)['ok'], true);
+nb_exec('UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = ?', 'i', [$extra2]);
+
+// P7: a combined board is made by an administrator, takes no notices of its own, and stop-sharing is one step.
+$made = NoticeboardManage::createBoard($mysqli, $admin, $siteA, 'Combined P7', 'members', 'aggregate');
+nb_check('an administrator can make a combined board', [$made['ok'] ?: $made['message'], (string) (NoticeboardBoards::boardFor($mysqli, $siteA, (string) ($made['data'] ?? 0))['kind'] ?? '')], [true, 'aggregate']);
+nb_check('a combined board starts with no sort words of its own', NoticeboardBoards::categoryNames($mysqli, (int) $made['data'], $siteA), []);
+$odd = NoticeboardManage::createBoard($mysqli, $admin, $siteA, 'Odd', 'members', 'weird');
+nb_check('an unknown kind makes an ordinary board, never a combined one', (string) (NoticeboardBoards::boardFor($mysqli, $siteA, (string) ($odd['data'] ?? 0))['kind'] ?? ''), 'board');
+nb_check('a board\'s manager cannot make a board at all', NoticeboardManage::createBoard($mysqli, $mgr2, $siteA, 'Nope', 'members', 'aggregate')['ok'], false);
+$shared = nb_exec("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `boardID`, `sharedOut`) VALUES (?, 'S one', ?, 1)", 'ii', [$siteA, $doorBoard]);
+nb_exec("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `boardID`, `sharedOut`) VALUES (?, 'S two', ?, 1)", 'ii', [$siteA, $defA]);
+$r = NoticeboardManage::stopSharingAll($mysqli, $admin, $siteA, $doorBoard);
+nb_check('stop sharing takes every shared notice of THAT board back', [$r['ok'], (int) ($r['data'] ?? -1)], [true, 1]);
+nb_check('and leaves the other board\'s alone', (int) nb_rows('SELECT `sharedOut` AS s FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `title` = ?', 'is', [$siteA, 'S two'])[0]['s'], 1);
+nb_check('stop sharing is refused to a person who may not manage that board', NoticeboardManage::stopSharingAll($mysqli, $member, $siteA, $doorBoard)['ok'], false);
+// A combined board takes no notices: the write path says 422.
+nb_check('a notice cannot be saved on a combined board', NoticeboardBoards::boardForWrite($mysqli, $siteA, (string) $made['data'], true, $admin)['status'] ?? 0, 422);
+
+// P6: colours, judged as a set and re-asked under the lock.
+$r = NoticeboardManage::setColours($mysqli, $admin, $siteA, $doorBoard, ['wall' => '#fff;}body{', 'heading' => '', 'accent' => '', 'text' => ''], false, false);
+nb_check('a hostile colour is refused and nothing is stored', [$r['ok'], nb_rows('SELECT `colourWall` AS c FROM `tblNoticeboards` WHERE `boardID` = ?', 'i', [$doorBoard])[0]['c']], [false, null]);
+$r = NoticeboardManage::setColours($mysqli, $admin, $siteA, $doorBoard, ['wall' => '#241c14', 'heading' => '#2a2018', 'accent' => '', 'text' => ''], true, false);
+nb_check('a heading below 3 to 1 on the wall is refused even with the tick', $r['ok'], false);
+$r = NoticeboardManage::setColours($mysqli, $admin, $siteA, $doorBoard, ['wall' => '#ffffff', 'heading' => '#1a1a1a', 'accent' => '#1a4fa0', 'text' => '#333333'], false, false);
+nb_check('a good set is stored, in lower case', [$r['ok'], nb_rows('SELECT `colourWall` AS c FROM `tblNoticeboards` WHERE `boardID` = ?', 'i', [$doorBoard])[0]['c']], [true, '#ffffff']);
+nb_check('and a person who may not manage the board cannot change it', NoticeboardManage::setColours($mysqli, $member, $siteA, $doorBoard, ['wall' => '#000000'], true, false)['ok'], false);
+$r = NoticeboardManage::setColours($mysqli, $admin, $siteA, $doorBoard, [], false, true);
+nb_check('reset puts today\'s colours back (all four empty)', [$r['ok'], count(array_filter(nb_rows('SELECT `colourWall`, `colourHeading`, `colourAccent`, `colourText` FROM `tblNoticeboards` WHERE `boardID` = ?', 'i', [$doorBoard])[0], static fn ($v): bool => $v !== null))], [true, 0]);
 
 // =============================================================================
 nb_section('H — the board follows its organisation and its people');

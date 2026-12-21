@@ -92,13 +92,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="d-flex flex-wrap gap-2">
                     <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard') . NoticeboardManage::boardQuery($b)); ?>">Open the board</a>
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/share') . '?board=' . (int) $b['boardID']); ?>">Put on a website or screen</a>
                     <?php if ($b['kind'] === 'board'): ?>
                         <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(NoticeboardManage::boardUrl($b)); ?>">Notices</a>
                         <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/categories') . '?board=' . (int) $b['boardID']); ?>">Categories</a>
                     <?php endif; ?>
                     <?php if ($mayBoards === true): ?>
                         <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/settings') . '?board=' . (int) $b['boardID']); ?>">Settings</a>
+                        <?php if ($b['kind'] === 'board'): ?>
                         <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/managers') . '?board=' . (int) $b['boardID']); ?>">Managers</a>
+                        <?php endif; ?>
                         <?php if ($isDefault === false): ?>
                             <a class="btn btn-outline-danger btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/archive') . '?board=' . (int) $b['boardID']); ?>">Archive</a>
                         <?php endif; ?>

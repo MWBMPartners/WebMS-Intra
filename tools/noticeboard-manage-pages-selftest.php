@@ -679,6 +679,69 @@ check('H1 the press was really waiting for the board\'s lock (premise)', $stillW
 check('H2 once the lock is free the press is REFUSED, because the right was asked again inside the transaction, and nothing changed', $row($a2)['isPinned'], $beforeH);
 $q("INSERT INTO tblNoticeboardManagers (boardID, siteID, userID, grantedAtUtc) VALUES ({$boardA}, {$siteId}, {$mgrA['id']}, UTC_TIMESTAMP())");
 
+// ===== I. The share page, a combined board, stop-sharing and colours (#1257, P5 to P7) =====
+echo "I. Share page, combined board, stop sharing, colours\n";
+$S = "{$M}/share";
+foreach (['admin' => [200, 200, 404], 'mgra' => [200, 404, 404], 'plain' => [404, 404, 404]] as $who => $wants) {
+    $signInAs($people[$who]);
+    check("I1 {$who}: the share page answers as it should (own board, other board, other organisation)", [$status("{$S}?board={$boardA}"), $status("{$S}?board={$boardB}"), $status("{$S}?board={$boardX}")], $wants);
+}
+$signInAs($people['admin']);
+check('I2 a missing, malformed or unknown board number is 404', [$status("{$S}?board=999999"), $status("{$S}?board=1%27"), $status($S)], [404, 404, 404]);
+$sharePage = $http('GET', "{$S}?board={$boardA}")['body'];
+check('I3 the page says the public website is off when it is, and offers no script line', [str_contains($sharePage, 'data-share-note="door-off"'), str_contains($sharePage, 'data-board="' . $boardA . '" defer')], [true, false]);
+check('I4 the page has the three cards', [str_contains($sharePage, 'data-share-website'), str_contains($sharePage, 'data-share-foyer'), str_contains($sharePage, 'data-share-notice')], [true, true, true]);
+check('I5 the board manage page carries the "Put this board on a website or screen" button', str_contains($http('GET', "{$M}/board?board={$boardA}")['body'], 'data-share-button'), true);
+$boardPageB = $http('GET', "{$S}?board={$boardB}")['body'];
+check('I6 a board off the door offers no foyer link and no script line', [str_contains($boardPageB, 'only for a board that is open to every member'), str_contains($boardPageB, 'data-board="' . $boardB . '" defer')], [true, false]);
+// The foyer link: made, then replaced only on a "yes".
+$before = (string) $scalar("SELECT COUNT(*) FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = 0");
+$r = $post($S, ['board' => $boardA, 'action' => 'foyer-link'], true, "{$S}?board={$boardA}");
+$tok1 = (string) $scalar("SELECT token FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = 0");
+check('I7 an administrator can make the foyer link', [$before, $tok1 !== ''], ['0', true]);
+$r = $post($S, ['board' => $boardA, 'action' => 'foyer-link'], true, "{$S}?board={$boardA}");
+check('I8 replacing it without the yes box changes nothing', (string) $scalar("SELECT token FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = 0"), $tok1);
+$r = $post($S, ['board' => $boardA, 'action' => 'foyer-link', 'confirmed' => '1'], true, "{$S}?board={$boardA}");
+check('I9 with the yes box it is replaced', (string) $scalar("SELECT token FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = 0") !== $tok1, true);
+$tok2 = (string) $scalar("SELECT token FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = 0");
+$r = $post($S, ['board' => $boardB, 'action' => 'foyer-link'], true, "{$S}?board={$boardB}");
+check('I10 a board off the door cannot be given a link', (int) $scalar("SELECT COUNT(*) FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = {$boardB}"), 0);
+$signInAs($people['mgra']);
+$r = $post($S, ['board' => $boardA, 'action' => 'foyer-link', 'confirmed' => '1'], true, "{$S}?board={$boardA}");
+check('I11 a board\'s own manager cannot make or replace the link', (string) $scalar("SELECT token FROM tblNoticeboardFoyer WHERE siteID = {$siteId} AND boardKey = 0"), $tok2);
+$signInAs($people['admin']);
+// A combined board: made by an administrator, no notices of its own, settings page reachable.
+$r = $post("{$M}/new", ['name' => 'Everything ' . $tag, 'audience' => 'members', 'kind' => 'aggregate'], true, "{$M}/new");
+$aggId = (int) $scalar("SELECT boardID FROM tblNoticeboards WHERE siteID = {$siteId} AND name = 'Everything {$tag}'");
+check('I12 an administrator makes a combined board', [$aggId > 0, (string) $scalar("SELECT kind FROM tblNoticeboards WHERE boardID = {$aggId}")], [true, 'aggregate']);
+check('I13 its settings page opens and offers the boards to draw from', [$status("{$M}/settings?board={$aggId}"), str_contains($http('GET', "{$M}/settings?board={$aggId}")['body'], 'sourcesDrawn')], [200, true]);
+// Stop sharing: every shared notice of ONE board.
+$s1 = $put(['title' => 'Shared A', 'board' => $boardA, 'eventDate' => $ymd(20), 'eventTime' => '10:00:00']);
+$s2 = $put(['title' => 'Shared B', 'board' => $boardB, 'eventDate' => $ymd(21), 'eventTime' => '10:00:00']);
+$q("UPDATE tblNoticeboardPosters SET sharedOut = 1 WHERE posterID IN ({$s1}, {$s2})");
+$signInAs($people['mgra']);
+$r = $post("{$M}/act", ['board' => $boardB, 'do' => 'stopsharing'], true, "{$M}/board?board={$boardA}");
+check('I14 a manager of another board cannot stop sharing', [$r['status'], (int) $row($s2)['sharedOut']], [404, 1]);
+$r = $post("{$M}/act", ['board' => $boardA, 'do' => 'stopsharing'], true, "{$M}/board?board={$boardA}");
+check('I15 a board\'s manager stops sharing everything of THEIR board, and only theirs', [(int) $row($s1)['sharedOut'], (int) $row($s2)['sharedOut']], [0, 1]);
+// Colours: strictly checked, contrast judged, reset puts today's back.
+$signInAs($people['admin']);
+$colourPage = "{$M}/settings?board={$boardA}";
+$r = $post($colourPage, ['board' => $boardA, 'form' => 'colours', 'colour' => ['wall' => '#fff;}body{', 'heading' => '', 'accent' => '', 'text' => '']], true, $colourPage);
+check('I16 a hostile colour is refused and nothing stored', $scalar("SELECT colourWall FROM tblNoticeboards WHERE boardID = {$boardA}"), null);
+$r = $post($colourPage, ['board' => $boardA, 'form' => 'colours', 'colour' => ['wall' => '#241c14', 'heading' => '#2a2018', 'accent' => '', 'text' => ''], 'acceptLow' => '1'], true, $colourPage);
+check('I17 a colour below 3 to 1 is refused even with the tick', $scalar("SELECT colourWall FROM tblNoticeboards WHERE boardID = {$boardA}"), null);
+$r = $post($colourPage, ['board' => $boardA, 'form' => 'colours', 'colour' => ['wall' => '#ffffff', 'heading' => '#1a1a1a', 'accent' => '#1a4fa0', 'text' => '#333333']], true, $colourPage);
+check('I18 a good set is stored', [$scalar("SELECT colourWall FROM tblNoticeboards WHERE boardID = {$boardA}"), $scalar("SELECT colourAccent FROM tblNoticeboards WHERE boardID = {$boardA}")], ['#ffffff', '#1a4fa0']);
+$boardHtml = $http('GET', "/noticeboard")['body'];
+check('I19 the board page hands the script exactly those colours', [str_contains($boardHtml, '"wall":"#ffffff"'), str_contains($boardHtml, '"accent":"#1a4fa0"'), str_contains($boardHtml, '#fff;}')], [true, true, false]);
+$q("UPDATE tblNoticeboards SET colourWall = '#ABCDEF' WHERE boardID = {$boardA}");
+$boardHtml = $http('GET', '/noticeboard')['body'];
+check('I20 a hostile value written straight into the database never reaches the page', [str_contains($boardHtml, 'ABCDEF') || str_contains($boardHtml, 'abcdef'), str_contains($boardHtml, '"wall"')], [false, false]);
+$r = $post($colourPage, ['board' => $boardA, 'form' => 'colours', 'resetColours' => '1'], true, $colourPage);
+check('I21 reset puts today\'s colours back', [$scalar("SELECT colourWall FROM tblNoticeboards WHERE boardID = {$boardA}"), $scalar("SELECT colourAccent FROM tblNoticeboards WHERE boardID = {$boardA}")], [null, null]);
+$q("DELETE FROM tblNoticeboards WHERE boardID = {$aggId}");
+
 $db->query("DELETE FROM tblNoticeboardPosters WHERE siteID = {$siteId}");
 $db->query("DELETE FROM tblSites WHERE siteID = {$otherSite}");
 $phpErrors = is_file($phpLog) ? (string) file_get_contents($phpLog) : '';

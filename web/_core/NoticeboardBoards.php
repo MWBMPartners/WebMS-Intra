@@ -216,6 +216,74 @@ final class NoticeboardBoards
     }
 
     /**
+     * The members' page address (a route, not yet an absolute address) that opens ONE notice on ITS OWN board:
+     * `noticeboard?notice=p12` on the default board, `noticeboard?board=3&notice=p12` on another. A notice
+     * shared onto a combined board therefore opens on the board it came from, in that board's colours
+     * (#1257, P7). `$boardId` null means the default board.
+     */
+    public static function noticeRoute(?int $boardId, ?int $defaultBoardId, int $posterId): string
+    {
+        $own = ($boardId === null || $boardId <= 0 || $boardId === $defaultBoardId) ? '' : 'board=' . $boardId . '&';
+
+        return 'noticeboard?' . $own . 'notice=p' . $posterId;
+    }
+
+    /**
+     * Which board the PUBLIC DOOR (or a foyer screen) is asked about (#1257, P5).
+     *
+     * `$raw` is the `board` the request carried. Nothing means the organisation's
+     * default board, so a snippet pasted before boards existed keeps working.
+     * The answer is `ok` false — one refusal, the door's one 404 — for a number
+     * that names no board of THIS organisation, an archived board, a board not
+     * switched on for the door, and a board that is not open to every member.
+     * Before migration 496 there are no boards: `ok` true with no board, and the
+     * request's `board` is ignored exactly as it was before it existed.
+     *
+     * @return array{ok:bool, board:?array<string,mixed>}
+     */
+    public static function forDoor(\mysqli $db, int $siteId, mixed $raw): array
+    {
+        if (self::ready($db) === false) {
+            return ['ok' => true, 'board' => null];
+        }
+        $board = self::boardFor($db, $siteId, $raw);
+        if ($board === null || (int) $board['onPublicDoor'] !== 1 || $board['audience'] !== 'members') {
+            return ['ok' => false, 'board' => null];
+        }
+
+        return ['ok' => true, 'board' => $board];
+    }
+
+    /**
+     * The board a notice belongs to, from the number on the notice: none means
+     * the organisation's default board (the one place that rule lives). Null
+     * when that board is archived or gone.
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function boardOfNotice(\mysqli $db, int $siteId, mixed $boardId): ?array
+    {
+        return self::boardFor($db, $siteId, $boardId === null || $boardId === '' ? null : (string) (int) $boardId);
+    }
+
+    /**
+     * The boards a combined board draws from, as numbers: the ones its managers
+     * listed. An empty list means "every board that has allowed notices out".
+     *
+     * @return list<int>
+     */
+    public static function sourcesOf(\mysqli $db, int $siteId, int $aggregateId): array
+    {
+        $stmt = $db->prepare('SELECT `sourceBoardID` FROM `tblNoticeboardAggregateSources` WHERE `aggregateBoardID` = ? AND `siteID` = ? ORDER BY `sourceBoardID`');
+        $stmt->bind_param('ii', $aggregateId, $siteId);
+        $stmt->execute();
+        $out = array_map(static fn (array $r): int => (int) $r['sourceBoardID'], $stmt->get_result()->fetch_all(MYSQLI_ASSOC));
+        $stmt->close();
+
+        return $out;
+    }
+
+    /**
      * The words a board offers as categories, in order: the ones not archived.
      * An empty list means "use the nine the board has always offered".
      *
@@ -461,6 +529,23 @@ final class NoticeboardBoards
             . 'OR EXISTS (SELECT 1 FROM `tblNoticeboardAggregateSources` s2 WHERE s2.`aggregateBoardID` = ? AND s2.`siteID` = ' . $p . '`siteID` '
             . 'AND s2.`sourceBoardID` = sb.`boardID`)))';
         return ['sql' => $sql, 'types' => 'issii', 'params' => [$siteId, $today, $today, $aggId, $aggId]];
+    }
+
+    /**
+     * 🔒 The condition "this notice's OWN board is open to every member and not archived" for a query over
+     * the posters table (#1257, P5), for a screen that is NOT the public door (the foyer set to show every
+     * notice): a notice on a managers-only or chosen-roles board, or on an archived one, never reaches it.
+     * A notice with no board number belongs to the default board. Only call it when `ready()` is true.
+     * The public door asks the stricter `PublicWebsite::posterWhere(..., true)`, which adds "on the door".
+     *
+     * @return string Begins with ' AND '.
+     */
+    public static function membersBoardSql(string $alias): string
+    {
+        $p = self::column($alias, '');
+        return ' AND EXISTS (SELECT 1 FROM `tblNoticeboards` mb WHERE mb.`siteID` = ' . $p . '`siteID` AND mb.`kind` = \'board\' '
+            . 'AND mb.`isArchived` = 0 AND mb.`audience` = \'members\' '
+            . 'AND (mb.`boardID` = ' . $p . '`boardID` OR (' . $p . '`boardID` IS NULL AND mb.`isDefault` = 1)))';
     }
 
     /**

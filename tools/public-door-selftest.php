@@ -2139,6 +2139,96 @@ check('C19 markup and quotes inside a value are written as \\u escapes: no live 
     [false, false, false, false, '<b>"Tom & Jerry\'s"</b></script>']);
 
 // =============================================================================
+echo "PB. One door, one board at a time (#1257, P5 and P6)\n";
+// =============================================================================
+$pbDefault = (int) ($db->query("SELECT `boardID` FROM `tblNoticeboards` WHERE `siteID` = {$siteA} AND `isDefault` = 1")->fetch_assoc()['boardID'] ?? 0);
+$pbMake = static function (string $name, string $audience, int $onDoor, int $archived = 0, string $kind = 'board') use ($db, $siteA): int {
+    $db->query("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `kind`, `audience`, `onPublicDoor`, `isArchived`) VALUES ({$siteA}, '" . $db->real_escape_string($name) . "', '{$kind}', '{$audience}', {$onDoor}, {$archived})");
+    return (int) $db->insert_id;
+};
+$pbOn      = $pbMake('PDS on the door', 'members', 1);
+$pbOff     = $pbMake('PDS off the door', 'members', 0);
+$pbPrivate = $pbMake('PDS private', 'managers', 1);
+$pbGone    = $pbMake('PDS gone', 'members', 1, 1);
+$pbCombined = $pbMake('PDS combined', 'members', 0, 0, 'aggregate');
+$pbPoster = static function (string $title, int $board, array $set = []) use ($makePoster, $db): int {
+    $id = $makePoster($title, 1, $set);
+    $db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = {$board} WHERE `posterID` = {$id}");
+    return $id;
+};
+$pbA = $pbPoster('PDS pb on door', $pbOn);
+$pbB = $pbPoster('PDS pb off door', $pbOff);
+$pbC = $pbPoster('PDS pb private', $pbPrivate);
+$pbD = $pbPoster('PDS pb archived', $pbGone);
+$pbE = $pbPoster('PDS pb shared on door', $pbOn);
+$db->query("UPDATE `tblNoticeboardPosters` SET `sharedOut` = 1 WHERE `posterID` IN ({$pbA}, {$pbE})");
+$pbTitles = static fn (array $r): array => array_values(array_filter($titles($r, 'posters') ?? [], static fn (string $x): bool => str_starts_with($x, 'PDS pb ')));
+$noBoard = $feedA('posters.json');
+check('PB01 the feed for "no board" is the DEFAULT board\'s (so pasted snippets keep working), and shows nothing of the other boards',
+    $pbTitles($noBoard), []);
+$one = $feedA('posters.json?board=' . $pbOn);
+check('PB02 ?board=N gives only that board\'s public notices', $pbTitles($one), ['PDS pb on door', 'PDS pb shared on door']);
+$capture('posters', 'a-board', $one);
+$oj = json_decode($one['body'], true);
+$pbAccent = static fn (array $r): mixed => (json_decode($r['body'], true)['board'] ?? ['accent' => 'no board object'])['accent'];
+check('PB03 the answer names its board and (none chosen) no accent; the format version is unchanged',
+    [$oj['board'] ?? null, $oj['version'] ?? null], [['name' => 'PDS on the door', 'accent' => null], json_decode($noBoard['body'], true)['version'] ?? null]);
+$refusals = [];
+foreach (['off the door' => (string) $pbOff, 'private' => (string) $pbPrivate, 'archived' => (string) $pbGone, 'another organisation' => '999999999',
+          'not a number' => 'abc', 'a combined board' => (string) $pbCombined, 'a list' => '1,2'] as $label => $raw) {
+    $r = $feedA('posters.json?board=' . rawurlencode($raw));
+    $refusals[$label] = [$r['status'], md5($r['body']), $r['headers']['content-type'] ?? ''];
+}
+check('PB04 every way of naming a board the door will not show answers the SAME 404, byte for byte', [count(array_unique(array_map('json_encode', $refusals))), array_values(array_unique(array_column($refusals, 0)))], [1, [404]]);
+$pg = $feedA('page.html?show=posters&board=' . $pbOff);
+check('PB05 the framed page for such a board is the same 404 as the feed\'s', [$pg['status'], md5($pg['body'])], [$refusals['off the door'][0], $refusals['off the door'][1]]);
+$pgOk = $feedA('page.html?show=posters&board=' . $pbOn);
+check('PB06 the framed page for a door board answers 200 and holds only that board\'s notices', [$pgOk['status'], str_contains($pgOk['body'], 'PDS pb on door'), str_contains($pgOk['body'], 'PDS pb off door')], [200, true, false]);
+// A notice of a board that is off the door has no public page and no public picture.
+check('PB07 the notice page of a notice on a board that is off the door is a 404', $feedA('notice/' . $pbB)['status'], 404);
+check('PB08 and so is that of a private-board or archived-board notice', [$feedA('notice/' . $pbC)['status'], $feedA('notice/' . $pbD)['status']], [404, 404]);
+check('PB09 a notice on a door board has a page', $feedA('notice/' . $pbA)['status'], 200);
+// Colours: the accent is used only when it reads on both a light and a dark page; the content rule hashes the CSS really sent.
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = '#2f7fd0' WHERE `boardID` = {$pbOn}");
+$ac = $feedA('posters.json?board=' . $pbOn);
+check('PB10 a readable accent is offered in the feed', $pbAccent($ac), '#2f7fd0');
+$acPage = $feedA('page.html?show=posters&board=' . $pbOn);
+preg_match('#<style>(.*?)</style>#s', $acPage['body'], $sm2);
+check('PB11 the page\'s content rule allows the style by the hash of the CSS really sent, accent and all', [str_contains($sm2[1] ?? '', '--door-accent:#2f7fd0'), str_contains((string) ($acPage['headers']['content-security-policy'] ?? ''), "style-src 'sha256-" . base64_encode(hash('sha256', $sm2[1] ?? '', true)) . "'")], [true, true]);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = '#f5f5f5' WHERE `boardID` = {$pbOn}");
+check('PB12 an accent too light for a white page is not offered', $pbAccent($feedA('posters.json?board=' . $pbOn)), null);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = 'red' WHERE `boardID` = {$pbOn}");
+$hostile = $feedA('page.html?show=posters&board=' . $pbOn);
+check('PB13 a hostile stored value reaches neither the feed nor the page', [$pbAccent($feedA('posters.json?board=' . $pbOn)), str_contains($hostile['body'], '--door-accent:red')], [null, false]);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = NULL WHERE `boardID` = {$pbOn}");
+// The notice's own page wears its own board's accent.
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = '#2f7fd0' WHERE `boardID` = {$pbOn}");
+$np = $feedA('notice/' . $pbA);
+preg_match('#<style>(.*?)</style>#s', $np['body'], $sm3);
+check('PB14 a notice page is in its own board\'s accent and its content rule matches its CSS', [str_contains($sm3[1] ?? '', '--door-accent:#2f7fd0'), str_contains((string) ($np['headers']['content-security-policy'] ?? ''), "style-src 'sha256-" . base64_encode(hash('sha256', $sm3[1] ?? '', true)) . "'")], [true, true]);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = NULL WHERE `boardID` = {$pbOn}");
+// A combined board is not a door board, but a notice shared INTO one is shown only if its own board is on the door.
+$db->query("UPDATE `tblNoticeboardPosters` SET `sharedOut` = 1 WHERE `posterID` IN ({$pbB}, {$pbC}, {$pbD})");
+check('PB15 a combined board that is OFF the door is refused like any other', $feedA('posters.json?board=' . $pbCombined)['status'], 404);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 1 WHERE `boardID` = {$pbCombined}");
+check('PB16 a combined board that is on the door shows a shared notice only if its OWN board is on the door too (not off-door, private or archived ones)',
+    $pbTitles($feedA('posters.json?board=' . $pbCombined)), ['PDS pb on door', 'PDS pb shared on door']);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = {$pbCombined}");
+// The picture of a notice: served only while the notice's OWN board is on the door.
+$pbUp = $upload($siteA);
+$pbOnPic  = $pbPoster('PDS pb picture on door', $pbOn, ['mediaType' => 'image', 'mediaUrl' => '/noticeboard/media?f=' . $pbUp]);
+check('PB17 the picture of a notice on a door board is served', $feedA('media/' . $pbUp)['status'], 200);
+$db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = {$pbOff} WHERE `posterID` = {$pbOnPic}");
+check('PB18 the same picture is a 404 the moment its notice\'s board is off the door', $feedA('media/' . $pbUp)['status'], 404);
+$db->query("DELETE FROM `tblNoticeboardPosters` WHERE `posterID` = {$pbOnPic}");
+// Before migration 496 has run the door is as it was.
+$db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = NULL WHERE `posterID` IN ({$pbA}, {$pbB}, {$pbC}, {$pbD}, {$pbE})");
+foreach ([$pbA, $pbB, $pbC, $pbD, $pbE] as $gone) {
+    $db->query("DELETE FROM `tblNoticeboardPosters` WHERE `posterID` = {$gone}");
+}
+$db->query("DELETE FROM `tblNoticeboards` WHERE `boardID` IN ({$pbOn}, {$pbOff}, {$pbPrivate}, {$pbGone}, {$pbCombined})");
+
+// =============================================================================
 echo "N. An event with no end time (#882, D-129), and the real order (#898)\n";
 // =============================================================================
 // Every N event is made OFF the website and ticked only inside the scenario

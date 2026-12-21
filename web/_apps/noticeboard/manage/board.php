@@ -102,6 +102,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/managers') . '?board=' . $boardId); ?>">Managers</a>
             <?php endif; ?>
             <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard') . NoticeboardManage::boardQuery($board)); ?>">Open the board</a>
+            <a class="btn btn-outline-primary btn-sm" data-share-button href="<?php echo $esc(Site::url('noticeboard/manage/share') . '?board=' . $boardId); ?>"><i class="fa-solid fa-share-nodes me-1"></i>Put this board on a website or screen</a>
         </div>
     </div>
     <p class="small text-muted">
@@ -109,6 +110,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         "Offer to the combined board" lets a combined noticeboard show the notice; it does nothing on a board with no combined board.
     </p>
     <?php echo NoticeboardManage::takeFlash(); ?>
+    <?php // 🔗 #1257 (P7): withdraw everything this board has offered the combined boards, in one press. ?>
+    <form method="post" action="<?php echo $esc($act); ?>" class="mb-3" data-stop-sharing>
+        <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
+        <input type="hidden" name="board" value="<?php echo $boardId; ?>">
+        <button type="submit" name="do" value="stopsharing" class="btn btn-outline-secondary btn-sm">Stop sharing every notice from this board with the combined boards</button>
+    </form>
 
     <?php foreach ($groups as $heading => $list): ?>
         <?php if ($list === []) { continue; } ?>

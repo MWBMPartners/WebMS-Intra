@@ -394,12 +394,16 @@ final class PublicWebsite
      * works signed out), ticked or not.
      *
      * @param bool $liveRuleDecidesDay True when the caller applies `NoticeboardSchedule::liveRows()` next: the one-off day test then looks one day back.
+     * @param bool $boardOnDoor True ONLY when `NoticeboardBoards::ready()` says the boards exist (#1257, P5): a notice then also needs its
+     *                          OWN board to be on the public door (not archived, switched on for the door, open to every member).
+     *                          Passed false before migration 496, because the board tables are not there to ask and the door
+     *                          would otherwise answer "not found" for every organisation until "Run migrations" is pressed.
      *
      * @return array{sql:string, types:string, params:list<string>}
      */
-    public static function posterWhere(string $alias, string $today, bool $liveRuleDecidesDay = false): array
+    public static function posterWhere(string $alias, string $today, bool $liveRuleDecidesDay = false, bool $boardOnDoor = false): array
     {
-        if (preg_match('/^[a-z][a-z0-9_]{0,15}$/', $alias) !== 1) {
+        if (preg_match('/^[a-z][a-z0-9_]{0,15}$/', $alias) !== 1 || $alias === 'nbd') {
             throw new \InvalidArgumentException('PublicWebsite::posterWhere(): the alias must be a short lower-case name.');
         }
         if (self::dateFrom($today) === false || self::dateFrom($today) === null) {
@@ -421,7 +425,15 @@ final class PublicWebsite
                 // public, ticked or not (D-078). It stays on for the whole of
                 // its day, on the organisation's calendar. A weekly notice, and
                 // a one-off with no date, have no such day.
-                . " AND ({$a}.scheduleType <> 'once' OR {$a}.eventDate IS NULL OR {$a}.eventDate >= ?)",
+                . " AND ({$a}.scheduleType <> 'once' OR {$a}.eventDate IS NULL OR {$a}.eventDate >= ?)"
+                // 📌 #1257 (P5): the notice's OWN board must be on the door. A notice with no board number
+                //    belongs to the organisation's default board (the one place that is read is
+                //    NoticeboardBoards::boardWhere(); this is its twin for a subquery).
+                . ($boardOnDoor === true
+                    ? " AND EXISTS (SELECT 1 FROM `tblNoticeboards` nbd WHERE nbd.`siteID` = {$a}.`siteID` AND nbd.`kind` = 'board' "
+                        . "AND nbd.`isArchived` = 0 AND nbd.`onPublicDoor` = 1 AND nbd.`audience` = 'members' "
+                        . "AND (nbd.`boardID` = {$a}.`boardID` OR ({$a}.`boardID` IS NULL AND nbd.`isDefault` = 1)))"
+                    : ''),
             'types'  => 'sss',
             'params' => [$today, $today, $dayFrom],
         ];
