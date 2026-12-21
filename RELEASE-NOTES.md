@@ -8,6 +8,7 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Long lists no longer stop quietly. Announcements, prayer requests, praise, projects, recordings, service plans, payments and tasks now have page links, and the links keep your search and filters. Tasks can be filtered by status, priority, whose they are and a word in the title or description, and sorted by due date, priority or newest. If a task cannot be saved (no title, a reminder that is not a real date, an expired page), the words you typed are still there when you are sent back.
 - The prayer request form for visitors now shows only fixed wording for its error messages. Welsh added for the new welcome, help-search and error-page words (to be checked by a Welsh speaker).
 - Admin: backup dates show on your organisation's clock; icon-only buttons are named for screen readers; irreversible actions use the red confirmation; the Migrations page says it takes no backup first; the Apps page links to each app and uses plain category names; the Integrations page shows a grey "Not set up" for cards nobody has started; the Organisations list has search and paging; page titles use sentence case.
 - An unsent prayer, announcement or event typed in one organisation is no longer offered back in another organisation's form.
