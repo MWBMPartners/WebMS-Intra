@@ -7844,14 +7844,21 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardPosters` (
     `eventID` INT DEFAULT NULL COMMENT 'The calendar event this notice was sent from, or NULL for an ordinary notice. A linked notice takes its title, time, place and cancelled or ended state from the event whenever it is read (#1257, D-278). ON DELETE SET NULL, not CASCADE: the notice row is a board record with its own picture and revision, so deleting an event row must never delete it behind the board''s back; a code sweep removes notices whose event is gone.',
     `isEventCard` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'The notice shows a generated card (name, date, time, place) because the event has no poster or video of its own (#1257, D-278).',
     `isAllDay` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'The notice is for the whole day, so it has no start or end time (#1257, D-269).',
+    `suggestedByID` INT DEFAULT NULL COMMENT 'The member who suggested this notice (a suggestion is a draft until a manager approves it). NULL on an ordinary notice, and cleared if that account is erased (#1257, D-274).',
+    `suggestState` ENUM('waiting','returned') DEFAULT NULL COMMENT 'waiting = a manager has not decided; returned = sent back to the member with suggestNote. NULL on an ordinary or approved notice (#1257, D-281).',
+    `suggestNote` VARCHAR(500) DEFAULT NULL COMMENT 'The manager''s note to the member when a suggestion is sent back. Cleared when the suggestion is approved or sent again (#1257, D-281).',
+    `suggestMailedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when the board''s managers were e-mailed about this submission. NULL = not yet; cleared each time the member sends it again (#1257, D-281).',
+    `alertedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when new-notice alerts for this notice were handled, so a push goes once per notice. NULL = not yet (#1257, D-275).',
     PRIMARY KEY (`posterID`),
     KEY `idx_poster_site` (`siteID`, `isDeleted`),
     KEY `idx_poster_date` (`siteID`, `isDeleted`, `eventDate`),
     KEY `idx_poster_event` (`eventID`),
+    KEY `idx_poster_suggester` (`suggestedByID`, `suggestState`),
     CONSTRAINT `fk_poster_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`),
     CONSTRAINT `fk_poster_event` FOREIGN KEY (`eventID`) REFERENCES `tblEvents` (`eventID`) ON DELETE SET NULL,
     CONSTRAINT `fk_poster_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL,
-    CONSTRAINT `fk_poster_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+    CONSTRAINT `fk_poster_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL,
+    CONSTRAINT `fk_poster_suggester` FOREIGN KEY (`suggestedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Noticeboard (pinboard) posters';
 
@@ -7877,6 +7884,7 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardUploads` (
     `fileSize`    INT          NOT NULL DEFAULT 0 COMMENT 'Size in bytes',
     `createdByID` INT          DEFAULT NULL,
     `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `isPending` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 while this file belongs to a member''s suggestion nobody has approved: it is served only to that member and the board''s managers, never publicly. Cleared on approval (#1257, D-281).',
     PRIMARY KEY (`uploadID`),
     UNIQUE KEY `uq_upload_storedname` (`storedName`),
     KEY `idx_upload_site` (`siteID`),
@@ -13553,3 +13561,42 @@ ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('500_noticeboard_events.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 501_noticeboard_suggestions_alerts.sql ──
+CREATE TABLE IF NOT EXISTS `tblNoticeboardAlerts` (
+    `alertID`         INT        NOT NULL AUTO_INCREMENT,
+    `boardID`         INT        NOT NULL,
+    `siteID`          INT        NOT NULL COMMENT 'The organisation of the board and of the member''s membership.',
+    `userID`          INT        NOT NULL COMMENT 'The member who switched alerts on for this board. A row IS the opt-in: no row, nothing is ever sent.',
+    `weeklyEmail`     TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = send this member the weekly round-up e-mail for this board.',
+    `pushOnLive`      TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = send this member a push message as a notice on this board goes live.',
+    `roundupDay`      TINYINT    DEFAULT NULL COMMENT 'Only where the organisation''s alert mode lets members choose: the weekday of their round-up, 1 = Monday to 7 = Sunday. NULL = the mode''s own day.',
+    `lastDigestAtUtc` DATETIME   DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when this member was last sent the round-up for this board, so it goes at most once in seven days.',
+    `createdAtUtc`    DATETIME   NOT NULL COMMENT 'A MOMENT IN UTC, written with UTC_TIMESTAMP().',
+    PRIMARY KEY (`alertID`),
+    UNIQUE KEY `uq_nbalert_board_user` (`boardID`, `userID`),
+    KEY `idx_nbalert_user_site` (`userID`, `siteID`),
+    CONSTRAINT `fk_nbalert_board`      FOREIGN KEY (`boardID`, `siteID`) REFERENCES `tblNoticeboards` (`boardID`, `siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_nbalert_user`       FOREIGN KEY (`userID`)            REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_nbalert_membership` FOREIGN KEY (`userID`, `siteID`)  REFERENCES `tblUserSites` (`userID`, `siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Members who asked to be told of new notices on one noticeboard (#1257, D-275). Opt-in: a row is the choice. Written only through Portal\\Core\\NoticeboardAlerts.';
+
+-- ── addresses and settings ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/suggest',             'noticeboard/suggest.php',             1),
+    ('noticeboard/manage/suggestions',  'noticeboard/manage/suggestions.php',  1),
+    ('noticeboard/manage/rules',        'noticeboard/manage/rules.php',        1),
+    ('noticeboard/alerts',              'noticeboard/alerts.php',              1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'noticeboard.suggestRule',      'nobody',  'nobody',  0),
+    (NULL, 'noticeboard.suggestRuleLimit', 'members', 'members', 0),
+    (NULL, 'noticeboard.alertMode',        'A',       'A',       0),
+    (NULL, 'noticeboard.alertModeLocked',  '0',       '0',       0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('501_noticeboard_suggestions_alerts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
