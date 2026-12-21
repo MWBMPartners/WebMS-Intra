@@ -54,6 +54,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard managers get a "Manage noticeboards" area: pin and reorder notices, set show-from and show-until days, mark notices as shared out, fallback or draft, remove a notice (after a confirm page), edit a board's categories, and (for administrators) make, rename, archive and restore boards and choose their managers.
+- The public website's picture list and "notices on the website today" count now use the same "still live" day rule as the website itself.
 - Noticeboard: a notice can now repeat (daily, weekly, fortnightly, monthly or yearly), run over several days with some days left out, have an end time or be all-day, and a repeating notice shows once. A full schedule page is linked from the notice editor.
 - Noticeboard: a notice whose day has passed now drops off the board and the public website by itself; it stays in the manage list marked as ended.
 - Noticeboard: an administrator can mark a notice as a fallback poster, shown only while a board has nothing else live, so a board is never left empty.
