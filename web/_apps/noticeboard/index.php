@@ -16,6 +16,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardColours;
 use Portal\Core\NoticeboardVideo;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Router;
@@ -48,6 +49,26 @@ $otherBoards = $board === null ? [] : NoticeboardBoards::seeableBy($mysqli, $vie
 $csrf    = Auth::csrfToken();
 $nonce   = App::cspNonce();
 
+// 🏷️ The words this board sorts by. A COMBINED board has none of its own: it offers the union of the
+//    boards it draws from (#1257, P7), so a shared notice keeps its own board's word.
+$boardCategories = [];
+if ($boardId > 0) {
+    if ($board !== null && (string) $board['kind'] === 'aggregate') {
+        $sourceIds = NoticeboardBoards::sourcesOf($mysqli, $siteIdNow, $boardId);
+        foreach ($sourceIds as $sourceId) {
+            foreach (NoticeboardBoards::categoryNames($mysqli, $sourceId, $siteIdNow) as $word) {
+                $boardCategories[$word] = $word;
+            }
+        }
+        $boardCategories = array_values($boardCategories);
+    } else {
+        $boardCategories = NoticeboardBoards::categoryNames($mysqli, $boardId, $siteIdNow);
+    }
+}
+// 🎨 #1257 P6: this board's own colours (none chosen = today's look, exactly). Re-checked by the class.
+$boardColours = NoticeboardColours::propsFor($board);
+// 📺 #1257 P5: who may put the board on a website or screen.
+$mayShare = $board !== null && NoticeboardBoards::mayManage($mysqli, $viewerId, $siteIdNow, $board) === true;
 $pageTitle   = 'Noticeboard';
 $pageSection = 'noticeboard';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Noticeboard' => ''];
@@ -69,6 +90,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php if ($board !== null && ($isAdmin === true || NoticeboardBoards::manageableBy($mysqli, $viewerId, $siteIdNow) !== [])): ?>
 <?php // 🛠️ #1257 P3: the manage section, for whoever manages this board or any other. ?>
 <p class="small mb-2"><a href="<?php echo htmlspecialchars(Site::url('noticeboard/manage'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-sliders me-1"></i>Manage noticeboards</a></p>
+<?php endif; ?>
+<?php if ($mayShare === true): ?>
+<p class="small mb-2"><a class="btn btn-outline-secondary btn-sm" data-share-button href="<?php echo htmlspecialchars(Site::url('noticeboard/manage/share') . '?board=' . $boardId, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-share-nodes me-1"></i>Put this board on a website or screen</a></p>
 <?php endif; ?>
 <?php if ($isAdmin === true): ?>
 <?php // 📺 #493 P2b: the foyer screen's link and choice, for whoever manages the board. ?>
@@ -94,10 +118,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     // 📌 #1257: the board this page shows (0 = before migration 496). Sent with every write.
     boardId: <?php echo $boardId; ?>,
     // 🏷️ #1257 P3: the words THIS board offers for sorting its notices (hand-edit 24); empty = the usual nine.
-    categories: <?php echo json_encode($boardId > 0 ? NoticeboardBoards::categoryNames($mysqli, $boardId, $siteIdNow) : [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>,
+    categories: <?php echo json_encode($boardCategories, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>,
     csrf: <?php echo json_encode($csrf); ?>,
     // 🏷️ The board's heading is the organisation's own name, not a demo title.
-    props: {
+    props: Object.assign(<?php echo json_encode(['colours' => $boardColours], JSON_HEX_TAG | JSON_HEX_AMP | JSON_FORCE_OBJECT); ?>, {
         boardTitle: <?php echo json_encode((string) (Site::branding('name') ?? 'Community Noticeboard'), JSON_HEX_TAG | JSON_HEX_AMP); ?>,
         // The board's footer. Privacy is the portal's own page; Contact is the
         // support address, and is left out where none has been set.
@@ -106,7 +130,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             $supportEmail = trim((string) (App::settings('portal.support.email') ?? ''));
             echo json_encode(filter_var($supportEmail, FILTER_VALIDATE_EMAIL) !== false ? 'mailto:' . $supportEmail : '', JSON_HEX_TAG | JSON_HEX_AMP);
         ?>
-    },
+    }),
 
     // ⏱️ How long one request may take before the person is told it did not
     //    answer. Exposed only so the browser test can shorten it; nothing else

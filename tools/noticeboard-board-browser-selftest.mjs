@@ -77,6 +77,10 @@ async function hostFromRealPage() {
         .replace(/<\?php\s+\$supportEmail[\s\S]*?\?>/g, '"mailto:office@example.test"')
         .replace(/<\?php echo \$isAdmin === true \? 'true' : 'false'; \?>/g, 'true')
         .replace(/<\?php echo Router::urlForScript\('([^']+)'\); \?>/g, '/$1')
+        // 🏷️ #1257: the board's own words (none), its colours (none: today's look), and its number (0 = before boards).
+        .replace(/<\?php echo json_encode\(\$boardCategories[\s\S]*?\?>/g, '[]')
+        .replace(/<\?php echo json_encode\(\['colours'[\s\S]*?\?>/g, '{}')
+        .replace(/<\?php echo \$boardId; \?>/g, '0')
         .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
 }
 
@@ -92,6 +96,7 @@ function pageHtml(host, motion = false) {
   window.Babel = { transform: function () { throw new Error('no'); } };
 </script>
 <script>${host}</script>
+${pageColours === null ? '' : `<script>window.NoticeboardHost.props.colours = ${JSON.stringify(pageColours)};</script>`}
 <script src="/assets/js/portal.js"></script>
 <script src="/assets/vendor/react/react-18.3.1.production.min.js" defer></script>
 <script src="/assets/vendor/react/react-dom-18.3.1.production.min.js" defer></script>
@@ -100,6 +105,7 @@ function pageHtml(host, motion = false) {
 }
 
 // ── The stand-in API ────────────────────────────────────────────────────────
+let pageColours = null;   // what a test hands the board as props.colours (null = none sent, today's look)
 const fake = {};
 function reset(posters = []) {
     Object.assign(fake, {
@@ -863,6 +869,27 @@ async function main() {
         await openForEdit(real({ id: 'p9', title: 'Simple one', schedule: 'once', date: '2099-03-01', time: '10:00' }));
         check('R5 a simple notice keeps its date box, with the link to richer choices',
             [await b.evaluate('return document.querySelectorAll("input[type=date]").length;'), await b.evaluate('return document.querySelectorAll("[data-schedule-link]").length;'), await b.evaluate('return document.querySelectorAll("[data-schedule-summary]").length;')], [1, 1, 0]);
+        // ── K. A board's own colours (#1257, P6: hand-edits 26 and 27) ──────────────────────────
+        const look = `var root = document.querySelector('#noticeboard-root div[style*="100vh"]');
+            var h = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) { return e.children.length === 0 && e.textContent.trim() === 'Test Church'; })[0];
+            var add = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root *')).filter(function (e) { return e.children.length === 0 && e.textContent.trim() === 'All' && /999px/.test(e.getAttribute('style') || ''); })[0];
+            return { wall: root ? getComputedStyle(root).backgroundColor : null, heading: h ? getComputedStyle(h).color : null, add: add ? getComputedStyle(add).backgroundColor : null, addText: add ? getComputedStyle(add).color : null };`;
+        const usual = { wall: 'rgb(36, 28, 20)', heading: 'rgb(241, 231, 212)', add: 'rgb(232, 201, 138)', addText: 'rgb(28, 21, 12)' };
+        pageColours = null;
+        reset([real({ id: 'k1', title: 'Colour notice' })]);
+        await b.open(`${base}/board`);
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="k1"]\');', 'the board');
+        check('K1 with no colours sent the board looks exactly as it always did', await b.evaluate(look), usual);
+        pageColours = { wall: '#102030', heading: '#ffeedd', accent: '#2f7fd0', text: '#aabbcc', accentOn: '#ffffff' };
+        await b.open(`${base}/board`);
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="k1"]\');', 'the board');
+        check('K2 chosen colours are used: wall, heading, and the chosen filter chip with the writing on it',
+            await b.evaluate(look), { wall: 'rgb(16, 32, 48)', heading: 'rgb(255, 238, 221)', add: 'rgb(47, 127, 208)', addText: 'rgb(255, 255, 255)' });
+        pageColours = { wall: '#fff;}body{', heading: 'red', accent: 'url(x)', text: '#ABCDEF', accentOn: 'expression(1)' };
+        await b.open(`${base}/board`);
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="k1"]\');', 'the board');
+        check('K3 anything that is not exactly # and six lower-case digits is ignored by the script itself: today\'s colours', await b.evaluate(look), usual);
+        pageColours = null;
     } finally {
         await stop();
     }

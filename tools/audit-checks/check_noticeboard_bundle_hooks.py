@@ -180,6 +180,23 @@ def bundle_problems(text: str) -> list[str]:
         problems.append("bundle: the list is no longer sorted pinned-first (before the date)")
     elif DEAD.search(srt.group(1)) is not None:
         problems.append("bundle: the pinned-first sort sits behind a condition that can never be true")
+    # Hand-edits 26 and 27 (#1257, P6): the board's own colours. The helper re-checks every colour as
+    # exactly #rrggbb; the wall, the chip and the template all use it; the usual colours stay the fallback.
+    hc = re.search(r"\bhostColour\s*\(\s*key\s*,\s*usual\s*\)\s*\{([^\n]*)", code)
+    if hc is None or "/^#[0-9a-f]{6}$/" not in hc.group(1) or "props.colours" not in hc.group(1):
+        problems.append("bundle: hostColour() is missing or no longer re-checks the colour as #rrggbb")
+    elif DEAD.search(hc.group(1)) is not None:
+        problems.append("bundle: hostColour() sits behind a condition that can never be true")
+    if re.search(r"const wallBg = this\.hostColour\('wall',\s*tones\[this\.props\.wallTone\] \|\| '#241c14'\)", code) is None:
+        problems.append("bundle: the wall no longer takes the board's colour (with today's wall as the fallback)")
+    for key, usual in (("heading", "#f1e7d4"), ("text", "#caa980"), ("accent", "#e8c98a"), ("accentOn", "#1c150c")):
+        if re.search(r"this\.hostColour\('" + key + r"',\s*'" + usual + r"'\)", code) is None:
+            problems.append(f"bundle: the {key} colour no longer comes from the board (usual {usual})")
+    if "'background:' + accentColour + '; color:' + accentOn" not in code:
+        problems.append("bundle: the chosen category chip no longer uses the board's accent")
+    for want in ("color:{{ headColour }}", "color:{{ textColour }}", "color:{{ accentOn }}; background:{{ accentColour }}"):
+        if want not in code:
+            problems.append("bundle: the template no longer draws with " + want)
     return problems
 
 
@@ -189,8 +206,11 @@ def page_problems(text: str) -> list[str]:
     code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     code = "\n".join(l for l in code.split("\n") if not l.lstrip().startswith("//"))
     problems = []
-    if re.search(r"\bcategories\s*:\s*<\?php[^;]*categoryNames\(", code) is None:
+    if re.search(r"\bcategories\s*:\s*<\?php[^;]*\$boardCategories\b", code) is None or re.search(r"\$boardCategories\s*=\s*NoticeboardBoards::categoryNames\(", code) is None:
         problems.append("index.php: the page no longer gives the board its own categories (host.categories)")
+    # Hand-edits 26 and 27 (#1257, P6): the page hands the board its colours, read through the one class.
+    if re.search(r"\$boardColours\s*=\s*NoticeboardColours::propsFor\(", code) is None or re.search(r"'colours'\s*=>\s*\$boardColours\b", code) is None:
+        problems.append("index.php: the page no longer gives the board its own colours (props.colours)")
     for prop in ("shareUrl", "shareNote", "scheduleUrl"):
         body = body_after(code, re.compile(r"\b" + prop + r"\s*:\s*function\s*\([^)]*\)\s*\{"))
         if body is None:
@@ -240,6 +260,13 @@ def self_test() -> int:
     cases.append(("bundle: _pinned not carried", bundle_problems(good_b.replace("_pinned: p.pinned ? 1 : 0", "_pinned: 0")), True))
     cases.append(("bundle: sort no longer pinned-first", bundle_problems(good_b.replace("(b._pinned - a._pinned) || (a._pinned ? (a._order - b._order) : 0) || ", "")), True))
     cases.append(("bundle: pinned sort after the date", bundle_problems(good_b.replace("(b._pinned - a._pinned) || (a._pinned ? (a._order - b._order) : 0) || (a._sort - b._sort)", "(a._sort - b._sort) || (b._pinned - a._pinned)")), True))
+    cases.append(("bundle: hostColour no longer re-checks", bundle_problems(good_b.replace("/^#[0-9a-f]{6}$/.test(v)", "typeof v === 'string'")), True))
+    cases.append(("bundle: wall ignores the board's colour", bundle_problems(good_b.replace("this.hostColour('wall',", "this.hostColourOff('wall',")), True))
+    cases.append(("bundle: heading colour hard-coded again", bundle_problems(good_b.replace("color:{{ headColour }}", "color:#f1e7d4")), True))
+    cases.append(("bundle: Add button accent hard-coded again", bundle_problems(good_b.replace("color:{{ accentOn }}; background:{{ accentColour }}", "color:#1c150c; background:#e8c98a")), True))
+    cases.append(("bundle: chip loses the accent", bundle_problems(good_b.replace("'background:' + accentColour + '; color:' + accentOn", "'background:#e8c98a; color:#1c150c")), True))
+    cases.append(("bundle: usual accent changed", bundle_problems(good_b.replace("this.hostColour('accent', '#e8c98a')", "this.hostColour('accent', '#ff0000')")), True))
+    cases.append(("page: colours not handed over", page_problems(good_p.replace("'colours' => $boardColours", "'coloursGone' => $boardColours")), True))
     cases.append(("page: categories property removed", page_problems(re.sub(r"(?m)^\s*categories: <\?php.*$", "", good_p)), True))
     bad = 0
     for name, problems, should_fail in cases:
