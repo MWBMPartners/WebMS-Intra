@@ -2440,3 +2440,9 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Data copy: every record about you, kept or erased, in plain rows; every other kind My data lists, as counts in plain words (#1135).
 
 - Admin, Erasure requests: reachable from the Admin menu and dashboard; administrators are e-mailed when a member's own request is waiting (#1136). Admin, Users: Offboard button (#1136). One-organisation portal: no Remove button (#1142).
+
+
+## Sign-in and footer polish (#1263)
+- Sign-in pages (sign-in, forgot password, reset password): translated, logo, dark mode, show-password button, language menu (sign-in).
+- Footer links: Help, Privacy, Contact (support address); version for administrators only.
+- Notification preferences label each choice's channel.

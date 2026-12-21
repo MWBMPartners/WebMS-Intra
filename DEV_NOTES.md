@@ -25790,3 +25790,12 @@ passkeys are not judged; taking someone out of a group does not end an open sess
 ## Prayer-request save bound `status` as an integer (#1263, M1)
 
 `prayer-requests/save.php` bound `status` with the type string `'iissssi' . 'i'`, an integer. Under strict mysqli reporting every signed-in prayer submission ended in a 500 ("Data truncated for column 'status'"). The types are `'iisssssi'` now. Pinned by `tools/member-ux-selftest.php` (M1 fails on the old code); the same test, with a second organisation row, is the only guard for M20 (my pledges limited to the open organisation).
+
+
+## Sign-in, footer and notification-label polish (#1263, group F)
+- Three new shared templates under web/_core/templates: `auth-theme-script.php` (the one theme script for the three standalone sign-in pages), `password-reveal-button.php` + `password-reveal-script.php` (set `$revealTarget` then require the button; require the script once per page, it carries the nonce). The three sign-in pages came OFF `check_inline_scripts_have_nonce.exempt.txt` because their scripts now carry a nonce (MOST_EXEMPTIONS 19 to 16).
+- `I18n::languageSwitcher()` builds each link from the CURRENT query string with only `lang` replaced (`switchQueryFor()`); each language name carries `lang="xx"`.
+- The login page must not print JSON: `check_json_spenders_return_token.py` treats `json_encode` in a page that verifies the form token as "answers JSON", so the passkey words are data- attributes on the status line.
+- Display menu words: `portal.js` reads `data-label-name/-on/-off/-auto` from the label span (English fallback kept).
+- Notification switches: `$switchRow()`'s fourth argument is the channel ('email' or 'device'); each was checked against its sender (eventReminders, taskReminders, rotaReminders, rotaSwaps, givingStatements, approvalRequests send e-mail; pushLivestream, pushServiceReminders, pushApprovals are browser push).
+- Not done / left: reset-password/save.php still returns to the reset form without a message for a mismatched or too-weak password (it redirects with the token only); a similar `?err=` code could be added there. The "Password strength" meter text is set in portal.js and is still English.

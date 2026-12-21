@@ -8,6 +8,14 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- The "forgot password" page now says why it came back blank: the robot check failed, or the form had expired. The wording never says whether an address has an account.
+- The forgot-password and reset-password pages now show your organisation's logo, are translated (English and Welsh), and follow the system's dark mode like the sign-in page.
+- The sign-in page now has the language menu, and changing language keeps the rest of the address (for example where you were heading after signing in). Passkey progress messages are translated and announced by screen readers.
+- A "show password" button on the sign-in, reset-password, change-password and add-password boxes.
+- Account page: a proper page heading and section headings. Dashboard: a hidden "Your apps" heading for screen readers, and the setup checklist says "Done:" or "To do:" for each step in words, not only by icon.
+- Notification preferences: each switch now says whether you are told "By e-mail" or "On this device".
+- Footer on every page: Help, Privacy and (when the organisation has set a support address) Contact. The version number is now shown to administrators only.
+- "Skip to main content", the Display menu words, "Switch organisation" and the dashboard greeting are now translated.
 - Noticeboard: uploading a picture over a video or Canva notice now replaces it (it was silently ignored). The editing form of a YouTube or Vimeo notice says "Video link" and shows the video's own address. The privacy pages say the video picture also loads on the public website's poster list.
 - Prayer requests: a request sent to a leader for review now shows a thank-you on the list. Saving a request while signed in no longer fails with an error (a database column was being given the wrong kind of value).
 - Prayer requests: error messages on the form are fixed wording chosen by the portal, never text taken from the address.
