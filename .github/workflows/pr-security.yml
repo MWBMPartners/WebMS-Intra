@@ -1723,6 +1723,11 @@ jobs:
         if: always()
         run: node tools/csrf-carriers-selftest.mjs
 
+      - name: 'Saved drafts and the leave-page warning work, in a browser (#1263)'
+        id: form_keep_browser
+        if: always()
+        run: node tools/form-keep-browser-selftest.mjs
+
       - name: 'The Display menu works and its labels follow each setting, in a browser (#1238)'
         id: display_menu_browser
         if: always()
