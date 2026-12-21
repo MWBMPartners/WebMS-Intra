@@ -116,9 +116,25 @@
           }
         },
         "whenLabel": {
-          "description": "The notice's schedule already in words (for example 'Tue 14 Apr, 7:00pm to 8:30pm · Every 2nd Tuesday of the month'), worked out on the organisation's own clock. Present only for a notice with a repeat, a run of days, an end time or all-day, and then it replaces `when` and `time` in what a page shows; null (or missing) for an ordinary one-off or weekly notice. A repeating notice is ONE poster whose words name its next date.",
+          "description": "The notice's schedule already in words (for example 'Tue 14 Apr, 19:30 to 20:30 · Every 2nd Tuesday of the month'), worked out on the organisation's own clock, with times written in the organisation's own time style (its 24-hour or 12-hour setting). Present for every notice since the noticeboard's batch B1 and then it replaces `when` and `time` in what a page shows; null (or missing) only on an installation not yet upgraded. A repeating notice is ONE poster whose words name its next date. Posters are listed soonest next date first.",
           "type": ["string", "null"],
           "maxLength": 300
+        },
+        "page": {
+          "description": "The address of this notice's own public page (where it can be shared, scanned, added to a calendar and printed), or null when the door has no address to build it on. Always https.",
+          "type": ["string", "null"],
+          "pattern": "^https://",
+          "maxLength": 1100
+        },
+        "altText": {
+          "description": "A description of the picture for people who cannot see it, as the manager wrote it, or null. Plain text.",
+          "type": ["string", "null"],
+          "maxLength": 255
+        },
+        "details": {
+          "description": "The notice's longer details as plain text with line breaks, or null. Never HTML: draw it as text.",
+          "type": ["string", "null"],
+          "maxLength": 2000
         },
         "time": {
           "description": "The time of day it is about, HH:MM on the organisation's clock, or null.",

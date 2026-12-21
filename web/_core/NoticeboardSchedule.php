@@ -776,10 +776,53 @@ final class NoticeboardSchedule
         return $m[1] . ':' . $m[2] . ':00';
     }
 
-    /** "7:00pm" from `19:00:00`. */
-    private static function t12(string $clock): string
+    /** The three clock styles the portal's `display.timeFormat` setting offers (settings-schema.php). */
+    private const TIME_FORMATS = ['H:i', 'g:i A', 'g:ia'];
+
+    /** A style chosen for this request by `useTimeFormat()` / `useSiteTimeFormat()`; null = follow the setting. */
+    private static ?string $timeFormat = null;
+
+    /**
+     * The clock style every noticeboard surface writes a time in (D-279): the organisation's
+     * `display.timeFormat` setting (usually 24-hour "19:30"), the same one the calendar follows. THE ONE
+     * PLACE a notice's times get their style. A value that is not one of the three styles the setting
+     * offers (a hand-edited row) is read as the default 24-hour style, never passed to a formatter.
+     */
+    public static function timeFormat(): string
     {
-        return I18n::formatClockDateTime('2000-01-01 ' . substr($clock, 0, 5), 'g:ia');
+        if (self::$timeFormat !== null) {
+            return self::$timeFormat;
+        }
+        $setting = class_exists(App::class) === true ? App::settings('display.timeFormat') : null;
+
+        return is_string($setting) === true && in_array($setting, self::TIME_FORMATS, true) === true ? $setting : 'H:i';
+    }
+
+    /** Fix the style for this request (a page that works for one organisation, or a test); null = follow the setting again. */
+    public static function useTimeFormat(?string $format): void
+    {
+        self::$timeFormat = $format !== null && in_array($format, self::TIME_FORMATS, true) === true ? $format : null;
+    }
+
+    /**
+     * Use one organisation's own `display.timeFormat`. For a request that is for an organisation other than the one
+     * the portal's settings were loaded for (the public door and the foyer screen name theirs by address or secret).
+     */
+    public static function useSiteTimeFormat(int $siteId): void
+    {
+        $value = null;
+        try {
+            $value = App::settingForSite('display.timeFormat', $siteId);
+        } catch (\Throwable) {
+            $value = null;
+        }
+        self::$timeFormat = $value !== null && in_array($value, self::TIME_FORMATS, true) === true ? $value : null;
+    }
+
+    /** A clock reading in the organisation's style: "19:00" or "7:00pm" from `19:00:00`. */
+    public static function clockWords(string $clock): string
+    {
+        return I18n::formatClockDateTime('2000-01-01 ' . substr($clock, 0, 5), self::timeFormat());
     }
 
     /** The times as words: "7:00pm to 8:30pm", "7:00pm", "all day" or ''. */
@@ -794,7 +837,7 @@ final class NoticeboardSchedule
             return '';
         }
 
-        return $e === null ? self::t12($s) : self::t12($s) . ' to ' . self::t12($e);
+        return $e === null ? self::clockWords($s) : self::clockWords($s) . ' to ' . self::clockWords($e);
     }
 
     private static function dayWords(string $day, string $format = 'D j M'): string
@@ -1016,6 +1059,145 @@ final class NoticeboardSchedule
         }
 
         return $out;
+    }
+
+    /**
+     * 📅 Notices in the order a reader wants them: SOONEST NEXT DATE first (#1257, B1, item 3). THE ONE sort the public
+     * door's feed and pages and the foyer screen use, asked AFTER `liveRows()` (the live rule) and BEFORE a limit, so a
+     * website showing five notices shows the five coming soonest. A notice with no next date (a filler notice, one whose
+     * rule cannot be read) comes last. Notices with the same next moment keep the order they came in (the board's own),
+     * which `usort()` guarantees from PHP 8.0.
+     *
+     * @param list<array<string,mixed>> $rows Rows from `liveRows()` (each carries `_nextAt`).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function sortByNext(array $rows): array
+    {
+        $rows = array_values($rows);
+        usort($rows, static function (array $a, array $b): int {
+            $x = (string) ($a['_nextAt'] ?? '');
+            $y = (string) ($b['_nextAt'] ?? '');
+            if ($x === '' || $y === '') {
+                return $x === $y ? 0 : ($x === '' ? 1 : -1);
+            }
+
+            return strcmp($x, $y);
+        });
+
+        return $rows;
+    }
+
+    /** The two-letter weekday codes a calendar file uses, Sunday first (0 = Sunday). */
+    private const ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+    /**
+     * 🗓️ A notice as the parts of a calendar file entry (D-280): its first coming date, its real end, and its real
+     * repeat as a standard RRULE with EXDATE lines for the days it skips. The caller adds the title, place, details and
+     * address, and `Ical::emit()` writes the file with the organisation's time zone named, so a phone in another
+     * country shows the right hour and keeps the repeat.
+     *
+     * Everything is a reading on the organisation's clock (#777): no `strtotime()`, no `date()`. The one "moment" made is
+     * the UNTIL of a repeat that ends, which a calendar file requires in UTC when the start names a zone; it is the exact
+     * start of the LAST occurrence, so the repeat stops there on either side of a clock change.
+     *
+     * A repeat that ends after N times is written with an UNTIL at its last real date, not with COUNT, because a
+     * skipped date does not count toward "N times" here and does toward COUNT in a calendar file. A daily run of days
+     * with weekdays left out is a daily repeat on the other weekdays, with its named left-out days as EXDATE lines.
+     * A notice with no times is an all-day entry; with a start and no end it lasts one hour (stated, because a calendar
+     * file must give an end or a length).
+     *
+     * @param array<string,mixed> $row A poster row with the schedule columns.
+     *
+     * @return array{startsAt:string, endsAt:?string, allDay:bool, timezone:string, rrule:?string, exdates:list<string>}|null
+     *         Null when the notice has ended, or has no next date that can be worked out: no file is offered then.
+     */
+    public static function icsFor(array $row, string $zoneName, ?string $now = null): ?array
+    {
+        $now ??= I18n::wallClockNow(self::zone($zoneName));
+        $st = self::state($row, $zoneName, $now);
+        if ($st['ended'] === true || $st['nextDay'] === null) {
+            return null;
+        }
+        $first  = $st['nextDay'];
+        $start  = self::clock($row['eventTime'] ?? null);
+        $end    = self::clock($row['endTime'] ?? null);
+        $allDay = (int) ($row['isAllDay'] ?? 0) === 1 || $start === null;
+
+        $startsAt = $first . ' ' . ($allDay ? '00:00:00' : $start);
+        $endsAt   = null;
+        if ($allDay === false) {
+            if ($end !== null) {
+                $endsAt = (strcmp($end, (string) $start) < 0 ? self::addDays($first, 1) : $first) . ' ' . $end;
+            } else {
+                // One hour on a calendar with no clock changes in it: the notice states a start only.
+                $endsAt = (new \DateTimeImmutable($startsAt, new \DateTimeZone('UTC')))->modify('+1 hour')->format('Y-m-d H:i:s');
+            }
+        }
+
+        $type    = (string) ($row['scheduleType'] ?? 'once');
+        $rrule   = null;
+        $exdates = [];
+        $untilOf = static function (string $lastDay) use ($allDay, $start, $zoneName): string {
+            if ($allDay === true) {
+                return str_replace('-', '', $lastDay);
+            }
+            $instant = I18n::wallClockInstant($lastDay . ' ' . $start, self::zone($zoneName));
+            return $instant === null ? str_replace('-', '', $lastDay) . 'T235959Z'
+                : $instant->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\THis\Z');
+        };
+
+        if ($type === 'weekly') {
+            $rrule = 'FREQ=WEEKLY;BYDAY=' . self::ICS_DAYS[((int) $row['weekday']) % 7];
+        } elseif ($type === 'rule' || $type === 'range') {
+            $r   = self::ruleFrom(isset($row['scheduleRule']) ? (string) $row['scheduleRule'] : null);
+            $all = $r === null ? [] : self::datesOf($row, $first, 400);
+            if ($r !== null && count($all) > 1) {
+                $last = (string) end($all);
+                if ($r['kind'] === 'range') {
+                    $rrule = 'FREQ=DAILY;UNTIL=' . $untilOf($last);
+                    if ($r['excludeWeekdays'] !== []) {
+                        $allowed = array_values(array_diff([0, 1, 2, 3, 4, 5, 6], $r['excludeWeekdays']));
+                        $rrule  .= ';BYDAY=' . implode(',', array_map(static fn (int $d): string => self::ICS_DAYS[$d], $allowed));
+                    }
+                    foreach ($r['excludeDates'] as $d) {
+                        if (strcmp($d, $first) >= 0 && strcmp($d, $last) <= 0 && in_array(self::weekdayOf($d), $r['excludeWeekdays'], true) === false) {
+                            $exdates[] = $d;
+                        }
+                    }
+                } else {
+                    $n = (int) $r['interval'];
+                    switch ($r['frequency']) {
+                        case 'daily':
+                            $rrule = 'FREQ=DAILY;INTERVAL=' . $n;
+                            break;
+                        case 'weekly':
+                            $rrule = 'FREQ=WEEKLY;INTERVAL=' . $n . ';BYDAY='
+                                . implode(',', array_map(static fn (int $d): string => self::ICS_DAYS[$d], $r['weekdays']));
+                            break;
+                        case 'monthly':
+                            $rrule = ($r['monthlyMode'] ?? 'day') === 'nth'
+                                ? 'FREQ=MONTHLY;INTERVAL=' . $n . ';BYDAY=' . (int) $r['weekOfMonth'] . self::ICS_DAYS[self::weekdayOf($r['startDate'])]
+                                : 'FREQ=MONTHLY;INTERVAL=' . $n . ';BYMONTHDAY=' . (int) substr($r['startDate'], 8, 2);
+                            break;
+                        default:
+                            $rrule = 'FREQ=YEARLY;INTERVAL=' . $n;
+                    }
+                    if ($r['endType'] !== 'never') {
+                        $rrule .= ';UNTIL=' . $untilOf($last);
+                    }
+                    foreach ($r['skipDates'] as $d) {
+                        if (strcmp($d, $first) >= 0 && ($r['endType'] === 'never' || strcmp($d, $last) <= 0)) {
+                            $exdates[] = $d;
+                        }
+                    }
+                }
+            }
+        }
+        sort($exdates);
+
+        return ['startsAt' => $startsAt, 'endsAt' => $endsAt, 'allDay' => $allDay, 'timezone' => $zoneName,
+            'rrule' => $rrule, 'exdates' => array_values(array_unique($exdates))];
     }
 
     /**

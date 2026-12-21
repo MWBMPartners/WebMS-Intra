@@ -304,12 +304,14 @@ final class NoticeboardFoyer
      */
     public static function posters(\mysqli $db, int $siteId, ?array $board = null): array
     {
+        // 🕐 #1257 (B1, D-279): times on the screen follow THIS organisation's time style.
+        NoticeboardSchedule::useSiteTimeFormat($siteId);
         $shows = self::showsFor($db, $siteId);
         $rich  = NoticeboardBoards::ready($db) === true;
         $sql   = 'SELECT p.`posterID`, p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, '
             . 'p.`eventTime`, p.`location`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl`, p.`colorIndex`'
             // ⏰ #1257: the schedule and the live-rule columns, once migration 496 has run.
-            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`, p.`eventID`' : '')
+            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`, p.`eventID`, p.`altText`, p.`details`' : '')
             . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?';
         $types  = 'i';
         $params = [$siteId];
@@ -356,6 +358,8 @@ final class NoticeboardFoyer
         //    while its own board has nothing live) is applied to what the SQL kept, for both choices.
         if ($rich === true) {
             $rows = NoticeboardSchedule::liveRows($rows, Site::timezone($siteId), NoticeboardSchedule::VIEW_READER, ', ', null, NoticeboardBoards::defaultBoardId($db, $siteId));
+            // 📅 B1 (item 3): soonest next date first, after the live rule (the same ONE sort the public door uses).
+            $rows = NoticeboardSchedule::sortByNext($rows);
             // 📺 #1257 PE: a foyer screen needs no sign-in, so a notice built from an event shows on it only when the
             //    event is open to a VISITOR (a public event), in every mode and on a combined board too. The event's
             //    number is then dropped: the screen has no use for it.
@@ -366,6 +370,80 @@ final class NoticeboardFoyer
         }
 
         return $rows;
+    }
+
+    // =========================================================================
+    // 🎞️ How one screen plays (#1257, B1; D-279 item 20)
+    // =========================================================================
+
+    /** Seconds each slide shows when none was chosen (what every screen did before the choice existed). */
+    public const SLIDE_DEFAULT = 12;
+    public const SLIDE_MIN     = 6;
+    public const SLIDE_MAX     = 30;
+
+    /**
+     * How the screen with this secret link plays: seconds per slide (6 to 30, twelve when none was chosen)
+     * and whether a notice's own QR code shows in the corner. Read from the link's own row; before migration 503
+     * (or on any fault) it is the old behaviour: twelve seconds, no QR. A stored number outside 6 to 30 is read as twelve.
+     *
+     * @return array{seconds:int, qr:bool}
+     */
+    public static function screenSettings(\mysqli $db, mixed $token): array
+    {
+        $default = ['seconds' => self::SLIDE_DEFAULT, 'qr' => false];
+        if (is_string($token) === false || preg_match(self::TOKEN_PATTERN, $token) !== 1) {
+            return $default;
+        }
+        try {
+            $stmt = $db->prepare('SELECT `slideSeconds`, `showQr` FROM `tblNoticeboardFoyer` WHERE `token` = ? LIMIT 1');
+            $stmt->bind_param('s', $token);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+        } catch (\Throwable) {
+            return $default;
+        }
+        if ($row === null) {
+            return $default;
+        }
+        $secs = $row['slideSeconds'] === null ? self::SLIDE_DEFAULT : (int) $row['slideSeconds'];
+
+        return ['seconds' => $secs >= self::SLIDE_MIN && $secs <= self::SLIDE_MAX ? $secs : self::SLIDE_DEFAULT, 'qr' => (int) $row['showQr'] === 1];
+    }
+
+    /**
+     * Judge what was typed for a screen's seconds per slide: a whole number from 6 to 30. Refused with the reason, never
+     * quietly shortened (CLAUDE.md, limits).
+     *
+     * @return array{error:string}|array{seconds:int}
+     */
+    public static function judgeSeconds(mixed $raw): array
+    {
+        if (is_string($raw) === false || preg_match('/^[1-9][0-9]{0,2}$/D', trim($raw)) !== 1
+            || (int) trim($raw) < self::SLIDE_MIN || (int) trim($raw) > self::SLIDE_MAX) {
+            return ['error' => 'Seconds on each slide must be a whole number from ' . self::SLIDE_MIN . ' to ' . self::SLIDE_MAX . '. Nothing was changed.'];
+        }
+
+        return ['seconds' => (int) trim($raw)];
+    }
+
+    /** Save how the organisation's default-board screen plays. Only the link's own row. */
+    public static function saveScreenSettings(\mysqli $db, int $siteId, ?int $boardId, int $seconds, bool $qr): bool
+    {
+        $key = self::keyFor($db, $siteId, $boardId);
+        $qrN = $qr === true ? 1 : 0;
+        if ($key === null) {
+            $stmt = $db->prepare('UPDATE `tblNoticeboardFoyer` SET `slideSeconds` = ?, `showQr` = ? WHERE `siteID` = ?');
+            $stmt->bind_param('iii', $seconds, $qrN, $siteId);
+        } else {
+            $stmt = $db->prepare('UPDATE `tblNoticeboardFoyer` SET `slideSeconds` = ?, `showQr` = ? WHERE `siteID` = ? AND `boardKey` = ?');
+            $stmt->bind_param('iiii', $seconds, $qrN, $siteId, $key);
+        }
+        $stmt->execute();
+        $found = $stmt->affected_rows >= 0;
+        $stmt->close();
+
+        return $found;
     }
 
     // =========================================================================

@@ -17,7 +17,12 @@
  *      resolve differently (Europe/London, America/New_York, Australia/Lord_Howe)
  *   F  the live rule: drafts, show-from/until, ended, fallback notices (one
  *      board at a time), manager and reader views, ONE card per notice
- *   G  the words
+ *   G  the words (12-hour style pinned)
+ *   H  the time style follows `display.timeFormat` (D-279): 24-hour, 12-hour, a bad value
+ *   I  `sortByNext()`: soonest first, after the live rule, no-date last, ties keep their order
+ *   J  `icsFor()`: one-off, all day, overnight, weekly, fortnightly, monthly (day and 2nd Tuesday), yearly,
+ *      skipped dates (EXDATE), a run of days with weekdays left out, UNTIL, ended = nothing
+ *   K  `icsFor()` on both clock-change nights, in zones that resolve differently
  *
  * Run: php tools/noticeboard-schedule-selftest.php
  *
@@ -213,6 +218,9 @@ same('F07', $ids($kept), [20, 21, 22], 'a daily repeat, a monthly repeat and a r
 check('F08', count($kept) === 3, 'three notices, three cards');
 
 // ── G words ─────────────────────────────────────────────────────────────────
+// G and the checks above were written when times read "7:00pm"; since D-279 the style follows `display.timeFormat`,
+// so they pin the 12-hour style (section H checks the 24-hour one and the way it is chosen).
+S::useTimeFormat('g:ia');
 $g = static fn (array $in, string $now = '2026-06-10 12:00:00'): string => S::whenLabel(made($in), 'UTC', ', ', $now);
 same('G01', $g(['when' => 'once', 'date' => '2026-11-08', 'time' => '10:45', 'endTime' => '12:00']), 'Sun 8 Nov, 10:45am to 12:00pm', 'one-off with an end');
 same('G02', $g(['when' => 'once', 'date' => '2026-11-08', 'allDay' => '1']), 'Sun 8 Nov, all day', 'all day');
@@ -228,6 +236,88 @@ same('G11', S::whenLabel(['scheduleType' => 'once', 'eventDate' => '2026-11-08',
 same('G12', $g(['when' => 'repeat', 'startDate' => '2026-06-15', 'frequency' => 'monthly', 'interval' => 3]), 'Mon 15 Jun · On the 15th of every 3rd month', 'every 3rd month');
 same('G13', $g(['when' => 'repeat', 'startDate' => '2026-06-15', 'frequency' => 'yearly']), 'Mon 15 Jun · Every year on 15 June', 'yearly');
 same('G14', $g(['when' => 'repeat', 'startDate' => '2026-06-15', 'frequency' => 'daily', 'skipDates' => '2026-06-16']), 'Mon 15 Jun · Every day, skipping Tue 16 Jun', 'skipping one date');
+
+// ── H the time style (D-279) ────────────────────────────────────────────────
+$once = ['scheduleType' => 'once', 'eventDate' => '2026-11-08', 'eventTime' => '19:30:00', 'endTime' => '21:00:00', 'isAllDay' => 0];
+S::useTimeFormat('H:i');
+same('H01', S::whenLabel($once, 'UTC', ', '), 'Sun 8 Nov, 19:30 to 21:00', 'the 24-hour style (the setting\'s default)');
+S::useTimeFormat('g:i A');
+same('H02', S::whenLabel($once, 'UTC', ', '), 'Sun 8 Nov, 7:30 PM to 9:00 PM', 'the 12-hour style with a space');
+S::useTimeFormat('g:ia');
+same('H03', S::whenLabel($once, 'UTC', ', '), 'Sun 8 Nov, 7:30pm to 9:00pm', 'the 12-hour compact style');
+S::useTimeFormat('d/m/Y garbage');
+same('H04', S::timeFormat(), 'H:i', 'a value that is not one of the three styles is read as the default, never given to a formatter');
+S::useTimeFormat(null);
+same('H05', S::timeFormat(), 'H:i', 'with nothing chosen and no settings loaded the default is 24-hour');
+same('H06', S::clockWords('07:05:00'), '07:05', 'clockWords follows the style (24-hour keeps the leading nought)');
+
+// ── I sortByNext ────────────────────────────────────────────────────────────
+$sorted = S::sortByNext([['posterID' => 1, '_nextAt' => '2026-06-20 19:00'], ['posterID' => 2, '_nextAt' => ''], ['posterID' => 3, '_nextAt' => '2026-06-12 09:00'],
+    ['posterID' => 4, '_nextAt' => '2026-06-12 09:00'], ['posterID' => 5, '_nextAt' => '2026-06-12 08:00']]);
+same('I01', $ids($sorted), [5, 3, 4, 1, 2], 'soonest first; a notice with no next date last; equal moments keep the order they came in');
+same('I02', S::sortByNext([]), [], 'nothing in, nothing out');
+
+// ── J the calendar file's parts ─────────────────────────────────────────────
+$NOWJ = '2026-06-10 12:00:00';
+$ics = static fn (array $in, string $zone = 'Europe/London', string $now = '2026-06-10 12:00:00'): ?array => S::icsFor(made($in), $zone, $now);
+$j = $ics(['when' => 'once', 'date' => '2026-07-04', 'time' => '19:30', 'endTime' => '21:00']);
+check('J01', $j !== null && $j['startsAt'] === '2026-07-04 19:30:00' && $j['endsAt'] === '2026-07-04 21:00:00' && $j['allDay'] === false && $j['rrule'] === null && $j['timezone'] === 'Europe/London', 'a one-off with a real end', json_encode($j));
+$j = $ics(['when' => 'once', 'date' => '2026-07-04', 'time' => '19:30']);
+same('J02', $j['endsAt'], '2026-07-04 20:30:00', 'a start with no end lasts one hour');
+$j = $ics(['when' => 'once', 'date' => '2026-07-04', 'time' => '22:00', 'endTime' => '01:00']);
+same('J03', $j['endsAt'], '2026-07-05 01:00:00', 'an overnight end is on the next day');
+$j = $ics(['when' => 'once', 'date' => '2026-07-04', 'allDay' => '1']);
+check('J04', $j['allDay'] === true && $j['endsAt'] === null, 'all day: no end', json_encode($j));
+$j = $ics(['when' => 'once', 'date' => '2026-07-04']);
+check('J05', $j['allDay'] === true, 'no time at all is an all-day entry');
+same('J06', $ics(['when' => 'once', 'date' => '2026-05-01', 'time' => '10:00']), null, 'an ended notice has no file');
+same('J07', S::icsFor(['scheduleType' => 'rule', 'scheduleRule' => '{broken', 'eventDate' => '2026-01-01'], 'UTC', $NOWJ), null, 'a notice whose rule cannot be read has no file');
+$j = S::icsFor(['scheduleType' => 'weekly', 'weekday' => 2, 'eventTime' => '10:00:00', 'endTime' => null, 'isAllDay' => 0], 'Europe/London', $NOWJ);
+check('J08', $j['startsAt'] === '2026-06-16 10:00:00' && $j['rrule'] === 'FREQ=WEEKLY;BYDAY=TU', 'the old weekly notice repeats weekly on its day', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-02', 'frequency' => 'weekly', 'weekdays' => ['2'], 'interval' => 2, 'time' => '19:00']);
+check('J09', $j['rrule'] === 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU' && $j['startsAt'] === '2026-06-16 19:00:00', 'fortnightly keeps its rhythm from the next date', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-04-14', 'frequency' => 'monthly', 'monthlyMode' => 'nth', 'weekOfMonth' => 2, 'time' => '19:00']);
+check('J10', $j['rrule'] === 'FREQ=MONTHLY;INTERVAL=1;BYDAY=2TU' && $j['startsAt'] === '2026-07-14 19:00:00', 'monthly: the 2nd Tuesday (9 June has gone, so 14 July)', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-04-14', 'frequency' => 'monthly', 'monthlyMode' => 'nth', 'weekOfMonth' => -1, 'time' => '19:00']);
+check('J11', str_contains((string) $j['rrule'], 'BYDAY=-1TU'), 'monthly: the last Tuesday', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-01-31', 'frequency' => 'monthly', 'time' => '19:00']);
+check('J12', str_contains((string) $j['rrule'], 'BYMONTHDAY=31'), 'monthly on the 31st (a short month is skipped by the file as by the portal)', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-03-15', 'frequency' => 'yearly', 'allDay' => '1']);
+check('J13', $j['rrule'] === 'FREQ=YEARLY;INTERVAL=1' && $j['startsAt'] === '2027-03-15 00:00:00', 'yearly, all day', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'skipDates' => '2026-06-12', 'time' => '09:00']);
+check('J14', $j['exdates'] === ['2026-06-12'] && $j['rrule'] === 'FREQ=DAILY;INTERVAL=1', 'a skipped date becomes an EXDATE and one already past is not listed', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'skipDates' => '2026-06-05', 'time' => '09:00']);
+same('J15', $j['exdates'], [], 'a skipped date before the next date is not listed');
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'endType' => 'after', 'endCount' => 5, 'skipDates' => '2026-06-03', 'time' => '09:00'], 'UTC', '2026-06-01 00:00:00');
+check('J16', $j['rrule'] === 'FREQ=DAILY;INTERVAL=1;UNTIL=20260606T090000Z' && $j['exdates'] === ['2026-06-03'], '"5 times" with one date skipped ends on its real last date (a skipped date does not count here, so not COUNT=5)', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'endType' => 'on', 'endDate' => '2026-06-20', 'allDay' => '1']);
+check('J17', $j['rrule'] === 'FREQ=DAILY;INTERVAL=1;UNTIL=20260620', 'an all-day repeat ends on a DATE', json_encode($j));
+$j = $ics(['when' => 'range', 'from' => '2026-06-08', 'to' => '2026-06-19', 'time' => '19:00', 'endTime' => '20:00', 'excludeWeekdays' => [0, 6], 'excludeDates' => ['2026-06-15']], 'UTC');
+check('J18', $j['rrule'] === 'FREQ=DAILY;UNTIL=20260619T190000Z;BYDAY=MO,TU,WE,TH,FR', 'a run of days with weekends left out is a daily repeat on the other days', json_encode($j));
+same('J19', $j['exdates'], ['2026-06-15'], 'a named day left out of a run is an EXDATE');
+check('J20', $j['startsAt'] === '2026-06-10 19:00:00', 'a run already under way starts at its next day', json_encode($j));
+$j = $ics(['when' => 'range', 'from' => '2026-06-20', 'to' => '2026-06-20', 'time' => '19:00']);
+check('J21', $j['rrule'] === null, 'a run of one day is not a repeat');
+
+// ── K both clock-change nights ──────────────────────────────────────────────
+// A start inside the hour that does not exist, and inside the hour that happens twice, is written as the READING typed
+// (the file names the zone), never moved: the reading is what a calendar program resolves, as it does for every event.
+$j = $ics(['when' => 'once', 'date' => '2026-03-29', 'time' => '01:30', 'endTime' => '02:30'], 'Europe/London', '2026-03-01 00:00:00');
+check('K01', $j['startsAt'] === '2026-03-29 01:30:00' && $j['endsAt'] === '2026-03-29 02:30:00' && $j['timezone'] === 'Europe/London', 'London, clocks go forward: the typed readings are kept', json_encode($j));
+$j = $ics(['when' => 'once', 'date' => '2026-10-25', 'time' => '01:30'], 'Europe/London', '2026-10-01 00:00:00');
+check('K02', $j['startsAt'] === '2026-10-25 01:30:00' && $j['endsAt'] === '2026-10-25 02:30:00', 'London, clocks go back: the repeated hour is kept as typed', json_encode($j));
+$j = $ics(['when' => 'once', 'date' => '2026-03-08', 'time' => '02:30'], 'America/New_York', '2026-03-01 00:00:00');
+check('K03', $j['startsAt'] === '2026-03-08 02:30:00' && $j['timezone'] === 'America/New_York', 'New York, clocks go forward', json_encode($j));
+$j = $ics(['when' => 'once', 'date' => '2026-11-01', 'time' => '01:30'], 'America/New_York', '2026-11-01 00:00:00');
+check('K04', $j['startsAt'] === '2026-11-01 01:30:00', 'New York, clocks go back', json_encode($j));
+// UNTIL is the exact start of the last occurrence in UTC: 19:00 London is 18:00 UTC in summer and 19:00 UTC in winter.
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-03-01', 'frequency' => 'weekly', 'weekdays' => ['0'], 'endType' => 'on', 'endDate' => '2026-03-22', 'time' => '19:00'], 'Europe/London', '2026-03-01 00:00:00');
+check('K05', str_ends_with((string) $j['rrule'], 'UNTIL=20260322T190000Z'), 'a repeat that ends before the clocks go forward ends at winter time in UTC', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-03-01', 'frequency' => 'weekly', 'weekdays' => ['0'], 'endType' => 'on', 'endDate' => '2026-04-05', 'time' => '19:00'], 'Europe/London', '2026-03-01 00:00:00');
+check('K06', str_ends_with((string) $j['rrule'], 'UNTIL=20260405T180000Z'), 'one that ends after the change ends at summer time in UTC', json_encode($j));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-03-28', 'frequency' => 'daily', 'endType' => 'on', 'endDate' => '2026-03-30', 'time' => '01:30'], 'Europe/London', '2026-03-28 00:00:00');
+check('K07', $j['startsAt'] === '2026-03-28 01:30:00' && $j['rrule'] !== null, 'a daily repeat across the change keeps the typed hour on every day', json_encode($j));
+check('K08', S::icsFor(['scheduleType' => 'once', 'eventDate' => '2026-03-29', 'eventTime' => '23:00:00', 'endTime' => '01:00:00', 'isAllDay' => 0], 'Europe/London', '2026-03-29 12:00:00')['endsAt'] === '2026-03-30 01:00:00', 'an overnight end across the change is on the next day');
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

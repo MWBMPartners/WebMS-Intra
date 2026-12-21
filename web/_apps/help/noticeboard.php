@@ -173,8 +173,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p>
         A screen in your building can play the posters full-screen, one after another, with nobody signed in.
         An administrator opens <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard/foyer/setup'), ENT_QUOTES, 'UTF-8'); ?>">Noticeboard, Foyer screen</a>,
-        makes a link, and opens it on the screen (or scans its QR code with it). Each poster shows for twelve
-        seconds. Every thirty minutes the screen checks for changes and shows them; if the portal is closed for an
+        makes a link, and opens it on the screen (or scans its QR code with it). The same page has <strong>Preview the screen</strong>
+        and <strong>Copy link</strong> buttons, and a box for how many seconds each slide shows (from 6 to 30; twelve if you
+        never choose). A video slide always plays to its end before the next one. You can also tick a small
+        <strong>QR code in the corner</strong>: it appears only for notices that are already on the public website, so
+        people in the foyer can open that notice on their phone, and never for a members-only notice. Slides fade into
+        each other, unless the screen's own setting asks for reduced motion, when they simply change. The screen asks
+        the browser to keep itself awake (not every screen's browser allows that) and hides the mouse pointer when it is
+        still. Notices come in order of their next date, soonest first. Every thirty minutes the screen checks for changes and shows them; if the portal is closed for an
         upgrade or cannot be reached at that moment, it keeps showing what it has and tries again a minute later.
     </p>
     <p class="text-muted small">
@@ -194,7 +200,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <section id="viewing" class="mb-5">
     <h2 class="h4 mb-3"><i class="fa-solid fa-qrcode me-2"></i>Viewing &amp; QR Share</h2>
     <p>
-        Tap any poster on the board to open it full-size with the complete details. From there:
+        Tap any poster on the board to open it full-size. From there:
     </p>
     <ul>
         <li>If the poster has a <strong>link</strong>, tapping the enlarged poster again opens the official event page in a new tab.</li>
@@ -202,6 +208,39 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <li>A <strong>Share</strong> button on the enlarged view shares or copies a link to that notice.</li>
         <li>A <strong>QR</strong> button shows a <strong>QR code</strong> that points straight back to that notice — handy for printed flyers, noticeboards in other rooms, or a slide at the front of a meeting.</li>
     </ul>
+</section>
+
+<!-- 📅 Calendar files, printing, PDFs and how times are written (#1257 B1; D-279, D-280) -->
+<section id="files" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-calendar-plus me-2"></i>Calendar files, printing and PDFs</h2>
+    <p>
+        A notice that has a coming date can be added to anybody's calendar, printed, or downloaded as a one-page PDF.
+        A notice that is on the <strong>public website</strong> offers these on its own public page (the page its QR code opens):
+        <em>Add to calendar</em> and <em>Download as a PDF</em>. That page is also laid out for printing on A4 paper, and it prints
+        well on A5 too; use your browser's own Print, or print the PDF. A notice that is <strong>not</strong> public offers its
+        calendar file and PDF only to a signed-in member who is allowed to see it. Anybody else, and a notice that has
+        ended or been taken down, simply gets &ldquo;not found&rdquo;.
+    </p>
+    <p>
+        The calendar file names your organisation's time zone, so the time is right wherever the person's phone is. It
+        carries the notice's real end time (a notice with a start time and no end time lasts one hour in the calendar;
+        a notice with no time is an all-day entry) and its real repeat, with the days it skips left out, and a run of
+        days with some weekdays left out is repeated on the other weekdays only. The PDF holds the title, when, where,
+        the details, the picture (a JPEG or PNG; other kinds are left out) and a QR code and address for the notice.
+    </p>
+    <p>
+        <strong>How times are written.</strong> Every time on the noticeboard (the board, the foyer screen, the public website
+        and the public pages) is written in the time style your organisation chose in its settings under
+        <em>How should times be written?</em>, the same style the calendar uses. If your organisation has not chosen,
+        that is the 24-hour clock, for example 19:30.
+    </p>
+    <p>
+        <strong>The order of notices.</strong> The public website, its notice pages and the foyer screen list notices by their
+        next date, soonest first, after taking away notices that have ended. A website that shows five notices shows the five
+        that come first. A website snippet can show one kind of notice only: add <code>data-category="Family"</code> (the
+        category's name, capitals do not matter) to the pasted script line. A notice's longer <em>details</em> and its
+        description of the picture (read aloud to people who cannot see it) are plain text on every one of these.
+    </p>
 </section>
 
 <!-- 6️⃣ Admins -->

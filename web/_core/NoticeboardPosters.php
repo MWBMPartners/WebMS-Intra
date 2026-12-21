@@ -38,6 +38,10 @@ final class NoticeboardPosters
     /** The five shapes the editor's Shape list offers. */
     public const ASPECTS = ['4/5', '3/4', '5/7', '1/1', '4/3'];
 
+    /** The longest picture description and details a notice may hold (the same figures a member's suggestion has). */
+    public const MAX_ALT     = 255;
+    public const MAX_DETAILS = 2000;
+
     /** The columns a poster's JSON is built from, for a SELECT. */
     public const COLUMNS = '`posterID`, `title`, `kicker`, `category`, `scheduleType`, `eventDate`, `weekday`, '
         . '`eventTime`, `location`, `link`, `mediaType`, `mediaUrl`, `canvaUrl`, `thumbUrl`, '
@@ -130,7 +134,7 @@ final class NoticeboardPosters
      *
      * @param array<mixed>      $p          The `poster` object from the request body.
      * @param list<string>|null $categories The words the notice's board offers (D-268), or null for the nine this board has always offered.
-     * @return array{error: string}|array{values: array<string, mixed>, needsVimeoPicture: bool}
+     * @return array{error: string}|array{values: array<string, mixed>, needsVimeoPicture: bool, notes: list<string>}
      */
     public static function judge(array $p, ?array $categories = null): array
     {
@@ -242,6 +246,34 @@ final class NoticeboardPosters
         if (mb_strlen($link) > 1024) {
             return ['error' => 'The link is too long: at most 1024 characters.'];
         }
+        // 🔒 #1257 (B1): the public pages and the website script only ever follow an https:// address, so a plain
+        //    http:// link would silently stop working there. It is upgraded, and the manager is TOLD (in `notes`,
+        //    which the save answers with) so they can check the other site really answers over https.
+        $notes = [];
+        if (preg_match('#^http://#i', $link) === 1) {
+            $link    = 'https://' . substr($link, 7);
+            $notes[] = 'The link started with http://, which visitors\' browsers may refuse to follow from the public pages, so it was changed to https://. '
+                . 'Open it once to check that the other website really answers there.';
+        }
+
+        // 📝 #1257 (B1, items 24 and 25): the picture's spoken description and the longer details. Both are plain
+        //    TEXT, never HTML; every surface escapes them. Judged only when the post carries them, so a save from
+        //    a form that does not know them leaves what is stored alone (the caller sees no key).
+        $extra = [];
+        foreach (['altText' => ['description of the picture', self::MAX_ALT], 'details' => ['details', self::MAX_DETAILS]] as $key => [$what, $max]) {
+            if (array_key_exists($key, $p) === false) {
+                continue;
+            }
+            $v = $p[$key] === null ? '' : $p[$key];
+            if (is_string($v) === false || preg_match('//u', $v) !== 1 || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $v) === 1) {
+                return ['error' => 'The ' . $what . ' could not be read as text. Please retype it.'];
+            }
+            $v = trim(str_replace(["\r\n", "\r"], "\n", $v));
+            if (mb_strlen($v) > $max) {
+                return ['error' => 'The ' . $what . ' is too long: at most ' . $max . ' characters.'];
+            }
+            $extra[$key] = $v;
+        }
 
         // The shape: the editor's own five, or the ratio a Canva embed code
         // gives (the board works that out as a number with four decimals).
@@ -317,7 +349,7 @@ final class NoticeboardPosters
             $mediaType = 'text';
         }
 
-        return ['needsVimeoPicture' => $needsVimeoPicture, 'values' => [
+        return ['needsVimeoPicture' => $needsVimeoPicture, 'notes' => $notes, 'values' => $extra + [
             'keepSchedule' => $keepSchedule,
             'title'      => $title,
             'kicker'     => $kicker,
@@ -359,7 +391,7 @@ final class NoticeboardPosters
         }
         $time  = substr((string) ($row['eventTime'] ?? ''), 0, 5);
         $clock = preg_match('/^\d{2}:\d{2}$/', $time) === 1
-            ? I18n::formatClockDateTime('2000-01-01 ' . $time, 'g:ia') : '';
+            ? NoticeboardSchedule::clockWords($time) : '';
         $day = '';
         if (($row['scheduleType'] ?? '') === 'weekly') {
             $names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

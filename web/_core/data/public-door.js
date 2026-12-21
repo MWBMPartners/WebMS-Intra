@@ -26,6 +26,10 @@
  *                 it the organisation's default board is shown, so a snippet
  *                 pasted before there were several boards keeps working. A
  *                 board that is not on the public website draws nothing.
+ *   data-category "posters" only (#1257): show only the notices of ONE category,
+ *                 spelled as the noticeboard spells it (for example "Family"; capitals do not
+ *                 matter). Without it every category is shown. The feed is asked for as many
+ *                 notices as it gives, then the list is cut to data-limit after the filter.
  *   data-target   a CSS selector naming where to draw. Without it the script
  *                 draws just before its own <script> tag (or at the end of the
  *                 page when the tag sits in the page's <head>).
@@ -130,6 +134,9 @@
         }
         board = boardAttr;
     }
+    // 🏷️ #1257 (B1): an optional category to keep. Compared as text, never used as markup or a selector.
+    var categoryAttr = me.getAttribute('data-category');
+    var category = categoryAttr === null ? '' : categoryAttr.trim().toLowerCase().slice(0, 80);
     var locale = chooseLocale(me.getAttribute('data-lang') || document.documentElement.getAttribute('lang') || '');
 
     // 🔗 The feed beside this script: door.js → events.json / posters.json.
@@ -154,7 +161,7 @@
         //    Then every event given has already begun, endOf() skips them all,
         //    and the countdown says "No upcoming events." although one exists
         //    (measured in #882's round 3 check). Accepted rather than solved.
-        feedUrl.searchParams.set('limit', String(show === 'next' ? 50 : limit));
+        feedUrl.searchParams.set('limit', String(show === 'next' || (show === 'posters' && category !== '') ? 50 : limit));
         if (show === 'posters' && board !== '') {
             feedUrl.searchParams.set('board', board);
         }
@@ -232,7 +239,11 @@
         if (show === 'events') {
             drawEvents(listOf(feed.events));
         } else if (show === 'posters') {
-            drawPosters(listOf(feed.posters));
+            var chosen = listOf(feed.posters);
+            if (category !== '') {
+                chosen = chosen.filter(function (p) { return text(p.category).toLowerCase() === category; }).slice(0, limit);
+            }
+            drawPosters(chosen);
         } else {
             drawNext();
         }
@@ -299,7 +310,8 @@
             if (src) {
                 var img = document.createElement('img');
                 img.className = 'door__picture';
-                img.alt = '';
+                // 🔊 #1257 (B1, item 24): the manager's description of the picture, as text; empty = decorative.
+                img.alt = text(p.altText);
                 img.loading = 'lazy';
                 img.decoding = 'async';
                 img.referrerPolicy = 'no-referrer';
@@ -317,6 +329,10 @@
             if (text(p.location) !== '') {
                 item.appendChild(el('p', 'door__where', text(p.location)));
             }
+            // 📝 #1257 (B1, item 25): the longer details, written as text (line breaks kept by the style).
+            if (text(p.details) !== '') {
+                item.appendChild(el('p', 'door__about', text(p.details)));
+            }
             var watch = link(p.videoUrl, 'Watch the video');
             if (watch) {
                 item.appendChild(wrap('p', 'door__link', watch));
@@ -324,6 +340,11 @@
             var more = link(p.link, 'Find out more');
             if (more) {
                 item.appendChild(wrap('p', 'door__link', more));
+            }
+            // 🔗 #1257 (B1, item 16): the notice's own public page.
+            var own = link(p.page, 'Open this notice');
+            if (own) {
+                item.appendChild(wrap('p', 'door__link', own));
             }
             list.appendChild(item);
         });

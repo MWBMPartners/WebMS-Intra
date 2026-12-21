@@ -2080,6 +2080,53 @@ $ntFramed = $feedA('page.html?show=posters');
 preg_match('#<style>(.*?)</style>#s', $ntFramed['body'], $fm);
 check('NT07 the notice page\'s stylesheet is the door\'s own page stylesheet plus its own rules (the framed page\'s text is its start), and is not empty',
     [($fm[1] ?? '') !== '' && str_starts_with($sm[1] ?? '', $fm[1] ?? '-'), strlen($sm[1] ?? '') > strlen($fm[1] ?? '')], [true, true]);
+// ── NT-B1. A public notice's calendar file, its PDF link, its feed fields and its order (#1257, batch B1; D-279, D-280) ──
+$icsOf = static fn (string $n) => $feedA('notice/' . $n . '/calendar.ics');
+$pdfOf = static fn (string $n) => $feedA('notice/' . $n . '/' . 'notice.pdf');
+$ib1 = $icsOf((string) $pShown);
+check('NTB01 a public repeating notice gives a calendar file as an attachment, with its weekly rule on Tuesday',
+    [$ib1['status'], str_contains($ib1['headers']['content-type'] ?? '', 'text/calendar'), str_contains($ib1['headers']['content-disposition'] ?? '', 'attachment'),
+     str_contains($ib1['body'], 'RRULE:FREQ=WEEKLY'), str_contains($ib1['body'], 'BYDAY=TU')], [200, true, true, true, true]);
+$ib2 = $icsOf((string) $pOutside);
+check('NTB02 a one-off public notice gives a file with its date and no repeat rule', [$ib2['status'], str_contains($ib2['body'], 'DTSTART'), str_contains($ib2['body'], 'RRULE')], [200, true, false]);
+$ntbWant = $signature($icsOf('999999999'));
+$ntbShapes = ['unticked' => $pUnticked, 'deleted' => $pDeleted, 'outside its dates' => $pUntil, "another organisation's" => $pB, 'zero' => '0', 'letters' => $pShown . 'x'];
+$ntbGot = [];
+foreach ($ntbShapes as $why => $n) {
+    $ntbGot[$why] = $signature($icsOf((string) $n)) === $ntbWant;
+}
+check('NTB03 the calendar file of a notice that is not public here (unticked, deleted, outside its dates, another organisation\'s, malformed) is the door\'s one identical 404',
+    array_values(array_unique($ntbGot)), [true]);
+$ntbPdfWant = $signature($pdfOf('999999999'));
+$ntbPdfGot = [];
+foreach ($ntbShapes as $why => $n) {
+    $ntbPdfGot[$why] = $signature($pdfOf((string) $n)) === $ntbPdfWant;
+}
+check('NTB04 the same for the PDF address (the PDF itself needs dompdf, which this test does not carry; tools/noticeboard-ics-pdf-selftest.php makes real PDFs)',
+    [array_values(array_unique($ntbPdfGot)), $pdfOf('999999999')['status']], [[true], 404]);
+check('NTB05 a file name after another notice\'s number, or an unknown file name, is that same 404',
+    [$signature($feedA('notice/' . $pShown . '/other.ics')) === $ntbWant, $signature($feedA('notice/' . $pShown . '/calendar.ics/x')) === $ntbWant], [true, true]);
+$ntbPage = $noticePage((string) $pShown);
+check('NTB06 the notice page offers the calendar file, opens downloads in a new tab (the page is sandboxed), and its print rules are in the stylesheet the content rule hashes',
+    [str_contains($ntbPage['body'], '/calendar.ics'), str_contains($ntbPage['body'], 'target="_blank"'), str_contains($sm[1] ?? '', '@media print'), str_contains($sm[1] ?? '', 'size:A4 portrait')],
+    [true, true, true, true]);
+$ntbFeed = json_decode($feedA('posters.json')['body'], true)['posters'] ?? [];
+$ntbShown = null;
+foreach ($ntbFeed as $one) {
+    if (($one['title'] ?? '') === 'PDS poster shown') { $ntbShown = $one; }
+}
+check('NTB07 each poster in the feed names its notice page, and carries altText and details keys (empty here)',
+    [is_string($ntbShown['page'] ?? null) && str_ends_with((string) $ntbShown['page'], '/notice/' . $pShown), array_key_exists('altText', $ntbShown ?? []), array_key_exists('details', $ntbShown ?? []), is_string($ntbShown['whenLabel'] ?? null)],
+    [true, true, true, true]);
+// The soonest date comes first, AFTER the live rule and before the limit.
+$ntbLate  = $makePoster('PDS order late', $siteA, ['scheduleType' => 'once', 'eventDate' => (new DateTimeImmutable('today', new DateTimeZone('UTC')))->modify('+20 days')->format('Y-m-d'), 'eventTime' => '09:00:00']);
+$ntbSoon  = $makePoster('PDS order soon', $siteA, ['scheduleType' => 'once', 'eventDate' => (new DateTimeImmutable('today', new DateTimeZone('UTC')))->modify('+2 days')->format('Y-m-d'), 'eventTime' => '09:00:00']);
+$ntbTitles = array_values(array_filter(array_map(static fn ($o) => (string) ($o['title'] ?? ''), json_decode($feedA('posters.json')['body'], true)['posters'] ?? []), static fn ($t) => str_starts_with($t, 'PDS order ')));
+check('NTB08 two notices made in the wrong order come out soonest-first in the feed', $ntbTitles, ['PDS order soon', 'PDS order late']);
+$ntbOne = array_map(static fn ($o) => (string) ($o['title'] ?? ''), json_decode($feedA('posters.json?limit=1')['body'], true)['posters'] ?? []);
+check('NTB09 with limit=1 the notice kept is the one soonest by date, not the first one stored', [count($ntbOne), in_array('PDS order late', $ntbOne, true)], [1, false]);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `posterID` IN ({$ntbLate}, {$ntbSoon})");
+
 // Every way of not being a public notice of THIS organisation is the SAME answer.
 $ntRefusalWant = $signature($noticePage('999999999'));
 $ntShapes = [

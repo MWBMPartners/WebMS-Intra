@@ -643,8 +643,8 @@
           },
           "whenLabel": {
             "type": "string",
-            "example": "Tue 14 Apr · 7:00pm to 8:30pm · Every 2nd Tuesday of the month",
-            "description": "The notice's schedule already in words, worked out by the server on the organisation's own clock: the next date (or \"Today\") with its times, then the pattern for a repeat or a run of days. A repeating notice is ONE notice in the list, never one per date. Present once the noticeboard upgrade has been run."
+            "example": "Tue 14 Apr · 19:00 to 20:30 · Every 2nd Tuesday of the month",
+            "description": "The notice's schedule already in words, worked out by the server on the organisation's own clock, with times in the organisation's own time style (its `display.timeFormat` setting: 24-hour such as 19:00, or 12-hour such as 7:00pm): the next date (or \"Today\") with its times, then the pattern for a repeat or a run of days. A repeating notice is ONE notice in the list, never one per date. Present once the noticeboard upgrade has been run."
           },
           "nextAt": {
             "type": "string",
