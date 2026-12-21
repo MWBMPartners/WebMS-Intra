@@ -54,6 +54,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: members can suggest a notice (if the organisation allows it); managers of that board approve it or send it back with a note. A picture sent with a suggestion stays private until approved.
+- Noticeboard: members can opt in to a pop-up message for each new notice and a weekly e-mail round-up, per board. Administrators choose the timing (three options) under Manage, Suggestions and alerts.
 - Every page now shows the message left by a save or a refusal in one standard box, once, announced to screen readers (as a status for good news, as an alert for a refusal), instead of each page drawing its own.
 - Noticeboards: an event can now be sent to a noticeboard ("Send to noticeboard" on the event and in Manage Events). The notice follows the event (changed details, "Cancelled", ending with the event) and cannot be edited on the board. Who may send is a setting (an event manager who also manages the board, anyone who can edit the event, or administrators only), and the installation's administrator can limit which of those an organisation may choose. A board can also carry events of chosen categories by itself.
 - Noticeboard, Manage: "Save these" on a notice row now changes only what you changed, so a page left open can no longer undo a colleague's change (a notice they made a draft, or its dates).
