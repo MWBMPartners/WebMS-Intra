@@ -109,9 +109,6 @@ $reports = AssetRegister::listFoundReports($siteId, $filters);
 
 $csrf = Auth::csrfToken();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $statusBadge = [
     'new'      => 'danger',
@@ -125,12 +122,6 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Assets' => Site::url('assets'), '
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-1"><i class="fa-solid fa-magnifying-glass-location me-2"></i>Lost-and-found reports</h1>
 <p class="text-secondary mb-4">

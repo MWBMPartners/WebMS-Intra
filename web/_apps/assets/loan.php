@@ -85,9 +85,6 @@ $counterpartyOrgs = AssetRegister::listOrgs($siteId, true);
 
 $csrf = Auth::csrfToken();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'New Loan Request';
 $pageSection = 'assets';
@@ -101,12 +98,6 @@ $breadcrumbs = [
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-1"><i class="fa-solid fa-right-left me-2"></i>New loan request</h1>
 <p class="text-muted mb-4">

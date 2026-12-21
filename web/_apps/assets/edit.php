@@ -126,9 +126,6 @@ $checked = static function (bool $isChecked): string {
 
 $csrf = Auth::csrfToken();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = $isEdit === true ? 'Edit Asset' : 'Add Asset';
 $pageSection = 'assets';
@@ -149,12 +146,6 @@ if ($isEdit === true) {
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-4">
     <i class="fa-solid fa-boxes-stacked me-2"></i><?php echo $isEdit === true ? 'Edit Asset' : 'Add Asset'; ?>

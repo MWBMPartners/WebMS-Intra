@@ -185,9 +185,6 @@ $selectedEvent = (int) ($formValues['eventID'] ?? 0);
 $duplicateKey  = $old !== null ? (string) $old['duplicateKey'] : '';
 
 // 📋 Flash message
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // -----------------------------------------------------------------------------
 // 📊 Fetch reference data for form
@@ -274,13 +271,6 @@ $defaultGroups = ['Adults', 'Children', 'Visitors'];
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <!-- 📝 Attendance Form -->
 <div class="d-flex justify-content-between align-items-center mb-4">

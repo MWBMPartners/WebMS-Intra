@@ -100,19 +100,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="container py-3" style="max-width:880px;">
     <h1 class="h4 mb-3"><i class="fa-solid fa-route me-2 text-primary"></i>My Pathways</h1>
 
-    <?php if (isset($_SESSION['flash_msg']) === true): ?>
-        <?php
-        $msg  = (string) $_SESSION['flash_msg'];
-        $type = (string) ($_SESSION['flash_type'] ?? 'info');
-        unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-        $allowed = ['success', 'info', 'warning', 'danger'];
-        if (in_array($type, $allowed, true) === false) { $type = 'info'; }
-        ?>
-        <div class="alert alert-<?php echo htmlspecialchars($type, ENT_QUOTES, 'UTF-8'); ?> py-2 small">
-            <?php echo htmlspecialchars($msg, ENT_QUOTES, 'UTF-8'); ?>
-        </div>
-    <?php endif; ?>
-
     <?php if (count($enrolments) === 0): ?>
         <div class="alert alert-info small">
             You are not currently enrolled on any discipleship pathway. Speak to a pastor or

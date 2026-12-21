@@ -73,9 +73,6 @@ $publicToken = (string) ($form['publicToken'] ?? '');
 // was wrong on plain http and an organisation's address prefix was missing.
 $publicUrl   = $publicToken !== '' ? PortalAddress::forPage('f/' . $publicToken) : '';
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = Auth::csrfToken();
 $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
@@ -90,12 +87,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="mb-0"><i class="fa-solid fa-clipboard-list me-2"></i><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
     <a href="<?php echo htmlspecialchars(Site::url('forms/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i> Back to manage</a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <!-- ═══════════════ Meta card ═══════════════ -->
 <div class="card mb-4">

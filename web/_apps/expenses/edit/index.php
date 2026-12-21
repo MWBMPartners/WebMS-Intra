@@ -51,9 +51,6 @@ $pageSection = 'expenses';
 
 // 📋 The one-off message another page left, read and cleared exactly as the
 //    submit and approvals pages do.
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $siteId = Site::id();
@@ -201,13 +198,6 @@ $breadcrumbs = [
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-4"><i class="fa-solid fa-pen me-2"></i>Change Claim #<?php echo $claimID; ?></h1>
 

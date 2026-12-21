@@ -161,9 +161,6 @@ $sheets = AssetRegister::buildLabelSheets($previewAssets, $presetKey, $fields, $
 
 $csrf = Auth::csrfToken();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'Label Designer';
 $pageSection = 'assets';
@@ -171,12 +168,6 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Assets' => Site::url('assets'), '
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-1"><i class="fa-solid fa-tag me-2"></i>Label designer</h1>
 <p class="text-secondary mb-4">

@@ -301,9 +301,6 @@ if ((string) $claim['fileName'] !== '') {
 //    exactly as the approvals page does (approve/index.php). Read HERE, after
 //    the "not found" and "not allowed" answers above, so that a refused page
 //    does not swallow a message the person has not yet been shown.
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // 📊 Status badge mapping
 $statusClass = match ($claim['status']) {
@@ -318,13 +315,6 @@ $statusClass = match ($claim['status']) {
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <!-- 📄 Claim Header -->
 <div class="d-flex justify-content-between align-items-center mb-4">

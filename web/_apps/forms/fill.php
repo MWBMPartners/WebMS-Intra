@@ -82,14 +82,10 @@ if ($alreadySubmitted === true) {
 $fields = FormEngine::getFields($formId);
 
 // 🚩 Flash bag from submit.php on a validation failure — read once, unset.
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'danger';
 $flashOld    = $_SESSION['forms_flash_old']    ?? [];
 $flashErrors = $_SESSION['forms_flash_errors'] ?? [];
 $flashFormId = (int) ($_SESSION['forms_flash_formID'] ?? 0);
 unset(
-    $_SESSION['flash_msg'],
-    $_SESSION['flash_type'],
     $_SESSION['forms_flash_old'],
     $_SESSION['forms_flash_errors'],
     $_SESSION['forms_flash_formID']
@@ -109,12 +105,6 @@ $descRaw = (string) ($form['description'] ?? '');
     <h1 class="mb-0"><i class="fa-solid fa-pen-to-square me-2"></i><?php echo $titleSafe; ?></h1>
     <a href="<?php echo htmlspecialchars(Site::url('forms'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i> Back</a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <?php if ($descRaw !== ''): ?>
     <p class="text-muted"><?php echo nl2br(htmlspecialchars($descRaw, ENT_QUOTES, 'UTF-8')); ?></p>

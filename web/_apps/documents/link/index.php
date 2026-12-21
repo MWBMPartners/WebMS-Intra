@@ -26,19 +26,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . '_gate.php';
 $db     = App::db();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'Link a file';
 $pageSection = 'documents';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Documents' => Site::url('documents'), 'Link a file' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $h($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-link me-2"></i>Link a file</h1>
 <p class="text-secondary">

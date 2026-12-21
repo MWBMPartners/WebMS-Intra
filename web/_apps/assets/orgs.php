@@ -81,9 +81,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $orgs = AssetRegister::listOrgs($siteId, false);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 // ✏️ Inline "edit" — prefill the add form from ?edit=ID (no JS required).
@@ -103,12 +100,6 @@ $pageSection = 'assets';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Assets' => Site::url('assets'), 'Organisations' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-building me-2"></i>External Organisations</h1>
 <p class="text-muted">Hire companies, partner charities, suppliers — anyone external who can co-own, lend to, or borrow from this site. Used by the Owners panel and by Loans.</p>

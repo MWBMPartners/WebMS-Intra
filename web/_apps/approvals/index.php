@@ -78,9 +78,6 @@ $history = Workflow::historyForSite($siteId, $isAdmin === true ? null : $userId,
 
 $csrf = Auth::csrfToken();
 
-$flashMsg = $_SESSION['flash_msg'] ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // 📌 Page metadata
 $pageTitle = 'Approvals';
@@ -100,13 +97,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     <?php endif; ?>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <h2 class="h5 mb-3">Awaiting your decision</h2>
 <?php if (count($actionable) === 0): ?>
