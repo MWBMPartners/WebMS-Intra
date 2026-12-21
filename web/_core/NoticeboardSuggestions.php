@@ -487,14 +487,9 @@ final class NoticeboardSuggestions
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
         $mime  = $finfo === false ? false : finfo_file($finfo, $tmp);
         if ($mime === false || isset(self::ALLOWED_MIME_EXT[$mime]) === false) {
-            return $fail('That kind of file cannot be shown on a noticeboard. Use a picture (PNG, JPEG, GIF or WebP).');
+            return $fail('That kind of file cannot be shown on a noticeboard. Use a picture (PNG, JPEG, GIF or WebP) or a short video (MP4 or WebM).');
         }
-        // 🎞️ #1257 B4 fix 2: a VIDEO file is refused. The portal cannot remove the place a video was filmed (ImageClean keeps video
-        //    files as sent), and an approved suggestion is public. A YouTube or Vimeo LINK still works. This is narrower than D-281's
-        //    "a picture or video"; the owner is told.
-        if (str_starts_with((string) $mime, 'video/') === true) {
-            return $fail('A video file cannot be sent with a suggestion, because it can carry the place it was filmed. Send a picture, or paste a YouTube or Vimeo link instead.');
-        }
+        // 🎞️ D-283: a video FILE is allowed, as sent (ImageClean keeps video as it arrives, so a place it was filmed stays in it).
         $stored = bin2hex(random_bytes(16)) . '.' . self::ALLOWED_MIME_EXT[$mime];
         $dir    = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'noticeboard';
         if (is_dir($dir) === false) {

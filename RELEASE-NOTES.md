@@ -54,7 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
-- Noticeboard: a member's suggested notice can carry a picture or a YouTube/Vimeo link, but not a video file (a video file can carry where it was filmed). Suggestions no longer show on the "public website" page to people who may not manage that board, and removed suggestions appear in the member's data copy.
+- Noticeboard: a member's suggested notice can carry a picture, a video file or a YouTube/Vimeo link. Suggestions no longer show on the "public website" page to people who may not manage that board, and removed suggestions appear in the member's data copy.
 - Noticeboard: a manager can no longer publish a member's suggestion except through its Approve button; the board's activity log lines name a notice by number only.
 - The noticeboard shows the board's own name as its subtitle when it is not the organisation's name.
 - Videos on the noticeboard no longer start by themselves on the wall: a card shows the first picture with a play mark, and the video plays when the notice is opened (not when "reduce motion" is on).

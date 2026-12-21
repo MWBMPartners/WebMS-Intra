@@ -179,7 +179,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
         <div class="mb-3"><label class="form-label" for="sg-link">A web link (optional)</label><input class="form-control" type="url" id="sg-link" name="link" value="<?php echo $esc($val('link')); ?>"></div>
         <div class="mb-3"><label class="form-label" for="sg-det">Details</label><textarea class="form-control" id="sg-det" name="details" rows="4" maxlength="2000"><?php echo $esc($val('details')); ?></textarea></div>
-        <div class="mb-3"><label class="form-label" for="sg-file">A picture (optional)</label><input class="form-control" type="file" id="sg-file" name="media" accept="image/*">
+        <div class="mb-3"><label class="form-label" for="sg-file">A picture or video (optional)</label><input class="form-control" type="file" id="sg-file" name="media" accept="image/*,video/mp4,video/webm">
             <div class="form-text">Only you and the managers see it until the notice is approved. Hidden details such as where a photo was taken are removed from the picture shown on the board.</div></div>
         <div class="mb-3"><label class="form-label" for="sg-alt">Describe the picture for people who cannot see it</label><input class="form-control" id="sg-alt" name="altText" maxlength="255" value="<?php echo $esc($val('altText')); ?>"></div>
         <div class="mb-3"><label class="form-label" for="sg-vid">Or a YouTube or Vimeo video link</label><input class="form-control" id="sg-vid" name="video" value="<?php echo $esc($val('mediaType') === 'video' ? $val('mediaUrl') : ''); ?>"></div>

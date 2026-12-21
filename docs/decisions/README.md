@@ -338,7 +338,8 @@ appended with its real date and a note that it was added later.
 | [D-280](280-notice-calendar-file-and-print.md) | 2026-12-21 | D-280 · A notice can be added to a calendar and printed, with a PDF | in force |
 | [D-281](281-member-suggested-notices-and-alerts.md) | 2026-12-21 | D-281 · Suggested notices: sent back, pictures, e-mail; alert timing configurable | in force |
 | [D-282](282-originals-deleted-with-uploader.md) | 2026-12-21 | D-282 · A notice picture's private original is deleted when its uploader is erased | in force |
+| [D-283](283-suggestion-video-files-allowed.md) | 2026-12-21 | D-283 · Members may send a video file with a suggested notice | in force |
 
-*282 decisions. This index is checked against the folder by
+*283 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

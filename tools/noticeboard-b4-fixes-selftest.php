@@ -6,7 +6,7 @@
  * Fixes from the independent check of noticeboard batch B4 (#1257, D-274, D-275, D-281), over HTTP against a real database:
  *   W  /noticeboard/website lists only what the viewer may see: never somebody's unapproved suggestion, a draft or a restricted
  *      board's notice to a person who cannot manage it; a posted tick on one is refused (the page AND the manager's own save).
- *   V  a video FILE is refused on a suggestion (a link still works), and the rule and limit are asked BEFORE any file is stored.
+ *   V  a video FILE is accepted on a suggestion as D-283 says (a link works too), and the rule and limit are asked BEFORE any file is stored.
  *   M  a pending picture is served only to its sender and its board's managers: 404 to another member, a signed-out visitor and
  *      another organisation's member; 200 once approved.
  *   P  the four B4 pages (suggest, manage/suggestions, manage/rules, alerts): who is let in, the form token, a sent-back
@@ -519,7 +519,7 @@ $signInAs($foreign);
 check('P2 a member of another organisation does not get the suggest page', $http('GET', "{$S}?board={$boardA}")['status'] === 200, false);
 $signInAs($plain);
 $pg = $http('GET', "{$S}?board={$boardA}");
-check('P3 a member gets the form, which accepts pictures and not video files', [$pg['status'], str_contains($pg['body'], 'name="media"'), str_contains($pg['body'], 'video/mp4')], [200, true, false]);
+check('P3 a member gets the form, which accepts pictures and video files (D-283)', [$pg['status'], str_contains($pg['body'], 'name="media"'), str_contains($pg['body'], 'video/mp4')], [200, true, true]);
 $t1 = $post($S, $suggestFields('Pt one'), false);
 check('P4 a post without the form token creates nothing', $countMine(), 0);
 $post($S, $suggestFields('Pt one'), true, "{$S}?board={$boardA}");
@@ -535,18 +535,19 @@ $before = [$countMine(), $uploadsMine(), $filesOnDisk()];
 $f = $suggestFields('Pt video');
 $f['media'] = new CURLFile($mp4, 'video/mp4', 'clip.mp4');
 $r = $post($S, $f, true, "{$S}?board={$boardA}");
-check('V1 a video file creates no suggestion, no upload row and no file', [$countMine(), $uploadsMine(), $filesOnDisk()], $before);
-check('V2 ...and the member is told why in plain words', str_contains($r['after'], 'video file cannot be sent'), true);
+check('V1 a video file is accepted (D-283): one suggestion, one upload row', [$countMine(), $uploadsMine()], [$before[0] + 1, $before[1] + 1]);
+check('V2 ...and it is not refused with the old video wording', str_contains($r['after'], 'video file cannot be sent'), false);
+$before = [$countMine(), $uploadsMine(), $filesOnDisk()];
 $f = $suggestFields('Pt link');
 $f['video'] = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 $post($S, $f, true, "{$S}?board={$boardA}");
-check('V3 a YouTube link is still accepted', $countMine(), $before[0] + 1);
+check('V3 a YouTube link is accepted', $countMine(), $before[0] + 1);
 $pngFile = $child . $sep . 'pic.png';
 file_put_contents($pngFile, $png);
 $f = $suggestFields('Pt picture');
 $f['media'] = new CURLFile($pngFile, 'image/png', 'pic.png');
 $post($S, $f, true, "{$S}?board={$boardA}");
-check('V4 a picture is accepted and kept as a PENDING upload', [(int) $scalar("SELECT COUNT(*) FROM tblNoticeboardUploads WHERE createdByID = {$plain['id']} AND isPending = 1")], [1]);
+check('V4 the picture is kept as a PENDING upload beside the video one (D-283)', [(int) $scalar("SELECT COUNT(*) FROM tblNoticeboardUploads WHERE createdByID = {$plain['id']} AND isPending = 1")], [2]);
 
 // Fix 9: rule and limit BEFORE a file is stored
 $q("UPDATE tblNoticeboardPosters SET suggestState = 'waiting' WHERE suggestedByID = {$plain['id']} AND suggestState IS NOT NULL");
