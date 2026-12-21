@@ -393,9 +393,11 @@ final class PublicWebsite
      * serves those to anybody holding the file's token (#363, so a QR scan
      * works signed out), ticked or not.
      *
+     * @param bool $liveRuleDecidesDay True when the caller applies `NoticeboardSchedule::liveRows()` next: the one-off day test then looks one day back.
+     *
      * @return array{sql:string, types:string, params:list<string>}
      */
-    public static function posterWhere(string $alias, string $today): array
+    public static function posterWhere(string $alias, string $today, bool $liveRuleDecidesDay = false): array
     {
         if (preg_match('/^[a-z][a-z0-9_]{0,15}$/', $alias) !== 1) {
             throw new \InvalidArgumentException('PublicWebsite::posterWhere(): the alias must be a short lower-case name.');
@@ -404,6 +406,13 @@ final class PublicWebsite
             throw new \InvalidArgumentException('PublicWebsite::posterWhere(): today must be a real date written YYYY-MM-DD.');
         }
         $a = $alias;
+        // A caller that goes on to apply NoticeboardSchedule::liveRows() lets the day stay in the SQL a
+        // day longer: an overnight one-off (22:00 to 02:00) is still on until the next morning, and
+        // liveRows() then drops exactly what has ended (#1257).
+        $dayFrom = $today;
+        if ($liveRuleDecidesDay === true) {
+            $dayFrom = (new \DateTimeImmutable($today . ' 00:00:00', new \DateTimeZone('UTC')))->modify('-1 day')->format('Y-m-d');
+        }
         return [
             'sql'    => " AND {$a}.isDeleted = 0 AND {$a}.showOnWebsite = 1"
                 . " AND ({$a}.websiteFrom IS NULL OR {$a}.websiteFrom <= ?)"
@@ -414,7 +423,7 @@ final class PublicWebsite
                 // a one-off with no date, have no such day.
                 . " AND ({$a}.scheduleType <> 'once' OR {$a}.eventDate IS NULL OR {$a}.eventDate >= ?)",
             'types'  => 'sss',
-            'params' => [$today, $today, $today],
+            'params' => [$today, $today, $dayFrom],
         ];
     }
 

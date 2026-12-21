@@ -34,21 +34,11 @@ $db     = App::db();
 $siteId = Site::id();
 
 // 🔗 #1257: which notices are on the PUBLIC website today (the one rule,
-//    PublicWebsite::posterWhere()) and so have a public address. Empty when the
+//    NoticeboardSchedule::publicTodayIds(): the website's ticks and days, then the live rule) and so have a public address. Empty when the
 //    door is off or has no address: every link is then the members' page.
-$publicIds = [];
+$publicIds = NoticeboardSchedule::publicTodayIds($db, $siteId);
 $timezone  = Site::timezone($siteId);
 $today     = (new \DateTimeImmutable('now', new \DateTimeZone($timezone)))->format('Y-m-d');
-$pw        = PublicWebsite::posterWhere('p', $today);
-$pubStmt   = $db->prepare('SELECT p.`posterID` FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']);
-if ($pubStmt !== false) {
-    $pubStmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
-    $pubStmt->execute();
-    foreach ($pubStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $one) {
-        $publicIds[(int) $one['posterID']] = true;
-    }
-    $pubStmt->close();
-}
 
 // 📌 #1257: which board. `?board=` names one; none means the organisation's default board,
 //    so every old caller gets what it always got. A board that is not this organisation's
@@ -119,7 +109,7 @@ if ($stmt !== false) {
         if ($mayManageHere === true && ($board === null || $board['kind'] !== 'aggregate')) {
             $view = (string) ($_GET['ended'] ?? '') === '1' ? NoticeboardSchedule::VIEW_MANAGER_WITH_ENDED : NoticeboardSchedule::VIEW_MANAGER;
         }
-        $found = NoticeboardSchedule::liveRows($found, $timezone, $view, ' · ');
+        $found = NoticeboardSchedule::liveRows($found, $timezone, $view, ' · ', null, $board !== null ? NoticeboardBoards::defaultBoardId($db, $siteId) : null);
     }
     foreach ($found as $row) {
         // One place turns a row into the board's JSON; save.php uses it too.

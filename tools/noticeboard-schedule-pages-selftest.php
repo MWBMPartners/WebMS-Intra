@@ -434,6 +434,10 @@ $after = $db->query("SELECT `scheduleType`, `endTime`, `scheduleRule` IS NULL AS
 check('B2 choosing weekly clears the rich rule and end time', [$s2['status'], $after['scheduleType'], $after['endTime'], (int) $after['r']], [200, 'weekly', null, 1]);
 $n1 = $save(['poster' => ['title' => 'New rich ' . $tag, 'schedule' => 'rule']]);
 check('B3 a NEW notice cannot claim a rich schedule it has not got', $n1['status'], 422);
+$row = $db->query("SELECT `revision` FROM `tblNoticeboardPosters` WHERE `posterID` = {$rid}")->fetch_assoc();
+$s4 = $save(['poster' => ['id' => 'p' . $rid, 'revision' => (int) $row['revision'], 'title' => 'Again ' . $tag, 'schedule' => 'rule']]);
+$t4 = $db->query("SELECT `title` FROM `tblNoticeboardPosters` WHERE `posterID` = {$rid}")->fetch_assoc()['title'];
+check('B4 asking to keep a repeat on a notice that has none is refused, and nothing is saved', [$s4['status'], $t4 === 'Again ' . $tag], [422, false]);
 
 echo "C. The schedule page\n";
 $cid = $put(['title' => 'Page', 'scheduleType' => 'once', 'eventDate' => $ymd(3), 'eventTime' => '10:00:00']);
@@ -513,7 +517,63 @@ $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = 
 $foR = $http('GET', '/noticeboard/foyer?token=' . $ft, [], [], false); $fo = $foR['body']; if ($foR['status'] !== 200) { fwrite(STDERR, 'FOYER ' . $foR['status'] . ' ' . substr($fo, 0, 200) . "\n"); }
 check('D2 with nothing else live the fallback appears', substr_count($fo, 'Fallback ' . $tag) >= 1, true);
 $web = $http('GET', '/noticeboard/website')['body'];
-check('D3 the website page still draws and carries the fallback only as a manager item', is_string($web) && str_contains($web, '</html>'), true);
+check('D3 the website page still draws', is_string($web) && str_contains($web, '</html>'), true);
+
+echo "E. The default board, the website page, overnight notices and fillers\n";
+// What the website page says about one notice (the words inside its status box).
+$badge = static function (string $page, int $pid): string {
+    return preg_match('/data-poster-state="' . $pid . '">(.*?)<\/div>/s', $page, $m) === 1 ? trim(preg_replace('/\s+/', ' ', strip_tags($m[1]))) : '(no box)';
+};
+$orgTz = (string) ($db->query("SELECT `timezone` FROM `tblSites` WHERE `siteID` = {$siteId}")->fetch_assoc()['timezone'] ?? 'UTC');
+$orgNow = new DateTimeImmutable('now', new DateTimeZone($orgTz));
+
+// E1: a notice with NO board number belongs to the default board, so a filler carrying that board's
+// real number must NOT show beside it.
+$clear();
+$listJson();                                   // makes sure the default board exists
+$defaultBoard = (int) ($db->query("SELECT `boardID` FROM `tblNoticeboards` WHERE `siteID` = {$siteId} AND `isDefault` = 1")->fetch_assoc()['boardID'] ?? 0);
+$put(['title' => 'Ordinary', 'scheduleType' => 'once', 'eventDate' => $ymd(10), 'eventTime' => '10:00:00']);
+$fb = $put(['title' => 'Filler', 'isFallback' => 1]);
+$db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = {$defaultBoard} WHERE `posterID` = {$fb}");
+check('E1 a filler with the default board\'s number is hidden while an ordinary notice with no board number is live', [$defaultBoard > 0, $keyList()], [true, ['Ordinary ' . $tag]]);
+
+// E2/E3: the website page says "on the website today" only of what the door shows.
+$clear();
+$live  = $put(['title' => 'Live', 'scheduleType' => 'once', 'eventDate' => $ymd(10), 'eventTime' => '10:00:00']);
+$draft = $put(['title' => 'Draft', 'isDraft' => 1, 'scheduleType' => 'once', 'eventDate' => $ymd(10)]);
+$fill  = $put(['title' => 'Filler', 'isFallback' => 1]);
+$web = $http('GET', '/noticeboard/website')['body'];
+check('E2 a live ticked notice is on the website today', $badge($web, $live), 'On the public website today');
+check('E2b a draft that is ticked is not said to be on the website', [str_contains($badge($web, $draft), 'On the public website today'), str_contains($badge($web, $draft), 'draft')], [false, true]);
+check('E3 a ticked filler is not on the website while its board has a live notice', [str_contains($badge($web, $fill), 'On the public website today'), str_contains($badge($web, $fill), 'filler')], [false, true]);
+$mine = array_values(array_filter($listJson(), static fn ($p) => str_starts_with((string) $p['title'], 'Draft ')));
+check('E2c the list does not call a draft public', $mine[0]['share']['isPublic'] ?? null, false);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `posterID` = {$live}");
+$web = $http('GET', '/noticeboard/website')['body'];
+check('E3b with nothing else live the ticked filler IS on the website', $badge($web, $fill), 'On the public website today');
+
+// E4: a fallback is never "ended", even with a past date range.
+$clear();
+$fr = $put(['title' => 'Old filler', 'isFallback' => 1, 'scheduleType' => 'range', 'scheduleRule' => $rule(['kind' => 'range', 'from' => $ymd(-20), 'to' => $ymd(-10), 'excludeWeekdays' => [], 'excludeDates' => []])]);
+$fo2 = array_values(array_filter($listJson('?ended=1'), static fn ($p) => str_starts_with((string) $p['title'], 'Old filler ')))[0] ?? [];
+check('E4 a filler with a past date is not marked ended and its words do not say Ended', [$fo2['ended'] ?? null, str_contains((string) ($fo2['whenLabel'] ?? ''), 'Ended')], [false, false]);
+
+// E5: an overnight one-off (starts late, ends the next morning) that began YESTERDAY is still on today
+// until its end — on the board, the foyer and the website page alike. Needs a clock a few minutes
+// before midnight to be built, so it is skipped in the last ten minutes of the day (said, not hidden).
+$clear();
+if ($orgNow->format('H:i') <= '23:49') {
+    $endAt = $orgNow->modify('+5 minutes')->format('H:i:00');
+    $startAt = $orgNow->modify('+6 minutes')->format('H:i:00');
+    $yesterday = $orgNow->modify('-1 day')->format('Y-m-d');
+    $on = $put(['title' => 'Overnight', 'scheduleType' => 'once', 'eventDate' => $yesterday, 'eventTime' => $startAt, 'endTime' => $endAt]);
+    $onList = array_values(array_filter($listJson(), static fn ($p) => str_starts_with((string) $p['title'], 'Overnight ')));
+    $foR = $http('GET', '/noticeboard/foyer?token=' . $ft, [], [], false);
+    $web = $http('GET', '/noticeboard/website')['body'];
+    check('E5 an overnight notice from yesterday is live on the board, the foyer and the website', [count($onList), substr_count($foR['body'], 'Overnight ' . $tag) >= 1, $badge($web, $on)], [1, true, 'On the public website today']);
+} else {
+    echo "  (E5 not run: it is too close to midnight on the organisation's clock to build an overnight notice)\n";
+}
 
 $clear();
 if (isset($foreign) && $foreign > 0) {

@@ -146,7 +146,7 @@ $richColumns = NoticeboardBoards::ready($mysqli) === true;   // #1257: the sched
 $orgZone     = Site::timezone($siteId);
 $stmt = $mysqli->prepare(
     'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil`'
-    . ($richColumns === true ? ', `endTime`, `isAllDay`, `scheduleRule`' : '') . ' '
+    . ($richColumns === true ? ', `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`' : '') . ' '
     . 'FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 $stmt->bind_param('i', $siteId);
@@ -157,18 +157,10 @@ while ($r = $res->fetch_assoc()) {
 }
 $stmt->close();
 
-// Which of them the ONE rule puts on the public website today — asked of the
-// rule itself, never worked out again here.
-$onToday = [];
-$rule = PublicWebsite::posterWhere('p', $today);
-$q = $mysqli->prepare('SELECT p.`posterID` FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $rule['sql']);
-$q->bind_param('i' . $rule['types'], $siteId, ...$rule['params']);
-$q->execute();
-$qr = $q->get_result();
-while ($r = $qr->fetch_assoc()) {
-    $onToday[(int) $r['posterID']] = true;
-}
-$q->close();
+// Which of them are on the public website today: the website's own ticks and days, then the ONE
+// live rule the door applies (not a draft, inside its show days, not ended, a filler notice only while
+// its board has nothing live) — asked of the rule itself, never worked out again here.
+$onToday = NoticeboardSchedule::publicTodayIds($mysqli, $siteId);
 
 $pageTitle   = 'Noticeboard: public website';
 $pageSection = 'noticeboard';
@@ -203,19 +195,25 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 $when = NoticeboardPosters::whenWords($p, $richColumns === true ? $orgZone : null);
                 $when = $when !== '' ? $when : 'No date';
                 $on   = (int) $p['showOnWebsite'] === 1;
-                $passed = $p['scheduleType'] === 'once' && (string) ($p['eventDate'] ?? '') !== '' && (string) $p['eventDate'] < $today;
-                // A repeat or a run of days that has no date left (#1257) is "ended" like a one-off whose day has gone.
-                if ($passed === false && $richColumns === true) {
-                    $passed = NoticeboardSchedule::state($p, $orgZone)['ended'] === true;
-                }
+                // Ended by the same rule the board and the door use (an overnight one-off is not over
+                // until the morning); before migration 496 only the old "its day has passed" test exists.
+                $passed = $richColumns === true
+                    ? ((int) ($p['isFallback'] ?? 0) === 0 && NoticeboardSchedule::state($p, $orgZone)['ended'] === true)
+                    : ($p['scheduleType'] === 'once' && (string) ($p['eventDate'] ?? '') !== '' && (string) $p['eventDate'] < $today);
+                $isDraft    = $richColumns === true && (int) ($p['isDraft'] ?? 0) === 1;
+                $isFallback = $richColumns === true && (int) ($p['isFallback'] ?? 0) === 1;
                 ?>
                 <div class="portal-data-row" id="poster-<?php echo $pid; ?>">
                     <div class="portal-data-row-main">
                         <strong><?php echo $esc((string) $p['title']); ?></strong>
                         <div class="text-muted small"><?php echo $esc($when); ?></div>
                         <div class="small mt-1" data-poster-state="<?php echo $pid; ?>">
-                            <?php if (isset($onToday[$pid]) === true && $passed === false): ?>
+                            <?php if (isset($onToday[$pid]) === true): ?>
                                 <span class="badge text-bg-success">On the public website today</span>
+                            <?php elseif ($on === true && $isDraft === true): ?>
+                                <span class="badge text-bg-secondary">Ticked, but it is still a draft</span>
+                            <?php elseif ($on === true && $isFallback === true): ?>
+                                <span class="badge text-bg-secondary">Ticked, but a filler notice shows only while its board has nothing else live</span>
                             <?php elseif ($on === true && $passed === true): ?>
                                 <span class="badge text-bg-secondary">Ticked, but its date has passed</span>
                             <?php elseif ($on === true): ?>

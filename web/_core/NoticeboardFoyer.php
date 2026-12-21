@@ -247,12 +247,16 @@ final class NoticeboardFoyer
         if ($shows === 'all') {
             // Every notice on the board, except a one-off whose day has gone:
             // the same date condition `PublicWebsite::posterWhere()` carries.
+            // One day back when the live rule follows (an overnight one-off is still on until morning).
+            $dayFrom = $rich === true
+                ? (new \DateTimeImmutable($today . ' 00:00:00', new \DateTimeZone('UTC')))->modify('-1 day')->format('Y-m-d')
+                : $today;
             $sql .= ' AND p.`isDeleted` = 0'
                 . " AND (p.`scheduleType` <> 'once' OR p.`eventDate` IS NULL OR p.`eventDate` >= ?)";
             $types   .= 's';
-            $params[] = $today;
+            $params[] = $dayFrom;
         } else {
-            $rule  = PublicWebsite::posterWhere('p', $today);
+            $rule  = PublicWebsite::posterWhere('p', $today, $rich === true);
             $sql   .= $rule['sql'];
             $types .= $rule['types'];
             $params = array_merge($params, $rule['params']);
@@ -267,7 +271,7 @@ final class NoticeboardFoyer
         // ⏰ #1257: the ONE live rule (not a draft, inside its days, not ended, and a filler notice only
         //    while its own board has nothing live) is applied to what the SQL kept, for both choices.
         if ($rich === true) {
-            $rows = NoticeboardSchedule::liveRows($rows, Site::timezone($siteId), NoticeboardSchedule::VIEW_READER, ', ');
+            $rows = NoticeboardSchedule::liveRows($rows, Site::timezone($siteId), NoticeboardSchedule::VIEW_READER, ', ', null, NoticeboardBoards::defaultBoardId($db, $siteId));
         }
 
         return $rows;

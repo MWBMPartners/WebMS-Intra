@@ -898,7 +898,7 @@ final class PublicDoor
     public static function posters(\mysqli $db, int $siteId, int $limit, ?int $onlyId = null): array
     {
         $org  = self::organisationFacts($db, $siteId);
-        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId));
+        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId), true);
         // ⏰ #1257: after migration 496 the schedule's columns are read as well, and the ONE live rule
         //    (NoticeboardSchedule::liveRows()) decides which notices are shown: not a draft, inside its
         //    show-from and show-until days, not ended, and a filler notice only while its board has
@@ -917,7 +917,7 @@ final class PublicDoor
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
         if ($rich === true) {
-            $rows = NoticeboardSchedule::liveRows($rows, (string) $org['timezone'], NoticeboardSchedule::VIEW_READER, ', ');
+            $rows = NoticeboardSchedule::liveRows($rows, (string) $org['timezone'], NoticeboardSchedule::VIEW_READER, ', ', null, NoticeboardBoards::defaultBoardId($db, $siteId));
         }
         if ($onlyId !== null) {
             $rows = array_values(array_filter($rows, static fn (array $r): bool => (int) $r['posterID'] === $onlyId));

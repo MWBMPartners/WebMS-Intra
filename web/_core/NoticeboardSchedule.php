@@ -747,6 +747,11 @@ final class NoticeboardSchedule
             if ($rule !== null && $type === 'rule' && $rule['endType'] === 'never') {
                 return ['ended' => false, 'nextDay' => null, 'nextAt' => '', 'undated' => true];
             }
+            // A FALLBACK (filler) notice is never ended, whatever date it carries: it shows whenever its
+            // board has nothing else live, so neither the board's JSON nor its words may say "Ended".
+            if ((int) ($row['isFallback'] ?? 0) === 1) {
+                return ['ended' => false, 'nextDay' => null, 'nextAt' => '', 'undated' => true];
+            }
             return ['ended' => true, 'nextDay' => null, 'nextAt' => '', 'undated' => false];
         }
 
@@ -958,15 +963,24 @@ final class NoticeboardSchedule
      * `_live` and `_fallback`, so no caller works any of them out again.
      *
      * @param list<array<string,mixed>> $rows Rows with the schedule columns plus boardID, isDraft, isFallback, showFrom, showUntil.
+     * @param int|null $defaultBoardId The organisation's default board (`NoticeboardBoards::defaultBoardId()`). A notice with
+     *                                 NO board belongs to that board (the same rule as `NoticeboardBoards::boardWhere()`), while
+     *                                 a new notice carries the board's real number, so both must be grouped as ONE board or a
+     *                                 filler notice would show beside live ones. Null (before migration 496) leaves a missing
+     *                                 board as its own group.
      *
      * @return list<array<string,mixed>> The kept rows, in the order given.
      */
-    public static function liveRows(array $rows, string $zoneName, string $view = self::VIEW_READER, string $sep = ', ', ?string $now = null): array
+    public static function liveRows(array $rows, string $zoneName, string $view = self::VIEW_READER, string $sep = ', ', ?string $now = null, ?int $defaultBoardId = null): array
     {
         $now ??= I18n::wallClockNow(self::zone($zoneName));
         $today = substr($now, 0, 10);
         $judged = [];
         $boardHasLive = [];
+        $boardOf = static function (array $r) use ($defaultBoardId): int {
+            $id = $r['boardID'] ?? null;
+            return $id === null || $id === '' ? (int) ($defaultBoardId ?? 0) : (int) $id;
+        };
         foreach ($rows as $i => $row) {
             $isFallback = (int) ($row['isFallback'] ?? 0) === 1;
             $st = self::state($row, $zoneName, $now);
@@ -977,7 +991,7 @@ final class NoticeboardSchedule
             $live = $inWindow && ($isFallback || $st['ended'] === false);
             $judged[$i] = ['st' => $st, 'fallback' => $isFallback, 'live' => $live, 'window' => $inWindow];
             if ($live === true && $isFallback === false) {
-                $boardHasLive[(int) ($row['boardID'] ?? 0)] = true;
+                $boardHasLive[$boardOf($row)] = true;
             }
         }
 
@@ -986,7 +1000,7 @@ final class NoticeboardSchedule
             $j = $judged[$i];
             $keep = false;
             if ($view === self::VIEW_READER) {
-                $keep = $j['live'] === true && ($j['fallback'] === false || isset($boardHasLive[(int) ($row['boardID'] ?? 0)]) === false);
+                $keep = $j['live'] === true && ($j['fallback'] === false || isset($boardHasLive[$boardOf($row)]) === false);
             } else {
                 $keep = $j['st']['ended'] === false || $j['fallback'] === true || $view === self::VIEW_MANAGER_WITH_ENDED;
             }
@@ -1002,5 +1016,42 @@ final class NoticeboardSchedule
         }
 
         return $out;
+    }
+
+    /**
+     * The numbers of the notices that are on the PUBLIC website today, by the ONE live rule: ticked for the
+     * website and inside its website days (`PublicWebsite::posterWhere()`, its day pre-filter widened by a
+     * day), then `liveRows()` as a reader (not a draft, inside its show days, not ended, a filler notice only
+     * while its board has nothing live). The notice-list API and the "Public website" page both ask this, so
+     * neither says "on the public website today" of a notice the door would not show.
+     *
+     * @return array<int,true> Poster number => true.
+     */
+    public static function publicTodayIds(\mysqli $db, int $siteId): array
+    {
+        $zone  = Site::timezone($siteId);
+        $today = substr(I18n::wallClockNow(self::zone($zone)), 0, 10);
+        $pw    = PublicWebsite::posterWhere('p', $today, true);
+        $rich  = NoticeboardBoards::ready($db) === true;
+        $stmt  = $db->prepare(
+            'SELECT p.`posterID`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`'
+            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
+            . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']
+        );
+        $stmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        if ($rich === true) {
+            $rows = self::liveRows($rows, $zone, self::VIEW_READER, ', ', null, NoticeboardBoards::defaultBoardId($db, $siteId));
+        } else {
+            // Before migration 496 the old day rule is all there is: drop a one-off whose day has gone.
+            $rows = array_values(array_filter($rows, static fn (array $r): bool => $r['scheduleType'] !== 'once' || (string) ($r['eventDate'] ?? '') === '' || (string) $r['eventDate'] >= $today));
+        }
+        $ids = [];
+        foreach ($rows as $r) {
+            $ids[(int) $r['posterID']] = true;
+        }
+        return $ids;
     }
 }

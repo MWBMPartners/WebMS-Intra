@@ -231,6 +231,11 @@ try {
         //    that simple one, and clears its end time and all-day mark with it.
         $v         = $values;
         $keepSched = $v['keepSchedule'] === true;
+        // Asking to keep a repeat or a run of days on a notice that has none would silently change
+        // nothing: say so instead (the schedule page is where a repeat is made).
+        if ($keepSched === true && $board !== null && in_array((string) ($current['scheduleType'] ?? ''), ['rule', 'range'], true) === false) {
+            $refuse = ['This notice has no repeat or run of days to keep. Choose its date or weekday, or set a repeat on its schedule page.', 422];
+        }
         $sets  = ['`title` = ?', '`kicker` = ?', '`category` = ?'];
         $types = 'sss';
         $args  = [$v['title'], $v['kicker'], $v['category']];
@@ -255,16 +260,18 @@ try {
         $types .= 'ssssssisiii';
         array_push($args, $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
             $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $userId);
-        $up = $db->prepare(
-            'UPDATE `tblNoticeboardPosters` SET ' . implode(', ', $sets)
-            . ' WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' AND `isDeleted` = 0 AND `revision` = ?'
-        );
-        $up->bind_param($types . 'ii' . $boardTypes . 'i', ...[...$args, $posterId, $siteId, ...$boardParams, $revision]);
-        $up->execute();
-        $done = $up->affected_rows;
-        $up->close();
-        if ($done !== 1) {
-            $refuse = [$conflictChanged, 409];
+        if ($refuse === null) {
+            $up = $db->prepare(
+                'UPDATE `tblNoticeboardPosters` SET ' . implode(', ', $sets)
+                . ' WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' AND `isDeleted` = 0 AND `revision` = ?'
+            );
+            $up->bind_param($types . 'ii' . $boardTypes . 'i', ...[...$args, $posterId, $siteId, ...$boardParams, $revision]);
+            $up->execute();
+            $done = $up->affected_rows;
+            $up->close();
+            if ($done !== 1) {
+                $refuse = [$conflictChanged, 409];
+            }
         }
         $savedId = $posterId;
     } elseif ($refuse === null) {
