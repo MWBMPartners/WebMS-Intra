@@ -13,6 +13,9 @@
  *   - Add new settings via modal
  *   - Delete settings (root admin only)
  *   - Search/filter settings
+ *   - A "Changed" mark and the shipped value beside a setting that no longer
+ *     holds what it shipped with, and "Go back" (a global administrator only):
+ *     see "SHIPPED VALUES" below (A19, #1263)
  *   - Flash messages for success/error feedback
  *
  * SECRETS ARE NEVER SHOWN (#597, 12 October 2026)
@@ -34,6 +37,16 @@
  *   administrator of ONE organisation is told nothing at all about an
  *   installation-wide secret, not even whether it is set.
  *
+ * SHIPPED VALUES (A19, #1263)
+ *   web/_core/data/settings-defaults.php is GENERATED from the seeds in the
+ *   install script (tools/settings-defaults-generate.py; a hard check fails
+ *   when it is stale). It holds no secret, and this page never compares or
+ *   shows one: a row whose mark says secret is skipped, so is any key the
+ *   file does not name. "Go back" is a second action on the DELETE path, not
+ *   a path of its own: every refusal the delete makes (each family that has a
+ *   page of its own, the row rules) therefore applies to it unchanged, which
+ *   is the point. What it adds is below, beside the delete.
+ *
  * @package   Portal\Settings
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
@@ -53,6 +66,7 @@ use Portal\Core\MailRoutes;
 use Portal\Core\Router;
 use Portal\Core\SecretSettings;
 use Portal\Core\SettingLabels;
+use Portal\Core\SettingSchema;
 use Portal\Core\SettingsAccess;
 use Portal\Core\SettingsRowRule;
 use Portal\Core\Site;
@@ -113,6 +127,28 @@ if (App::isAdmin() === false) {
 //    removed. Please do not put it back; the full note is beside the same line
 //    in web/_apps/settings/save.php.
 $isRoot = App::isRootAdmin();
+
+// 📦 The value each setting shipped with (generated; no secret in it). A page
+//    that cannot read it simply shows no "Changed" mark and offers no "Go back".
+$shippedValues = [];
+$shippedFile   = PORTAL_CORE . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'settings-defaults.php';
+if (is_file($shippedFile) === true) {
+    $shippedLoaded = require $shippedFile;
+    if (is_array($shippedLoaded) === true) {
+        $shippedValues = $shippedLoaded;
+    }
+    unset($shippedLoaded);
+}
+
+// ↩️ "Go back" travels the DELETE path (A19). It is told apart only here, so
+//    that every refusal below — each family of settings that has a page of its
+//    own, the row rules, the secret rule — applies to it with no second copy
+//    to keep in step. The action is then read as 'delete', and the place that
+//    removes the row asks $goBackToShipped before it does.
+$goBackToShipped = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reset';
+if ($goBackToShipped === true) {
+    $_POST['action'] = 'delete';
+}
 
 // -----------------------------------------------------------------------------
 // 🗑️ Handle delete action (POST, root admin only)
@@ -577,6 +613,78 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
         }
     }
 
+    // ↩️ "Go back" (A19), after every refusal above. A global administrator only
+    //    (the gate just below), and never for a secret.
+    $goBackWords = '';
+    if ($goBackToShipped === true && $isRoot === true && $deleteId > 0) {
+        $goRow = null;
+        $goStmt = $mysqli->prepare(
+            'SELECT `settingKey`, `settingValue`, `isSensitive`, `siteID` FROM `tblSettings` '
+            . 'WHERE `settingID` = ? AND (`siteID` = ? OR `siteID` IS NULL) LIMIT 1'
+        );
+        if ($goStmt !== false) {
+            $goStmt->bind_param('ii', $deleteId, $deleteSiteId);
+            $goStmt->execute();
+            $goRow = $goStmt->get_result()->fetch_assoc();
+            $goStmt->close();
+        }
+        $goBack = static function (string $words, string $type = 'danger'): never {
+            $_SESSION['flash_msg']  = $words;
+            $_SESSION['flash_type'] = $type;
+            header('Location: ' . Site::url('settings'));
+            exit();
+        };
+        if ($goRow === null) {
+            $goBack('Nothing was changed. That setting could not be found, or it does not belong to the organisation you are working in.', 'warning');
+        }
+        $goKey = (string) $goRow['settingKey'];
+        // 🔐 A secret is never compared, shown or put back. The mark on the STORED
+        //    row decides, and a key the generated file does not name is refused too.
+        if (SecretSettings::isMarked($goRow['isSensitive']) === true || isset($shippedValues[$goKey]) === false) {
+            Logger::activity('SettingsGoBackRefused', 'Refused: setting ID ' . $deleteId . ' has no shipped value to go back to', $_SESSION['user_id'] ?? null);
+            $goBack('Nothing was changed. That setting has no shipped value on record to go back to.');
+        }
+        if ($goRow['siteID'] !== null) {
+            // An organisation's OWN row: going back is removing it, so the
+            // organisation follows the installation again. The DELETE below does it.
+            $goBackWords = 'Removed this organisation\'s own value; it now follows the installation.';
+        } else {
+            $shipped = (string) $shippedValues[$goKey];
+            if ((string) $goRow['settingValue'] === $shipped) {
+                $goBack('Nothing was changed. That setting already holds the value it shipped with.', 'info');
+            }
+            // The shipped value must still be one the setting can hold (type, range,
+            // and what it points at): the same ONE check as a Save.
+            $typeProblem = SettingSchema::refusalForRow($mysqli, $deleteId, $goKey, $shipped);
+            if ($typeProblem !== '') {
+                Logger::activity('SettingsGoBackRefused', 'Refused: the shipped value of setting ID ' . $deleteId . ' is not one it can hold now', $_SESSION['user_id'] ?? null);
+                $goBack('Nothing was changed. The value this setting shipped with is no longer accepted: ' . $typeProblem);
+            }
+            // Written with the row's own rules in the statement, and only while the
+            // row still holds what was read (somebody may have changed it a moment ago).
+            $currentValue = (string) $goRow['settingValue'];
+            $goStmt = $mysqli->prepare(
+                'UPDATE `tblSettings` SET `settingValue` = ?, `updatedAt` = NOW() '
+                . 'WHERE `settingID` = ? AND `isSensitive` = 0 AND `siteID` IS NULL AND `settingValue` = ? '
+                . 'AND ' . SettingsRowRule::nameRuleSql()
+            );
+            $goFlag = (int) $isRoot;
+            $goWritten = 0;
+            if ($goStmt !== false) {
+                $goStmt->bind_param('sisi', $shipped, $deleteId, $currentValue, $goFlag);
+                $goStmt->execute();
+                $goWritten = $goStmt->affected_rows;
+                $goStmt->close();
+            }
+            if ($goWritten < 1) {
+                $goBack('Nothing was changed. The setting was changed by somebody else a moment ago, so it was left as it is. Look at it again.', 'warning');
+            }
+            // Numbers only: neither value is written to the record.
+            Logger::activity('SettingsGoBack', 'Put setting ID ' . $deleteId . ' back to the value it shipped with', $_SESSION['user_id'] ?? null);
+            $goBack('Put "' . SettingLabels::name($goKey) . '" back to the value it shipped with.', 'success');
+        }
+    }
+
     if ($isRoot === true) {
         if ($deleteId > 0) {
             // 🔒 THE RULES ARE WRITTEN INTO THE STATEMENT, NOT ONLY CHECKED ABOVE
@@ -629,7 +737,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             }
             if ($rowsDeleted > 0) {
                 Logger::activity('SettingsDelete', 'Deleted setting ID ' . $deleteId, $_SESSION['user_id'] ?? null);
-                $_SESSION['flash_msg']  = 'Setting deleted.';
+                $_SESSION['flash_msg']  = $goBackWords !== '' ? $goBackWords : 'Setting deleted.';
                 $_SESSION['flash_type'] = 'success';
             } else {
                 $_SESSION['flash_msg']  = 'Nothing was deleted. That setting could not '
@@ -898,7 +1006,16 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                         </div>
 
                         <?php foreach ($groupRows as $row): ?>
-                            <?php $isSensitive = $row['isSecret']; ?>
+                            <?php
+                            $isSensitive = $row['isSecret'];
+                            // 📦 What this setting shipped with (A19). Never for a secret, and never
+                            //    for a row whose value this page was not given: a secret's text was
+                            //    dropped above, so there is nothing it could be compared with.
+                            $shippedHere = ($isSensitive === false && $row['stateHidden'] === false)
+                                ? ($shippedValues[(string) $row['settingKey']] ?? null)
+                                : null;
+                            $isChanged = $shippedHere !== null && (string) $row['shownValue'] !== (string) $shippedHere;
+                            ?>
                             <div class="portal-data-row portal-setting-row"
                                  data-setting-id="<?php echo (int) $row['settingID']; ?>"
                                  data-setting-key="<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -941,6 +1058,14 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         <span class="small d-block">Not encrypted with this installation's key, so it is used as stored. See the notice at the top.</span>
                                     <?php else: ?>
                                         <span class="small"><?php echo htmlspecialchars(str_replace("\n", ' ', $row['shownValue']), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($isChanged === true): ?>
+                                        <?php // A19: changed from what it shipped with. The shipped text is cut short for display only. ?>
+                                        <span class="badge text-bg-info ms-1" data-changed-badge="1">Changed</span>
+                                        <span class="d-block small text-secondary" data-shipped-value="1">Shipped value: <?php
+                                            $shippedShown = str_replace("\n", ' ', (string) $shippedHere);
+                                            echo $shippedShown === '' ? '(empty)' : htmlspecialchars(mb_strlen($shippedShown) > 120 ? mb_substr($shippedShown, 0, 120) . '…' : $shippedShown, ENT_QUOTES, 'UTF-8');
+                                        ?></span>
                                     <?php endif; ?>
                                 </div>
                                 <div class="col-12 col-md-2 small text-secondary">
@@ -1163,6 +1288,31 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                                     data-confirm="Delete the setting &quot;<?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>&quot; (<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>)?" data-confirm-destructive="true"
                                                     title="Delete" aria-label="Delete <?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">
                                                 <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <?php
+                                    // ↩️ "Go back" (A19): a global administrator, a row that has changed, a
+                                    //    shipped value on record, and a row the delete is not refused for —
+                                    //    `$deleteLocked` is the SAME answer that decides the Delete button,
+                                    //    because the handler runs this on the delete path. For the
+                                    //    installation's row the shipped value must also still be one the
+                                    //    setting accepts, or the button would offer what is refused.
+                                    $goBackOffered = $isRoot === true && $deleteLocked === false && $isChanged === true
+                                        && ($row['siteID'] !== null || SettingSchema::check((string) $row['settingKey'], (string) $shippedHere)['ok'] === true);
+                                    ?>
+                                    <?php if ($goBackOffered === true): ?>
+                                        <form method="post" action="<?php echo htmlspecialchars(Site::url('settings'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" data-go-back="1">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="action" value="reset">
+                                            <input type="hidden" name="settingID" value="<?php echo (int) $row['settingID']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary ms-1"
+                                                    data-confirm="<?php echo $row['siteID'] === null
+                                                        ? 'Put &quot;' . htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8') . '&quot; back to the value it shipped with? This changes it for every organisation that follows the installation.'
+                                                        : 'Remove this organisation\'s own value for &quot;' . htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8') . '&quot;? It will follow the installation again.'; ?>"
+                                                    title="<?php echo $row['siteID'] === null ? 'Go back to the shipped value' : 'Remove this organisation\'s own value'; ?>"
+                                                    aria-label="<?php echo $row['siteID'] === null ? 'Go back to the shipped value of ' : 'Remove this organisation\'s own value of '; ?><?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">
+                                                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
                                             </button>
                                         </form>
                                     <?php endif; ?>

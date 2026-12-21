@@ -1536,6 +1536,213 @@ check('R8a ...and the real save then wrote NOTHING to the renamed "public." row 
     json_encode($race));
 
 // =============================================================================
+head('Section G — A19 (#1263): the shipped value, the "Changed" mark and "Go back"');
+// =============================================================================
+// WHAT IS CLAIMED: beside a setting that no longer holds what it shipped with
+// the page shows a "Changed" mark and the shipped value; a global administrator
+// can put it back; and nothing about this ever touches a secret, a locked
+// setting, or a value the setting could not hold. "Go back" travels the DELETE
+// path (so every refusal of that path applies to it), which is why G6 presses it
+// on every locked row.
+//
+// THE FIXTURE is one ordinary installation-wide setting read out of the
+// generated file (never typed here), changed in the database and put back by
+// its own number, value and "last changed" moment, also from a shutdown function.
+$shippedFile = $repo . $sep . 'web' . $sep . '_core' . $sep . 'data' . $sep . 'settings-defaults.php';
+$shippedAll  = is_file($shippedFile) === true ? require $shippedFile : [];
+$secretNamed = array_filter(array_keys($shippedAll), static fn (string $k): bool =>
+    preg_match('/(token|secret|passphrase|api_?key|private_?key|credential|password$|key$|pem$|dsn$)/i', (string) substr((string) strrchr('.' . $k, '.'), 1)) === 1);
+check('G0 PREMISE: the generated shipped-values file loads, holds more than 300 settings and no secret-looking name',
+    is_array($shippedAll) === true && count($shippedAll) > 300 && $secretNamed === [], count($shippedAll) . ' keys; secret-looking: ' . implode(', ', $secretNamed));
+
+$gKey = '';
+foreach (['notifications.digestDay', 'calendar.repeat.maxYears', 'praise.displayName', 'milestones.displayName'] as $candidate) {
+    $candidateRow = $rowOf($candidate, null);
+    if (isset($shippedAll[$candidate]) === true && isset($locked[$candidate]) === false && $candidateRow !== null
+        && (string) $candidateRow['settingValue'] === (string) $shippedAll[$candidate] && (int) $candidateRow['isSensitive'] === 0
+        && \Portal\Core\SettingSchema::check($candidate, (string) $shippedAll[$candidate])['ok'] === true) {
+        $gKey = $candidate;
+        break;
+    }
+}
+if ($gKey === '') {
+    refuse('section G found no ordinary installation setting that still holds its shipped value');
+}
+$gRow     = $rowOf($gKey, null);
+$gShipped = (string) $shippedAll[$gKey];
+$gOdd     = $valueItCanHold($gKey, $gShipped);
+$gId      = (int) $gRow['settingID'];
+$gPutBack = static function () use ($db, $gRow, $gId): void {
+    run($db, 'UPDATE `tblSettings` SET `settingValue` = ?, `isSensitive` = ?, `updatedAt` = ? WHERE `settingID` = ?',
+        'sisi', [$gRow['settingValue'], (int) $gRow['isSensitive'], $gRow['updatedAt'], $gId]);
+};
+register_shutdown_function(static function () use ($gPutBack): void {
+    try {
+        $gPutBack();
+    } catch (Throwable $e) {
+        echo "  ! the section G control row could not be put back ({$e->getMessage()}).\n";
+    }
+});
+/** The HTML of one row of the Advanced list, by the setting's number, or ''. */
+$gBlock = static function (int $id, ?string $body = null) use ($http): string {
+    $body = $body ?? $http('GET', '/settings?topic=advanced')['body'];
+    $end  = strpos($body, '<!-- 📝 Edit Modal -->');
+    $list = $end === false ? $body : substr($body, 0, $end);
+    foreach (array_slice(explode('<div class="portal-data-row portal-setting-row"', $list), 1) as $block) {
+        if (preg_match('/^\s*data-setting-id="' . $id . '"/', $block) === 1) {
+            return $block;
+        }
+    }
+
+    return '';
+};
+/** Press "Go back" on one row as the global administrator. @return array{value: ?string, present: bool, recorded: bool, status: int} */
+$pressGoBack = static function (int $id) use ($http, $freshToken, $lastLog, $db): array {
+    $token  = $freshToken();
+    $since  = $lastLog();
+    $answer = $http('POST', '/settings', ['csrf_token' => $token, 'action' => 'reset', 'settingID' => (string) $id]);
+    $now    = rows($db, 'SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = ?', 'i', [$id]);
+    $logged = rows($db, "SELECT COUNT(*) AS `n` FROM `tblActivityLogs` WHERE `logID` > ? AND `userID` = ? AND `activityType` IN ('SettingsGoBack', 'SettingsDelete')", 'ii', [$since, SL_ADMIN]);
+
+    return ['value' => $now === [] ? null : (string) $now[0]['settingValue'], 'present' => $now !== [], 'recorded' => (int) $logged[0]['n'] > 0, 'status' => $answer['status']];
+};
+
+// G1: a setting that holds its shipped value is not marked, and cannot be "gone back".
+$block = $gBlock($gId);
+check('G1 PREMISE + an unchanged setting: its row is drawn, with no "Changed" mark, no shipped value and no Go back',
+    $block !== '' && str_contains($block, 'data-changed-badge') === false && str_contains($block, 'data-go-back') === false);
+$custom = 'selftestA19.custom.' . bin2hex(random_bytes(3));
+run($db, "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (NULL, ?, 'x', '', 0)", 's', [$custom]);
+$customId = (int) $db->insert_id;
+$added[]  = $customId;
+$block = $gBlock($customId);
+check('G1b a setting the shipped file does not name (a made-up key) has no "Changed" mark and no Go back',
+    $block !== '' && str_contains($block, 'data-changed-badge') === false && str_contains($block, 'data-go-back') === false);
+
+// G2: changed → marked, shipped value shown, Go back offered (to the global administrator).
+run($db, 'UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ?', 'si', [$gOdd, $gId]);
+$page  = $http('GET', '/settings?topic=advanced')['body'];
+$block = $gBlock($gId, $page);
+check('G2 a changed setting shows the "Changed" mark, says what it shipped with, and offers Go back',
+    str_contains($block, 'data-changed-badge') === true
+    && str_contains($block, 'Shipped value: ' . htmlspecialchars($gShipped, ENT_QUOTES, 'UTF-8')) === true
+    && str_contains($block, 'name="action" value="reset"') === true && str_contains($block, 'data-go-back="1"') === true);
+
+// G3: an administrator of one organisation sees the mark but is offered no Go back anywhere.
+$signIn('selftest-settings-locks-org');
+$orgPage = $http('GET', '/settings?topic=advanced')['body'];
+$signIn();
+check('G3 an administrator of ONE organisation is offered no Go back on any row of the page (a global administrator\'s act)',
+    str_contains($orgPage, 'name="action" value="reset"') === false && str_contains($orgPage, 'data-go-back') === false && $orgPage !== '');
+$signIn('selftest-settings-locks-org');
+$orgPress = $http('POST', '/settings', ['csrf_token' => $tokenOn($http('GET', '/settings?topic=advanced')['body']), 'action' => 'reset', 'settingID' => (string) $gId]);
+$signIn();
+check('G3b ...and a posted Go back from that administrator changes nothing',
+    (string) (rows($db, 'SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = ?', 'i', [$gId])[0]['settingValue'] ?? '') === $gOdd, 'HTTP ' . $orgPress['status']);
+
+// G4: pressing it puts the shipped value back, once, and says so in the record.
+$press = $pressGoBack($gId);
+check('G4 pressing Go back writes the shipped value into the row, and the press is recorded', $press['value'] === $gShipped && $press['recorded'] === true,
+    'value now: ' . var_export($press['value'], true));
+$again = $pressGoBack($gId);
+check('G4b ...and pressing it again changes nothing and records nothing (it already holds the shipped value)',
+    $again['value'] === $gShipped && $again['recorded'] === false);
+
+// G5: an organisation's own row: Go back removes it (the organisation follows the installation again).
+run($db, "INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES (?, ?, ?, '', 0)", 'iss', [$site, $gKey, $gOdd]);
+$orgRowId = (int) $db->insert_id;
+$added[]  = $orgRowId;
+$block = $gBlock($orgRowId);
+check('G5 an organisation\'s own changed row offers Go back, worded as removing the organisation\'s own value',
+    str_contains($block, 'data-go-back="1"') === true && str_contains($block, 'Remove this organisation') === true);
+$press = $pressGoBack($orgRowId);
+$instNow = (string) (rows($db, 'SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = ?', 'i', [$gId])[0]['settingValue'] ?? '');
+check('G5b pressing it removes ONLY the organisation\'s own row; the installation\'s row is untouched', $press['present'] === false && $instNow === $gShipped);
+
+// G6: every LOCKED row refuses Go back, and does not offer it. A locked row holding something other than
+// its shipped value is made by hand; the keys that could break the page itself if their value were
+// garbage are left out (their lock is asked on the delete path by section B, which this path shares).
+$dangerPrefixes = ['multisite.', 'portal.', 'maintenance.', 'site.', 'capabilities.', 'mail.', 'auth.', 'security.', 'org.'];
+$g6 = array_values(array_filter($snapshot, static function (array $r) use ($dangerPrefixes): bool {
+    foreach ($dangerPrefixes as $prefix) {
+        if (str_starts_with(strtolower((string) $r['settingKey']), $prefix) === true) {
+            return false;
+        }
+    }
+
+    return (int) $r['isSensitive'] === 0;
+}));
+$g6WithShipped = array_filter($g6, static fn (array $r): bool => $r['siteID'] === null && isset($shippedAll[(string) $r['settingKey']]) === true);
+check('G6 PREMISE: there are locked installation rows with a shipped value to press on (so a refusal is the LOCK\'s, not a missing shipped value)',
+    count($g6WithShipped) >= 15, count($g6WithShipped) . ' of ' . count($g6) . ' rows');
+/**
+ * Change every G6 row by hand, draw the page, press Go back on each, put the rows back.
+ *
+ * @return array{offered: list<string>, went: list<string>}
+ */
+$g6Run = static function () use ($g6, $db, $http, $gBlock, $pressGoBack, $restore): array {
+    foreach ($g6 as $r) {
+        run($db, 'UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ?', 'si', ['selftestA19-odd', (int) $r['settingID']]);
+    }
+    try {
+        $page = $http('GET', '/settings?topic=advanced')['body'];
+        $offered = [];
+        foreach ($g6 as $r) {
+            if (str_contains($gBlock((int) $r['settingID'], $page), 'data-go-back') === true) {
+                $offered[] = (string) $r['settingKey'] . ($r['siteID'] === null ? '' : ' (org)');
+            }
+        }
+        $went = [];
+        foreach ($g6 as $r) {
+            $p = $pressGoBack((int) $r['settingID']);
+            if ($p['value'] !== 'selftestA19-odd' || $p['recorded'] === true) {
+                $went[] = (string) $r['settingKey'] . ($r['siteID'] === null ? '' : ' (org)');
+            }
+        }
+    } finally {
+        $restore();
+    }
+
+    return ['offered' => $offered, 'went' => $went];
+};
+$g6Result = $g6Run();
+check('G6a no locked row, changed by hand, is offered Go back (' . count($g6) . ' rows)', $g6Result['offered'] === [], 'offered on: ' . implode(', ', array_slice($g6Result['offered'], 0, 8)));
+check('G6b a posted Go back on every one of those ' . count($g6) . ' locked rows changes nothing and records no success', $g6Result['went'] === [], 'went through: ' . implode(', ', array_slice($g6Result['went'], 0, 8)));
+
+// G7: a secret. The control row is made a secret holding a recognisable text; nothing is shown or compared, and Go back does nothing.
+$g7Run = static function () use ($db, $http, $gId, $gBlock, $pressGoBack, $gPutBack): array {
+    run($db, 'UPDATE `tblSettings` SET `settingValue` = ?, `isSensitive` = 1 WHERE `settingID` = ?', 'si', ['selftestA19-secret-text', $gId]);
+    try {
+        $page  = $http('GET', '/settings?topic=advanced')['body'];
+        $block = $gBlock($gId, $page);
+        $press = $pressGoBack($gId);
+        $row   = rows($db, 'SELECT `settingValue`, `isSensitive` FROM `tblSettings` WHERE `settingID` = ?', 'i', [$gId])[0];
+    } finally {
+        $gPutBack();
+    }
+
+    return [
+        'shown'   => $block === '' || str_contains($block, 'data-changed-badge') === true || str_contains($block, 'data-shipped-value') === true
+            || str_contains($block, 'data-go-back') === true || str_contains($page, 'selftestA19-secret-text') === true,
+        'kept'    => (string) $row['settingValue'] === 'selftestA19-secret-text' && (int) $row['isSensitive'] === 1 && $press['recorded'] === false,
+    ];
+};
+$g7 = $g7Run();
+check('G7 a secret shows no "Changed" mark, no shipped value and no Go back, and its stored text is nowhere on the page', $g7['shown'] === false);
+check('G7b ...and a posted Go back on it changes nothing', $g7['kept'] === true);
+
+// G8: the shipped value no longer one the setting can hold (the plant P-G5 below makes it so in a copy). Here:
+// every shipped value the page would offer is one SettingSchema accepts.
+$badOffers = [];
+foreach ($shippedAll as $k => $v) {
+    $spec = \Portal\Core\SettingSchema::isDeclared((string) $k);
+    if ($spec === true && \Portal\Core\SettingSchema::check((string) $k, (string) $v)['ok'] !== true) {
+        $badOffers[] = (string) $k;
+    }
+}
+check('G8 PREMISE: every shipped value in the file is one its own setting accepts (so Go back never writes what a Save would refuse)', $badOffers === [], 'refused: ' . implode(', ', array_slice($badOffers, 0, 8)));
+
+// =============================================================================
 head('Section P — the plants: each refusal taken out of a COPY must turn this red');
 // =============================================================================
 $copyOf = static fn (string $name): string => $child . $sep . 'web' . $sep . '_apps' . $sep . 'settings' . $sep . $name;
@@ -1755,6 +1962,66 @@ check('P15d with the drawing\'s member-limits ask taken out, the plant applied A
     $p15d['applied'] === true && count(array_filter($p15d['result'] ?? [], static fn (string $l): bool => str_starts_with($l, 'rota.swap.maxRequestsPerDay '))) > 0,
     'applied: ' . var_export($p15d['applied'], true) . '; D reported: ' . implode('; ', $p15d['result'] ?? []));
 
+// ── A19 plants (section G) ──────────────────────────────────────────────────
+// Go back offered on a locked row: the drawing's own condition loses the delete's answer.
+$pg1 = $plant($copyOf('index.php'),
+    ['$isRoot === true && $deleteLocked === false && $isChanged === true' => '$isRoot === true && $isChanged === true'],
+    static fn (): array => $g6Run());
+check('PG1 with the drawing no longer asking whether the row is locked, the plant applied AND section G6a names locked rows offered Go back',
+    $pg1['applied'] === true && count($pg1['result']['offered'] ?? []) > 0, 'applied: ' . var_export($pg1['applied'], true));
+// Every lock refusal of the delete taken out (the delete path carries Go back): a locked row is put back.
+$pg3 = $plant($copyOf('index.php'), ['$lockedKey = $lookup->get_result()->fetch_assoc();' => '$lockedKey = null;'], static fn (): array => $g6Run());
+check('PG3 with every lock refusal of the delete path taken out, the plant applied AND section G6b names locked rows that WENT BACK',
+    $pg3['applied'] === true && count($pg3['result']['went'] ?? []) > 0, 'applied: ' . var_export($pg3['applied'], true));
+// A secret shown: the drawing no longer skips the compare for a secret.
+$pg2 = $plant($copyOf('index.php'),
+    ["\$shippedHere = (\$isSensitive === false && \$row['stateHidden'] === false)" => "\$shippedHere = (\$row['stateHidden'] === false)"],
+    static fn (): array => $g7Run());
+check('PG2 with the drawing comparing a SECRET with its shipped value, the plant applied AND section G7 names the secret row marked or its text shown',
+    $pg2['applied'] === true && ($pg2['result']['shown'] ?? false) === true, 'applied: ' . var_export($pg2['applied'], true));
+// A secret overwritten: the handler's two guards. Either alone leaves the secret safe (defence in depth); BOTH out writes over it.
+$pg4a = $plant($copyOf('index.php'), ["SecretSettings::isMarked(\$goRow['isSensitive']) === true || " => ''], static fn (): array => $g7Run());
+check('PG4a with only the handler\'s PHP secret check removed, the plant applied AND the secret is STILL kept (the statement\'s own `isSensitive = 0` holds)',
+    $pg4a['applied'] === true && ($pg4a['result']['kept'] ?? false) === true, 'applied: ' . var_export($pg4a['applied'], true));
+$pg4b = $plant($copyOf('index.php'), [
+    "SecretSettings::isMarked(\$goRow['isSensitive']) === true || " => '',
+    "AND `isSensitive` = 0 AND `siteID` IS NULL" => "AND `siteID` IS NULL",
+], static fn (): array => $g7Run());
+check('PG4b with BOTH secret guards removed, the plant applied AND section G7b names the secret OVERWRITTEN',
+    $pg4b['applied'] === true && ($pg4b['result']['kept'] ?? true) === false, 'applied: ' . var_export($pg4b['applied'], true));
+// A shipped value the setting no longer accepts (made so in the copy of the data file).
+$dataCopy = $child . $sep . 'web' . $sep . '_core' . $sep . 'data' . $sep . 'settings-defaults.php';
+$badShipped = static function (callable $scenario) use ($dataCopy, $gKey, $gShipped, $gOdd, $db, $gId, $gPutBack, $http, $gBlock, $pressGoBack): array {
+    $original = (string) file_get_contents($dataCopy);
+    $find     = var_export($gKey, true) . ' => ' . var_export($gShipped, true) . ',';
+    if (substr_count($original, $find) !== 1) {
+        return ['applied' => false];
+    }
+    file_put_contents($dataCopy, str_replace($find, var_export($gKey, true) . " => 'selftestA19-not-a-valid-value',", $original));
+    run($db, 'UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ?', 'si', [$gOdd, $gId]);
+    try {
+        $offered = str_contains($gBlock($gId), 'data-go-back') === true;
+        $press   = $pressGoBack($gId);
+        $result  = ['applied' => true, 'offered' => $offered, 'wrote' => $press['value'] !== $gOdd];
+    } finally {
+        file_put_contents($dataCopy, $original);
+        $gPutBack();
+    }
+
+    return $result;
+};
+$pg5 = $badShipped(static fn (): array => []);
+check('PG5 PREMISE: when the shipped value is one the setting would refuse, Go back is neither offered nor written',
+    ($pg5['applied'] ?? false) === true && $pg5['offered'] === false && $pg5['wrote'] === false, json_encode($pg5));
+$pg5a = $plant($copyOf('index.php'), ["&& (\$row['siteID'] !== null || SettingSchema::check((string) \$row['settingKey'], (string) \$shippedHere)['ok'] === true);" => ';'],
+    static fn (): array => $badShipped(static fn (): array => []));
+check('PG5a with the drawing no longer checking the shipped value, the plant applied AND Go back is offered for a value the setting refuses',
+    $pg5a['applied'] === true && ($pg5a['result']['offered'] ?? false) === true, 'applied: ' . var_export($pg5a['applied'], true));
+$pg5b = $plant($copyOf('index.php'), ["if (\$typeProblem !== '') {" => 'if (false) {'],
+    static fn (): array => $badShipped(static fn (): array => []));
+check('PG5b with the handler no longer checking the shipped value, the plant applied AND a value the setting refuses is WRITTEN',
+    $pg5b['applied'] === true && ($pg5b['result']['wrote'] ?? false) === true, 'applied: ' . var_export($pg5b['applied'], true));
+
 // Section S's own plants, in memory.
 $plantedIndex = str_replace(
     "\\Portal\\Core\\TranscriptRetention::lockedInGeneralEditor((string) \$lockedKey['settingKey'])",
@@ -1805,9 +2072,9 @@ $cleanUp();
 // S1 four times, S2, B0, B0b, B0c (#1037), B1a/b twice, B1c, B2 and B3 once per row, B4 once
 // per key, D0 to D4, P1 to P3, P6a/b, P7, P8, P9, P10, P4, P4c, P4b, P5;
 // #1021: S3, R0, R1a-c, R2 to R7 (10), P11 to P13, P4d; #967: P9b;
-// #1048: R8, R8a, P14. #989/#992: B0d, P15a-d.
+// #1048: R8, R8a, P14. #989/#992: B0d, P15a-d. A19: G0-G8 (16), PG1, PG2, PG3, PG4a, PG4b, PG5, PG5a, PG5b (8).
 $expected = 4 + 1 + 1 + 1 + 1 + 4 + 1 + count($snapshot) * 2 + count($locked) + 5 + 3 + 2 + 1 + 3 + 1 + 2 + 1
-    + 1 + 10 + 3 + 1 + 1 + 3 + 1 + 4;
+    + 1 + 10 + 3 + 1 + 1 + 3 + 1 + 4 + 16 + 8;
 printf("\n%d passed, %d failed, %d ran of %d expected (%d lock methods, %d locked keys, %d rows)\n",
     $passed, $failed, $passed + $failed, $expected, count($methods), count($locked), count($snapshot));
 if ($passed + $failed !== $expected) {
