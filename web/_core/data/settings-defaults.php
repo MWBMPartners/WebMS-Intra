@@ -343,6 +343,7 @@ return [
     'noticeboard.foyer.permitted' => 'public',
     'noticeboard.foyer.shows' => 'public',
     'noticeboard.sendEventRule' => 'manager-of-both',
+    'noticeboard.sendEventRuleLimit' => 'event-editor',
     'noticeboard.upload.maxBytes' => '15728640',
     'notifications.allowEmail' => 'true',
     'notifications.allowSMS' => 'false',
