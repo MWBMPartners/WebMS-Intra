@@ -1697,13 +1697,24 @@ $scnQLogs = static function () use ($db, $siteA, $siteB, $siteC, $hostC, $nameTe
     $refused = $cardAs('instroot', 'public_host_approve', ['site' => (string) $siteB, 'host' => $third]);
     $db->query("UPDATE `tblPublicHosts` SET `hostName` = '{$hostC}', `approvedAtUtc` = UTC_TIMESTAMP() WHERE `siteID` = {$siteC}");
     $qPutBack();
-    /** What an ordinary administrator's EXPORT of their own activity log holds (the link on the page carries its token). */
+    /**
+     * What an ordinary administrator's EXPORT of their own activity log holds. Since d9bd24a the export is a POST form
+     * (data-activity-export) whose hidden fields carry the filters and the form token, so the fields are read from the page.
+     */
     $export = static function (string $role) use ($http, $people): string {
         $page = $http('GET', '/admin/activity', ['jar' => $people[$role]['jar']])['body'];
-        if (preg_match('#activity/export\?csrf_token=([0-9A-Za-z]+)#', $page, $m) !== 1) {
-            return 'no export link';
+        if (preg_match('#<form[^>]*data-activity-export.*?</form>#s', $page, $f) !== 1) {
+            return 'no export form';
         }
-        $r = $http('GET', '/admin/activity/export?csrf_token=' . $m[1], ['jar' => $people[$role]['jar']]);
+        preg_match_all('#<input type="hidden" name="([^"]*)" value="([^"]*)">#', $f[0], $m, PREG_SET_ORDER);
+        $fields = [];
+        foreach ($m as $one) {
+            $fields[$one[1]] = html_entity_decode($one[2], ENT_QUOTES, 'UTF-8');
+        }
+        if (isset($fields['csrf_token']) === false) {
+            return 'no export token';
+        }
+        $r = $http('POST', '/admin/activity/export', ['jar' => $people[$role]['jar'], 'post' => $fields]);
         return $r['status'] === 200 ? $r['body'] : 'export answered ' . $r['status'];
     };
     $aLog    = $http('GET', '/admin/activity', ['jar' => $people['tester']['jar']])['body'];
@@ -5558,7 +5569,7 @@ $p = $plant('_core/PublicWebsiteSetup.php', ". ' public address approval. ' . (\
     ". ' public address approval. ' . (Site::id() === \$siteId ? (\$logged ?? \$shown) : \$shown),", $scnQLogs);
 check('PQ15 (round 2\'s M2) with the refusal recorded in the words SHOWN whenever it is about another organisation, A\'s log and export name C, the third organisation holding the address (Q14 catches it; with only two organisations nothing could)',
     [$p['applied'], $p['result']['A after a refusal about B while C holds it: page'][0] ?? null, $p['result']['A after a refusal about B while C holds it: export'][0] ?? null], [true, true, true]);
-$p = $plant('_apps/admin/activity/export.php', 'WHERE (l.siteID = ? OR l.siteID IS NULL)', 'WHERE (l.siteID = ? OR 1 = 1)', $scnQLogs);
+$p = $plant('_apps/admin/_list-rules.php', "if (\$isUmbrella === false) {\n            \$conditions[] = 'a.siteID = ?';", "if (false) {\n            \$conditions[] = 'a.siteID = ?';", $scnQLogs);
 check('PQ16 (round 2\'s M4) with the activity export left unfiltered, A\'s ordinary administrator downloads B\'s records, with B\'s number and the address (Q14 catches it)',
     [$p['applied'], array_slice($p['result']['A\'s export: B\'s name, number, the shared address'] ?? [], 1, 2)], [true, [true, true]]);
 $p = $plant('_core/PublicWebsiteSetup.php', "                \$others = self::otherRequestsFor(\$db, \$siteId, \$host);\n                if (\$others === null) {",
