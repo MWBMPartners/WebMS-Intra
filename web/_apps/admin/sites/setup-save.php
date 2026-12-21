@@ -98,7 +98,7 @@ if ($enable === true) {
     if ($problems !== []) {
         Logger::activity('SiteSetupRefused', 'Refused: "' . Site::MODE_LABELS[$mode] . '" cannot be chosen now (' . count($problems) . ' reason(s))', $adminId);
         $back(
-            '"' . Site::MODE_LABELS[$mode] . '" cannot be chosen yet, so nothing was changed.' . "\n" . implode("\n", $problems),
+            '"' . Site::MODE_LABELS[$mode] . '" cannot be chosen yet, so nothing was changed.' . " " . implode("; ", $problems),
             'danger'
         );
     }

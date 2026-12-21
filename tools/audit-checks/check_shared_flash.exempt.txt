@@ -22,7 +22,7 @@
 # THE CHECK TESTS THIS LIST ITSELF. An entry whose file no longer takes the
 # message out of the session itself is reported (the list must not outlive its
 # reasons), and so is a file that does so and is not here.
-web/_apps/admin/integrations/email.php | marker | tools/mail-pages-selftest.php finds the message by data-mail-flash, and the page also makes messages of its own in the same request (a refused save, a test send).
+web/_apps/admin/integrations/email.php | marker | tools/mail-queue-pages-selftest.php finds the message by data-mail-flash, and the page also makes messages of its own in the same request (a refused save, a test send).
 web/_apps/admin/maintenance/retention.php | own-message | The sweep it runs on this very request sets its own message after the page has read the saved one; both go into one box.
 web/_apps/admin/sites/index.php | own-message | The kept-form logic below also asks what type the message was, so the page reads it itself.
 web/_apps/settings/index.php | own-message | Falls back to its own "Setting saved successfully." for the old ?success=1 address when no message is waiting.
