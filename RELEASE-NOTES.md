@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboards: an event can now be sent to a noticeboard ("Send to noticeboard" on the event and in Manage Events). The notice follows the event (changed details, "Cancelled", ending with the event) and cannot be edited on the board. Who may send is a setting (an event manager who also manages the board, anyone who can edit the event, or administrators only), and the installation's administrator can limit which of those an organisation may choose. A board can also carry events of chosen categories by itself.
 - Noticeboard, Manage: "Save these" on a notice row now changes only what you changed, so a page left open can no longer undo a colleague's change (a notice they made a draft, or its dates).
 - Noticeboard: the Up and Down buttons now count only the notices listed under "Pinned"; a pinned notice that has ended or is a fallback offers just "Unpin".
 - Noticeboard pictures: very large photos are stored as sent (with the reason) instead of risking the server running out of memory; when someone who uploaded a picture is erased, their private original (which may hold where the photo was taken) is deleted and the cleaned poster stays; an original that cannot be deleted is no longer forgotten.
