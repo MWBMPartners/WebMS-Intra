@@ -494,4 +494,7 @@ if ($locRow !== false) {
     }
 }
 
+// 📅 #1257 PE: a notice built from this event follows it. Never throws.
+\Portal\Core\NoticeboardEvents::refreshEvent($db, $siteId, $eventId);
+
 ApiResponse::success(['eventID' => $eventId, 'location' => $locationObject], 200);

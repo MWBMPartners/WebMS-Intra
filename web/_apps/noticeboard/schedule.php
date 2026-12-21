@@ -43,6 +43,7 @@ use Portal\Core\I18n;
 use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardSchedule;
 use Portal\Core\Site;
 
@@ -69,7 +70,7 @@ if (is_string($rawNumber) === false || preg_match('/^\d{1,9}$/', $rawNumber) !==
 }
 $posterId = (int) $rawNumber;
 
-$columns = '`posterID`, `boardID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `endTime`, `isAllDay`, `scheduleRule`, `revision`';
+$columns = '`posterID`, `boardID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `endTime`, `isAllDay`, `scheduleRule`, `revision`, `eventID`';
 $read = static function (bool $lock) use ($mysqli, $posterId, $siteId, $columns): ?array {
     $stmt = $mysqli->prepare('SELECT ' . $columns . ' FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0' . ($lock ? ' FOR UPDATE' : ''));
     $stmt->bind_param('ii', $posterId, $siteId);
@@ -132,7 +133,7 @@ $prefill = static function (array $r) use ($today): array {
     return $in;
 };
 $in      = $prefill($row);
-$problem = '';
+$problem = $row['eventID'] !== null ? NoticeboardEvents::ownedWords() : '';
 $preview = null;
 $info    = '';
 
@@ -173,6 +174,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $locked = $read(true);
                     if ($locked === null) {
                         $refusal = 'This notice was removed by someone else.';
+                    } elseif ($locked['eventID'] !== null) {
+                        // 📅 #1257 PE: the schedule of an event's notice is the event's own.
+                        $refusal = NoticeboardEvents::ownedWords();
                     } elseif ((int) $locked['revision'] !== $revision) {
                         $refusal = 'Someone else changed this notice since you opened this page, so nothing was saved. Reload the page to see their version.';
                     } else {

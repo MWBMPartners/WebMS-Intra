@@ -2048,6 +2048,8 @@ if ($action === 'update') {
     }
 
     Logger::activity('EventUpdated', 'Updated event #' . $eventID . ': ' . $eventName, $userId);
+    // 📅 #1257 PE: a notice built from this event follows it. Never throws.
+    \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $siteId, (int) $eventID);
     // 💬 Chat alerts: worked out from what the row held BEFORE this save (read under the
     //    lock above) and what it holds now. Fixed words and a link only; never throws.
     $wasStatus = (string) ($lockedRow['status'] ?? '');

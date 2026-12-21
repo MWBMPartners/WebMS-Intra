@@ -15,6 +15,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
 use Portal\Core\PortalAddress;
@@ -110,6 +111,8 @@ if ($stmt !== false) {
         if ($mayManageHere === true && ($board === null || $board['kind'] !== 'aggregate')) {
             $view = (string) ($_GET['ended'] ?? '') === '1' ? NoticeboardSchedule::VIEW_MANAGER_WITH_ENDED : NoticeboardSchedule::VIEW_MANAGER;
         }
+        // 📅 #1257 PE: a notice built from an event shows only to somebody who may see that event (an API key sees none of them).
+        $found = NoticeboardEvents::visibleTo($db, ApiAuth::source() === 'session' ? (int) ApiAuth::actorUserId() : 0, $siteId, $found);
         $found = NoticeboardSchedule::liveRows($found, $timezone, $view, ' · ', null, $board !== null ? NoticeboardBoards::defaultBoardId($db, $siteId) : null);
     }
     foreach ($found as $row) {

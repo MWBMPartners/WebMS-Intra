@@ -25,6 +25,7 @@ OWN_CLASS = 'the one place that decides these settings, with its own rules for t
 NOT_TYPED = 'records a value the portal works out itself; nobody types it'
 
 EXEMPT = {
+    '_core/NoticeboardEvents.php': 'its four settings are each checked against a fixed list inside the class before they are written (#1257, PE)',
     '_apps/admin/ai-assist/save.php': OWN_FORM,
     '_apps/admin/apps/index.php': 'only switches apps on and off, in each app\'s own spelling',
     '_apps/admin/captcha/save.php': OWN_FORM,

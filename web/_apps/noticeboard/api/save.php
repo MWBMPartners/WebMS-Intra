@@ -32,6 +32,7 @@ use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
@@ -190,7 +191,7 @@ try {
         //    is part of the look: another organisation's number is "not on this
         //    board", exactly like a number that does not exist.
         $lock = $db->prepare(
-            'SELECT `isDeleted`, `revision`' . ($board !== null ? ', `scheduleType`' : '') . ' FROM `tblNoticeboardPosters` '
+            'SELECT `isDeleted`, `revision`' . ($board !== null ? ', `scheduleType`, `eventID`' : '') . ' FROM `tblNoticeboardPosters` '
             . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' FOR UPDATE'
         );
         $lock->bind_param('ii' . $boardTypes, $posterId, $siteId, ...$boardParams);
@@ -204,6 +205,9 @@ try {
             $refuse = [$conflictRemoved, 409];
         } elseif ((int) $current['revision'] !== $revision) {
             $refuse = [$conflictChanged, 409];
+        } elseif ($hasRemove === false && ($current['eventID'] ?? null) !== null) {
+            // 📅 #1257 PE: a notice built from an event is the event's own; removing it from the board is allowed, editing it is not.
+            $refuse = [NoticeboardEvents::ownedWords(), 422];
         }
     }
 

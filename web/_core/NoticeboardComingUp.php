@@ -80,6 +80,7 @@ final class NoticeboardComingUp
                 }
             }
 
+            $mine = NoticeboardEvents::visibleTo($db, $userId, $siteId, $mine);
             $live = NoticeboardSchedule::liveRows($mine, $zone, NoticeboardSchedule::VIEW_READER, ' · ', $now, $defaultId);
 
             $out = [];

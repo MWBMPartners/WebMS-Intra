@@ -275,6 +275,23 @@ try {
     error_log('Mail queue job: the Mailercloud step stopped: ' . get_class($problem));
 }
 
+// 📅 THE NOTICEBOARD EVENTS STEP (#1257, PE). Brings every notice built from a calendar event back in step
+//    with its event (changed details, "Cancelled", ended, deleted) and makes the notices boards set to
+//    carry events by category are missing. It catches its own faults; the try is for what it cannot (a
+//    missing class file). Numbers only; it never changes the answers of the steps above.
+try {
+    $boardEvents = \Portal\Core\NoticeboardEvents::sweep(App::db());
+    if ($boardEvents['refreshed'] + $boardEvents['removed'] + $boardEvents['added'] + $boardEvents['failed'] > 0) {
+        Logger::activity(
+            'NoticeboardEventsSwept',
+            'Noticeboard events: ' . $boardEvents['added'] . ' added, ' . $boardEvents['refreshed'] . ' updated, '
+            . $boardEvents['removed'] . ' taken down, ' . $boardEvents['failed'] . ' not done'
+        );
+    }
+} catch (\Throwable $problem) {
+    error_log('Mail queue job: the noticeboard events step stopped: ' . get_class($problem));
+}
+
 // 🔢 The texts step's numbers, each under its own name ("sent" becomes
 //    "textsSent"), so that they sit beside the mail step's numbers without
 //    being taken for them: see WHAT IT PRINTS in the file header.

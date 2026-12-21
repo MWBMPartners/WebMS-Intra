@@ -289,7 +289,7 @@ final class NoticeboardManage
     private static function lockPoster(\mysqli $db, int $siteId, array $board, int $posterId, bool $includeDeleted = false): ?array
     {
         $bw  = NoticeboardBoards::boardWhere('', $board);
-        $sql = 'SELECT `posterID`, `title`, `revision`, `scheduleType`, `isPinned`, `sharedOut`, `isFallback`, `isDraft`, `showOnWebsite`, `sortOrder`, `isDeleted`, `showFrom`, `showUntil` '
+        $sql = 'SELECT `posterID`, `title`, `revision`, `eventID`, `scheduleType`, `isPinned`, `sharedOut`, `isFallback`, `isDraft`, `showOnWebsite`, `sortOrder`, `isDeleted`, `showFrom`, `showUntil` '
             . 'FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?' . $bw['sql']
             . ($includeDeleted === true ? '' : ' AND `isDeleted` = 0') . ' FOR UPDATE';
         $stmt = $db->prepare($sql);
@@ -543,6 +543,13 @@ final class NoticeboardManage
             if ($on === true && (string) $board['audience'] !== 'members') {
                 return ['ok' => false, 'message' => 'This noticeboard is not open to every member, so none of its notices can go on the public website.'];
             }
+            // 📅 #1257 PE: a notice built from an event goes on the public website only while the event itself is on it.
+            if ($on === true) {
+                $whyNot = NoticeboardEvents::whyNotOnWebsite($db, $siteId, $posterId);
+                if ($whyNot !== '') {
+                    return ['ok' => false, 'message' => $whyNot];
+                }
+            }
             // Asked again here, inside the transaction, on the person's rights as they stand now.
             $judged = PublicWebsite::judgePosterFields(['showOnWebsite' => $on === true ? '1' : '0'], $row, PublicWebsite::mayPublish($db, $userId, $siteId));
             if ($judged['ok'] !== true) {
@@ -641,6 +648,10 @@ final class NoticeboardManage
                 }
                 if ((int) $poster['revision'] !== $revision) {
                     return ['ok' => false, 'message' => 'Someone else changed this notice since you opened this page, so your change was not saved. Open it again to see their version.'];
+                }
+                if ($poster['eventID'] !== null) {
+                    // 📅 #1257 PE: an event's notice is the event's own; its words and times change on the event.
+                    return ['ok' => false, 'message' => NoticeboardEvents::ownedWords()];
                 }
                 $wasRich = in_array((string) $poster['scheduleType'], ['rule', 'range'], true);
                 if ($v['keepSchedule'] === true && $wasRich === false) {

@@ -48,6 +48,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\I18n;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
 use Portal\Core\PublicWebsite;
@@ -104,6 +105,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($row === null) {
             $mysqli->rollback();
             $finish('That poster could not be found on this noticeboard. Nothing was changed.', 'danger');
+        }
+        // 📅 #1257 PE: a notice built from an event goes on the public website only while the event itself is on it.
+        if (($arrived['showOnWebsite'] ?? '0') === '1' || ($arrived['showOnWebsite'] ?? 0) === 1) {
+            $whyNot = NoticeboardEvents::whyNotOnWebsite($mysqli, $siteId, $posterId);
+            if ($whyNot !== '') {
+                $mysqli->rollback();
+                $finish($whyNot, 'danger');
+            }
         }
         $judged = PublicWebsite::judgePosterFields($arrived, $row, PublicWebsite::mayPublish($mysqli, $userId, $siteId));
         if ($judged['ok'] !== true) {

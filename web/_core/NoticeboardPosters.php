@@ -48,7 +48,7 @@ final class NoticeboardPosters
      * fallback and draft marks, the show-from and show-until days, and the
      * schedule (#1257). A poster's JSON carries the schedule words from them.
      */
-    public const SCHEDULE_COLUMNS = '`boardID`, `isDraft`, `isFallback`, `showFrom`, `showUntil`, `endTime`, `isAllDay`, `scheduleRule`, `isPinned`, `sortOrder`';
+    public const SCHEDULE_COLUMNS = '`boardID`, `isDraft`, `isFallback`, `showFrom`, `showUntil`, `endTime`, `isAllDay`, `scheduleRule`, `isPinned`, `sortOrder`, `eventID`, `isEventCard`';
 
     /**
      * The columns to SELECT: the old ones, plus the new ones once the storage
@@ -91,6 +91,8 @@ final class NoticeboardPosters
                 'endTime'   => $row['endTime'] !== null ? substr((string) $row['endTime'], 0, 5) : '',
                 'allDay'    => (int) ($row['isAllDay'] ?? 0) === 1,
                 'pattern'   => NoticeboardSchedule::patternWords($row),
+                // 📅 #1257 PE: a notice built from an event takes its title, day, time and place from it; the board may not edit those.
+                'eventLinked' => ($row['eventID'] ?? null) !== null,
             ];
         }
 

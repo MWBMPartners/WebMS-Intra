@@ -134,6 +134,11 @@ SEARCHED = (APPS, CORE)
 #    fault, and a name here that has started asking — or stopped writing such a
 #    key — means the line is describing nothing and is believed anyway.
 NOT_A_LIMIT = {
+    "web/_core/NoticeboardEvents.php":
+        "#1257 PE — `noticeboard.sendEventRuleLimit` is written at the INSTALLATION level only (a global "
+        "administrator's save) and names the loosest of three RULES an organisation may pick, not a number. "
+        "The same class applies stricter-wins when it reads the organisation's choice, and the organisation "
+        "page refuses a looser rule with the reason (A7 of tools/noticeboard-event-send-selftest.php).",
     "web/_apps/venues/settings.php":
         "#668 — `venues.invoice_due_lead_days`, `venues.renewal_lead_days` and "
         "`venues.unagreed_lead_days` are how many days BEFORE something an organisation wants its "

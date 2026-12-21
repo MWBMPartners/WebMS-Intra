@@ -67,7 +67,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 class="h3 mb-0"><i class="fa-solid fa-thumbtack me-2"></i>Manage noticeboards</h1>
         <?php if ($mayBoards === true): ?>
-            <a class="btn btn-primary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/new')); ?>"><i class="fa-solid fa-plus me-1"></i>Make a noticeboard</a>
+            <span class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/events')); ?>"><i class="fa-solid fa-calendar-days me-1"></i>Events on noticeboards</a>
+                <a class="btn btn-primary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/new')); ?>"><i class="fa-solid fa-plus me-1"></i>Make a noticeboard</a>
+            </span>
         <?php endif; ?>
     </div>
     <p class="text-muted small">

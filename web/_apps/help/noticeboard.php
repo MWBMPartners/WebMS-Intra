@@ -247,6 +247,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <li><strong>Remove</strong> asks you first. It takes the notice off the board and the public website, and cannot be put back from the portal.</li>
         <li>A notice whose last date has passed comes off the board by itself. It stays in the list, marked <em>Ended</em>.</li>
     </ul>
+    <h3 class="h6">Events on a noticeboard</h3>
+    <p>
+        <strong>Send to noticeboard</strong>, on an event, puts the event on a board as a notice. The notice follows the event: change the event and the notice changes with it, a cancelled event shows as <em>Cancelled</em>, and the notice ends when the event ends. Its title, date, time and place can only be changed on the event. Taking the notice off the board never deletes the event. An event with no picture gets a plain card of its name, date, time and place, if your organisation allows that.
+        Only people who can see an event see its notice, and an event is on the public website only if the event itself is.
+    </p>
+    <p>
+        Who may press the button is chosen by an administrator of your organisation under
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard/manage/events'), ENT_QUOTES, 'UTF-8'); ?>">Events on noticeboards</a>:
+        an event manager who also manages the board (the usual choice), anyone who can change the event, or administrators only. The person who runs the whole installation can limit which of these an organisation may choose. A board can also carry events of chosen categories by itself.
+    </p>
     <h3 class="h6">Categories</h3>
     <p class="mb-0">Each board has its own list of categories. Renaming one changes it on every notice that uses it. A category that a notice still uses cannot be archived.</p>
 </section>

@@ -58,4 +58,7 @@ if ($affected === 0) {
 
 Logger::activity('ApiEventDelete', 'API: soft-deleted event #' . $eventId);
 
+// 📅 #1257 PE: a notice built from this event follows it. Never throws.
+\Portal\Core\NoticeboardEvents::refreshEvent($db, $siteId, $eventId);
+
 ApiResponse::success(['eventID' => $eventId, 'deleted' => true], 200);

@@ -631,6 +631,10 @@ $createFormOpen = $draftEvent !== null || ($_GET['new'] ?? null) === '1'; ?>
                    class="btn btn-sm btn-outline-primary me-1" title="Edit">
                     <i class="fa-solid fa-pen"></i>
                 </a>
+                <a href="<?php echo htmlspecialchars(Site::url('noticeboard/send-event') . '?event=' . (int) $ev['eventID'], ENT_QUOTES, 'UTF-8'); ?>"
+                   class="btn btn-sm btn-outline-secondary me-1" title="Send to noticeboard" aria-label="Send to noticeboard">
+                    <i class="fa-solid fa-thumbtack"></i>
+                </a>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/coordinators') . '?eventID=' . (int) $ev['eventID'], ENT_QUOTES, 'UTF-8'); ?>"
                    class="btn btn-sm btn-outline-secondary me-1" title="Coordinators" aria-label="Coordinators">
                     <i class="fa-solid fa-user-group"></i>
