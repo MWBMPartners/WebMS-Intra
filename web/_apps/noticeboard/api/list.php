@@ -18,6 +18,7 @@ use Portal\Core\NoticeboardPosters;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicDoor;
 use Portal\Core\PublicWebsite;
+use Portal\Core\PublicWebsiteSetup;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -63,11 +64,15 @@ if ($stmt !== false) {
         $pid    = (int) $row['posterID'];
         $public = '';
         if (isset($publicIds[$pid]) === true) {
-            $public = PublicDoor::addressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid);
+            // A test copy that answers only signed-in testers has no public
+            // address that works for anybody: name the /w/{name}/ one there.
+            $public = PublicWebsiteSetup::testCopyDoorRule($db, $siteId) === PublicWebsiteSetup::DOOR_TEST_TESTERS
+                ? PublicDoor::nameAddressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid)
+                : PublicDoor::addressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid);
         }
         $shaped['share'] = $public !== ''
             ? ['url' => $public, 'isPublic' => true]
-            : ['url' => PortalAddress::forPage('noticeboard?notice=' . $pid, $siteId), 'isPublic' => false];
+            : ['url' => PortalAddress::forPage('noticeboard?notice=p' . $pid, $siteId), 'isPublic' => false];
         $rows[] = $shaped;
     }
     $stmt->close();

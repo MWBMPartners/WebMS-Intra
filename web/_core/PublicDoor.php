@@ -241,7 +241,6 @@ final class PublicDoor
         . '.door__picture{display:block;max-width:100%;height:auto;border-radius:.4rem;margin-bottom:.5rem;}'
         . '.door__empty{color:var(--door-muted);}';
 
-    /** English weekday names for a weekly poster, Sunday first (the feed's 0 = Sunday). */
     /**
      * The one-notice page's stylesheet: the door's own, plus a narrow column
      * for a single notice. Allowed by its hash, like PAGE_CSS (pageCsp()
@@ -251,6 +250,7 @@ final class PublicDoor
         . '.door__notice{max-width:40rem;margin:0 auto;}'
         . '.door__org{color:var(--door-muted);font-size:.85rem;margin-top:1rem;}';
 
+    /** English weekday names for a weekly poster, Sunday first (the feed's 0 = Sunday). */
     private const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
     /** How many items a feed gives when `limit` is not sent. */
@@ -1201,7 +1201,6 @@ final class PublicDoor
         return $out . "</ul>\n</section>\n";
     }
 
-    /** The posters part of the page. */
     /**
      * A notice number from the address: 1 to 9 digits, no leading zero, or
      * null. (Nine digits keeps the number inside a PHP int on every build.)
@@ -1313,6 +1312,7 @@ final class PublicDoor
         return $tags;
     }
 
+    /** The posters part of the page. */
     private static function pagePosters(array $posters, bool $heading): string
     {
         $out = "<section class=\"door__part\" data-door-part=\"posters\">\n"
