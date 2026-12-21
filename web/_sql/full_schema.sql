@@ -13537,3 +13537,19 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VAL
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('499_noticeboard_share_page.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 500_noticeboard_events.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/send-event',    'noticeboard/send-event.php',    1),
+    ('noticeboard/manage/events', 'noticeboard/manage/events.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'noticeboard.sendEventRule',      'manager-of-both', 'manager-of-both', 0),
+    (NULL, 'noticeboard.sendEventRuleLimit', 'event-editor',    'event-editor',    0),
+    (NULL, 'noticeboard.eventCardMode',      'generated',       'generated',       0),
+    (NULL, 'noticeboard.autoEventsAllowed',  '1',               '1',               0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('500_noticeboard_events.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
