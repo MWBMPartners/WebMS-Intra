@@ -666,7 +666,7 @@ for name, entries, expect_asked in (
             # 📌 #1257 (D-268): `noticeboard.manage` also ships with no role, for the
             # same reason (no gate existed, so nothing changes on upgrade), but it is
             # NOT given to a named person, so it is exempt from the first rule only.
-            ships_empty = handed_out is True or key == "noticeboard.manage"
+            ships_empty = handed_out is True or key in ("noticeboard.manage", "noticeboard.suggest")
             if ships_empty is True and len(shipped) > 0:
                 fail(
                     where

@@ -613,6 +613,8 @@ $OTHERS = [
     Capabilities::API_DOCS,
     // #1257 (D-268): every noticeboard. Ships with NO role, like a page of Settings.
     Capabilities::NOTICEBOARD_MANAGE,
+    // #1257 (B4, D-274): suggesting a notice. Ships with NO role too.
+    Capabilities::NOTICEBOARD_SUGGEST,
 ];
 
 // =============================================================================
@@ -661,12 +663,12 @@ $allShipARole = true;
 foreach ($OTHERS as $otherCap) {
     // #1240: a page of Settings is the other way round. No gate existed to
     // carry over, so it ships with NO role: handing it out is a choice.
-    $isSettingsPage = str_starts_with($otherCap, 'settings.topic.') || $otherCap === Capabilities::NOTICEBOARD_MANAGE;
+    $isSettingsPage = str_starts_with($otherCap, 'settings.topic.') || $otherCap === Capabilities::NOTICEBOARD_MANAGE || $otherCap === Capabilities::NOTICEBOARD_SUGGEST;
     if ((count(Capabilities::standardRoleKeys($otherCap)) === 0) !== $isSettingsPage) {
         $allShipARole = false;
     }
 }
-cap_check('every one of them ships with a role, so nothing is closed on upgrade, except a page of Settings and the noticeboard manager, which ship with none', $allShipARole === true);
+cap_check('every one of them ships with a role, so nothing is closed on upgrade, except a page of Settings and the two noticeboard capabilities, which ship with none', $allShipARole === true);
 cap_check(
     'it ships with the role its hard-coded gate used',
     Capabilities::standardRoleKeys($CAP) === ['data_controller'],

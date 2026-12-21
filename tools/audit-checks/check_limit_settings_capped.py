@@ -139,6 +139,11 @@ NOT_A_LIMIT = {
         "administrator's save) and names the loosest of three RULES an organisation may pick, not a number. "
         "The same class applies stricter-wins when it reads the organisation's choice, and the organisation "
         "page refuses a looser rule with the reason (A7 of tools/noticeboard-event-send-selftest.php).",
+    "web/_core/NoticeboardSuggestions.php":
+        "#1257 B4 — `noticeboard.suggestRuleLimit` is written at the INSTALLATION level only (a global "
+        "administrator's save) and names the loosest of three RULES an organisation may pick, not a number. "
+        "The same class applies stricter-wins when it reads the organisation's choice, and `saveOrganisation()` "
+        "refuses a looser rule with the reason (tools/noticeboard-suggest-selftest.php).",
     "web/_apps/venues/settings.php":
         "#668 — `venues.invoice_due_lead_days`, `venues.renewal_lead_days` and "
         "`venues.unagreed_lead_days` are how many days BEFORE something an organisation wants its "

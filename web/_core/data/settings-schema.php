@@ -307,12 +307,16 @@ $keys = [
     'newsletter.trackClicks'        => $oz,
     'newsletter.trackOpens'         => $oz,
 
+    'noticeboard.alertMode'       => $enum(['A' => 'Pop-up held overnight; weekly e-mail on Monday at 7 am', 'B' => 'Pop-up at once; weekly e-mail on Friday afternoon', 'C' => 'Pop-up held overnight; each member chooses their e-mail day']),
+    'noticeboard.alertModeLocked' => $oz,
     'noticeboard.autoEventsAllowed' => $oz,
     'noticeboard.enabled'         => $tf,
     'noticeboard.eventCardMode'   => $enum(['generated' => 'Make a plain card from the event', 'needs-poster' => 'Only send events that have a poster or video']),
     'noticeboard.foyer.permitted' => $txt(40),
     'noticeboard.foyer.shows'     => $txt(40),
     'noticeboard.sendEventRuleLimit' => $enum(['event-editor' => 'Anybody who can edit the event', 'manager-of-both' => 'Managers of both the event and the board', 'administrator' => 'Administrators only']),
+    'noticeboard.suggestRule'     => $enum(['nobody' => 'Nobody', 'permission' => 'Only people with the suggest permission', 'members' => 'Every member who can see the board']),
+    'noticeboard.suggestRuleLimit' => $enum(['members' => 'Every member who can see the board', 'permission' => 'Only people with the suggest permission', 'nobody' => 'Nobody']),
     'noticeboard.sendEventRule'   => $enum(['manager-of-both' => 'Managers of both the event and the board', 'event-editor' => 'Anybody who can edit the event', 'administrator' => 'Administrators only']),
     'noticeboard.upload.maxBytes' => $int(1, 1073741824, 'bytes'),
 
