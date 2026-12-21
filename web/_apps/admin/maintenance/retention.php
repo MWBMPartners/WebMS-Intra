@@ -171,7 +171,7 @@ require_once PORTAL_APPS . DIRECTORY_SEPARATOR . 'cron' . DIRECTORY_SEPARATOR . 
 // -----------------------------------------------------------------------------
 // 🛡️ Web mode — admin-only
 // -----------------------------------------------------------------------------
-$pageTitle   = 'Audit Retention Sweeper';
+$pageTitle   = 'Audit retention sweeper';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Retention' => ''];
 
@@ -678,7 +678,7 @@ if ($isGlobalAdmin === false) {
         // Auth::ensureSession() runs — reused here rather than repeated.
         require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
         ?>
-        <h1 class="mb-3"><i class="fa-solid fa-broom me-2"></i>Audit Retention Sweeper</h1>
+        <h1 class="mb-3"><i class="fa-solid fa-broom me-2"></i>Audit retention sweeper</h1>
         <div class="alert alert-danger">
             This sweep deletes activity-log and error rows, and event
             registrations — including children's names, dates of birth, allergies
@@ -863,7 +863,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-broom me-2"></i>Audit Retention Sweeper</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-broom me-2"></i>Audit retention sweeper</h1>
         <?php // 📜 #940: this said "older than the configured window", which ignored an activity log
               //    whose period is "never delete" (D-117): the clear-out deletes none of those. ?>
         <p class="text-secondary mb-0" data-retention-subtitle="1">Hard-delete activity-log and error rows older than the period that applies to each: its organisation&rsquo;s, or the installation&rsquo;s for a row that belongs to none. Activity-log rows whose period is &ldquo;Never delete&rdquo; are not deleted.</p>

@@ -1102,7 +1102,7 @@ $smAdminId = (int) $smStmt->insert_id;
 $smStmt->close();
 
 $smPage = sm_page(SM_PAGE_DASHBOARD);
-sm_check('the admin dashboard was drawn whole', $smPage['whole'] === true && str_contains($smPage['html'], 'Admin Dashboard') === true, $smPage['why']);
+sm_check('the admin dashboard was drawn whole', $smPage['whole'] === true && str_contains($smPage['html'], 'Admin dashboard') === true, $smPage['why']);
 sm_check('and it shows NO alert about strictness', sm_dashboardAlert($smPage['html']) === null && str_contains($smPage['html'], 'NOT strict') === false, json_encode(sm_dashboardAlert($smPage['html'])));
 $smPage = sm_page(SM_PAGE_SERVER_INFO);
 sm_check('Server Information was drawn whole', $smPage['whole'] === true && str_contains($smPage['html'], 'Database connection') === true, $smPage['why']);
@@ -1188,7 +1188,7 @@ sm_check('and that verdict is TRUE: the four bad values were stored changed', sm
 
 $smPage  = sm_page(SM_PAGE_DASHBOARD);
 $smAlert = sm_dashboardAlert($smPage['html']);
-sm_check('the admin dashboard was drawn whole', $smPage['whole'] === true && str_contains($smPage['html'], 'Admin Dashboard') === true, $smPage['why']);
+sm_check('the admin dashboard was drawn whole', $smPage['whole'] === true && str_contains($smPage['html'], 'Admin dashboard') === true, $smPage['why']);
 sm_check('and it shows a RED alert that starts "NOT strict"', $smAlert !== null && $smAlert['colour'] === 'danger' && str_starts_with($smAlert['headline'], 'NOT strict') === true, json_encode($smAlert));
 $smPage = sm_page(SM_PAGE_SERVER_INFO);
 $smRow  = sm_rowValue($smPage['html'], 'Strictness setting (sql_mode)');

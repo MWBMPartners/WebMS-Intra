@@ -76,7 +76,7 @@ use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata for the template system
-$pageTitle   = 'Admin Dashboard';
+$pageTitle   = 'Admin dashboard';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => ''];
 
@@ -353,7 +353,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- 🛡️ Admin Dashboard -->
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-shield-halved me-2"></i>Admin Dashboard</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-shield-halved me-2"></i>Admin dashboard</h1>
 </div>
 
 <?php

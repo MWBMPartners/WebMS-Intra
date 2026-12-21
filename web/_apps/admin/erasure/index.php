@@ -64,7 +64,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
 <?php endif; ?>
 
-<h1 class="mb-3"><i class="fa-solid fa-shield-halved me-2"></i>Erasure requests</h1>
+<h1 class="mb-3"><i class="fa-solid fa-eraser me-2"></i>Erasure requests</h1>
 <p class="text-secondary">UK GDPR Article 17 requests. Process within one month of confirmation.</p>
 
 <?php
@@ -206,7 +206,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="requestID" value="<?php echo (int) $r['requestID']; ?>">
                                 <input type="hidden" name="action" value="execute">
-                                <button class="btn btn-danger btn-sm" type="submit" data-confirm="Run erasure now? This deletes/anonymises user data per the policy.">
+                                <button class="btn btn-danger btn-sm" type="submit" data-confirm="Run erasure now? This deletes/anonymises user data per the policy." data-confirm-destructive="true">
                                     <i class="fa-solid fa-play me-1"></i>Execute
                                 </button>
                             </form>
@@ -261,7 +261,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="requestID" value="<?php echo (int) $r['requestID']; ?>">
                                 <input type="hidden" name="action" value="finish_by_hand">
-                                <button class="btn btn-outline-secondary btn-sm" type="submit" data-confirm="THIS RUNS THE ERASURE. It deletes and anonymises this person&#39;s data exactly as Execute does — and on a request that has never been run, that is the whole erasure. It then closes the request ONLY IF every failure in that run is one no further run can fix: the kind whose reason says the rows must be CHECKED BY HAND. If anything else failed, nothing is closed and nothing is recorded as done by hand. When it DOES close the request, the report records that you dealt with those rows yourself, by account number and time &mdash; and that report is never erased. Unless the request is your own, in which case you are not named at all.">
+                                <button class="btn btn-outline-secondary btn-sm" type="submit" data-confirm="THIS RUNS THE ERASURE. It deletes and anonymises this person&#39;s data exactly as Execute does — and on a request that has never been run, that is the whole erasure. It then closes the request ONLY IF every failure in that run is one no further run can fix: the kind whose reason says the rows must be CHECKED BY HAND. If anything else failed, nothing is closed and nothing is recorded as done by hand. When it DOES close the request, the report records that you dealt with those rows yourself, by account number and time &mdash; and that report is never erased. Unless the request is your own, in which case you are not named at all." data-confirm-destructive="true">
                                     <i class="fa-solid fa-hand me-1"></i>Dealt with by hand
                                 </button>
                             </form>

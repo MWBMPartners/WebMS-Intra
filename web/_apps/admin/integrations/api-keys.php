@@ -71,7 +71,7 @@ $graceOptions = [
     72 => '72 hours grace',
 ];
 
-$pageTitle = 'API Keys';
+$pageTitle = 'API keys';
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
@@ -91,7 +91,7 @@ if (isset($_SESSION['api_key_minted']) === true) {
 }
 ?>
 <div class="container py-3" style="max-width:880px;">
-    <h1 class="h4 mb-2"><i class="fa-solid fa-key me-2 text-primary"></i>API Keys</h1>
+    <h1 class="h4 mb-2"><i class="fa-solid fa-key me-2 text-primary"></i>API keys</h1>
     <p class="text-muted small">
         Bearer tokens for the public REST API — see <code>/api/v1/{resource}</code> and its
         legacy <code>/api/{app}/{action}</code> aliases. Plaintext is shown ONCE at mint —

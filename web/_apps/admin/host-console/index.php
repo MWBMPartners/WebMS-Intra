@@ -80,11 +80,11 @@ while ($r = $result->fetch_assoc()) {
 }
 $stmt->close();
 
-$pageTitle = 'Host Console';
+$pageTitle = 'Host console';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:880px;">
-    <h1 class="h4 mb-2"><i class="fa-solid fa-headset me-2 text-primary"></i>Host Console</h1>
+    <h1 class="h4 mb-2"><i class="fa-solid fa-headset me-2 text-primary"></i>Host console</h1>
     <p class="text-muted small">Pick an event to open the host cockpit — viewer count, decision tallies, and salvation card intake in one view.</p>
 
     <?php if (count($events) === 0): ?>

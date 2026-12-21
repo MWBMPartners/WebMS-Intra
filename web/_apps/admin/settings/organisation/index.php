@@ -297,7 +297,7 @@ if ($hasCoords === true) {
     $cspImgExtra = 'https://*.tile.openstreetmap.org';
 }
 
-$pageTitle   = 'Organisation Address';
+$pageTitle   = 'Organisation address';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Settings' => Site::url('admin/settings'), 'Organisation' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -309,7 +309,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
-<h1 class="mb-3"><i class="fa-solid fa-house-chimney me-2"></i>Organisation Address</h1>
+<h1 class="mb-3"><i class="fa-solid fa-house-chimney me-2"></i>Organisation address</h1>
 <p class="text-secondary">
     <?php /* This said the address "feeds public pages, feeds, and branding ... for this install".
               Both halves were wrong by #677: searched on 30 October 2026, NOTHING outside this page

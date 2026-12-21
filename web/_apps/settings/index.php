@@ -1148,7 +1148,7 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                             data-name="<?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>"
                                             data-about="<?php echo htmlspecialchars($settingAbout, ENT_QUOTES, 'UTF-8'); ?>"
                                             aria-label="Edit <?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">
-                                        <i class="fa-solid fa-pen"></i>
+                                        <i class="fa-solid fa-pen" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
                                     <?php /* 🔒 No Delete button for a locked row: the delete handler refuses
@@ -1161,8 +1161,8 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                             <input type="hidden" name="settingID" value="<?php echo (int) $row['settingID']; ?>">
                                             <button type="submit" class="btn btn-sm btn-outline-danger"
                                                     data-confirm="Delete the setting &quot;<?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>&quot; (<?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?>)?" data-confirm-destructive="true"
-                                                    title="Delete">
-                                                <i class="fa-solid fa-trash"></i>
+                                                    title="Delete" aria-label="Delete <?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">
+                                                <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                             </button>
                                         </form>
                                     <?php endif; ?>

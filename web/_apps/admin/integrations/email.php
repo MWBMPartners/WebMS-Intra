@@ -430,7 +430,7 @@ if ($testResult !== null && $testResult['steps'] !== []) {
     }
 }
 
-$pageTitle   = 'Email Deliverability';
+$pageTitle   = 'Email deliverability';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Email' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -441,7 +441,7 @@ $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES,
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-envelope me-2" aria-hidden="true"></i>Email Deliverability</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-envelope me-2" aria-hidden="true"></i>Email deliverability</h1>
         <p class="text-secondary mb-0">How the portal sends e-mail, whether it is ready, and a test.</p>
     </div>
     <a href="<?php echo $esc(Router::url('admin/integrations')); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">&larr; Integrations</a>

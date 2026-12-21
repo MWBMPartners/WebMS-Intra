@@ -64,11 +64,11 @@ if (($_GET['format'] ?? '') === 'csv' && count($rows) > 0) {
     exit();
 }
 
-$pageTitle = 'CCLI Usage Report';
+$pageTitle = 'CCLI usage report';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
-    <h1 class="h4 mb-3"><i class="fa-solid fa-music me-2 text-primary"></i>CCLI Usage Report</h1>
+    <h1 class="h4 mb-3"><i class="fa-solid fa-music me-2 text-primary"></i>CCLI usage report</h1>
 
     <?php if ($ccliAcct !== ''): ?>
         <p class="text-muted small">Reported under CCLI account <strong><?php echo htmlspecialchars($ccliAcct, ENT_QUOTES, 'UTF-8'); ?></strong>.</p>

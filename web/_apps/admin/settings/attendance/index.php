@@ -187,7 +187,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
-$pageTitle   = 'Anonymous Check-in Counts';
+$pageTitle   = 'Anonymous check-in counts';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Attendance' => Site::url('attendance'), 'Anonymous check-in counts' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';

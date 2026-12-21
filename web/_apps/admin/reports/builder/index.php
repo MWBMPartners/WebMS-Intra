@@ -63,7 +63,7 @@ foreach (ReportRegistry::availableSources() as $key => $meta) {
     $sourceLabels[$key] = (string) $meta['label'];
 }
 
-$pageTitle   = 'Report Builder';
+$pageTitle   = 'Report builder';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Reports' => Site::url('admin/reports'), 'Builder' => ''];
 
@@ -73,7 +73,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 📊 Reports Builder -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-table-list me-2"></i>Report Builder</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-table-list me-2"></i>Report builder</h1>
         <p class="text-secondary mb-0">Custom reports built from a whitelist of safe data sources — never free-form SQL.</p>
     </div>
     <div class="d-flex gap-2">

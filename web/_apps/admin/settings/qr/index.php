@@ -256,7 +256,7 @@ $installWideDiffering = InstallationSettings::differsHere('portal.qr');
 //    long the real key is.
 $apiKeyMasked = $apiKey !== '' ? str_repeat('•', 8) : '';
 
-$pageTitle   = 'QR Code Settings';
+$pageTitle   = 'QR code settings';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Settings' => Site::url('admin/settings'), 'QR Codes' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';

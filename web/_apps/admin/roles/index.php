@@ -264,7 +264,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="roleID" value="<?php echo $rid; ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the role &quot;<?php echo htmlspecialchars($role['roleName'], ENT_QUOTES, 'UTF-8'); ?>&quot;? This cannot be undone.">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the role &quot;<?php echo htmlspecialchars($role['roleName'], ENT_QUOTES, 'UTF-8'); ?>&quot;? This cannot be undone." data-confirm-destructive="true">
                             <i class="fa-solid fa-trash me-1"></i>Delete
                         </button>
                     </form>

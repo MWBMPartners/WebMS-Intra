@@ -37,7 +37,7 @@ use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata
-$pageTitle   = 'Import Users';
+$pageTitle   = 'Import users';
 $pageSection = 'admin';
 // #508: a breadcrumb trail is [label => address, …] — a flat map, not a
 // list of small arrays. This page used to pass the wrong shape
@@ -331,7 +331,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">Import Users</h1>
+    <h1 class="h3 mb-0">Import users</h1>
     <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">
         <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Back to Users
     </a>

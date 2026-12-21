@@ -185,7 +185,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="deptID" value="<?php echo $did; ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the department &quot;<?php echo $nameEsc; ?>&quot;? This cannot be undone.">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the department &quot;<?php echo $nameEsc; ?>&quot;? This cannot be undone." data-confirm-destructive="true">
                             <i class="fa-solid fa-trash me-1"></i>Delete
                         </button>
                     </form>

@@ -47,7 +47,7 @@ use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata
-$pageTitle   = 'User Management';
+$pageTitle   = 'User management';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Users' => ''];
 
@@ -309,7 +309,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 //    between them, so a row that only just fitted before may now wrap.
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-users me-2"></i>User Management</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-users me-2"></i>User management</h1>
     <div class="d-flex flex-wrap gap-2">
         <a href="<?php echo htmlspecialchars(Site::url('admin/users/import'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary" title="Import CSV">
             <i class="fa-solid fa-file-import"></i>
@@ -448,6 +448,9 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
         $isAdmin  = $user['isAdmin'] === '1' || (int) $user['isAdmin'] === 1;
         $isRoot   = $user['isRootAdmin'] === '1' || (int) $user['isRootAdmin'] === 1;
         $roles    = $userRoles[$uid] ?? [];
+        // 🔊 The person's name for the action buttons' spoken labels: several rows each saying
+        //    just "Edit" cannot be told apart by a screen reader. Their name, else their address.
+        $whoLabel = htmlspecialchars(trim((string) ($user['fullName'] ?? '')) !== '' ? (string) $user['fullName'] : (string) $user['emailAddress'], ENT_QUOTES, 'UTF-8');
         // 🛡️ #518: the same rule the save handler enforces, worked out
         //    here purely to decide what to DRAW — this class's own
         //    docblock is explicit that it never decides who may open a
@@ -528,14 +531,15 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                             data-phone="<?php echo htmlspecialchars($user['phoneNumber'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                             data-active="<?php echo $isActive ? '1' : '0'; ?>"
                             data-admin="<?php echo $isAdmin ? '1' : '0'; ?>"
-                            data-rootadmin="<?php echo $isRoot ? '1' : '0'; ?>">
-                        <i class="fa-solid fa-pen me-1"></i>Edit
+                            data-rootadmin="<?php echo $isRoot ? '1' : '0'; ?>"
+                            aria-label="Edit <?php echo $whoLabel; ?>">
+                        <i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Edit
                     </button>
                     <?php // 🚪 #1136: the way to the per-person offboarding page, which nothing linked. Drawn only where that page would open: the Offboarding app is on, and the same verdict the page asks for its button (REACH_ACCOUNT, which is $rowVerdict) allows. An erased or merged account gets the badges below instead, never this link, and nobody is offered it on their OWN line (the offboarding page refuses "You can't offboard your own account"). ?>
                     <?php if ($offboardingOpens === true && $uid !== (int) ($_SESSION['user_id'] ?? 0)): ?>
-                        <a class="btn btn-sm btn-outline-danger ms-1" data-offboard-link
+                        <a class="btn btn-sm btn-outline-danger ms-1" data-offboard-link aria-label="Offboard <?php echo $whoLabel; ?>"
                            href="<?php echo htmlspecialchars(Site::url('offboarding/user') . '?id=' . $uid, ENT_QUOTES, 'UTF-8'); ?>">
-                            <i class="fa-solid fa-door-open me-1"></i>Offboard
+                            <i class="fa-solid fa-door-open me-1" aria-hidden="true"></i>Offboard
                         </a>
                     <?php endif; ?>
                 <?php elseif ($rowVerdict === AccountGuard::GLOBAL_ONLY): ?>
@@ -556,12 +560,12 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                     <span class="badge text-bg-light border" data-merged-away title="<?php echo htmlspecialchars(AccountGuard::message(AccountGuard::MERGED, AccountGuard::REACH_ACCOUNT), ENT_QUOTES, 'UTF-8'); ?>">Merged into another account, cannot be changed</span>
                 <?php endif; ?>
                 <?php // A15: quick ways on from a row. Activity opens the History page already narrowed to this person; Merge only where its own page would open. ?>
-                <a class="btn btn-sm btn-outline-secondary ms-1" data-user-activity-link title="What this person has done"
+                <a class="btn btn-sm btn-outline-secondary ms-1" data-user-activity-link title="What this person has done" aria-label="Activity of <?php echo $whoLabel; ?>"
                    href="<?php echo htmlspecialchars(Site::url('admin/activity') . '?' . http_build_query(['user' => (string) $uid]), ENT_QUOTES, 'UTF-8'); ?>">
                     <i class="fa-solid fa-clock-rotate-left me-1" aria-hidden="true"></i>Activity
                 </a>
                 <?php if ($rowVerdict === AccountGuard::ALLOW && App::can(Capabilities::ACCOUNTS_MERGE) === true): ?>
-                    <a class="btn btn-sm btn-outline-secondary ms-1" data-user-merge-link title="Merge this account into another (this one is the duplicate)"
+                    <a class="btn btn-sm btn-outline-secondary ms-1" data-user-merge-link title="Merge this account into another (this one is the duplicate)" aria-label="Merge <?php echo $whoLabel; ?> into another account"
                        href="<?php echo htmlspecialchars(Site::url('admin/users/merge') . '?' . http_build_query(['duplicate' => (string) $uid]), ENT_QUOTES, 'UTF-8'); ?>">
                         <i class="fa-solid fa-code-merge me-1" aria-hidden="true"></i>Merge
                     </a>

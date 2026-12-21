@@ -50,7 +50,7 @@ $health  = maintenance_health_probes(App::db());
 $probes  = $health['probes'];
 $overall = $health['overall'];
 
-$pageTitle   = 'System Health';
+$pageTitle   = 'System health';
 $pageSection = 'admin';
 // 'Maintenance' has no page of its own, so it is shown without a link (#612). It used to link to
 // 'admin/maintenance', which is not an address anyone answers.
@@ -73,7 +73,7 @@ $overallLabel = match ($overall) {
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-heart-pulse me-2"></i>System Health</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-heart-pulse me-2"></i>System health</h1>
         <p class="text-secondary mb-0">Live probes of database, disk, backups, errors, email, sessions, migrations.</p>
         <?php
         // 🔎 The other half of the pair (#477). This page asks whether the

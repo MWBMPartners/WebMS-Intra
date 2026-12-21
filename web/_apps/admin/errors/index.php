@@ -28,9 +28,9 @@ use Portal\Core\Site;
 require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '_list-rules.php';
 
 // 📌 Page metadata
-$pageTitle   = 'Error Log';
+$pageTitle   = 'Error log';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Error Log' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Error log' => ''];
 
 // 🛡️ Admin access check
 if (App::isAdmin() === false) {
@@ -200,14 +200,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- 🔴 Error Log Viewer -->
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-triangle-exclamation me-2"></i>Error Log</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-triangle-exclamation me-2"></i>Error log</h1>
     <span class="badge bg-secondary"><?php echo number_format($totalRows); ?> record<?php echo $totalRows !== 1 ? 's' : ''; ?></span>
 </div>
 
 <!-- 🔍 Filters -->
 <form method="get" action="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-4">
     <div class="col-12 col-md-3">
-        <select name="platform" class="form-select form-select-sm">
+        <label for="errPlatform" class="form-label visually-hidden">Platform</label>
+        <select name="platform" id="errPlatform" class="form-select form-select-sm">
             <option value="">All Platforms</option>
             <?php foreach ($platforms as $p): ?>
                 <option value="<?php echo htmlspecialchars($p, ENT_QUOTES, 'UTF-8'); ?>"
@@ -218,7 +219,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </select>
     </div>
     <div class="col-12 col-md-3">
-        <select name="severity" class="form-select form-select-sm">
+        <label for="errSeverity" class="form-label visually-hidden">Severity</label>
+        <select name="severity" id="errSeverity" class="form-select form-select-sm">
             <option value="">All Severities</option>
             <?php foreach ($severities as $s): ?>
                 <option value="<?php echo htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); ?>"
@@ -229,7 +231,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </select>
     </div>
     <div class="col-12 col-md-3">
-        <select name="resolved" class="form-select form-select-sm">
+        <label for="errResolved" class="form-label visually-hidden">Status</label>
+        <select name="resolved" id="errResolved" class="form-select form-select-sm">
             <option value="">All Status</option>
             <option value="0" <?php echo ($filterResolved === '0') ? 'selected' : ''; ?>>Unresolved</option>
             <option value="1" <?php echo ($filterResolved === '1') ? 'selected' : ''; ?>>Resolved</option>

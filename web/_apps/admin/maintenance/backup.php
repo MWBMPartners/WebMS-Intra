@@ -146,14 +146,14 @@ if (App::isRootAdmin() === false) {
     }
 
     http_response_code(403);
-    $pageTitle   = 'Backup Management';
+    $pageTitle   = 'Backup management';
     $pageSection = 'admin';
     // 'Maintenance' has no page of its own, so it is shown without a link (#612). It used to link to
     // 'admin/maintenance', which is not an address anyone answers.
     $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Backups' => ''];
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
     ?>
-    <h1 class="mb-3"><i class="fa-solid fa-database me-2"></i>Backup Management</h1>
+    <h1 class="mb-3"><i class="fa-solid fa-database me-2"></i>Backup management</h1>
     <div class="alert alert-danger">
         A backup is a copy of the whole installation: every organisation on it,
         not only yours. Taking, restoring or deleting one affects all of them,
@@ -264,7 +264,7 @@ $stopOnClosedConnection = static function (string $words, bool $settingsPutBack 
     <title>Backup Management</title>
 </head>
 <body>
-    <h1>Backup Management</h1>
+    <h1>Backup management</h1>
     <p><?php echo htmlspecialchars($words, ENT_QUOTES, 'UTF-8'); ?></p>
     <p><?php echo htmlspecialchars($portal, ENT_QUOTES, 'UTF-8'); ?></p>
     <p>
@@ -272,7 +272,7 @@ $stopOnClosedConnection = static function (string $words, bool $settingsPutBack 
         switch &ldquo;Maintenance mode active&rdquo; off and save. If that page will not load, the recovery
         guide gives the one database statement that does the same.
     </p>
-    <p><a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup'), ENT_QUOTES, 'UTF-8'); ?>">Back to Backup Management</a></p>
+    <p><a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup'), ENT_QUOTES, 'UTF-8'); ?>">Back to Backup management</a></p>
 </body>
 </html>
     <?php
@@ -1115,18 +1115,32 @@ if (DbBackup::isSnapshotName($inspect) === true) {
     $inspect = '';
 }
 
-$pageTitle   = 'Backup Management';
+$pageTitle   = 'Backup management';
 $pageSection = 'admin';
 // 'Maintenance' has no page of its own, so it is shown without a link (#612). It used to link to
 // 'admin/maintenance', which is not an address anyone answers.
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Backups' => ''];
+// 🕒 A snapshot's creation moment is stored as an ISO 8601 text WITH its offset (date('c')); show it on
+// the organisation's own clock, not the server's. A text that cannot be read is shown as it is.
+$snapWhen = static function (string $iso): string {
+    if (trim($iso) === '') {
+        return '?';
+    }
+    try {
+        $moment = new \DateTimeImmutable($iso);
+    } catch (\Throwable $e) {
+        return $iso;
+    }
+    return $moment->setTimezone(new \DateTimeZone(Site::timezone()))->format('j M Y, H:i');
+};
+
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-database me-2"></i>Backup Management</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-database me-2"></i>Backup management</h1>
         <p class="text-secondary mb-0">Snapshots of the whole database, kept in the private <code>_backups</code> folder, which sits beside the web folder rather than inside it.</p>
     </div>
     <div>
@@ -1441,7 +1455,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                 <select class="form-select" id="downloadName" name="name">
                     <?php foreach ($completeSnapshots as $snap): ?>
                         <option value="<?php echo htmlspecialchars($snap['name'], ENT_QUOTES, 'UTF-8'); ?>">
-                            <?php echo htmlspecialchars($snap['name'] . ' — ' . $snap['created_at'], ENT_QUOTES, 'UTF-8'); ?>
+                            <?php echo htmlspecialchars($snap['name'] . ' — ' . $snapWhen((string) $snap['created_at']), ENT_QUOTES, 'UTF-8'); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -1487,7 +1501,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
     <div class="card mb-4 border-primary">
         <div class="card-body">
             <h2 class="h5"><i class="fa-solid fa-magnifying-glass me-1"></i>Inspecting: <?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?></h2>
-            <p class="text-muted small">Created <?php echo htmlspecialchars((string) ($inspectManifest['created_at'] ?? '?'), ENT_QUOTES, 'UTF-8'); ?> · reason: <?php echo htmlspecialchars((string) ($inspectManifest['reason'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></p>
+            <p class="text-muted small">Created <?php echo htmlspecialchars($snapWhen((string) ($inspectManifest['created_at'] ?? '')), ENT_QUOTES, 'UTF-8'); ?> · reason: <?php echo htmlspecialchars((string) ($inspectManifest['reason'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></p>
             <?php if ($inspectUnlisted !== ''): ?>
                 <?php // 🚩 Above the buttons on purpose: "Restore ALL tables" below will be refused for this snapshot, and this says why and what to do. ?>
                 <div class="alert alert-warning" id="snapshot-unlisted-warning"><?php echo htmlspecialchars($inspectUnlisted, ENT_QUOTES, 'UTF-8'); ?></div>
@@ -1600,7 +1614,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                 <?php foreach ($snapshots as $snap): ?>
                     <div class="row py-2 align-items-center border-bottom">
                         <div class="col-md-4"><code><?php echo htmlspecialchars($snap['name'], ENT_QUOTES, 'UTF-8'); ?></code></div>
-                        <div class="col-md-3"><?php echo htmlspecialchars($snap['created_at'], ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div class="col-md-3"><?php echo htmlspecialchars($snapWhen((string) $snap['created_at']), ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php if ($snap['complete'] === true): ?>
                             <div class="col-md-1"><?php echo (int) $snap['tables']; ?> tbl</div>
                             <div class="col-md-2">

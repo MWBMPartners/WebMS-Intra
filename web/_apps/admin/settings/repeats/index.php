@@ -204,7 +204,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
-$pageTitle       = 'Repeating Events';
+$pageTitle       = 'Repeating events';
 $pageDescription = 'How many dates a repeating event may create, and how far ahead it may reach.';
 $pageSection     = 'admin';
 $breadcrumbs     = [

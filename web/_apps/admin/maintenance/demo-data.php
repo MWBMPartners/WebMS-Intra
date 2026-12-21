@@ -383,14 +383,14 @@ if (App::isRootAdmin() === false) {
     }
 
     http_response_code(403);
-    $pageTitle   = 'Demo Data';
+    $pageTitle   = 'Demo data';
     $pageSection = 'admin';
     // 'Maintenance' has no page of its own, so it is shown without a link (#612). It used to link to
     // 'admin/maintenance', which is not an address anyone answers.
-    $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Demo Data' => ''];
+    $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Demo data' => ''];
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
     ?>
-    <h1 class="mb-3"><i class="fa-solid fa-flask me-2"></i>Demo Data</h1>
+    <h1 class="mb-3"><i class="fa-solid fa-flask me-2"></i>Demo data</h1>
     <div class="alert alert-danger">
         Demo data is loaded into, and wiped from, the database that every
         organisation on this installation shares, not only yours. So only a
@@ -1658,18 +1658,18 @@ try {
 $currentSite = Site::current();
 $currentSiteName = is_array($currentSite) === true ? (string) ($currentSite['siteName'] ?? '') : '';
 
-$pageTitle   = 'Demo Data';
+$pageTitle   = 'Demo data';
 $pageSection = 'admin';
 // 'Maintenance' has no page of its own, so it is shown without a link (#612). It used to link to
 // 'admin/maintenance', which is not an address anyone answers.
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Demo Data' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Demo data' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $csrf = Auth::csrfToken();
 ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-flask me-2"></i>Demo Data</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-flask me-2"></i>Demo data</h1>
         <p class="text-secondary mb-0">Put a few made-up people and announcements into the portal for training, then take exactly those out again.</p>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Admin</a>

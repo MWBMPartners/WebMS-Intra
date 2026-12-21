@@ -41,10 +41,10 @@ if (App::isAdmin() === false) {
 //    rather than a hard exit, so a bookmarked URL explains why it's empty.
 $enabled = (string) Settings::get('discipleship.enabled', 'false');
 if ($enabled !== '1' && $enabled !== 'true') {
-    $pageTitle = 'Discipleship Progress';
+    $pageTitle = 'Discipleship progress';
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
     echo '<div class="container py-4" style="max-width:720px;">';
-    echo '<h1 class="h4 mb-2"><i class="fa-solid fa-route me-2 text-primary"></i>Discipleship Progress</h1>';
+    echo '<h1 class="h4 mb-2"><i class="fa-solid fa-route me-2 text-primary"></i>Discipleship progress</h1>';
     echo '<div class="alert alert-info">';
     echo '<p class="mb-2">The Discipleship Pathway Tracker is currently disabled.</p>';
     echo '<p class="mb-0 small">Enable it under <a href="' . htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8') . '">Settings</a> by switching on &ldquo;Discipleship: switched on&rdquo; <code class="small">discipleship.enabled</code> (set it to <code>true</code>).</p>';
@@ -78,15 +78,15 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$pageTitle   = 'Discipleship Progress';
+$pageTitle   = 'Discipleship progress';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Discipleship Progress' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Discipleship progress' => ''];
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
     <div class="d-flex align-items-center justify-content-between mb-3">
-        <h1 class="h4 mb-0"><i class="fa-solid fa-route me-2 text-primary"></i>Discipleship Progress</h1>
+        <h1 class="h4 mb-0"><i class="fa-solid fa-route me-2 text-primary"></i>Discipleship progress</h1>
         <a href="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">
             <i class="fa-solid fa-list-ol me-1"></i>Manage pathways
         </a>

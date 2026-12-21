@@ -452,7 +452,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="hidden" name="channelID" value="<?php echo (int) $c['channelID']; ?>">
                 <button type="submit"
                         class="btn btn-outline-danger btn-sm"
-                        data-confirm="Delete this channel and all its schedules?"
+                        data-confirm="Delete this channel and all its schedules?" data-confirm-destructive="true"
                         title="Delete channel" aria-label="Delete channel">
                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
                 </button>
@@ -500,7 +500,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <input type="hidden" name="scheduleID" value="<?php echo (int) $s['scheduleID']; ?>">
                                     <button type="submit"
                                             class="btn btn-outline-danger btn-sm"
-                                            data-confirm="Delete this schedule slot?"
+                                            data-confirm="Delete this schedule slot?" data-confirm-destructive="true"
                                             title="Delete schedule" aria-label="Delete schedule">
                                         <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                     </button>

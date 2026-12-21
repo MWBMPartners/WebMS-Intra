@@ -428,7 +428,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
-$pageTitle       = 'Import a Backup';
+$pageTitle       = 'Import a backup';
 $pageDescription = 'Bring a downloaded backup file back into the portal.';
 $pageSection     = 'admin';
 $breadcrumbs     = [

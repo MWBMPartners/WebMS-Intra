@@ -409,7 +409,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="columnName" value="<?php echo htmlspecialchars((string) $item['column'], ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="rowKey" value="<?php echo (int) $item['rowKey']; ?>">
                         <input type="hidden" name="decision" value="<?php echo htmlspecialchars(ErasureReview::DECISION_EMPTY, ENT_QUOTES, 'UTF-8'); ?>">
-                        <button class="btn btn-danger btn-sm" type="submit" data-confirm="Empty this line? The text is deleted from the row straight away and cannot be brought back. The report will record that you emptied it, by account number and time &mdash; it will NOT record the text.">
+                        <button class="btn btn-danger btn-sm" type="submit" data-confirm="Empty this line? The text is deleted from the row straight away and cannot be brought back. The report will record that you emptied it, by account number and time &mdash; it will NOT record the text." data-confirm-destructive="true">
                             <i class="fa-solid fa-eraser me-1"></i>Empty it
                         </button>
                     </form>

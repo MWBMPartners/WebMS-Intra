@@ -65,13 +65,13 @@ if (isset($_GET['render']) === true) {
     exit();
 }
 
-$pageTitle   = 'Email Templates';
+$pageTitle   = 'Email templates';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Email Templates' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Email templates' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
-<h1 class="mb-3"><i class="fa-solid fa-paint-roller me-2"></i>Email Templates</h1>
+<h1 class="mb-3"><i class="fa-solid fa-paint-roller me-2"></i>Email templates</h1>
 <p class="text-muted">Preview transactional email templates with sample data.</p>
 
 <div class="row g-3">

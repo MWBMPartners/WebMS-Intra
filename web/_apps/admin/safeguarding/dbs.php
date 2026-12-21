@@ -79,14 +79,14 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$pageTitle = 'DBS Safeguarding';
+$pageTitle = 'DBS safeguarding';
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $today = strtotime(date('Y-m-d'));
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
 <div class="container py-3">
-    <h1 class="h4 mb-2"><i class="fa-solid fa-shield-halved me-2 text-primary"></i>DBS Safeguarding</h1>
+    <h1 class="h4 mb-2"><i class="fa-solid fa-shield-halved me-2 text-primary"></i>DBS safeguarding</h1>
     <p class="text-muted small">Track Disclosure and Barring Service checks for users working with children or vulnerable adults.</p>
 
     <div class="card mb-3">

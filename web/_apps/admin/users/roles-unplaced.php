@@ -186,7 +186,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="action" value="discard">
                         <input type="hidden" name="unplacedID" value="<?php echo $unplacedId; ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Discard this parked role key? This cannot be undone.">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Discard this parked role key? This cannot be undone." data-confirm-destructive="true">
                             <i class="fa-solid fa-trash me-1"></i>Discard
                         </button>
                     </form>

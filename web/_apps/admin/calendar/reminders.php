@@ -85,11 +85,11 @@ $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' :
 $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
 $cronUrl = $scheme . '://' . $host . '/cron/event-reminders?key=<YOUR_TOKEN>';
 
-$pageTitle = 'Event Reminder Cron';
+$pageTitle = 'Event reminder cron';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:880px;">
-    <h1 class="h4 mb-3"><i class="fa-solid fa-bell me-2 text-primary"></i>Event Reminder Cron</h1>
+    <h1 class="h4 mb-3"><i class="fa-solid fa-bell me-2 text-primary"></i>Event reminder cron</h1>
 
     <div class="card mb-4">
         <div class="card-header">Configuration</div>

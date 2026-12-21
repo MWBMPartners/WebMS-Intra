@@ -89,7 +89,7 @@ use Portal\Core\SecretSettings;
 use Portal\Core\Site;
 
 // 📌 Page metadata
-$pageTitle   = 'Captcha Providers';
+$pageTitle   = 'Captcha providers';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Captcha' => ''];
 
@@ -205,7 +205,7 @@ $providerIcon = static function (string $key): string {
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-robot me-2"></i>Captcha Providers</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-robot me-2"></i>Captcha providers</h1>
         <p class="text-secondary mb-0">
             <?php
             // Same reason as the "Drag to re-order" sentence below: only

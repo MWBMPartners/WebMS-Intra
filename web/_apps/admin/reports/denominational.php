@@ -110,11 +110,11 @@ if ($report !== '' && ($_GET['format'] ?? '') === 'csv' && count($data['rows']) 
     exit();
 }
 
-$pageTitle = 'Denominational Reports';
+$pageTitle = 'Denominational reports';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
-    <h1 class="h4 mb-3"><i class="fa-solid fa-file-invoice me-2 text-primary"></i>Denominational Reports</h1>
+    <h1 class="h4 mb-3"><i class="fa-solid fa-file-invoice me-2 text-primary"></i>Denominational reports</h1>
 
     <form method="get" class="row g-2 align-items-end mb-4">
         <div class="col-md-5">

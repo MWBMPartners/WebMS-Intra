@@ -88,7 +88,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $save = htmlspecialchars(Site::url('admin/settings/member-limits/save'), ENT_QUOTES, 'UTF-8');
 
-$pageTitle       = 'Member Limits';
+$pageTitle       = 'Member limits';
 $pageDescription = 'How many rota swap requests a member may make, and the largest gift the online giving form takes.';
 $pageSection     = 'admin';
 $breadcrumbs     = ['Dashboard' => Site::url(''), 'Member limits' => ''];

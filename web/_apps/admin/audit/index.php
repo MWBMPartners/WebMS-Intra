@@ -137,7 +137,8 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
 <!-- 🔍 Filters -->
 <form method="get" action="<?php echo htmlspecialchars(Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3 mb-4">
     <div class="col-md-4">
-        <select class="form-select" name="table">
+        <label for="auditTable" class="form-label visually-hidden">What changed</label>
+        <select class="form-select" id="auditTable" name="table">
             <option value="">Everything</option>
             <?php foreach ($tables as $tbl): ?>
                 <option value="<?php echo htmlspecialchars($tbl, ENT_QUOTES, 'UTF-8'); ?>"
@@ -148,7 +149,8 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
         </select>
     </div>
     <div class="col-md-3">
-        <select class="form-select" name="action">
+        <label for="auditAction" class="form-label visually-hidden">Kind of change</label>
+        <select class="form-select" id="auditAction" name="action">
             <option value="">All Actions</option>
             <?php foreach (['create', 'update', 'delete'] as $act): ?>
                 <option value="<?php echo $act; ?>" <?php echo ($filterAction === $act ? 'selected' : ''); ?>>

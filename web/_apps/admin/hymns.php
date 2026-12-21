@@ -94,9 +94,9 @@ $flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
 $flashType = (string) ($_SESSION['flash_type'] ?? '');
 unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
-$pageTitle   = 'Hymnal Lookup';
+$pageTitle   = 'Hymnal lookup';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Hymnal Lookup' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Hymnal lookup' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
@@ -104,7 +104,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
 <?php endif; ?>
 
-<h1 class="mb-3"><i class="fa-solid fa-book-bible me-2"></i>Hymnal Lookup</h1>
+<h1 class="mb-3"><i class="fa-solid fa-book-bible me-2"></i>Hymnal lookup</h1>
 <p class="text-secondary">
     Local hymn-book index used by the Service Plans hymn picker (gap #128). Metadata
     only — number, title, tune, author, CCLI — never lyrics; lyrics stay hand-entered

@@ -82,7 +82,7 @@ if ($wStmt !== false) {
 }
 
 // 📌 Page metadata
-$pageTitle   = 'Workflow Management';
+$pageTitle   = 'Workflow management';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Workflows' => ''];
 

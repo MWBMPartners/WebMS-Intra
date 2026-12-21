@@ -3340,7 +3340,7 @@ Brs::$writer->query("UPDATE `tblActivityLogs` SET `timestamp` = (NOW() - INTERVA
     . (int) $bps['logMark']);
 $qOld = bps_request($qJar, 'GET', '/admin/maintenance/backup')['body'];
 brs_check(
-    str_contains($qOld, 'Backup Management') === true && str_contains($qOld, 'id="last-whole-restore"') === false,
+    str_contains($qOld, 'Backup management') === true && str_contains($qOld, 'id="last-whole-restore"') === false,
     'Q19 and the box is shown for seven days only: a whole restore eight days old is no longer drawn'
 );
 bps_settle();

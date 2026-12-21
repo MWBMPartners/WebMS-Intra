@@ -39,13 +39,14 @@ use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
 use Portal\Core\MailerGoogle;
+use Portal\Core\MailRoutes;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\SsoNewAccounts;
 use Portal\Core\WebPush;
 
 // 📌 Page metadata
-$pageTitle   = 'Integration Diagnostics';
+$pageTitle   = 'Integration diagnostics';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => ''];
 
@@ -328,6 +329,30 @@ $keyFileName    = (string) (App::settings('mail.google.serviceAccountKeyFile') ?
 $keyFileProblem = $keyFileName !== '' ? MailerGoogle::keyFileProblem($keyFileName) : null;
 $keyFileExists  = $keyFileName !== '' && $keyFileProblem === null;
 
+// 🏷️ "Incomplete" is a red word, so it is kept for a card the portal is really using or somebody has
+//    started filling in. A feature nobody has switched on or begun to set up reads "Not set up", in
+//    a neutral colour: a fresh installation should not open on four red marks for things it never
+//    asked for (#1263, A10). A card counts as IN USE when any value that only a person would have
+//    typed is present, or (for the two mail cards) when it is the route mail is really sent by.
+//    This only changes the badge: every Missing mark and every instruction below it is untouched,
+//    so a genuine half-finished set-up is still red.
+$anySet = static function (array $keys): bool {
+    foreach ($keys as $k) {
+        if (trim((string) (App::settings($k) ?? '')) !== '') {
+            return true;
+        }
+    }
+    return false;
+};
+$mailRouteChosen    = MailRoutes::chosenRoute();
+$ms365OAuthInUse    = $anySet(['auth.ms365.enduser.clientID', 'auth.ms365.enduser.clientSecret', 'auth.ms365.enduser.redirectURI']);
+$ms365GraphInUse    = $anySet(['auth.ms365.appwide.clientID', 'auth.ms365.appwide.clientSecret', 'mail.ms365.sharedMailbox'])
+    || str_contains($mailRouteChosen, 'ms365') === true;
+$googleOAuthInUse   = $anySet(['auth.google.clientID', 'auth.google.clientSecret', 'auth.google.redirectURI']);
+$googleMailInUse    = $anySet(['mail.google.serviceAccountKeyFile', 'mail.google.delegateUser'])
+    || str_contains($mailRouteChosen, 'google') === true;
+$notSetUpBadge = '<span class="badge bg-secondary" data-not-set-up><i class="fa-solid fa-circle-minus me-1" aria-hidden="true"></i>Not set up</span>';
+
 // -- Webhooks (#324) — count configured for the Webhooks card badge --
 $webhookCount = 0;
 $webhookSiteId = Site::id();
@@ -376,11 +401,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 🔌 Integration Diagnostics -->
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-plug-circle-check me-2" aria-hidden="true"></i>Integration Diagnostics</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-plug-circle-check me-2" aria-hidden="true"></i>Integration diagnostics</h1>
         <p class="text-secondary mb-0">Test Microsoft 365 OAuth, Graph API email, and Google OAuth integrations.</p>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary mt-2 mt-md-0">
-        <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Admin Dashboard
+        <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Admin dashboard
     </a>
 </div>
 
@@ -428,7 +453,7 @@ $hubPages = [
         <?php if ($ms365OAuthAllSet === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($ms365OAuthInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
@@ -539,7 +564,7 @@ $hubPages = [
         <?php if ($ms365GraphAllSet === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($ms365GraphInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
@@ -760,7 +785,7 @@ $hubPages = [
         <?php if ($googleAllSet === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($googleOAuthInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
@@ -802,7 +827,7 @@ $hubPages = [
         <?php if ($googleMailAllSet === true && $keyFileExists === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($googleMailInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
