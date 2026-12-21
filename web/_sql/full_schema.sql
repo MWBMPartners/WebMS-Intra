@@ -13529,3 +13529,11 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VAL
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('498_noticeboard_manage_pages.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 499_noticeboard_share_page.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/manage/share', 'noticeboard/manage/share.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('499_noticeboard_share_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
