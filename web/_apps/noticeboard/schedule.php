@@ -81,6 +81,10 @@ $read = static function (bool $lock) use ($mysqli, $posterId, $siteId, $columns)
     return $row;
 };
 $row = $read(false);
+// 🔒 #1257 PE: a notice built from an event this board's audience may not see is not opened here.
+if ($row !== null && NoticeboardEvents::forBoardAudience($mysqli, $siteId, [$row])['rows'] === []) {
+    $row = null;
+}
 if ($row === null) {
     $notFound();
 }

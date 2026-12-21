@@ -579,6 +579,9 @@ final class HiddenSeriesDates
             return self::FAILED;
         }
 
+        // 📅 #1257 PE: any notice still built from this date follows it. Never throws.
+        NoticeboardEvents::refreshEvent($db, $siteId, $eventId);
+
         // 📝 Numbers only: an event's name can carry somebody's details.
         Logger::activity(
             'SeriesDateRestored',

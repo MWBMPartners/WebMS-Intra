@@ -1172,6 +1172,11 @@ if ($confirmed === true && $plan !== null && $problem === '') {
 
             $mysqli->commit();
 
+            // 📅 #1257 PE: a notice built from a date that was re-timed or removed follows it now. Never throws.
+            foreach (array_merge($plan['move'], $plan['remove']) as $touched) {
+                \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $siteId, (int) $touched['eventID']);
+            }
+
             // 📝 Numbers only, and no event name: `Logger::activity()` fills
             //    `userID` from the session itself (#626), and a series' name is
             //    the one thing in here that could carry somebody's details.

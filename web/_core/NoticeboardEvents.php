@@ -91,6 +91,8 @@ final class NoticeboardEvents
     /** The most events one board's automatic pass adds in one run, and the most notices one organisation refreshes. */
     public const MAX_NEW_PER_BOARD = 100;
     public const MAX_REFRESH       = 2000;
+    /** Event notices whose one-off day ended longer ago than this many days are not looked at by the sweep (they no longer matter). */
+    public const ENDED_GRACE_DAYS  = 2;
 
     /** Pictures an event may bring with it. */
     private const PICTURE_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
@@ -493,7 +495,9 @@ final class NoticeboardEvents
         }
         $instant = I18n::wallClockInstant($reading, $eventZone);
 
-        return $instant === null ? $reading : $instant->setTimezone($orgZone)->format('Y-m-d H:i:s');
+        // 🕰️ #777: an unreadable reading gives NO answer. It used to fall back to the event's own reading, which
+        //    would store an event-clock time as if it were the organisation's.
+        return $instant === null ? null : $instant->setTimezone($orgZone)->format('Y-m-d H:i:s');
     }
 
     /**
@@ -507,8 +511,16 @@ final class NoticeboardEvents
     {
         $orgZone   = Site::zoneFor(Site::timezone($siteId), $siteId);
         $eventZone = Site::zoneFor((string) $event['timezone'], $siteId);
-        $start     = self::onOrganisationClock((string) $event['startDateTime'], $eventZone, $orgZone);
-        $end       = self::onOrganisationClock($event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, $eventZone, $orgZone);
+        // 📅 An ALL-DAY event is a DATE, not a moment: its 00:00 readings are days on the calendar and are never
+        //    moved between clocks (a one-day all-day event in New York would otherwise become a two-day run from
+        //    05:00 on a London organisation).
+        if ((int) $event['isAllDay'] === 1) {
+            $start = (string) $event['startDateTime'] === '' ? null : (string) $event['startDateTime'];
+            $end   = $event['endDateTime'] !== null && (string) $event['endDateTime'] !== '' ? (string) $event['endDateTime'] : null;
+        } else {
+            $start = self::onOrganisationClock((string) $event['startDateTime'], $eventZone, $orgZone);
+            $end   = self::onOrganisationClock($event['endDateTime'] !== null ? (string) $event['endDateTime'] : null, $eventZone, $orgZone);
+        }
         $span      = I18n::wallClockDaySpan($start, $end);
 
         $allDay   = (int) $event['isAllDay'] === 1 ? 1 : 0;
@@ -748,7 +760,7 @@ final class NoticeboardEvents
     {
         $db->begin_transaction();
         try {
-            $cols = '`posterID`, `boardID`, `eventID`, `showOnWebsite`, `isDeleted`, `' . implode('`, `', array_keys(self::MANAGED)) . '`';
+            $cols = '`posterID`, `boardID`, `eventID`, `showOnWebsite`, `isFallback`, `isDeleted`, `' . implode('`, `', array_keys(self::MANAGED)) . '`';
             $stmt = $db->prepare('SELECT ' . $cols . ' FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ? AND `eventID` IS NOT NULL FOR UPDATE');
             $stmt->bind_param('ii', $posterId, $siteId);
             $stmt->execute();
@@ -794,6 +806,15 @@ final class NoticeboardEvents
                 $off->close();
                 $changed = true;
             }
+            if ((int) $row['isFallback'] === 1) {
+                // A notice that follows its event ends with it: a fallback mark (one made before this was refused) is cleared.
+                $fb = $db->prepare('UPDATE `tblNoticeboardPosters` SET `isFallback` = 0, `revision` = `revision` + 1 WHERE `posterID` = ? AND `siteID` = ?');
+                $fb->bind_param('ii', $posterId, $siteId);
+                $fb->execute();
+                $fb->close();
+                $changed = true;
+            }
+            self::stampLooked($db, $siteId, $posterId);
             $db->commit();
 
             return $changed === true ? 'updated' : 'same';
@@ -804,6 +825,40 @@ final class NoticeboardEvents
             }
             throw $e;
         }
+    }
+
+    /** Is the column that records when a notice was last looked at there yet (migration 502)? Files reach a server before "Run migrations". */
+    public static function syncColumnReady(\mysqli $db): bool
+    {
+        $key = (string) spl_object_id($db);
+        if (isset(self::$syncReady[$key]) === true) {
+            return self::$syncReady[$key];
+        }
+        $ready = false;
+        try {
+            $c     = $db->query("SHOW COLUMNS FROM `tblNoticeboardPosters` LIKE 'eventSyncedAtUtc'");
+            $ready = $c !== false && $c->num_rows > 0;
+        } catch (\Throwable $e) {
+            $ready = false;
+        }
+        self::$syncReady[$key] = $ready;
+
+        return $ready;
+    }
+
+    /** @var array<string,bool> */
+    private static array $syncReady = [];
+
+    /** Record that this notice was just looked at (the sweep takes the least recently looked-at first). Inside the caller's transaction. */
+    private static function stampLooked(\mysqli $db, int $siteId, int $posterId): void
+    {
+        if (self::syncColumnReady($db) === false) {
+            return;
+        }
+        $st = $db->prepare('UPDATE `tblNoticeboardPosters` SET `eventSyncedAtUtc` = UTC_TIMESTAMP(), `updatedAt` = `updatedAt` WHERE `posterID` = ? AND `siteID` = ?');
+        $st->bind_param('ii', $posterId, $siteId);
+        $st->execute();
+        $st->close();
     }
 
     /**
@@ -908,6 +963,99 @@ final class NoticeboardEvents
         return $out;
     }
 
+    /**
+     * Of these event numbers, the ones open to a given KIND of reader with nobody signed in: `EventVisibility::where()`
+     * in the one mode that describes that reader. Imported events, deleted ones and other organisations' are never in.
+     *
+     * @param list<int> $eventIds
+     * @return list<int>
+     */
+    private static function eventIdsOpenTo(\mysqli $db, int $siteId, array $eventIds, string $mode): array
+    {
+        $eventIds = array_values(array_unique(array_filter(array_map('intval', $eventIds), static fn (int $n): bool => $n > 0)));
+        if ($eventIds === []) {
+            return [];
+        }
+        $today = substr(I18n::wallClockNow(new \DateTimeZone(Site::timezone($siteId))), 0, 10);
+        $w     = EventVisibility::where('e', $mode, 0, $today);
+        $marks = implode(',', array_fill(0, count($eventIds), '?'));
+        $stmt  = $db->prepare('SELECT e.`eventID` FROM `tblEvents` e WHERE e.`siteID` = ? AND e.`isDeleted` = 0 AND e.`eventID` IN (' . $marks . ')' . $w['sql']);
+        $stmt->bind_param('i' . str_repeat('i', count($eventIds)) . $w['types'], $siteId, ...$eventIds, ...$w['params']);
+        $stmt->execute();
+        $ids = [];
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+            $ids[] = (int) $r['eventID'];
+        }
+        $stmt->close();
+
+        return $ids;
+    }
+
+    /**
+     * Keep only the rows whose event is open to the given kind of reader (rows with no event are all kept).
+     *
+     * @param list<array<string,mixed>> $rows Rows that may hold `eventID`.
+     * @return array{rows:list<array<string,mixed>>, hidden:int}
+     */
+    private static function filterByOpenness(\mysqli $db, int $siteId, array $rows, string $mode): array
+    {
+        $ids = [];
+        foreach ($rows as $r) {
+            if (($r['eventID'] ?? null) !== null && $r['eventID'] !== '') {
+                $ids[] = (int) $r['eventID'];
+            }
+        }
+        if ($ids === []) {
+            return ['rows' => $rows, 'hidden' => 0];
+        }
+        $ok  = array_flip(self::eventIdsOpenTo($db, $siteId, $ids, $mode));
+        $out = [];
+        foreach ($rows as $r) {
+            $e = $r['eventID'] ?? null;
+            if ($e === null || $e === '' || isset($ok[(int) $e]) === true) {
+                $out[] = $r;
+            }
+        }
+
+        return ['rows' => $out, 'hidden' => count($rows) - count($out)];
+    }
+
+    /**
+     * 🏛️ THE RULE FOR A BOARD'S AUDIENCE (#1257 PE fix). A board is read by members of the organisation (all of them, a
+     * role's holders, or only its managers: every one of those is a subset of the organisation's members), so the one
+     * test is "is this event one the organisation's members' broadcast would carry" — `EventVisibility::where()` in
+     * its members-broadcast mode. Asked by the automatic sweep before it carries an event, and by the manage pages.
+     */
+    public static function boardMayCarry(\mysqli $db, int $siteId, int $eventId): bool
+    {
+        return in_array($eventId, self::eventIdsOpenTo($db, $siteId, [$eventId], EventVisibility::MODE_BULK_MEMBERS), true);
+    }
+
+    /**
+     * Take out of a manager's list the notices whose event the board's audience may not see.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return array{rows:list<array<string,mixed>>, hidden:int}
+     */
+    public static function forBoardAudience(\mysqli $db, int $siteId, array $rows): array
+    {
+        return self::filterByOpenness($db, $siteId, $rows, EventVisibility::MODE_BULK_MEMBERS);
+    }
+
+    /**
+     * 📺 THE RULE FOR A FOYER SCREEN (#1257 PE fix). A foyer screen is open to anybody in the room who can see it,
+     * and it needs no sign-in, so an event's notice is on it only when the event is open to a VISITOR
+     * (`EventVisibility` in its anonymous mode: a public event). A members-only event's name, day and place never
+     * reach a screen, whatever the screen otherwise shows. Applied in every mode of the foyer, and to a combined board.
+     *
+     * @param list<array<string,mixed>> $rows Rows holding `eventID`.
+     * @return list<array<string,mixed>>
+     */
+    public static function forFoyer(\mysqli $db, int $siteId, array $rows): array
+    {
+        return self::filterByOpenness($db, $siteId, $rows, EventVisibility::MODE_ANONYMOUS)['rows'];
+    }
+
     /** Is this notice built from an event? (Then its title, day, times and place belong to the event.) */
     public static function isLinked(\mysqli $db, int $siteId, int $posterId): bool
     {
@@ -918,6 +1066,12 @@ final class NoticeboardEvents
         $stmt->close();
 
         return $found;
+    }
+
+    /** What a person is told when they try to mark an event's notice as a fallback. */
+    public static function fallbackWords(): string
+    {
+        return 'This notice comes from an event and ends when the event ends, so it cannot be marked as a fallback notice (a fallback notice stays up after it ends).';
     }
 
     /** What a person is told when they try to edit an event-owned notice. */
@@ -1027,8 +1181,9 @@ final class NoticeboardEvents
      *
      * @return array{refreshed:int, removed:int, added:int, failed:int}
      */
-    public static function sweep(\mysqli $db): array
+    public static function sweep(\mysqli $db, ?int $limit = null): array
     {
+        $limit = $limit === null || $limit < 1 ? self::MAX_REFRESH : $limit;
         $out = ['refreshed' => 0, 'removed' => 0, 'added' => 0, 'failed' => 0];
         try {
             if (NoticeboardBoards::ready($db) === false) {
@@ -1044,8 +1199,17 @@ final class NoticeboardEvents
         foreach ($sites as $sid) {
             $siteId = (int) $sid;
             try {
-                $stmt = $db->prepare('SELECT `posterID` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `eventID` IS NOT NULL AND `isDeleted` = 0 ORDER BY `posterID` LIMIT ' . self::MAX_REFRESH);
-                $stmt->bind_param('i', $siteId);
+                // 🔁 Only notices that still matter (a one-off whose day ended more than a couple of days ago is left),
+                //    the LEAST recently looked-at first, in a bounded batch: over several cycles every one is reached,
+                //    where "the first 2,000 by number" looked at the oldest for ever and the newest never (#1257 PE fix).
+                $oldest = I18n::wallClockReading(substr(I18n::wallClockNow(new \DateTimeZone(Site::timezone($siteId))), 0, 10) . ' 00:00:00');
+                $cutoff = $oldest === null ? '1000-01-01' : $oldest->modify('-' . self::ENDED_GRACE_DAYS . ' days')->format('Y-m-d');
+                $order  = self::syncColumnReady($db) === true ? '`eventSyncedAtUtc` IS NOT NULL, `eventSyncedAtUtc`, `posterID`' : '`posterID`';
+                $stmt = $db->prepare(
+                    'SELECT `posterID` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `eventID` IS NOT NULL AND `isDeleted` = 0 '
+                    . "AND (`scheduleType` <> 'once' OR `eventDate` IS NULL OR `eventDate` >= ?) ORDER BY " . $order . ' LIMIT ' . $limit
+                );
+                $stmt->bind_param('is', $siteId, $cutoff);
                 $stmt->execute();
                 $ids = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'posterID');
                 $stmt->close();
@@ -1138,6 +1302,9 @@ final class NoticeboardEvents
                 $event = self::readEvent($db, $siteId, (int) $eid);
                 if ($event === null) {
                     continue;
+                }
+                if (self::boardMayCarry($db, $siteId, (int) $eid) === false) {
+                    continue;   // the board's audience may not see this event, so the board never carries it
                 }
                 if (self::findNotice($db, $siteId, $board, (int) $eid) !== null) {
                     continue;   // already there, or removed by a manager: never made again

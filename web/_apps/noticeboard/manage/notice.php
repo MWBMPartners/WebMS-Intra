@@ -30,6 +30,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardManage;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
@@ -63,6 +64,10 @@ if ($posterId > 0) {
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
+    // 🔒 #1257 PE: a notice built from an event this board's audience may not see is not opened here.
+    if ($row !== null && NoticeboardEvents::forBoardAudience($mysqli, $siteId, [$row])['rows'] === []) {
+        $row = null;
+    }
     if ($row === null) {
         NoticeboardManage::notFound('Notice');
     }

@@ -155,7 +155,7 @@ $richColumns = NoticeboardBoards::ready($mysqli) === true;   // #1257: the sched
 $orgZone     = Site::timezone($siteId);
 $stmt = $mysqli->prepare(
     'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil`'
-    . ($richColumns === true ? ', `boardID`, `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`' : '') . ' '
+    . ($richColumns === true ? ', `boardID`, `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`, `eventID`' : '') . ' '
     . 'FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 $stmt->bind_param('i', $siteId);
@@ -165,6 +165,9 @@ while ($r = $res->fetch_assoc()) {
     $posters[] = $r;
 }
 $stmt->close();
+// 🔒 #1257 PE: a notice built from an event the board's audience may not see is not listed (counted in a note).
+$unseenByAudience = NoticeboardEvents::forBoardAudience($mysqli, $siteId, $posters);
+$posters          = $unseenByAudience['rows'];
 
 // 📌 #1257 (P5): the notices are listed board by board, so a person looking for one finds it under its own
 //    board, and a board that is not on the public website says so once instead of on every notice. A notice with
@@ -203,6 +206,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 <div class="container py-3">
     <h1 class="h3 mb-2"><i class="fa-solid fa-globe me-2"></i>Noticeboard: which posters are on the public website</h1>
+    <?php if ($unseenByAudience['hidden'] > 0): ?>
+        <p class="small text-muted">Hidden: <?php echo (int) $unseenByAudience['hidden']; ?> notice(s) built from an event this board's audience may not see.</p>
+    <?php endif; ?>
     <p class="text-muted">
         A poster is on your organisation's public website only while <strong>Show on the public website</strong> is
         ticked and today is between its optional first and last day (both days count; an empty date means no limit;

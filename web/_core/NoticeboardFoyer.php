@@ -309,7 +309,7 @@ final class NoticeboardFoyer
         $sql   = 'SELECT p.`posterID`, p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, '
             . 'p.`eventTime`, p.`location`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl`, p.`colorIndex`'
             // ⏰ #1257: the schedule and the live-rule columns, once migration 496 has run.
-            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
+            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`, p.`eventID`' : '')
             . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?';
         $types  = 'i';
         $params = [$siteId];
@@ -356,6 +356,13 @@ final class NoticeboardFoyer
         //    while its own board has nothing live) is applied to what the SQL kept, for both choices.
         if ($rich === true) {
             $rows = NoticeboardSchedule::liveRows($rows, Site::timezone($siteId), NoticeboardSchedule::VIEW_READER, ', ', null, NoticeboardBoards::defaultBoardId($db, $siteId));
+            // 📺 #1257 PE: a foyer screen needs no sign-in, so a notice built from an event shows on it only when the
+            //    event is open to a VISITOR (a public event), in every mode and on a combined board too. The event's
+            //    number is then dropped: the screen has no use for it.
+            $rows = NoticeboardEvents::forFoyer($db, $siteId, $rows);
+            foreach ($rows as $i => $r) {
+                unset($rows[$i]['eventID']);
+            }
         }
 
         return $rows;

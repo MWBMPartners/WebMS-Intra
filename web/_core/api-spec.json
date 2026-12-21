@@ -663,6 +663,14 @@
             "type": "boolean",
             "description": "true for a draft: only the board's managers see it."
           },
+          "eventLinked": {
+            "type": "boolean",
+            "description": "true when this notice was sent from a calendar event. Such a notice takes its title, day, times, place and picture from the event and follows it (changed details, \"Cancelled\", ending when the event ends), so a change to those fields through POST /api/noticeboard/save is refused with 422; change the event instead. Present once the noticeboard upgrade has been run."
+          },
+          "eventCard": {
+            "type": "boolean",
+            "description": "true when the notice's picture is a plain card the portal makes from the event's own details (name, day, time and place), because the event has no picture or video of its own. Only ever true on a notice with `eventLinked` true. Present once the noticeboard upgrade has been run."
+          },
           "endTime": {
             "type": "string",
             "example": "20:30",

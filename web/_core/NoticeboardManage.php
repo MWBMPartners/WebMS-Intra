@@ -331,6 +331,10 @@ final class NoticeboardManage
             if ($poster === null) {
                 return ['ok' => false, 'message' => 'That notice is not on this board (it may have been removed).'];
             }
+            // 📅 #1257 PE: an event's notice ends WITH its event; a fallback notice stays up after ending, which would defeat that.
+            if ($flag === 'fallback' && $on === true && $poster['eventID'] !== null) {
+                return ['ok' => false, 'message' => NoticeboardEvents::fallbackWords()];
+            }
             $value = $on === true ? 1 : 0;
             $column = $meta['column'];
             if ($was !== null && (int) $poster[$column] !== ($was === true ? 1 : 0)) {

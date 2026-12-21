@@ -93,6 +93,8 @@ final class NoticeboardPosters
                 'pattern'   => NoticeboardSchedule::patternWords($row),
                 // 📅 #1257 PE: a notice built from an event takes its title, day, time and place from it; the board may not edit those.
                 'eventLinked' => ($row['eventID'] ?? null) !== null,
+                // 📅 #1257 PE: true when the picture is a card made from the event's own details (the event had no picture or video).
+                'eventCard'   => (int) ($row['isEventCard'] ?? 0) === 1,
             ];
         }
 

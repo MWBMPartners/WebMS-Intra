@@ -409,6 +409,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         throw $e;
     }
 
+    // 📅 #1257 PE: a notice built from one of these dates follows its status and visibility now, not at the next sweep.
+    //    Never throws into this page.
+    foreach (array_values($validIds) as $changedEventId) {
+        \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $siteId, (int) $changedEventId);
+    }
+
     // 💬 ONE chat notice for the whole bulk change (fixed words and a link only; never throws).
     if ($statusChanging > 0) {
         if ($bulkStatus === 'published') {

@@ -772,6 +772,113 @@ check('H11 with the installation limit at administrators only, choosing a looser
 $eventPage = $http('GET', '/calendar/event?slug=' . rawurlencode((string) $one('SELECT `eventSlug` FROM `tblEvents` WHERE `eventID` = ?', 'i', [$evH])['eventSlug']));
 check('H12 the event page offers "Send to noticeboard" to this administrator', str_contains($eventPage['body'], 'Send to noticeboard') || $eventPage['status'] !== 200, true);
 
+echo "I. Fixes after the independent check (writers, foyer, board audience, sweep, all-day, fallback)\n";
+$liveNotices = static fn (): int => (int) $one('SELECT COUNT(*) AS c FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `eventID` IS NOT NULL AND `isDeleted` = 0', 'i', [$siteId])['c'];
+$isDeletedNotice = static fn (int $e): int => (int) $noticeOf($e)['isDeleted'];
+$sendTo = static function (int $e) use ($db, $siteAdmin, $siteId, $board): void {
+    NoticeboardEvents::send($db, $siteAdmin, $siteId, $board, $e);
+};
+// I1: the bulk edit of a series (status to draft) takes its notice down AT ONCE, not at the next sweep.
+$seriesId = $exec("INSERT INTO `tblEventSeries` (`siteID`, `seriesName`, `seriesSlug`) VALUES (?, 'PE series', ?)", 'is', [$siteId, "pe-series-{$tag}"]);
+$evSeries = $mkEvent(['name' => 'Series date', 'start' => '2031-07-01 19:00:00', 'end' => '2031-07-01 21:00:00', 'public' => 1]);
+$db->query("UPDATE `tblEvents` SET `seriesID` = {$seriesId} WHERE `eventID` = {$evSeries}");
+$sendTo($evSeries);
+check('I1a the notice exists and is live', $isDeletedNotice($evSeries), 0);
+$tokenI = $tokenOn($http('GET', '/noticeboard')['body']);
+$bulk = $http('POST', '/calendar/manage/series-edit', ['csrf_token' => $tokenI, 'seriesID' => (string) $seriesId, 'eventIDs[]' => (string) $evSeries, 'bulkStatus' => 'draft']);
+check('I1 a bulk change of the series to draft takes the event\'s notice down straight away', [$bulk['status'], $isDeletedNotice($evSeries), (string) $one('SELECT `status` FROM `tblEvents` WHERE `eventID` = ?', 'i', [$evSeries])['status']], [302, 1, 'draft']);
+// I2: rejecting a suggestion.
+$evRej = $mkEvent(['name' => 'Suggested', 'start' => '2031-07-02 19:00:00', 'end' => '2031-07-02 21:00:00']);
+$sendTo($evRej);
+$db->query("UPDATE `tblEvents` SET `submissionStatus` = 'pending' WHERE `eventID` = {$evRej}");
+$rej = $http('POST', '/admin/calendar/moderate', ['csrf_token' => $tokenOn($http('GET', '/noticeboard')['body']), 'eventID' => (string) $evRej, 'action' => 'reject']);
+check('I2 rejecting a suggestion takes its notice down straight away', [$rej['status'], $isDeletedNotice($evRej)], [302, 1]);
+// I3: bringing a hidden date back (a class call, as the series page makes it).
+$evHid = $mkEvent(['name' => 'Hidden date', 'start' => '2031-07-03 19:00:00', 'end' => '2031-07-03 21:00:00']);
+$db->query("UPDATE `tblEvents` SET `seriesID` = {$seriesId} WHERE `eventID` = {$evHid}");
+$sendTo($evHid);
+$db->query("UPDATE `tblEvents` SET `isDeleted` = 1 WHERE `eventID` = {$evHid}");
+$restored = \Portal\Core\HiddenSeriesDates::restore($db, $siteId, $seriesId, $evHid, $siteAdmin);
+check('I3 bringing a hidden date back (as a draft) refreshes its notice at once', [(string) $one('SELECT `status` FROM `tblEvents` WHERE `eventID` = ?', 'i', [$evHid])['status'], $isDeletedNotice($evHid)], ['draft', 1]);
+// I4: the writer that re-times or removes dates keeps the call (the page needs a plan fingerprint, so it is read as code).
+$repattern = (string) file_get_contents($repo . $sep . 'web' . $sep . '_apps' . $sep . 'calendar' . $sep . 'manage' . $sep . 'series-repattern.php');
+$repCode = '';
+foreach (token_get_all($repattern) as $t) {
+    if (is_array($t) === true && in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) === true) {
+        continue;
+    }
+    $repCode .= is_array($t) === true ? $t[1] : $t;
+}
+check('I4 series-repattern.php calls refreshEvent in live code (read as code: this page needs a plan fingerprint to drive)', preg_match('/NoticeboardEvents::refreshEvent\(\$mysqli, \$siteId, \(int\) \$touched\[\'eventID\'\]\)/', $repCode) === 1, true);
+// I5: a foyer screen shows an event's notice only when the event is open to a visitor.
+$evPubF = $mkEvent(['name' => 'Foyer public', 'start' => '2031-08-01 19:00:00', 'end' => '2031-08-01 21:00:00', 'public' => 1]);
+$evMemF = $mkEvent(['name' => 'Foyer members only', 'start' => '2031-08-01 19:00:00', 'end' => '2031-08-01 21:00:00', 'public' => 0]);
+$sendTo($evPubF);
+$sendTo($evMemF);
+$setSetting(null, \Portal\Core\NoticeboardFoyer::KEY_PERMITTED, 'either');
+$setSetting($siteId, \Portal\Core\NoticeboardFoyer::KEY_SHOWS, 'all');
+$boardRow = NoticeboardManage::readBoard($db, $siteId, $board, false);
+$foyerTitles = array_map(static fn (array $r): string => (string) $r['title'], \Portal\Core\NoticeboardFoyer::posters($db, $siteId, $boardRow));
+$hasTitle = static fn (string $t): bool => count(array_filter($foyerTitles, static fn (string $x): bool => str_starts_with($x, $t))) > 0;
+check('I5 the foyer (showing every notice) carries a public event\'s notice and NOT a members-only event\'s', [$hasTitle('Foyer public'), $hasTitle('Foyer members only')], [true, false]);
+check('I5b and nothing on the foyer\'s rows exposes the event number', array_filter(\Portal\Core\NoticeboardFoyer::posters($db, $siteId, $boardRow), static fn (array $r): bool => array_key_exists('eventID', $r)), []);
+// I6: the board's audience rule, and the manage pages' filter.
+check('I6 two live portal events are both carried by a board', [NoticeboardEvents::boardMayCarry($db, $siteId, $evPubF), NoticeboardEvents::boardMayCarry($db, $siteId, $evG)], [true, true]);
+$db->query("UPDATE `tblEvents` SET `isDeleted` = 1 WHERE `eventID` = {$evMemF}");
+$listed = NoticeboardEvents::forBoardAudience($db, $siteId, [['posterID' => 1, 'eventID' => $evPubF], ['posterID' => 2, 'eventID' => $evMemF], ['posterID' => 3, 'eventID' => null]]);
+check('I6b the manage list drops the notice whose event the board\'s audience may not see, counts it, and keeps an ordinary one', [array_column($listed['rows'], 'posterID'), $listed['hidden']], [[1, 3], 1]);
+check('I6c an event the board\'s audience may not see (here, deleted) is never carried automatically', NoticeboardEvents::boardMayCarry($db, $siteId, $evMemF), false);
+$evCode = '';
+foreach (token_get_all((string) file_get_contents($repo . $sep . 'web' . $sep . '_core' . $sep . 'NoticeboardEvents.php')) as $t) {
+    if (is_array($t) === true && in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) === true) {
+        continue;
+    }
+    $evCode .= is_array($t) === true ? $t[1] : $t;
+}
+check('I6d the automatic pass asks that rule before it adds an event (read as code: no imported event can be made to reach it from here)', preg_match('/self::boardMayCarry\(\$db, \$siteId, \(int\) \$eid\) === false/', $evCode) === 1, true);
+// I7: the sweep reaches every notice over several cycles, least recently looked-at first, a bounded batch at a time.
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId} AND `eventID` IS NOT NULL");
+$many = [];
+for ($i = 1; $i <= 5; $i++) {
+    $e = $mkEvent(['name' => "Many {$i}", 'start' => '2032-01-0' . $i . ' 19:00:00', 'end' => '2032-01-0' . $i . ' 21:00:00']);
+    $sendTo($e);
+    $many[] = $e;
+}
+$db->query("UPDATE `tblNoticeboardPosters` SET `eventSyncedAtUtc` = NULL WHERE `siteID` = {$siteId} AND `eventID` IS NOT NULL");
+$stamped = static fn (): int => (int) $one('SELECT COUNT(*) AS c FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `eventID` IS NOT NULL AND `isDeleted` = 0 AND `eventSyncedAtUtc` IS NOT NULL', 'i', [$siteId])['c'];
+NoticeboardEvents::sweep($db, 2);
+check('I7 one sweep with a limit of 2 looks at exactly 2 notices', [$liveNotices(), $stamped()], [5, 2]);
+NoticeboardEvents::sweep($db, 2);
+NoticeboardEvents::sweep($db, 2);
+check('I7b three such sweeps have reached every one of the 5 (the newest included), none twice before all once', $stamped(), 5);
+$newest = (int) $one('SELECT MAX(`posterID`) AS p FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `eventID` IS NOT NULL AND `isDeleted` = 0', 'i', [$siteId])['p'];
+check('I7c including the newest notice', $one('SELECT `eventSyncedAtUtc` FROM `tblNoticeboardPosters` WHERE `posterID` = ?', 'i', [$newest])['eventSyncedAtUtc'] !== null, true);
+// A one-off whose day ended more than a couple of days ago is left alone by the sweep.
+$endedRow = $one('SELECT `posterID` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `eventID` IS NOT NULL AND `isDeleted` = 0 ORDER BY `posterID` LIMIT 1', 'i', [$siteId])['posterID'];
+$db->query("UPDATE `tblNoticeboardPosters` SET `eventDate` = '2000-01-01', `eventSyncedAtUtc` = NULL WHERE `posterID` = " . (int) $endedRow);
+NoticeboardEvents::sweep($db, 50);
+check('I7d a one-off notice that ended long ago is not looked at again', $one('SELECT `eventSyncedAtUtc` FROM `tblNoticeboardPosters` WHERE `posterID` = ?', 'i', [(int) $endedRow])['eventSyncedAtUtc'], null);
+// I8: an all-day event is a DATE, never moved between clocks (a one-day all-day event in New York, on a London organisation).
+$vAllNY = $vals(['start' => '2030-06-10 00:00:00', 'end' => '2030-06-10 23:59:59', 'allDay' => 1, 'tz' => 'America/New_York']);
+check('I8 a one-day all-day event on another clock is still ONE day on the notice', [$vAllNY['scheduleType'], $vAllNY['eventDate'], (int) $vAllNY['isAllDay']], ['once', '2030-06-10', 1]);
+// I9: an event-clock reading is never stored as organisation time (#777).
+$onClock = new ReflectionMethod(NoticeboardEvents::class, 'onOrganisationClock');
+$ny = new DateTimeZone('America/New_York');
+$lon = new DateTimeZone('Europe/London');
+check('I9 a reading that cannot be read gives no answer (it is never passed on as the organisation\'s time)', $onClock->invoke(null, '2027-02-30 10:00:00', $ny, $lon), null);
+check('I9b a reading in New York\'s skipped hour becomes a real London time (02:30 on 14 March 2027 is 07:30 UTC), never 02:30', $onClock->invoke(null, '2027-03-14 02:30:00', $ny, $lon), '2027-03-14 07:30:00');
+// I10: an event's notice cannot be made a fallback (it would stay up after its event ended).
+$evFb = $mkEvent(['name' => 'Fallback try', 'start' => '2033-01-05 19:00:00', 'end' => '2033-01-05 21:00:00']);
+$sendTo($evFb);
+$fbNotice = (int) $noticeOf($evFb)['posterID'];
+$fb = NoticeboardManage::setFlag($db, $siteAdmin, $siteId, $board, $fbNotice, 'fallback', true);
+check('I10 marking an event\'s notice as a fallback is refused in plain words, and nothing is stored', [$fb['ok'], str_contains((string) $fb['message'], 'ends when the event ends'), (int) $noticeOf($evFb)['isFallback']], [false, true, 0]);
+$plainFb = $exec("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `boardID`) VALUES (?, 'Plain fallback', ?)", 'ii', [$siteId, $board]);
+check('I10b an ordinary notice can still be marked as one', NoticeboardManage::setFlag($db, $siteAdmin, $siteId, $board, $plainFb, 'fallback', true)['ok'], true);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isFallback` = 1 WHERE `posterID` = {$fbNotice}");
+NoticeboardEvents::refreshEvent($db, $siteId, $evFb);
+check('I10c a fallback mark an event\'s notice already carries is cleared at the next refresh', (int) $noticeOf($evFb)['isFallback'], 0);
+
 // ── Clean up ────────────────────────────────────────────────────────────────
 $resetSettings();
 $db->query("UPDATE `tblApiKeys` SET `isActive` = 0 WHERE `siteID` = {$siteId}");

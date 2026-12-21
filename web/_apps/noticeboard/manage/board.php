@@ -28,6 +28,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardManage;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
@@ -57,6 +58,9 @@ $stmt->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
 $stmt->execute();
 $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+// 🔒 #1257 PE: a notice built from an event this board's audience may not see is not listed (and is counted below).
+$unseen = NoticeboardEvents::forBoardAudience($mysqli, $siteId, $rows);
+$rows   = $unseen['rows'];
 
 $pinned = $live = $fallbacks = $ended = [];
 foreach ($rows as $row) {
@@ -110,6 +114,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         "Offer to the combined board" lets a combined noticeboard show the notice; it does nothing on a board with no combined board.
     </p>
     <?php echo NoticeboardManage::takeFlash(); ?>
+    <?php if ($unseen['hidden'] > 0): ?>
+        <p class="small text-muted">Hidden: <?php echo (int) $unseen['hidden']; ?> notice(s) built from an event this board's audience may not see.</p>
+    <?php endif; ?>
     <?php // 🔗 #1257 (P7): withdraw everything this board has offered the combined boards, in one press. ?>
     <form method="post" action="<?php echo $esc($act); ?>" class="mb-3" data-stop-sharing>
         <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
