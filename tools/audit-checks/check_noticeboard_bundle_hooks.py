@@ -128,6 +128,13 @@ def bundle_problems(text: str) -> list[str]:
         loc = body.find("location.href")
         if method == "shareUrl" and (loc < 0 or at > loc):
             problems.append("bundle: shareUrl() does not ask the host BEFORE its location.href fallback")
+    # Hand-edit 17's two ends: the template prints {{ shareNote }} and the
+    # page-properties object the template reads is given a live shareNote.
+    # Without either, the answer from the host is computed and never shown.
+    if "{{ shareNote }}" not in text:
+        problems.append("bundle: the template no longer prints {{ shareNote }}")
+    if re.search(r"(?m)^\s*(?:/\*.*?\*/\s*)?shareNote\s*:\s*this\.shareNote\(\)\s*,", text) is None:
+        problems.append("bundle: the page properties no longer supply shareNote: this.shareNote()")
     return problems
 
 
@@ -163,6 +170,8 @@ def self_test() -> int:
     nc = "if (h && typeof h.shareNote === 'function'"
     assert nc in good_b
     cases.append(("bundle: shareNote call removed", bundle_problems(good_b.replace("const r = h.shareNote(selId);", "const r = 'x';")), True))
+    cases.append(("bundle: template placeholder removed", bundle_problems(good_b.replace("{{ shareNote }}", "x")), True))
+    cases.append(("bundle: page property removed", bundle_problems(good_b.replace("shareNote: this.shareNote(),", "")), True))
     cases.append(("page: shareUrl property missing", page_problems(good_p.replace("shareUrl: function", "shareUrlGone: function")), True))
     cases.append(("page: shareUrl commented out", page_problems(re.sub(r"(?m)^(    shareUrl: function.*)$", r"//\1", good_p)), True))
     cases.append(("page: shareUrl returns nothing", page_problems(good_p.replace("return one ? one.url : '';", "return;")), True))

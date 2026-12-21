@@ -5684,6 +5684,12 @@ person would notice (not every line: for example only the title's `maxlength` is
     `qrUrl`/`qrSrc`: the QR picture is still drawn by the portal itself.
 17. (#1257) The line under the QR picture is `{{ shareNote }}`, from `host.shareNote(id)` (default "Scan to open this
     notice"); a members-only link says who can open it. Guard: `tools/audit-checks/check_noticeboard_bundle_hooks.py`.
+18. (#1257, P0b) Closing an opened poster no longer flashes the screen. Every closing animation in `close()` (and its
+    reduced-motion branch) has `fill:'forwards'`, so an element keeps its end look until React removes the opened view;
+    before, each snapped back to its normal look the moment it finished (backdrop at full strength for ~60 ms, poster
+    at full size for a frame). The backdrop's duration now equals the poster's (760 ms). Guard: the "close" cases in
+    `tools/noticeboard-board-browser-selftest.mjs`; the hook check also now requires `{{ shareNote }}` in the template
+    and `shareNote: this.shareNote()` in the page properties.
 
 **A public notice's own page (#1257).** `PublicDoor` answers `notice/{1-9 digits, no leading zero}` (`NOTICE_PREFIX`, on
 `/w/{name}/` and on a public address). It reads ONE row through `PublicDoor::posters()` (the new `$onlyId` argument adds

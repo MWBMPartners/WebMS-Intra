@@ -1,4 +1,4 @@
-// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`. WebMS hand-edits (#1162), each marked "WebMS hand-edit" and listed in DEV_NOTES.md: 1 hosted load starts empty, no demo posters; 2 no adding while loading; 3 one-notice save with error line; 4 confirmed one-notice remove; 5 error line + busy Pin button (template); 6 text-poster padding in % (template); 7 upload failure shown in the form; 8 a one-off notice is past only after its day ends; 9 fixed layers above the portal top bar (template); 10 upload wording and file types (template); 11 footer Privacy/Contact links, no Terms (template); 12 no Google Fonts links (template); 13 room between the filter chips and the corkboard frame (template); 14 field length limits (template); 15 an uploaded picture goes only into the form it was chosen in; 16 the share link and QR come from the portal when it offers host.shareUrl (#1257); 17 the line under the QR picture comes from host.shareNote (template, #1257). Guarded by tools/noticeboard-board-browser-selftest.mjs.
+// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`. WebMS hand-edits (#1162), each marked "WebMS hand-edit" and listed in DEV_NOTES.md: 1 hosted load starts empty, no demo posters; 2 no adding while loading; 3 one-notice save with error line; 4 confirmed one-notice remove; 5 error line + busy Pin button (template); 6 text-poster padding in % (template); 7 upload failure shown in the form; 8 a one-off notice is past only after its day ends; 9 fixed layers above the portal top bar (template); 10 upload wording and file types (template); 11 footer Privacy/Contact links, no Terms (template); 12 no Google Fonts links (template); 13 room between the filter chips and the corkboard frame (template); 14 field length limits (template); 15 an uploaded picture goes only into the form it was chosen in; 16 the share link and QR come from the portal when it offers host.shareUrl (#1257); 17 the line under the QR picture comes from host.shareNote (template, #1257); 18 closing a poster holds the end look so the screen does not flash (#1257). Guarded by tools/noticeboard-board-browser-selftest.mjs.
 "use strict";
 (() => {
   var __defProp = Object.defineProperty;
@@ -1959,12 +1959,15 @@ class Component extends DCLogic {
     const sel = this.state.selected;
     if (!sel || !this.detailRef) { this.setState({ selected:null }); return; }
     try { const u = new URL(location.href); if (u.searchParams.has('notice')) { u.searchParams.delete('notice'); history.replaceState({}, '', u.pathname + (u.search ? u.search : '') + u.hash); } } catch(e) {}
+    // WebMS hand-edit (#1162): 18. closing animations hold their end look (fill:'forwards') and the backdrop lasts as long as the poster, so nothing snaps back before the opened view is removed (#1257, P0b).
     this._deepDone = true;
     if (this.state.reduceMotion) {
-      if (this.backdropRef) this.backdropRef.animate([{ opacity:1 }, { opacity:0 }], { duration:170, easing:'ease' });
-      this.detailRef.animate([{ opacity:1 }, { opacity:0, transform:'scale(.98)' }], { duration:170, easing:'ease' });
+      if (this.backdropRef) this.backdropRef.animate([{ opacity:1 }, { opacity:0 }], { duration:170, easing:'ease', fill:'forwards' });
+      this.detailRef.animate([{ opacity:1 }, { opacity:0, transform:'scale(.98)' }], { duration:170, easing:'ease', fill:'forwards' });
       this._closing = true;
       const fin = () => { if (this._closing) { this._closing = false; this.setState({ selected:null }); } };
+      const rm = this.detailRef.getAnimations ? this.detailRef.getAnimations() : [];
+      if (rm.length) rm[0].onfinish = fin;
       setTimeout(fin, 180);
       return;
     }
@@ -1981,7 +1984,7 @@ class Component extends DCLogic {
         { transform:'translate(0,0) scale(1) rotateZ(0deg)', opacity:1 },
         { transform:`translate(${dx}px,${dy}px) scale(${sc}) rotateZ(${rot}deg)`, opacity:0.15 }
       ],
-      { duration:760, easing:'cubic-bezier(.4,0,.3,1)' }
+      { duration:760, easing:'cubic-bezier(.4,0,.3,1)', fill:'forwards' }
     );
     if (this.pageRef) this.pageRef.animate(
       [
@@ -1992,9 +1995,9 @@ class Component extends DCLogic {
         { transform:'rotateY(312deg) rotateZ(5deg) rotateX(-5deg) scaleY(1.01)',offset:0.82 },
         { transform:'rotateY(360deg) rotateZ(0deg) rotateX(0deg) scaleY(1)',    offset:1 }
       ],
-      { duration:760, easing:'linear' }
+      { duration:760, easing:'linear', fill:'forwards' }
     );
-    if (this.backdropRef) this.backdropRef.animate([{ opacity:1 }, { opacity:0 }], { duration:700, easing:'ease' });
+    if (this.backdropRef) this.backdropRef.animate([{ opacity:1 }, { opacity:0 }], { duration:760, easing:'ease', fill:'forwards' });
     this._closing = true;
     const done = () => { if (this._closing) { this._closing = false; this.setState({ selected:null }); } };
     a.onfinish = done;

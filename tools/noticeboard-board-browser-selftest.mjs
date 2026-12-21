@@ -80,7 +80,7 @@ async function hostFromRealPage() {
         .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
 }
 
-function pageHtml(host) {
+function pageHtml(host, motion = false) {
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="tok0"><title>board fixture</title>
@@ -88,7 +88,7 @@ function pageHtml(host) {
 <link rel="stylesheet" href="/assets/noticeboard/noticeboard.css"></head><body>
 <div id="noticeboard-root" style="position:relative; min-height:70vh;"></div>
 <script>
-  try { localStorage.setItem('pinboard.reducemotion', '1'); } catch (e) {}
+  try { localStorage.setItem('pinboard.reducemotion', '${motion === true ? '0' : '1'}'); } catch (e) {}
   window.Babel = { transform: function () { throw new Error('no'); } };
 </script>
 <script>${host}</script>
@@ -271,9 +271,9 @@ async function main() {
     const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2' };
     const server = createServer(async (request, answer) => {
         const pathname = new URL(request.url, 'http://x').pathname;
-        if (pathname === '/board') {
+        if (pathname === '/board' || pathname === '/board-motion') {
             answer.writeHead(200, { 'Content-Type': types['.html'] });
-            answer.end(pageHtml(host)); return;
+            answer.end(pageHtml(host, pathname === '/board-motion')); return;
         }
         if (pathname.startsWith('/api/')) { await api(request, answer, pathname); return; }
         if (pathname === BUNDLE_PATH && fake.bundle !== null) {
@@ -729,6 +729,48 @@ async function main() {
         check('M6 with no share address from the portal, the QR picture links to this page with ?notice= (the old behaviour)',
             decodeURIComponent((await b.evaluate('return document.querySelector(\'img[alt^="QR code"]\').getAttribute("src");'))).includes('/board?notice=p7'), true);
         check('M7 and the line under it is the plain one', (await b.evaluate(TEXT)).includes('Scan to open this notice'), true);
+
+        // N (#1257, P0b): closing an opened notice must not flash the screen.
+        console.log('N. Closing an opened notice does not snap back before it is removed');
+        // Every element animated while closing is watched frame by frame until it leaves the page.
+        // An animation without fill:'forwards' jumps back to its normal look (opacity 1) the moment it
+        // ends, so the backdrop or the poster would RISE again before removal: that is the flash.
+        const closeAndSample = async (page, label) => {
+            reset([real({ id: 'p7' })]);
+            await b.open(page);
+            await b.waitFor('return document.body.innerText.indexOf("Harvest supper") > -1;', 'the board');
+            await b.evaluate('document.querySelector(\'[data-card-id="p7"]\').click(); return 1;');
+            await b.waitFor('return document.body.innerText.indexOf("Share") > -1;', 'the notice to open');
+            await sleep(1500);
+            await b.evaluate(`
+                window.__watched = []; window.__log = []; window.__watching = false;
+                var orig = Element.prototype.animate;
+                Element.prototype.animate = function () {
+                    if (window.__watching && window.__watched.indexOf(this) < 0) { window.__watched.push(this); window.__log.push([]); }
+                    return orig.apply(this, arguments);
+                };
+                window.__watching = true;
+                window.__timer = setInterval(function () {
+                    window.__watched.forEach(function (el, i) {
+                        if (el.isConnected) { window.__log[i].push(parseFloat(getComputedStyle(el).opacity)); }
+                    });
+                }, 8);
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+                return 1;`);
+            await b.waitFor('return window.__watched.length > 0 && window.__watched.every(function (e) { return !e.isConnected; });', 'the opened view to be removed');
+            await sleep(100);
+            const logs = await b.evaluate('clearInterval(window.__timer); return window.__log;');
+            let worstRise = 0; let lowestSeen = 1;
+            for (const series of logs) {
+                for (let i = 1; i < series.length; i += 1) { worstRise = Math.max(worstRise, series[i] - series[i - 1]); }
+                if (series.length > 0) { lowestSeen = Math.min(lowestSeen, series[series.length - 1]); }
+            }
+            check(`N ${label}: something was watched`, logs.length > 0 && logs.every((s) => s.length > 3), true);
+            check(`N ${label}: no watched layer ever gets MORE visible while closing (no flash)`, worstRise <= 0.02, true);
+            check(`N ${label}: the last frame before removal is at the end look, not snapped back`, lowestSeen <= 0.25, true);
+        };
+        await closeAndSample(`${base}/board`, 'reduced motion');
+        await closeAndSample(`${base}/board-motion`, 'full motion');
     } finally {
         await stop();
     }

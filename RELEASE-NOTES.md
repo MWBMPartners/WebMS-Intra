@@ -22,6 +22,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: closing an opened notice no longer flashes the screen as it shrinks back to the board.
 - Noticeboard: sharing a public notice now gives a public link (and QR code) that anyone can open, with a proper preview when pasted into a chat or e-mail. A notice that is not on the public website still shares the signed-in link, and the board now says that only signed-in members can open it.
 - Linked files: a global administrator can now choose how far people may reach (their own files and named libraries, pasted web addresses only, or a wider read permission with a clear warning); an organisation may choose the same or narrower, never wider.
 - Backups: your organisations' uploaded logos are now inside every backup and come back when it is restored (older backups have none, and restoring one leaves your logos alone).
