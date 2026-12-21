@@ -74,7 +74,7 @@ $stmt = $mysqli->prepare(
     // 'praise'; without this filter a member's own praise posts would show
     // up unlabelled in their "My Requests" list.
     . $myWhere
-    . 'ORDER BY createdAt DESC LIMIT ? OFFSET ?'
+    . 'ORDER BY createdAt DESC, requestID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
     $stmt->bind_param('iiii', $siteId, $userId, $myPerPage, $myOffset);
@@ -116,7 +116,7 @@ if ($congregationEnabled === true && $featureEnabled === true) {
         . 'FROM tblPrayerRequests pr '
         . 'LEFT JOIN tblUsers u ON u.userID = pr.submitterID '
         . $congWhere
-        . 'ORDER BY pr.createdAt DESC LIMIT ? OFFSET ?'
+        . 'ORDER BY pr.createdAt DESC, pr.requestID DESC LIMIT ? OFFSET ?'
     );
     if ($stmt !== false) {
         $stmt->bind_param('iii', $siteId, $congPerPage, $congOffset);

@@ -67,7 +67,7 @@ $stmt = $mysqli->prepare(
     . 'WHERE a.siteID = ? AND a.isPublished = 1 AND a.isDeleted = 0 '
     . 'AND (a.publishAt IS NULL OR a.publishAt <= ?) '
     . 'AND (a.expiresAt IS NULL OR a.expiresAt > ?) '
-    . 'ORDER BY a.isPinned DESC, a.createdAt DESC LIMIT ? OFFSET ?'
+    . 'ORDER BY a.isPinned DESC, a.createdAt DESC, a.announcementID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
     $stmt->bind_param('issii', $siteId, $now, $now, $perPage, $offset);
