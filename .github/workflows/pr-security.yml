@@ -2277,6 +2277,16 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_shared_flash.py --self-test
 
+      - name: "Event writers refresh their noticeboard notice (hard gate, #1257)"
+        id: event_writers_refresh
+        if: always()
+        run: python3 tools/audit-checks/check_event_writers_refresh_notice.py
+
+      - name: "Event writers check's own test (hard gate, #1257)"
+        id: event_writers_refresh_selftest
+        if: always()
+        run: python3 tools/audit-checks/check_event_writers_refresh_notice.py --self-test
+
       # 🔮 PHP 8.6 deprecations that no other check can see (a name PHP reserves,
       #    `return` in `finally`, setAccessible() ...) and the two lines that
       #    keep argument values out of 8.6's warning text. Reads source only, so
