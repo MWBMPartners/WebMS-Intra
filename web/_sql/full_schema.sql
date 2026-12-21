@@ -13074,15 +13074,6 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 INSERT INTO `tblMigrations` (`filename`) VALUES ('493_linked_files_mode.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
--- ── from 495_booking_day_list.sql ──
-INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
-    (NULL, 'resources.dayList.mode',    'times', 'times', 0),
-    (NULL, 'resources.dayList.orgMode', '',      '',      0)
-ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
-
-INSERT INTO `tblMigrations` (`filename`) VALUES ('495_booking_day_list.sql')
-ON DUPLICATE KEY UPDATE `filename` = `filename`;
-
 -- ── from 494_rota_feed_token.sql ──
 CREATE TABLE IF NOT EXISTS `tblRotaFeedToken` (
     `tokenID`      INT          NOT NULL AUTO_INCREMENT,
@@ -13097,6 +13088,15 @@ CREATE TABLE IF NOT EXISTS `tblRotaFeedToken` (
     CONSTRAINT `fk_rft_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
     CONSTRAINT `fk_rft_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='A member''s secret link to a calendar of their own rota duties (D-272). Written only by Portal\\Core\\RotaFeed.';
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('rota.ics',        'rota/feed.php',      0),
+    ('rota/feed-save',  'rota/feed-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('494_rota_feed_token.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── from 495_booking_day_list.sql ──
 INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
@@ -13503,13 +13503,4 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('496_noticeboards.sql')
-ON DUPLICATE KEY UPDATE `filename` = `filename`;
-COMMENT='A member''s secret link to a calendar of their own rota duties (D-272). Written only by Portal\\Core\\RotaFeed.';
-
-INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
-    ('rota.ics',        'rota/feed.php',      0),
-    ('rota/feed-save',  'rota/feed-save.php', 1)
-ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
-
-INSERT INTO `tblMigrations` (`filename`) VALUES ('494_rota_feed_token.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
