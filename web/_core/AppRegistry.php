@@ -206,12 +206,14 @@ class AppRegistry
      * A page listed here MUST call isEnabledForSite() for the organisation it
      * decided, before it shows anything; section S of
      * tools/public-website-tick-selftest.php drives that for the foyer (S11)
-     * and plants each half out (P60, P61).
+     * and plants each half out (P60, P61). The rota duties calendar does it
+     * inside RotaFeed::resolve() (tools/rota-feed-selftest.php, section I).
      *
      * @var array<string, string>
      */
     public const ROUTES_JUDGING_THEIR_OWN_ORGANISATION = [
         'noticeboard/foyer' => 'noticeboard', // the foyer screen: its organisation is the one its secret names
+        'rota.ics'          => 'rota',        // a member's duties calendar: its organisation is the one its secret names (RotaFeed::resolve() asks the switch)
     ];
 
     /** @var array<string, array<string, mixed>>|null Cached registry */

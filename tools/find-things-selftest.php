@@ -14,7 +14,7 @@
  *   C  M18  photo previous/next skips what the viewer may not see; several
  *           files in one post, one bad file leaves the good ones; the
  *           member's own waiting photos.
- * FIND_THINGS_PLANT=percent|neighbour|strtotime|mode|cap|keep plants one fault
+ * FIND_THINGS_PLANT=percent|neighbour|strtotime|mode|follow|cap|keep plants one fault
  * in the SCRATCH copy so a section can be seen to go red.
  *
  * Needs SELFTEST_DB_NAME (starting selftest_), SELFTEST_WEB_DIR, SELFTEST_WEB_PORT.
@@ -305,6 +305,7 @@ $plantEdits = [
     'neighbour' => ['_core/Photos.php', '/self::canView\(\$row, \$album\) === true \|\| /', 'true || '],
     'strtotime' => ['_apps/resources/book.php', '/I18n::formatClockDateTime\(\$b\[\'startAt\'\], \'H:i\'\)/', 'date(\'H:i\', strtotime($b[\'startAt\']))'],
     'mode'      => ['_core/BookingDayList.php', '/\$purposeSql = [^;]*;/', '$purposeSql = \'b.`purpose`\';'],
+    'follow'    => ['_core/BookingDayList.php', '/if \(\$own === \'\'\) \{\s*return \'times\';/', 'if ($own === \'\') { return $installation;'],
     'cap'       => ['_core/BookingDayList.php', '/return self::rank\(\$own\) <= self::rank\(\$installation\) \? \$own : \$installation;/', 'return $own;'],
     'keep'      => ['_core/BookingDayList.php', '/\$stmt->bind_param\(\'iss\', \$resourceId, \$window\[1\], \$window\[0\]\);/', '$stmt->bind_param(\'iss\', $resourceId, $window[0], $window[1]);'],
 ];
@@ -470,14 +471,22 @@ foreach (['2027-02-31', 'not-a-date', '2027-6-5', ''] as $bad) {
 $r = req($jarM, 'GET', '/resources/book?id=' . $rid . '&date[]=x');
 ok('A09 ?date[]=x is answered, not an error', $r['status'] === 200 && dayList($r['body']) === null, 'HTTP ' . $r['status']);
 
-// The wider settings.
+// The wider settings. The installation's choice is ONLY A CEILING (owner,
+// 21 December 2026): an organisation that has chosen nothing stays times-only.
 setMode('title');
 $list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
-ok('A10 installation "title": the purpose is shown, the name is not', $list !== null && str_contains($list, 'FT-SECRET-PURPOSE') && str_contains($list, 'FT Secret Booker') === false, (string) $list);
+ok('A10a installation "title" and the organisation chose nothing: STILL times only', $list !== null && str_contains($list, 'FT-SECRET-PURPOSE') === false && str_contains($list, 'taken'), (string) $list);
+setOwn('title');
+$list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
+ok('A10 installation "title" and the organisation chose "title": the purpose is shown, the name is not', $list !== null && str_contains($list, 'FT-SECRET-PURPOSE') && str_contains($list, 'FT Secret Booker') === false, (string) $list);
 setMode('who');
+setOwn(null);
+$list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
+ok('A11a installation "who" and the organisation has NO row: still times only', $list !== null && str_contains($list, 'FT Secret Booker') === false && str_contains($list, 'FT-SECRET-PURPOSE') === false && str_contains($list, 'taken'), (string) $list);
+setOwn('who');
 $page = req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15');
 $list = dayList($page['body']);
-ok('A11 installation "who": the name is shown, the purpose is not', $list !== null && str_contains($list, 'booked by FT Secret Booker') && str_contains($list, 'FT-SECRET-PURPOSE') === false, (string) $list);
+ok('A11 installation "who" and the organisation chose "who": the name is shown, the purpose is not', $list !== null && str_contains($list, 'booked by FT Secret Booker') && str_contains($list, 'FT-SECRET-PURPOSE') === false, (string) $list);
 ok('A12 no setting ever shows the notes', str_contains($page['body'], 'FT-PRIVATE-NOTE') === false);
 setOwn('times');
 $list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
@@ -486,6 +495,15 @@ setMode('times');
 setOwn('who');
 $list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
 ok('A14 an organisation can NEVER be wider than the installation, even with a stored row saying so', $list !== null && str_contains($list, 'FT Secret Booker') === false && str_contains($list, 'FT-SECRET-PURPOSE') === false, (string) $list);
+// The installation NARROWED while the organisation's own row is wider: capped to the new ceiling.
+setMode('who');
+setOwn('who');
+setMode('title');
+$list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
+ok('A14b installation narrowed to "title" while the organisation\'s own row says "who": the purpose shows, the name does not', $list !== null && str_contains($list, 'FT-SECRET-PURPOSE') && str_contains($list, 'FT Secret Booker') === false, (string) $list);
+setMode('times');
+$list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
+ok('A14c installation narrowed to "times" while the organisation\'s own row says "who": times only', $list !== null && str_contains($list, 'FT-SECRET-PURPOSE') === false && str_contains($list, 'FT Secret Booker') === false, (string) $list);
 setOwn(null);
 
 // The settings card.
@@ -508,6 +526,36 @@ $a = req($jarA, 'POST', '/resources/manage', ['csrf_token' => token(req($jarA, '
 ok('A21 a made-up value is refused', q("SELECT settingValue FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'")[0]['settingValue'] === 'title' && str_contains($a['body'], 'not one of the choices'));
 $a = req($jarM, 'POST', '/resources/manage', ['csrf_token' => token($page['body']), 'action' => 'daylist', 'orgMode' => 'title']);
 ok('A22 an ordinary member cannot reach the card', $a['status'] === 403);
+// The save judges both fields before writing either.
+setMode('times');
+setOwn(null);
+$mA = req($jarA, 'GET', '/resources/manage');
+$a = req($jarA, 'POST', '/resources/manage', ['csrf_token' => token($mA['body']), 'action' => 'daylist', 'installationMode' => 'title', 'orgMode' => 'bogus']);
+ok('A23 a refused organisation choice stops the installation change too, and "Nothing was saved" is true', str_contains($a['body'], 'Nothing was saved')
+    && q("SELECT settingValue FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'")[0]['settingValue'] === 'times', substr(strip_tags($a['body']), 0, 120));
+$mA = req($jarA, 'GET', '/resources/manage');
+$before = (int) q("SELECT COUNT(*) AS c FROM tblActivityLogs WHERE activityType = 'BookingDayListSaved'")[0]['c'];
+$a = req($jarA, 'POST', '/resources/manage', ['csrf_token' => token($mA['body']), 'action' => 'daylist', 'installationMode' => 'title']);
+ok('A24 changing only the installation\'s ceiling is saved and logged as its own record', q("SELECT settingValue FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'")[0]['settingValue'] === 'title'
+    && (int) q("SELECT COUNT(*) AS c FROM tblActivityLogs WHERE activityType = 'BookingDayListSaved'")[0]['c'] === $before + 1 && str_contains($a['body'], 'Saved.'));
+// The installation narrowed while the organisation's own row is wider.
+setMode('who');
+setOwn('who');
+$mA = req($jarA, 'GET', '/resources/manage');
+$a = req($jarA, 'POST', '/resources/manage', ['csrf_token' => token($mA['body']), 'action' => 'daylist', 'installationMode' => 'times']);
+ok('A25 narrowing the installation leaves the organisation\'s wider row stored but capped', q("SELECT settingValue FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'")[0]['settingValue'] === 'times'
+    && q("SELECT settingValue FROM tblSettings WHERE settingKey = 'resources.dayList.orgMode' AND siteID = ?", 'i', [$site])[0]['settingValue'] === 'who');
+$list = dayList(req($jarM, 'GET', '/resources/book?id=' . $rid . '&date=2027-06-15')['body']);
+ok('A26 …and the form then shows times only', $list !== null && str_contains($list, 'FT Secret Booker') === false && str_contains($list, 'FT-SECRET-PURPOSE') === false, (string) $list);
+// A missing installation row is said, not "Saved".
+setOwn(null);
+$keep = q("SELECT settingValue, defaultValue FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'")[0];
+q("DELETE FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'");
+$mA = req($jarA, 'GET', '/resources/manage');
+$a = req($jarA, 'POST', '/resources/manage', ['csrf_token' => token($mA['body']), 'action' => 'daylist', 'installationMode' => 'title']);
+ok('A27 a missing installation row is reported honestly, not "Saved"', str_contains($a['body'], 'missing') && str_contains($a['body'], 'Saved.') === false
+    && (int) q("SELECT COUNT(*) AS c FROM tblSettings WHERE siteID IS NULL AND settingKey = 'resources.dayList.mode'")[0]['c'] === 0, substr(strip_tags($a['body']), 0, 160));
+q("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES (NULL, 'resources.dayList.mode', ?, ?, 0)", 'ss', [$keep['settingValue'], $keep['defaultValue']]);
 setMode('times');
 setOwn(null);
 

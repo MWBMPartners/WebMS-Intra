@@ -2747,7 +2747,7 @@ $scnRouteList = static function () use ($child, $sep): string {
         . 'echo json_encode(\\Portal\\Core\\AppRegistry::ROUTES_JUDGING_THEIR_OWN_ORGANISATION);');
     return trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($probe) . ' 2>&1'));
 };
-check('S11b the router lets exactly one page decide its own organisation\'s switch: the foyer screen', $scnRouteList(), '{"noticeboard\\/foyer":"noticeboard"}');
+check('S11b the router lets exactly two pages decide their own organisation\'s switch: the foyer screen and the rota duties calendar', $scnRouteList(), '{"noticeboard\\/foyer":"noticeboard","rota.ics":"rota"}');
 
 // S12 (round 1): the link's secret is blanked by the portal's own scrubber
 // before an address is written to the error log, an alert e-mail or the

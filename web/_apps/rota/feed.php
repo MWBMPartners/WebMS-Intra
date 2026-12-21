@@ -34,7 +34,12 @@ if ($who === null) {
 }
 
 $siteId = $who['siteID'];
-$name   = (string) (App::settings()['site']['name'] ?? 'Portal');
+// The title is the LINK's organisation's name, never the one the address
+// happened to resolve to (App::settings() holds the request's organisation).
+$name   = trim((string) (App::settingForSite('site.name', $siteId) ?? ''));
+if ($name === '') {
+    $name = 'Portal';
+}
 // The file's own zone is the zone of the organisation the link is for (never
 // the organisation the address was asked of): a duty is a reading on that clock.
 $ics = Ical::emit($name . ' — My duties', RotaFeed::entries(App::db(), $siteId, $who['userID']), Site::timezone($siteId));

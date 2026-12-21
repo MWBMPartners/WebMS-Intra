@@ -41,20 +41,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
             //    organisation) and this organisation's own, which may be the
             //    same or narrower and is refused, with the reason, if wider.
             //    A field that did not ARRIVE is left alone, never read as empty.
-            $refused = '';
+            // Both fields are JUDGED before either is written, so "Nothing was
+            // saved" is never untrue.
+            $refused    = '';
             $newCeiling = null;
-            if (is_string($_POST['installationMode'] ?? null) === true && App::isRootAdmin() === true) {
+            $newChoice  = null;
+            $instPosted = is_string($_POST['installationMode'] ?? null) === true && App::isRootAdmin() === true;
+            if ($instPosted === true) {
                 $wide = trim($_POST['installationMode']);
                 // The schema's own enum check as well as the class's list (#1240's rule).
                 if (in_array($wide, BookingDayList::MODES, true) === false || SettingSchema::check(BookingDayList::KEY_INSTALLATION, $wide)['ok'] !== true) {
-                    $refused = 'That is not one of the choices. Nothing was saved.';
+                    $refused = 'That is not one of the choices.';
                 } else {
-                    $up = $db->prepare('UPDATE `tblSettings` SET `settingValue` = ?, `updatedAt` = NOW() WHERE `settingKey` = ? AND `siteID` IS NULL');
-                    $k  = BookingDayList::KEY_INSTALLATION;
-                    if ($up !== false) {
-                        $up->bind_param('ss', $wide, $k);
-                        $up->execute();
-                        $up->close();
+                    $have = $db->prepare('SELECT COUNT(*) FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` IS NULL');
+                    $k    = BookingDayList::KEY_INSTALLATION;
+                    $n    = 0;
+                    if ($have !== false) {
+                        $have->bind_param('s', $k);
+                        $have->execute();
+                        $have->bind_result($n);
+                        $have->fetch();
+                        $have->close();
+                    }
+                    if ((int) $n < 1) {
+                        $refused = 'The installation\'s setting is missing, so it cannot be changed here. Run the database upgrade first.';
+                    } else {
                         $newCeiling = $wide;
                     }
                 }
@@ -67,8 +78,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
                 }
                 if ($refused !== '') {
                     Logger::activity('BookingDayListRefused', 'Refused: a choice wider than the installation allows for the booking day list', $_SESSION['user_id'] ?? null);
-                    $refused .= ' Nothing was saved.';
                 } else {
+                    $newChoice = $choice;
+                }
+            }
+            if ($refused !== '') {
+                $flash = $refused . ' Nothing was saved.';
+                $flashType = 'danger';
+            } else {
+                if ($newCeiling !== null) {
+                    $up = $db->prepare('UPDATE `tblSettings` SET `settingValue` = ?, `updatedAt` = NOW() WHERE `settingKey` = ? AND `siteID` IS NULL');
+                    $k  = BookingDayList::KEY_INSTALLATION;
+                    if ($up !== false) {
+                        $up->bind_param('ss', $newCeiling, $k);
+                        $up->execute();
+                        $up->close();
+                    }
+                    Logger::activity('BookingDayListSaved', 'Changed the widest the room-booking form may show about a day\'s bookings (whole installation)', $_SESSION['user_id'] ?? null);
+                }
+                if ($newChoice !== null) {
                     $k   = BookingDayList::KEY_ORGANISATION;
                     $del = $db->prepare('DELETE FROM `tblSettings` WHERE `settingKey` = ? AND `siteID` = ?');
                     if ($del !== false) {
@@ -76,23 +104,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
                         $del->execute();
                         $del->close();
                     }
-                    if ($choice !== '') {
+                    if ($newChoice !== '') {
                         $ins = $db->prepare('INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`, `updatedAt`) VALUES (?, ?, 0, ?, NOW())');
                         if ($ins !== false) {
-                            $ins->bind_param('ssi', $k, $choice, $siteId);
+                            $ins->bind_param('ssi', $k, $newChoice, $siteId);
                             $ins->execute();
                             $ins->close();
                         }
                     }
+                    Logger::activity('BookingDayListSaved', 'Changed what the room-booking form shows about a day\'s bookings', $_SESSION['user_id'] ?? null);
                 }
-            }
-            if ($refused !== '') {
-                $flash = $refused;
-                $flashType = 'danger';
-            } else {
-                Logger::activity('BookingDayListSaved', 'Changed what the room-booking form shows about a day\'s bookings', $_SESSION['user_id'] ?? null);
-                $flash = 'Saved.';
-                $flashType = 'success';
+                $flash = ($newCeiling !== null || $newChoice !== null) ? 'Saved.' : 'Nothing was changed.';
+                $flashType = ($newCeiling !== null || $newChoice !== null) ? 'success' : 'info';
             }
         } elseif ($action === 'delete') {
             $id = (int) ($_POST['resourceID'] ?? 0);
@@ -236,7 +259,7 @@ $csrf = Auth::csrfToken();
 <div class="card mb-4">
     <div class="card-body">
         <h2 class="h5">What the booking form shows about a day</h2>
-        <p class="small text-muted">When somebody picks a day, the form lists what is already booked. By default it shows only the taken times. The installation sets the widest an organisation may choose.</p>
+        <p class="small text-muted">When somebody picks a day, the form lists what is already booked. By default it shows only the taken times. The installation sets the widest an organisation may choose; an organisation that has chosen nothing shows only the taken times.</p>
         <form method="post" class="row g-2 align-items-end">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="daylist">
@@ -255,7 +278,7 @@ $csrf = Auth::csrfToken();
             <div class="col-md-5">
                 <label for="dl-own" class="form-label small">This organisation</label>
                 <select id="dl-own" name="orgMode" class="form-select form-select-sm">
-                    <option value="">Follow the installation</option>
+                    <option value="">Taken times only (nothing chosen)</option>
                     <?php foreach (BookingDayList::MODES as $m): ?>
                         <option value="<?php echo htmlspecialchars($m, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $m === $dayOwn ? ' selected' : ''; ?>><?php echo htmlspecialchars(BookingDayList::words($m), ENT_QUOTES, 'UTF-8'); ?></option>
                     <?php endforeach; ?>

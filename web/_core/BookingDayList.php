@@ -6,8 +6,9 @@
  * Path: web/_core/BookingDayList.php
  *
  * The owner's decision (D-276, 21 December 2026): by default the form shows
- * ONLY the taken times. An administrator may choose a wider setting, and the
- * installation's choice caps what an organisation may choose (D-013).
+ * ONLY the taken times. An organisation's own administrator may choose a wider
+ * setting; the installation's choice is only a CEILING on that (D-013) and
+ * never makes an organisation that chose nothing show more.
  *
  *   times  taken times only (the default, and the only thing ever shown when
  *          anything is unknown)
@@ -57,7 +58,7 @@ final class BookingDayList
         return 'times';
     }
 
-    /** The organisation's OWN choice, or '' for "follow the installation". */
+    /** The organisation's OWN choice, or '' for "has chosen nothing" (times only). */
     public static function ownChoice(\mysqli $db, int $siteId): string
     {
         $own  = '';
@@ -79,17 +80,19 @@ final class BookingDayList
     }
 
     /**
-     * 🔒 The mode in force for ONE organisation: its own choice when that is
-     * the same as the installation's or narrower, otherwise the installation's.
-     * The organisation's row is read here, not from the merged settings, so the
-     * merge cannot be a way round the cap.
+     * 🔒 The mode in force for ONE organisation (owner's decision, 21 December
+     * 2026: the installation's choice is ONLY A CEILING, never a default).
+     * An organisation that has chosen nothing shows times only, whatever the
+     * installation allows. An organisation's own wider choice applies only up
+     * to the installation's ceiling. The organisation's row is read here, not
+     * from the merged settings, so the merge cannot be a way round the cap.
      */
     public static function modeFor(\mysqli $db, int $siteId): string
     {
         $installation = self::installationMode();
         $own          = self::ownChoice($db, $siteId);
         if ($own === '') {
-            return $installation;
+            return 'times';
         }
 
         return self::rank($own) <= self::rank($installation) ? $own : $installation;

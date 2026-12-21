@@ -545,6 +545,48 @@ $activity = (int) $db->query("SELECT COUNT(*) AS n FROM tblActivityLogs WHERE us
 check('H opening it is recorded as a printable copy', $activity >= 1, true);
 check('H My data offers the printable copy', str_contains($http('GET', '/account/my-data')['body'], 'data-export?format=print'), true);
 
+echo "I. A link for ANOTHER organisation (the address's own organisation is the default one)\n";
+// A signed-out request resolves to the default organisation, so everything
+// about the link's organisation has to come from the link itself.
+$token = $makeLink(); // section F ended my link; the default organisation's own link is the control
+check('I premise: a live link exists in the default organisation', $fetch($token)['status'], 200);
+$otherName = 'Other Org ' . $tag;
+$db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES ({$otherSite}, 'site.name', '{$otherName}', '{$otherName}', 0)");
+$otherSecret = bin2hex(random_bytes(32));
+$db->query("INSERT INTO tblRotaFeedToken (siteID, userID, tokenHash, createdAtUtc) VALUES ({$otherSite}, {$me['id']}, '" . hash('sha256', $otherSecret) . "', UTC_TIMESTAMP())");
+$siteOneName = trim((string) ($db->query("SELECT settingValue FROM tblSettings WHERE settingKey = 'site.name' AND siteID = {$siteId}")->fetch_assoc()['settingValue'] ?? ''));
+$fo = $fetch($otherSecret);
+$titleOf = static function (string $body): string {
+    return preg_match('/^X-WR-CALNAME:(.*)$/mi', $body, $m) === 1 ? trim($m[1]) : (preg_match('/^SUMMARY:|NAME:(.*)$/mi', $body, $n) === 1 ? trim($n[0]) : '');
+};
+check('I the other organisation\'s link answers 200 with ITS duty', [$fo['status'], str_contains($fo['body'], 'Choir' . $tag)], [200, true]);
+check('I the calendar title uses the LINK\'s organisation\'s name, not the default organisation\'s',
+    [str_contains($fo['body'], $otherName), $siteOneName === '' || str_contains($fo['body'], $siteOneName . ' — My duties') === false], [true, true]);
+$otherLinkWorks = static function () use ($fetch, $otherSecret, $otherName): bool {
+    $r = $fetch($otherSecret);
+    return $r['status'] === 200 && str_contains($r['body'], $otherName);
+};
+$switch = static function (int $site, string $v) use ($db): void {
+    $db->query("DELETE FROM tblSettings WHERE settingKey = 'rota.enabled' AND siteID = {$site}");
+    $db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) VALUES ({$site}, 'rota.enabled', '{$v}', '{$v}', 0)");
+};
+$rotaOffForOther = static function () use ($switch, $fetch, $otherSecret, $db, $otherSite, $siteId): bool {
+    $switch($otherSite, '0');
+    $refused = $fetch($otherSecret);
+    $ownFine = $fetch($GLOBALS['token'])['status'];
+    $db->query("DELETE FROM tblSettings WHERE settingKey = 'rota.enabled' AND siteID = {$otherSite}");
+    return $refused['status'] === 403 && trim($refused['body']) === 'Invalid link.' && $ownFine === 200;
+};
+check('I Rota switched off for the LINK\'s organisation: refused like any bad link, and the default organisation\'s own links still work', $rotaOffForOther(), true);
+$rotaOffForDefaultOnly = static function () use ($switch, $db, $siteId, $fetch, $otherSecret): bool {
+    $switch($siteId, '0');
+    $r = $fetch($otherSecret);
+    $db->query("DELETE FROM tblSettings WHERE settingKey = 'rota.enabled' AND siteID = {$siteId}");
+    return $r['status'] === 200;
+};
+check('I Rota off only for the default organisation does not stop another organisation\'s link', $rotaOffForDefaultOnly(), true);
+check('I …and the link works again once Rota is back on for its organisation', $otherLinkWorks(), true);
+
 // ── P. Plants ───────────────────────────────────────────────────────────────
 echo "P. Each fault planted in the copy of web/ is caught by the check meant to\n";
 // A live link to probe: section F ended mine, and a probe run with no link
@@ -567,6 +609,9 @@ $plants = [
     ['skip the membership re-check', '_core/RotaFeed.php', 'Site::isOwnOrganisation($userId, $siteId, $db) === false', 'false', $membershipRefused, 'D membership'],
     ['keep the old fingerprint on renewal', '_core/RotaFeed.php', '`tokenHash` = VALUES(`tokenHash`), `createdAtUtc`', '`createdAtUtc`', $renewalWorks, 'C renewal'],
     ['skip the merged-away check', '_core/RotaFeed.php', "'AND NOT ' . AccountMerge::mergedAwaySql('u') . ' LIMIT 1'", "'LIMIT 1'", $mergedRefused, 'D merged'],
+    ['skip the Rota switch for the link\'s organisation', '_core/RotaFeed.php', 'AppRegistry::isEnabledForSite(\'rota\', $siteId) === false', 'false', $rotaOffForOther, 'I rota off'],
+    ['router asks the address\'s organisation for rota.ics', '_core/AppRegistry.php', "        'rota.ics'          => 'rota',        // a member's duties calendar", "        // a member's duties calendar", $rotaOffForDefaultOnly, 'I default-only off'],
+    ['title from the request\'s organisation', '_apps/rota/feed.php', 'App::settingForSite(\'site.name\', $siteId)', "(App::settings()['site']['name'] ?? '')", $otherLinkWorks, 'I title'],
     ['drop one kind from the print copy', '_core/templates/data-copy-print.php', '<?php foreach ($dcpData as $kind => $rows): ?>', '<?php foreach (array_slice($dcpData, 1, null, true) as $kind => $rows): ?>', $printKindsAll, 'H kinds'],
 ];
 foreach ($plants as [$label, $rel, $from, $to, $probe, $named]) {

@@ -181,6 +181,15 @@ final class RotaFeed
                 return null;
             }
 
+            // The Rota app must be switched ON for the LINK's organisation. The
+            // router does not ask for this address (a signed-out request
+            // resolves to the default organisation, which may be a different
+            // one: AppRegistry::ROUTES_JUDGING_THEIR_OWN_ORGANISATION), so it
+            // is asked here, and a refusal is the same "Invalid link" answer.
+            if (AppRegistry::isEnabledForSite('rota', $siteId) === false) {
+                return null;
+            }
+
             return ['userID' => $userId, 'siteID' => $siteId];
         } catch (\Throwable $e) {
             return null;

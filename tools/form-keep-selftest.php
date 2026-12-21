@@ -634,7 +634,7 @@ $page = req($member, 'GET', '/prayer-requests/submit');
 ok('C01 the prayer form opens for a member', $page['status'] === 200, 'HTTP ' . $page['status']);
 ok('C02 a member sees a key tag holding a 44-character key',
     preg_match('/<meta name="portal-draft-key" content="([A-Za-z0-9+\/=]{44})">/', $page['body']) === 1);
-ok('C03 the prayer form asks for a draft and a warning', str_contains($page['body'], 'data-portal-draft="prayer"') === true
+ok('C03 the prayer form asks for a draft and a warning', preg_match('/data-portal-draft="prayer-[0-9]+"/', $page['body']) === 1
     && str_contains($page['body'], 'data-portal-warn-unsaved') === true);
 $page2 = req($member, 'GET', '/prayer-requests/submit');
 preg_match('/portal-draft-key" content="([^"]*)"/', $page['body'], $a);
