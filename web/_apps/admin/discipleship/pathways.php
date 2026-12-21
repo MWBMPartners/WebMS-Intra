@@ -98,19 +98,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         when the thing it asks for happens. Pairing a member with a mentor is not built yet.
     </p>
 
-    <?php if (isset($_SESSION['flash_msg']) === true): ?>
-        <?php
-        $msg  = (string) $_SESSION['flash_msg'];
-        $type = (string) ($_SESSION['flash_type'] ?? 'info');
-        unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-        $allowed = ['success', 'info', 'warning', 'danger'];
-        if (in_array($type, $allowed, true) === false) { $type = 'info'; }
-        ?>
-        <div class="alert alert-<?php echo htmlspecialchars($type, ENT_QUOTES, 'UTF-8'); ?> py-2 small">
-            <?php echo htmlspecialchars($msg, ENT_QUOTES, 'UTF-8'); ?>
-        </div>
-    <?php endif; ?>
-
     <?php if (count($pathways) === 0): ?>
         <div class="alert alert-info small">
             No pathways defined yet. <a href="<?php echo htmlspecialchars(Site::url('admin/discipleship/pathways/new'), ENT_QUOTES, 'UTF-8'); ?>">Create your first pathway</a>

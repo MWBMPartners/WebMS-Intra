@@ -52,9 +52,6 @@ $adminOf  = (string) ($settings['auth']['google']['directory']['adminEmail'] ?? 
 
 $csrf = Auth::csrfToken();
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $saveUrl = Site::url('admin/integrations/google-directory/save');
 
 $pageTitle   = 'Google directory';
@@ -71,10 +68,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     (<a href="<?php echo $e(Site::url('admin/integrations/sso-groups')); ?>">Sign-in groups</a>) and compare your accounts with your
     Google people list (<a href="<?php echo $e(Site::url('admin/integrations/directory-sync')); ?>">Directory sync</a>).
 </p>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType); ?>" role="alert"><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="alert alert-light border">
     <strong>What the robot can and cannot do.</strong> It is given three <em>read-only</em> permissions. It can read who is in which

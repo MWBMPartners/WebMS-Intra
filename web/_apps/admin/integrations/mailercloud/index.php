@@ -59,12 +59,6 @@ if ($cnt !== false) {
 }
 $resultWords = Mailercloud::RESULT_WORDS[$setup['lastResult']] ?? Mailercloud::RESULT_WORDS['failed'];
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'danger', 'warning', 'info'], true) === false) {
-    $flashType = 'info';
-}
 
 $pageTitle   = 'Mailercloud';
 $pageSection = 'admin';
@@ -80,9 +74,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     choice is not sent.
 </p>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?>" role="status"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 <?php if (SecretSettings::seal('check') === null): ?>
     <div class="alert alert-danger">This installation has no working key file, so the Mailercloud key cannot be saved safely. Ask whoever looks after the server to check it.</div>
 <?php endif; ?>

@@ -113,12 +113,6 @@ $orgZone   = FeedResolver::organisationZone($siteId);
 // 💬 The one message the last button press left for this page. The type is
 //    checked against the four the page knows, so nothing else can reach the
 //    `class` attribute.
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === false) {
-    $flashType = 'info';
-}
 
 $esc     = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $saveUrl = Site::url('admin/calendar/feeds/save');
@@ -154,10 +148,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         denominational bulletin, a public-holiday calendar. The portal checks each one regularly and copies its
         events into the organisation's calendar, shown only to the people you choose.
     </p>
-
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo $esc($flashType); ?>" role="alert"><?php echo $esc($flashMsg); ?></div>
-    <?php endif; ?>
 
     <?php if (App::isRootAdmin() === true): ?>
         <p class="small text-muted" id="feeds-global-admin-note">

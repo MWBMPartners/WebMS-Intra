@@ -263,9 +263,6 @@ if ($unassignedStmt !== false) {
 }
 
 // 📋 Flash messages
-$flashMsg  = $_SESSION['flash_msg'] ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // 🏷️ #1008: an account can have NO name. `tblUsers.fullName` is nullable, and
 //    an erased account, or one made by a script, holds NULL there. This page
@@ -302,13 +299,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-arrow-left me-1"></i> Back to Organisations
     </a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-<div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="alert">
-    <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-</div>
-<?php endif; ?>
 
 <?php if ($removeOffered === false): ?>
 <div class="alert alert-info" data-single-organisation-note>This portal has one organisation, so being a member of it does not control anybody's access. To make someone leave, use Offboarding or untick Active on Admin, Users.</div>

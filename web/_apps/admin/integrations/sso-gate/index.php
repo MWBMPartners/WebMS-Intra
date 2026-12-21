@@ -46,9 +46,6 @@ $breadcrumbs = [
 $esc    = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 $siteId = Site::id();
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $gateOn       = SsoGroupGate::isOn($mysqli, $siteId);
 $gateGroups   = SsoGroupGate::allowedFor($mysqli, $siteId);
@@ -64,10 +61,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="mb-1"><i class="fa-solid fa-door-closed me-2" aria-hidden="true"></i>Who may sign in with Microsoft</h1>
     <p class="text-secondary mb-0">Keep shared mailboxes, service accounts and other people in your directory out, by listing the groups whose members may sign in.</p>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType !== '' ? $flashType : 'info'); ?>" role="alert"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="card mb-4" id="who-may-sign-in">
     <div class="card-header d-flex justify-content-between align-items-center">

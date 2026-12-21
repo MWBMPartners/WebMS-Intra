@@ -79,9 +79,6 @@ $pageTitle   = 'Scheduled jobs';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Scheduled jobs' => ''];
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf    = Auth::csrfToken();
 $saveUrl = Site::url('admin/scheduled-jobs/save');
@@ -96,10 +93,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <strong>token</strong>: a long random password that only your scheduler knows, and a job refuses to run
     until its token is made. Make the tokens here and the portal gives you the lines to paste into the panel.
 </p>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType); ?>" role="alert"><?php echo $h($flashMsg); ?></div>
-<?php endif; ?>
 
 <?php if (PortalAddress::saved() === ''): ?>
     <div class="alert alert-warning" role="alert">

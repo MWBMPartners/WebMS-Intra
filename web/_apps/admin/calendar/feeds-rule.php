@@ -270,12 +270,6 @@ if ($typed !== null) {
 $options = ExternalAudience::options($mysqli, $siteId);
 $orgZone = FeedResolver::organisationZone($siteId);
 
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === false) {
-    $flashType = 'info';
-}
 
 $esc       = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 // The title and the trail's last entry say the same thing (fix round 1 of
@@ -352,9 +346,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         but administrators — waits for an administrator's approval.
     </p>
 
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo $esc($flashType); ?>" role="alert"><?php echo $esc($flashMsg); ?></div>
-    <?php endif; ?>
     <?php if ($refusal !== ''): ?>
         <div class="alert alert-danger" role="alert"><?php echo $esc($refusal); ?></div>
     <?php endif; ?>

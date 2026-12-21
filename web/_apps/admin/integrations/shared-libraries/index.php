@@ -42,9 +42,6 @@ $breadcrumbs = [
 $esc    = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 $siteId = Site::id();
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $readFailed = false;
 try {
@@ -66,9 +63,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <p class="text-secondary mb-0">Name the SharePoint libraries and Google shared drives your organisation links files from.</p>
 </div>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType !== '' ? $flashType : 'info'); ?>" role="alert"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 <?php if ($readFailed === true): ?>
     <div class="alert alert-warning" role="alert" data-shared-libraries-unreadable="1">The list could not be read. If the portal was just updated, open Admin, Upgrade and run the database upgrade first.</div>
 <?php endif; ?>

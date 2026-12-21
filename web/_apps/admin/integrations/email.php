@@ -448,7 +448,7 @@ $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES,
 </div>
 
 <?php if ($flash !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?>" data-mail-flash="<?php echo $esc($flashType); ?>"><?php echo $esc($flash); ?></div>
+    <div class="alert alert-<?php echo $esc($flashType); ?>" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>" data-mail-flash="<?php echo $esc($flashType); ?>"><?php echo $esc($flash); ?></div>
 <?php endif; ?>
 
 <?php if ($standingWarning !== null): ?>

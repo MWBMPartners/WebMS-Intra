@@ -73,9 +73,6 @@ try {
     $tableReady = false;
 }
 
-$flashMsg  = $_SESSION['flash_msg'] ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $shapes = [
     'square' => ['Square logo', 'Just the emblem, with no words. Used in the top bar instead of the WebMS-Intra emblem; your organisation\'s name is still written beside it.'],
@@ -103,12 +100,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> Back to organisations
     </a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-<div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" role="alert">
-    <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-</div>
-<?php endif; ?>
 
 <?php if ($tableReady === false): ?>
 <div class="alert alert-warning" role="alert">

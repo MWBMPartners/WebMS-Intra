@@ -703,7 +703,7 @@ if ($isGlobalAdmin === false) {
     ?>
     <h1 class="mb-3"><i class="fa-solid fa-list-check me-2"></i>How long the activity log is kept</h1>
     <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
+        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
             <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
@@ -874,7 +874,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
+    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
         <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>

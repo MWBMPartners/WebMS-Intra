@@ -67,9 +67,6 @@ foreach ($depts as $dept) {
 }
 
 // 📋 Flash message from the save handler
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf    = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $saveUrl = htmlspecialchars(Site::url('admin/departments/save'), ENT_QUOTES, 'UTF-8');
@@ -106,13 +103,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         claims already submitted to it are still finished by its own approvers.
     </p>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <?php if (count($depts) === 0): ?>
     <div class="alert alert-info">

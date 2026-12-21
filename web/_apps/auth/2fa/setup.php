@@ -460,15 +460,6 @@ if ($shownCodes === []) {
     header('Pragma: no-cache');
 }
 
-// 📨 A message this page left for itself before sending the person back
-//    here. Taken out of the session as it is read, so it shows once.
-$noticeText = (is_string($_SESSION['flash_msg'] ?? null) === true) ? $_SESSION['flash_msg'] : '';
-$noticeKind = (is_string($_SESSION['flash_type'] ?? null) === true) ? $_SESSION['flash_type'] : 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($noticeKind, ['success', 'danger', 'warning', 'info'], true) === false) {
-    $noticeKind = 'info';
-}
-
 // 📌 Page metadata
 $pageTitle   = ($shownCodes !== []) ? 'Your Backup Codes' : 'Set Up Two-Factor Authentication';
 $pageSection = 'account';
@@ -529,12 +520,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </a>
 
 <?php else: ?>
-    <?php if ($noticeText !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($noticeKind, ENT_QUOTES, 'UTF-8'); ?>" role="alert">
-            <?php echo htmlspecialchars($noticeText, ENT_QUOTES, 'UTF-8'); ?>
-        </div>
-    <?php endif; ?>
-
     <!-- 📱 Setup Steps -->
     <div class="row g-4">
         <div class="col-12 col-md-6">

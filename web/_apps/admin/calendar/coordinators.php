@@ -92,22 +92,11 @@ $csrf        = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 //    The type is checked against the four Bootstrap words rather than printed,
 //    because it reaches the page's `class` attribute; anything else becomes
 //    `info`. The message itself is escaped.
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === false) {
-    $flashType = 'info';
-}
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
 <div class="container py-4" style="max-width:720px;">
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" role="alert" data-portal-flash>
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
     <h1 class="h3 mb-2"><i class="fa-solid fa-users-gear me-2 text-primary"></i>Event Coordinators</h1>
     <p class="text-muted">
         <strong><?php echo htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF-8'); ?></strong>

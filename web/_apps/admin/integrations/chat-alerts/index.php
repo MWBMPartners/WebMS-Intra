@@ -48,12 +48,6 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'danger', 'warning', 'info'], true) === false) {
-    $flashType = 'info';
-}
 
 $appOn = \Portal\Core\AppRegistry::isEnabledForSite('chat-alerts', $siteId);
 
@@ -84,9 +78,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     and a prayer request is announced only as "a new prayer request was shared". An anonymous request is announced only if you tick its own separate notice for a channel.
 </p>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?>" role="status"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 <?php if ($appOn === false): ?>
     <div class="alert alert-warning">Chat alerts are switched off for this organisation, so nothing is being sent. Switch the app on at
         <a href="<?php echo $esc(Site::url('admin/apps')); ?>">Admin, Apps</a>.</div>

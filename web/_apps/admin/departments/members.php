@@ -109,9 +109,6 @@ if ($dept['isActive'] === true) {
 }
 
 // 📋 Flash message from the save handler
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf    = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $saveUrl = htmlspecialchars(Site::url('admin/departments/members/save'), ENT_QUOTES, 'UTF-8');
@@ -132,13 +129,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Departments
     </a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <?php if ($dept['isActive'] === false): ?>
     <div class="alert alert-secondary">

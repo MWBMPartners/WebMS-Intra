@@ -57,9 +57,6 @@ $nightlyWhy  = DirectorySync::whyNightlyRefused($mode, $ready, $source, $state['
 
 $csrf = Auth::csrfToken();
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $saveUrl = Site::url('admin/integrations/directory-sync/save');
 $runUrl  = Site::url('admin/integrations/directory-sync/run');
 
@@ -75,10 +72,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     people in that list who have no portal account yet, so you can invite them, and portal accounts whose person has been
     switched off there, so a leaver does not keep their access.
 </p>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType); ?>" role="alert"><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="alert alert-light border">
     <strong>Good to know.</strong>

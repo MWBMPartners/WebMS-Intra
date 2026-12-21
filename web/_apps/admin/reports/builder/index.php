@@ -51,9 +51,6 @@ if (AppRegistry::isEnabled('reports') === false) {
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $reports = ReportBuilder::listForSite($siteId, $userId);
 
@@ -85,12 +82,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </a>
     </div>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <?php if (count($reports) === 0): ?>
     <div class="alert alert-info">

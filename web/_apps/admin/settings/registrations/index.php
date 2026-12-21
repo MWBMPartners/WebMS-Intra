@@ -115,9 +115,6 @@ $ownShown = $ownDays === null ? '' : (string) $ownDays;
 $ownMax   = max(RegistrationRetention::HARD_MAX_DAYS, $ownDays ?? 0);
 $instMax  = max(RegistrationRetention::HARD_MAX_DAYS, $installationDays);
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf    = $e(Auth::csrfToken());
 $saveUrl = $e(Site::url('admin/settings/registrations/save'));
@@ -128,12 +125,6 @@ $pageSection     = 'admin';
 $breadcrumbs     = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Registration retention' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType !== '' ? $flashType : 'info'); ?>" role="status">
-        <?php echo $e($flashMsg); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
     <h1 class="mb-0 text-break"><i class="fa-solid fa-child-reaching me-2" aria-hidden="true"></i>Registration retention</h1>

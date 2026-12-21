@@ -161,9 +161,6 @@ if (is_array($checkRows) === false) {
     $checkRows = null;
 }
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $stateWords = [
     'ok'       => ['Fine', 'success'],
@@ -180,10 +177,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 <div class="container py-3">
     <h1 class="h3 mb-2"><i class="fa-solid fa-globe me-2" aria-hidden="true"></i>Public website</h1>
-
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo $esc($flashType); ?>" role="alert"><?php echo $esc($flashMsg); ?></div>
-    <?php endif; ?>
 
     <!-- 🚪 The public door (#493 P4a, D-097): on or off, its addresses, and the three buttons. -->
     <div class="card mb-3 border-primary" data-public-door="<?php echo $esc($door['state']); ?>">

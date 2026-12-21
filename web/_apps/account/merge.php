@@ -55,9 +55,6 @@ $https = ($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off'
 $token = $_COOKIE[AccountMerge::cookieName($https)] ?? '';
 $token = is_string($token) === true ? $token : '';
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $e    = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $csrf = $e(Auth::csrfToken());
@@ -70,10 +67,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <h1 class="mb-4"><i class="fa-solid fa-code-merge me-2"></i>Merge my accounts</h1>
-
-<?php if (is_string($flashMsg) === true && $flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e((string) $flashType); ?>" data-merge-flash><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <?php if ($request === null): ?>
     <?php $open = AccountMerge::openRequests($mysqli, $me); ?>

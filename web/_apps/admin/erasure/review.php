@@ -90,9 +90,6 @@ if (App::can(Capabilities::ERASURE_REVIEW) === false) {
 
 $requestId = (int) ($_GET['id'] ?? 0);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 // 🗂️ The table a decision is kept in arrives with migration 242. Asked before
@@ -184,10 +181,6 @@ $breadcrumbs = [
 ];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-scale-balanced me-2"></i>Erasure review</h1>
 <p class="text-secondary">

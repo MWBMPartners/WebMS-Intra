@@ -101,21 +101,13 @@ $reasonWords = [
     'no-curl'     => 'this server cannot send to outside addresses (the PHP curl extension is missing)',
 ];
 
-// 🍞 Generic flash (create/update/delete redirects land here)
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-
+// 🍞 The message a create/update/delete redirect left is printed by the
+//    shared box in header.php (once, with its role).
 $pageTitle   = 'Webhooks';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Webhooks' => ''];
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
-
-if ($flashMsg !== '') {
-    echo '<div class="alert alert-' . htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8') . '">'
-        . htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8') . '</div>';
-}
 
 // 🔑 Flash for the newly-created signing secret — shown ONCE.
 if (isset($_SESSION['webhook_secret_minted']) === true) {

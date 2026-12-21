@@ -95,9 +95,6 @@ $sourceWords = [
 $installationRates = $isRoot === true ? ExchangeRates::enteredFor($db, null) : null;
 $organisationRates = ExchangeRates::enteredFor($db, $siteId);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf  = Auth::csrfToken();
 $save  = Site::url('admin/exchange-rates/save');
 $today = gmdate('Y-m-d');
@@ -169,10 +166,6 @@ $ratesCard = static function (string $title, string $scope, ?array $rows, bool $
     <?php
 };
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-coins me-2"></i>Exchange rates</h1>
 

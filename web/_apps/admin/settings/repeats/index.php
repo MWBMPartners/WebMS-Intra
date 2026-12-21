@@ -198,9 +198,6 @@ $whereFrom = static function (?string $own, int $effective, int $allowed): strin
 $datesFrom = $whereFrom($ownDates, (int) $inForce['occurrences'], (int) $allowed['occurrences']);
 $yearsFrom = $whereFrom($ownYears, (int) $inForce['years'], (int) $allowed['years']);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
@@ -214,12 +211,6 @@ $breadcrumbs     = [
 ];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-repeat me-2"></i>Repeating events</h1>

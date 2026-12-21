@@ -89,9 +89,6 @@ $publishedNow = PrivacyContact::publicWords($mysqli, $storedPerson);
 $differs = InstallationSettings::differsHere('privacy');
 $differs = array_values(array_intersect($differs, ['privacy.controllerName', 'privacy.contactEmail', PrivacyContact::SETTING]));
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $h    = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 $csrf = $h(Auth::csrfToken());
@@ -102,10 +99,6 @@ $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Personal data contact' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $h((string) $flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-shield-halved me-2"></i>Who is responsible for personal data</h1>
 <p class="text-secondary" style="max-width: 46rem;">

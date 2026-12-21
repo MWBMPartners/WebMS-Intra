@@ -39,9 +39,6 @@ $rows   = [];
 foreach ($ready as $p) {
     $rows[$p] = LinkedFiles::connection($db, $siteId, $userId, $p);
 }
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
@@ -50,10 +47,6 @@ $pageSection = 'account';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'My Account' => Site::url('account'), 'Linking files' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $h($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-link me-2"></i>Linking files — My Account</h1>
 <p class="text-secondary">
