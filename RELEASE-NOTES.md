@@ -54,6 +54,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: a calendar file or PDF taken from a notice is now counted once, not twice; repeating the same look within a minute from one sign-in is not counted again; looks at a test copy of the portal are not added to the live totals.
+- Noticeboard: a manager must now also tick before approving a member's video when the portal could not fully read it (it may hold a filming location), and the portal now reads the 3GPP place atom as well.
 - Noticeboard: every dated notice has an "Add to calendar" button that gives the portal's own calendar file; opened notices show a details strip (when, where, calendar, and Edit/Remove for managers); there is a search box and "Today" / "This week" chips with day badges.
 - Noticeboard: removing a notice now offers "Removed. Undo", and the manage page has a "Recently removed" list with "Put back" (30 days). A notice put back is never on the public website until ticked again.
 - Noticeboard: the portal keeps daily totals of how often each notice is looked at (opened, public page, QR scan, event link, calendar file or PDF). No one is recorded; managers see rough figures; totals older than 13 months are deleted. Described on the privacy page.
