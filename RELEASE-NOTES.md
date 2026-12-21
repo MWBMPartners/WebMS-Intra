@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Managers deciding on a member's suggested notice that carries an uploaded video now see a "Hidden details in this video" box: where it was filmed (as latitude and longitude, no map is drawn), when, the phone's make and model, and its length. When a place is found, a warning says approving makes it public, and the manager must tick "I understand the filming location will be public" before the portal will approve it.
 - Noticeboard: a member's suggested notice can carry a picture, a video file or a YouTube/Vimeo link. Suggestions no longer show on the "public website" page to people who may not manage that board, and removed suggestions appear in the member's data copy.
 - Noticeboard: a manager can no longer publish a member's suggestion except through its Approve button; the board's activity log lines name a notice by number only.
 - The noticeboard shows the board's own name as its subtitle when it is not the organisation's name.
