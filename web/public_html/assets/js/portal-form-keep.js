@@ -27,6 +27,13 @@
  *    the form has not been sent. (The noticeboard editor should mark its forms
  *    with this attribute rather than write its own.)
  *
+ * 3. SCRIPTED EDITORS. A page whose editor is built by script and has no <form> (the
+ *    noticeboard's notice editor) tells the SAME warning when it holds typing that
+ *    has not been saved:  window.PortalWarnUnsaved.set('noticeboard', true)  and
+ *    set(..., false) once the typing is saved or thrown away. Several editors may
+ *    be named; the browser is asked to confirm while ANY of them says true. There
+ *    is no second warning script (#1257, B2).
+ *
  * WHAT IT CANNOT DO: the key is in the page, so a script running in the page
  * could read it with the draft; the encryption protects a draft left on a disk
  * or a shared computer, not a hostile page. A form refused by the server after
@@ -117,6 +124,29 @@
             ev.returnValue = '';
         });
     }
+
+    // ------------------------------------------------------------------
+    // Scripted editors (the noticeboard's drawer): one flag per name (#1257, B2)
+    // ------------------------------------------------------------------
+    var scripted = {};
+    function anyScriptedUnsaved() {
+        for (var k in scripted) {
+            if (Object.prototype.hasOwnProperty.call(scripted, k) && scripted[k] === true) { return true; }
+        }
+        return false;
+    }
+    // Registered once, here, so an editor that reports before the page has finished loading is still covered.
+    window.addEventListener('beforeunload', function (ev) {
+        if (anyScriptedUnsaved() === false) { return; }
+        ev.preventDefault();
+        ev.returnValue = '';
+    });
+    window.PortalWarnUnsaved = {
+        // name: a short word for the editor; on: true while it holds typing that has not been saved.
+        set: function (name, on) { scripted[String(name)] = (on === true); },
+        // True while any scripted editor says it has unsaved typing (the browser test reads this).
+        any: anyScriptedUnsaved
+    };
 
     // ------------------------------------------------------------------
     // Drafts (M27)

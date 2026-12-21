@@ -111,6 +111,61 @@ def body_after(code: str, opener: re.Pattern) -> str | None:
 DEAD = re.compile(r"if\s*\(\s*(false|0)\s*\)|&&\s*false\b|false\s*&&|\|\|\s*true\b")
 
 
+# Hand-edits 28 to 37 (#1257, B2): things the template or script must keep carrying. Each needle is searched
+# in the bundle with comments removed; the self-test removes each one in turn and requires a complaint.
+B2_NEEDLES = (
+    ("29 columns shrink to the screen", "min({{ colWidthStyle }}, 100%)"),
+    ("30 the drawer lists every notice (host loads ended ones too)", "loadAll("),
+    ("30 the drawer list is drawn", "{{ drawerList }}"),
+    ("31 an unsaved form tells the page-wide warning", "PortalWarnUnsaved"),
+    ("31 the in-page discard question", "Discard this notice?"),
+    ("32 upload hints come from the host", "uploadLimits"),
+    ("32 pictures can be dropped", "onDrop"),
+    ("32 pictures can be pasted", "onPaste"),
+    ("33 a video card shows a play mark", "data-play-mark"),
+    ("34 the describe-the-picture field", "f_altText"),
+    ("35 the details field", "f_details"),
+    ("35 details are drawn as text", "{{ sel.details }}"),
+    ("36 save as draft", "data-save-draft"),
+    ("36 the draft badge", "data-draft-badge"),
+    ("37 the PDF link asks the host", "pdfUrl("),
+    ("28 the visible new-tab wording", "(opens in a new tab)"),
+)
+
+
+def b2_problems(raw: str, code: str) -> list[str]:
+    problems = []
+    for what, needle in B2_NEEDLES:
+        if needle not in code:
+            problems.append("bundle: " + what + " (`" + needle + "` is gone)")
+    # 28: every live window.open names both noopener and noreferrer.
+    for m in re.finditer(r"window\.open\(", code):
+        depth, i = 0, m.end() - 1
+        while i < len(code):
+            if code[i] == "(":
+                depth += 1
+            elif code[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        call = code[m.start():i + 1]
+        if "noopener" not in call or "noreferrer" not in call:
+            problems.append("bundle: a window.open call lacks 'noopener,noreferrer': " + call[:70])
+    for m in re.finditer(r"<a\b[^>]*target=\\?\"_blank\\?\"[^>]*>", code):
+        if "noopener" not in m.group(0) or "noreferrer" not in m.group(0):
+            problems.append("bundle: a target=_blank link lacks rel=\"noopener noreferrer\"")
+    # 33: a card's video never starts by itself; the bobbing pill stops under reduced motion.
+    if re.search(r"autoplay", code.split("data-play-mark")[0][-1500:], re.I) is not None:
+        problems.append("bundle: the card's video autoplays again")
+    if "'bobHint 1.6s ease-in-out infinite'" in code and "reduceMotion ? 'none'" not in code:
+        problems.append("bundle: the hint pill bobs even under reduced motion")
+    # 35: a notice's details are never put in as markup.
+    if "dangerouslySetInnerHTML" in code and "details" in code[code.find("dangerouslySetInnerHTML") - 200:code.find("dangerouslySetInnerHTML") + 200]:
+        problems.append("bundle: details are put in as HTML")
+    return problems
+
+
 def bundle_problems(text: str) -> list[str]:
     code = strip_comments(text)
     problems = []
@@ -197,6 +252,7 @@ def bundle_problems(text: str) -> list[str]:
     for want in ("color:{{ headColour }}", "color:{{ textColour }}", "color:{{ accentOn }}; background:{{ accentColour }}"):
         if want not in code:
             problems.append("bundle: the template no longer draws with " + want)
+    problems += b2_problems(text, code)
     return problems
 
 
@@ -211,7 +267,7 @@ def page_problems(text: str) -> list[str]:
     # Hand-edits 26 and 27 (#1257, P6): the page hands the board its colours, read through the one class.
     if re.search(r"\$boardColours\s*=\s*NoticeboardColours::propsFor\(", code) is None or re.search(r"'colours'\s*=>\s*\$boardColours\b", code) is None:
         problems.append("index.php: the page no longer gives the board its own colours (props.colours)")
-    for prop in ("shareUrl", "shareNote", "scheduleUrl"):
+    for prop in ("shareUrl", "shareNote", "scheduleUrl", "pdfUrl", "loadAll"):
         body = body_after(code, re.compile(r"\b" + prop + r"\s*:\s*function\s*\([^)]*\)\s*\{"))
         if body is None:
             problems.append(f"index.php: no live `{prop}: function` property")
@@ -268,6 +324,13 @@ def self_test() -> int:
     cases.append(("bundle: usual accent changed", bundle_problems(good_b.replace("this.hostColour('accent', '#e8c98a')", "this.hostColour('accent', '#ff0000')")), True))
     cases.append(("page: colours not handed over", page_problems(good_p.replace("'colours' => $boardColours", "'coloursGone' => $boardColours")), True))
     cases.append(("page: categories property removed", page_problems(re.sub(r"(?m)^\s*categories: <\?php.*$", "", good_p)), True))
+    for what, needle in B2_NEEDLES:
+        cases.append(("bundle: " + what + " removed", bundle_problems(good_b.replace(needle, "XGONEX")), True))
+    cases.append(("bundle: a window.open loses noopener", bundle_problems(good_b.replace("window.open(sel.image, '_blank', 'noopener,noreferrer')", "window.open(sel.image, '_blank')")), True))
+    cases.append(("bundle: a new window.open without it", bundle_problems(good_b + "\nwindow.open('https://x.test', '_blank');\n"), True))
+    cases.append(("bundle: the event link loses its rel", bundle_problems(good_b.replace('rel=\\"noopener noreferrer\\"', 'rel=\\"nofollow\\"')), True))
+    cases.append(("page: pdfUrl missing", page_problems(good_p.replace("pdfUrl: function", "pdfUrlGone: function")), True))
+    cases.append(("page: loadAll missing", page_problems(good_p.replace("loadAll: function", "loadAllGone: function")), True))
     bad = 0
     for name, problems, should_fail in cases:
         ok = (len(problems) > 0) == should_fail

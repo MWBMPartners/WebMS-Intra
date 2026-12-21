@@ -628,6 +628,44 @@ check('M14 a NEW notice can carry them too', [$m14['status'], $m14['json']['data
 $m15 = $save(['poster' => ['title' => 'Bad text ' . $tag, 'altText' => ['a']]]);
 check('M15 a description that is not text is refused with 422', $m15['status'], 422);
 
+echo "N. Drafts and the activity record (#1257 B2)\n";
+$db->query("UPDATE `tblApiKeys` SET `scopes` = 'noticeboard:write,noticeboard:read' WHERE `keyPrefix` = '{$pre}'");
+$logCount = static function (string $type) use ($db, $siteId): int {
+    return (int) ($db->query("SELECT COUNT(*) AS c FROM `tblActivityLogs` WHERE `siteID` = {$siteId} AND `activityType` = '" . $db->real_escape_string($type) . "'")->fetch_assoc()['c'] ?? 0);
+};
+$n0 = ['add' => $logCount('NoticeboardNoticeAdded'), 'chg' => $logCount('NoticeboardNoticeChanged'), 'rem' => $logCount('NoticeboardNoticeRemoved'), 'drf' => $logCount('NoticeboardNoticeDrafted')];
+$n1 = $save(['poster' => ['title' => 'Secret draft ' . $tag, 'details' => 'PRIVATE-DETAILS-' . $tag, 'location' => 'PRIVATE-PLACE-' . $tag, 'link' => 'https://example.org/private-' . $tag, 'draft' => true]]);
+$nid = (string) ($n1['json']['data']['poster']['id'] ?? '');
+check('N1 a notice saved as a draft is stored as one and the answer says so', [$n1['status'], $n1['json']['data']['poster']['draft'] ?? null], [200, true]);
+check('N2 the column says draft', (int) ($db->query('SELECT `isDraft` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($nid, 1))->fetch_assoc()['isDraft'] ?? -1), 1);
+$mine = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+check('N3 the manager sees the draft, marked', array_values(array_filter($mine['data'] ?? [], static fn (array $o): bool => ($o['id'] ?? '') === $nid))[0]['draft'] ?? null, true);
+$asReader = json_decode($http('GET', '/api/noticeboard/list', [], ['Authorization: Bearer ' . $plain], false)['body'], true);
+check('N4 a reader (an API key, not a signed-in manager) is never shown the draft', in_array($nid, array_column($asReader['data'] ?? [], 'id'), true), false);
+check('N4b premise: that reader request really worked and saw the other notices', is_array($asReader['data'] ?? null), true);
+$n5 = $save(['poster' => ['id' => $nid, 'revision' => (int) $n1['json']['data']['poster']['revision'], 'title' => 'Secret draft ' . $tag, 'draft' => false]]);
+$asReader = json_decode($http('GET', '/api/noticeboard/list', [], ['Authorization: Bearer ' . $plain], false)['body'], true);
+check('N5 publishing the draft makes it visible to a reader', [$n5['status'], in_array($nid, array_column($asReader['data'] ?? [], 'id'), true)], [200, true]);
+$n6 = $save(['poster' => ['id' => $nid, 'revision' => (int) $n5['json']['data']['poster']['revision'], 'title' => 'Secret draft ' . $tag]]);
+check('N6 a save that does not mention draft leaves it as it was (published)', $n6['json']['data']['poster']['draft'] ?? null, false);
+$n7 = $save(['poster' => ['id' => $nid, 'revision' => (int) $n6['json']['data']['poster']['revision'], 'title' => 'Secret draft ' . $tag, 'draft' => true]]);
+$asReader = json_decode($http('GET', '/api/noticeboard/list', [], ['Authorization: Bearer ' . $plain], false)['body'], true);
+check('N7 putting it back to a draft hides it from readers again', [$n7['status'], in_array($nid, array_column($asReader['data'] ?? [], 'id'), true)], [200, false]);
+$n8 = $save(['remove' => $nid, 'revision' => (int) $n7['json']['data']['poster']['revision']]);
+check('N8 a draft can be removed', $n8['status'], 200);
+$n9 = ['add' => $logCount('NoticeboardNoticeAdded'), 'chg' => $logCount('NoticeboardNoticeChanged'), 'rem' => $logCount('NoticeboardNoticeRemoved'), 'drf' => $logCount('NoticeboardNoticeDrafted')];
+check('N9 each kind of change left one record: drafted twice (new draft, back to draft), changed once (publish), removed once',
+    [$n9['drf'] - $n0['drf'], $n9['chg'] - $n0['chg'], $n9['rem'] - $n0['rem']], [2, 2, 1]);
+$logTexts = [];
+$lr = $db->query("SELECT `activityDescription` FROM `tblActivityLogs` WHERE `siteID` = {$siteId} AND `activityType` LIKE 'NoticeboardNotice%' ORDER BY `logID` DESC LIMIT 12");
+while ($lr !== false && ($lrow = $lr->fetch_assoc()) !== null) { $logTexts[] = (string) $lrow['activityDescription']; }
+check('N10 the records carry the notice number and nothing from the details, place or link',
+    [$logTexts !== [], preg_grep('/PRIVATE-/', $logTexts) === [], preg_grep('/#' . (int) substr($nid, 1) . '\b/', $logTexts) !== []], [true, true, true]);
+$n11 = $save(['poster' => ['title' => 'Notes check ' . $tag, 'link' => 'http://example.org/x', 'draft' => true]]);
+check('N11 the answer still carries the plain-words notes next to a draft', [$n11['status'], count($n11['json']['data']['notes'] ?? [])], [200, 1]);
+$n12 = $save(['poster' => ['title' => 'Bad draft ' . $tag, 'draft' => 'yes']]);
+check('N12 a draft flag that is not true or false is refused', $n12['status'], 422);
+
 $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

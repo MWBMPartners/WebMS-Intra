@@ -31,6 +31,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ApiResponse;
+use Portal\Core\Logger;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardMedia;
@@ -184,6 +185,20 @@ if ($board !== null) {
 // 📝 The picture description and details have columns only once migration 496 has run (the readers use the same test).
 $hasExtra = $values !== null && NoticeboardBoards::ready($db) === true;
 
+// 📝 #1257 (B2, item 26): "Save as draft". `draft` is read only when the post carries it, so a save from a client that does
+//    not know it (an API key, an older page) leaves a notice exactly as published or as drafted as it was. A draft is left
+//    out by the one live rule on every surface (NoticeboardSchedule::liveRows), so nothing here needs to hide it.
+$draft = null;
+if ($hasExtra === true && is_array($body['poster'] ?? null) === true && array_key_exists('draft', $body['poster']) === true) {
+    if (is_bool($body['poster']['draft']) === false) {
+        ApiResponse::error('The draft setting must be true or false.', 422);
+    }
+    $draft = $body['poster']['draft'] === true;
+}
+// The notice's title as it was when this request found it, for the activity line of a removal (see the log below).
+$wasTitle = '';
+$wasDraft = false;
+
 App::beginTransaction();
 $savedId = 0;
 $refuse  = null;
@@ -194,7 +209,7 @@ try {
         //    is part of the look: another organisation's number is "not on this
         //    board", exactly like a number that does not exist.
         $lock = $db->prepare(
-            'SELECT `isDeleted`, `revision`' . ($board !== null ? ', `scheduleType`, `eventID`' : '') . ' FROM `tblNoticeboardPosters` '
+            'SELECT `isDeleted`, `revision`, `title`' . ($board !== null ? ', `scheduleType`, `eventID`, `isDraft`' : '') . ' FROM `tblNoticeboardPosters` '
             . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' FOR UPDATE'
         );
         $lock->bind_param('ii' . $boardTypes, $posterId, $siteId, ...$boardParams);
@@ -202,6 +217,8 @@ try {
         $current = $lock->get_result()->fetch_assoc();
         $lock->close();
 
+        $wasTitle = (string) ($current['title'] ?? '');
+        $wasDraft = (int) ($current['isDraft'] ?? 0) === 1;
         if ($current === null) {
             $refuse = ['That notice is not on this board.', 404];
         } elseif ((int) $current['isDeleted'] === 1) {
@@ -274,6 +291,12 @@ try {
                 }
             }
         }
+        // 📝 Draft or published, only when the post said which.
+        if ($draft !== null) {
+            $sets[]  = '`isDraft` = ?';
+            $types  .= 'i';
+            $args[]  = $draft === true ? 1 : 0;
+        }
         array_push($sets, '`location` = ?', '`link` = ?', '`mediaType` = ?', '`mediaUrl` = ?', '`canvaUrl` = ?', '`thumbUrl` = ?',
             '`colorIndex` = ?', '`aspect` = ?', '`useSerif` = ?', '`showOverlay` = ?', '`updatedByID` = ?', '`revision` = `revision` + 1');
         $types .= 'ssssssisiii';
@@ -319,6 +342,11 @@ try {
             $boardCol .= ', `' . $col . '`';
             $boardVal .= ',?';
         }
+        if ($draft !== null) {
+            // A new notice saved as a draft is born hidden from readers (the column's own default is published).
+            $boardCol .= ', `isDraft`';
+            $boardVal .= ',?';
+        }
         $ins = $db->prepare(
             'INSERT INTO `tblNoticeboardPosters` '
             . '(`siteID`, `title`, `kicker`, `category`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, '
@@ -340,6 +368,10 @@ try {
         foreach ($extraCols as $col) {
             $insParams[] = $col === 'details' && $values[$col] === '' ? null : $values[$col];
             $insTypes   .= 's';
+        }
+        if ($draft !== null) {
+            $insParams[] = $draft === true ? 1 : 0;
+            $insTypes   .= 'i';
         }
         $ins->bind_param($insTypes, ...$insParams);
         $ins->execute();
@@ -366,6 +398,33 @@ if ($values !== null) {
     //    row with the notice's number so the clean-up can tell "attached" from
     //    "abandoned". No-op for outside addresses, Canva and text notices.
     NoticeboardMedia::linkToPoster($siteId, $savedId, (string) $values['image']);
+}
+
+// 🧾 #1257 (B2, item 2): who added, changed, removed or drafted a notice. Fixed words, the notice's number, its board's
+//    number and its TITLE only — the organisation's own label for the notice (D-138), cut to 60 characters with line breaks
+//    folded to spaces — never the details, the place, the link or anything else typed into it. After the commit, so a refused
+//    request is never logged as done; Logger::activity() never throws.
+$logBoard = $board !== null ? ' on board #' . (int) $board['boardID'] : '';
+$logTitle = static function (string $t): string {
+    $t = trim((string) preg_replace('/\s+/u', ' ', $t));
+    return mb_strlen($t) > 60 ? mb_substr($t, 0, 59) . '…' : $t;
+};
+if ($values === null) {
+    $titleWords = $logTitle($wasTitle);
+    Logger::activity('NoticeboardNoticeRemoved', 'Notice #' . $savedId . ($titleWords !== '' ? ' “' . $titleWords . '”' : '') . $logBoard . ' removed.', $userId);
+} else {
+    $titleWords = $logTitle((string) $values['title']);
+    if ($draft === true) {
+        $logType = 'NoticeboardNoticeDrafted';
+        $logVerb = $posterId === null ? 'added as a draft' : 'saved as a draft';
+    } elseif ($posterId === null) {
+        $logType = 'NoticeboardNoticeAdded';
+        $logVerb = 'added';
+    } else {
+        $logType = 'NoticeboardNoticeChanged';
+        $logVerb = ($draft === false && $wasDraft === true) ? 'published' : 'changed';
+    }
+    Logger::activity($logType, 'Notice #' . $savedId . ($titleWords !== '' ? ' “' . $titleWords . '”' : '') . $logBoard . ' ' . $logVerb . '.', $userId);
 }
 
 // 🗑️ #363 — clear out uploads nobody needs any more. AFTER the commit, and

@@ -24,8 +24,9 @@
  *   G. A page with NO key tag at all neither writes nor erases (pages that draw
  *      their own head must not wipe a member's drafts).
  *   H. A draft altered on disk, or older than seven days, is erased not restored.
- *   I. The warning: silent when nothing changed, silent when a change is undone,
- *      raised after a change, silent once the form is being sent.
+ *   I. The warning: silent when nothing changed, silent when a change is undone, 
+ *      raised after a change, silent once the form is being sent. A scripted screen
+ *      (the noticeboard) raises the same warning through window.PortalWarnUnsaved (#1257).
  *
  * WHAT IT CANNOT SHOW: that header.php prints the key only for a signed-in,
  * non-kiosk session (tools/form-keep-selftest.php drives that over HTTP); that
@@ -292,6 +293,15 @@ async function main() {
         await b.evaluate('var s = document.querySelector("[name=subject]"); s.value = "y"; document.getElementById("f").addEventListener("submit", function(e){ e.preventDefault(); }, true);' +
             'document.getElementById("f").dispatchEvent(new Event("submit", {cancelable:true}));');
         check('I4 silent once the form is being sent', await b.evaluate(warn), false);
+
+        // #1257 B2: a scripted screen (the noticeboard) raises the same warning through window.PortalWarnUnsaved.
+        await b.goto(P('none'));
+        check('I5 the scripted-warning hook exists and starts quiet', await b.evaluate('return [typeof window.PortalWarnUnsaved, window.PortalWarnUnsaved.any()];'), ['object', false]);
+        check('I5b silent before a screen says it has unsaved work', await b.evaluate(warn), false);
+        await b.evaluate('window.PortalWarnUnsaved.set("noticeboard", true);');
+        check('I5c raised while a scripted screen holds unsaved work', [await b.evaluate(warn), await b.evaluate('return window.PortalWarnUnsaved.any();')], [true, true]);
+        await b.evaluate('window.PortalWarnUnsaved.set("noticeboard", false);');
+        check('I5d silent again once that screen says it is clean', await b.evaluate(warn), false);
 
         check('Z not one uncaught exception or console error in the whole run', b.errors, []);
     } finally {

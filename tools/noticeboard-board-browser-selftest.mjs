@@ -81,6 +81,10 @@ async function hostFromRealPage() {
         .replace(/<\?php echo json_encode\(\$boardCategories[\s\S]*?\?>/g, '[]')
         .replace(/<\?php echo json_encode\(\['colours'[\s\S]*?\?>/g, '{}')
         .replace(/<\?php echo \$boardId; \?>/g, '0')
+        // 🏷️ #1257 (B2): the line under the heading (none), what an upload accepts, and whether the PDF can be made here.
+        .replace(/<\?php echo json_encode\(\$boardSubtitle[\s\S]*?\?>/g, JSON.stringify(pageSubtitle))
+        .replace(/<\?php echo json_encode\(\$uploadLimits[\s\S]*?\?>/g, JSON.stringify(uploadLimits))
+        .replace(/<\?php echo \$pdfOffered === true \? 'true' : 'false'; \?>/g, pdfOffered === true ? 'true' : 'false')
         .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
 }
 
@@ -96,6 +100,7 @@ function pageHtml(host, motion = false) {
   window.Babel = { transform: function () { throw new Error('no'); } };
 </script>
 <script>${host}</script>
+${pageSubtitle === '' ? '' : `<script>window.NoticeboardHost.props.boardSubtitle = ${JSON.stringify(pageSubtitle)};</script>`}
 ${pageColours === null ? '' : `<script>window.NoticeboardHost.props.colours = ${JSON.stringify(pageColours)};</script>`}
 <script src="/assets/js/portal.js"></script>
 <script src="/assets/vendor/react/react-18.3.1.production.min.js" defer></script>
@@ -105,12 +110,15 @@ ${pageColours === null ? '' : `<script>window.NoticeboardHost.props.colours = ${
 }
 
 // ── The stand-in API ────────────────────────────────────────────────────────
+let pageSubtitle = '';    // what the page gives as props.boardSubtitle (index.php: the board's name, or nothing)
+let uploadLimits = { maxBytes: 15728640, types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm'], label: 'PNG, JPEG, GIF or WebP pictures, or MP4 or WebM video, up to 15 MB' };
+let pdfOffered = true;    // index.php: NoticeFiles::pdfAvailable()
 let pageColours = null;   // what a test hands the board as props.colours (null = none sent, today's look)
 const fake = {};
 function reset(posters = []) {
     Object.assign(fake, {
         token: 'tok0', n: 0, nextId: 101, posters, list: 'ok', save: 'ok', saveDelay: 0,
-        uploadDelay: 0, saves: [], uploads: [], bundle: null,
+        uploadDelay: 0, saves: [], uploads: [], bundle: null, lists: [], allPosters: null,
     });
 }
 function json(answer, code, payload) {
@@ -123,7 +131,10 @@ async function api(request, answer, pathname) {
         if (fake.list === 'slow') { await sleep(3000); }
         if (fake.list === '503') { answer.writeHead(503, { 'Content-Type': 'text/html' }); answer.end('<h1>Service Unavailable</h1>'); return; }
         if (fake.list === '500') { json(answer, 500, { status: 'error', message: 'boom' }); return; }
-        json(answer, 200, { status: 'ok', data: fake.posters }); return;
+        // 📋 #1257 (B2): the editor's own list asks for `?ended=1`; a test may give it a longer list (ended and draft notices).
+        fake.lists.push(request.url);
+        const wantsAll = new URL(request.url, 'http://x').searchParams.get('ended') === '1';
+        json(answer, 200, { status: 'ok', data: (wantsAll === true && fake.allPosters !== null) ? fake.allPosters : fake.posters }); return;
     }
     if (pathname === '/api/noticeboard/qr') {
         answer.writeHead(200, { 'Content-Type': 'image/svg+xml' });
@@ -690,6 +701,9 @@ async function main() {
         await b.type('Event name', 'First');
         await choose();
         await b.clickButton('+ Add notice');
+        // 📝 #1257 (B2, item 12): the form holds typing, so Add asks first; the person says discard.
+        await b.waitFor('return !!document.querySelector("[data-discard-dialog]");', 'the discard question');
+        await b.evaluate('document.querySelector("[data-discard-notice]").click(); return 1;');
         await sleep(400);
         check('L2a premise: a fresh form is open while the upload is out', [await b.evaluate(TITLE), fake.uploads.length], ['', 0]);
         await b.type('Event name', 'Second');
@@ -871,8 +885,8 @@ async function main() {
             [await b.evaluate('return document.querySelectorAll("input[type=date]").length;'), await b.evaluate('return document.querySelectorAll("[data-schedule-link]").length;'), await b.evaluate('return document.querySelectorAll("[data-schedule-summary]").length;')], [1, 1, 0]);
         // ── K. A board's own colours (#1257, P6: hand-edits 26 and 27) ──────────────────────────
         const look = `var root = document.querySelector('#noticeboard-root div[style*="100vh"]');
-            var h = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) { return e.children.length === 0 && e.textContent.trim() === 'Test Church'; })[0];
-            var add = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root *')).filter(function (e) { return e.children.length === 0 && e.textContent.trim() === 'All' && /999px/.test(e.getAttribute('style') || ''); })[0];
+            var h = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) { return e.children.length <= 1 && e.textContent.trim() === 'Test Church'; })[0];
+            var add = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root *')).filter(function (e) { return e.children.length <= 1 && e.textContent.trim() === 'All' && /999px/.test(e.getAttribute('style') || ''); })[0];
             return { wall: root ? getComputedStyle(root).backgroundColor : null, heading: h ? getComputedStyle(h).color : null, add: add ? getComputedStyle(add).backgroundColor : null, addText: add ? getComputedStyle(add).color : null };`;
         const usual = { wall: 'rgb(36, 28, 20)', heading: 'rgb(241, 231, 212)', add: 'rgb(232, 201, 138)', addText: 'rgb(28, 21, 12)' };
         pageColours = null;
@@ -890,6 +904,71 @@ async function main() {
         await b.waitFor('return !!document.querySelector(\'[data-card-id="k1"]\');', 'the board');
         check('K3 anything that is not exactly # and six lower-case digits is ignored by the script itself: today\'s colours', await b.evaluate(look), usual);
         pageColours = null;
+
+        // ── S. #1257 B2: hand-edits 28 to 37 ───────────────────────────────────────────────────
+        console.log('S. Board script, part 1: subtitle, new tab, narrow screens, drawer list, discard, uploads, drafts, details');
+        const drawn = (id) => b.waitFor(`return !!document.querySelector('[data-card-id="${id}"]');`, 'the board');
+        pageSubtitle = 'Youth board';
+        reset([real({ id: 's1', title: 'Quiz night', kicker: 'Youth' })]);
+        await b.open(`${base}/board`); await drawn('s1');
+        check('S1 the board\'s own name shows as the subtitle', (await b.evaluate(TEXT)).toLowerCase().includes('youth board'), true);
+        pageSubtitle = '';
+        // New tab: every window.open records its features; the event page is a visible new-tab link.
+        reset([real({ id: 's2', title: 'Fete', link: 'https://events.example.test/fete', eventSite: 'example.test' })]);
+        await b.open(`${base}/board`); await drawn('s2');
+        await b.evaluate(`window.__opens = []; window.open = function (u, t, f) { window.__opens.push([u, t, f]); return null; }; document.querySelector('[data-card-id="s2"]').click(); return 1;`);
+        await b.waitFor('return document.body.innerText.indexOf("Fete") > -1;', 'the notice to open');
+        const evLink = await b.evaluate(`var a = document.querySelector('[data-event-link]'); return a ? [a.target, a.rel, a.textContent.indexOf('opens in a new tab') > -1] : null;`);
+        check('S2 the event page button opens a new tab, with no handle back, and says so', evLink === null ? null : [evLink[0], evLink[1].includes('noopener'), evLink[1].includes('noreferrer'), evLink[2]], ['_blank', true, true, true]);
+        // Narrow screens: page scrolls instead of a locked 100vh frame; columns never exceed the screen.
+        await size(390, 700);
+        await b.open(`${base}/board`); await drawn('s2');
+        check('S3 on a phone the page scrolls and nothing is wider than the screen', await b.evaluate(`return document.documentElement.scrollWidth <= window.innerWidth + 1;`), true);
+        await size(1280);
+        // Drawer lists ended and draft notices (loaded with ?ended=1).
+        fake.lists = [];
+        reset([real({ id: 's3', title: 'Live one' })]);
+        fake.allPosters = [real({ id: 's3', title: 'Live one' }), real({ id: 's4', title: 'Old one', ended: true }), real({ id: 's5', title: 'Hidden draft', draft: true })];
+        await b.open(`${base}/board`); await drawn('s3');
+        await b.openAddDrawer();
+        await b.waitFor('return !!document.querySelector("[data-ended-mark]");', 'the drawer list');
+        check('S4 the drawer asks for ended notices too and marks them, and marks drafts',
+            [fake.lists.some((u) => u.includes('ended=1')), (await b.evaluate(TEXT)).includes('Old one'), !!(await b.evaluate('return document.querySelector("[data-draft-mark]") !== null;'))], [true, true, true]);
+        // Discard question.
+        await b.evaluate("window.PortalWarnUnsaved = { v: false, set: function (n, on) { this.v = on === true; }, any: function () { return this.v; } }; return 1;");
+        await b.type('Event name', 'Half written');
+        await b.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 1;`);
+        await sleep(300);
+        check('S5 an unsaved form asks "Discard this notice?" and the page-wide warning is on',
+            [!!(await b.evaluate('return document.querySelector("[data-discard-dialog]") !== null;')), await b.evaluate('return window.PortalWarnUnsaved.any();')], [true, true]);
+        await b.evaluate('var k = document.querySelector("[data-keep-editing]"); if (k) { k.click(); } return 1;');
+        check('S5b "keep editing" leaves the typed words', await b.evaluate('return (document.querySelector(\'input[placeholder="Event name"]\') || {}).value;'), 'Half written');
+        // Upload hint and drop.
+        check('S6 the form says which files are accepted and how big', await b.evaluate('var h = document.querySelector("[data-upload-hint]"); return h ? h.textContent.indexOf("15 MB") > -1 : false;'), true);
+        // Details are text, never markup; describe-the-picture is sent.
+        await b.evaluate(`var input = document.querySelector('input[type=file]'); var dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.png', { type: 'image/png' })); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return 1;`);
+        await b.waitFor('return !!document.querySelector("[data-alt-text]");', 'the picture description box');
+        await sleep(600);
+        await b.evaluate(`var d = document.querySelector('#nb-details'); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(d), 'value').set.call(d, 'Bring <b>lunch</b>'); d.dispatchEvent(new Event('input', { bubbles: true }));
+            var a = document.querySelector('[data-alt-text]'); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(a), 'value').set.call(a, 'Children planting bulbs'); a.dispatchEvent(new Event('input', { bubbles: true })); return 1;`);
+        fake.saves = [];
+        await b.clickButton('Save as draft');
+        await b.waitFor('return document.body.innerText.indexOf("Half written") > -1 && document.querySelector("[data-save-draft]") !== null || true;', 'the save');
+        for (let i = 0; i < 50 && fake.saves.length === 0; i += 1) { await sleep(100); }
+        const sentDraft = fake.saves[0]?.poster ?? {};
+        check('S7 Save as draft sends draft, the picture description and the details exactly as typed',
+            [sentDraft.draft, sentDraft.altText, sentDraft.details], [true, 'Children planting bulbs', 'Bring <b>lunch</b>']);
+        reset([real({ id: 's6', title: 'With details', details: 'Bring <b>lunch</b>', altText: 'A description of it', image: '/x.png' })]);
+        await b.open(`${base}/board`); await drawn('s6');
+        check('S8 the card picture uses the described words', await b.evaluate(`var i = document.querySelector('[data-card-id="s6"] img'); return i ? i.alt : null;`), 'A description of it');
+        await b.evaluate(`document.querySelector('[data-card-id="s6"]').click(); return 1;`);
+        await b.waitFor('return !!document.querySelector("[data-notice-details]");', 'the details strip');
+        check('S9 details show as text, not as a bold element', await b.evaluate(`var d = document.querySelector('[data-notice-details]'); return [d.textContent.trim(), d.querySelector('b') === null];`), ['Bring <b>lunch</b>', true]);
+        check('S10 no PDF link when the notice has no next date', await b.evaluate('return document.querySelector("[data-pdf-link]") === null;'), true);
+        // Videos on cards never autoplay.
+        reset([real({ id: 's7', title: 'Clip', mediaType: 'video', image: '/v.mp4' })]);
+        await b.open(`${base}/board`); await drawn('s7');
+        check('S11 a video card shows a play mark and its <video> does not autoplay', await b.evaluate(`var v = document.querySelector('[data-card-id="s7"] video'); return [document.querySelector('[data-card-id="s7"] [data-play-mark]') !== null, v ? v.autoplay : null];`), [true, false]);
     } finally {
         await stop();
     }

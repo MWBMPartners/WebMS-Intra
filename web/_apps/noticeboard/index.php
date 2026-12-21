@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\NoticeFiles;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardColours;
 use Portal\Core\NoticeboardVideo;
@@ -69,6 +70,23 @@ if ($boardId > 0) {
 $boardColours = NoticeboardColours::propsFor($board);
 // 📺 #1257 P5: who may put the board on a website or screen.
 $mayShare = $board !== null && NoticeboardBoards::mayManage($mysqli, $viewerId, $siteIdNow, $board) === true;
+// 🏷️ #1257 (B2, item 5): the line under the board's heading is the board's own name (the demo wording "What's on · pinned
+//    this week" was a claim nothing made true). Nothing when the name only repeats the heading, or before boards exist.
+$orgNameNow    = (string) (Site::branding('name') ?? 'Community Noticeboard');
+$boardSubtitle = ($board !== null && mb_strtolower(trim((string) $board['name'])) !== mb_strtolower(trim($orgNameNow))) ? trim((string) $board['name']) : '';
+// 📎 #1257 (B2, item 13): what an upload may be, said BEFORE a file is chosen. The words come from the same two things the
+//    upload handler enforces (its own list of types and the `noticeboard.upload.maxBytes` setting, 15 MB when unset).
+$uploadMax = (int) App::settings('noticeboard.upload.maxBytes');
+if ($uploadMax <= 0) {
+    $uploadMax = 15728640;
+}
+$uploadLimits = [
+    'maxBytes' => $uploadMax,
+    'types'    => ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm'],
+    'label'    => 'PNG, JPEG, GIF or WebP pictures, or MP4 or WebM video, up to ' . (string) round($uploadMax / 1048576, 1) . ' MB',
+];
+// 📄 #1257 (B2): the members' PDF link is offered only where the PDF can be made (dompdf is uploaded); otherwise the address would answer 404.
+$pdfOffered = NoticeFiles::pdfAvailable() === true;
 $pageTitle   = 'Noticeboard';
 $pageSection = 'noticeboard';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Noticeboard' => ''];
@@ -123,6 +141,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     // 🏷️ The board's heading is the organisation's own name, not a demo title.
     props: Object.assign(<?php echo json_encode(['colours' => $boardColours], JSON_HEX_TAG | JSON_HEX_AMP | JSON_FORCE_OBJECT); ?>, {
         boardTitle: <?php echo json_encode((string) (Site::branding('name') ?? 'Community Noticeboard'), JSON_HEX_TAG | JSON_HEX_AMP); ?>,
+        // 🏷️ #1257 (B2, item 5): the board's own name, or nothing (an empty string is kept: it does not fall back to the demo line).
+        boardSubtitle: <?php echo json_encode($boardSubtitle, JSON_HEX_TAG | JSON_HEX_AMP); ?>,
         // The board's footer. Privacy is the portal's own page; Contact is the
         // support address, and is left out where none has been set.
         privacyUrl: <?php echo json_encode(Site::url('privacy'), JSON_HEX_TAG | JSON_HEX_AMP); ?>,
@@ -131,6 +151,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             echo json_encode(filter_var($supportEmail, FILTER_VALIDATE_EMAIL) !== false ? 'mailto:' . $supportEmail : '', JSON_HEX_TAG | JSON_HEX_AMP);
         ?>
     }),
+
+    // 📎 #1257 (B2, item 13): what the upload accepts (the bundle says it beside the picker, checks a chosen, dropped or pasted file against it, and the server still decides).
+    uploadLimits: <?php echo json_encode($uploadLimits, JSON_HEX_TAG | JSON_HEX_AMP); ?>,
+    // 📄 #1257 (B2): true only where the one-page PDF can be made here (NoticeFiles::pdfAvailable()).
+    pdfAvailable: <?php echo $pdfOffered === true ? 'true' : 'false'; ?>,
 
     // ⏱️ How long one request may take before the person is told it did not
     //    answer. Exposed only so the browser test can shorten it; nothing else
@@ -162,25 +187,43 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     load: async function () {
       var host = window.NoticeboardHost;
       host.notice('noticeboard-load', 'secondary', 'Loading the noticeboard…');
-      var ctl = new AbortController();
-      var timer = setTimeout(function () { ctl.abort(); }, host.timeoutMs);
       try {
-        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/list'); ?><?php echo $boardQuery; ?>', { credentials: 'same-origin', signal: ctl.signal });
-        if (r.ok !== true) { throw new Error('error ' + r.status); }
-        const j = await r.json();
-        if (!j || !Array.isArray(j.data)) { throw new Error('unexpected answer'); }
+        const list = await host.fetchList('');
         host.notice('noticeboard-load', 'secondary', '');
         // #1257: remember, per notice, the address the SERVER chose to share it at.
         host.shares = {};
-        j.data.forEach(function (n) {
+        list.forEach(function (n) {
           if (n && typeof n.id === 'string' && n.share && typeof n.share.url === 'string' && n.share.url !== '') {
             host.shares[n.id] = { url: n.share.url, isPublic: n.share.isPublic === true };
           }
         });
-        return j.data;
+        return list;
       } catch (e) {
         host.notice('noticeboard-load', 'danger', 'The noticeboard could not be loaded just now. Reload the page to try again.');
         throw e;
+      }
+    },
+
+    // 📋 #1257 (B2, item 11): EVERY notice of this board for the editor's list, the ended ones too (the list address's
+    //    `?ended=1`, which the server honours only for this board's managers). Quiet: it never shows the loading line, and it
+    //    THROWS when it cannot, so the editor falls back to the filtered wall list instead of showing an empty one.
+    loadAll: function () {
+      return window.NoticeboardHost.fetchList('ended=1');
+    },
+
+    // The one GET of the list address (`extra` is an extra query part such as 'ended=1'); throws on any failure.
+    fetchList: async function (extra) {
+      var host = window.NoticeboardHost;
+      var ctl = new AbortController();
+      var timer = setTimeout(function () { ctl.abort(); }, host.timeoutMs);
+      try {
+        var q = '<?php echo $boardQuery; ?>';
+        if (extra !== '') { q += (q === '' ? '?' : '&') + extra; }
+        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/list'); ?>' + q, { credentials: 'same-origin', signal: ctl.signal });
+        if (r.ok !== true) { throw new Error('error ' + r.status); }
+        const j = await r.json();
+        if (!j || !Array.isArray(j.data)) { throw new Error('unexpected answer'); }
+        return j.data;
       } finally {
         clearTimeout(timer);
       }
@@ -207,6 +250,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       var m = /^p(\d{1,9})$/.exec(String(id));
       if (!m || window.NoticeboardHost.isAdmin !== true) { return ''; }
       return '<?php echo Router::urlForScript('noticeboard/schedule'); ?>?notice=' + m[1];
+    },
+
+    // 📄 #1257 (B2): where the signed-in member's one-page PDF of a notice is, or '' when it cannot be made here
+    //    (dompdf is not uploaded: the address would answer 404, so it is not offered).
+    pdfUrl: function (id) {
+      var m = /^p(\d{1,9})$/.exec(String(id));
+      if (!m || window.NoticeboardHost.pdfAvailable !== true) { return ''; }
+      return '<?php echo Router::urlForScript('noticeboard/pdf'); ?>?notice=' + m[1];
     },
 
     // 🔑 #1141 / #768: the form token is replaced by the server on every accepted
@@ -286,6 +337,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         if (typeof res.data.notice === 'string' && res.data.notice !== '') {
           host.notice('noticeboard-picture-note', 'warning', res.data.notice);
         }
+        // 📝 #1257 (B2): what the save tidied for the manager (an http:// link made https://), in plain words, shown as a line above the board.
+        var notes = Array.isArray(res.data.notes) ? res.data.notes.filter(function (n) { return typeof n === 'string' && n !== ''; }) : [];
+        host.notice('noticeboard-save-notes', 'info', notes.join(' '));
         return { ok: true, poster: res.data.poster, clientId: res.data.clientId };
       });
     },

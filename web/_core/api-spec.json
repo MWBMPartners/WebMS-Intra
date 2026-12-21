@@ -823,6 +823,10 @@
           "details": {
             "type": "string",
             "description": "Longer plain-text details about the notice, at most 2000 characters (longer is refused with 422); line breaks are kept. Leave the key out to keep what is stored; send an empty string to clear it. Needs the noticeboard upgrade to have been run; before that it is ignored."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "true = keep the notice as a draft: managers see it, with a \"Draft\" mark, and nobody else does (readers, the public page and the foyer screen never list a draft). false = publish it. Leave the key out to keep it as it was. Anything but true or false is refused with 422. Needs the noticeboard upgrade to have been run; before that it is ignored."
           }
         }
       },
