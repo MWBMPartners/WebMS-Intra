@@ -587,6 +587,47 @@ $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = 
 $db->query("DELETE FROM `tblNoticeboardPosters` WHERE `boardID` = {$byouth}");
 $db->query("DELETE FROM `tblNoticeboards` WHERE `boardID` = {$byouth}");
 
+echo "M. Link length after the https upgrade, picture description, details and the save's notes (#1257 B1)\n";
+$pad = static fn (string $head, int $total): string => $head . str_repeat('a', $total - strlen($head));
+// 1023 characters as typed with http:// are 1024 once upgraded: they fit the column, and the manager is told.
+$m1 = $save(['poster' => ['title' => 'Long link ' . $tag, 'link' => $pad('http://example.org/', 1023)]]);
+check('M1 an http:// link that is 1024 long once upgraded is stored', [$m1['status'], strlen((string) ($m1['json']['data']['poster']['link'] ?? ''))], [200, 1024]);
+check('M2 the answer names the change in plain words, as a list', [count($m1['json']['data']['notes'] ?? []), str_contains((string) ($m1['json']['data']['notes'][0] ?? ''), 'changed to https://')], [1, true]);
+$before = $everyRow();
+// 1024 typed with http:// become 1025: refused with the reason (never a database error), nothing written.
+$m3 = $save(['poster' => ['title' => 'Too long link ' . $tag, 'link' => $pad('http://example.org/', 1024)]]);
+check('M3 an http:// link that is 1025 long once upgraded is refused with 422 and the reason', [$m3['status'], $m3['json']['message'] ?? null], [422, 'The link is too long: at most 1024 characters.']);
+check('M4 and nothing was written', $everyRow(), $before);
+$m5 = $save(['poster' => ['title' => 'Plain ' . $tag, 'link' => 'https://example.org/ok']]);
+check('M5 a link needing no change comes back with an empty list of notes', [$m5['status'], $m5['json']['data']['notes'] ?? null], [200, []]);
+
+$mid  = (string) ($m5['json']['data']['poster']['id'] ?? '');
+$text = "Line one <b>bold</b> & \"quoted\"\nLine two";
+$m6 = $save(['poster' => ['id' => $mid, 'revision' => 1, 'title' => 'Plain ' . $tag, 'altText' => 'Two children <i>planting</i> bulbs', 'details' => $text]]);
+$mp = $m6['json']['data']['poster'] ?? [];
+check('M6 the description and details are stored and handed back exactly as typed (text, never HTML)', [$m6['status'], $mp['altText'] ?? null, $mp['details'] ?? null], [200, 'Two children <i>planting</i> bulbs', $text]);
+$stored = $db->query('SELECT `altText`, `details` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($mid, 1))->fetch_assoc();
+check('M7 the same two values are in the database', [$stored['altText'], $stored['details']], ['Two children <i>planting</i> bulbs', $text]);
+$ml = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+$listedOne = array_values(array_filter($ml['data'] ?? [], static fn (array $o): bool => ($o['id'] ?? '') === $mid))[0] ?? [];
+check('M8 the list carries them too', [$listedOne['altText'] ?? null, $listedOne['details'] ?? null], ['Two children <i>planting</i> bulbs', $text]);
+$m9 = $save(['poster' => ['id' => $mid, 'revision' => 2, 'title' => 'Plain renamed ' . $tag]]);
+check('M9 a save from a form that does not send them leaves them alone', [$m9['json']['data']['poster']['altText'] ?? null, $m9['json']['data']['poster']['details'] ?? null], ['Two children <i>planting</i> bulbs', $text]);
+$before = $everyRow();
+$m10 = $save(['poster' => ['id' => $mid, 'revision' => 3, 'title' => 'x', 'altText' => str_repeat('a', 256)]]);
+check('M10 a description of 256 characters is refused with 422 and nothing written', [$m10['status'], $everyRow()], [422, $before]);
+$m11 = $save(['poster' => ['id' => $mid, 'revision' => 3, 'title' => 'x', 'details' => str_repeat('a', 2001)]]);
+check('M11 details of 2001 characters are refused with 422 and nothing written', [$m11['status'], $everyRow()], [422, $before]);
+$m12 = $save(['poster' => ['id' => $mid, 'revision' => 3, 'title' => 'Plain renamed ' . $tag, 'altText' => str_repeat('é', 255), 'details' => str_repeat('d', 2000)]]);
+check('M12 the longest allowed values are stored (255 and 2000 characters)', [$m12['status'], mb_strlen((string) ($m12['json']['data']['poster']['altText'] ?? '')), mb_strlen((string) ($m12['json']['data']['poster']['details'] ?? ''))], [200, 255, 2000]);
+$m13 = $save(['poster' => ['id' => $mid, 'revision' => 4, 'title' => 'Plain renamed ' . $tag, 'altText' => '', 'details' => '']]);
+$empty = $db->query('SELECT `altText`, `details` IS NULL AS `n` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($mid, 1))->fetch_assoc();
+check('M13 empty values clear them (the details to none)', [$m13['status'], $empty['altText'], (int) $empty['n']], [200, '', 1]);
+$m14 = $save(['poster' => ['title' => 'Fresh with words ' . $tag, 'altText' => 'A hall', 'details' => 'Bring a dish']]);
+check('M14 a NEW notice can carry them too', [$m14['status'], $m14['json']['data']['poster']['altText'] ?? null, $m14['json']['data']['poster']['details'] ?? null], [200, 'A hall', 'Bring a dish']);
+$m15 = $save(['poster' => ['title' => 'Bad text ' . $tag, 'altText' => ['a']]]);
+check('M15 a description that is not text is refused with 422', $m15['status'], 422);
+
 $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

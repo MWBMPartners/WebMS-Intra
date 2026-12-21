@@ -47,10 +47,10 @@ final class NoticeFiles
     /** The largest picture that goes into a PDF (bytes): bigger ones are left out rather than slow the page. */
     private const MAX_PICTURE_BYTES = 3_000_000;
 
-    /** The columns a notice file reads: the board's own, plus the picture description and the details. */
+    /** The columns a notice file reads: the board's own, which already include the picture description and the details. */
     public static function columns(\mysqli $db): string
     {
-        return NoticeboardPosters::columnsFor($db) . (NoticeboardBoards::ready($db) === true ? ', `altText`, `details`' : '');
+        return NoticeboardPosters::columnsFor($db);
     }
 
     /**

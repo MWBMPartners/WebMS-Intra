@@ -181,6 +181,9 @@ if ($board !== null) {
     $boardParams = $bw['params'];
 }
 
+// 📝 The picture description and details have columns only once migration 496 has run (the readers use the same test).
+$hasExtra = $values !== null && NoticeboardBoards::ready($db) === true;
+
 App::beginTransaction();
 $savedId = 0;
 $refuse  = null;
@@ -259,6 +262,18 @@ try {
                 }
             }
         }
+        // 📝 #1257 (B1): the picture's description and the details, only when the post carried them (judge() leaves
+        //    the key out otherwise, so a save from a form that does not know them keeps what is stored) and only
+        //    once the storage has them (the same test the readers use).
+        if ($hasExtra === true) {
+            foreach (['altText', 'details'] as $col) {
+                if (array_key_exists($col, $v) === true) {
+                    $sets[]  = '`' . $col . '` = ?';
+                    $types  .= 's';
+                    $args[]  = $col === 'details' && $v[$col] === '' ? null : $v[$col];
+                }
+            }
+        }
         array_push($sets, '`location` = ?', '`link` = ?', '`mediaType` = ?', '`mediaUrl` = ?', '`canvaUrl` = ?', '`thumbUrl` = ?',
             '`colorIndex` = ?', '`aspect` = ?', '`useSerif` = ?', '`showOverlay` = ?', '`updatedByID` = ?', '`revision` = `revision` + 1');
         $types .= 'ssssssisiii';
@@ -291,6 +306,19 @@ try {
         // Every new notice names its board by number, never empty (D-268); before migration 496 there is no such column.
         $boardCol = $board === null ? '' : ', `boardID`';
         $boardVal = $board === null ? '' : ',?';
+        // The picture's description and the details (#1257 B1), once the storage has them and the post carried them.
+        $extraCols = [];
+        if ($hasExtra === true) {
+            foreach (['altText', 'details'] as $col) {
+                if (array_key_exists($col, $values) === true) {
+                    $extraCols[] = $col;
+                }
+            }
+        }
+        foreach ($extraCols as $col) {
+            $boardCol .= ', `' . $col . '`';
+            $boardVal .= ',?';
+        }
         $ins = $db->prepare(
             'INSERT INTO `tblNoticeboardPosters` '
             . '(`siteID`, `title`, `kicker`, `category`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, '
@@ -308,6 +336,10 @@ try {
         if ($board !== null) {
             $insParams[] = (int) $board['boardID'];
             $insTypes   .= 'i';
+        }
+        foreach ($extraCols as $col) {
+            $insParams[] = $col === 'details' && $values[$col] === '' ? null : $values[$col];
+            $insTypes   .= 's';
         }
         $ins->bind_param($insTypes, ...$insParams);
         $ins->execute();
@@ -365,4 +397,7 @@ $answer = [
 if (isset($pictureNote) === true) {
     $answer['notice'] = $pictureNote;
 }
+// 📝 What the save changed or tidied for the manager, in plain words (for example an http:// link made https://).
+//    Always a list, empty when nothing was changed, so the board can show each one next to the notice it saved.
+$answer['notes'] = array_values(array_map('strval', $judged['notes'] ?? []));
 ApiResponse::success($answer);

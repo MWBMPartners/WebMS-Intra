@@ -636,6 +636,15 @@
             "type": "boolean",
             "description": "true = the title and details are printed over the poster's picture."
           },
+          "altText": {
+            "type": "string",
+            "example": "Children in bright coats planting bulbs by the church wall",
+            "description": "A short plain-text description of the notice's picture, for people who cannot see it. An empty string when there is none. Present once the noticeboard upgrade has been run. It is text, never HTML: show it as text."
+          },
+          "details": {
+            "type": "string",
+            "description": "Longer plain-text details about the notice (at most 2000 characters), with line breaks kept. An empty string when there are none. Present once the noticeboard upgrade has been run. It is text, never HTML: show it as text."
+          },
           "revision": {
             "type": "integer",
             "example": 3,
@@ -770,7 +779,7 @@
           },
           "link": {
             "type": "string",
-            "description": "http(s):// absolute or a root-relative (\"/…\") path only — any other scheme (e.g. javascript:) is silently stripped to empty."
+            "description": "The notice's web address, at most 1024 characters. A bare domain such as example.org has https:// added; an http:// address is changed to https:// and the answer's `notes` says so; anything else that is not a web address is refused with 422. The length is checked after those changes."
           },
           "mediaType": {
             "type": "string",
@@ -806,6 +815,14 @@
             "type": "boolean",
             "default": false,
             "description": "Which title font the poster uses: true for the editorial serif face, false for bold sans-serif. **Read loosely — any truthy value counts as true, so the text `\"false\"` would switch it ON.**"
+          },
+          "altText": {
+            "type": "string",
+            "description": "A short description of the notice's picture, for people who cannot see it. Plain text, at most 255 characters (longer is refused with 422). Leave the key out to keep what is stored; send an empty string to clear it. Needs the noticeboard upgrade to have been run; before that it is ignored."
+          },
+          "details": {
+            "type": "string",
+            "description": "Longer plain-text details about the notice, at most 2000 characters (longer is refused with 422); line breaks are kept. Leave the key out to keep what is stored; send an empty string to clear it. Needs the noticeboard upgrade to have been run; before that it is ignored."
           }
         }
       },
@@ -2840,10 +2857,17 @@
                           "nullable": true,
                           "description": "The `id` the request sent with the poster, if any, so a client can match its temporary id to the stored notice."
                         },
+                        "notes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Plain-words sentences about anything the save changed or tidied (for example a link written as http:// was changed to https://), to show the person who saved. An empty list when nothing was changed. Only on a save of a notice, not on a removal."
+                        },
                         "removed": {
                           "type": "string",
                           "example": "p42",
-                          "description": "Only on a removal: the notice that was removed. `poster` and `clientId` are then absent."
+                          "description": "Only on a removal: the notice that was removed. `poster`, `clientId` and `notes` are then absent."
                         }
                       },
                       "description": "The payload for this call. The fields below sit inside it, alongside the envelope's own `status` and `meta`."

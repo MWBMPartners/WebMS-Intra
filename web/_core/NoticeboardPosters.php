@@ -54,13 +54,16 @@ final class NoticeboardPosters
      */
     public const SCHEDULE_COLUMNS = '`boardID`, `isDraft`, `isFallback`, `showFrom`, `showUntil`, `endTime`, `isAllDay`, `scheduleRule`, `isPinned`, `sortOrder`, `eventID`, `isEventCard`';
 
+    /** The picture's spoken description and the longer details (#1257 B1); they exist from the same migration as the schedule. */
+    public const TEXT_COLUMNS = '`altText`, `details`';
+
     /**
      * The columns to SELECT: the old ones, plus the new ones once the storage
      * is there (files reach a server before anybody presses "Run migrations").
      */
     public static function columnsFor(\mysqli $db): string
     {
-        return NoticeboardBoards::ready($db) === true ? self::COLUMNS . ', ' . self::SCHEDULE_COLUMNS : self::COLUMNS;
+        return NoticeboardBoards::ready($db) === true ? self::COLUMNS . ', ' . self::SCHEDULE_COLUMNS . ', ' . self::TEXT_COLUMNS : self::COLUMNS;
     }
 
     /**
@@ -100,6 +103,12 @@ final class NoticeboardPosters
                 // 📅 #1257 PE: true when the picture is a card made from the event's own details (the event had no picture or video).
                 'eventCard'   => (int) ($row['isEventCard'] ?? 0) === 1,
             ];
+        }
+
+        // 📝 #1257 (B1): handed back only when the row carries them, always as plain text the board must escape.
+        if (array_key_exists('altText', $row) === true) {
+            $extra['altText'] = (string) ($row['altText'] ?? '');
+            $extra['details'] = (string) ($row['details'] ?? '');
         }
 
         return $extra + [
@@ -243,17 +252,19 @@ final class NoticeboardPosters
                 return ['error' => 'The link must be a web address starting with https://.'];
             }
         }
-        if (mb_strlen($link) > 1024) {
-            return ['error' => 'The link is too long: at most 1024 characters.'];
-        }
         // 🔒 #1257 (B1): the public pages and the website script only ever follow an https:// address, so a plain
         //    http:// link would silently stop working there. It is upgraded, and the manager is TOLD (in `notes`,
-        //    which the save answers with) so they can check the other site really answers over https.
+        //    which the save answers with as a list of plain-words sentences) so they can check the other site really answers over https.
         $notes = [];
         if (preg_match('#^http://#i', $link) === 1) {
             $link    = 'https://' . substr($link, 7);
             $notes[] = 'The link started with http://, which visitors\' browsers may refuse to follow from the public pages, so it was changed to https://. '
                 . 'Open it once to check that the other website really answers there.';
+        }
+        // The length is judged AFTER the upgrade: https:// is one character longer than http://, and the column
+        // holds 1024 characters, so a link that fitted as typed must not be refused by the database as stored.
+        if (mb_strlen($link) > 1024) {
+            return ['error' => 'The link is too long: at most 1024 characters.'];
         }
 
         // 📝 #1257 (B1, items 24 and 25): the picture's spoken description and the longer details. Both are plain
