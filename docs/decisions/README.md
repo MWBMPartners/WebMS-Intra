@@ -333,7 +333,8 @@ appended with its real date and a note that it was added later.
 | [D-275](275-noticeboard-new-notice-alerts-both-opt-in.md) | 2026-12-21 | D-275 · Members can ask to be told of new notices by weekly e-mail and by push | in force |
 | [D-276](276-room-booking-day-list-wording-is-configurable.md) | 2026-12-21 | D-276 · What the room-booking form shows about a day's existing bookings | in force |
 | [D-277](277-saved-drafts-only-on-three-forms.md) | 2026-12-21 | D-277 · Which forms may keep a saved draft | in force |
+| [D-278](278-send-an-event-to-a-noticeboard.md) | 2026-12-21 | D-278 · An event can be sent to a noticeboard | in force |
 
-*277 decisions. This index is checked against the folder by
+*278 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
