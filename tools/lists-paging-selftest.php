@@ -717,6 +717,89 @@ ok('D09 recordings: 50 on a page, 2 on page 2, and the page links keep the searc
 ok('D10 recordings: a % in the search matches only a real %', seen(get($M, '/recordings?q=' . rawurlencode($mark . ' rec 03 100%'))['body'], '100% sure') === 1 && seen(get($M, '/recordings?q=%25')['body'], $mark . ' rec ') === 1);
 ok('D11 recordings: ?q[]=x does not fail', get($M, '/recordings?q[]=x&kind[]=y&topic[]=z')['faults'] === []);
 
+// =============================================================================
+// E. ROWS THAT SHARE ONE createdAt SECOND (the paging tie-break)
+// =============================================================================
+// WHY: with LIMIT/OFFSET, rows whose sort value is identical come back in no
+// promised order, so a page boundary inside such a run could skip a row or show
+// it twice. The three lists below end their ORDER BY with the row number. Every
+// fixture row here has EXACTLY the same createdAt, so only that tie-break
+// decides the order. The checks read EVERY page and demand every row once.
+head('E. Equal-time rows: no gaps, no repeats between pages');
+$mark2   = $mark . 'e'; // starts with $mark so $cleanRows removes these rows too
+$sameAt  = '2026-07-01 12:00:00';
+$eAnn    = 40;
+$eOwn    = 45;
+$eShared = 60;
+// Insert in a scrambled order so row number order is not simply insertion order.
+$scramble = static function (int $n): array {
+    $ids = range(1, $n);
+    mt_srand(1263);
+    shuffle($ids);
+
+    return $ids;
+};
+foreach ($scramble($eAnn) as $i) {
+    q("INSERT INTO tblAnnouncements (siteID, title, slug, body, isPublished, isPinned, createdByID, createdAt) VALUES (?, ?, ?, 'body', 1, 0, ?, ?)", 'issis',
+        [$site, sprintf('%s announcement %02d', $mark2, $i), sprintf('%s-a%02d', $mark2, $i), $ADMIN, $sameAt]);
+}
+foreach ($scramble($eOwn) as $i) {
+    q("INSERT INTO tblPrayerRequests (siteID, submitterID, kind, subject, body, visibility, status, createdAt) VALUES (?, ?, 'request', ?, 'b', 'leadership', 'active', ?)", 'iiss',
+        [$site, $MEMBER, sprintf('%s own %02d', $mark2, $i), $sameAt]);
+}
+foreach ($scramble($eShared) as $i) {
+    q("INSERT INTO tblPrayerRequests (siteID, submitterID, kind, subject, body, visibility, status, createdAt) VALUES (?, ?, 'request', ?, 'b', 'congregation', 'active', ?)", 'iiss',
+        [$site, OTHER, sprintf('%s shared %02d', $mark2, $i), $sameAt]);
+}
+/**
+ * Read pages 1..$pages of one list and say how many times each of this run's
+ * rows turned up. Returns [seen-once count, list of rows missing or repeated].
+ *
+ * @return array{0:int, 1:list<string>}
+ */
+$readAll = static function (string $jar, string $path, string $param, int $pages, string $prefix, int $rows) use ($mark2): array {
+    $counts = [];
+    for ($p = 1; $p <= $pages; $p++) {
+        $answer = get($jar, $path . (str_contains($path, '?') ? '&' : '?') . $param . '=' . $p);
+        foreach (['faults' => $answer['faults']] as $f) {
+            if ($f !== []) {
+                return [0, ['page ' . $p . ' failed: ' . json_encode($f)]];
+            }
+        }
+        for ($i = 1; $i <= $rows; $i++) {
+            $title = sprintf('%s %s %02d', $mark2, $prefix, $i);
+            $counts[$i] = ($counts[$i] ?? 0) + preg_match_all('/' . preg_quote($title, '/') . '(?!\d)/', $answer['body']);
+        }
+    }
+    $once = 0;
+    $bad  = [];
+    for ($i = 1; $i <= $rows; $i++) {
+        if (($counts[$i] ?? 0) === 1) {
+            $once++;
+        } else {
+            $bad[] = sprintf('%02d x%d', $i, $counts[$i] ?? 0);
+        }
+    }
+
+    return [$once, $bad];
+};
+// Page counts: announcements 16 + 40 = 56 rows at 15 a page = 4 pages;
+// own requests 22 + 45 = 67 at 20 = 4 pages; feed 27 + 60 = 87 at 25 = 4 pages.
+[$onceA, $badA] = $readAll($M, '/announcements', 'page', 4, 'announcement', $eAnn);
+ok('E01 announcements: all ' . $eAnn . ' equal-time rows appear exactly once across the pages', $onceA === $eAnn, implode(', ', $badA));
+[$onceO, $badO] = $readAll($M, '/prayer-requests', 'mypage', 4, 'own', $eOwn);
+ok('E02 prayer, my requests: all ' . $eOwn . ' equal-time rows appear exactly once across the pages', $onceO === $eOwn, implode(', ', $badO));
+[$onceS, $badS] = $readAll($M, '/prayer-requests', 'page', 4, 'shared', $eShared);
+ok('E03 prayer, congregation feed: all ' . $eShared . ' equal-time rows appear exactly once across the pages', $onceS === $eShared, implode(', ', $badS));
+// The source half: each ORDER BY ends with the row number, so the fix cannot be
+// quietly dropped (the behavioural checks above are the real proof).
+$srcPrayer = (string) file_get_contents($webSrc . $sep . '_apps' . $sep . 'prayer-requests' . $sep . 'index.php');
+$srcAnn    = (string) file_get_contents($webSrc . $sep . '_apps' . $sep . 'announcements' . $sep . 'index.php');
+ok('E04 all three ORDER BY clauses end with the row number',
+    str_contains($srcPrayer, 'ORDER BY createdAt DESC, requestID DESC LIMIT')
+    && str_contains($srcPrayer, 'ORDER BY pr.createdAt DESC, pr.requestID DESC LIMIT')
+    && str_contains($srcAnn, 'a.createdAt DESC, a.announcementID DESC LIMIT'));
+
 // 🧹 Rows are removed by the shutdown function; the portal's own rows by cleanup().
 $cleanRows();
 echo "\n" . $pass . ' passed, ' . $fail . " failed\n";
