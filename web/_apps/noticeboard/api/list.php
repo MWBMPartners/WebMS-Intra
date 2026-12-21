@@ -16,6 +16,7 @@ use Portal\Core\Auth;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardPosters;
+use Portal\Core\NoticeboardSchedule;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicDoor;
 use Portal\Core\PublicWebsite;
@@ -59,6 +60,7 @@ $boardSql    = '';
 $boardTypes  = '';
 $boardParams = [];
 $board = NoticeboardBoards::boardFor($db, $siteId, $_GET['board'] ?? null);
+$mayManageHere = false;
 if (NoticeboardBoards::ready($db) === true) {
     if ($board === null
         || (ApiAuth::source() === 'session' && NoticeboardBoards::maySee($db, (int) ApiAuth::actorUserId(), $siteId, $board) === false)
@@ -92,7 +94,7 @@ if (NoticeboardBoards::ready($db) === true) {
 
 $rows = [];
 $stmt = $db->prepare(
-    'SELECT ' . NoticeboardPosters::COLUMNS
+    'SELECT ' . NoticeboardPosters::columnsFor($db)
     . ' FROM `tblNoticeboardPosters` WHERE ' . ($board !== null && $board['kind'] === 'aggregate' ? '1 = 1' : '`siteID` = ? AND `isDeleted` = 0')
     . $boardSql . ' ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
@@ -104,9 +106,24 @@ if ($stmt !== false) {
     }
     $stmt->execute();
     $res = $stmt->get_result();
-    while ($row = $res->fetch_assoc()) {
+    $found = $res->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $stmt = false;
+    // ⏰ #1257 (PS, PF): the ONE live rule. A reader sees live notices only (not a draft, inside its
+    //    days, not ended) and the board's filler notices only while nothing else is live; the board's
+    //    managers also see drafts and out-of-window notices, and the ended ones when they ask with
+    //    `?ended=1` (the manage section does). A combined board is always read as a reader: its
+    //    notices belong to other boards. Before migration 496 nothing here applies.
+    if (NoticeboardBoards::ready($db) === true) {
+        $view = NoticeboardSchedule::VIEW_READER;
+        if ($mayManageHere === true && ($board === null || $board['kind'] !== 'aggregate')) {
+            $view = (string) ($_GET['ended'] ?? '') === '1' ? NoticeboardSchedule::VIEW_MANAGER_WITH_ENDED : NoticeboardSchedule::VIEW_MANAGER;
+        }
+        $found = NoticeboardSchedule::liveRows($found, $timezone, $view, ' · ');
+    }
+    foreach ($found as $row) {
         // One place turns a row into the board's JSON; save.php uses it too.
-        $shaped = NoticeboardPosters::shape($row);
+        $shaped = NoticeboardPosters::shape($row, NoticeboardBoards::ready($db) === true ? $timezone : null);
         $pid    = (int) $row['posterID'];
         $public = '';
         if (isset($publicIds[$pid]) === true) {
@@ -121,7 +138,6 @@ if ($stmt !== false) {
             : ['url' => PortalAddress::forPage('noticeboard?notice=p' . $pid, $siteId), 'isPublic' => false];
         $rows[] = $shaped;
     }
-    $stmt->close();
 }
 
 ApiResponse::success($rows);

@@ -641,6 +641,42 @@
             "example": 3,
             "description": "Which version of the notice this is. It goes up by one on every change and on removal. Send it back with a change or a removal: if somebody else has changed the notice since, the save is refused with 409 and nothing is written."
           },
+          "whenLabel": {
+            "type": "string",
+            "example": "Tue 14 Apr · 7:00pm to 8:30pm · Every 2nd Tuesday of the month",
+            "description": "The notice's schedule already in words, worked out by the server on the organisation's own clock: the next date (or \"Today\") with its times, then the pattern for a repeat or a run of days. A repeating notice is ONE notice in the list, never one per date. Present once the noticeboard upgrade has been run."
+          },
+          "nextAt": {
+            "type": "string",
+            "example": "2026-04-14 19:00",
+            "description": "The start of the notice's next occurrence as a reading on the organisation's own clock (`YYYY-MM-DD HH:MM`, no time zone attached; the day with 00:00 for an all-day notice). Empty when the notice has no date to work out. The board sorts by it."
+          },
+          "ended": {
+            "type": "boolean",
+            "description": "true once the notice's last date has passed. An ended notice is left out of the list for everybody except a board manager who asks for it with `?ended=1`; it is also off the public website. It is never deleted."
+          },
+          "fallback": {
+            "type": "boolean",
+            "description": "true for a filler notice. Fillers are listed to readers only while the board has no live ordinary notice; a board's managers always see them."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "true for a draft: only the board's managers see it."
+          },
+          "endTime": {
+            "type": "string",
+            "example": "20:30",
+            "description": "When each occurrence ends, `HH:MM` on the organisation's clock, or an empty string."
+          },
+          "allDay": {
+            "type": "boolean",
+            "description": "true when the notice is for the whole day, so it has no start or end time."
+          },
+          "pattern": {
+            "type": "string",
+            "example": "Every 2nd Tuesday of the month",
+            "description": "The repeat or run of days in plain English without the times, or an empty string for a one-off."
+          },
           "share": {
             "type": "object",
             "description": "Where to share this notice, worked out by the server. Only the list answer carries it (a saved notice's answer does not). `isPublic` is true when the notice is on the organisation's public website today and the public door is on: `url` is then its public address, which anybody can open. Otherwise `url` is the portal's own address for it (the signed-in noticeboard with ?notice=), which only signed-in members can open.",
@@ -697,10 +733,12 @@
             "type": "string",
             "enum": [
               "once",
-              "weekly"
+              "weekly",
+              "rule",
+              "range"
             ],
             "default": "once",
-            "description": "Whether this poster is one dated occasion (`once`, read with `date`) or something that happens every week (`weekly`, read with `weekday`). Any other value is refused with 422."
+            "description": "Whether this poster is one dated occasion (`once`, read with `date`) or something that happens every week (`weekly`, read with `weekday`). The values `rule` (a repeat) and `range` (a run of days in a row) are also accepted, but only on a change to a notice that already has such a schedule: the stored schedule is then left exactly as it is, because a repeat is set on the notice's schedule page (/noticeboard/schedule), not through this call. Any other value is refused with 422."
           },
           "date": {
             "type": "string",
@@ -2558,7 +2596,7 @@
           "Legacy Alias"
         ],
         "summary": "List active posters on the current site's noticeboard",
-        "description": "Any authenticated user may read. Returns every non-deleted poster for the current site, ordered by manual sort order then event date.",
+        "description": "Any authenticated user may read. Returns every non-deleted poster for the current site, ordered by manual sort order then event date. A notice whose last date has passed is left out (it stays in the manage section as ended), and filler notices appear only while the board has no live ordinary notice.",
         "responses": {
           "200": {
             "description": "OK",
@@ -2647,6 +2685,18 @@
               "type": "string",
               "pattern": "^[0-9]{1,9}$",
               "example": "3"
+            }
+          },
+          {
+            "name": "ended",
+            "in": "query",
+            "required": false,
+            "description": "Send 1 to ALSO list the notices whose last date has passed, each with `ended: true`. Only a person who manages the board gets them (the manage section asks); for anybody else, and for an API key, the parameter changes nothing and ended notices are left out.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
             }
           }
         ]

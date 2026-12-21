@@ -135,6 +135,27 @@ def bundle_problems(text: str) -> list[str]:
         problems.append("bundle: the template no longer prints {{ shareNote }}")
     if re.search(r"(?m)^\s*(?:/\*.*?\*/\s*)?shareNote\s*:\s*this\.shareNote\(\)\s*,", text) is None:
         problems.append("bundle: the page properties no longer supply shareNote: this.shareNote()")
+    # Hand-edit 22 (#1257): scheduleMeta() uses the server's words and next date
+    # BEFORE its own date arithmetic. Lose it and a repeat or a run of days reads
+    # as an empty date on the board, with nothing looking broken.
+    sm = body_after(code, re.compile(r"^\s*scheduleMeta\(p\)\s*\{", re.M))
+    if sm is None:
+        problems.append("bundle: no scheduleMeta(p) method found")
+    else:
+        live = re.search(r"typeof\s+p\.whenLabel\s*===\s*'string'\s*&&\s*p\.whenLabel\s*!==\s*''\s*\)\s*\{[^}]*label:\s*p\.whenLabel", sm)
+        if live is None:
+            problems.append("bundle: scheduleMeta() no longer returns the server's whenLabel")
+        else:
+            if DEAD.search(sm[: live.end()]) is not None:
+                problems.append("bundle: the whenLabel line in scheduleMeta() sits behind a condition that can never be true")
+            if sm.find("new Date(p.date") >= 0 and sm.find("new Date(p.date") < live.start():
+                problems.append("bundle: scheduleMeta() does its own date arithmetic BEFORE using the server's whenLabel")
+    # Hand-edit 23: the form shows a repeat's summary and a link to the schedule page.
+    for needle, what in (("data-schedule-summary", "the summary of a repeat"), ("{{ f_schedHref }}", "the Edit schedule link")):
+        if needle not in text:
+            problems.append("bundle: the form template no longer draws " + what)
+    if re.search(r"f_schedHref\s*:\s*f\.schedHref", text) is None:
+        problems.append("bundle: the form properties no longer supply f_schedHref")
     return problems
 
 
@@ -144,7 +165,7 @@ def page_problems(text: str) -> list[str]:
     code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     code = "\n".join(l for l in code.split("\n") if not l.lstrip().startswith("//"))
     problems = []
-    for prop in ("shareUrl", "shareNote"):
+    for prop in ("shareUrl", "shareNote", "scheduleUrl"):
         body = body_after(code, re.compile(r"\b" + prop + r"\s*:\s*function\s*\([^)]*\)\s*\{"))
         if body is None:
             problems.append(f"index.php: no live `{prop}: function` property")
@@ -177,6 +198,14 @@ def self_test() -> int:
     cases.append(("page: shareUrl returns nothing", page_problems(good_p.replace("return one ? one.url : '';", "return;")), True))
     cases.append(("page: shareUrl returns only an empty string", page_problems(good_p.replace("return one ? one.url : '';", "return '';")), True))
     cases.append(("page: shareUrl under if (false)", page_problems(good_p.replace("var one = window.NoticeboardHost.shares[id];\n      return one ? one.url", "var one = window.NoticeboardHost.shares[id];\n      if (false) { return one.url; }\n      return one ? one.url", 1).replace("return one ? one.url : '';", "return '';", 1)), True))
+    wl = "if (typeof p.whenLabel === 'string' && p.whenLabel !== '')"
+    assert wl in good_b, "self-test: the bundle's whenLabel line moved; update the plant"
+    cases.append(("bundle: whenLabel line removed", bundle_problems(good_b.replace(wl, "if (false)")), True))
+    cases.append(("bundle: whenLabel line behind && false", bundle_problems(good_b.replace(wl, "if (false && typeof p.whenLabel === 'string' && p.whenLabel !== '')")), True))
+    cases.append(("bundle: summary removed from the form", bundle_problems(good_b.replace("data-schedule-summary", "data-gone")), True))
+    cases.append(("bundle: link prop removed", bundle_problems(good_b.replace("f_schedHref: f.schedHref || ''", "f_schedHref: ''")), True))
+    cases.append(("page: scheduleUrl missing", page_problems(good_p.replace("scheduleUrl: function", "scheduleUrlGone: function")), True))
+    cases.append(("page: scheduleUrl returns nothing", page_problems(good_p.replace("return '<?php echo Router::urlForScript('noticeboard/schedule'); ?>?notice=' + m[1];", "return;")), True))
     bad = 0
     for name, problems, should_fail in cases:
         ok = (len(problems) > 0) == should_fail

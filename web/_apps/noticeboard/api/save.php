@@ -34,6 +34,7 @@ use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
+use Portal\Core\NoticeboardSchedule;
 use Portal\Core\NoticeboardVideo;
 use Portal\Core\Site;
 
@@ -160,6 +161,9 @@ if ($hasRemove === true) {
     }
 }
 
+if ($values !== null && $values['keepSchedule'] === true && $posterId === null) {
+    ApiResponse::error('Save the notice first, then set its repeat or run of days on its schedule page.', 422);
+}
 if ($posterId !== null && (is_int($revision) === false || $revision < 1)) {
     ApiResponse::error('Say which version of the notice you are changing: "revision" must be the number the list gave for it.', 422);
 }
@@ -186,7 +190,7 @@ try {
         //    is part of the look: another organisation's number is "not on this
         //    board", exactly like a number that does not exist.
         $lock = $db->prepare(
-            'SELECT `isDeleted`, `revision` FROM `tblNoticeboardPosters` '
+            'SELECT `isDeleted`, `revision`' . ($board !== null ? ', `scheduleType`' : '') . ' FROM `tblNoticeboardPosters` '
             . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' FOR UPDATE'
         );
         $lock->bind_param('ii' . $boardTypes, $posterId, $siteId, ...$boardParams);
@@ -220,21 +224,42 @@ try {
         }
         $savedId = $posterId;
     } elseif ($refuse === null && $posterId !== null) {
+        // ⏰ #1257: a notice with a repeat or a run of days arrives here with its word 'rule' or
+        //    'range' when only its title or picture is edited on the board; the stored schedule is
+        //    then left EXACTLY as it is (the full schedule page is the only place it changes).
+        //    Choosing a one-off date or a weekly day on the board replaces a richer schedule with
+        //    that simple one, and clears its end time and all-day mark with it.
+        $v         = $values;
+        $keepSched = $v['keepSchedule'] === true;
+        $sets  = ['`title` = ?', '`kicker` = ?', '`category` = ?'];
+        $types = 'sss';
+        $args  = [$v['title'], $v['kicker'], $v['category']];
+        if ($keepSched === false) {
+            array_push($sets, '`scheduleType` = ?', '`eventDate` = ?', '`weekday` = ?', '`eventTime` = ?');
+            $types .= 'ssis';
+            array_push($args, $v['schedule'], $v['date'], $v['weekday'], $v['time']);
+            if ($board !== null) {
+                $wasRich = in_array((string) ($current['scheduleType'] ?? ''), ['rule', 'range'], true);
+                $sets[] = '`scheduleRule` = NULL';
+                // An end time needs a start time; a start time typed on the board ends "all day".
+                $sets[] = $wasRich === true ? '`endTime` = NULL' : '`endTime` = CASE WHEN ? IS NULL THEN NULL ELSE `endTime` END';
+                $sets[] = $wasRich === true ? '`isAllDay` = 0' : '`isAllDay` = CASE WHEN ? IS NULL THEN `isAllDay` ELSE 0 END';
+                if ($wasRich === false) {
+                    $types .= 'ss';
+                    array_push($args, $v['time'], $v['time']);
+                }
+            }
+        }
+        array_push($sets, '`location` = ?', '`link` = ?', '`mediaType` = ?', '`mediaUrl` = ?', '`canvaUrl` = ?', '`thumbUrl` = ?',
+            '`colorIndex` = ?', '`aspect` = ?', '`useSerif` = ?', '`showOverlay` = ?', '`updatedByID` = ?', '`revision` = `revision` + 1');
+        $types .= 'ssssssisiii';
+        array_push($args, $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
+            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $userId);
         $up = $db->prepare(
-            'UPDATE `tblNoticeboardPosters` SET `title` = ?, `kicker` = ?, `category` = ?, `scheduleType` = ?, '
-            . '`eventDate` = ?, `weekday` = ?, `eventTime` = ?, `location` = ?, `link` = ?, `mediaType` = ?, '
-            . '`mediaUrl` = ?, `canvaUrl` = ?, `thumbUrl` = ?, `colorIndex` = ?, `aspect` = ?, `useSerif` = ?, '
-            . '`showOverlay` = ?, `updatedByID` = ?, `revision` = `revision` + 1 '
-            . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' AND `isDeleted` = 0 AND `revision` = ?'
+            'UPDATE `tblNoticeboardPosters` SET ' . implode(', ', $sets)
+            . ' WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' AND `isDeleted` = 0 AND `revision` = ?'
         );
-        $v = $values;
-        $up->bind_param(
-            'sssssisssssssisiiiii' . $boardTypes . 'i',
-            $v['title'], $v['kicker'], $v['category'], $v['schedule'], $v['date'], $v['weekday'], $v['time'],
-            $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
-            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $userId, $posterId, $siteId,
-            ...[...$boardParams, $revision]
-        );
+        $up->bind_param($types . 'ii' . $boardTypes . 'i', ...[...$args, $posterId, $siteId, ...$boardParams, $revision]);
         $up->execute();
         $done = $up->affected_rows;
         $up->close();
@@ -312,7 +337,7 @@ if ($values === null) {
 //    revision, the link as stored), so the board can swap its temporary id
 //    for the real one and the next change carries the right revision.
 $stmt = $db->prepare(
-    'SELECT ' . NoticeboardPosters::COLUMNS . ' FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?'
+    'SELECT ' . NoticeboardPosters::columnsFor($db) . ' FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?'
 );
 $stmt->bind_param('ii', $savedId, $siteId);
 $stmt->execute();
@@ -323,7 +348,7 @@ if ($row === null) {
 }
 
 $answer = [
-    'poster'   => NoticeboardPosters::shape($row),
+    'poster'   => NoticeboardPosters::shape($row, NoticeboardBoards::ready($db) === true ? Site::timezone($siteId) : null),
     'clientId' => $clientId,
 ];
 if (isset($pictureNote) === true) {

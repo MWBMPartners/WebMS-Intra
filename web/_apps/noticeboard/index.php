@@ -171,6 +171,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       return one.isPublic === true ? 'Scan to open this notice' : 'Only signed-in members can open this link. Anyone else will be asked to sign in.';
     },
 
+    // ⏰ #1257 (PS): where a saved notice's FULL schedule is set (end times, all day, repeats, a run of
+    //    days). Only a person who may edit the board is shown the link, so a reader gets none.
+    scheduleUrl: function (id) {
+      var m = /^p(\d{1,9})$/.exec(String(id));
+      if (!m || window.NoticeboardHost.isAdmin !== true) { return ''; }
+      return '<?php echo Router::urlForScript('noticeboard/schedule'); ?>?notice=' + m[1];
+    },
+
     // 🔑 #1141 / #768: the form token is replaced by the server on every accepted
     //    post, so a copy captured at page load works ONCE. The live token is read
     //    at the moment of posting (Portal.csrf(), which reads every carrier) and

@@ -97,6 +97,11 @@
             }
           }
         },
+        "whenLabel": {
+          "description": "The notice's schedule already in words (for example 'Tue 14 Apr, 7:00pm to 8:30pm · Every 2nd Tuesday of the month'), worked out on the organisation's own clock. Present only for a notice with a repeat, a run of days, an end time or all-day, and then it replaces `when` and `time` in what a page shows; null (or missing) for an ordinary one-off or weekly notice. A repeating notice is ONE poster whose words name its next date.",
+          "type": ["string", "null"],
+          "maxLength": 300
+        },
         "time": {
           "description": "The time of day it is about, HH:MM on the organisation's clock, or null.",
           "type": ["string", "null"],

@@ -437,6 +437,10 @@
     }
 
     function whenOfPoster(p) {
+        // A repeat, a run of days, an end time or "all day": the portal sends the words ready-made (text only).
+        if (typeof p.whenLabel === 'string' && p.whenLabel.trim() !== '') {
+            return p.whenLabel.trim();
+        }
         var when = p.when && typeof p.when === 'object' ? p.when : null;
         var words = '';
         if (when && when.type === 'weekly' && typeof when.weekday === 'number' && WEEKDAYS[when.weekday]) {

@@ -899,20 +899,30 @@ final class PublicDoor
     {
         $org  = self::organisationFacts($db, $siteId);
         $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId));
+        // ⏰ #1257: after migration 496 the schedule's columns are read as well, and the ONE live rule
+        //    (NoticeboardSchedule::liveRows()) decides which notices are shown: not a draft, inside its
+        //    show-from and show-until days, not ended, and a filler notice only while its board has
+        //    nothing live. It runs BEFORE the limit and before one notice is picked out, so a filler
+        //    notice's own page is also "not found" while its board has live notices.
+        $rich = NoticeboardBoards::ready($db) === true;
         $stmt = $db->prepare(
-            'SELECT p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`, '
-            . 'p.`location`, p.`link`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl` '
-            . 'FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']
-            . ($onlyId === null ? '' : ' AND p.`posterID` = ?')
-            . ' ORDER BY p.`sortOrder` ASC, p.`posterID` ASC LIMIT ?'
+            'SELECT p.`posterID`, p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`, '
+            . 'p.`location`, p.`link`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl`'
+            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
+            . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']
+            . ' ORDER BY p.`sortOrder` ASC, p.`posterID` ASC LIMIT 1000'
         );
-        $stmt->bind_param(
-            'i' . $pw['types'] . ($onlyId === null ? '' : 'i') . 'i',
-            ...array_merge([$siteId], $pw['params'], $onlyId === null ? [] : [$onlyId], [$limit])
-        );
+        $stmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+        if ($rich === true) {
+            $rows = NoticeboardSchedule::liveRows($rows, (string) $org['timezone'], NoticeboardSchedule::VIEW_READER, ', ');
+        }
+        if ($onlyId !== null) {
+            $rows = array_values(array_filter($rows, static fn (array $r): bool => (int) $r['posterID'] === $onlyId));
+        }
+        $rows = array_slice($rows, 0, max(0, $limit));
 
         // Which of the uploads these posters name are THIS organisation's.
         $named = [];
@@ -971,6 +981,10 @@ final class PublicDoor
                 'kicker'   => self::textOrNull($row['kicker']),
                 'category' => self::textOrNull($row['category']),
                 'when'     => self::posterWhen($row),
+                // A repeat, a run of days, an end time or "all day": the words come ready-made from
+                // NoticeboardSchedule so every surface reads alike; null for the old one-off and weekly
+                // notices, which the page and the script word themselves as they always did.
+                'whenLabel' => self::richWhen($row),
                 'time'     => self::clockOrNull($row['eventTime']),
                 'location' => self::textOrNull($row['location']),
                 'link'     => self::httpsOrNull((string) $row['link']),
@@ -1382,6 +1396,9 @@ final class PublicDoor
     /** A poster's day ("Every Tuesday", or a date) and time, as words. */
     private static function posterWhenWords(array $p): string
     {
+        if (is_string($p['whenLabel'] ?? null) === true && trim($p['whenLabel']) !== '') {
+            return trim($p['whenLabel']);
+        }
         $when  = is_array($p['when'] ?? null) === true ? $p['when'] : null;
         $words = '';
         if ($when !== null && ($when['type'] ?? '') === 'weekly' && is_int($when['weekday'] ?? null) === true
@@ -1814,6 +1831,16 @@ final class PublicDoor
         }
 
         return null;
+    }
+
+    /** The schedule's own words for a notice that has more than a one-off date or a weekly day, else null. */
+    private static function richWhen(array $row): ?string
+    {
+        $rich = in_array((string) $row['scheduleType'], ['rule', 'range'], true) === true
+            || (int) ($row['isAllDay'] ?? 0) === 1 || ($row['endTime'] ?? null) !== null;
+        $words = $rich === true ? ($row['_when'] ?? '') : '';
+
+        return is_string($words) === true && trim($words) !== '' ? $words : null;
     }
 
     /** A TIME column as HH:MM, from the text itself — a clock reading, never a moment (#777). */

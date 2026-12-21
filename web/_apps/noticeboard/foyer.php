@@ -129,7 +129,7 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
 <?php else: ?>
     <?php foreach ($posters as $i => $p): ?>
         <?php
-        $when = NoticeboardPosters::whenWords($p);
+        $when = is_string($p['_when'] ?? null) === true ? (string) $p['_when'] : NoticeboardPosters::whenWords($p);
         // A picture or video says nothing about when or where unless the artwork
         // happens to, so it gets the same words in a bar underneath.
         $caption = implode('  ·  ', array_filter([(string) $p['title'], $when, (string) ($p['location'] ?? '')],

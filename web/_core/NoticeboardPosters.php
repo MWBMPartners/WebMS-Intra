@@ -44,19 +44,54 @@ final class NoticeboardPosters
         . '`colorIndex`, `aspect`, `useSerif`, `showOverlay`, `revision`';
 
     /**
+     * The columns that exist only once migration 496 has run: the board, the
+     * fallback and draft marks, the show-from and show-until days, and the
+     * schedule (#1257). A poster's JSON carries the schedule words from them.
+     */
+    public const SCHEDULE_COLUMNS = '`boardID`, `isDraft`, `isFallback`, `showFrom`, `showUntil`, `endTime`, `isAllDay`, `scheduleRule`';
+
+    /**
+     * The columns to SELECT: the old ones, plus the new ones once the storage
+     * is there (files reach a server before anybody presses "Run migrations").
+     */
+    public static function columnsFor(\mysqli $db): string
+    {
+        return NoticeboardBoards::ready($db) === true ? self::COLUMNS . ', ' . self::SCHEDULE_COLUMNS : self::COLUMNS;
+    }
+
+    /**
      * A database row in the shape the board reads.
      *
-     * @param array<string, mixed> $row A row holding the COLUMNS above.
+     * @param array<string, mixed> $row  A row holding the COLUMNS above (and, after migration 496, the SCHEDULE_COLUMNS).
+     * @param string|null          $zone The organisation's time zone; with it the notice's words, next date and
+     *                                   "ended" mark are worked out by NoticeboardSchedule (#1257).
      * @return array<string, mixed>
      */
-    public static function shape(array $row): array
+    public static function shape(array $row, ?string $zone = null): array
     {
         // 🎬 A stored YouTube/Vimeo link is handed to the board as an embedded player with a picture:
         //    the board already draws that for a Canva design (a picture on the card, a frame when the
         //    notice is opened). judge() turns it back into a video notice when the board saves it.
         $video = $row['mediaType'] === 'video' ? NoticeboardVideo::parse((string) $row['mediaUrl']) : null;
 
-        return [
+        // ⏰ #1257: the schedule's words come from the server so the board, the foyer and the public
+        //    door all say the same thing; the board uses them when present (hand-edit 22).
+        $extra = [];
+        if ($zone !== null && array_key_exists('scheduleRule', $row) === true) {
+            $st = NoticeboardSchedule::state($row, $zone);
+            $extra = [
+                'whenLabel' => NoticeboardSchedule::whenLabel($row, $zone, ' · '),
+                'nextAt'    => $st['nextAt'],
+                'ended'     => $st['ended'],
+                'fallback'  => (int) ($row['isFallback'] ?? 0) === 1,
+                'draft'     => (int) ($row['isDraft'] ?? 0) === 1,
+                'endTime'   => $row['endTime'] !== null ? substr((string) $row['endTime'], 0, 5) : '',
+                'allDay'    => (int) ($row['isAllDay'] ?? 0) === 1,
+                'pattern'   => NoticeboardSchedule::patternWords($row),
+            ];
+        }
+
+        return $extra + [
             'id'         => 'p' . (int) $row['posterID'],
             'revision'   => (int) $row['revision'],
             'title'      => $row['title'],
@@ -138,7 +173,10 @@ final class NoticeboardPosters
         if ($schedule === '') {
             $schedule = 'once';
         }
-        if ($schedule !== 'once' && $schedule !== 'weekly') {
+        // A repeat or a run of days is set on the schedule page; the board sends the word back unchanged
+        // when somebody edits only the title, and the save then leaves the stored schedule exactly alone.
+        $keepSchedule = $schedule === 'rule' || $schedule === 'range';
+        if ($schedule !== 'once' && $schedule !== 'weekly' && $keepSchedule === false) {
             return ['error' => 'Choose either a one-off date or a weekly day.'];
         }
 
@@ -179,7 +217,7 @@ final class NoticeboardPosters
         if ($raw === null || ($raw !== '' && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $raw) !== 1)) {
             return ['error' => 'The time must be hours and minutes on the 24-hour clock, such as 19:30.'];
         }
-        if ($raw !== '') {
+        if ($raw !== '' && $keepSchedule === false) {
             $time = $raw . ':00';
         }
 
@@ -273,6 +311,7 @@ final class NoticeboardPosters
         }
 
         return ['needsVimeoPicture' => $needsVimeoPicture, 'values' => [
+            'keepSchedule' => $keepSchedule,
             'title'      => $title,
             'kicker'     => $kicker,
             'category'   => $category,
@@ -300,10 +339,17 @@ final class NoticeboardPosters
      * The stored date and time are readings on a clock, so they are formatted
      * as text through I18n and never turned into a moment (#777).
      *
-     * @param array<string,mixed> $row scheduleType, eventDate, weekday, eventTime
+     * With a zone and a row that carries the schedule columns (#1257) the words come from
+     * `NoticeboardSchedule::whenLabel()`, so an end time, "all day", a repeat or a run of days
+     * read the same on every surface.
+     *
+     * @param array<string,mixed> $row scheduleType, eventDate, weekday, eventTime (and, after migration 496, the schedule columns)
      */
-    public static function whenWords(array $row): string
+    public static function whenWords(array $row, ?string $zone = null): string
     {
+        if ($zone !== null && array_key_exists('scheduleRule', $row) === true) {
+            return NoticeboardSchedule::whenLabel($row, $zone, ', ');
+        }
         $time  = substr((string) ($row['eventTime'] ?? ''), 0, 5);
         $clock = preg_match('/^\d{2}:\d{2}$/', $time) === 1
             ? I18n::formatClockDateTime('2000-01-01 ' . $time, 'g:ia') : '';

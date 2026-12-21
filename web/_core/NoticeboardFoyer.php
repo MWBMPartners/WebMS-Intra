@@ -235,9 +235,12 @@ final class NoticeboardFoyer
     public static function posters(\mysqli $db, int $siteId): array
     {
         $shows = self::showsFor($db, $siteId);
+        $rich  = NoticeboardBoards::ready($db) === true;
         $sql   = 'SELECT p.`posterID`, p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, '
-            . 'p.`eventTime`, p.`location`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl`, p.`colorIndex` '
-            . 'FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?';
+            . 'p.`eventTime`, p.`location`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl`, p.`colorIndex`'
+            // ⏰ #1257: the schedule and the live-rule columns, once migration 496 has run.
+            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
+            . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?';
         $types  = 'i';
         $params = [$siteId];
         $today = (new \DateTimeImmutable('now', new \DateTimeZone(Site::timezone($siteId))))->format('Y-m-d');
@@ -260,6 +263,12 @@ final class NoticeboardFoyer
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+
+        // ⏰ #1257: the ONE live rule (not a draft, inside its days, not ended, and a filler notice only
+        //    while its own board has nothing live) is applied to what the SQL kept, for both choices.
+        if ($rich === true) {
+            $rows = NoticeboardSchedule::liveRows($rows, Site::timezone($siteId), NoticeboardSchedule::VIEW_READER, ', ');
+        }
 
         return $rows;
     }

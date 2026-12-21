@@ -47,7 +47,9 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\I18n;
+use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardPosters;
+use Portal\Core\NoticeboardSchedule;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Site;
 
@@ -140,8 +142,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // 📖 What to draw
 // =============================================================================
 $posters = [];
+$richColumns = NoticeboardBoards::ready($mysqli) === true;   // #1257: the schedule's columns exist after migration 496
+$orgZone     = Site::timezone($siteId);
 $stmt = $mysqli->prepare(
-    'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil` '
+    'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil`'
+    . ($richColumns === true ? ', `endTime`, `isAllDay`, `scheduleRule`' : '') . ' '
     . 'FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 $stmt->bind_param('i', $siteId);
@@ -195,17 +200,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php foreach ($posters as $p): ?>
                 <?php
                 $pid  = (int) $p['posterID'];
-                $when = NoticeboardPosters::whenWords($p);
+                $when = NoticeboardPosters::whenWords($p, $richColumns === true ? $orgZone : null);
                 $when = $when !== '' ? $when : 'No date';
                 $on   = (int) $p['showOnWebsite'] === 1;
                 $passed = $p['scheduleType'] === 'once' && (string) ($p['eventDate'] ?? '') !== '' && (string) $p['eventDate'] < $today;
+                // A repeat or a run of days that has no date left (#1257) is "ended" like a one-off whose day has gone.
+                if ($passed === false && $richColumns === true) {
+                    $passed = NoticeboardSchedule::state($p, $orgZone)['ended'] === true;
+                }
                 ?>
                 <div class="portal-data-row" id="poster-<?php echo $pid; ?>">
                     <div class="portal-data-row-main">
                         <strong><?php echo $esc((string) $p['title']); ?></strong>
                         <div class="text-muted small"><?php echo $esc($when); ?></div>
                         <div class="small mt-1" data-poster-state="<?php echo $pid; ?>">
-                            <?php if (isset($onToday[$pid]) === true): ?>
+                            <?php if (isset($onToday[$pid]) === true && $passed === false): ?>
                                 <span class="badge text-bg-success">On the public website today</span>
                             <?php elseif ($on === true && $passed === true): ?>
                                 <span class="badge text-bg-secondary">Ticked, but its date has passed</span>

@@ -833,6 +833,36 @@ async function main() {
         const sent = fake.saves[0]?.poster ?? {};
         check('Q3 a picture uploaded over a video notice is what is saved: the picture, no Canva or video left',
             [sent.image, sent.mediaType, sent.canva || '', sent.canvaCode || ''], ['/x.png', 'image', '', '']);
+
+        // R (#1257, PS / PS-2): a notice with a richer schedule. The server's words and next date are
+        // used as sent; the form shows a plain-English summary and a link instead of the simple choices.
+        console.log('R. Richer schedules');
+        const rich = (over = {}) => real({ id: 'p8', title: 'Choir practice', schedule: 'rule', whenLabel: 'Every Sunday at 10:00',
+            nextAt: '2099-01-04T10:00:00', ...over });
+        const openForEdit = async (poster) => {
+            reset([poster]);
+            await b.open(`${base}/board`);
+            await b.waitFor(`return !!document.querySelector('[data-card-id="${poster.id}"]');`, 'the board');
+            await b.clickButton('Manage');
+            await b.waitFor('return /on the board \\(/i.test(document.body.innerText);', 'the Manage list');
+            await editNotice(poster.title);
+            await sleep(400);
+        };
+        reset([rich()]);
+        await b.open(`${base}/board`);
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="p8"]\');', 'the board');
+        check('R1 the card shows the words the server sent', (await b.evaluate('return document.querySelector(\'[data-card-id="p8"]\').innerText;')).includes('Every Sunday at 10:00'), true);
+        await openForEdit(rich());
+        const rt = await b.evaluate(TEXT);
+        check('R2 a rich notice\'s form shows its summary and no simple date or time choices',
+            [rt.includes('Every Sunday at 10:00'), await b.evaluate('return document.querySelectorAll("[data-schedule-summary]").length;'), await b.evaluate('return document.querySelectorAll("input[type=date]").length;')], [true, 1, 0]);
+        check('R3 and offers a link to the full schedule page', await b.evaluate('var a = document.querySelector("[data-schedule-link]"); return a ? a.getAttribute("href") : null;'), '/noticeboard/schedule?notice=8');
+        await b.clickButton('Save changes');
+        await b.waitFor('return document.body.innerText.indexOf("Changes saved") > -1;', 'the save');
+        check('R4 saving it sends the rich choice back, so the server keeps the stored schedule', fake.saves[0]?.poster?.schedule, 'rule');
+        await openForEdit(real({ id: 'p9', title: 'Simple one', schedule: 'once', date: '2099-03-01', time: '10:00' }));
+        check('R5 a simple notice keeps its date box, with the link to richer choices',
+            [await b.evaluate('return document.querySelectorAll("input[type=date]").length;'), await b.evaluate('return document.querySelectorAll("[data-schedule-link]").length;'), await b.evaluate('return document.querySelectorAll("[data-schedule-summary]").length;')], [1, 1, 0]);
     } finally {
         await stop();
     }
