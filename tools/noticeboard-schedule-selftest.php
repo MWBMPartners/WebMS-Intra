@@ -273,9 +273,9 @@ check('J05', $j['allDay'] === true, 'no time at all is an all-day entry');
 same('J06', $ics(['when' => 'once', 'date' => '2026-05-01', 'time' => '10:00']), null, 'an ended notice has no file');
 same('J07', S::icsFor(['scheduleType' => 'rule', 'scheduleRule' => '{broken', 'eventDate' => '2026-01-01'], 'UTC', $NOWJ), null, 'a notice whose rule cannot be read has no file');
 $j = S::icsFor(['scheduleType' => 'weekly', 'weekday' => 2, 'eventTime' => '10:00:00', 'endTime' => null, 'isAllDay' => 0], 'Europe/London', $NOWJ);
-check('J08', $j['startsAt'] === '2026-06-16 10:00:00' && $j['rrule'] === 'FREQ=WEEKLY;BYDAY=TU', 'the old weekly notice repeats weekly on its day', json_encode($j));
+check('J08', $j['startsAt'] === '2026-06-16 10:00:00' && $j['rrule'] === 'FREQ=WEEKLY;WKST=SU;BYDAY=TU', 'the old weekly notice repeats weekly on its day', json_encode($j));
 $j = $ics(['when' => 'repeat', 'startDate' => '2026-06-02', 'frequency' => 'weekly', 'weekdays' => ['2'], 'interval' => 2, 'time' => '19:00']);
-check('J09', $j['rrule'] === 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU' && $j['startsAt'] === '2026-06-16 19:00:00', 'fortnightly keeps its rhythm from the next date', json_encode($j));
+check('J09', $j['rrule'] === 'FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=TU' && $j['startsAt'] === '2026-06-16 19:00:00', 'fortnightly keeps its rhythm from the next date', json_encode($j));
 $j = $ics(['when' => 'repeat', 'startDate' => '2026-04-14', 'frequency' => 'monthly', 'monthlyMode' => 'nth', 'weekOfMonth' => 2, 'time' => '19:00']);
 check('J10', $j['rrule'] === 'FREQ=MONTHLY;INTERVAL=1;BYDAY=2TU' && $j['startsAt'] === '2026-07-14 19:00:00', 'monthly: the 2nd Tuesday (9 June has gone, so 14 July)', json_encode($j));
 $j = $ics(['when' => 'repeat', 'startDate' => '2026-04-14', 'frequency' => 'monthly', 'monthlyMode' => 'nth', 'weekOfMonth' => -1, 'time' => '19:00']);
@@ -298,6 +298,72 @@ same('J19', $j['exdates'], ['2026-06-15'], 'a named day left out of a run is an 
 check('J20', $j['startsAt'] === '2026-06-10 19:00:00', 'a run already under way starts at its next day', json_encode($j));
 $j = $ics(['when' => 'range', 'from' => '2026-06-20', 'to' => '2026-06-20', 'time' => '19:00']);
 check('J21', $j['rrule'] === null, 'a run of one day is not a repeat');
+
+// ── J2 the file's repeat rule, expanded independently and compared with the portal's own dates ──────────────
+// A small reader of the repeat line in a calendar file (RFC 5545: DAILY with BYDAY, WEEKLY with WKST and BYDAY), written here
+// and sharing nothing with the portal's code, so a rule that a calendar program would read differently shows up.
+$expandRule = static function (string $startDay, string $rrule, int $max): array {
+    $parts = [];
+    foreach (explode(';', $rrule) as $kv) {
+        [$k, $v] = explode('=', $kv, 2) + [1 => ''];
+        $parts[$k] = $v;
+    }
+    $dow  = ['SU' => 0, 'MO' => 1, 'TU' => 2, 'WE' => 3, 'TH' => 4, 'FR' => 5, 'SA' => 6];
+    $day  = static fn (string $d): int => intdiv((int) strtotime($d . ' 00:00:00 UTC'), 86400);
+    $name = static fn (int $n): string => gmdate('Y-m-d', $n * 86400);
+    $wd   = static fn (int $n): int => (($n % 7) + 11) % 7; // 1970-01-01 (day 0) was a Thursday = 4
+    $start = $day($startDay);
+    $until = isset($parts['UNTIL']) ? $day(substr($parts['UNTIL'], 0, 4) . '-' . substr($parts['UNTIL'], 4, 2) . '-' . substr($parts['UNTIL'], 6, 2)) : PHP_INT_MAX;
+    $n     = (int) ($parts['INTERVAL'] ?? 1);
+    $by    = isset($parts['BYDAY']) ? array_map(static fn (string $c): int => $dow[$c], explode(',', $parts['BYDAY'])) : null;
+    $out   = [];
+    if ($parts['FREQ'] === 'DAILY') {
+        for ($d = $start, $i = 0; $d <= $until && count($out) < $max && $i < 5000; $d += $n, $i++) {
+            if ($by === null || in_array($wd($d), $by, true) === true) {
+                $out[] = $name($d);
+            }
+        }
+        return $out;
+    }
+    // WEEKLY: weeks begin on WKST (Monday when the line says nothing); the first week holds the start; every n-th week counts.
+    $wkst      = $dow[$parts['WKST'] ?? 'MO'];
+    $weekStart = $start - (($wd($start) - $wkst + 7) % 7);
+    for ($w = $weekStart; $w <= $until && count($out) < $max; $w += 7 * $n) {
+        for ($k = 0; $k < 7; $k++) {
+            $d = $w + $k;
+            if ($d >= $start && $d <= $until && in_array($wd($d), $by ?? [$wd($start)], true) === true) {
+                $out[] = $name($d);
+            }
+        }
+    }
+    sort($out);
+    return array_slice($out, 0, $max);
+};
+check('J22', $expandRule('2026-06-06', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=SA,SU', 4) === ['2026-06-06', '2026-06-07', '2026-06-20', '2026-06-21'], 'the expander itself: with no WKST a calendar reads Monday-first weeks, so Sat+Sun fortnightly gives 6, 7, 20, 21');
+foreach ([
+    ['J23', 'Sat+Sun every 2 weeks', ['2026-06-06', ['6', '0']], 'Sat 6 Jun, Sun 7 Jun are NOT both in the first week (Sunday-first weeks)'],
+    ['J24', 'Sun+Mon every 2 weeks', ['2026-06-07', ['0', '1']], ''],
+    ['J25', 'Sat+Sun every week', ['2026-06-06', ['6', '0']], ''],
+    ['J26', 'Wed+Sun every 3 weeks', ['2026-06-10', ['3', '0']], ''],
+] as [$id, $what, [$startDay, $days], $note]) {
+    $interval = $id === 'J25' ? 1 : ($id === 'J26' ? 3 : 2);
+    $in = ['when' => 'repeat', 'startDate' => $startDay, 'frequency' => 'weekly', 'weekdays' => $days, 'interval' => $interval, 'time' => '09:00'];
+    $j  = $ics($in, 'UTC', $startDay . ' 00:00:00');
+    $mine = S::datesOf(made($in), (string) substr((string) $j['startsAt'], 0, 10), 8);
+    $theirs = $expandRule(substr((string) $j['startsAt'], 0, 10), (string) $j['rrule'], 8);
+    check($id, $mine !== [] && $mine === $theirs, $what . ': the file, read as a calendar program reads it, gives the portal\'s own dates', json_encode([$j['rrule'], $mine, $theirs]));
+}
+// UNTIL is the rule's real end, not the 400th date the list is capped at.
+$lastOf = static fn (?array $j): string => (string) preg_replace('/^.*UNTIL=(\d{8}).*$/', '$1', (string) ($j['rrule'] ?? ''));
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'endType' => 'on', 'endDate' => '2029-06-01', 'time' => '09:00'], 'UTC', '2026-06-01 00:00:00');
+same('J27', $lastOf($j), '20290601', 'a daily repeat ending 1 Jun 2029 ends there (not on its 400th date)');
+// (600 needs a higher ceiling than the default 200 an organisation is given, which an installation may allow.)
+$j = S::icsFor(S::judge(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'endType' => 'after', 'endCount' => 600, 'time' => '09:00'], ['occurrences' => 1000])['values'], 'UTC', '2026-06-01 00:00:00');
+same('J28', $lastOf($j), gmdate('Ymd', strtotime('2026-06-01 +599 days UTC')), '"after 600 times" ends on the 600th date');
+$j = $ics(['when' => 'range', 'from' => '2026-06-01', 'to' => '2028-05-31', 'excludeWeekdays' => [0, 6], 'time' => '09:00'], 'UTC', '2026-06-01 00:00:00');
+same('J29', $lastOf($j), '20280531', 'a long run of weekdays ends on its own last day');
+$j = $ics(['when' => 'repeat', 'startDate' => '2026-06-01', 'frequency' => 'daily', 'endType' => 'after', 'endCount' => 5, 'skipDates' => '2026-06-03', 'time' => '09:00'], 'UTC', '2026-06-01 00:00:00');
+same('J30', $lastOf($j), '20260606', 'a skipped date still does not count towards "after N"');
 
 // ── K both clock-change nights ──────────────────────────────────────────────
 // A start inside the hour that does not exist, and inside the hour that happens twice, is written as the READING typed

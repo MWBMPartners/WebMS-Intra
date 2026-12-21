@@ -556,15 +556,7 @@ final class NoticeboardSchedule
         $cnt  = $r['endType'] === 'after' ? (int) $r['endCount'] : null;
 
         if ($cnt !== null) {
-            // Counted from the first date, so it has to be generated from there.
-            $raw = self::generate($r, $S, min($cnt + count($skip), EventRecurrence::HARD_MAX_OCCURRENCES));
-            $kept = [];
-            foreach ($raw as $d) {
-                if (isset($skip[$d]) === false) {
-                    $kept[] = $d;
-                }
-            }
-            $kept = array_slice($kept, 0, $cnt);
+            $kept = self::countedDates($r);
             return array_slice(array_values(array_filter($kept, static fn (string $d): bool => strcmp($d, $fromDay) >= 0)), 0, $want);
         }
 
@@ -589,6 +581,48 @@ final class NoticeboardSchedule
         }
 
         return $out;
+    }
+
+    /**
+     * Every date of an "after N times" repeat, from its first date (skipped dates do not count towards N).
+     * The ONE place that list is made: `repeatDates()` filters it and `lastDayOf()` takes its end.
+     *
+     * @return list<string>
+     */
+    private static function countedDates(array $r): array
+    {
+        $skip = array_flip($r['skipDates']);
+        $cnt  = (int) $r['endCount'];
+        $raw  = self::generate($r, $r['startDate'], min($cnt + count($skip), EventRecurrence::HARD_MAX_OCCURRENCES));
+        $kept = [];
+        foreach ($raw as $d) {
+            if (isset($skip[$d]) === false) {
+                $kept[] = $d;
+            }
+        }
+
+        return array_slice($kept, 0, $cnt);
+    }
+
+    /**
+     * The last day a repeat or a run can fall on, worked out from the rule itself and never from a capped
+     * list of dates (`datesOf()` stops at 400, so a long daily repeat would have ended in the calendar file
+     * on its 400th date). Null for a repeat that never ends.
+     */
+    public static function lastDayOf(array $r): ?string
+    {
+        if ($r['kind'] === 'range') {
+            return (string) $r['to'];
+        }
+        if ($r['endType'] === 'on') {
+            return (string) $r['endDate'];
+        }
+        if ($r['endType'] === 'after') {
+            $kept = self::countedDates($r);
+            return $kept === [] ? null : (string) end($kept);
+        }
+
+        return null;
     }
 
     /** A day on the rule's own rhythm a little before `$fromDay` (never before the first date). */
@@ -1148,12 +1182,13 @@ final class NoticeboardSchedule
         };
 
         if ($type === 'weekly') {
-            $rrule = 'FREQ=WEEKLY;BYDAY=' . self::ICS_DAYS[((int) $row['weekday']) % 7];
+            $rrule = 'FREQ=WEEKLY;WKST=SU;BYDAY=' . self::ICS_DAYS[((int) $row['weekday']) % 7];
         } elseif ($type === 'rule' || $type === 'range') {
             $r   = self::ruleFrom(isset($row['scheduleRule']) ? (string) $row['scheduleRule'] : null);
-            $all = $r === null ? [] : self::datesOf($row, $first, 400);
+            // Only "is there more than one date left?" is asked of the list; the end comes from the rule.
+            $all = $r === null ? [] : self::datesOf($row, $first, 2);
             if ($r !== null && count($all) > 1) {
-                $last = (string) end($all);
+                $last = self::lastDayOf($r) ?? (string) end($all);
                 if ($r['kind'] === 'range') {
                     $rrule = 'FREQ=DAILY;UNTIL=' . $untilOf($last);
                     if ($r['excludeWeekdays'] !== []) {
@@ -1172,7 +1207,9 @@ final class NoticeboardSchedule
                             $rrule = 'FREQ=DAILY;INTERVAL=' . $n;
                             break;
                         case 'weekly':
-                            $rrule = 'FREQ=WEEKLY;INTERVAL=' . $n . ';BYDAY='
+                            // WKST=SU: the portal counts weeks from Sunday, and a calendar file counts from Monday
+                            // unless told otherwise, which moves every other week's Sunday for a Sat+Sun repeat.
+                            $rrule = 'FREQ=WEEKLY;INTERVAL=' . $n . ';WKST=SU;BYDAY='
                                 . implode(',', array_map(static fn (int $d): string => self::ICS_DAYS[$d], $r['weekdays']));
                             break;
                         case 'monthly':
