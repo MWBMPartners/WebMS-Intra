@@ -1055,7 +1055,7 @@ function settingsPage(string $jar, string $ip): string
 /** What the general Settings page says at its top after a save or a delete: [kind, words]. ['', ''] when it says nothing. */
 function settingsFlash(string $jar, string $ip): array
 {
-    return preg_match('#<div class="alert alert-([a-z]+) alert-dismissible fade show">(.*?)<button#s', settingsPage($jar, $ip), $m) === 1 ? [$m[1], words($m[2])] : ['', ''];
+    return preg_match('#<div class="alert alert-([a-z]+) alert-dismissible fade show"(?: role="\w+")?>(.*?)<button#s', settingsPage($jar, $ip), $m) === 1 ? [$m[1], words($m[2])] : ['', ''];
 }
 
 /** One setting's row on the general Settings page, as HTML: from its own marker to the next row's. '' when it is not on the page. */

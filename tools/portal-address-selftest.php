@@ -1489,7 +1489,7 @@ $sendNews  = static function () use ($badJar, $viaBad): array {
     return [
         'status' => $answer['status'],
         'to'     => $answer['location'],
-        'kind'   => preg_match('#<div class="alert alert-(\w+)" role="alert" id="newsletter-send-result">(.*?)</div>#s', $after['body'], $m) === 1 ? $m[1] : '',
+        'kind'   => preg_match('#<div class="alert alert-(\w+)" data-portal-flash role="\w+">(.*?)</div>#s', $after['body'], $m) === 1 ? $m[1] : '',
         'said'   => isset($m[2]) === true ? words($m[2]) : '',
         'offers' => str_contains($after['body'], 'Continue sending') === true,
         'row'    => one('SELECT status, sentCount FROM tblNewsletter WHERE newsletterID = ?', 'i', [NEWS]),
@@ -1596,7 +1596,7 @@ $saveCard = static function (string $jar, int $ipLast, array $fields, bool $with
 $flash = static function (string $jar, int $ipLast) use ($cardPage): string {
     $page = req($jar, 'GET', $cardPage, null, ['ip' => ip($ipLast)]);
 
-    return preg_match('#<div class="alert alert-(\w+)">(.*?)</div>#s', $page['body'], $m) === 1 ? $m[1] . ': ' . words($m[2]) : '';
+    return preg_match('#<div class="alert alert-(\w+)"(?: data-portal-flash)?(?: role="\w+")?>(.*?)</div>#s', $page['body'], $m) === 1 ? $m[1] . ': ' . words($m[2]) : '';
 };
 setting('site.url', '');
 setting('portal.support.email', '');

@@ -1537,7 +1537,7 @@ $hBookingForm = static function (string $html): array {
 };
 /** The message at the top of the year schedule, or '' when it shows none. */
 $hScheduleFlash = static function (string $html): string {
-    return ap_find('#<div class="alert alert-([a-z]+)" role="status" data-venues-flash>(.*?)</div>#s', $html, $m) === 1
+    return ap_find('#<div class="alert alert-([a-z]+)"(?: data-portal-flash)?(?: role="\w+")?(?: data-venues-flash)?>(.*?)</div>#s', $html, $m) === 1
         ? $m[1] . ': ' . html_entity_decode(trim($m[2]), ENT_QUOTES, 'UTF-8')
         : '';
 };
@@ -2522,7 +2522,7 @@ $l3Head = static function (string $head): string {
 $l3Flash = static function (string $who, string $page) use (&$jar): string {
     $body = req($jar[$who], 'GET', $page)['body'];
 
-    return ap_find('#<div class="alert alert-(\w+) alert-dismissible fade show">\s*(.*?)\s*<button#s', $body, $m) === 1
+    return ap_find('#<div class="alert alert-(\w+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*(?:<button|</div>)#s', $body, $m) === 1
         ? $m[1] . ': ' . html_entity_decode(trim($m[2]), ENT_QUOTES, 'UTF-8')
         : '(no message)';
 };
@@ -3883,7 +3883,7 @@ $storedAll = static fn (int $id): string => (string) json_encode([
 $storedStatus = static fn (int $id): string => var_export(one('SELECT status FROM tblExpenseClaims WHERE claimID = ?', 'i', [$id])['status'] ?? '(no such claim)', true);
 /** The one-off messages a page shows, each as "type: words". Every Expenses page draws them with the same block. */
 $alerts = static function (string $body): array {
-    ap_findAll('#<div class="alert alert-(\w+) alert-dismissible fade show">\s*(.*?)\s*<button#s', $body, $found, PREG_SET_ORDER);
+    ap_findAll('#<div class="alert alert-(\w+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*(?:<button|</div>)#s', $body, $found, PREG_SET_ORDER);
 
     return array_map(static fn (array $one): string => $one[1] . ': ' . html_entity_decode(trim($one[2]), ENT_QUOTES, 'UTF-8'), $found);
 };
