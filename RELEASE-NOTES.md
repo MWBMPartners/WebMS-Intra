@@ -8,6 +8,11 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Anybody whose device asks for less movement now gets no smooth scrolling or animation, including in the guided tour.
+- Dashboard tiles say in one plain line what each app is for; new members (first 30 days) get a welcome card they can hide in their browser; a member with no apps is told so and who to ask.
+- The "page not found" and "access denied" pages now offer Go back, the Help centre and "Finding things".
+- The sign-in page has "Trouble signing in?"; the Help centre can be searched; the account menu names whose menu it is and links Notification preferences; the account page has an "On this page" list.
+- Pop-up messages announce good news politely and only problems urgently.
 - Duty Roster: choose how many weeks to show, and get your own duties in Google, Apple or Outlook Calendar through a private link you can replace or stop. "My data" now has a printable copy that matches the downloadable one.
 - Room booking: the booking form shows that day's existing bookings (times only by default; an administrator can choose to also show the title or the person, and an installation can cap that). Documents and small groups have a search box. Photos have previous and next buttons, can be uploaded several at a time, and members see their own photos waiting for approval.
 - History (Admin): filter by day range, words and person; the CSV download follows the filters, holds at most 5,000 rows and says so. The error log has a date range, "Mark ticked as resolved", and one organisation's administrator can no longer mark another organisation's error resolved. Users: role and sign-in-method filters and links to a person's activity. Integrations lists every integration page; the admin home page has a "Jump to" box; Roles has a filter and shows what each role opens.

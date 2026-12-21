@@ -242,6 +242,7 @@ member-ux|tools/member-ux-selftest.php|selftest_memberux|
 admin-lists|tools/admin-lists-selftest.php|selftest_adminlists|
 find-things|tools/find-things-selftest.php|selftest_findthings|
 rota-feed|tools/rota-feed-selftest.php|selftest_rotafeed|
+member-shell|tools/member-shell-selftest.php|selftest_membershell|
 expense-withdraw|tools/expense-withdraw-selftest.php|selftest_expensewithdraw|
 expense-payment-race|tools/expense-payment-race-selftest.php|selftest_expensepayrace|
 expense-edit|tools/expense-edit-selftest.php|selftest_expenseedit|
