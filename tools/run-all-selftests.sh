@@ -291,6 +291,7 @@ noticeboard-schedule-pages|tools/noticeboard-schedule-pages-selftest.php|selftes
 noticeboard-manage-pages|tools/noticeboard-manage-pages-selftest.php|selftest_nbmanage|
 noticeboard-coming-up|tools/noticeboard-coming-up-selftest.php|selftest_nbsoon|
 noticeboard-originals|tools/noticeboard-originals-selftest.php|selftest_nboriginals|
+noticeboard-p5p7-fixes|tools/noticeboard-p5p7-fixes-selftest.php|selftest_nbfix|
 visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WEB_PORT=9171
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
