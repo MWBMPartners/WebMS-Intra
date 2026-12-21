@@ -56,9 +56,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 - Notices now show times the way your organisation's time setting says (24-hour by default), on the noticeboard, public website and foyer screen.
 - Public website and foyer screen list notices soonest date first (after deciding which are live).
-- A notice can be added to a calendar (.ics) or downloaded as a one-page PDF, from its public page or, for members-only notices, from the members' noticeboard; notice pages print on one A4 page.
+- A notice can be added to a calendar (.ics) or downloaded as a one-page PDF from its public page; notice pages print on one A4 page.
 - Foyer screen: set seconds per slide (6-30), videos play to their end, optional corner QR code for notices already public, no fade for people who ask for less motion.
-- A notice can carry a picture description (alt text) and a details paragraph; an http:// link is changed to https:// with a note.
+- A notice link starting http:// is changed to https:// when saved.
 - The website script accepts data-category to show one category.
 - Noticeboard: members can suggest a notice (if the organisation allows it); managers of that board approve it or send it back with a note. A picture sent with a suggestion stays private until approved.
 - Noticeboard: members can opt in to a pop-up message for each new notice and a weekly e-mail round-up, per board. Administrators choose the timing (three options) under Manage, Suggestions and alerts.
