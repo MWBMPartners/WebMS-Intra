@@ -9,8 +9,13 @@
 --   tblNoticeboardPosters.suggestNote    the manager's note to the member, at most 500 characters.
 --   tblNoticeboardPosters.suggestMailedAt  a moment in UTC: when the board's managers were e-mailed about this
 --                                        submission (so a suggestion is announced once; sending it back again resets it).
---   tblNoticeboardPosters.alertedAt      a moment in UTC: when the new-notice alerts for this notice were handled, so a
---                                        push goes once per notice.
+--   tblNoticeboardPosters.alertedAt      a moment in UTC: when the alert sweep first saw this notice live. Marked for
+--                                        every notice, whether or not anybody opted in, so a late opt-in never receives
+--                                        what was already up. The weekly round-up counts a notice as new after this.
+--   tblNoticeboardPosters.pushedAt       a moment in UTC: when the push messages for this notice were sent (NULL = still to
+--                                        send; a push is held overnight), so a push goes once per notice.
+--   Every notice that is live when this migration first runs is marked as already alerted and pushed, so the first
+--   sweep does not tell members about notices that were up before the feature existed.
 --   tblNoticeboardUploads.isPending      1 while a member's picture or video belongs to a suggestion nobody has approved.
 --                                        Such a file is served only to the member and the board's managers.
 -- And one table, tblNoticeboardAlerts: a row IS the member's opt-in for one board (no row, nothing is sent).
@@ -48,7 +53,20 @@ PREPARE nb_stmt FROM @nb_sql; EXECUTE nb_stmt; DEALLOCATE PREPARE nb_stmt;
 
 SET @nb_has := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblNoticeboardPosters' AND COLUMN_NAME = 'alertedAt');
 SET @nb_sql := IF(@nb_has = 0,
-    'ALTER TABLE `tblNoticeboardPosters` ADD COLUMN `alertedAt` DATETIME DEFAULT NULL COMMENT ''A MOMENT IN UTC (UTC_TIMESTAMP()): when new-notice alerts for this notice were handled, so a push goes once per notice. NULL = not yet (#1257, D-275).''',
+    'ALTER TABLE `tblNoticeboardPosters` ADD COLUMN `alertedAt` DATETIME DEFAULT NULL COMMENT ''A MOMENT IN UTC (UTC_TIMESTAMP()): when the alert sweep first saw this notice live. Set for every notice, opted-in members or not (#1257, D-275).''',
+    'DO 0');
+PREPARE nb_stmt FROM @nb_sql; EXECUTE nb_stmt; DEALLOCATE PREPARE nb_stmt;
+
+SET @nb_has := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblNoticeboardPosters' AND COLUMN_NAME = 'pushedAt');
+SET @nb_first := IF(@nb_has = 0, 1, 0);
+SET @nb_sql := IF(@nb_has = 0,
+    'ALTER TABLE `tblNoticeboardPosters` ADD COLUMN `pushedAt` DATETIME DEFAULT NULL COMMENT ''A MOMENT IN UTC (UTC_TIMESTAMP()): when the push messages for this notice were sent. NULL = still to send (a push is held overnight) (#1257, D-275).''',
+    'DO 0');
+PREPARE nb_stmt FROM @nb_sql; EXECUTE nb_stmt; DEALLOCATE PREPARE nb_stmt;
+
+-- Notices already live before this feature existed are marked as done, once (only the run that adds the column).
+SET @nb_sql := IF(@nb_first = 1,
+    'UPDATE `tblNoticeboardPosters` SET `alertedAt` = UTC_TIMESTAMP(), `pushedAt` = UTC_TIMESTAMP() WHERE `isDraft` = 0 AND `isDeleted` = 0',
     'DO 0');
 PREPARE nb_stmt FROM @nb_sql; EXECUTE nb_stmt; DEALLOCATE PREPARE nb_stmt;
 
