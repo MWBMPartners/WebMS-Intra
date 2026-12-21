@@ -323,7 +323,9 @@ appended with its real date and a note that it was added later.
 | [D-265](265-backups-need-a-typed-name-a-safety-copy-and-a-last-copy.md) | 2026-12-19 | D-265 · Backups: a typed name, a safety copy first, never delete the last copy, and the emergency file copy expires | in force |
 | [D-266](266-company-libraries-are-chosen-by-the-installation-with-ample-warnings.md) | 2026-12-19 | D-266 · How people link files from company SharePoint libraries and shared drives | in force |
 | [D-267](267-changing-the-encryption-key-is-a-guarded-admin-page.md) | 2026-12-19 | D-267 · Changing the encryption key is a guarded administrator page | in force |
+| [D-268](268-noticeboards-boards-manage-section-colours-and-share-links.md) | 2026-12-21 | D-268 · Noticeboards: several boards, a manage section, a combined board, colours, and the share-link fix | in force |
+| [D-269](269-noticeboard-notices-get-end-times-repeats-and-day-ranges.md) | 2026-12-21 | D-269 · Noticeboard notices get end times, repeats and multi-day runs | in force |
 
-*267 decisions. This index is checked against the folder by
+*269 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
