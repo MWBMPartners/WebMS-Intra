@@ -55,6 +55,24 @@ class Pdf
     /** @var bool Whether dompdf has been loaded */
     private static bool $loaded = false;
 
+    /** Where dompdf's loader is expected: the ONE place the path is written. */
+    private static function autoloadPath(): string
+    {
+        return PORTAL_ROOT . DIRECTORY_SEPARATOR . '_libraries'
+             . DIRECTORY_SEPARATOR . 'dompdf' . DIRECTORY_SEPARATOR . 'autoload.inc.php';
+    }
+
+    /**
+     * Whether dompdf is uploaded, asked quietly: it records nothing, so a page may call it to decide
+     * whether to OFFER a PDF without filling the error log on every visit. (A page that tries to MAKE
+     * one still goes through `loadDompdf()`, which records the missing library.) Readable is all this
+     * can say: a library that is there but broken still fails at make time, and the caller then says so.
+     */
+    public static function isInstalled(): bool
+    {
+        return self::$loaded === true || is_readable(self::autoloadPath()) === true;
+    }
+
     /**
      * Attempt to load the dompdf autoloader from _libraries/.
      * Returns true if dompdf is available, false otherwise.
@@ -68,8 +86,7 @@ class Pdf
         }
 
         // 📂 dompdf is stored in _libraries/dompdf/ (outside web root, manually uploaded)
-        $autoloadPath = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_libraries'
-                      . DIRECTORY_SEPARATOR . 'dompdf' . DIRECTORY_SEPARATOR . 'autoload.inc.php';
+        $autoloadPath = self::autoloadPath();
 
         if (is_readable($autoloadPath) === false) {
             Logger::errorPlatform(

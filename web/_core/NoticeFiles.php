@@ -227,6 +227,12 @@ final class NoticeFiles
         return $out . '</body></html>';
     }
 
+    /** Whether a notice PDF can be made here at all (dompdf is uploaded). The ONE test every page asks before it OFFERS the link. */
+    public static function pdfAvailable(): bool
+    {
+        return Pdf::isInstalled();
+    }
+
     /** The PDF's bytes, or false (dompdf missing or it produced nothing; a fault inside dompdf is also false). */
     public static function pdf(\mysqli $db, int $siteId, array $row, string $zone, string $orgName, string $address): string|false
     {

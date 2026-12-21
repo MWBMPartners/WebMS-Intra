@@ -259,14 +259,14 @@ final class PublicDoor
         . '.door__org{color:var(--door-muted);font-size:.85rem;margin-top:1rem;}'
         . '.door__details{white-space:pre-line;margin:.75rem 0;}'
         . '.door__actions{margin-top:1rem;font-size:.9rem;}.door__actions a{color:var(--door-accent);margin-right:1rem;}'
-        . '.door__printonly{display:none;}'
+        . '.door__printonly{display:none;}.door__printhint{color:var(--door-muted);font-size:.85rem;margin:.5rem 0 0;}'
         // 🖨️ #1257 (B1, D-280): ONE print layout, A4 portrait, which also prints well on A5 because nothing in it is
         //    a fixed size: the picture is limited by the page's width and a height in millimetres, and the type
-        //    is points. The links and the note about printing are hidden; the notice's own address is written out.
+        //    is points. The links and the line telling a visitor how to print are hidden; the notice's own address is written out.
         //    The CSS is part of the content rule's hash (pageCsp()), so there is no second place to keep in step.
         . '@page{size:A4 portrait;margin:15mm;}'
         . '@media print{:root{color-scheme:light;--door-text:#000;--door-muted:#333;--door-accent:#000;}'
-        . 'body{padding:0;font-size:13pt;}.door__notice{max-width:none;}.door__actions{display:none;}'
+        . 'body{padding:0;font-size:13pt;}.door__notice{max-width:none;}.door__actions{display:none;}.door__printhint{display:none;}'
         . '.door__printonly{display:block;margin-top:1rem;font-size:10pt;}.door__picture{max-height:120mm;width:auto;max-width:100%;}'
         . '.door__title{font-size:24pt;}.door__link{display:none;}}';
 
@@ -522,6 +522,17 @@ final class PublicDoor
             exit();
         }
         if ($noticeId !== null) {
+            // 🛡️ A PDF is made fresh for each request and anybody may ask, so it is held to a modest number per
+            //    visitor address and organisation: the portal's own RateLimiter (the same helper the other public
+            //    endpoints use), asked BEFORE the notice is looked up so a refusal says nothing about which notices
+            //    exist. The calendar file is cheap and is not limited. It fails open on a database fault.
+            if ($noticeFile === self::NOTICE_PDF_FILE) {
+                $pdfBucket = 'noticepdf:' . $siteId . ':' . AddressFingerprint::of(RateLimiter::clientIp());
+                if (RateLimiter::tooMany($pdfBucket, self::PDF_LIMIT, self::PDF_WINDOW_SECONDS) === true) {
+                    self::tooManyRequests(RateLimiter::retryAfter($pdfBucket, self::PDF_LIMIT, self::PDF_WINDOW_SECONDS));
+                }
+                RateLimiter::recordHit($pdfBucket, self::PDF_WINDOW_SECONDS, 'noticepdf:');
+            }
             // One query, the same reader and the same website rule as the
             // feed (posters()): every way of not being a public notice of
             // THIS organisation is the same answer.
@@ -564,7 +575,10 @@ final class PublicDoor
                 if (NoticeboardSchedule::icsFor($raw[0], $zoneName) !== null) {
                     $addresses['ics'] = $addresses['own'] . '/' . self::NOTICE_ICS_FILE;
                 }
-                $addresses['pdf'] = $addresses['own'] . '/' . self::NOTICE_PDF_FILE;
+                // Only where dompdf is uploaded: the same test the members' side asks, so no link answers 404.
+                if (NoticeFiles::pdfAvailable() === true) {
+                    $addresses['pdf'] = $addresses['own'] . '/' . self::NOTICE_PDF_FILE;
+                }
             }
             $page = self::renderNotice($read, $addresses, $css);
             // A single notice is never framed by another website: 'none' is
@@ -1463,7 +1477,7 @@ final class PublicDoor
         $out .= self::pageLink($p['link'] ?? null, 'Find out more');
         // 📅🖨️ B1 (D-280): the calendar file and the PDF, opened in a new tab (this page's content rule sandboxes it, and a
         //    download needs a page that is not; a new tab escapes the sandbox). This page runs no script, so there is
-        //    no print BUTTON: the page is laid out for the browser's own Print, and the PDF is the printable copy.
+        //    no print BUTTON: the page is laid out for the browser's own Print (the sentence below says how), and the PDF is the printable copy.
         $actions = '';
         foreach (['ics' => 'Add to calendar', 'pdf' => 'Download as a PDF'] as $key => $words) {
             $href = self::httpsOrNull((string) ($addresses[$key] ?? ''));
@@ -1474,6 +1488,8 @@ final class PublicDoor
         if ($actions !== '') {
             $out .= '<p class="door__actions">' . $actions . "</p>\n";
         }
+        // A visible sentence, not a button (this page runs no script): how to print the notice. Hidden when it is printed.
+        $out .= '<p class="door__printhint">' . self::text('To print, use your browser\'s Print (Ctrl+P, or Cmd+P on a Mac).') . "</p>\n";
         if ($addresses['own'] !== '') {
             $out .= '<p class="door__printonly">' . self::text($addresses['own']) . "</p>\n";
         }
@@ -1753,6 +1769,29 @@ final class PublicDoor
         header('X-Content-Type-Options: nosniff');
         header('X-Robots-Tag: noindex, nofollow, noarchive');
         echo self::NOT_FOUND_BODY;
+        exit();
+    }
+
+    /** How many notice PDFs one visitor address may ask for per organisation, in how many seconds (the door's own figure). */
+    public const PDF_LIMIT          = 20;
+    public const PDF_WINDOW_SECONDS = 600;
+
+    /** The body of tooManyRequests(): it names no notice and no organisation. */
+    public const TOO_MANY_BODY = "Too many requests. Please wait a few minutes and try again.\n";
+
+    /** 🛑 The answer when a visitor has asked for more PDFs than the door allows (429, with how long to wait). */
+    public static function tooManyRequests(int $retryAfterSeconds): never
+    {
+        self::clearHeaders();
+        http_response_code(429);
+        header('Retry-After: ' . (string) max(1, $retryAfterSeconds));
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('Content-Security-Policy: ' . self::DATA_CSP);
+        header('Referrer-Policy: no-referrer');
+        header('X-Content-Type-Options: nosniff');
+        header('X-Robots-Tag: noindex, nofollow, noarchive');
+        echo self::TOO_MANY_BODY;
         exit();
     }
 

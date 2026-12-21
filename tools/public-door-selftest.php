@@ -2110,6 +2110,30 @@ $ntbPage = $noticePage((string) $pShown);
 check('NTB06 the notice page offers the calendar file, opens downloads in a new tab (the page is sandboxed), and its print rules are in the stylesheet the content rule hashes',
     [str_contains($ntbPage['body'], '/calendar.ics'), str_contains($ntbPage['body'], 'target="_blank"'), str_contains($sm[1] ?? '', '@media print'), str_contains($sm[1] ?? '', 'size:A4 portrait')],
     [true, true, true, true]);
+// The page says how to print (a visible sentence, hidden when printed) and offers no PDF link where dompdf is not uploaded
+// (this test's copy of the portal has none: the link would answer 404).
+check('NTB06a the notice page tells a visitor how to print, in a sentence the print rules hide',
+    [str_contains($ntbPage['body'], 'class="door__printhint"'), str_contains($ntbPage['body'], 'Ctrl+P'), str_contains($ntbPage['body'], 'Cmd+P'),
+     preg_match('/@media print\{[^}]*\}.*\.door__printhint\{display:none;\}/s', (string) ($sm[1] ?? '')) === 1],
+    [true, true, true, true]);
+check('NTB06b where dompdf is not uploaded the page offers no PDF link (it would only answer 404), and still offers the calendar file',
+    [str_contains($ntbPage['body'], 'notice.pdf'), str_contains($ntbPage['body'], 'Download as a PDF'), str_contains($ntbPage['body'], '/calendar.ics')], [false, false, true]);
+// One visitor address may ask for only so many PDFs: the portal's own limiter, refused before the notice is looked up so the
+// answer says nothing about which notices exist. Six that reach a notice number were asked above (NTB04); the calendar file is not limited.
+$ntbStatuses = [];
+$ntbLast = null;
+for ($i = 0; $i < 20; $i++) {
+    $ntbLast = $pdfOf($i % 2 === 0 ? (string) $pShown : '999999999');
+    $ntbStatuses[] = $ntbLast['status'];
+}
+$ntbFirst429 = array_search(429, $ntbStatuses, true);
+check('NTB04a after about twenty PDF requests from one address the door answers 429 with a wait, and before that the usual 404',
+    [$ntbFirst429 !== false && $ntbFirst429 >= 12 && $ntbFirst429 <= 16, array_unique(array_slice($ntbStatuses, 0, (int) $ntbFirst429)), (int) ($ntbLast['headers']['retry-after'] ?? 0) >= 1],
+    [true, [404], true]);
+$ntbA = $pdfOf((string) $pShown);
+$ntbB = $pdfOf('999999999');
+check('NTB04b the refusal is the same for a notice that exists and one that does not, and the calendar file is still served',
+    [$ntbA['status'], $ntbB['status'], $ntbA['body'] === $ntbB['body'] && $ntbA['body'] === "Too many requests. Please wait a few minutes and try again.\n", $icsOf((string) $pShown)['status']], [429, 429, true, 200]);
 $ntbFeed = json_decode($feedA('posters.json')['body'], true)['posters'] ?? [];
 $ntbShown = null;
 foreach ($ntbFeed as $one) {
@@ -2433,7 +2457,7 @@ check('N02 its listedUntil is midnight at the end of its own day, on its own clo
 // The card (D-129: the organisation chooses; D-085: whoever may open the page).
 $nRefusedBefore = $logged('PublicWebsiteSetupRefused', $people['root']['id']);
 $nFlash = static function (string $page): string {
-    if (preg_match('#<div class="alert alert-[a-z]+" role="alert">(.*?)</div>#s', $page, $m) !== 1) {
+    if (preg_match('#<div class="alert alert-[a-z]+"(?: data-portal-flash)?(?: role="\w+")?>(.*?)</div>#s', $page, $m) !== 1) {
         return '';
     }
     return trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
@@ -3744,7 +3768,7 @@ $uOwnRow = static function (int $site, string $key) use ($db): ?string {
 };
 /** The flash message the page shows after a press (the first alert in the page). */
 $uFlash = static function (string $page): string {
-    if (preg_match('#<div class="alert alert-[a-z]+" role="alert">(.*?)</div>#s', $page, $m) !== 1) {
+    if (preg_match('#<div class="alert alert-[a-z]+"(?: data-portal-flash)?(?: role="\w+")?>(.*?)</div>#s', $page, $m) !== 1) {
         return '';
     }
     return trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
@@ -4634,7 +4658,7 @@ foreach ($uSlots as $label => [$from, $to, $where]) {
         'wEvents' => $wOk === true ? $base . '/w/' . $name . '/events.json' : '', 'wPosters' => $wOk === true ? $base . '/w/' . $name . '/posters.json' : '',
         'calendar' => true, 'noticeboard' => true, 'choice' => $to];
     $words  = ($uWords([$after]))[0];
-    $colour = preg_match('#<div class="alert alert-([a-z]+)" role="alert">#', $page, $m) === 1 ? $m[1] : '';
+    $colour = preg_match('#<div class="alert alert-([a-z]+)"(?: data-portal-flash)?(?: role="\w+")?>#', $page, $m) === 1 ? $m[1] : '';
     $uTransitions[$label] = [$uFlash($page) === $words['savedChoice'], $colour, $words['savedChoiceType'], $uOwnRow($siteA, 'public.door.testCopies.open')];
 }
 $db->query("UPDATE `tblPublicHosts` SET `approvedAtUtc` = UTC_TIMESTAMP() WHERE `siteID` = {$siteA}");
