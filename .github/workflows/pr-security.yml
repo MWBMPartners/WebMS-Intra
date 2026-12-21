@@ -1200,6 +1200,11 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_settings_typed.py
 
+      - name: 'Settings shipped values are current (hard gate, A19, #1263)'
+        id: settings_defaults_current
+        if: always()
+        run: python3 tools/audit-checks/check_settings_defaults_current.py
+
       - name: 'Settings writers check what they store (hard gate, #1240)'
         id: settings_writers_validated
         if: always()
