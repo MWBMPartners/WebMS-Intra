@@ -10,7 +10,10 @@
  * prints its own copy must still show one copy.
  *
  * WHAT IT CANNOT PROVE: every one of the pages that set a message. It drives
- * four handlers; the printing is in one template for all of them.
+ * four handlers, and (section D) a sample of the pages that used to print their
+ * own copy: each is handed a waiting message and must show it once, in the
+ * shared box, with a role. The printing is in one template for all of them;
+ * tools/audit-checks/check_shared_flash.py is what reads every page.
  *
  * Usage:  SELFTEST_DB_NAME=selftest_x SELFTEST_DB_PORT=… [SELFTEST_DB_PASS=…] \
  *         [SELFTEST_WEB_PORT=9973] php tools/flash-selftest.php
@@ -372,6 +375,94 @@ $csrf = $tokenOn($http('GET', '/invites/new')['body']);
 $http('POST', '/invites/save', ['csrf_token' => $csrf, 'emails' => 'not-an-address', 'role' => 'user', 'expiryDays' => '7']);
 $page = $http('GET', '/invites/new')['body'] . $http('GET', '/invites')['body'];
 check('C1 an invitation refusal is shown once across the pages that follow', preg_match_all('#alert alert-(danger|warning)#', $page) === 1);
+
+// =============================================================================
+// D. A sample of the pages that used to print their own copy (#1263, A11 and M22)
+// =============================================================================
+head('D. Converted pages: one message, with a role');
+$sessionDir = $child . $sep . 'sessions';
+/**
+ * Leaves a message in the signed-in browser's session file, the way a handler
+ * does before it redirects. The server runs with the default session format,
+ * which is "name|serialised value" one after another, so an entry can be added
+ * to the end of the file between two requests.
+ */
+$leave = static function (string $text, string $type) use ($jar, $sessionDir): bool {
+    if (is_file($jar) === false || preg_match('/PHPSESSID\s+(\S+)/', (string) file_get_contents($jar), $mm) !== 1) {
+        return false;
+    }
+    $file = $sessionDir . DIRECTORY_SEPARATOR . 'sess_' . $mm[1];
+    if (is_file($file) === false) {
+        return false;
+    }
+    $add = 'flash_msg|' . serialize($text) . 'flash_type|' . serialize($type);
+    // Take any message the file already holds out first, so there is only one.
+    $old = preg_replace('/flash_msg\|s:\d+:"(?:[^"\\\\]|\\\\.)*";flash_type\|s:\d+:"[^"]*";/', '', (string) file_get_contents($file));
+
+    return file_put_contents($file, $old . $add) !== false;
+};
+$boxesIn = static function (string $body): array {
+    preg_match_all('#<div class="alert alert-(\w+)" data-portal-flash role="(\w+)">#', $body, $m, PREG_SET_ORDER);
+
+    return $m;
+};
+$samples = [
+    '/assets/categories', '/giving/give', '/admin/hymns', '/small-groups', '/leadership', '/newsletter',
+    '/expenses/submit', '/admin/settings/attendance', '/admin/integrations/zoom', '/admin/photos/albums',
+    '/admin/departments', '/admin/groups', '/admin/translation', '/venues/settings', '/projects/manage',
+    '/tasks', '/discipleship', '/admin/discipleship/pathways', '/admin/integrations/webhooks', '/assets',
+    '/account/sms', '/admin/sms', '/invites', '/attendance/manage', '/admin/erasure',
+];
+$words = 'Selftest message ' . bin2hex(random_bytes(3));
+$checked = 0;
+$skipped = [];
+foreach ($samples as $path) {
+    $leave($words, 'success');
+    $res = $http('GET', $path);
+    if ($res['status'] !== 200) {
+        $skipped[] = $path . ' (' . $res['status'] . ')';
+        continue;
+    }
+    $checked++;
+    $boxes = $boxesIn($res['body']);
+    check('D1 ' . $path . ' shows the message exactly once, in the shared box',
+        $shown($res['body'], $words) === 1 && count($boxes) === 1, 'words ' . $shown($res['body'], $words) . ', boxes ' . count($boxes));
+    check('D2 ' . $path . ' good news is a status', count($boxes) === 1 && $boxes[0][2] === 'status', json_encode($boxes));
+}
+check('D3 enough of the sample answered to mean something (' . $checked . ' of ' . count($samples) . ')', $checked >= 14, implode(', ', $skipped));
+if ($skipped !== []) {
+    echo '      not reached: ' . implode(', ', $skipped) . "\n";
+}
+$leave($words, 'danger');
+$res = $http('GET', '/assets/categories');
+$boxes = $boxesIn($res['body']);
+check('D4 a refusal is an alert', count($boxes) === 1 && $boxes[0][1] === 'danger' && $boxes[0][2] === 'alert', json_encode($boxes));
+check('D5 and it is gone on the next load', $shown($http('GET', '/assets/categories')['body'], $words) === 0);
+
+head('D (continued). The test can see a second copy (planted in the throwaway copy of web/)');
+$planted = $child . $sep . 'web' . $sep . '_apps' . $sep . 'assets' . $sep . 'categories.php';
+$original = (string) file_get_contents($planted);
+// A page that prints its OWN copy as well: it reads the message after the
+// header has printed the shared one would be the old shape, so read it BEFORE.
+$twin = str_replace(
+    "require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';",
+    "\$ownCopy = (string) (\$_SESSION['flash_msg'] ?? '');\nrequire PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';\n"
+    . "if (\$ownCopy !== '') { echo '<div class=\"alert alert-info\">' . htmlspecialchars(\$ownCopy, ENT_QUOTES, 'UTF-8') . '</div>'; }",
+    $original,
+    $replaced
+);
+check('D6 the plant went in', $replaced === 1 && $twin !== $original);
+file_put_contents($planted, $twin);
+$leave($words, 'success');
+$res = $http('GET', '/assets/categories');
+$count = $shown($res['body'], $words);
+// The same measure D1 uses: it must read this as TWO and so fail a real page.
+check('D7 the measure sees two copies of the words', $count === 2, (string) $count);
+check('D8 so the test D1 asks of every page would fail on it, and the second copy has no role',
+    ($count === 1 && count($boxesIn($res['body'])) === 1) === false && str_contains($res['body'], '<div class="alert alert-info">') === true);
+file_put_contents($planted, $original);
+$leave($words, 'success');
+check('D9 the plant is out again and the page is back to one', $shown($http('GET', '/assets/categories')['body'], $words) === 1);
 
 run($db, "DELETE FROM `tblAnnouncements` WHERE `title` = 'Selftest flash'");
 
