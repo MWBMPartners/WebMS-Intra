@@ -209,6 +209,7 @@ event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
 teams-meetings|tools/teams-meetings-selftest.php|-|
 noticeboard-video|tools/noticeboard-video-selftest.php|-|
+image-clean|tools/image-clean-selftest.php|-|
 chat-alerts|tools/chat-alerts-selftest.php|-|
 admin-help|tools/admin-help-selftest.php|-|
 sso-group-roles|tools/sso-group-roles-selftest.php|-|
@@ -287,6 +288,7 @@ noticeboard-boards|tools/noticeboard-boards-selftest.php|selftest_nbboards|
 noticeboard-schedule|tools/noticeboard-schedule-selftest.php||
 noticeboard-schedule-pages|tools/noticeboard-schedule-pages-selftest.php|selftest_nbsched|
 noticeboard-manage-pages|tools/noticeboard-manage-pages-selftest.php|selftest_nbmanage|
+noticeboard-coming-up|tools/noticeboard-coming-up-selftest.php|selftest_nbsoon|
 visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WEB_PORT=9171
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
@@ -391,6 +393,7 @@ installer-country-script|node tools/installer-country-script-selftest.mjs
 public-door-script|node tools/public-door-script-selftest.mjs
 brand-colour-browser|node tools/brand-colour-selftest.mjs
 noticeboard-babel-browser|node tools/noticeboard-babel-browser-selftest.mjs
+a11y-audit|node tools/a11y-audit-selftest.mjs
 noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs

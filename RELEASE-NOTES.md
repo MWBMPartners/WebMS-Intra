@@ -54,6 +54,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The keyboard focus ring is now one clear 3px ring everywhere (buttons and tick boxes had none, or a faint one); the top bar keeps its own.
+- Accessibility fixes found by the new checker: the language button's name now ends with the language it shows ("Change language: English"); the "Powered by" words, green buttons, grey help text and warning-coloured text are darker so they are easier to read; on phones the top bar's name and menu button and the breadcrumb links are 44px tall.
+- Pictures uploaded to a noticeboard now have their hidden details (where the photo was taken, the phone) removed and are shrunk to 2000 pixels on the long side. The picture exactly as sent is kept privately and never shown. A GIF or video is stored as sent, and so is any picture this server cannot clean (the editor is told why).
+- The Dashboard shows "Coming up on the noticeboard": the next three dated notices from boards the member may open.
 - Noticeboard managers get a "Manage noticeboards" area: pin and reorder notices, set show-from and show-until days, mark notices as shared out, fallback or draft, remove a notice (after a confirm page), edit a board's categories, and (for administrators) make, rename, archive and restore boards and choose their managers.
 - The public website's picture list and "notices on the website today" count now use the same "still live" day rule as the website itself.
 - Noticeboard: a notice can now repeat (daily, weekly, fortnightly, monthly or yearly), run over several days with some days left out, have an end time or be all-day, and a repeating notice shows once. A full schedule page is linked from the notice editor.

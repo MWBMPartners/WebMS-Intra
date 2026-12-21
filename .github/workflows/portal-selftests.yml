@@ -145,7 +145,7 @@ jobs:
           #    ever asked for it, and no other test here uses it, so no green
           #    run proved it was present. The database job below does not need
           #    it — only this one runs the QR test.
-          extensions: mysqli, openssl, sodium, curl, mbstring, intl, gd
+          extensions: mysqli, openssl, sodium, curl, mbstring, intl, gd, exif
           coverage: none
 
       - name: Erasure coverage self-test
@@ -271,6 +271,14 @@ jobs:
       - name: 'Noticeboard video links self-test (#1257)'
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/noticeboard-video-selftest.php
+
+      - name: "Noticeboards: picture clean-up (#1257, D-279)"
+        if: ${{ !cancelled() }}
+        run: php tools/image-clean-selftest.php
+
+      - name: "Accessibility audit: its own test (#1263 F23)"
+        if: ${{ !cancelled() }}
+        run: node tools/a11y-audit-selftest.mjs
 
       # 💬 Chat alerts: address rules (look-alike hosts, user-name tricks), fixed
       #    words with no personal details, body shapes, and that a failure never
@@ -1996,6 +2004,16 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_nbmanage"
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nbmanage < web/_sql/full_schema.sql > /dev/null
           php tools/noticeboard-manage-pages-selftest.php
+
+      - name: "Noticeboards: coming up on the Dashboard (#1257)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_nbsoon
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_nbsoon"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nbsoon < web/_sql/full_schema.sql > /dev/null
+          php tools/noticeboard-coming-up-selftest.php
 
       - name: "The last administrator cannot be removed or switched off"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
