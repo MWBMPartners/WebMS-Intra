@@ -657,6 +657,34 @@ $signInAs($foreign);
 $post($AL, $alertFields, true, '/');
 check('P26 alerts: a member of another organisation cannot opt in to this organisation\'s board', $alertRows($foreign['id']), 0);
 
+// ===== S. The board's own save cannot publish a suggestion =====
+echo "S. The board's save address and a member's suggestion\n";
+$apiPost = static function (array $payload) use ($signInAs, $http, $tokenOn): array {
+    $tok = $tokenOn($http('GET', '/noticeboard')['body']);
+    $h = curl_init('http://127.0.0.1:' . $GLOBALS['port'] . '/api/noticeboard/save');
+    curl_setopt_array($h, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 60, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CSRF-Token: ' . $tok],
+        CURLOPT_POSTFIELDS => json_encode($payload), CURLOPT_COOKIEJAR => $GLOBALS['jar'], CURLOPT_COOKIEFILE => $GLOBALS['jar'],
+    ]);
+    $raw = (string) curl_exec($h);
+    return ['status' => (int) curl_getinfo($h, CURLINFO_HTTP_CODE), 'json' => json_decode($raw, true)];
+};
+$q("DELETE FROM tblNoticeboardUploads WHERE storedName LIKE 'sv%'");
+$sugS = $putFull(['title' => 'SaveSuggestion', 'board' => $boardA, 'draft' => 1, 'state' => 'waiting', 'by' => $plain['id']]);
+$pendS = 'sv' . bin2hex(random_bytes(15)) . '.png';
+$q("INSERT INTO tblNoticeboardUploads (siteID, posterID, storedName, mimeType, fileSize, createdByID, isPending) VALUES ({$siteId}, {$sugS}, '{$pendS}', 'image/png', 10, {$plain['id']}, 1)");
+$signInAs($mgrA);
+$r = $apiPost(['board' => $boardA, 'poster' => ['id' => 'p' . $sugS, 'revision' => (int) $row($sugS)['revision'], 'draft' => false, 'title' => $titleOf('SaveSuggestion')]]);
+$after = $row($sugS);
+check('S1 a manager posting draft:false for a suggestion is refused with 422', $r['status'], 422);
+check('S2 ...and the suggestion is unchanged: still a draft, still waiting, picture still pending', [(int) $after['isDraft'], $after['suggestState'], (int) $after['revision'], (int) $scalar("SELECT isPending FROM tblNoticeboardUploads WHERE storedName = '{$pendS}'")], [1, 'waiting', 1, 1]);
+$ordD = $putFull(['title' => 'SaveOrdinaryDraft', 'board' => $boardA, 'draft' => 1]);
+$r = $apiPost(['board' => $boardA, 'poster' => ['id' => 'p' . $ordD, 'revision' => (int) $row($ordD)['revision'], 'draft' => false, 'title' => $titleOf('SaveOrdinaryDraft')]]);
+check('S3 the same post publishes an ordinary draft', [$r['status'], (int) $row($ordD)['isDraft']], [200, 0]);
+$r = $apiPost(['board' => $boardA, 'remove' => 'p' . $sugS, 'revision' => (int) $row($sugS)['revision']]);
+check('S4 removing a suggestion through the save address is still allowed', [$r['status'], (int) $row($sugS)['isDeleted']], [200, 1]);
+
 // ===== X. The data copy =====
 echo "X. A removed suggestion is still in the member's data copy\n";
 $gone = $putFull(['title' => 'RemovedSuggestion', 'board' => $boardA, 'draft' => 1, 'state' => 'waiting', 'by' => $plain['id']]);
