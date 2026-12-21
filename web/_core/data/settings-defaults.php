@@ -78,6 +78,7 @@ return [
     'api.livechat.prompts.enabled' => 'true',
     'api.livechat.send.enabled' => 'true',
     'api.livestream.ping.enabled' => 'true',
+    'api.noticeboard.count.enabled' => 'true',
     'api.noticeboard.list.enabled' => 'true',
     'api.noticeboard.qr.enabled' => 'true',
     'api.noticeboard.save.enabled' => 'true',

@@ -560,6 +560,10 @@ final class PublicDoor
                 if ($body === null || $body === false || $body === '') {
                     self::notFound();
                 }
+                // 🔢 #1257 (B3, D-279): one more on today's calendar-and-PDF downloads. A number only; nobody is recorded.
+                if ($method === 'GET') {
+                    NoticeboardCounts::bump($db, $siteId, $noticeId, 'ics');
+                }
                 self::sendDataHeaders($type, $testCopy, $testersOnly);
                 header('Content-Disposition: attachment; filename="' . $leaf . '"');
                 header('Content-Length: ' . (string) strlen($body));
@@ -581,6 +585,12 @@ final class PublicDoor
                 }
             }
             $page = self::renderNotice($read, $addresses, $css);
+            // 🔢 #1257 (B3, D-279): count this look, here on the server as the page is drawn (never from a script: the page runs
+            //    none). `?via=qr` is the mark on the address a QR code carries, so a scan is counted apart from a page view.
+            //    Only the day's total changes: the address, browser and referrer are not read.
+            if ($method === 'GET') {
+                NoticeboardCounts::bump($db, $siteId, $noticeId, (string) ($_GET['via'] ?? '') === 'qr' ? 'scan' : 'page');
+            }
             // A single notice is never framed by another website: 'none' is
             // written here and not asked of the framing list (#1257).
             self::sendPageHeaders("'none'", $testCopy, $testersOnly, $css);

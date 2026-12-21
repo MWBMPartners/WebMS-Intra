@@ -792,6 +792,30 @@ final class NoticeboardSchedule
         return ['ended' => false, 'nextDay' => null, 'nextAt' => '', 'undated' => true];
     }
 
+    /**
+     * 🗓️ #1257 (B3, item 22): the one word a notice's next day earns on the ORGANISATION'S own calendar, for the board's
+     * "Today" and "This week" chips and badges. `today` = its next (or still running) day is today or earlier; `week` =
+     * one of the next six days (so seven days counting today); '' for anything later, no date, or an ended notice.
+     * Worked out on the organisation's clock from a day TEXT (a reading, never a moment), so it is right on the two
+     * nights the clocks change and wherever the server sits (#777).
+     *
+     * @param array{ended:bool, nextDay:?string} $state From `state()`.
+     */
+    public static function dayWord(array $state, string $zoneName, ?string $now = null): string
+    {
+        if (($state['ended'] ?? false) === true || ($state['nextDay'] ?? null) === null || $state['nextDay'] === '') {
+            return '';
+        }
+        $now ??= I18n::wallClockNow(self::zone($zoneName));
+        $today = substr($now, 0, 10);
+        $next  = (string) $state['nextDay'];
+        if (strcmp($next, $today) <= 0) {
+            return 'today';
+        }
+
+        return strcmp($next, self::addDays($today, 6)) <= 0 ? 'week' : '';
+    }
+
     private static function zone(string $name): \DateTimeZone
     {
         try {

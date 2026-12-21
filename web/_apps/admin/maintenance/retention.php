@@ -787,7 +787,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postedAction !== 'sweep') {
                    // 🗺️ #1037: really deleted, so in the total, so itemised.
                    //    -1 is "could not run", said as such and not as 0.
                    . ($result['geocodeCacheDeleted'] >= 0
-                       ? ', and ' . $result['geocodeCacheDeleted'] . ' remembered map answer(s). '
+                       ? ', ' . $result['geocodeCacheDeleted'] . ' remembered map answer(s) and ' . (int) ($result['noticeCountsDeleted'] ?? 0) . ' old noticeboard view total(s). '
                        : '. Remembered map answers could NOT be cleared this time (the reason is in the server\'s error log). ')
                    // 🚪 Said as a separate sentence, with the word "emptied"
                    //    rather than "deleted", because nothing was deleted here

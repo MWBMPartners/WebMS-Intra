@@ -554,12 +554,28 @@ check('D3 with no form token nothing is removed', (int) $row($d1)['isDeleted'], 
 $post("{$M}/remove", ['board' => $boardA, 'notice' => $d1, 'revision' => '4']);
 $rd = $row($d1);
 check('D4 removal soft-deletes, takes it off the website, notes the time and moves the version', [(int) $rd['isDeleted'], (int) $rd['showOnWebsite'], $rd['deletedAt'] !== null, (int) $rd['revision']], [1, 0, true, 5]);
-check('D5 a removed notice is not listed any more', str_contains($http('GET', "{$M}/board?board={$boardA}")['body'], 'To go'), false);
+$pgAfter = $http('GET', "{$M}/board?board={$boardA}")['body'];
+$liveHalf = explode('data-recently-removed', $pgAfter, 2);
+check('D5 a removed notice is not listed among the live notices any more', str_contains($liveHalf[0], 'To go'), false);
+check('D5b it is under "Recently removed" with a Put back button (#1257, B3)', [count($liveHalf), str_contains($liveHalf[1] ?? '', 'To go'), str_contains($liveHalf[1] ?? '', 'Put back')], [2, true, true]);
 $signInAs($mgrB);
 $r = $post("{$M}/remove", ['board' => $boardB, 'notice' => $a2, 'revision' => (string) $row($a2)['revision']]);
 check('D6 board B\'s manager cannot remove A\'s notice (named on their own board)', [(int) $row($a2)['isDeleted']], [0]);
 $r = $post("{$M}/remove", ['board' => $boardA, 'notice' => $a2, 'revision' => (string) $row($a2)['revision']]);
 check('D7 nor by naming A', [$r['status'], (int) $row($a2)['isDeleted']], [404, 0]);
+// ↩️ Put back (#1257, B3, item 18)
+$r = $post("{$M}/act", ['board' => $boardA, 'notice' => $d1, 'do' => 'restore']);
+check('D8 board B\'s manager cannot put back A\'s notice', (int) $row($d1)['isDeleted'], 1);
+$signInAs($mgrA);
+$post("{$M}/act", ['board' => $boardA, 'notice' => $d1, 'do' => 'restore'], false);
+check('D9 with no form token nothing is put back', (int) $row($d1)['isDeleted'], 1);
+$post("{$M}/act", ['board' => $boardA, 'notice' => $d1, 'do' => 'restore']);
+$rb = $row($d1);
+check('D10 the board\'s own manager puts it back: live, no removal moment, NOT on the website, one version on', [(int) $rb['isDeleted'], $rb['deletedAt'] === null, (int) $rb['showOnWebsite'], (int) $rb['revision']], [0, true, 0, 6]);
+$gone30 = $put(['title' => 'Too old', 'board' => $boardA, 'revision' => 2]);
+$q("UPDATE tblNoticeboardPosters SET isDeleted = 1, deletedAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 40 DAY) WHERE posterID = {$gone30}");
+$post("{$M}/act", ['board' => $boardA, 'notice' => $gone30, 'do' => 'restore']);
+check('D11 a notice removed 40 days ago is not put back, and is not offered', [(int) $row($gone30)['isDeleted'], str_contains($http('GET', "{$M}/board?board={$boardA}")['body'], 'Too old')], [1, false]);
 
 // ===== E. The notice form =====
 echo "E. The notice form\n";

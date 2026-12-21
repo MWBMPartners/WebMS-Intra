@@ -1040,6 +1040,11 @@ return [
                     . 'token and the time it was made. Who made or replaced it is recorded in the activity log, not here.',
         'columns'  => [],
     ],
+    'tblNoticeboardCounts' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A daily total per notice and kind of look (opened, public page, QR scan, link followed, calendar file) (#1257, D-279): the organisation, the notice, the day, the kind and a number. There is no column for a person, address, device, cookie or referrer, so nothing on it is about anybody; totals older than 13 months are deleted by the retention sweep.',
+        'columns'  => [],
+    ],
     'tblPublicHosts' => [
         'decision' => 'unlink',
         'reason'   => 'Each organisation\'s optional public address for its public pages (#493 P3, D-095): an '

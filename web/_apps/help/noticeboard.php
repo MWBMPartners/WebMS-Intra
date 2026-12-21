@@ -283,7 +283,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <li><strong>Fallback poster</strong> is shown only when nothing else is on the board, so the board is never empty.</li>
         <li><strong>Offer to the combined board</strong> lets a combined noticeboard show the notice.</li>
         <li><strong>On the public website</strong> appears only for people allowed to choose what is on the website.</li>
-        <li><strong>Remove</strong> asks you first. It takes the notice off the board and the public website, and cannot be put back from the portal.</li>
+        <li><strong>Remove</strong> asks you first. It takes the notice off the board and the public website. For 30 days you can put it back from "Recently removed" on the notices page (it returns off the public website); the board also offers "Undo" straight after a removal.</li>
         <li>A notice whose last date has passed comes off the board by itself. It stays in the list, marked <em>Ended</em>.</li>
     </ul>
     <h3 class="h6">Events on a noticeboard</h3>

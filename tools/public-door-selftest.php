@@ -2118,6 +2118,26 @@ check('NTB06a the notice page tells a visitor how to print, in a sentence the pr
     [true, true, true, true]);
 check('NTB06b where dompdf is not uploaded the page offers no PDF link (it would only answer 404), and still offers the calendar file',
     [str_contains($ntbPage['body'], 'notice.pdf'), str_contains($ntbPage['body'], 'Download as a PDF'), str_contains($ntbPage['body'], '/calendar.ics')], [false, false, true]);
+// ── NT-B3. Looks at a public notice are counted as daily totals and nothing else (#1257, batch B3; D-279) ──
+$ntcTotal = static function (int $poster, string $kind) use ($db): int {
+    return (int) ($db->query("SELECT COALESCE(SUM(`total`), 0) AS n FROM `tblNoticeboardCounts` WHERE `posterID` = {$poster} AND `kind` = '" . $db->real_escape_string($kind) . "'")->fetch_assoc()['n'] ?? 0);
+};
+$ntcBefore = ['page' => $ntcTotal((int) $pShown, 'page'), 'scan' => $ntcTotal((int) $pShown, 'scan'), 'ics' => $ntcTotal((int) $pShown, 'ics')];
+$noticePage((string) $pShown);
+check('NTC01 opening a public notice page counts one page view, not a scan', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [1, 0]);
+$noticePage((string) $pShown . '?via=qr');
+check('NTC02 the same page opened with the QR mark counts one scan, not a page view', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [1, 1]);
+$noticePage((string) $pShown . '?via=other');
+check('NTC03 any other value of the mark is an ordinary page view', $ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], 2);
+$icsOf((string) $pShown);
+check('NTC04 downloading its calendar file counts one calendar download', $ntcTotal((int) $pShown, 'ics') - $ntcBefore['ics'], 1);
+$http('HEAD', '/w/' . (string) $doorName($siteA) . '/notice/' . (string) $pShown);
+check('NTC05 a HEAD request (a link checker, a chat preview) counts nothing', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [2, 1]);
+$ntcOther = $ntcTotal((int) $pUnticked, 'page') + $ntcTotal((int) $pDeleted, 'page') + $ntcTotal((int) $pB, 'page');
+$noticePage((string) $pUnticked); $noticePage((string) $pDeleted); $noticePage((string) $pB);
+check('NTC06 a notice that is not public here (unticked, removed, another organisation\'s) counts nothing', $ntcTotal((int) $pUnticked, 'page') + $ntcTotal((int) $pDeleted, 'page') + $ntcTotal((int) $pB, 'page'), $ntcOther);
+$ntcWho = $db->query("SELECT COUNT(*) AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblNoticeboardCounts' AND COLUMN_NAME NOT IN ('siteID','posterID','day','kind','total')")->fetch_assoc();
+check('NTC07 the counts table still holds no column besides the organisation, notice, day, kind and total', (int) $ntcWho['c'], 0);
 // One visitor address may ask for only so many PDFs: the portal's own limiter, refused before the notice is looked up so the
 // answer says nothing about which notices exist. Six that reach a notice number were asked above (NTB04); the calendar file is not limited.
 $ntbStatuses = [];

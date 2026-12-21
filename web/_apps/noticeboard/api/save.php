@@ -34,6 +34,7 @@ use Portal\Core\ApiResponse;
 use Portal\Core\Logger;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardEvents;
+use Portal\Core\NoticeboardManage;
 use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
@@ -82,6 +83,34 @@ if ($board === null && ApiAuth::source() === 'session' && App::isSiteAdmin() ===
     ApiResponse::error('Admin access required', 403);
 }
 
+// ↩️ #1257 (B3, item 18): { "restore": "p42", "revision": 5 } puts a notice removed in the last 30 days back (the board's
+//    "Removed. Undo" and the manage page's "Recently removed" list both end here). It is for a PERSON who manages the board
+//    (a key does not undo a removal), and the rights are asked AGAIN under the board's lock by NoticeboardManage::restore()
+//    (#647). The notice comes back OFF the public website, and as a draft only if it was one. `revision` is the version the
+//    removal's own answer gave; a notice changed since is refused, never overwritten.
+if (array_key_exists('restore', $body) === true) {
+    if ($board === null || ApiAuth::source() !== 'session') {
+        ApiResponse::error('Putting a notice back is done from the board, by a person who manages it.', 403);
+    }
+    $restoreId = is_string($body['restore'] ?? null) === true && preg_match('/^p(\d{1,9})$/', (string) $body['restore'], $rm) === 1 ? (int) $rm[1] : null;
+    if ($restoreId === null || (is_int($body['revision'] ?? null) === false)) {
+        ApiResponse::error('Send {"restore": "p<number>", "revision": <number>} to put a removed notice back.', 422);
+    }
+    $back = NoticeboardManage::restore($db, (int) $userId, $siteId, (int) $board['boardID'], $restoreId, (int) $body['revision']);
+    if ($back['ok'] !== true) {
+        ApiResponse::error($back['message'], in_array($back['status'], [403, 404, 409, 422], true) ? $back['status'] : 422);
+    }
+    $stmt = $db->prepare('SELECT ' . NoticeboardPosters::columnsFor($db) . ' FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?');
+    $stmt->bind_param('ii', $restoreId, $siteId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($row === null) {
+        ApiResponse::error('The notice was put back, but could not be read back. Reload the page.', 500);
+    }
+    ApiResponse::success(['poster' => NoticeboardPosters::shape($row, Site::timezone($siteId)), 'restored' => 'p' . $restoreId, 'message' => $back['message']]);
+}
+
 $shapeHelp = 'Send one notice: {"poster": {...}} to add or change it, or {"remove": "p<number>", "revision": <number>} to remove it. '
     . 'The whole-board shape {"posters": [...]} is no longer accepted.';
 $hasPoster = array_key_exists('poster', $body);
@@ -101,6 +130,7 @@ $rowNumber = static function (mixed $id): ?int {
     }
     return null;
 };
+
 
 // ── Judge the whole request BEFORE anything is written ──────────────────────
 $values   = null;
@@ -432,7 +462,7 @@ if ($values === null) {
 NoticeboardMedia::cleanupOrphans($siteId);
 
 if ($values === null) {
-    ApiResponse::success(['removed' => 'p' . $savedId]);
+    ApiResponse::success(['removed' => 'p' . $savedId, 'revision' => (int) $revision + 1]);
 }
 
 // 📤 Hand back the notice as it is now stored (the real "p<number>", its

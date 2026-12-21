@@ -28,6 +28,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\NoticeFiles;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardCounts;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -58,6 +59,8 @@ if ($body === null || $body === false || $body === '') {
     return;
 }
 // A members-only notice's file is private to the person who asked: never kept by a shared cache.
+// 🔢 #1257 (B3, D-279): one more on today's calendar-and-PDF downloads for this notice. A number only; nobody is recorded.
+NoticeboardCounts::bump($db, $siteId, (int) $notice['posterID'], 'ics');
 header('Content-Type: ' . $type);
 header('Content-Disposition: attachment; filename="' . $leaf . '"');
 header('Cache-Control: private, no-store');

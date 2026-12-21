@@ -708,6 +708,19 @@
                 "description": "true = anybody may open `url`; false = only signed-in members can, and anyone else is asked to sign in."
               }
             }
+          },
+          "dayWord": {
+            "type": "string",
+            "enum": [
+              "today",
+              "week",
+              ""
+            ],
+            "description": "Where the notice's next date falls on the ORGANISATION's own calendar day: `today`, `week` (within the next six days) or empty. The board's \"Today\" and \"This week\" chips and badges use it."
+          },
+          "pictureGone": {
+            "type": "boolean",
+            "description": "Only on the list, and only when true: the notice's own uploaded picture has been cleared away (30 days after a removal), so the board shows a note instead of a broken picture."
           }
         }
       },
@@ -2799,6 +2812,94 @@
         }
       }
     },
+    "/api/noticeboard/count": {
+      "post": {
+        "tags": [
+          "Noticeboard"
+        ],
+        "summary": "Count one look at a noticeboard notice (signed-in members)",
+        "description": "Adds one to the day's total for a notice and kind, on the organisation's own calendar day. Nothing about who is looking is read or kept. Only for a notice the signed-in person can see on that board right now: a removed notice, a draft, a waiting suggestion, another organisation's notice or a board they may not open all give the one answer 404 `That notice is not here.`. An API key counts nothing (404). The public page, QR scans and calendar/PDF downloads are counted by the portal itself, never by this address. CSRF-protected via the X-CSRF-TOKEN header.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "poster",
+                  "kind"
+                ],
+                "properties": {
+                  "board": {
+                    "type": "string",
+                    "example": "3",
+                    "description": "Which noticeboard. Leave it out for the organisation's default board."
+                  },
+                  "poster": {
+                    "type": "string",
+                    "example": "p42",
+                    "description": "The \"p<posterID>\" of the notice that was looked at."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "link",
+                      "ics"
+                    ],
+                    "description": "What was done: `open` (opened on the board), `link` (the event page link was followed) or `ics` (a calendar file was added or downloaded from the board). Anything else is refused with 422."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Counted (or, when the look could not be written, `counted` is false and nothing is shown to the reader)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok",
+                      "description": "The envelope's fixed success marker."
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "counted": {
+                          "type": "boolean",
+                          "description": "Whether the look was added to the day's total."
+                        }
+                      },
+                      "description": "The payload for this call."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CSRF token"
+          },
+          "401": {
+            "description": "Auth required"
+          },
+          "403": {
+            "description": "Endpoint disabled"
+          },
+          "404": {
+            "description": "That notice is not here (also for an API key)"
+          },
+          "422": {
+            "description": "kind is not open, link or ics"
+          }
+        }
+      }
+    },
     "/api/noticeboard/save": {
       "post": {
         "tags": [
@@ -2825,12 +2926,17 @@
                   },
                   "revision": {
                     "type": "integer",
-                    "description": "Required with `remove`: the notice's current `revision`."
+                    "description": "Required with `remove` and with `restore`: for `remove`, the notice's current `revision`; for `restore`, the version the removal left (the removal's own answer gives it as `revision`)."
                   },
                   "board": {
                     "type": "string",
                     "example": "3",
                     "description": "Which noticeboard. Leave it out for the organisation's default board, so existing callers see no change. A board that is not this organisation's, is archived or does not exist is refused with 404 (the same answer for all three). A signed-in person must manage that board (an administrator, a holder of `noticeboard.manage`, or a manager named for it) or the answer is 403; a combined board takes no notices of its own (422). A bearer key is judged by its scope."
+                  },
+                  "restore": {
+                    "type": "string",
+                    "example": "p42",
+                    "description": "Instead of `poster` or `remove`: put a notice removed in the last 30 days back (the board's \"Removed. Undo\"). Only a signed-in person who manages the board may; an API key gets 403. The notice comes back OFF the public website, and as a draft only if it was one. Needs `revision`. Refused with 404 (not on this board), 409 (already back, changed since, or removed more than 30 days ago) or 422 (not a notice number)."
                   }
                 }
               }
@@ -2872,6 +2978,19 @@
                           "type": "string",
                           "example": "p42",
                           "description": "Only on a removal: the notice that was removed. `poster`, `clientId` and `notes` are then absent."
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "description": "Only on a removal: the version the removal left, which an Undo (`restore`) must name."
+                        },
+                        "restored": {
+                          "type": "string",
+                          "example": "p42",
+                          "description": "Only on a `restore`: the notice that was put back. `poster` is then its new state, and `message` says in words what happened."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Only on a `restore`: a sentence saying the notice was put back and that it is not on the public website."
                         }
                       },
                       "description": "The payload for this call. The fields below sit inside it, alongside the envelope's own `status` and `meta`."

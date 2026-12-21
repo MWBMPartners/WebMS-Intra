@@ -69,7 +69,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="fw-semibold"><?php echo $esc($row['title']); ?></div>
         <div class="small text-muted"><?php echo $esc($row['category']); ?> &middot; on <?php echo $esc($board['name']); ?></div>
     </div></div>
-    <p>This takes the notice off the noticeboard <strong>and</strong> off the public website. It cannot be put back from the portal.</p>
+    <p>This takes the notice off the noticeboard <strong>and</strong> off the public website. For the next <?php echo (int) NoticeboardManage::PUT_BACK_DAYS; ?> days you can put it back from "Recently removed" on this board's notices page (it returns off the public website).</p>
     <form method="post" action="<?php echo $esc(Site::url('noticeboard/manage/remove')); ?>" class="d-flex flex-wrap gap-2" data-remove-form>
         <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
         <input type="hidden" name="board" value="<?php echo $boardId; ?>">

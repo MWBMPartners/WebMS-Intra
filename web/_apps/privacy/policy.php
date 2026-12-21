@@ -83,6 +83,9 @@ We handle personal data under the UK GDPR and the Data Protection Act 2018.</p>
       //    "Retention policy" list, whose rendered text is pinned whole by the erasure-pages test. ?>
 <p data-geocode-home-notice="1"><strong>Remembered map positions of homes.</strong> <?php echo htmlspecialchars(GeocodeCacheRetention::privacyWords($mysqli), ENT_QUOTES, 'UTF-8'); ?></p>
 
+<?php // 📊 #1257 (B3, D-279): the noticeboard's view totals. Outside the "Retention policy" list on purpose, like the paragraph above. ?>
+<p data-noticeboard-counts-notice="1"><strong>Looks at noticeboard notices.</strong> We count how many times each notice is looked at: opened on the board, its public page viewed, its QR code scanned, its event link followed and its calendar file or PDF downloaded. A count is a daily total for the notice and nothing else. It is not tied to you, your device, your address or your sign-in, and we record nothing about who looked. The board's managers see the totals as rough figures, and totals older than 13 months are deleted.</p>
+
 <h3>Retention policy</h3>
 <ul>
     <?php // 💳 #808 round 3: "On a payment ... your name and the link to you are removed" had no exception,

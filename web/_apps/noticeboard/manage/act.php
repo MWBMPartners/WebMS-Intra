@@ -58,6 +58,9 @@ if ($do === 'stopsharing') {
     $results[] = ['ok' => false, 'message' => 'Choose a notice.'];
 } elseif ($do === 'pin' || $do === 'unpin') {
     $results[] = NoticeboardManage::setFlag($mysqli, $userId, $siteId, $boardId, $posterId, 'pinned', $do === 'pin');
+} elseif ($do === 'restore') {
+    // ↩️ #1257 (B3, item 18): put a removed notice back. Rights are asked again under the board's lock; it returns OFF the public website.
+    $results[] = NoticeboardManage::restore($mysqli, $userId, $siteId, $boardId, $posterId);
 } elseif ($do === 'up' || $do === 'down') {
     $results[] = NoticeboardManage::move($mysqli, $userId, $siteId, $boardId, $posterId, $do);
 } elseif ($do === 'save') {

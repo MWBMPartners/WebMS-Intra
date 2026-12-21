@@ -398,7 +398,7 @@ echo "C. The served page's host script follows the rule (its text)\n";
 $html = $http('GET', '/noticeboard')['body'];
 check('C1 the host reads the live token at post time', str_contains($html, 'window.Portal.csrf()'), true);
 check('C2 the host hands every answer to Portal.rememberCsrf', str_contains($html, 'window.Portal.rememberCsrf(answer)'), true);
-check('C3 the host sends one write at a time (a queue, uploads included)', substr_count($html, 'return host.enqueue(async function ()'), 3);
+check('C3 the host sends one write at a time (a queue: save, remove, upload and Undo)', substr_count($html, 'return host.enqueue(async function ()'), 4);
 check('C4 the host says so when a load fails', str_contains($html, 'could not be loaded just now'), true);
 check('C5 the post uses the live token, not the load-time copy', str_contains($html, "'X-CSRF-Token': host.liveToken()"), true);
 $token = $tokenOn($html);
@@ -665,6 +665,60 @@ $n11 = $save(['poster' => ['title' => 'Notes check ' . $tag, 'link' => 'http://e
 check('N11 the answer still carries the plain-words notes next to a draft', [$n11['status'], count($n11['json']['data']['notes'] ?? [])], [200, 1]);
 $n12 = $save(['poster' => ['title' => 'Bad draft ' . $tag, 'draft' => 'yes']]);
 check('N12 a draft flag that is not true or false is refused', $n12['status'], 422);
+
+
+echo "O. Put a removed notice back (#1257, B3, item 18)\n";
+$oState = static function (string $pid) use ($db): array {
+    $r = $db->query('SELECT `isDeleted`, `deletedAt`, `showOnWebsite`, `isDraft`, `revision` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($pid, 1))->fetch_assoc();
+    return [(int) $r['isDeleted'], $r['deletedAt'] === null, (int) $r['showOnWebsite'], (int) $r['isDraft'], (int) $r['revision']];
+};
+$o1 = $save(['poster' => ['title' => 'Undo me ' . $tag]]);
+$oid = (string) ($o1['json']['data']['poster']['id'] ?? '');
+$db->query('UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = ' . (int) substr($oid, 1));
+$oRev = (int) $db->query('SELECT `revision` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($oid, 1))->fetch_assoc()['revision'];
+$o2 = $save(['remove' => $oid, 'revision' => $oRev]);
+check('O1 a removal answers with the version it left, for Undo to name', [$o2['status'], $o2['json']['data']['revision'] ?? null], [200, $oRev + 1]);
+check('O1b premise: it is removed, off the website, with a removal moment', $oState($oid), [1, false, 0, 0, $oRev + 1]);
+$logBefore = $logCount('NoticeboardNoticeRestored');
+$o3 = $save(['restore' => $oid, 'revision' => $oRev]);
+check('O2 an Undo naming an OLD version is refused (409) and changes nothing', [$o3['status'], $oState($oid)], [409, [1, false, 0, 0, $oRev + 1]]);
+$o4 = $save(['restore' => $oid]);
+check('O3 an Undo with no version is refused (422)', $o4['status'], 422);
+$o5 = $save(['restore' => 'new1234', 'revision' => 1]);
+check('O4 an Undo naming something that is not a notice number is refused (422)', $o5['status'], 422);
+$o6 = $send('/api/v1/noticeboard', '', ['restore' => $oid, 'revision' => $oRev + 1], ['Content-Type: application/json', 'Authorization: Bearer ' . $plain]);
+check('O5 an API key cannot put a notice back (403) and nothing changes', [$o6['status'], $oState($oid)], [403, [1, false, 0, 0, $oRev + 1]]);
+// A person who is signed in but manages nothing.
+$db->query("UPDATE `tblUsers` SET `isAdmin` = 0, `isRootAdmin` = 0 WHERE `userID` = {$userId}");
+$db->query("UPDATE `tblUserSites` SET `isSiteAdmin` = 0, `isSiteRootAdmin` = 0 WHERE `userID` = {$userId}");
+$o7 = $save(['restore' => $oid, 'revision' => $oRev + 1]);
+check('O6 a signed-in person who manages nothing is refused and nothing changes', [in_array($o7['status'], [403, 404], true), $oState($oid)], [true, [1, false, 0, 0, $oRev + 1]]);
+$db->query("UPDATE `tblUsers` SET `isAdmin` = 1, `isRootAdmin` = 1 WHERE `userID` = {$userId}");
+$db->query("UPDATE `tblUserSites` SET `isSiteAdmin` = 1, `isSiteRootAdmin` = 1 WHERE `userID` = {$userId}");
+// A removed row that somehow still carries the website tick (an old row, a restore from a backup): putting it back must still not put it on the website.
+$db->query('UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = ' . (int) substr($oid, 1));
+$token = $freshToken('/noticeboard');
+$o8 = $save(['restore' => $oid, 'revision' => $oRev + 1]);
+check('O7 the manager\'s Undo puts it back: live, no removal moment, OFF the website, one version on', [$o8['status'], $oState($oid)], [200, [0, true, 0, 0, $oRev + 2]]);
+check('O8 the answer carries the notice and says what happened', [$o8['json']['data']['poster']['id'] ?? null, ($o8['json']['data']['restored'] ?? null)], [$oid, $oid]);
+check('O9 it left one activity record', $logCount('NoticeboardNoticeRestored') - $logBefore, 1);
+$o9 = $save(['restore' => $oid, 'revision' => $oRev + 2]);
+check('O10 putting back a notice that is already back is refused', [$o9['status'], $oState($oid)], [409, [0, true, 0, 0, $oRev + 2]]);
+// A draft comes back a draft.
+$d1 = $save(['poster' => ['title' => 'Draft undo ' . $tag, 'draft' => true]]);
+$did = (string) ($d1['json']['data']['poster']['id'] ?? '');
+$d2 = $save(['remove' => $did, 'revision' => 1]);
+$d3 = $save(['restore' => $did, 'revision' => 2]);
+check('O11 a draft that was removed comes back as a draft', [$d3['status'], $oState($did)], [200, [0, true, 0, 1, 3]]);
+// Too old: the 30 days.
+$db->query('UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `deletedAt` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 31 DAY), `revision` = 9 WHERE `posterID` = ' . (int) substr($did, 1));
+$d4 = $save(['restore' => $did, 'revision' => 9]);
+check('O12 a notice removed more than 30 days ago is not put back', [$d4['status'], str_contains((string) ($d4['json']['message'] ?? ''), '30 days'), $oState($did)[0]], [409, true, 1]);
+// Another organisation's notice.
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `deletedAt` = UTC_TIMESTAMP() WHERE `posterID` = " . (int) substr($theirs, 1));
+$before = $everyRow();
+$x3 = $save(['restore' => $theirs, 'revision' => 1]);
+check('O13 another organisation\'s removed notice cannot be put back (404) and is untouched', [$x3['status'], $everyRow()], [404, $before]);
 
 $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 echo "\n{$passed} passed, {$failed} failed.\n";

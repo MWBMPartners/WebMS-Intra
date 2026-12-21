@@ -28,6 +28,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardCounts;
 use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardManage;
 use Portal\Core\NoticeboardPosters;
@@ -61,6 +62,11 @@ $stmt->close();
 // 🔒 #1257 PE: a notice built from an event this board's audience may not see is not listed (and is counted below).
 $unseen = NoticeboardEvents::forBoardAudience($mysqli, $siteId, $rows);
 $rows   = $unseen['rows'];
+
+// 🔢 #1257 (B3, D-279): how often each notice has been looked at, as rough daily totals (numbers only, nobody is recorded).
+$countOf = NoticeboardCounts::totalsFor($mysqli, $siteId, array_map(static fn (array $r): int => (int) $r['posterID'], $rows));
+// 🗑️↩️ #1257 (B3, item 18): the notices removed in the last 30 days, each with a "Put back".
+$removedRecently = NoticeboardManage::recentlyRemoved($mysqli, $siteId, $board);
 
 $pinned = $live = $fallbacks = $ended = [];
 foreach ($rows as $row) {
@@ -153,6 +159,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php if ((int) $n['isFallback'] === 1): ?><span class="badge text-bg-info ms-1">Fallback</span><?php endif; ?>
                             <?php if ($n['_ended'] === true): ?><span class="badge text-bg-dark ms-1">Ended</span><?php endif; ?>
                             <div class="small text-muted"><?php echo $esc($n['category']); ?><?php echo $n['_when'] !== '' ? ' &middot; ' . $esc($n['_when']) : ''; ?></div>
+                            <?php $cn = $countOf[$pid] ?? null; ?>
+                            <?php if ($cn !== null): ?>
+                                <div class="small text-muted" data-notice-counts="<?php echo $pid; ?>">Looked at, last 30 days (rough figures): opened on the board <?php echo (int) $cn['last30']['open']; ?> &middot; public page <?php echo (int) $cn['last30']['page']; ?> &middot; QR scans <?php echo (int) $cn['last30']['scan']; ?> &middot; event link <?php echo (int) $cn['last30']['link']; ?> &middot; calendar or PDF <?php echo (int) $cn['last30']['ics']; ?></div>
+                            <?php endif; ?>
                         </div>
                         <div class="d-flex flex-wrap gap-1 align-items-start">
                             <?php if ($pinnedGroup === true): ?>
@@ -194,6 +204,26 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php endforeach; ?>
         </div>
     <?php endforeach; ?>
+    <p class="small text-muted mt-3" data-counts-note>The figures under each notice are <strong>rough</strong> daily totals: how many times it was opened, its public page viewed, its QR code scanned, its event link followed and its calendar file or PDF downloaded. They count looks, not people (nothing about who looked is kept), and are kept for 13 months.</p>
+    <?php if ($removedRecently !== []): ?>
+        <h2 class="h6 mt-4" id="recently-removed">Recently removed (the last <?php echo (int) NoticeboardManage::PUT_BACK_DAYS; ?> days)</h2>
+        <p class="small text-muted">A notice put back returns as it was, but is <strong>not</strong> on the public website until you tick it there again. Its picture may no longer be available once <?php echo (int) NoticeboardManage::PUT_BACK_DAYS; ?> days have passed.</p>
+        <div class="portal-data-list" data-recently-removed>
+            <?php foreach ($removedRecently as $gone): ?>
+                <form method="post" action="<?php echo $esc($act); ?>" class="portal-data-row d-flex flex-wrap justify-content-between align-items-center gap-2" data-removed-notice="<?php echo (int) $gone['posterID']; ?>">
+                    <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
+                    <input type="hidden" name="board" value="<?php echo $boardId; ?>">
+                    <input type="hidden" name="notice" value="<?php echo (int) $gone['posterID']; ?>">
+                    <div>
+                        <span class="fw-semibold"><?php echo $esc($gone['title']); ?></span>
+                        <?php if ((int) $gone['isDraft'] === 1): ?><span class="badge text-bg-secondary ms-1">Draft</span><?php endif; ?>
+                        <div class="small text-muted"><?php echo $esc($gone['category']); ?> &middot; removed <?php echo $esc(substr((string) $gone['deletedAt'], 0, 16)); ?> (UTC)</div>
+                    </div>
+                    <button type="submit" name="do" value="restore" class="btn btn-outline-primary btn-sm">Put back</button>
+                </form>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
     <?php if ($rows === []): ?>
         <p class="text-muted mt-3">There are no notices on this noticeboard yet. <a href="<?php echo $esc(Site::url('noticeboard/manage/notice') . '?board=' . $boardId); ?>">Add the first one.</a></p>
     <?php endif; ?>

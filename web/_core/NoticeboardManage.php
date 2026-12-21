@@ -627,6 +627,107 @@ final class NoticeboardManage
         return $out;
     }
 
+    /** How many days a removed notice can be put back (the same 30 days its picture is kept, `NoticeboardMedia`). */
+    public const PUT_BACK_DAYS = 30;
+
+    /**
+     * 🗑️↩️ #1257 (B3, item 18): the notices removed from this board in the last 30 days, newest first, for the
+     * manage page's "Recently removed" list. A member's waiting suggestion never appears (it is not a removed
+     * notice), and a notice removed before migration 308 (no recorded moment) is not offered.
+     *
+     * @param array<string,mixed> $board
+     * @return list<array<string,mixed>> posterID, title, category, deletedAt (UTC), isDraft.
+     */
+    public static function recentlyRemoved(\mysqli $db, int $siteId, array $board): array
+    {
+        $bw  = NoticeboardBoards::boardWhere('', $board);
+        $sug = NoticeboardSuggestions::ready($db) === true ? ' AND `suggestState` IS NULL' : '';
+        $stmt = $db->prepare(
+            'SELECT `posterID`, `title`, `category`, `deletedAt`, `isDraft` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 1'
+            . ' AND `deletedAt` IS NOT NULL AND `deletedAt` >= (UTC_TIMESTAMP() - INTERVAL ' . self::PUT_BACK_DAYS . ' DAY)'
+            . $bw['sql'] . $sug . ' ORDER BY `deletedAt` DESC, `posterID` DESC LIMIT 50'
+        );
+        if ($stmt === false) {
+            return [];
+        }
+        $stmt->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        return $rows;
+    }
+
+    /**
+     * 🗑️↩️ Put a removed notice back (#1257, B3, item 18). Rights are asked again under the board's lock (#647).
+     *
+     * WHAT COMES BACK: the notice exactly as it was removed, EXCEPT that it is NOT on the public website (removal
+     * switched that off, and putting back never switches it on: ticking it again is a deliberate act on the website
+     * page) and that it is a draft only if it was one (it is published only if it was). Its version moves on, so a
+     * board page still open on the old state asks again before it saves over it.
+     *
+     * `$revision` is the version the removal left (the removal's own answer carries it), or 0 when the caller
+     * (the manage list) does not hold one: with a number given, a notice changed since is refused, not overwritten.
+     * Only a notice removed within the last 30 days, and not a member's suggestion, is offered back.
+     *
+     * @return array{ok:bool, message:string, status:int}
+     */
+    public static function restore(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, int $revision = 0): array
+    {
+        $title = '';
+        $out = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $userId, $siteId, $posterId, $revision, &$title): array {
+            $poster = self::lockPoster($db, $siteId, $board, $posterId, true);
+            if ($poster === null) {
+                return ['ok' => false, 'message' => 'That notice is not on this board.', 'status' => 404];
+            }
+            if ((int) $poster['isDeleted'] !== 1) {
+                return ['ok' => false, 'message' => 'That notice is already on the board.', 'status' => 409];
+            }
+            if ($revision > 0 && (int) $poster['revision'] !== $revision) {
+                return ['ok' => false, 'message' => 'Someone else changed this notice since it was removed, so it was not put back. Look at the list again.', 'status' => 409];
+            }
+            // A member's waiting suggestion is not a removed notice: it has its own page.
+            if (NoticeboardSuggestions::ready($db) === true) {
+                $q = $db->prepare('SELECT `suggestState`, `deletedAt` FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?');
+                $q->bind_param('ii', $posterId, $siteId);
+                $q->execute();
+                $extra = $q->get_result()->fetch_assoc();
+                $q->close();
+                if ($extra !== null && $extra['suggestState'] !== null) {
+                    return ['ok' => false, 'message' => 'That notice is not on this board.', 'status' => 404];
+                }
+            }
+            $bw  = NoticeboardBoards::boardWhere('', $board);
+            $up  = $db->prepare(
+                'UPDATE `tblNoticeboardPosters` SET `isDeleted` = 0, `deletedAt` = NULL, `showOnWebsite` = 0, '
+                . '`revision` = `revision` + 1, `updatedByID` = ? WHERE `posterID` = ? AND `siteID` = ?' . $bw['sql']
+                . ' AND `isDeleted` = 1 AND `deletedAt` IS NOT NULL AND `deletedAt` >= (UTC_TIMESTAMP() - INTERVAL ' . self::PUT_BACK_DAYS . ' DAY)'
+            );
+            $up->bind_param('iii' . $bw['types'], $userId, $posterId, $siteId, ...$bw['params']);
+            $up->execute();
+            $done = $up->affected_rows;
+            $up->close();
+            if ($done !== 1) {
+                return ['ok' => false, 'message' => 'That notice was removed more than ' . self::PUT_BACK_DAYS . ' days ago, so it cannot be put back.', 'status' => 409];
+            }
+            $title = (string) $poster['title'];
+
+            return [
+                'ok'      => true,
+                'status'  => 200,
+                'message' => (int) $poster['isDraft'] === 1
+                    ? 'The notice was put back as a draft. It is not on the public website.'
+                    : 'The notice was put back on the board. It is not on the public website: tick it there again if you want it.',
+                'data'    => (int) $poster['revision'] + 1,
+            ];
+        });
+        if ($out['ok'] === true) {
+            Logger::activity('NoticeboardNoticeRestored', 'Notice #' . $posterId . ' put back on board #' . $boardId . '.', $userId);
+        }
+
+        return $out;
+    }
+
     // =========================================================================
     // 4️⃣ Notices: adding and changing one from the manage form
     // =========================================================================

@@ -89,6 +89,8 @@ final class NoticeboardPosters
             $extra = [
                 'whenLabel' => NoticeboardSchedule::whenLabel($row, $zone, ' · '),
                 'nextAt'    => $st['nextAt'],
+                // 🗓️ #1257 (B3, item 22): 'today', 'week' or '' on the ORGANISATION's calendar, for the board's chips and badges.
+                'dayWord'   => NoticeboardSchedule::dayWord($st, $zone),
                 'ended'     => $st['ended'],
                 'fallback'  => (int) ($row['isFallback'] ?? 0) === 1,
                 // 📌 #1257 P3: a pinned notice is listed first, in the order its managers chose (hand-edit 25).

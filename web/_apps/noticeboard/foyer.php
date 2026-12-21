@@ -177,7 +177,8 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
             $qrSrc = '';
             if ($screen['qr'] === true && isset($publicIds[(int) $p['posterID']]) === true) {
                 $ownPage = PublicDoor::noticeAddressFor($mysqli, $siteId, (int) $p['posterID']);
-                $qrSrc   = $ownPage === '' ? '' : Qr::dataUri($ownPage);
+                // 🔢 #1257 (B3, D-279): the QR carries `?via=qr`, so the door counts a scan apart from a page view (a number only).
+                $qrSrc   = $ownPage === '' ? '' : Qr::dataUri($ownPage . '?via=qr');
             }
             $picAlt  = trim((string) ($p['altText'] ?? '')) !== '' ? (string) $p['altText'] : (string) $p['title'];
             $details = trim((string) ($p['details'] ?? ''));

@@ -200,7 +200,7 @@ $apiAreas = [
     'leadership'      => ['leadership roles', ['assign' => 'give people', 'list' => 'read the list of', 'unassign' => 'remove people from']],
     'livechat'        => ['livestream chat', ['list' => 'read messages in', 'moderate' => 'moderate', 'prompt-publish' => 'publish prompts in', 'prompts' => 'read prompts in', 'send' => 'send messages to']],
     'livestream'      => ['the livestream', ['ping' => 'count viewers of']],
-    'noticeboard'     => ['the noticeboard', ['list' => 'read posters on', 'qr' => 'get QR codes for', 'save' => 'save changes to', 'upload' => 'upload posters to']],
+    'noticeboard'     => ['the noticeboard', ['list' => 'read posters on', 'qr' => 'get QR codes for', 'save' => 'save changes to', 'count' => 'count looks at notices on', 'upload' => 'upload posters to']],
     'prayer-requests' => ['prayer requests', ['create' => 'submit', 'list' => 'read the list of', 'moderate' => 'moderate']],
     'push'            => ['push notifications', ['subscribe' => 'sign a device up for', 'unsubscribe' => 'sign a device out of']],
     'service-plans'   => ['service plans', ['hymn-search' => 'search for hymns for']],

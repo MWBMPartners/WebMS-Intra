@@ -16,6 +16,7 @@ use Portal\Core\Auth;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardEvents;
+use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
 use Portal\Core\NoticeboardSuggestions;
@@ -132,6 +133,35 @@ if ($stmt !== false) {
             //    comes from another board, in that board's colours), never on whichever board is open.
             : ['url' => PortalAddress::forPage(NoticeboardBoards::noticeRoute(($row['boardID'] ?? '') === '' ? null : (int) $row['boardID'], $defaultBoardId, $pid), $siteId), 'isPublic' => false];
         $rows[] = $shaped;
+    }
+}
+
+// 🖼️ #1257 (B3, item 18): a notice put back after the 30-day clear-out may point at one of OUR uploads whose file is gone.
+//    One question for the whole list: which of the stored names the notices point at still have a row. A notice whose
+//    picture is gone says so (`pictureGone`), and the board shows "Picture no longer available" in its place.
+$pointsAt = [];
+foreach ($rows as $i => $one) {
+    $name = NoticeboardMedia::extractStoredName((string) ($one['image'] ?? ''));
+    if ($name !== null) {
+        $pointsAt[$i] = $name;
+    }
+}
+if ($pointsAt !== []) {
+    $have  = [];
+    $names = array_values(array_unique($pointsAt));
+    $q = $db->prepare('SELECT `storedName` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` IN (' . implode(',', array_fill(0, count($names), '?')) . ')');
+    if ($q !== false) {
+        $q->bind_param('i' . str_repeat('s', count($names)), $siteId, ...$names);
+        $q->execute();
+        foreach ($q->get_result()->fetch_all(MYSQLI_ASSOC) as $u) {
+            $have[(string) $u['storedName']] = true;
+        }
+        $q->close();
+        foreach ($pointsAt as $i => $name) {
+            if (isset($have[$name]) === false) {
+                $rows[$i]['pictureGone'] = true;
+            }
+        }
     }
 }
 

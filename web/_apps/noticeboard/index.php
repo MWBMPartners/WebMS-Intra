@@ -290,14 +290,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     // One POST to the save address. RESOLVES, always: { ok:true, data } or
     // { ok:false, message }, where message is what the person is told.
-    post: async function (payload) {
+    post: async function (payload, url) {
       var host = window.NoticeboardHost;
       var ctl = new AbortController();
       // #1149: a request that never answers must not leave the form waiting for
       // ever, and must not claim the change was lost: it may have arrived.
       var timer = setTimeout(function () { ctl.abort(); }, host.timeoutMs);
       try {
-        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/save'); ?>', {
+        const r = await fetch(url || '<?php echo Router::urlForScript('api/noticeboard/save'); ?>', {
           method: 'POST',
           credentials: 'same-origin',
           signal: ctl.signal,
@@ -349,8 +349,42 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       var host = window.NoticeboardHost;
       return host.enqueue(async function () {
         var res = await host.post({ remove: p.id, revision: p.revision });
-        return res.ok === true ? { ok: true } : res;
+        // ↩️ #1257 (B3, item 18): the answer carries the version the removal left, which "Undo" must name to put the notice back.
+        return res.ok === true ? { ok: true, revision: (res.data && typeof res.data.revision === 'number') ? res.data.revision : 0 } : res;
       });
+    },
+
+    // ↩️ #1257 (B3, item 18): put a notice removed a moment ago back (the board's "Undo"). `revision` is the version the removal's
+    //    answer gave. Resolves { ok:true, poster } or { ok:false, message }. The server asks again whether this person may, and brings
+    //    the notice back OFF the public website (and as a draft only if it was one).
+    restorePoster: function (p) {
+      var host = window.NoticeboardHost;
+      return host.enqueue(async function () {
+        var res = await host.post({ restore: p.id, revision: p.revision });
+        if (res.ok !== true) { return res; }
+        if (!res.data.poster) { return { ok: false, message: 'The notice may or may not have been put back. Reload the page to check.' }; }
+        return { ok: true, poster: res.data.poster };
+      });
+    },
+
+    // 🔢 #1257 (B3, D-279): count one look at a notice (kind: open, link or ics). Fire and forget: it waits its turn in the same
+    //    queue as the saves (one form token at a time), sends only the board's number, the notice's number and the word, never
+    //    shows anything, and a failure is silent. The server records a day's total, nothing about who looked.
+    count: function (kind, id) {
+      var host = window.NoticeboardHost;
+      if (!/^p\d{1,9}$/.test(String(id)) || (kind !== 'open' && kind !== 'link' && kind !== 'ics')) { return; }
+      host.enqueue(function () {
+        return host.post({ board: String(host.boardId), poster: String(id), kind: kind }, '<?php echo Router::urlForScript('api/noticeboard/count'); ?>');
+      }).catch(function () {});
+    },
+
+    // 📅 #1257 (B3, item 15): where the signed-in member's calendar file for a notice is (the server's own file, which knows
+    //    end times, all-day and repeats). The board asks it only for a notice with a coming date; with no answer it falls back to
+    //    making a plain file in the browser.
+    icsUrl: function (id) {
+      var m = /^p(\d{1,9})$/.exec(String(id));
+      if (!m) { return ''; }
+      return '<?php echo Router::urlForScript('noticeboard/ics'); ?>?notice=' + m[1];
     },
 
     // 🚫 The old whole-board save. Kept ONLY so that a regenerated bundle which
@@ -391,6 +425,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     // QR for the share/deep-link panel — served by Portal\Core\Qr (or CueRCode).
     qrUrl: function (text) {
+      // #1257 (B3): a public notice's QR carries ?via=qr, so the door counts a scan apart from a page view.
+      var s = window.NoticeboardHost.shares, id;
+      for (id in s) { if (s[id].isPublic === true && s[id].url === text) { text += (text.indexOf('?') < 0 ? '?via=qr' : '&via=qr'); break; } }
       return '<?php echo Router::urlForScript('api/noticeboard/qr'); ?>?data=' + encodeURIComponent(text);
     }
   };

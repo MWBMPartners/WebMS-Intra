@@ -118,7 +118,7 @@ const fake = {};
 function reset(posters = []) {
     Object.assign(fake, {
         token: 'tok0', n: 0, nextId: 101, posters, list: 'ok', save: 'ok', saveDelay: 0,
-        uploadDelay: 0, saves: [], uploads: [], bundle: null, lists: [], allPosters: null,
+        uploadDelay: 0, saves: [], uploads: [], bundle: null, lists: [], allPosters: null, counts: [], restore: 'ok', removed: [],
     });
 }
 function json(answer, code, payload) {
@@ -147,6 +147,13 @@ async function api(request, answer, pathname) {
         fake.uploads.push(true);
         json(answer, 201, { status: 'ok', data: { url: '/x.png', mediaType: 'image' }, meta: rotate() }); return;
     }
+    if (pathname === '/api/noticeboard/count') {
+        let body = '';
+        for await (const chunk of request) { body += chunk; }
+        if (request.headers['x-csrf-token'] !== fake.token) { json(answer, 403, { status: 'error', message: 'CSRF check failed' }); return; }
+        fake.counts.push(JSON.parse(body));
+        json(answer, 200, { status: 'ok', data: { counted: true }, meta: rotate() }); return;
+    }
     if (pathname === '/api/noticeboard/save') {
         let body = '';
         for await (const chunk of request) { body += chunk; }
@@ -157,7 +164,13 @@ async function api(request, answer, pathname) {
         if (request.headers['x-csrf-token'] !== fake.token) { json(answer, 403, { status: 'error', message: 'CSRF check failed' }); return; }
         const meta = rotate();
         if (fake.save === '422') { json(answer, 422, { status: 'error', message: 'The title is too long: at most 255 characters.', meta }); return; }
-        if (sent.remove !== undefined) { json(answer, 200, { status: 'ok', data: { removed: sent.remove }, meta }); return; }
+        if (sent.remove !== undefined) { const gone = fake.posters.find((x) => x.id === sent.remove); if (gone !== undefined) { fake.removed.push(gone); fake.posters = fake.posters.filter((x) => x.id !== sent.remove); } json(answer, 200, { status: 'ok', data: { removed: sent.remove, revision: (sent.revision ?? 0) + 1 }, meta }); return; }
+        // ↩️ #1257 (B3): Undo posts { restore, revision }; the stand-in brings the notice back, or refuses when a test asks it to.
+        if (sent.restore !== undefined) {
+            if (fake.restore === '409') { json(answer, 409, { status: 'error', message: 'Someone else changed this notice since it was removed, so it was not put back. Look at the list again.', meta }); return; }
+            const back = fake.removed.find((x) => x.id === sent.restore);
+            json(answer, 200, { status: 'ok', data: { poster: { ...back, revision: sent.revision + 1 }, restored: sent.restore, message: 'The notice was put back.' }, meta }); return;
+        }
         const p = sent.poster;
         const isNew = /^p\d{1,9}$/.test(p.id) === false;
         const poster = { ...p, id: isNew ? `p${fake.nextId++}` : p.id, revision: isNew ? 1 : p.revision + 1 };
@@ -969,6 +982,91 @@ async function main() {
         reset([real({ id: 's7', title: 'Clip', mediaType: 'video', image: '/v.mp4' })]);
         await b.open(`${base}/board`); await drawn('s7');
         check('S11 a video card shows a play mark and its <video> does not autoplay', await b.evaluate(`var v = document.querySelector('[data-card-id="s7"] video'); return [document.querySelector('[data-card-id="s7"] [data-play-mark]') !== null, v ? v.autoplay : null];`), [true, false]);
+
+        // ── T. #1257 B3: hand-edits 38 to 43 ───────────────────────────────────────────────────
+        console.log('T. Board script, part 2: add to calendar, undo, details strip, search, day chips, counts, put-back pictures');
+        const open = async (id) => { await b.evaluate(`document.querySelector('[data-card-id="${id}"]').click(); return 1;`); await b.waitFor('return !!document.querySelector("[data-notice-strip]") || !!document.querySelector("[data-event-link]") || document.body.innerText.indexOf("TAP OUTSIDE TO CLOSE") > -1;', 'the notice to open'); };
+        const dated = (over = {}) => real({ nextAt: '2099-03-01 19:00', whenLabel: 'Sunday 1 March, 19:00', image: '/x.png', mediaType: 'image', ...over });
+        const settle = async (ms = 400) => { await sleep(ms); };
+        // T1: a dated picture notice gets the portal's own calendar file, counted when pressed.
+        reset([dated({ id: 'p31', title: 'Harvest picture', location: 'The hall' })]);
+        await b.open(`${base}/board`); await drawn('p31'); await open('p31');
+        const ics = await b.evaluate(`var a = document.querySelector('[data-ics-link]'); return a ? [a.getAttribute('href'), a.hasAttribute('download')] : null;`);
+        check('T1 a dated notice offers the portal\'s own calendar file', ics, ['/noticeboard/ics?notice=31', true]);
+        // T3: the strip tells when and where, as text, and a manager gets Edit and Remove.
+        check('T3 the strip says when and where as plain text, and a manager has Edit and Remove',
+            await b.evaluate(`var s = document.querySelector('[data-notice-strip]'); return s ? [s.querySelector('[data-strip-when]').textContent, s.querySelector('[data-strip-where]').textContent, !!s.querySelector('[data-strip-edit]'), !!s.querySelector('[data-strip-remove]')] : null;`),
+            ['Sunday 1 March, 19:00', 'The hall', true, true]);
+        // T8: opening and pressing the calendar link each count once, and the count says nothing about who.
+        await b.evaluate(`var a = document.querySelector('[data-ics-link]'); a.addEventListener('click', function (e) { e.preventDefault(); }); a.click(); return 1;`);
+        await settle(900);
+        check('T8 an opening and a calendar download were counted, and each count is only the board, the notice and the word',
+            fake.counts.map((c) => [Object.keys(c).sort().join(','), c.poster, c.kind]), [['board,kind,poster', 'p31', 'open'], ['board,kind,poster', 'p31', 'ics']]);
+        // T2: with no file from the portal the board makes a plain one itself.
+        reset([dated({ id: 'p32', title: 'No file from the portal' })]);
+        await b.open(`${base}/board`); await drawn('p32');
+        await b.evaluate('delete window.NoticeboardHost.icsUrl; return 1;');
+        await open('p32');
+        check('T2 with no calendar file from the portal, a button makes one in the browser', await b.evaluate('return [document.querySelector("[data-ics-link]") === null, document.querySelector("[data-ics-button]") !== null];'), [true, true]);
+        // T9: event page click is counted as a link.
+        reset([dated({ id: 'p33', title: 'Has a link', link: 'https://events.example.test/x' })]);
+        await b.open(`${base}/board`); await drawn('p33'); await open('p33');
+        await b.evaluate(`var a = document.querySelector('[data-event-link]'); a.addEventListener('click', function (e) { e.preventDefault(); }); a.click(); return 1;`);
+        await settle(900);
+        check('T9 following the event page link is counted as a link', fake.counts.map((c) => c.kind), ['open', 'link']);
+        // T4/T5: Remove, then Undo puts it back; a refused Undo says why and leaves it removed.
+        reset([dated({ id: 'p34', title: 'Take me away' }), dated({ id: 'p35', title: 'Stay here' })]);
+        await b.open(`${base}/board`); await drawn('p34'); await b.openAddDrawer();
+        await b.clickButton('Remove');
+        await b.waitFor('return !!document.querySelector("[data-undo-toast]");', 'the Undo offer');
+        check('T4 after a removal the board says "Removed." and offers Undo', await b.evaluate('return document.querySelector("[data-undo-toast]").textContent.replace(/\\s+/g, " ").trim();'), 'Removed. Undo');
+        await b.evaluate('document.querySelector("[data-undo-button]").click(); return 1;');
+        await b.waitFor('return document.querySelector("[data-undo-toast]") === null && document.body.innerText.indexOf("Put back") > -1;', 'the notice to come back');
+        const restoreSent = fake.saves.find((x) => x.restore !== undefined);
+        check('T5 Undo asks the portal to put that notice back, naming the version the removal left', restoreSent === undefined ? null : [/^p3[45]$/.test(restoreSent.restore), restoreSent.revision], [true, 4]);
+        // T5b: a refusal is said in the portal's own words
+        reset([dated({ id: 'p36', title: 'Changed meanwhile' })]);
+        fake.restore = '409';
+        await b.open(`${base}/board`); await drawn('p36'); await b.openAddDrawer();
+        await b.clickButton('Remove');
+        await b.waitFor('return !!document.querySelector("[data-undo-toast]");', 'the Undo offer');
+        await b.evaluate('document.querySelector("[data-undo-button]").click(); return 1;');
+        await b.waitFor('return document.body.innerText.indexOf("was not put back") > -1;', 'the refusal');
+        check('T5b a refused Undo says why', (await b.evaluate(TEXT)).includes('Someone else changed this notice since it was removed'), true);
+        fake.restore = 'ok';
+        // T6: search looks at title, sub-label and place.
+        reset([real({ id: 'p41', title: 'Quiz night', kicker: 'Youth', location: 'Hall' }), real({ id: 'p42', title: 'Soup lunch', kicker: 'Kitchen team', location: 'Café' }), real({ id: 'p43', title: 'Jumble sale', kicker: 'Fundraising', location: 'Village green' })]);
+        await b.open(`${base}/board`); await drawn('p41');
+        const shown = async () => b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('[data-card-id]')).map(function (e) { return e.getAttribute('data-card-id'); }).sort().join(',');`);
+        await b.type('Search notices', 'quiz'); await settle(300);
+        const byTitle = await shown();
+        await b.type('Search notices', 'kitchen'); await settle(300);
+        const bySub = await shown();
+        await b.type('Search notices', 'GREEN'); await settle(300);
+        const byPlace = await shown();
+        await b.type('Search notices', 'zzz'); await settle(300);
+        const none = [await shown(), (await b.evaluate(TEXT)).includes('No notices match your search.')];
+        check('T6 search matches title, sub-label and place, ignoring capitals, and says when nothing matches', [byTitle, bySub, byPlace, none], ['p41', 'p42', 'p43', ['', true]]);
+        // T7: Today and This week use the day words the portal sent; badges say the same.
+        reset([real({ id: 'p51', title: 'Right now', dayWord: 'today' }), real({ id: 'p52', title: 'Soon', dayWord: 'week' }), real({ id: 'p53', title: 'Later', dayWord: '' })]);
+        await b.open(`${base}/board`); await drawn('p51');
+        const badges = await b.evaluate(`return Array.prototype.slice.call(document.querySelectorAll('[data-day-badge]')).map(function (e) { return e.textContent.trim(); }).sort().join('|');`);
+        await b.evaluate(`document.querySelector('[data-nb-when="today"]').click(); return 1;`); await settle(300);
+        const todayOnly = await shown();
+        await b.evaluate(`document.querySelector('[data-nb-when="week"]').click(); return 1;`); await settle(300);
+        const thisWeek = await shown();
+        check('T7 the day chips and badges follow the portal\'s own day words', [badges, todayOnly, thisWeek], ['THIS WEEK|TODAY', 'p51', 'p51,p52']);
+        // T10: a notice whose own picture was cleared away says so instead of a broken picture.
+        reset([real({ id: 'p61', title: 'Photo gone', image: '/gone.png', pictureGone: true })]);
+        await b.open(`${base}/board`); await drawn('p61');
+        check('T10 a notice whose picture is gone shows a note and no picture', await b.evaluate(`return [document.querySelector('[data-picture-gone-badge]') !== null, document.querySelector('[data-card-id="p61"] img') === null];`), [true, true]);
+        // T11: the strip's Remove asks first and closes the opened notice.
+        reset([dated({ id: 'p71', title: 'Strip remove' })]);
+        await b.open(`${base}/board`); await drawn('p71'); await open('p71');
+        b.acceptDialogs = true;
+        await b.evaluate('setTimeout(function () { document.querySelector("[data-strip-remove]").click(); }, 0); return 1;');
+        await b.waitFor('return !!document.querySelector("[data-undo-toast]");', 'the removal');
+        check('T11 the strip\'s Remove asks first, removes the notice, closes it and offers Undo', [b.dialogs.length, await b.evaluate('return document.querySelector("[data-notice-strip]") === null;')], [1, true]);
     } finally {
         await stop();
     }

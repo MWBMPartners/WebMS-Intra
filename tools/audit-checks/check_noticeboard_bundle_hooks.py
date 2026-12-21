@@ -133,6 +133,45 @@ B2_NEEDLES = (
 )
 
 
+# Hand-edits 38 to 43 (#1257, B3): add to calendar, undo, the details strip, search and day chips, counting and the
+# put-back picture note. Same rule as above: each needle is searched with comments removed, and the self-test removes
+# each one in turn and requires a complaint.
+B3_NEEDLES = (
+    ("38 add to calendar asks the host's own file", "h.icsUrl("),
+    ("38 the calendar link is drawn", "data-ics-link"),
+    ("38 the in-browser fallback button is drawn", "data-ics-button"),
+    ("39 undo asks the host to put the notice back", "h.restorePoster("),
+    ("39 the undo button is drawn", "data-undo-button"),
+    ("40 the details strip is drawn", "data-notice-strip"),
+    ("40 the strip's Edit", "data-strip-edit"),
+    ("40 the strip's Remove", "data-strip-remove"),
+    ("41 the search box is drawn", "data-nb-search"),
+    ("41 the Today / This week chips are drawn", "data-nb-when"),
+    ("41 the day badge is drawn", "data-day-badge"),
+    ("41 the search filters on title, sub-label and place", "[d.title, d.kicker, d.location]"),
+    ("41 Today uses the portal's dayWord", "d.dayWord === 'today'"),
+    ("42 an opening is counted", "this.count('open'"),
+    ("42 an event-link click is counted", "this.count('link'"),
+    ("42 a calendar download is counted", "this.count('ics'"),
+    ("43 a cleared-away picture is said so", "data-picture-gone"),
+)
+
+
+def b3_problems(code: str) -> list[str]:
+    problems = []
+    for what, needle in B3_NEEDLES:
+        if needle not in code:
+            problems.append("bundle: " + what + " (`" + needle + "` is gone)")
+    # 39: a removal is offered an undo only through offerUndo(), called from the successful branch of remove().
+    if re.search(r"if\s*\(res && res\.ok\)\s*\{\s*drop\(\);\s*this\.offerUndo\(p,\s*res\.revision\);", code) is None:
+        problems.append("bundle: a successful removal no longer offers Undo with the version the removal left")
+    # 42: the host's count is only ever asked, never given anything about the person.
+    for m in re.finditer(r"h\.count\(([^)]*)\)", code):
+        if m.group(1).replace(" ", "") != "kind,id":
+            problems.append("bundle: host.count is given more than the kind and the notice's number: " + m.group(0))
+    return problems
+
+
 def b2_problems(raw: str, code: str) -> list[str]:
     problems = []
     for what, needle in B2_NEEDLES:
@@ -253,6 +292,7 @@ def bundle_problems(text: str) -> list[str]:
         if want not in code:
             problems.append("bundle: the template no longer draws with " + want)
     problems += b2_problems(text, code)
+    problems += b3_problems(code)
     return problems
 
 
@@ -278,6 +318,22 @@ def page_problems(text: str) -> list[str]:
         real = [r for r in returns if r.strip() not in ("", "''", '""', "null", "undefined")]
         if real == []:
             problems.append(f"index.php: {prop} never returns anything")
+    # B3 (#1257): the page hands the board its Undo, its counting and its calendar address, and marks a public QR.
+    for prop in ("icsUrl", "restorePoster", "count"):
+        body = body_after(code, re.compile(r"\b" + prop + r"\s*:\s*function\s*\([^)]*\)\s*\{"))
+        if body is None:
+            problems.append(f"index.php: no live `{prop}: function` property")
+        elif DEAD.search(body) is not None:
+            problems.append(f"index.php: {prop} is behind a condition that can never be true")
+    for what, needle in (
+        ("counting posts to the count address", "api/noticeboard/count"),
+        ("the QR for a public notice carries ?via=qr", "via=qr"),
+        ("Undo posts a restore", "restore: p.id"),
+        ("a removal hands back the version it left", "res.data.revision"),
+        ("the calendar address is the members' file", "noticeboard/ics"),
+    ):
+        if needle not in code:
+            problems.append("index.php: " + what + " (`" + needle + "` is gone)")
     return problems
 
 
@@ -329,6 +385,18 @@ def self_test() -> int:
     cases.append(("bundle: a window.open loses noopener", bundle_problems(good_b.replace("window.open(sel.image, '_blank', 'noopener,noreferrer')", "window.open(sel.image, '_blank')")), True))
     cases.append(("bundle: a new window.open without it", bundle_problems(good_b + "\nwindow.open('https://x.test', '_blank');\n"), True))
     cases.append(("bundle: the event link loses its rel", bundle_problems(good_b.replace('rel=\\"noopener noreferrer\\"', 'rel=\\"nofollow\\"')), True))
+    for what, needle in B3_NEEDLES:
+        cases.append(("bundle: " + what + " removed", bundle_problems(good_b.replace(needle, "XGONEX")), True))
+    cases.append(("bundle: removal no longer offers undo", bundle_problems(good_b.replace("this.offerUndo(p, res.revision);", "")), True))
+    cases.append(("bundle: host.count is given more", bundle_problems(good_b + "\nh.count(kind, id, navigator.userAgent);\n"), True))
+    cases.append(("page: icsUrl missing", page_problems(good_p.replace("icsUrl: function", "icsUrlGone: function")), True))
+    cases.append(("page: restorePoster missing", page_problems(good_p.replace("restorePoster: function", "restorePosterGone: function")), True))
+    cases.append(("page: count missing", page_problems(good_p.replace("count: function", "countGone: function")), True))
+    cases.append(("page: count address gone", page_problems(good_p.replace("api/noticeboard/count", "api/noticeboard/gone")), True))
+    cases.append(("page: QR mark gone", page_problems(good_p.replace("via=qr", "via=x")), True))
+    cases.append(("page: restore not posted", page_problems(good_p.replace("restore: p.id", "gone: p.id")), True))
+    cases.append(("page: removal revision not handed back", page_problems(good_p.replace("res.data.revision", "res.data.gone")), True))
+    cases.append(("page: members' calendar file gone", page_problems(good_p.replace("noticeboard/ics", "noticeboard/gone")), True))
     cases.append(("page: pdfUrl missing", page_problems(good_p.replace("pdfUrl: function", "pdfUrlGone: function")), True))
     cases.append(("page: loadAll missing", page_problems(good_p.replace("loadAll: function", "loadAllGone: function")), True))
     bad = 0
