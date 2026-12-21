@@ -327,7 +327,11 @@ appended with its real date and a note that it was added later.
 | [D-269](269-noticeboard-notices-get-end-times-repeats-and-day-ranges.md) | 2026-12-21 | D-269 · Noticeboard notices get end times, repeats and multi-day runs | in force |
 | [D-270](270-a-repeating-notice-shows-once-on-the-board.md) | 2026-12-21 | D-270 · A repeating notice shows once | in force |
 | [D-271](271-noticeboard-understands-youtube-and-vimeo-links.md) | 2026-12-21 | D-271 · The noticeboard understands YouTube and Vimeo links | in force |
+| [D-272](272-rota-calendar-link-for-my-duties.md) | 2026-12-21 | D-272 · A member can subscribe to their own rota duties in their phone calendar | in force |
+| [D-273](273-save-and-resume-forms-signed-in-only.md) | 2026-12-21 | D-273 · Saved drafts of long forms for signed-in members only | in force |
+| [D-274](274-members-may-suggest-notices-set-by-administrators.md) | 2026-12-21 | D-274 · Who may suggest a noticeboard notice is set by administrators | in force |
+| [D-275](275-noticeboard-new-notice-alerts-both-opt-in.md) | 2026-12-21 | D-275 · Members can ask to be told of new notices by weekly e-mail and by push | in force |
 
-*271 decisions. This index is checked against the folder by
+*275 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
