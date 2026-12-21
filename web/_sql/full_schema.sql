@@ -11909,6 +11909,8 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardFoyer` (
     `siteID`    INT       NOT NULL COMMENT 'The ONE organisation this foyer link shows (#493 P2b). One link per organisation.',
     `token`     CHAR(48)  NOT NULL COMMENT 'The secret in the foyer slideshow''s address: 48 lower-case hex characters from random_bytes(24). Replacing it stops the old address at once. Checked only by Portal\\Core\\NoticeboardFoyer.',
     `createdAt` DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'A moment on the database server''s clock: when this link was made or last replaced. Nothing compares it; who did it is in the activity log.',
+    `slideSeconds` TINYINT DEFAULT NULL COMMENT 'How many seconds this foyer screen shows each slide, 6 to 30. NULL = twelve, as every screen did before this column (#1257, B1).',
+    `showQr` TINYINT NOT NULL DEFAULT 0 COMMENT '1 = a small QR code in the corner of a slide whose notice is already on the public website (never for any other notice). 0 = none (#1257, B1).',
     PRIMARY KEY (`siteID`),
     UNIQUE KEY `uq_foyer_token` (`token`),
     CONSTRAINT `fk_foyer_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE
@@ -13606,3 +13608,11 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 INSERT INTO `tblMigrations` (`filename`) VALUES ('502_noticeboard_event_synced.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
+-- ── from 503_noticeboard_foyer_slides_notice_files.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/ics', 'noticeboard/ics.php', 1),
+    ('noticeboard/pdf', 'noticeboard/pdf.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('503_noticeboard_foyer_slides_notice_files.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
