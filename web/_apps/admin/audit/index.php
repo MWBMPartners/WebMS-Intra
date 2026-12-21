@@ -44,9 +44,10 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Hi
 $siteId = Site::id();
 
 // 📊 Filters
-$filterTable  = trim($_GET['table'] ?? '');
-$filterAction = trim($_GET['action'] ?? '');
-$page         = max(1, (int) ($_GET['page'] ?? 1));
+// A value that is not text (`?table[]=1`) is "no filter": trim() on an array throws.
+$filterTable  = is_string($_GET['table'] ?? null) ? trim($_GET['table']) : '';
+$filterAction = is_string($_GET['action'] ?? null) ? trim($_GET['action']) : '';
+$page         = max(1, (int) (is_string($_GET['page'] ?? null) ? $_GET['page'] : 1));
 $perPage      = 50;
 $offset       = ($page - 1) * $perPage;
 

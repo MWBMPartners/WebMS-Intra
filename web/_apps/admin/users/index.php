@@ -61,9 +61,19 @@ if (App::isAdmin() === false) {
 // 📋 Pagination & search parameters
 // -----------------------------------------------------------------------------
 $perPage     = 25;
-$currentPage = max(1, (int) ($_GET['page'] ?? 1));
-$search      = trim($_GET['q'] ?? '');
-$filterStatus = $_GET['status'] ?? ''; // 'active', 'inactive', or '' (all)
+// A value that is not text (`?q[]=1`) is "nothing typed": trim() on an array throws.
+$currentPage = max(1, (int) (is_string($_GET['page'] ?? null) ? $_GET['page'] : 1));
+$search      = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$filterStatus = is_string($_GET['status'] ?? null) ? $_GET['status'] : ''; // 'active', 'inactive', or '' (all)
+$filterStatus = ($filterStatus === 'active' || $filterStatus === 'inactive') ? $filterStatus : '';
+// A15: two more filters. A role of THIS organisation (its number), and how the
+// person signs in. The portal keeps no stored link to a Microsoft or Google account
+// (those sign-ins match on the e-mail address), so what it can honestly filter on
+// is what it does hold: a usable password, no usable password (so the person comes
+// in another way or has not got in yet), a passkey, or two-step sign-in switched on.
+$filterRole   = is_string($_GET['role'] ?? null) && preg_match('/\A[1-9][0-9]{0,9}\z/', $_GET['role']) === 1 ? (int) $_GET['role'] : 0;
+$filterMethod = is_string($_GET['method'] ?? null) ? $_GET['method'] : '';
+$filterMethod = in_array($filterMethod, ['password', 'no_password', 'passkey', 'two_step'], true) ? $filterMethod : '';
 $offset      = ($currentPage - 1) * $perPage;
 
 // 🔍 Build WHERE clause dynamically
@@ -84,6 +94,28 @@ if ($filterStatus === 'active') {
     $whereClauses[] = 'u.isActive = 1';
 } elseif ($filterStatus === 'inactive') {
     $whereClauses[] = 'u.isActive = 0';
+}
+
+// 🏷️ A15: people holding one role of THIS organisation. The role number is checked
+//    against the organisation's own roles (tblUserRoles carries the organisation
+//    too), so another organisation's role number matches nobody here.
+$filterRoleSite = Site::id();
+if ($filterRole > 0) {
+    $whereClauses[] = 'EXISTS (SELECT 1 FROM tblUserRoles fur WHERE fur.userID = u.userID AND fur.roleID = ? AND fur.siteID = ?)';
+    $bindTypes     .= 'ii';
+    $bindValues[]   = &$filterRole;
+    $bindValues[]   = &$filterRoleSite;
+}
+
+// 🔑 A15: how the person signs in.
+if ($filterMethod === 'password') {
+    $whereClauses[] = "EXISTS (SELECT 1 FROM tblLocalAccounts fla WHERE fla.userID = u.userID AND fla.passwordHash <> '')";
+} elseif ($filterMethod === 'no_password') {
+    $whereClauses[] = "NOT EXISTS (SELECT 1 FROM tblLocalAccounts fla WHERE fla.userID = u.userID AND fla.passwordHash <> '')";
+} elseif ($filterMethod === 'passkey') {
+    $whereClauses[] = 'EXISTS (SELECT 1 FROM tblWebAuthnCredentials fwc WHERE fwc.userID = u.userID)';
+} elseif ($filterMethod === 'two_step') {
+    $whereClauses[] = 'u.totpEnabled = 1';
 }
 
 // 🛡️ #518: for a non-global administrator on a multi-organisation
@@ -236,10 +268,7 @@ if ($actorGlobal === true) {
     }
 }
 
-// 📋 Flash message from save handler
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+// 📋 The message the save handler left is printed once by the shared box in header.php.
 
 // 🛡️ #533: a GLOBAL administrator only sees how many accounts on the WHOLE
 //    installation have no organisation at all — installation-wide, not
@@ -313,13 +342,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </noscript>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
-
 <?php if ($actorGlobal === true && $unplacedCount > 0): ?>
     <div class="alert alert-warning">
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
@@ -369,12 +391,31 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <option value="inactive"<?php echo $filterStatus === 'inactive' ? ' selected' : ''; ?>>Inactive</option>
         </select>
     </div>
+    <div class="col-6 col-md-3">
+        <label for="filterRole" class="form-label visually-hidden">Role</label>
+        <select class="form-select" id="filterRole" name="role">
+            <option value="">Any role here</option>
+            <?php foreach ($allRoles as $filterRoleRow): ?>
+                <option value="<?php echo (int) $filterRoleRow['roleID']; ?>"<?php echo $filterRole === (int) $filterRoleRow['roleID'] ? ' selected' : ''; ?>><?php echo htmlspecialchars((string) $filterRoleRow['roleName'], ENT_QUOTES, 'UTF-8'); ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-6 col-md-3">
+        <label for="filterMethod" class="form-label visually-hidden">How they sign in</label>
+        <select class="form-select" id="filterMethod" name="method">
+            <option value="">Any way of signing in</option>
+            <option value="password"<?php echo $filterMethod === 'password' ? ' selected' : ''; ?>>Has a password</option>
+            <option value="no_password"<?php echo $filterMethod === 'no_password' ? ' selected' : ''; ?>>No password</option>
+            <option value="passkey"<?php echo $filterMethod === 'passkey' ? ' selected' : ''; ?>>Has a passkey</option>
+            <option value="two_step"<?php echo $filterMethod === 'two_step' ? ' selected' : ''; ?>>Two-step sign-in on</option>
+        </select>
+    </div>
     <div class="col-6 col-md-2">
         <button type="submit" class="btn btn-outline-primary w-100">
             <i class="fa-solid fa-filter me-1"></i> Filter
         </button>
     </div>
-    <?php if ($search !== '' || $filterStatus !== ''): ?>
+    <?php if ($search !== '' || $filterStatus !== '' || $filterRole > 0 || $filterMethod !== ''): ?>
         <div class="col-12 col-md-2">
             <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
                 <i class="fa-solid fa-times me-1"></i> Clear
@@ -514,6 +555,17 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                     <?php // #1064 round 5: merged into another account (row 3b). ?>
                     <span class="badge text-bg-light border" data-merged-away title="<?php echo htmlspecialchars(AccountGuard::message(AccountGuard::MERGED, AccountGuard::REACH_ACCOUNT), ENT_QUOTES, 'UTF-8'); ?>">Merged into another account, cannot be changed</span>
                 <?php endif; ?>
+                <?php // A15: quick ways on from a row. Activity opens the History page already narrowed to this person; Merge only where its own page would open. ?>
+                <a class="btn btn-sm btn-outline-secondary ms-1" data-user-activity-link title="What this person has done"
+                   href="<?php echo htmlspecialchars(Site::url('admin/activity') . '?' . http_build_query(['user' => (string) $uid]), ENT_QUOTES, 'UTF-8'); ?>">
+                    <i class="fa-solid fa-clock-rotate-left me-1" aria-hidden="true"></i>Activity
+                </a>
+                <?php if ($rowVerdict === AccountGuard::ALLOW && App::can(Capabilities::ACCOUNTS_MERGE) === true): ?>
+                    <a class="btn btn-sm btn-outline-secondary ms-1" data-user-merge-link title="Merge this account into another (this one is the duplicate)"
+                       href="<?php echo htmlspecialchars(Site::url('admin/users/merge') . '?' . http_build_query(['duplicate' => (string) $uid]), ENT_QUOTES, 'UTF-8'); ?>">
+                        <i class="fa-solid fa-code-merge me-1" aria-hidden="true"></i>Merge
+                    </a>
+                <?php endif; ?>
                 <?php // A NOT_FOUND verdict here means the account changed between the
                       // list query and this render (e.g. it was offboarded a moment
                       // ago); drawing neither control is the safe, honest answer. ?>
@@ -565,6 +617,12 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
         }
         if ($filterStatus !== '') {
             $paginationParams['status'] = $filterStatus;
+        }
+        if ($filterRole > 0) {
+            $paginationParams['role'] = (string) $filterRole;
+        }
+        if ($filterMethod !== '') {
+            $paginationParams['method'] = $filterMethod;
         }
         $baseQuery = count($paginationParams) > 0 ? '&' . http_build_query($paginationParams) : '';
         ?>

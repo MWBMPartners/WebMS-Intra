@@ -333,6 +333,20 @@ $appTileShown = static function (string $path, string $slug = ''): bool {
     return AppRegistry::isEnabled($slug);
 };
 
+// 🔎 A17: "Jump to". `?find=` hides the tiles whose name does not contain the words typed, on
+//    the server, so it works with no script; the page script below does the same as you type.
+//    A value that is not text is no filter. This decides what is SHOWN only: every page keeps
+//    its own gate.
+$findText = is_string($_GET['find'] ?? null) ? mb_substr(trim($_GET['find']), 0, 60) : '';
+$tileAttrs = static function (string $label) use ($findText): string {
+    $out = ' data-admin-tile="' . htmlspecialchars(mb_strtolower($label), ENT_QUOTES, 'UTF-8') . '"';
+    if ($findText !== '' && str_contains(mb_strtolower($label), mb_strtolower($findText)) === false) {
+        $out .= ' hidden';
+    }
+
+    return $out;
+};
+
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -846,6 +860,22 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
 
 </div>
 
+<!-- 🔎 A17: Jump to — type to narrow the tiles below. Works as a plain GET form with no script. -->
+<form method="get" action="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-3" data-admin-find-form>
+    <div class="col-12 col-md-6">
+        <label for="admin-find" class="form-label visually-hidden">Jump to</label>
+        <div class="input-group">
+            <span class="input-group-text"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
+            <input type="search" class="form-control" id="admin-find" name="find" maxlength="60" autocomplete="off"
+                   value="<?php echo htmlspecialchars($findText, ENT_QUOTES, 'UTF-8'); ?>" placeholder="Jump to&hellip; (e.g. users, e-mail, backup)" data-admin-find>
+        </div>
+    </div>
+    <div class="col-auto"><button type="submit" class="btn btn-outline-primary">Find</button></div>
+    <?php if ($findText !== ''): ?>
+        <div class="col-auto"><a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>">Show all</a></div>
+    <?php endif; ?>
+</form>
+
 <!-- 🔗 Quick Links -->
 <div class="card">
     <div class="card-header">
@@ -853,13 +883,13 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
     </div>
     <div class="card-body">
         <div class="row g-3">
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Users'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-users fa-lg"></i>
                     <span class="small">Users</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Roles'); ?>>
                 <!-- 🏷️ #516: roles held per organisation — grant on the Users
                      page, rename/add here. -->
                 <a href="<?php echo htmlspecialchars(Site::url('admin/roles'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
@@ -867,7 +897,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                     <span class="small">Roles</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Groups'); ?>>
                 <!-- 👥 #517: this organisation's user groups (committees and
                      working groups) — create, rename, retire, and who is in
                      each. Site::url(), as the Roles tile above. -->
@@ -876,7 +906,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                     <span class="small">Groups</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Departments'); ?>>
                 <!-- 🏢 #517: this organisation's departments — what expense
                      claims are charged to, and who approves them. -->
                 <a href="<?php echo htmlspecialchars(Site::url('admin/departments'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
@@ -884,31 +914,31 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                     <span class="small">Departments</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Apps'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/apps'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-cubes fa-lg"></i>
                     <span class="small">Apps</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Settings'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-gear fa-lg"></i>
                     <span class="small">Settings</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Email Templates'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/email-templates'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-envelope fa-lg"></i>
                     <span class="small">Email Templates</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Retention'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-warning w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-broom fa-lg"></i>
                     <span class="small">Retention</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Giving records'); ?>>
                 <!-- 🧾 Roll-out package A2b: each organisation's rule for
                      how long giving records keep a donor's name after the
                      donor has asked to be erased. Beside "Retention" because
@@ -919,7 +949,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                     <span class="small">Giving records</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Outside services'); ?>>
                 <!-- 🛂 #778: which outside companies may be sent something about a
                      member (profile pictures, maps of a member's home). Beside
                      "Giving records" because both are about what happens to a
@@ -929,7 +959,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                     <span class="small">Outside services</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Registration retention'); ?>>
                 <!-- 🧒 #816: how long the details given when somebody registers
                      for an event are kept, and the installation's optional
                      ceiling on it. Beside the other personal-details settings. -->
@@ -939,7 +969,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
                 </a>
             </div>
             <?php if (App::isUmbrellaAdmin() === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Organisations'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-dark w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-sitemap fa-lg"></i>
                     <span class="small">Organisations</span>
@@ -960,32 +990,32 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
     </div>
     <div class="card-body">
         <div class="row g-3">
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('History'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/activity'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-success w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-clock-rotate-left fa-lg"></i>
                     <span class="small">History</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Reports'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/reports'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-chart-bar fa-lg"></i>
                     <span class="small">Reports</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Report Builder'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/reports/builder'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-table-list fa-lg"></i>
                     <span class="small">Report Builder</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Workflows'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/workflows'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-diagram-project fa-lg"></i>
                     <span class="small">Workflows</span>
                 </a>
             </div>
             <?php if ($appTileShown('admin/sms') === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('SMS'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/sms'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-comment-sms fa-lg"></i>
                     <span class="small">SMS</span>
@@ -993,27 +1023,27 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
             </div>
             <?php endif; ?>
             <?php if ($appTileShown('admin/transcription') === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Transcription'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/transcription'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-closed-captioning fa-lg"></i>
                     <span class="small">Transcription</span>
                 </a>
             </div>
             <?php endif; ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Exchange rates'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-coins fa-lg"></i>
                     <span class="small">Exchange rates</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Safeguarding'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/safeguarding/dbs'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-user-shield fa-lg"></i>
                     <span class="small">Safeguarding</span>
                 </a>
             </div>
             <?php if ($appTileShown('admin/decision-cards', 'salvation') === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Decision Cards'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/decision-cards'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-hand-holding-heart fa-lg"></i>
                     <span class="small">Decision Cards</span>
@@ -1023,7 +1053,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
             <?php // 📥 Suggested events wait for an administrator, so the number waiting is on the way in. ?>
             <?php $suggestionsWaiting = \Portal\Core\EventSuggestions::waitingCount($mysqli, Site::id()); ?>
             <?php if ($appTileShown('admin/calendar/moderation', 'calendar') === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Event suggestions'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/moderation'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-inbox fa-lg"></i>
                     <span class="small">Event suggestions</span>
@@ -1035,7 +1065,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
             <?php endif; ?>
             <?php // 📅 Outside calendars (#619): the same question as the Admin menu and as the page itself, FeedAdmin::menuEntryShown(). ?>
             <?php if (\Portal\Core\FeedAdmin::menuEntryShown() === true): ?>
-            <div class="col-6 col-md-4 col-lg-2" data-outside-calendars-tile="1">
+            <div class="col-6 col-md-4 col-lg-2" data-outside-calendars-tile="1" <?php echo $tileAttrs('Outside calendars'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/calendar/feeds'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-calendar-plus fa-lg"></i>
                     <span class="small">Outside calendars</span>
@@ -1053,7 +1083,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
 //    waiting, because those are the two things here that need somebody.
 $technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMigrations > 0);
 ?>
-<details class="card mt-4" data-admin-technical<?php echo $technicalNeedsALook === true ? ' open' : ''; ?>>
+<details class="card mt-4" data-admin-technical<?php echo ($technicalNeedsALook === true || $findText !== '') ? ' open' : ''; ?>>
     <summary class="card-header">
         <span class="h5 mb-0 d-inline-block"><i class="fa-solid fa-screwdriver-wrench me-2" aria-hidden="true"></i>Technical</span>
     </summary>
@@ -1164,7 +1194,7 @@ $technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMi
 </div>
 
         <div class="row g-3">
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Error Log'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-danger w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-triangle-exclamation fa-lg"></i>
                     <span class="small">Error Log</span>
@@ -1172,32 +1202,32 @@ $technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMi
             </div>
             <?php // A global administrator only: the page refuses everybody else (#499). ?>
             <?php if ($isUmbrella === true): ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Migrations'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/migrations'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-warning w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-database fa-lg"></i>
                     <span class="small">Migrations</span>
                 </a>
             </div>
             <?php endif; ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Integrations'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/integrations'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-plug-circle-check fa-lg"></i>
                     <span class="small">Integrations</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Captcha'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/captcha'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-warning w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-robot fa-lg"></i>
                     <span class="small">Captcha</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Release Notes'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/release-notes'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-clipboard-list fa-lg"></i>
                     <span class="small">Release Notes</span>
                 </a>
             </div>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('Server Info'); ?>>
                 <a href="<?php echo htmlspecialchars(Site::url('admin/system-info'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100 d-flex flex-column align-items-center gap-1 py-3">
                     <i class="fa-solid fa-server fa-lg"></i>
                     <span class="small">Server Info</span>
@@ -1205,7 +1235,7 @@ $technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMi
             </div>
             <?php // 📚 Drawn only while the "API documentation" app is switched on (D-250); switched off, the page answers 404. ?>
             <?php if (AppRegistry::isEnabled('api-docs') === true) : ?>
-            <div class="col-6 col-md-4 col-lg-2">
+            <div class="col-6 col-md-4 col-lg-2" <?php echo $tileAttrs('API Docs'); ?>>
                 <a href="/api-docs" class="btn btn-outline-info w-100 d-flex flex-column align-items-center gap-1 py-3" target="_blank" rel="noopener">
                     <i class="fa-solid fa-book fa-lg"></i>
                     <span class="small">API Docs</span>
@@ -1215,6 +1245,28 @@ $technicalNeedsALook = $errorCount24h > 0 || ($isUmbrella === true && $pendingMi
         </div>
     </div>
 </details>
+
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+// A17: narrow the tiles as you type. The same words the server uses with ?find=.
+(function () {
+    var box = document.querySelector('[data-admin-find]');
+    if (box === null) { return; }
+    var tiles = document.querySelectorAll('[data-admin-tile]');
+    var apply = function () {
+        var want = box.value.trim().toLowerCase();
+        tiles.forEach(function (tile) {
+            var hit = want === '' || (tile.getAttribute('data-admin-tile') || '').indexOf(want) !== -1;
+            tile.hidden = !hit;
+            // A match inside the folded "Technical" box must be visible, so open it.
+            if (hit && want !== '') {
+                var box2 = tile.closest('details');
+                if (box2 !== null) { box2.open = true; }
+            }
+        });
+    };
+    box.addEventListener('input', apply);
+})();
+</script>
 
 <?php
 // 📄 Include shared footer template

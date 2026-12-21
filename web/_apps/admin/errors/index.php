@@ -5,7 +5,8 @@
  * Error Log Viewer 🔴
  * -----------------------------------------------------------------------------
  * Admin page displaying error records from tblErrors with filtering by
- * platform, severity, and date range. Supports marking errors as resolved.
+ * platform, severity and date range (days on the organisation's own calendar).
+ * Supports marking errors as resolved, one at a time or a ticked batch.
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -17,11 +18,14 @@
 
 declare(strict_types=1);
 
+use Portal\Admin\ListRules;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '_list-rules.php';
 
 // 📌 Page metadata
 $pageTitle   = 'Error Log';
@@ -35,50 +39,62 @@ if (App::isAdmin() === false) {
 }
 
 // -----------------------------------------------------------------------------
-// 🔧 Handle resolve/unresolve actions (POST)
+// 🔧 Handle resolve / un-resolve / resolve-the-ticked-ones (POST)
 // -----------------------------------------------------------------------------
+// EVERY write goes through ListRules::setResolved(), which applies the
+// organisation rule (ListRules::errorOrgRule()) in the ONE statement. The single
+// "resolve" used to carry no organisation test at all, so a posted error number
+// belonging to another organisation was resolved by this organisation's
+// administrator (#1263, A13).
+$siteId      = Site::id();
+$isUmbrella  = App::isUmbrellaAdmin();
+$filters     = ListRules::errorFilters($_GET);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) === true) {
-    if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
+    $postedToken = $_POST['csrf_token'] ?? '';
+    if (is_string($postedToken) === false || Auth::verifyCsrf($postedToken) === false) {
         $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
         $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('admin'));
+        header('Location: ' . Site::url('admin/errors'));
         exit();
     }
 
-    $errorId = (int) ($_POST['error_id'] ?? 0);
-    $action  = $_POST['action'];
-
-    if ($action === 'resolve' && $errorId > 0) {
-        $userId = $_SESSION['user_id'] ?? null;
-        $stmt = $mysqli->prepare(
-            'UPDATE tblErrors SET isResolved = 1, resolvedAt = NOW(), resolvedByID = ? WHERE errorID = ?'
-        );
-        if ($stmt !== false) {
-            $stmt->bind_param('ii', $userId, $errorId);
-            $stmt->execute();
-            $stmt->close();
-        }
-        Logger::activity('ErrorResolved', 'Resolved error #' . $errorId, $userId);
+    $action = is_string($_POST['action']) ? $_POST['action'] : '';
+    $userId = (int) ($_SESSION['user_id'] ?? 0);
+    $ids    = [];
+    if ($action === 'resolve' || $action === 'unresolve') {
+        $one = ListRules::number($_POST['error_id'] ?? null);
+        $ids = $one !== '' ? [(int) $one] : [];
+    } elseif ($action === 'resolve_many') {
+        $ids = ListRules::errorNumbers($_POST['error_ids'] ?? null);
     }
 
-    if ($action === 'unresolve' && $errorId > 0) {
-        $stmt = $mysqli->prepare(
-            'UPDATE tblErrors SET isResolved = 0, resolvedAt = NULL, resolvedByID = NULL WHERE errorID = ?'
-        );
-        if ($stmt !== false) {
-            $stmt->bind_param('i', $errorId);
-            $stmt->execute();
-            $stmt->close();
+    if ($ids === []) {
+        $_SESSION['flash_msg']  = 'No errors were chosen, so nothing was changed.';
+        $_SESSION['flash_type'] = 'warning';
+    } else {
+        $resolving = $action !== 'unresolve';
+        $changed   = ListRules::setResolved($mysqli, $ids, $resolving, $userId, $isUmbrella, $siteId);
+        if ($changed < 0) {
+            $_SESSION['flash_msg']  = 'The change could not be saved. Please try again.';
+            $_SESSION['flash_type'] = 'danger';
+        } elseif ($changed === 0) {
+            // Nothing matched: already in that state, or not one of this organisation's errors.
+            // The words never say which, so a number cannot be used to find out.
+            $_SESSION['flash_msg']  = 'Nothing was changed: those errors were already ' . ($resolving ? 'resolved' : 'open') . ', or are not in this list.';
+            $_SESSION['flash_type'] = 'info';
+        } else {
+            if ($resolving === true) {
+                Logger::activity('ErrorResolved', 'Resolved ' . $changed . ' error' . ($changed === 1 ? '' : 's'), $userId);
+            }
+            $_SESSION['flash_msg']  = $changed . ' error' . ($changed === 1 ? '' : 's') . ' marked ' . ($resolving ? 'resolved' : 'open again') . '.';
+            $_SESSION['flash_type'] = 'success';
         }
     }
 
-    // 🔄 Redirect to prevent form resubmission (PRG pattern)
+    // 🔄 Redirect to prevent form resubmission (PRG pattern), keeping the filters the page was showing
     $redirectUrl = Site::url('admin/errors');
-    $qs = http_build_query(array_filter([
-        'platform' => $_POST['filter_platform'] ?? '',
-        'severity' => $_POST['filter_severity'] ?? '',
-        'resolved' => $_POST['filter_resolved'] ?? '',
-    ]));
+    $qs = http_build_query(array_filter(ListRules::errorFilters($_POST), static fn (string $v): bool => $v !== ''));
     if ($qs !== '') {
         $redirectUrl .= '?' . $qs;
     }
@@ -89,68 +105,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) === true) {
 // -----------------------------------------------------------------------------
 // 🔍 Filter parameters
 // -----------------------------------------------------------------------------
-$filterPlatform = trim($_GET['platform'] ?? '');
-$filterSeverity = trim($_GET['severity'] ?? '');
-$filterResolved = trim($_GET['resolved'] ?? '');
-$page           = max(1, (int) ($_GET['page'] ?? 1));
+$filterPlatform = $filters['platform'];
+$filterSeverity = $filters['severity'];
+$filterResolved = $filters['resolved'];
+$page           = max(1, (int) (is_string($_GET['page'] ?? null) ? $_GET['page'] : 1));
 $perPage        = 50;
 $offset         = ($page - 1) * $perPage;
 
-// 🌐 Multi-site: filter by siteID unless umbrella admin
-$siteId      = Site::id();
-$isUmbrella  = App::isUmbrellaAdmin();
-
-// 📊 Build dynamic WHERE clause
-$conditions = [];
-$params     = [];
-$types      = '';
-
-// 🌐 Non-umbrella admins only see errors for their site
-if ($isUmbrella === false) {
-    $conditions[] = 'e.siteID = ?';
-    $params[]     = $siteId;
-    $types       .= 'i';
-}
-
-if ($filterPlatform !== '') {
-    $conditions[] = 'e.errorPlatform = ?';
-    $params[]     = $filterPlatform;
-    $types       .= 's';
-}
-if ($filterSeverity !== '') {
-    $conditions[] = 'e.errorSeverity = ?';
-    $params[]     = $filterSeverity;
-    $types       .= 's';
-}
-if ($filterResolved === '0' || $filterResolved === '1') {
-    $conditions[] = 'e.isResolved = ?';
-    $params[]     = (int) $filterResolved;
-    $types       .= 'i';
-}
-
-$where = '';
-if (count($conditions) > 0) {
-    $where = 'WHERE ' . implode(' AND ', $conditions);
-}
+[$where, $types, $params] = ListRules::errorWhere($isUmbrella, $siteId, $filters, Site::timezone());
 
 // 📋 Count total matching rows
 $countSql = 'SELECT COUNT(*) AS cnt FROM tblErrors e ' . $where;
 $totalRows = 0;
-if (count($params) > 0) {
-    $stmt = $mysqli->prepare($countSql);
-    if ($stmt !== false) {
+$stmt = $mysqli->prepare($countSql);
+if ($stmt !== false) {
+    if ($types !== '') {
         $stmt->bind_param($types, ...$params);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $totalRows = (int) ($row['cnt'] ?? 0);
-        $stmt->close();
     }
-} else {
-    $result = $mysqli->query($countSql);
-    if ($result !== false) {
-        $row = $result->fetch_assoc();
-        $totalRows = (int) ($row['cnt'] ?? 0);
-    }
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $totalRows = (int) ($row['cnt'] ?? 0);
+    $stmt->close();
 }
 
 $totalPages = max(1, (int) ceil($totalRows / $perPage));
@@ -260,6 +235,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <option value="1" <?php echo ($filterResolved === '1') ? 'selected' : ''; ?>>Resolved</option>
         </select>
     </div>
+    <div class="col-6 col-md-3">
+        <label for="err-from" class="form-label small mb-1">From (day)</label>
+        <input type="date" name="from" id="err-from" class="form-control form-control-sm" value="<?php echo htmlspecialchars($filters['from'], ENT_QUOTES, 'UTF-8'); ?>">
+    </div>
+    <div class="col-6 col-md-3">
+        <label for="err-to" class="form-label small mb-1">To (day, included)</label>
+        <input type="date" name="to" id="err-to" class="form-control form-control-sm" value="<?php echo htmlspecialchars($filters['to'], ENT_QUOTES, 'UTF-8'); ?>">
+    </div>
     <div class="col-12 col-md-3">
         <button type="submit" class="btn btn-sm btn-outline-primary w-100">
             <i class="fa-solid fa-filter me-1"></i> Filter
@@ -273,6 +256,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-circle-info me-1"></i> No errors found matching your filters.
     </div>
 <?php else: ?>
+    <?php // A13: tick several open errors, then one button. The boxes sit inside the rows but belong to this form through their form="" attribute, because a form cannot be nested inside the per-row forms. ?>
+    <form method="post" id="errors-bulk" action="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+        <?php foreach ($filters as $fKey => $fVal): ?>
+            <input type="hidden" name="<?php echo htmlspecialchars($fKey, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($fVal, ENT_QUOTES, 'UTF-8'); ?>">
+        <?php endforeach; ?>
+        <button type="submit" name="action" value="resolve_many" class="btn btn-sm btn-outline-success">
+            <i class="fa-solid fa-check-double me-1" aria-hidden="true"></i> Mark ticked as resolved
+        </button>
+        <label class="form-check-label small ms-2"><input type="checkbox" class="form-check-input me-1" data-errors-tick-all> Tick every open error on this page</label>
+    </form>
     <div class="portal-data-list">
         <?php foreach ($rows as $row): ?>
             <?php
@@ -289,6 +283,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-12">
                     <div class="d-flex flex-wrap gap-1 justify-content-between align-items-start mb-2">
                         <div>
+                            <?php if ($isResolved === false): ?>
+                                <input type="checkbox" class="form-check-input me-2" name="error_ids[]" form="errors-bulk" value="<?php echo (int) $row['errorID']; ?>" data-errors-tick aria-label="Tick error number <?php echo (int) $row['errorID']; ?>">
+                            <?php endif; ?>
                             <span class="badge bg-<?php echo $severityClass; ?> me-1">
                                 <?php echo htmlspecialchars($row['errorSeverity'], ENT_QUOTES, 'UTF-8'); ?>
                             </span>
@@ -349,9 +346,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/errors'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="error_id" value="<?php echo (int) $row['errorID']; ?>">
-                            <input type="hidden" name="filter_platform" value="<?php echo htmlspecialchars($filterPlatform, ENT_QUOTES, 'UTF-8'); ?>">
-                            <input type="hidden" name="filter_severity" value="<?php echo htmlspecialchars($filterSeverity, ENT_QUOTES, 'UTF-8'); ?>">
-                            <input type="hidden" name="filter_resolved" value="<?php echo htmlspecialchars($filterResolved, ENT_QUOTES, 'UTF-8'); ?>">
+                            <?php foreach ($filters as $fKey => $fVal): ?>
+                                <input type="hidden" name="<?php echo htmlspecialchars($fKey, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($fVal, ENT_QUOTES, 'UTF-8'); ?>">
+                            <?php endforeach; ?>
                             <?php if ($isResolved === false): ?>
                                 <button type="submit" name="action" value="resolve" class="btn btn-sm btn-outline-success">
                                     <i class="fa-solid fa-check me-1"></i> Mark Resolved
@@ -373,15 +370,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <nav aria-label="Error log pagination" class="mt-4">
             <ul class="pagination justify-content-center">
                 <?php
-                $baseUrl = Site::url('admin/errors') . '?' . http_build_query(array_filter([
-                    'platform' => $filterPlatform,
-                    'severity' => $filterSeverity,
-                    'resolved' => $filterResolved,
-                ]));
-                $separator = (str_contains($baseUrl, '?') === true && str_contains($baseUrl, '=') === true) ? '&' : '?';
+                $errorsLink = static function (int $n) use ($filters): string {
+                    return Site::url('admin/errors') . '?' . http_build_query(array_merge(array_filter($filters, static fn (string $v): bool => $v !== ''), ['page' => $n]));
+                };
                 ?>
                 <li class="page-item <?php echo ($page <= 1) ? 'disabled' : ''; ?>">
-                    <a class="page-link" href="<?php echo htmlspecialchars($baseUrl . $separator . 'page=' . ($page - 1), ENT_QUOTES, 'UTF-8'); ?>">
+                    <a class="page-link" href="<?php echo htmlspecialchars($errorsLink($page - 1), ENT_QUOTES, 'UTF-8'); ?>">
                         &laquo; Previous
                     </a>
                 </li>
@@ -396,7 +390,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php for ($i = 1; $i <= $totalPages; $i++): ?>
                     <?php if ($i <= 3 || $i >= $totalPages - 2 || abs($i - $page) <= 1): $inGap = false; ?>
                         <li class="page-item <?php echo ($i === $page) ? 'active' : ''; ?>">
-                            <a class="page-link" href="<?php echo htmlspecialchars($baseUrl . $separator . 'page=' . $i, ENT_QUOTES, 'UTF-8'); ?>">
+                            <a class="page-link" href="<?php echo htmlspecialchars($errorsLink($i), ENT_QUOTES, 'UTF-8'); ?>">
                                 <?php echo $i; ?>
                             </a>
                         </li>
@@ -405,7 +399,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endif; ?>
                 <?php endfor; ?>
                 <li class="page-item <?php echo ($page >= $totalPages) ? 'disabled' : ''; ?>">
-                    <a class="page-link" href="<?php echo htmlspecialchars($baseUrl . $separator . 'page=' . ($page + 1), ENT_QUOTES, 'UTF-8'); ?>">
+                    <a class="page-link" href="<?php echo htmlspecialchars($errorsLink($page + 1), ENT_QUOTES, 'UTF-8'); ?>">
                         Next &raquo;
                     </a>
                 </li>
@@ -413,6 +407,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </nav>
     <?php endif; ?>
 <?php endif; ?>
+
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+// "Tick every open error on this page": a convenience only. The form works without it.
+(function () {
+    var all = document.querySelector('[data-errors-tick-all]');
+    if (all === null) { return; }
+    all.addEventListener('change', function () {
+        document.querySelectorAll('[data-errors-tick]').forEach(function (box) { box.checked = all.checked; });
+    });
+})();
+</script>
 
 <?php
 // 📄 Include shared footer template
