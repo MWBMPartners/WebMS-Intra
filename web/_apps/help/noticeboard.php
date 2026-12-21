@@ -87,6 +87,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-12 col-md-9">A short looping video clip in place of a static image.</div>
         </div>
         <div class="portal-data-row">
+            <div class="col-12 col-md-3"><strong><i class="fa-brands fa-youtube me-1"></i>YouTube or Vimeo link</strong></div>
+            <div class="col-12 col-md-9">Paste the link to a video on YouTube or Vimeo (for example <code>https://www.youtube.com/watch?v=wFhlwVMb9wY</code>) in the same box as a picture address. The card shows the video's own picture; when someone opens the notice, the video plays in the company's player. Everyone who sees the board loads that picture from the video company, whether or not they play the video, and the portal's privacy pages say so. A Vimeo picture is asked for once, when you save the notice: if Vimeo gives none, the notice is still saved without one. The foyer screen shows the picture only, and the public website shows the picture with a link to watch the video.</div>
+        </div>
+        <div class="portal-data-row">
             <div class="col-12 col-md-3"><strong><i class="fa-solid fa-font me-1"></i>Text</strong></div>
             <div class="col-12 col-md-9">No media at all — a styled colour card carrying just the title, kicker, and details. The simplest option when you don't have artwork ready.</div>
         </div>

@@ -264,6 +264,14 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/teams-meetings-selftest.php
 
+      # 🎬 Noticeboard YouTube and Vimeo links (#1257, D-271): the strict link
+      #    reader (look-alike hosts, user names, ports, ids), the addresses it
+      #    builds, and how the notice's save and read shapes use it. No database,
+      #    no network.
+      - name: 'Noticeboard video links self-test (#1257)'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/noticeboard-video-selftest.php
+
       # 💬 Chat alerts: address rules (look-alike hosts, user-name tricks), fixed
       #    words with no personal details, body shapes, and that a failure never
       #    throws. Needs no database and no network.

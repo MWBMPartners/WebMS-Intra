@@ -57,7 +57,7 @@
       "description": "One poster.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["title", "kicker", "category", "when", "time", "location", "link", "media", "thumbUrl", "canvaUrl"],
+      "required": ["title", "kicker", "category", "when", "time", "location", "link", "media", "thumbUrl", "canvaUrl", "videoUrl", "embedUrl"],
       "properties": {
         "title": {
           "description": "The poster's title.",
@@ -138,6 +138,16 @@
           "description": "For a poster designed in Canva: its https://www.canva.com/ address, or null.",
           "type": ["string", "null"],
           "pattern": "^https://www\\.canva\\.com/"
+        },
+        "videoUrl": {
+          "description": "For a poster that links to a YouTube or Vimeo video: the video's own page, as https://www.youtube.com/watch?v=... or https://vimeo.com/..., or null. Its picture is in thumbUrl.",
+          "type": ["string", "null"],
+          "pattern": "^https://(www\\.youtube\\.com/watch\\?v=|vimeo\\.com/)"
+        },
+        "embedUrl": {
+          "description": "For the same poster: the video company's player address (https://www.youtube-nocookie.com/embed/... or https://player.vimeo.com/video/...), for a website that wants to play it in its own frame, or null.",
+          "type": ["string", "null"],
+          "pattern": "^https://(www\\.youtube-nocookie\\.com/embed/|player\\.vimeo\\.com/video/)"
         }
       }
     }

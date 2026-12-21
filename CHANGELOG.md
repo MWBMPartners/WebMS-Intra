@@ -3,6 +3,11 @@
 
 ## [Unreleased] (alpha)
 
+### Noticeboard: no flash on close, and YouTube and Vimeo links (21 December 2026, #1257, D-271)
+
+- Closing an opened poster no longer flashes the screen (bundle hand-edit 18; browser section N fails on the old code).
+- A notice can link to a YouTube or Vimeo video: `NoticeboardVideo` reads the link strictly, `judge()` stores the canonical address and a picture, the board shows the picture and plays the privacy-enhanced / Vimeo player when opened (bundle hand-edit 19), the foyer shows the picture, the public door adds `videoUrl` and `embedUrl`. Both companies are named in `OutsideServices::NAMED['embeddedContent']`; the picture is loaded from them by every viewer's browser.
+
 ### Backups, key change, sign-out pages and linked-file modes (19 December 2026, D-265 to D-267)
 
 - Backup page: a whole restore and a delete need the snapshot's own name typed (checked on the server); a whole restore first takes a safety copy and stops if it cannot; the only finished snapshot cannot be deleted; the emergency shutdown's files copy is listed, deletable and removed after 7 days (#1252).

@@ -771,6 +771,31 @@ async function main() {
         };
         await closeAndSample(`${base}/board`, 'reduced motion');
         await closeAndSample(`${base}/board-motion`, 'full motion');
+
+        // P (#1257, PV): a YouTube or Vimeo notice shows its picture on the card and plays in a frame when opened.
+        console.log('P. A YouTube notice: picture on the card, player in the opened view');
+        const YT = 'https://www.youtube-nocookie.com/embed/wFhlwVMb9wY?rel=0&playsinline=1';
+        const video = (over = {}) => real({ id: 'p7', title: 'Harvest film', mediaType: 'canva', canva: YT, thumb: '/assets/images/icon.svg',
+            videoSite: 'YouTube', videoUrl: 'https://www.youtube.com/watch?v=wFhlwVMb9wY', aspect: '4/3', ...over });
+        reset([video()]);
+        await b.open(`${base}/board`);
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="p7"]\');', 'the board');
+        await sleep(500);
+        check('P1 the card shows the video\'s picture, not a blank', await b.evaluate('var c = document.querySelector(\'[data-card-id="p7"]\'); var i = c ? c.querySelector("img") : null; return i ? i.getAttribute("src") : null;'), '/assets/images/icon.svg');
+        check('P2 the card wears YouTube\'s name, not Canva\'s', await b.evaluate('var c = document.querySelector(\'[data-card-id="p7"]\'); return [c.innerText.indexOf("YOUTUBE") > -1, c.innerText.indexOf("CANVA") > -1];'), [true, false]);
+        check('P3 and carries no live player on the card', await b.evaluate('return document.querySelector(\'[data-card-id="p7"] iframe\') === null;'), true);
+        await b.evaluate('document.querySelector(\'[data-card-id="p7"]\').click(); return 1;');
+        await b.waitFor('return document.body.innerText.indexOf("Watch on YouTube") > -1;', 'the notice to open');
+        const frame = await b.evaluate('var f = document.querySelector("#noticeboard-root iframe"); return f ? [f.getAttribute("src"), f.getAttribute("allow"), f.getAttribute("referrerpolicy"), f.getAttribute("title")] : null;');
+        check('P4 the opened view frames the privacy-enhanced player, with a title and the permissions a player needs',
+            frame, [YT, 'autoplay; encrypted-media; picture-in-picture; fullscreen', 'strict-origin-when-cross-origin', 'Harvest film']);
+        check('P5 the button says where it goes', (await b.evaluate(TEXT)).includes('Watch on YouTube'), true);
+        // No picture (a Vimeo look-up that failed): a plain card, still no live player.
+        reset([video({ thumb: '', videoSite: 'Vimeo', canva: 'https://player.vimeo.com/video/76979871?dnt=1' })]);
+        await b.open(`${base}/board`);
+        await b.waitFor('return !!document.querySelector(\'[data-card-id="p7"]\');', 'the board');
+        await sleep(500);
+        check('P6 a video notice with no picture shows no frame on its card', await b.evaluate('return [document.querySelector(\'[data-card-id="p7"] iframe\') === null, document.querySelector(\'[data-card-id="p7"]\').innerText.indexOf("VIMEO") > -1];'), [true, true]);
     } finally {
         await stop();
     }

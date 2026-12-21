@@ -954,7 +954,11 @@ final class PublicDoor
         foreach ($rows as $row) {
             $type  = (string) $row['mediaType'];
             $media = null;
-            if ($type === 'image' || $type === 'video') {
+            // 🎬 A YouTube or Vimeo link is not a video FILE: it is given as a watch address and a player
+            //    address (never as `media`, which a script would put in a <video> tag), and its picture
+            //    rides in `thumbUrl` as for a Canva design (D-271).
+            $video = $type === 'video' ? NoticeboardVideo::parse((string) $row['mediaUrl']) : null;
+            if ($video === null && ($type === 'image' || $type === 'video')) {
                 $url = $mediaAddress((string) $row['mediaUrl']);
                 $media = $url === null ? null : ['type' => $type, 'url' => $url];
             }
@@ -973,6 +977,8 @@ final class PublicDoor
                 'media'    => $media,
                 'thumbUrl' => trim((string) $row['thumbUrl']) === '' ? null : $mediaAddress((string) $row['thumbUrl']),
                 'canvaUrl' => $canva,
+                'videoUrl' => $video === null ? null : NoticeboardVideo::canonicalUrl($video),
+                'embedUrl' => $video === null ? null : NoticeboardVideo::embedUrl($video),
             ];
         }
 
@@ -1259,6 +1265,8 @@ final class PublicDoor
         }
         // A Canva notice: its thumbnail (above) and a plain link, never a frame.
         $out .= self::pageLink($p['canvaUrl'] ?? null, 'Open the design');
+        // A YouTube or Vimeo notice: its picture (above) and a plain link to watch it, never a frame.
+        $out .= self::pageLink($p['videoUrl'] ?? null, 'Watch the video');
         $out .= self::pageLink($p['link'] ?? null, 'Find out more');
         if ($orgName !== '') {
             $out .= '<p class="door__org">' . self::text($orgName) . "</p>\n";
@@ -1342,6 +1350,7 @@ final class PublicDoor
             if ($place !== '') {
                 $out .= '<p class="door__where">' . self::text($place) . "</p>\n";
             }
+            $out .= self::pageLink($p['videoUrl'] ?? null, 'Watch the video');
             $out .= self::pageLink($p['link'] ?? null, 'Find out more') . "</li>\n";
         }
 

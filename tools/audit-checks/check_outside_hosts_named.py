@@ -242,6 +242,31 @@ WHOLE_FILES: dict[str, str] = {
 #    Change a number on purpose, after checking the privacy pages still say
 #    what is true. (Measured on 16 November 2026 with this check's own reader.)
 PER_FILE: dict[str, dict[str, int]] = {
+    'youtube-nocookie.com': {
+        '_core/NoticeboardVideo.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'www.vimeo.com': {
+        '_core/NoticeboardVideo.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'vimeo.com': {
+        '_core/NoticeboardVideo.php': 3,
+        '_core/OutsideServices.php': 1,
+        '_core/data/public-door-posters.schema.json': 1,
+    },
+    'm.youtube.com': {
+        '_core/NoticeboardVideo.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    'i.ytimg.com': {
+        '_core/NoticeboardVideo.php': 2,
+        '_core/OutsideServices.php': 1,
+    },
+    '.vimeocdn.com': {
+        '_core/NoticeboardVideo.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'admin.googleapis.com': {
         '_core/GoogleDirectory.php': 1,
         '_core/OutsideServices.php': 2,
@@ -508,8 +533,10 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'player.vimeo.com': {
         '_core/Livestream.php': 1,
+        '_core/NoticeboardVideo.php': 3,
         '_core/OutsideServices.php': 1,
         '_core/VideoEmbed.php': 2,
+        '_core/data/public-door-posters.schema.json': 1,
     },
     'push.apple.com': {
         '_core/OutsideServices.php': 1,
@@ -592,12 +619,16 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/PhpRuntime.php': 2,
     },
     'www.youtube-nocookie.com': {
+        '_core/NoticeboardVideo.php': 3,
         '_core/OutsideServices.php': 1,
         '_core/VideoEmbed.php': 2,
+        '_core/data/public-door-posters.schema.json': 1,
     },
     'www.youtube.com': {
         '_core/Livestream.php': 2,
+        '_core/NoticeboardVideo.php': 2,
         '_core/OutsideServices.php': 1,
+        '_core/data/public-door-posters.schema.json': 1,
     },
     'teams.live.com': {
         '_core/OutsideServices.php': 1,

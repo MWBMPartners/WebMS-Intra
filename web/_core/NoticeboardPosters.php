@@ -51,6 +51,11 @@ final class NoticeboardPosters
      */
     public static function shape(array $row): array
     {
+        // 🎬 A stored YouTube/Vimeo link is handed to the board as an embedded player with a picture:
+        //    the board already draws that for a Canva design (a picture on the card, a frame when the
+        //    notice is opened). judge() turns it back into a video notice when the board saves it.
+        $video = $row['mediaType'] === 'video' ? NoticeboardVideo::parse((string) $row['mediaUrl']) : null;
+
         return [
             'id'         => 'p' . (int) $row['posterID'],
             'revision'   => (int) $row['revision'],
@@ -63,9 +68,13 @@ final class NoticeboardPosters
             'time'       => $row['eventTime'] !== null ? substr((string) $row['eventTime'], 0, 5) : '',
             'location'   => $row['location'],
             'link'       => $row['link'],
-            'mediaType'  => $row['mediaType'] === 'text' ? 'image' : $row['mediaType'],
-            'image'      => $row['mediaUrl'],
-            'canva'      => $row['canvaUrl'],
+            'mediaType'  => $video !== null ? 'canva' : ($row['mediaType'] === 'text' ? 'image' : $row['mediaType']),
+            'image'      => $video !== null ? '' : $row['mediaUrl'],
+            'canva'      => $video !== null ? NoticeboardVideo::embedUrl($video) : $row['canvaUrl'],
+            // Both read by the board only for a video link (hand-edit 19): the company's name for the
+            // card's badge and button, and the video's own page for "Watch on ...".
+            'videoSite'  => $video === null ? '' : ($video['provider'] === 'youtube' ? 'YouTube' : 'Vimeo'),
+            'videoUrl'   => $video === null ? '' : NoticeboardVideo::canonicalUrl($video),
             'thumb'      => $row['thumbUrl'],
             'colorIndex' => (int) $row['colorIndex'],
             'aspect'     => $row['aspect'],
@@ -78,7 +87,7 @@ final class NoticeboardPosters
      * Judge one posted poster.
      *
      * @param array<mixed> $p The `poster` object from the request body.
-     * @return array{error: string}|array{values: array<string, mixed>}
+     * @return array{error: string}|array{values: array<string, mixed>, needsVimeoPicture: bool}
      */
     public static function judge(array $p): array
     {
@@ -224,7 +233,23 @@ final class NoticeboardPosters
         };
         $image = $safeUrl($image);
         $thumb = $safeUrl($thumb);
-        if ($canva !== '' && preg_match('#^https://www\.canva\.com/#i', $canva) !== 1) {
+        // 🎬 A YouTube or Vimeo link (D-271). It may arrive as the picture/video address (a manager
+        //    pasting a link) or as the player address the board gets back from shape() (so editing
+        //    only the title keeps working). Either way what is STORED is the one canonical watch
+        //    address and a picture address; the canva column is never used for it.
+        $video = NoticeboardVideo::parse($image) ?? NoticeboardVideo::parse($canva);
+        $needsVimeoPicture = false;
+        if ($video !== null) {
+            $image = NoticeboardVideo::canonicalUrl($video);
+            $canva = '';
+            if ($thumb === '' || NoticeboardVideo::isOwnThumbnail($thumb) === true) {
+                // Ours to recompute for THIS link. A picture the manager typed themselves is kept.
+                $own   = NoticeboardVideo::thumbnailUrl($video);
+                $thumb = $own ?? '';
+                $needsVimeoPicture = $own === null;
+            }
+        }
+        if ($video === null && $canva !== '' && preg_match('#^https://www\.canva\.com/#i', $canva) !== 1) {
             $canva = '';
         }
         foreach (['picture or video address' => $image, 'Canva address' => $canva, 'thumbnail address' => $thumb] as $what => $v) {
@@ -236,13 +261,15 @@ final class NoticeboardPosters
         // mediaType follows what is actually there; the client's word only
         // decides between a picture and a video.
         $mediaType = ($p['mediaType'] ?? 'image') === 'video' ? 'video' : 'image';
-        if ($canva !== '') {
+        if ($video !== null) {
+            $mediaType = 'video';
+        } elseif ($canva !== '') {
             $mediaType = 'canva';
         } elseif ($image === '') {
             $mediaType = 'text';
         }
 
-        return ['values' => [
+        return ['needsVimeoPicture' => $needsVimeoPicture, 'values' => [
             'title'      => $title,
             'kicker'     => $kicker,
             'category'   => $category,

@@ -413,7 +413,15 @@ check('D1 an add answers with the real id p<number>', preg_match('/^p\d{1,9}$/',
 check('D2 the answer gives back the browser\'s temporary id as clientId', $add['json']['data']['clientId'] ?? null, 'new1234');
 check('D3 a new notice is at revision 1', $poster['revision'] ?? null, 1);
 $list = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
-check('D4 the list gives the same notice, in the same shape, with its revision', $list['data'] ?? null, [$poster]);
+// The list adds the notice's share address (#1257), which a save's answer does not carry.
+$listed = array_map(static function (array $one): array { unset($one['share']); return $one; }, is_array($list['data'] ?? null) ? $list['data'] : []);
+check('D4 the list gives the same notice, in the same shape, with its revision', $listed, [$poster]);
+// 🎬 A YouTube link (#1257, D-271) saved through the real handler comes back as a player with a picture.
+$yv = $save(['poster' => ['id' => 'new5555', 'title' => 'Film ' . $tag, 'image' => 'https://youtu.be/wFhlwVMb9wY?si=a', 'mediaType' => 'image']]);
+$yp = $yv['json']['data']['poster'] ?? [];
+check('D4a a YouTube link is stored and sent back as a player with YouTube\'s picture', [$yp['mediaType'] ?? null, $yp['canva'] ?? null, $yp['thumb'] ?? null, $yp['videoSite'] ?? null],
+    ['canva', 'https://www.youtube-nocookie.com/embed/wFhlwVMb9wY?rel=0&playsinline=1', 'https://i.ytimg.com/vi/wFhlwVMb9wY/hqdefault.jpg', 'YouTube']);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `posterID` = " . (int) substr((string) ($yp['id'] ?? 'p0'), 1));
 $stale = $save(['poster' => ['id' => 'p99999999', 'revision' => 1, 'title' => 'No such notice']]);
 check('D5 a number that is on no board is 404', [$stale['status'], $stale['json']['message'] ?? null], [404, 'That notice is not on this board.']);
 $chg = $save(['poster' => ['id' => $id, 'revision' => 1, 'title' => 'Harvest supper ' . $tag, 'link' => 'https://example.org/h']]);

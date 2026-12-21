@@ -73,6 +73,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\NoticeboardFoyer;
 use Portal\Core\NoticeboardPosters;
+use Portal\Core\NoticeboardVideo;
 
 header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex, nofollow');
@@ -134,11 +135,21 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
         $caption = implode('  ·  ', array_filter([(string) $p['title'], $when, (string) ($p['location'] ?? '')],
             static fn (string $s): bool => $s !== ''));
         $media = $safe((string) ($p['mediaUrl'] ?? ''));
+        // 🎬 A YouTube or Vimeo notice is shown as its picture and words, never played: nobody at the
+        //    screen can press anything, and a player would need the video company's frame allowed here (D-271).
+        $video    = ($p['mediaType'] ?? '') === 'video' ? NoticeboardVideo::parse((string) ($p['mediaUrl'] ?? '')) : null;
+        $videoPic = $video !== null ? $safe((string) ($p['thumbUrl'] ?? '')) : '';
         $canva = preg_match('#^https://www\.canva\.com/#i', (string) ($p['canvaUrl'] ?? '')) === 1 ? (string) $p['canvaUrl'] : '';
         ?>
         <section class="slide<?php echo $i === 0 ? ' on' : ''; ?>" data-slide>
             <?php if ($p['mediaType'] === 'canva' && $canva !== ''): ?>
                 <iframe src="<?php echo $esc($canva); ?>" title="<?php echo $esc((string) $p['title']); ?>" loading="lazy" allowfullscreen></iframe>
+            <?php elseif ($video !== null && $videoPic !== ''): ?>
+                <img src="<?php echo $esc($videoPic); ?>" alt="<?php echo $esc((string) $p['title']); ?>">
+                <div class="caption"><?php echo $esc($caption); ?></div>
+            <?php elseif ($video !== null): ?>
+                <h1><?php echo $esc((string) $p['title']); ?></h1>
+                <?php if ($when !== ''): ?><div class="when"><?php echo $esc($when); ?></div><?php endif; ?>
             <?php elseif ($p['mediaType'] === 'video' && $media !== ''): ?>
                 <video src="<?php echo $esc($media); ?>" autoplay muted loop playsinline></video>
             <?php elseif ($p['mediaType'] === 'image' && $media !== ''): ?>

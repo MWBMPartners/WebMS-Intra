@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\NoticeboardVideo;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -34,7 +35,8 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Noticeboard' => ''];
 //    See _core/templates/header.php CSP extension contract.
 $cspImgExtra   = 'https:';
 $cspMediaExtra = 'https:';
-$cspFrameExtra = 'https://www.canva.com';
+// 🎬 plus the two video players a YouTube or Vimeo notice is opened in (D-271).
+$cspFrameExtra = 'https://www.canva.com ' . NoticeboardVideo::frameOrigins();
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
@@ -210,6 +212,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         var res = await host.post({ poster: p });
         if (res.ok !== true) { return res; }
         if (!res.data.poster) { return { ok: false, message: 'The change may or may not have been saved. Reload the page to check before trying again.' }; }
+        // 🎬 A saved notice can come with a plain-words note (a Vimeo picture that could not be fetched).
+        if (typeof res.data.notice === 'string' && res.data.notice !== '') {
+          host.notice('noticeboard-picture-note', 'warning', res.data.notice);
+        }
         return { ok: true, poster: res.data.poster, clientId: res.data.clientId };
       });
     },

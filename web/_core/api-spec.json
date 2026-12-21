@@ -600,15 +600,23 @@
           },
           "image": {
             "type": "string",
-            "description": "Media URL, for mediaType image|video."
+            "description": "Media URL, for mediaType image|video. Empty for a YouTube or Vimeo notice (see `canva`)."
           },
           "canva": {
             "type": "string",
-            "description": "Canva embed URL, for mediaType canva."
+            "description": "Canva embed URL, for mediaType canva. A notice that links to a YouTube or Vimeo video is also reported as mediaType canva, with this holding the video company's player address (https://www.youtube-nocookie.com/embed/... or https://player.vimeo.com/video/...), the picture in `thumb`, and `videoSite` and `videoUrl` set."
           },
           "thumb": {
             "type": "string",
-            "description": "Optional board thumbnail override for Canva posters."
+            "description": "Optional board thumbnail override for Canva posters. For a YouTube or Vimeo notice it is the video's picture (YouTube's, or the one Vimeo gave when the notice was saved); every person who sees the board loads it from that company."
+          },
+          "videoSite": {
+            "type": "string",
+            "description": "\"YouTube\" or \"Vimeo\" for a notice that links to a video on one of them, otherwise an empty string."
+          },
+          "videoUrl": {
+            "type": "string",
+            "description": "The video's own page (https://www.youtube.com/watch?v=... or https://vimeo.com/...) for such a notice, otherwise an empty string."
           },
           "colorIndex": {
             "type": "integer",
@@ -728,7 +736,7 @@
           },
           "image": {
             "type": "string",
-            "description": "Media URL for image/video posters. data: URIs are rejected with 422 — upload via the media library and pass its URL instead."
+            "description": "Media URL for image/video posters. data: URIs are rejected with 422 — upload via the media library and pass its URL instead. A YouTube or Vimeo link (watch, short, share or embed forms, https only) is recognised: the notice is stored as a video notice with one canonical address, the picture is worked out for it (Vimeo's is fetched once, now), and it comes back in the Canva shape with `videoSite` and `videoUrl`. If Vimeo gives no picture the notice is still saved and the answer carries a plain-words `notice`."
           },
           "canva": {
             "type": "string",

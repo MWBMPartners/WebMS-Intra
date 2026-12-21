@@ -379,7 +379,11 @@ final class OutsideServices
                          . 'picture or video is taken from.',
             'from'      => 'browser',
             'when'      => 'When you open a page that shows one: an event\'s hub page (where its videos are kept), or '
-                         . 'the noticeboard. The livestream page also puts the player of YouTube, Vimeo, Facebook (Meta) '
+                         . 'the noticeboard. A noticeboard notice that links to a YouTube or Vimeo video shows that '
+                         . 'company\'s picture of the video on the board (so the company is contacted by everybody who '
+                         . 'sees the board, whether or not they play the video) and loads its player only when the '
+                         . 'notice is opened. The portal\'s own server also asks Vimeo, once, for a video\'s picture '
+                         . 'when such a notice is saved. The livestream page also puts the player of YouTube, Vimeo, Facebook (Meta) '
                          . 'or Twitch into the page, but the portal currently tells your browser not to load it there, '
                          . 'so nothing is fetched from that company on that page.',
             'sends'     => 'Your internet address, your browser, which video or design you are looking at, and this '
@@ -391,7 +395,11 @@ final class OutsideServices
                          . 'privacy notice.',
             'why'       => 'The video or design is kept by that company, so your browser has to fetch it from there.',
             'hosts'     => ['www.youtube-nocookie.com', 'www.youtube.com', 'player.vimeo.com', 'www.facebook.com',
-                            'player.twitch.tv', '.cloudflarestream.com', 'www.canva.com'],
+                            'player.twitch.tv', '.cloudflarestream.com', 'www.canva.com',
+                            // A noticeboard notice's YouTube / Vimeo link (NoticeboardVideo): the page and player
+                            // addresses it accepts, YouTube's picture host, and Vimeo's picture hosts and look-up.
+                            'm.youtube.com', 'youtube-nocookie.com', 'i.ytimg.com',
+                            'vimeo.com', 'www.vimeo.com', '.vimeocdn.com'],
         ],
         'sharedLibraries' => [
             'name'      => 'Shared code libraries',

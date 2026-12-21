@@ -33,6 +33,7 @@ use Portal\Core\App;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
+use Portal\Core\NoticeboardVideo;
 use Portal\Core\Site;
 
 ApiAuth::requireMethod('POST');
@@ -113,6 +114,38 @@ if ($hasRemove === true) {
     $clientId = is_string($rawId) === true ? $rawId : null;
     $posterId = $rowNumber($rawId);
     $revision = $p['revision'] ?? null;
+
+    // 🎬 A Vimeo link's picture needs Vimeo's own look-up, done HERE, once, before the transaction
+    //    (never inside a lock, never when a page is drawn). If the notice already holds this very
+    //    link and a picture of ours, that picture is reused and nobody is asked again. A failed
+    //    look-up still saves the notice, with no picture, and says so (D-271).
+    if ($judged['needsVimeoPicture'] === true) {
+        $reuse = '';
+        if ($posterId !== null) {
+            $had = $db->prepare('SELECT `mediaUrl`, `thumbUrl` FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?');
+            $had->bind_param('ii', $posterId, $siteId);
+            $had->execute();
+            $old = $had->get_result()->fetch_assoc();
+            $had->close();
+            if ($old !== null && (string) $old['mediaUrl'] === $values['image']
+                && NoticeboardVideo::isOwnThumbnail((string) $old['thumbUrl']) === true
+            ) {
+                $reuse = (string) $old['thumbUrl'];
+            }
+        }
+        if ($reuse !== '') {
+            $values['thumb'] = $reuse;
+        } else {
+            $video = NoticeboardVideo::parse($values['image']);
+            $found = $video === null ? null : NoticeboardVideo::fetchVimeoThumbnail($video);
+            if ($found !== null) {
+                $values['thumb'] = $found;
+            } else {
+                $pictureNote = 'The notice was saved, but Vimeo did not give a picture for that video, so the card has no picture. '
+                    . 'Check the video is public, or type a picture address of your own.';
+            }
+        }
+    }
 }
 
 if ($posterId !== null && (is_int($revision) === false || $revision < 1)) {
@@ -255,7 +288,11 @@ if ($row === null) {
     ApiResponse::error('The notice was saved, but could not be read back. Reload the page.', 500);
 }
 
-ApiResponse::success([
+$answer = [
     'poster'   => NoticeboardPosters::shape($row),
     'clientId' => $clientId,
-]);
+];
+if (isset($pictureNote) === true) {
+    $answer['notice'] = $pictureNote;
+}
+ApiResponse::success($answer);

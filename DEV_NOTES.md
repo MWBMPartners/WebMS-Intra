@@ -5690,6 +5690,20 @@ person would notice (not every line: for example only the title's `maxlength` is
     at full size for a frame). The backdrop's duration now equals the poster's (760 ms). Guard: the "close" cases in
     `tools/noticeboard-board-browser-selftest.mjs`; the hook check also now requires `{{ shareNote }}` in the template
     and `shareNote: this.shareNote()` in the page properties.
+19. (#1257, PV, D-271) A YouTube or Vimeo notice reuses the Canva card and frame. `NoticeboardVideo` is the ONE reader of
+    such a link (https only, host compared whole, no user name or port, exact id shapes); `judge()` stores `mediaType`
+    'video' with the canonical watch address in `mediaUrl` and a picture in `thumbUrl` (YouTube's computed; Vimeo's
+    fetched ONCE in `api/save.php` before the transaction through `SafeFetch`, reused when the same link already holds
+    one of ours, and a failure saves the notice with no picture and a `notice` the host shows). `shape()` sends the
+    board `mediaType` 'canva' with the player address in `canva`, the picture in `thumb`, and `videoSite`/`videoUrl`;
+    `judge()` maps that back, so a title edit never corrupts it. The bundle's edit: badge from `p.badge`, no live frame
+    on a card with no picture, the opened frame carries `allow`/`referrerpolicy`/`title`, button reads "Watch on X".
+    No autoplay (the player's own play button), no `sandbox` attribute on the frame. The foyer draws the picture only
+    (nobody can press play at a screen, and no frame host is added to its rule); the public door gives `videoUrl` and
+    `embedUrl`, door.js and the notice page show the picture and a "Watch the video" link, never a frame, so
+    `page.html`'s rule stays narrow. The board page's frame rule adds `NoticeboardVideo::frameOrigins()`. Tests:
+    `tools/noticeboard-video-selftest.php`, D4a of `noticeboard-save-selftest.php`, section P of the browser test.
+    Not run here: `public-door-selftest.php` (needs `Dom\HTMLDocument`, PHP 8.4) and a real player (no outside network).
 
 **A public notice's own page (#1257).** `PublicDoor` answers `notice/{1-9 digits, no leading zero}` (`NOTICE_PREFIX`, on
 `/w/{name}/` and on a public address). It reads ONE row through `PublicDoor::posters()` (the new `$onlyId` argument adds

@@ -286,6 +286,10 @@
             if (text(p.location) !== '') {
                 item.appendChild(el('p', 'door__where', text(p.location)));
             }
+            var watch = link(p.videoUrl, 'Watch the video');
+            if (watch) {
+                item.appendChild(wrap('p', 'door__link', watch));
+            }
             var more = link(p.link, 'Find out more');
             if (more) {
                 item.appendChild(wrap('p', 'door__link', more));

@@ -208,6 +208,7 @@ asset-identifier|tools/asset-identifier-selftest.php|-|
 event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
 teams-meetings|tools/teams-meetings-selftest.php|-|
+noticeboard-video|tools/noticeboard-video-selftest.php|-|
 chat-alerts|tools/chat-alerts-selftest.php|-|
 admin-help|tools/admin-help-selftest.php|-|
 sso-group-roles|tools/sso-group-roles-selftest.php|-|
