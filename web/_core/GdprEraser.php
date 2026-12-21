@@ -2518,6 +2518,14 @@ class GdprEraser
                 $db,
                 static fn (): string => self::eraseRememberedMapPositions($db, $requestId, array_merge([$userId], array_keys($mergedIn)))
             );
+            // 🖼️ D-282: the private ORIGINALS of the pictures this person uploaded to a noticeboard (they still hold
+            //    where the photo was taken) are deleted; the cleaned posters stay. BEFORE the walk, because the walk
+            //    empties `createdByID`, the only thing that says whose an upload is, and a later run would then find
+            //    nothing while the originals were still on disk. It THROWS on a failure, like the steps above.
+            $outcomes[] = self::asOneStep(
+                $db,
+                static fn (): string => self::eraseNoticeboardOriginals($db, $requestId, array_merge([$userId], array_keys($mergedIn)))
+            );
             if ($mergedIn !== []) {
                 $outcomes[] = self::asOneStep($db, static fn (): string => self::eraseMergeRecords($requestId, array_keys($mergedIn)));
             }
@@ -9899,6 +9907,68 @@ class GdprEraser
                 . 'key could not be read; any such position is removed when unused for the keeping period';
         }
         self::logAudit($db, $requestId, $gone > 0 ? 'delete' : 'none', 'tblGeocodeCache', $gone > 0 ? $gone . ' rows' : null, $words);
+
+        return $gone > 0 ? self::STEP_CHANGED : self::STEP_UNCHANGED;
+    }
+
+    /**
+     * 🖼️ Delete the private original of every noticeboard picture these accounts uploaded (D-282).
+     *
+     * A cleaned picture is what the board serves; the original is kept privately
+     * (`ImageClean::originalPathFor()`) and still carries hidden details such as
+     * where the photo was taken, often somebody's home. When the uploader is
+     * erased those originals go; the cleaned poster stays (it is the
+     * organisation's notice). Another person's original is never touched: the
+     * rows are found by the uploader's account number alone. A missing file is
+     * the ordinary case (a picture stored as sent has no original).
+     *
+     * ⚠️ IT THROWS, with fixed words, when a read or a delete fails: a failed step
+     * lets the walk empty `createdByID`, a later run could no longer find the
+     * files, and the request would close as completed with an original on disk.
+     * The audit line names no file.
+     *
+     * @param list<int> $userIds This account and every account merged into it.
+     *
+     * @return string STEP_CHANGED or STEP_UNCHANGED.
+     */
+    private static function eraseNoticeboardOriginals(\mysqli $db, int $requestId, array $userIds): string
+    {
+        $gone = 0;
+        try {
+            if (class_exists(__NAMESPACE__ . '\\ImageClean') === false) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'ImageClean.php';
+            }
+            $userIds = array_values(array_unique(array_map('intval', $userIds)));
+            $marks   = implode(', ', array_fill(0, count($userIds), '?'));
+            $stmt    = $db->prepare('SELECT `storedName` FROM `tblNoticeboardUploads` WHERE `createdByID` IN (' . $marks . ')');
+            if ($stmt === false) {
+                throw new \RuntimeException('read');
+            }
+            $stmt->bind_param(str_repeat('i', count($userIds)), ...$userIds);
+            $stmt->execute();
+            $names = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+            foreach ($names as $n) {
+                $original = ImageClean::originalPathFor((string) $n['storedName']);
+                if (is_file($original) === true) {
+                    if (@unlink($original) === false) {
+                        throw new \RuntimeException('unlink');
+                    }
+                    $gone++;
+                }
+            }
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('the private originals of this person\'s noticeboard pictures could not all be deleted');
+        }
+        self::logAudit(
+            $db,
+            $requestId,
+            $gone > 0 ? 'delete' : 'none',
+            'NoticeboardPictureOriginals',
+            $gone > 0 ? $gone . ' file(s)' : null,
+            'The private originals (which may hold where a photo was taken) of noticeboard pictures this person uploaded: '
+            . ($gone > 0 ? $gone . ' deleted' : 'none found') . '. The cleaned pictures on the board stay.'
+        );
 
         return $gone > 0 ? self::STEP_CHANGED : self::STEP_UNCHANGED;
     }

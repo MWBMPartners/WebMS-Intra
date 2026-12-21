@@ -41,11 +41,48 @@ final class ImageClean
     /** The longest side, in pixels, of a served picture. */
     public const MAX_EDGE = 2000;
 
-    /** More pixels than this are not opened: GD holds a decoded picture at four bytes a pixel. */
-    public const MAX_PIXELS = 40000000;
+    /**
+     * More pixels than this are not opened. GD holds a decoded picture at four bytes a pixel and its memory is
+     * NOT counted by PHP's own `memory_limit`: a 6000 x 6600 JPEG (39.6 million pixels) was measured using
+     * 198 MB of real memory under a 128 MB limit, and a turned photo needs a second copy. 16 million pixels
+     * (a 4000 x 4000 picture) is about 80 MB, and `neededBytes()` / `memoryAllows()` refuse earlier on a small server.
+     */
+    public const MAX_PIXELS = 16000000;
+
+    /** Real bytes GD needs per pixel (four for the decoded picture, one more for the work in hand), measured. */
+    public const BYTES_PER_PIXEL = 5;
+
+    /** The share of this process's `memory_limit` one picture may be estimated to need. */
+    public const MEMORY_SHARE = 0.5;
 
     public const CLEANED   = 'cleaned';
     public const UNTOUCHED = 'untouched';
+
+    /**
+     * The estimated memory to open and clean a picture: five bytes a pixel, doubled when it must be turned
+     * (a "which way up" mark of 3 or 5 to 8 makes a second copy of the whole picture).
+     */
+    public static function neededBytes(int $w, int $h, int $orientation): int
+    {
+        $copies = in_array($orientation, [3, 5, 6, 7, 8], true) === true ? 2 : 1;
+        return $w * $h * self::BYTES_PER_PIXEL * $copies;
+    }
+
+    /** Is there room for `$needed` bytes within the share of `memory_limit` a picture may take? (No limit set: yes.) */
+    public static function memoryAllows(int $needed): bool
+    {
+        $raw = trim((string) ini_get('memory_limit'));
+        if ($raw === '' || $raw === '-1' || preg_match('/^(\d+)\s*([KMG]?)$/i', $raw, $m) !== 1) {
+            return true;
+        }
+        $limit = (int) $m[1] * match (strtoupper($m[2])) {
+            'K' => 1024, 'M' => 1048576, 'G' => 1073741824, default => 1,
+        };
+        if ($limit <= 0) {
+            return true;
+        }
+        return (float) $needed <= (float) $limit * self::MEMORY_SHARE - (float) memory_get_usage(true);
+    }
 
     /** Where the private originals live: outside the web root and never reachable by any address. */
     public static function originalsDir(): string
@@ -97,6 +134,15 @@ final class ImageClean
         if ($w <= 0 || $h <= 0 || $w * $h > self::MAX_PIXELS) {
             return $left('The picture is too large to process on this server, so it was stored as sent: its hidden details were not removed.');
         }
+        // 🔄 A JPEG's "which way up" mark is read BEFORE the picture is opened, because turning needs a second copy.
+        $turn = 1;
+        if ($mime === 'image/jpeg' && function_exists('exif_read_data') === true) {
+            $exif = @exif_read_data($path);
+            $turn = is_array($exif) === true ? (int) ($exif['Orientation'] ?? 1) : 1;
+        }
+        if (self::memoryAllows(self::neededBytes($w, $h, $turn)) === false) {
+            return $left('The picture is too large for this server\'s memory to process, so it was stored as sent: its hidden details were not removed.');
+        }
         if ($mime === 'image/webp' && function_exists('imagewebp') === false) {
             return $left('This server cannot write WebP pictures, so it was stored as sent: its hidden details were not removed.');
         }
@@ -106,10 +152,8 @@ final class ImageClean
             return $left('The picture could not be decoded, so it was stored as sent: its hidden details were not removed.');
         }
 
-        // 🔄 A JPEG's "which way up" mark: apply it now, because it is about to be removed.
+        // 🔄 Apply the "which way up" mark now, because it is about to be removed.
         if ($mime === 'image/jpeg' && function_exists('exif_read_data') === true) {
-            $exif = @exif_read_data($path);
-            $turn = is_array($exif) === true ? (int) ($exif['Orientation'] ?? 1) : 1;
             $img  = self::orient($img, $turn);
             $w    = imagesx($img);
             $h    = imagesy($img);

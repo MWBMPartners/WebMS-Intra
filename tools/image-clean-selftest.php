@@ -181,6 +181,21 @@ $huge = imagecreatetruecolor(8000, 6000); // 48 million pixels, over the limit
 ob_start(); imagejpeg($huge, null, 10); file_put_contents($work . '/h.jpg', ob_get_clean());
 $r = ImageClean::persist($work . '/h.jpg', $dir . '/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh.jpg', 'image/jpeg', false);
 ic_check('F2 too large to open: stored as sent, with the reason', [$r['status'], $r['reason'] !== ''], [ImageClean::UNTOUCHED, true]);
+$huge2 = imagecreatetruecolor(4100, 4100); // 16.8 million pixels: over the lowered 16 million limit
+ob_start(); imagejpeg($huge2, null, 10); file_put_contents($work . '/h2.jpg', ob_get_clean());
+$r = ImageClean::persist($work . '/h2.jpg', $dir . '/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh2.jpg', 'image/jpeg', false);
+ic_check('F2b 16.8 million pixels is over the lowered limit: stored as sent', [$r['status'], str_contains($r['reason'], 'too large')], [ImageClean::UNTOUCHED, true]);
+ic_check('F2c the limit is 16 million pixels', ImageClean::MAX_PIXELS, 16000000);
+// A server with little memory refuses sooner: 3000 x 3000 needs about 45 MB, over half of a 64 MB limit.
+$mid = imagecreatetruecolor(3000, 3000);
+ob_start(); imagejpeg($mid, null, 10); file_put_contents($work . '/m.jpg', ob_get_clean());
+$oldLimit = (string) ini_get('memory_limit');
+ini_set('memory_limit', '64M');
+$r = ImageClean::persist($work . '/m.jpg', $dir . '/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.jpg', 'image/jpeg', false);
+ini_set('memory_limit', $oldLimit);
+ic_check('F2d too big for a 64 MB server\'s memory: stored as sent, saying why', [$r['status'], str_contains($r['reason'], 'memory')], [ImageClean::UNTOUCHED, true]);
+ic_check('F2e the same picture is cleaned where memory is plentiful', ImageClean::persist($work . '/m.jpg', $dir . '/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.jpg', 'image/jpeg', false)['status'], ImageClean::CLEANED);
+ic_check('F2f a turned photo is estimated at twice the size', [ImageClean::neededBytes(1000, 1000, 6), ImageClean::neededBytes(1000, 1000, 1)], [10000000, 5000000]);
 ic_check('F3 a missing file is a refusal, never a half-written one', ImageClean::persist($work . '/none.jpg', $dir . '/iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii.jpg', 'image/jpeg', false)['ok'], false);
 ic_check('F4 and leaves nothing behind', is_file($dir . '/iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii.jpg'), false);
 

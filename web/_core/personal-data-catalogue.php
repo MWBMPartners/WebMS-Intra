@@ -973,7 +973,7 @@ return [
     ],
     'tblNoticeboardUploads' => [
         'decision' => 'unlink',
-        'reason'   => 'Posters and media on the notice board. The organisation\'s material.',
+        'reason'   => 'Posters and media on the notice board. The organisation\'s material. The cleaned picture that is shown stays; the private ORIGINAL kept beside it (it may still hold where the photo was taken) is deleted when the person who uploaded it is erased (a dedicated step, before the account number is emptied here).',
         'columns'  => ['createdByID', 'storedName'],
             'notEmptiedHere' => [
             'storedName' => 'The name a noticeboard file is stored under. It is NEVER derived from what the '

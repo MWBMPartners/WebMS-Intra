@@ -250,6 +250,15 @@
     --portal-accent:  #56b4e9;     /* sky blue — CB-safe */
 }
 
+/* Warning words (.text-warning) on a LIGHT surface. The ordinary #b45309 is a brown-orange that sits
+   next to the colour-blind danger vermillion (#d55e00): contrast between the two is only 1.3:1, so warning
+   and danger text read alike. A dark olive-gold is used instead: 7.1:1 on white and 6.7:1 on the page
+   background #f7f8fa (WCAG AA needs 4.5:1), and 1.85:1 against the danger colour (much darker as well as a
+   different hue, so the two no longer read alike). Dark theme keeps its yellow, which is far from #ff8a4d. */
+[data-portal-cb="on"]:not([data-bs-theme="dark"]) {
+    --portal-warning-text: #715300;
+}
+
 [data-portal-cb="on"][data-bs-theme="dark"] {
     --portal-success: #5dd1a8;     /* lighter bluish-green for dark surfaces */
     --portal-danger:  #ff8a4d;     /* lighter vermillion */

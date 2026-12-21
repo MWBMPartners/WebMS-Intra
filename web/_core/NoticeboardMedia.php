@@ -210,8 +210,18 @@ class NoticeboardMedia
                 // 🧼 The private original kept beside a cleaned picture (D-279) goes with it, so no copy of a
                 //    removed picture is left on the disk. Best effort: a missing file is the usual case.
                 $original = ImageClean::originalPathFor($c['storedName']);
-                if (is_file($original) === true) {
-                    @unlink($original);
+                //    If it cannot be deleted the row is KEPT (as for the served file) so the next pass tries again:
+                //    deleting the row would leave a private original, with its hidden location details, orphaned for ever.
+                //    The log line names no file and holds nothing from the picture.
+                if (is_file($original) === true && @unlink($original) === false) {
+                    Logger::errorPlatform(
+                        'NoticeboardMedia',
+                        'Warning',
+                        'CLEANUP_ORIGINAL_UNLINK_FAIL',
+                        'Failed to delete the private original of an orphaned noticeboard upload',
+                        'upload #' . (int) $c['uploadID']
+                    );
+                    continue;
                 }
 
                 $del = $db->prepare('DELETE FROM tblNoticeboardUploads WHERE uploadID = ?');
