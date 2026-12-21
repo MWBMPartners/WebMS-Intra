@@ -1022,16 +1022,24 @@ final class PublicDoor
             return null;
         }
 
-        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId));
-        $like = '%' . $stored;
+        // ⏰ #1257: the same ONE live rule as posters() — the day pre-filter is widened by a day, then
+        //    NoticeboardSchedule::liveRows() decides (not a draft, inside its show days, not ended, a
+        //    filler only while its board has nothing live). Every notice the door could show is read,
+        //    not just those naming this file, because whether a filler shows depends on the others.
+        $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId), true);
+        $rich = NoticeboardBoards::ready($db) === true;
         $stmt = $db->prepare(
-            'SELECT p.`mediaType`, p.`mediaUrl`, p.`thumbUrl` FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']
-            . ' AND (p.`mediaUrl` LIKE ? OR p.`thumbUrl` LIKE ?)'
+            'SELECT p.`posterID`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`, p.`mediaType`, p.`mediaUrl`, p.`thumbUrl`'
+            . ($rich === true ? ', p.`boardID`, p.`isDraft`, p.`isFallback`, p.`showFrom`, p.`showUntil`, p.`endTime`, p.`isAllDay`, p.`scheduleRule`' : '')
+            . ' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql'] . ' ORDER BY p.`sortOrder` ASC, p.`posterID` ASC LIMIT 1000'
         );
-        $stmt->bind_param('i' . $pw['types'] . 'ss', ...array_merge([$siteId], $pw['params'], [$like, $like]));
+        $stmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
         $stmt->execute();
         $posters = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+        if ($rich === true) {
+            $posters = NoticeboardSchedule::liveRows($posters, Site::timezone($siteId), NoticeboardSchedule::VIEW_READER, ', ', null, NoticeboardBoards::defaultBoardId($db, $siteId));
+        }
         $used = false;
         foreach ($posters as $poster) {
             $asMedia = in_array((string) $poster['mediaType'], ['image', 'video'], true) === true

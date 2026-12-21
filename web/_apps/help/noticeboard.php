@@ -48,6 +48,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="#styling" class="badge text-bg-secondary text-decoration-none">Styling a Poster</a>
             <a href="#viewing" class="badge text-bg-secondary text-decoration-none">Viewing &amp; QR Share</a>
             <a href="#admins" class="badge text-bg-secondary text-decoration-none">For Admins</a>
+            <a href="#manage" class="badge text-bg-secondary text-decoration-none">Managing several noticeboards</a>
         </div>
     </div>
 </div>
@@ -219,6 +220,35 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         Each notice is saved on its own, and straight away — there's no separate publish step. If somebody else has
         changed the same notice since you opened the board, you are told, and nothing of theirs is overwritten. Only site admins can make changes; everyone else sees a read-only board.
     </p>
+</section>
+
+<!-- 7️⃣ The manage section (#1257) -->
+<section id="manage" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-sliders me-2"></i>Managing several noticeboards</h2>
+    <p>
+        Your organisation can have more than one noticeboard, for example one for the whole community and one for the youth group.
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('noticeboard/manage'), ENT_QUOTES, 'UTF-8'); ?>">Manage noticeboards</a>
+        (also on the Admin menu) lists the boards you look after. Everybody else sees nothing there.
+    </p>
+    <h3 class="h6">Who can do what</h3>
+    <ul>
+        <li><strong>Administrators</strong>, and anybody given the permission <em>Manage every noticeboard</em>, can make a noticeboard, change its settings, choose its managers and archive it.</li>
+        <li><strong>A manager</strong> is a person an administrator has named for <em>one</em> board. They can add, change, pin and remove that board's notices and its categories. They cannot change who sees the board or who manages it, and they cannot reach any other board.</li>
+        <li>A board with no named managers is still managed by administrators.</li>
+    </ul>
+    <h3 class="h6">The notices of a board</h3>
+    <ul>
+        <li><strong>Pin</strong> a notice to list it first. Use the arrows to put pinned notices in your order; the others follow their dates.</li>
+        <li><strong>Show from / Show until</strong> keeps a notice off the board before its first day and takes it off after its last day. Managers still see it here.</li>
+        <li><strong>Draft</strong> hides a notice from everybody except managers until you untick it.</li>
+        <li><strong>Fallback poster</strong> is shown only when nothing else is on the board, so the board is never empty.</li>
+        <li><strong>Offer to the combined board</strong> lets a combined noticeboard show the notice.</li>
+        <li><strong>On the public website</strong> appears only for people allowed to choose what is on the website.</li>
+        <li><strong>Remove</strong> asks you first. It takes the notice off the board and the public website, and cannot be put back from the portal.</li>
+        <li>A notice whose last date has passed comes off the board by itself. It stays in the list, marked <em>Ended</em>.</li>
+    </ul>
+    <h3 class="h6">Categories</h3>
+    <p class="mb-0">Each board has its own list of categories. Renaming one changes it on every notice that uses it. A category that a notice still uses cannot be archived.</p>
 </section>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

@@ -29,6 +29,7 @@ return [
     'nav.user_management'   => 'Rheoli Defnyddwyr',
     'nav.migrations'        => 'Ymfudiadau',
     'nav.public_website'    => 'Gwefan gyhoeddus',
+    'nav.noticeboards'      => 'Hysbysfyrddau',
     'nav.settings'          => 'Gosodiadau',
     'nav.my_account'        => 'Fy Nghyfrif',
     'nav.sign_in'           => 'Mewngofnodi',

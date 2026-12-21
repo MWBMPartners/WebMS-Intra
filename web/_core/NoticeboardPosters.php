@@ -48,7 +48,7 @@ final class NoticeboardPosters
      * fallback and draft marks, the show-from and show-until days, and the
      * schedule (#1257). A poster's JSON carries the schedule words from them.
      */
-    public const SCHEDULE_COLUMNS = '`boardID`, `isDraft`, `isFallback`, `showFrom`, `showUntil`, `endTime`, `isAllDay`, `scheduleRule`';
+    public const SCHEDULE_COLUMNS = '`boardID`, `isDraft`, `isFallback`, `showFrom`, `showUntil`, `endTime`, `isAllDay`, `scheduleRule`, `isPinned`, `sortOrder`';
 
     /**
      * The columns to SELECT: the old ones, plus the new ones once the storage
@@ -84,6 +84,9 @@ final class NoticeboardPosters
                 'nextAt'    => $st['nextAt'],
                 'ended'     => $st['ended'],
                 'fallback'  => (int) ($row['isFallback'] ?? 0) === 1,
+                // 📌 #1257 P3: a pinned notice is listed first, in the order its managers chose (hand-edit 25).
+                'pinned'    => (int) ($row['isPinned'] ?? 0) === 1,
+                'order'     => (int) ($row['sortOrder'] ?? 0),
                 'draft'     => (int) ($row['isDraft'] ?? 0) === 1,
                 'endTime'   => $row['endTime'] !== null ? substr((string) $row['endTime'], 0, 5) : '',
                 'allDay'    => (int) ($row['isAllDay'] ?? 0) === 1,

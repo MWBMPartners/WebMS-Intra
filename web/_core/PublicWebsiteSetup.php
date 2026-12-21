@@ -3047,12 +3047,9 @@ final class PublicWebsiteSetup
             $events = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
             $stmt->close();
 
-            $pw   = PublicWebsite::posterWhere('p', $today);
-            $stmt = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']);
-            $stmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
-            $stmt->execute();
-            $posters = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
-            $stmt->close();
+            // ⏰ #1257: the posters are counted by the ONE live rule the door uses (a draft, a filler or an
+            //    ended notice is not "on the public website today"), never by the strict old day rule.
+            $posters = count(NoticeboardSchedule::publicTodayIds($db, $siteId));
         } catch (\Throwable $e) {
             error_log('[WebMS-Intra] PublicWebsiteSetup: what is on the public website could not be counted: ' . $e->getMessage());
 

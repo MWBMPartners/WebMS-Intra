@@ -858,6 +858,34 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
     </div>
     <?php endif; ?>
 
+    <?php
+    // 📌 #1257 P3: the noticeboard manage section. Shown to whoever manages at least one board
+    //    (an administrator always does), so the card never leads to a refusal.
+    ?>
+    <?php if (\Portal\Core\AppRegistry::isEnabled('noticeboard') === true && \Portal\Core\NoticeboardBoards::ready($mysqli) === true
+        && \Portal\Core\NoticeboardBoards::manageableBy($mysqli, (int) ($_SESSION['user_id'] ?? 0), Site::id()) !== []): ?>
+    <div class="col-12 col-sm-6 col-xl-3" data-noticeboards-tile="1">
+        <div class="card border-warning h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h6 class="card-subtitle mb-2 text-warning">Noticeboards</h6>
+                        <small class="text-muted">Your boards, their notices, categories and managers.</small>
+                    </div>
+                    <div class="fs-1 text-warning opacity-25">
+                        <i class="fa-solid fa-thumbtack"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent border-warning">
+                <a href="<?php echo htmlspecialchars(Site::url('noticeboard/manage'), ENT_QUOTES, 'UTF-8'); ?>" class="text-warning text-decoration-none small">
+                    Manage noticeboards <i class="fa-solid fa-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
 </div>
 
 <!-- 🔎 A17: Jump to — type to narrow the tiles below. Works as a plain GET form with no script. -->

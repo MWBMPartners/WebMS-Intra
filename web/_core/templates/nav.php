@@ -444,6 +444,10 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                         if (\Portal\Core\FeedAdmin::menuEntryShown() === true) {
                             $navAdminApps[] = ['admin/calendar/feeds', 'fa-solid fa-calendar-plus', t('nav.outside_calendars')];
                         }
+                        // 📌 #1257 P3: the noticeboard manage section (the page itself lets in only managers).
+                        if (AppRegistry::isEnabled('noticeboard') === true) {
+                            $navAdminApps[] = ['noticeboard/manage', 'fa-solid fa-thumbtack', t('nav.noticeboards')];
+                        }
                         if ($navAdminAppOn('admin/sms') === true) {
                             $navAdminApps[] = ['admin/sms', 'fa-solid fa-comment-sms', t('nav.sms')];
                         }

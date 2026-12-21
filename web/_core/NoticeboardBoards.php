@@ -150,7 +150,7 @@ final class NoticeboardBoards
     }
 
     /** The nine words the board has always offered, for a board with no categories yet. */
-    private static function seedCategories(\mysqli $db, int $boardId, int $siteId): void
+    public static function seedCategories(\mysqli $db, int $boardId, int $siteId): void
     {
         $order = 0;
         foreach (NoticeboardPosters::CATEGORIES as $name) {

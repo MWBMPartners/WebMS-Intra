@@ -156,6 +156,30 @@ def bundle_problems(text: str) -> list[str]:
             problems.append("bundle: the form template no longer draws " + what)
     if re.search(r"f_schedHref\s*:\s*f\.schedHref", text) is None:
         problems.append("bundle: the form properties no longer supply f_schedHref")
+    # Hand-edit 24 (#1257): cats() asks the host for the board's own categories
+    # BEFORE it falls back to the usual nine. Lose it and every board offers the
+    # nine words whatever its managers set up, with nothing looking broken.
+    cb = body_after(code, re.compile(r"^\s*cats\(\)\s*\{", re.M))
+    if cb is None:
+        problems.append("bundle: no cats() method found")
+    else:
+        live = re.search(r"Array\.isArray\(\s*h\.categories\s*\)", cb)
+        nine = cb.find("'Music'")
+        if live is None or nine < 0 or live.start() > nine:
+            problems.append("bundle: cats() no longer asks host.categories BEFORE the usual nine")
+        elif DEAD.search(cb[: live.end() + 40]) is not None:
+            problems.append("bundle: the host.categories line in cats() sits behind a condition that can never be true")
+        elif re.search(r"return\s+ok\.slice\(\)", cb) is None:
+            problems.append("bundle: cats() no longer returns the host's categories")
+    # Hand-edit 25 (#1257): display() carries pinned/order and the list is sorted
+    # pinned-first. Lose either and a pin does nothing on the board.
+    if re.search(r"_pinned\s*:\s*p\.pinned\s*\?\s*1\s*:\s*0", code) is None:
+        problems.append("bundle: display() no longer carries _pinned from the server's pinned")
+    srt = re.search(r"visible\.sort\(([^;]*)\);", code)
+    if srt is None or "_pinned" not in srt.group(1) or srt.group(1).find("_pinned") > srt.group(1).find("_sort"):
+        problems.append("bundle: the list is no longer sorted pinned-first (before the date)")
+    elif DEAD.search(srt.group(1)) is not None:
+        problems.append("bundle: the pinned-first sort sits behind a condition that can never be true")
     return problems
 
 
@@ -165,6 +189,8 @@ def page_problems(text: str) -> list[str]:
     code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     code = "\n".join(l for l in code.split("\n") if not l.lstrip().startswith("//"))
     problems = []
+    if re.search(r"\bcategories\s*:\s*<\?php[^;]*categoryNames\(", code) is None:
+        problems.append("index.php: the page no longer gives the board its own categories (host.categories)")
     for prop in ("shareUrl", "shareNote", "scheduleUrl"):
         body = body_after(code, re.compile(r"\b" + prop + r"\s*:\s*function\s*\([^)]*\)\s*\{"))
         if body is None:
@@ -206,6 +232,15 @@ def self_test() -> int:
     cases.append(("bundle: link prop removed", bundle_problems(good_b.replace("f_schedHref: f.schedHref || ''", "f_schedHref: ''")), True))
     cases.append(("page: scheduleUrl missing", page_problems(good_p.replace("scheduleUrl: function", "scheduleUrlGone: function")), True))
     cases.append(("page: scheduleUrl returns nothing", page_problems(good_p.replace("return '<?php echo Router::urlForScript('noticeboard/schedule'); ?>?notice=' + m[1];", "return;")), True))
+    cb = "const h = this.host(); if (h && Array.isArray(h.categories)) {"
+    assert cb in good_b, "self-test: the bundle's cats() line moved; update the plant"
+    cases.append(("bundle: cats() ignores host.categories", bundle_problems(good_b.replace(cb, "const h = this.host(); if (false) {")), True))
+    cases.append(("bundle: cats() asks host AFTER the nine", bundle_problems(good_b.replace(cb, "if (Math.random() > 2) return ['Music']; const h = this.host(); if (h && Array.isArray(h.categories)) {")), True))
+    cases.append(("bundle: cats() host line behind && false", bundle_problems(good_b.replace("Array.isArray(h.categories))", "Array.isArray(h.categories) && false)")), True))
+    cases.append(("bundle: _pinned not carried", bundle_problems(good_b.replace("_pinned: p.pinned ? 1 : 0", "_pinned: 0")), True))
+    cases.append(("bundle: sort no longer pinned-first", bundle_problems(good_b.replace("(b._pinned - a._pinned) || (a._pinned ? (a._order - b._order) : 0) || ", "")), True))
+    cases.append(("bundle: pinned sort after the date", bundle_problems(good_b.replace("(b._pinned - a._pinned) || (a._pinned ? (a._order - b._order) : 0) || (a._sort - b._sort)", "(a._sort - b._sort) || (b._pinned - a._pinned)")), True))
+    cases.append(("page: categories property removed", page_problems(re.sub(r"(?m)^\s*categories: <\?php.*$", "", good_p)), True))
     bad = 0
     for name, problems, should_fail in cases:
         ok = (len(problems) > 0) == should_fail
@@ -225,7 +260,7 @@ def main() -> int:
             print("  - " + p)
         print("Without both halves the board quietly shares the signed-in members' address again.")
         return 1
-    print("OK: the board script asks the host for a notice's share address and note, and the page supplies both.")
+    print("OK: the board script asks the host for a notice's share address, note, categories and pinned order, and the page supplies them.")
     return 0
 
 

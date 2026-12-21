@@ -1,4 +1,4 @@
-// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`. WebMS hand-edits (#1162), each marked "WebMS hand-edit" and listed in DEV_NOTES.md: 1 hosted load starts empty, no demo posters; 2 no adding while loading; 3 one-notice save with error line; 4 confirmed one-notice remove; 5 error line + busy Pin button (template); 6 text-poster padding in % (template); 7 upload failure shown in the form; 8 a one-off notice is past only after its day ends; 9 fixed layers above the portal top bar (template); 10 upload wording and file types (template); 11 footer Privacy/Contact links, no Terms (template); 12 no Google Fonts links (template); 13 room between the filter chips and the corkboard frame (template); 14 field length limits (template); 15 an uploaded picture goes only into the form it was chosen in; 16 the share link and QR come from the portal when it offers host.shareUrl (#1257); 17 the line under the QR picture comes from host.shareNote (template, #1257); 18 closing a poster holds the end look so the screen does not flash (#1257); 19 a YouTube or Vimeo notice reuses the Canva card and frame, with its own badge, label, watch link and player permissions (template, #1257); 20 uploading a picture or video over a Canva or video notice clears the Canva/video fields, so the new file is not thrown away (#1257); 21 the form of a YouTube or Vimeo notice says 'Video link (YouTube or Vimeo)' and shows the original watch address, not the player address (template, #1257); 22 a notice's words and sort date come from the server when it sends whenLabel/nextAt, so end times, all-day, repeats and runs of days read alike on every surface (#1257); 23 the form of a notice with a repeat or a run of days shows its plain-English summary and an 'Edit schedule' link instead of the date and time boxes, and any saved notice gets a link to the full schedule page (template, #1257). Guarded by tools/noticeboard-board-browser-selftest.mjs.
+// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`. WebMS hand-edits (#1162), each marked "WebMS hand-edit" and listed in DEV_NOTES.md: 1 hosted load starts empty, no demo posters; 2 no adding while loading; 3 one-notice save with error line; 4 confirmed one-notice remove; 5 error line + busy Pin button (template); 6 text-poster padding in % (template); 7 upload failure shown in the form; 8 a one-off notice is past only after its day ends; 9 fixed layers above the portal top bar (template); 10 upload wording and file types (template); 11 footer Privacy/Contact links, no Terms (template); 12 no Google Fonts links (template); 13 room between the filter chips and the corkboard frame (template); 14 field length limits (template); 15 an uploaded picture goes only into the form it was chosen in; 16 the share link and QR come from the portal when it offers host.shareUrl (#1257); 17 the line under the QR picture comes from host.shareNote (template, #1257); 18 closing a poster holds the end look so the screen does not flash (#1257); 19 a YouTube or Vimeo notice reuses the Canva card and frame, with its own badge, label, watch link and player permissions (template, #1257); 20 uploading a picture or video over a Canva or video notice clears the Canva/video fields, so the new file is not thrown away (#1257); 21 the form of a YouTube or Vimeo notice says 'Video link (YouTube or Vimeo)' and shows the original watch address, not the player address (template, #1257); 22 a notice's words and sort date come from the server when it sends whenLabel/nextAt, so end times, all-day, repeats and runs of days read alike on every surface (#1257); 23 the form of a notice with a repeat or a run of days shows its plain-English summary and an 'Edit schedule' link instead of the date and time boxes, and any saved notice gets a link to the full schedule page (template, #1257). 24 a board's categories come from host.categories when the portal sends them, else the usual nine (#1257); 25 pinned notices are listed first, in the order their managers chose (#1257). Guarded by tools/noticeboard-board-browser-selftest.mjs.
 "use strict";
 (() => {
   var __defProp = Object.defineProperty;
@@ -1596,7 +1596,8 @@ class Component extends DCLogic {
             filter: 'All', showPast: false, showQR: false, scrollHint: false,
             /* WebMS hand-edit (#1162): state for the per-notice save. */ loadFailed: false, formError: '', saving: false };
 
-  cats() { return ['Music','Market','Workshop','Community','Family','Sport','Arts','Fundraiser','Other']; }
+  /* WebMS hand-edit (#1257): 24. A board offers its own categories when the portal sends host.categories (a list of words); otherwise the nine it has always offered. */
+  cats() { const h = this.host(); if (h && Array.isArray(h.categories)) { const ok = h.categories.filter(c => typeof c === 'string' && c !== ''); if (ok.length > 0) return ok.slice(); } return ['Music','Market','Workshop','Community','Family','Sport','Arts','Fundraiser','Other']; }
 
   /* WebMS hand-edit (#1162): 15. formId tells one opened form from the next, so a picture that finishes uploading can tell whether its own notice is still the one open. */ nextFormId() { this.formSeq = (this.formSeq || 0) + 1; return this.formSeq; }
   blankForm() { return { formId:this.nextFormId(), title:'', kicker:'', category:'Community', schedule:'once', date:'', weekday:'6', time:'', location:'', link:'', colorIndex:0, aspect:'4/5', serif:false, image:'', mediaType:'image', canva:'', canvaCode:'', thumb:'', uploaded:false, overlay:false }; }
@@ -1818,6 +1819,8 @@ class Component extends DCLogic {
     return {
       ...p,
       _sort: sm.sort,
+      /* WebMS hand-edit (#1257): 25. Pinned notices are listed first, in the order their managers chose (the portal sends pinned and order). */
+      _pinned: p.pinned ? 1 : 0, _order: +p.order || 0,
       bg: (hasMedia || isCanva) ? '#111' : c.bg,
       fg: (hasMedia || isCanva) ? '#fff' : c.fg,
       pin: c.pin,
@@ -2192,7 +2195,7 @@ class Component extends DCLogic {
     const showPast = this.state.adminAuthed && this.state.showPast;
     let visible = showPast ? all.slice() : upcoming.slice();
     if (this.state.filter !== 'All') visible = visible.filter(d => d.category === this.state.filter);
-    visible.sort((a, b) => ((a.isPast ? 1 : 0) - (b.isPast ? 1 : 0)) || (a._sort - b._sort) || (a._i - b._i));
+    visible.sort((a, b) => ((a.isPast ? 1 : 0) - (b.isPast ? 1 : 0)) || (b._pinned - a._pinned) || (a._pinned ? (a._order - b._order) : 0) || (a._sort - b._sort) || (a._i - b._i));
     const posters = visible;
     const swatches = this.palette().map((c, i) => ({
       ...c, i,

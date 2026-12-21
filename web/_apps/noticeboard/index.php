@@ -66,6 +66,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php // 🌐 #493 P2a: the board's own editor cannot set the website tick (it is a generated bundle), so it lives on its own page. ?>
 <p class="small mb-2"><a href="<?php echo htmlspecialchars(Site::url('noticeboard/website'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-globe me-1"></i>Choose which posters are on the public website</a></p>
 <?php endif; ?>
+<?php if ($board !== null && ($isAdmin === true || NoticeboardBoards::manageableBy($mysqli, $viewerId, $siteIdNow) !== [])): ?>
+<?php // 🛠️ #1257 P3: the manage section, for whoever manages this board or any other. ?>
+<p class="small mb-2"><a href="<?php echo htmlspecialchars(Site::url('noticeboard/manage'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-sliders me-1"></i>Manage noticeboards</a></p>
+<?php endif; ?>
 <?php if ($isAdmin === true): ?>
 <?php // 📺 #493 P2b: the foyer screen's link and choice, for whoever manages the board. ?>
 <p class="small mb-2"><a href="<?php echo htmlspecialchars(Site::url('noticeboard/foyer/setup'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-tv me-1"></i>Set up the foyer screen</a></p>
@@ -89,6 +93,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     isAdmin: <?php echo $isAdmin === true ? 'true' : 'false'; ?>,
     // 📌 #1257: the board this page shows (0 = before migration 496). Sent with every write.
     boardId: <?php echo $boardId; ?>,
+    // 🏷️ #1257 P3: the words THIS board offers for sorting its notices (hand-edit 24); empty = the usual nine.
+    categories: <?php echo json_encode($boardId > 0 ? NoticeboardBoards::categoryNames($mysqli, $boardId, $siteIdNow) : [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>,
     csrf: <?php echo json_encode($csrf); ?>,
     // 🏷️ The board's heading is the organisation's own name, not a demo title.
     props: {

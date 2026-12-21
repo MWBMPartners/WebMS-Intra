@@ -36,6 +36,7 @@ return [
     'nav.erasure_requests'  => 'Erasure requests',
     'nav.migrations'        => 'Migrations',
     'nav.public_website'    => 'Public website',
+    'nav.noticeboards'      => 'Noticeboards',
     'nav.settings'          => 'Settings',
     'nav.audit_trail'       => 'Audit Trail',
     'nav.apps'              => 'Apps',
