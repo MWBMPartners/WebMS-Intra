@@ -8,6 +8,8 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Noticeboard: the portal can now hold several boards per organisation, each with its own managers and audience (the pages to use them follow). Existing notices stay on the organisation's main board.
+- Rota calendar links now follow the Rota switch of the organisation they belong to, and are named after that organisation.
 - If the prayer request form, or the event suggestion form, sends you back with a message, what you typed is now still there. Signed-in members also get a saved draft on the announcement editor, the prayer request form and Manage Events: it is kept (locked) in your browser, offered back after an accidental close, and erased when you sign out. Forms that hold unsaved changes now ask before you leave the page.
 - Anybody whose device asks for less movement now gets no smooth scrolling or animation, including in the guided tour.
 - Dashboard tiles say in one plain line what each app is for; new members (first 30 days) get a welcome card they can hide in their browser; a member with no apps is told so and who to ask.
