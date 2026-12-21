@@ -221,20 +221,10 @@ if ($isAdmin === true) {
 //    `tasks/complete.php` set -- "Task updated.", "Title is required." and,
 //    since #1041, "The reminder must be a real date and time." -- was set and
 //    never shown: a refused save looked like a page that simply reloaded.
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'danger', 'warning', 'info'], true) === false) {
-    $flashType = 'info';
-}
 
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" role="alert"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <!-- ✅ Task Management -->
 <div class="d-flex justify-content-between align-items-center mb-4">

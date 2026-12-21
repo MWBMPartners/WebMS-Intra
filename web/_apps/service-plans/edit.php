@@ -178,9 +178,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $csrf = Auth::csrfToken();
 
 // 🚩 Flash (e.g. gap #6 pair/unpair refusals redirected back here).
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // -----------------------------------------------------------------------------
 // 🔗 Gap #128 residual — public Order-of-Service share panel state. Site-
@@ -231,10 +228,6 @@ $sectionTypes = [
         <a href="<?php echo htmlspecialchars(Site::url('service-plans'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">&larr; Back</a>
     </div>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <!-- Plan metadata -->
 <div class="card mb-3">

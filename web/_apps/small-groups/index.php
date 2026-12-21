@@ -93,9 +93,6 @@ foreach (SmallGroups::groupsFor($siteId, $userId, 'pending') as $g) {
     $myPendingIds[(int) $g['groupID']] = true;
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'Small Groups';
 $pageSection = 'small-groups';
@@ -107,13 +104,6 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?> alert-dismissible fade show">
-        <?php echo $esc($flashMsg); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>

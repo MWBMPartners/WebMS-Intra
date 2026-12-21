@@ -100,9 +100,6 @@ if ($userId > 0) {
     }
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Pledge Campaigns';
@@ -110,10 +107,6 @@ $pageSection = 'giving';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Campaigns' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>

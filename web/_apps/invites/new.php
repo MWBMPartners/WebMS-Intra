@@ -71,7 +71,7 @@ $csrf = Auth::csrfToken();
 <p class="text-muted">Generate one or more single-use invite links. Recipients self-register with the assigned role pre-set.</p>
 
 <?php if ($refusalFlash !== ''): ?>
-<div class="alert alert-<?php echo htmlspecialchars($refusalType !== '' ? $refusalType : 'info', ENT_QUOTES, 'UTF-8'); ?>" role="status" data-invite-refusal="1">
+<div class="alert alert-<?php echo htmlspecialchars($refusalType !== '' ? $refusalType : 'info', ENT_QUOTES, 'UTF-8'); ?>" role="<?php echo $refusalType === 'danger' || $refusalType === 'error' ? 'alert' : 'status'; ?>" data-invite-refusal="1">
     <?php echo htmlspecialchars($refusalFlash, ENT_QUOTES, 'UTF-8'); ?>
 </div>
 <?php endif; ?>

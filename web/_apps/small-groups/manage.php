@@ -106,9 +106,6 @@ $placeHostName = $placeHost > 0 ? SmallGroups::personName($placeHost) : '';
 $placeNotAHome = $editGroup !== null && (int) ($editGroup['notAHome'] ?? 0) === 1;
 $groupMembersForHost = $editGroup !== null ? SmallGroups::membersOf($siteId, $groupId, 'active') : [];
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = $isCreate === true ? 'New Group' : 'Edit Group';
 $pageSection = 'small-groups';
@@ -121,13 +118,6 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
     ? $esc((string) ($editGroup[$k] ?? $default))
     : $esc($default);
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?> alert-dismissible fade show">
-        <?php echo $esc($flashMsg); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-<?php echo $isCreate === true ? 'plus' : 'pen'; ?> me-2"></i><?php echo $esc($pageTitle); ?></h1>

@@ -178,9 +178,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit();
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $uploadResults = is_array($_SESSION['photo_upload_results'] ?? null) === true ? $_SESSION['photo_upload_results'] : [];
 unset($_SESSION['photo_upload_results']);
 $csrf = Auth::csrfToken();
@@ -190,10 +187,6 @@ $pageSection = 'photos';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Photos' => Site::url('photos'), 'Upload' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <?php if (count($uploadResults) > 0): ?>
     <ul class="list-unstyled small" data-upload-results>

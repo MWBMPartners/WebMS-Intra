@@ -98,9 +98,6 @@ if ($extendGroup !== null) {
 }
 
 $csrf = Auth::csrfToken();
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $preview = null;
 
@@ -204,10 +201,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-repeat me-2"></i>Generate booking series</h1>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 
 <?php if ($extendGroup !== null): ?>
     <div class="alert alert-info">Extending series: <strong><?php echo $esc($extendGroup['label'] ?? ('Group #' . $extendGroupId)); ?></strong> — previous run ended <?php echo $esc((string) $extendGroup['dateTo']); ?>.</div>

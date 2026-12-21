@@ -125,12 +125,6 @@ $today    = date('Y-m-d');
 //    way `venues/booking.php` does it, so it is shown once and not again on
 //    the next visit. Only the four Bootstrap colours a handler here sets are
 //    used as a class; anything else is shown as plain information.
-$flashMsg  = is_string($_SESSION['flash_msg'] ?? null) === true ? $_SESSION['flash_msg'] : '';
-$flashType = is_string($_SESSION['flash_type'] ?? null) === true ? $_SESSION['flash_type'] : 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'warning', 'danger', 'info'], true) === false) {
-    $flashType = 'info';
-}
 
 $pageTitle   = 'Venue Bookings';
 $pageSection = 'venues';
@@ -149,10 +143,6 @@ $rowColor = static function (array $row): string {
     return Venues::statusColor(['color' => $row['statusColorRaw'] ?? null, 'statusCategory' => $row['statusCategory'] ?? null]);
 };
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?>" role="status" data-venues-flash><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
     <div>

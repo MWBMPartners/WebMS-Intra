@@ -109,9 +109,6 @@ if ($venue === null) {
 }
 
 $csrf     = Auth::csrfToken();
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 
@@ -255,10 +252,6 @@ $pageSection = 'venues';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Venue Bookings' => Site::url('venues'), (string) $venue['venueName'] => Site::url('venues/venue') . '?id=' . $venueId, 'Booking' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-calendar-day me-2"></i><?php echo $booking !== null ? 'Booking' : 'New booking'; ?> — <?php echo $esc($venue['venueName']); ?></h1>
 
