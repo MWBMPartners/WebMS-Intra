@@ -238,6 +238,9 @@ restore-order|tools/restore-order-selftest.php|-|
 backup-archive|tools/backup-archive-selftest.php|-|
 app-switch|tools/app-switch-selftest.php|selftest_appswitch|
 expense-rules|tools/expense-rules-selftest.php|selftest_expenserules|
+member-ux|tools/member-ux-selftest.php|selftest_memberux|
+admin-lists|tools/admin-lists-selftest.php|selftest_adminlists|
+find-things|tools/find-things-selftest.php|selftest_findthings|
 expense-withdraw|tools/expense-withdraw-selftest.php|selftest_expensewithdraw|
 expense-payment-race|tools/expense-payment-race-selftest.php|selftest_expensepayrace|
 expense-edit|tools/expense-edit-selftest.php|selftest_expenseedit|

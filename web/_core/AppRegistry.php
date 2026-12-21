@@ -177,6 +177,7 @@ class AppRegistry
         'calendar.ics'          => 'calendar',   // the calendar feed other programs subscribe to
         'account/calendar-feed' => 'calendar',   // the page that hands a member their feed link
         'recordings.rss'        => 'recordings', // the recordings feed
+        'rota.ics'              => 'rota',       // a member's own duties as a calendar file
         'visit'                 => 'visitors',   // the public "I'm new" form
         // A member's own Microsoft Teams connection lives on their account
         // page, not under the Teams app's admin address. The two calendar

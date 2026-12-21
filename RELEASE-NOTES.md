@@ -8,6 +8,8 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Room booking: the booking form shows that day's existing bookings (times only by default; an administrator can choose to also show the title or the person, and an installation can cap that). Documents and small groups have a search box. Photos have previous and next buttons, can be uploaded several at a time, and members see their own photos waiting for approval.
+- History (Admin): filter by day range, words and person; the CSV download follows the filters, holds at most 5,000 rows and says so. The error log has a date range, "Mark ticked as resolved", and one organisation's administrator can no longer mark another organisation's error resolved. Users: role and sign-in-method filters and links to a person's activity. Integrations lists every integration page; the admin home page has a "Jump to" box; Roles has a filter and shows what each role opens.
 - The "forgot password" page now says why it came back blank: the robot check failed, or the form had expired. The wording never says whether an address has an account.
 - The forgot-password and reset-password pages now show your organisation's logo, are translated (English and Welsh), and follow the system's dark mode like the sign-in page.
 - The sign-in page now has the language menu, and changing language keeps the rest of the address (for example where you were heading after signing in). Passkey progress messages are translated and announced by screen readers.

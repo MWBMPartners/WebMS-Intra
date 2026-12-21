@@ -147,7 +147,8 @@ if ($asWorker['records'] !== [] || $asWorker['notListed'] > 0 || $asWorker['coul
 </div>
 <?php endif; ?>
 
-<div class="d-flex gap-2">
+<div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars(Router::url('account/data-export'), ENT_QUOTES, 'UTF-8'); ?>?format=print" data-printable-copy><i class="fa-solid fa-print me-1"></i>Printable copy</a>
     <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars(Router::url('account/my-data'), ENT_QUOTES, 'UTF-8'); ?>?download=1"><i class="fa-solid fa-download me-1"></i>Download as JSON</a>
     <a class="btn btn-outline-danger" href="<?php echo htmlspecialchars(Router::url('account/erasure-request'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-trash me-1"></i>Request erasure</a>
 </div>

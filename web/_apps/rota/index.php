@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\RotaFeed;
 use Portal\Core\RotaSwaps;
 use Portal\Core\Site;
 
@@ -28,7 +29,11 @@ Auth::requireLogin();
 $db     = App::db();
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
-$weeks  = max(1, min(12, (int) ($_GET['weeks'] ?? 8)));
+// 🔢 How many weeks to show: 1 to 12. A value that is not plain text (?weeks[]=1)
+//    is ignored rather than allowed to throw.
+$weeksRaw = $_GET['weeks'] ?? '';
+$weeks    = max(1, min(12, is_string($weeksRaw) === true && $weeksRaw !== '' ? (int) $weeksRaw : 8));
+$hasFeedLink = RotaFeed::exists($db, $siteId, $userId);
 // 🕰️ "UPCOMING" IS DECIDED ON THE ORGANISATION'S CALENDAR (#987).
 //    A duty's `slotDate` is a DATE on the organisation's own calendar, never a
 //    moment. Both lists below used to ask `s.slotDate >= CURDATE()`, and
@@ -167,6 +172,16 @@ $respondUrl = Site::url('rota/swap-respond');
     <?php endif; ?>
 </div>
 
+<form method="get" action="<?php echo htmlspecialchars(Site::url('rota'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex flex-wrap gap-2 align-items-center mb-3" data-rota-weeks-form>
+    <label for="rota-weeks" class="small mb-0">Show</label>
+    <select name="weeks" id="rota-weeks" class="form-select form-select-sm w-auto" data-portal-submit-on-change>
+        <?php for ($w = 1; $w <= 12; $w++): ?>
+            <option value="<?php echo $w; ?>"<?php echo $w === $weeks ? ' selected' : ''; ?>><?php echo $w; ?> <?php echo $w === 1 ? 'week' : 'weeks'; ?></option>
+        <?php endfor; ?>
+    </select>
+    <noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Show</button></noscript>
+</form>
+
 <?php if ($rotaFlash !== ''): ?>
     <div class="alert alert-<?php echo htmlspecialchars($rotaFlashType, ENT_QUOTES, 'UTF-8'); ?>" role="status"><?php echo htmlspecialchars($rotaFlash, ENT_QUOTES, 'UTF-8'); ?></div>
 <?php endif; ?>
@@ -299,6 +314,20 @@ $respondUrl = Site::url('rota/swap-respond');
     </div>
 </div>
 <?php endif; ?>
+
+<div class="card mb-4" id="rota-calendar-link">
+    <div class="card-body">
+        <h2 class="h5"><i class="fa-solid fa-calendar-arrow-down me-1"></i>My duties in my own calendar</h2>
+        <p class="small text-muted">Get your duties (from a month ago to a year ahead) in Google, Apple or Outlook Calendar through a private link. Anyone who has the link can see your duties, so keep it to yourself. The link is shown once, when you make it; making a new one stops the old one.</p>
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('rota/feed-save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex flex-wrap gap-2">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
+            <button type="submit" name="action" value="make" class="btn btn-primary btn-sm"><?php echo $hasFeedLink === true ? 'Make a new link (stops the old one)' : 'Make my link'; ?></button>
+            <?php if ($hasFeedLink === true): ?>
+                <button type="submit" name="action" value="stop" class="btn btn-outline-danger btn-sm" data-confirm="Stop your duties calendar link? A calendar using it will stop updating." data-confirm-destructive="true">Stop my link</button>
+            <?php endif; ?>
+        </form>
+    </div>
+</div>
 
 <div class="card mb-4">
     <div class="card-body">

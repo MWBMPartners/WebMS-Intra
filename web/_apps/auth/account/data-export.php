@@ -431,6 +431,12 @@ $payload = [
         // deliberately left out (another person's account number, not
         // this subject's own data — the same reasoning already applied to
         // every other "who did this to me" column in this export).
+        // 🔑 #1263 M19: that you hold a private calendar link for your rota duties, and when it was made. The
+        //    fingerprint of the link (`tokenHash`) is never selected: it is no use to you and the link itself is
+        //    shown only once, when you make it.
+        'rotaCalendarLink' => $fetchUserRows(
+            'SELECT `tokenID`, `siteID`, `userID`, `createdAtUtc` FROM `tblRotaFeedToken` WHERE `userID` = ?'
+        ),
         'roles' => $fetchUserRows(
             'SELECT ur.userRoleID, ur.siteID, s.siteName, r.roleKey, r.roleName, ur.grantedAt '
             . 'FROM tblUserRoles ur '
@@ -1157,6 +1163,22 @@ foreach (['textMessagesSentToYou', 'aiAssistantUse', 'eventAnswers', 'newsletter
         $payload['shortened'][$kind] = 'Only the newest ' . number_format(DATA_COPY_ROWS_PER_KIND)
             . ' of these are shown here. Ask the organisation\'s office for the rest.';
     }
+}
+
+// 🖨️ #1263 M21: the SAME $payload, set out to read and print instead of a
+//    download. Built once above; only this last step differs, so the two
+//    cannot disagree about what is held. Nothing is stored or cached.
+$printCopy = isset($_GET['format']) === true && $_GET['format'] === 'print';
+if ($printCopy === true) {
+    Logger::activity('DataExport', 'User opened a printable copy of their data');
+    header('Cache-Control: no-store');
+    $pageTitle   = 'Your data, to read or print';
+    $pageSection = 'account';
+    $breadcrumbs = ['Dashboard' => Site::url(''), 'My Account' => Site::url('account'), 'My data' => Site::url('account/my-data'), 'Printable copy' => ''];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'data-copy-print.php';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    exit();
 }
 
 // 📝 Audit log — the act of exporting one's own data is itself an event
