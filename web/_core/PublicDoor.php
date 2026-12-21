@@ -162,6 +162,14 @@ final class PublicDoor
     /** A poster's media, followed by its stored file name. */
     public const MEDIA_PREFIX = 'media/';
 
+    /**
+     * #1257: one notice's own page, `notice/{number}` — what a shared link and
+     * its QR picture open when the notice is on the public website. The number
+     * is the notice's own (1 to 9 digits, no leading zero); anything else is
+     * the door's one 404, exactly like a number that names no public notice.
+     */
+    public const NOTICE_PREFIX = 'notice/';
+
     /** The script a website pastes in (#493 P4b). */
     public const SURFACE_SCRIPT = 'door.js';
 
@@ -234,6 +242,15 @@ final class PublicDoor
         . '.door__empty{color:var(--door-muted);}';
 
     /** English weekday names for a weekly poster, Sunday first (the feed's 0 = Sunday). */
+    /**
+     * The one-notice page's stylesheet: the door's own, plus a narrow column
+     * for a single notice. Allowed by its hash, like PAGE_CSS (pageCsp()
+     * takes the text it is given, so the hash is of the CSS really sent).
+     */
+    public const NOTICE_CSS = self::PAGE_CSS
+        . '.door__notice{max-width:40rem;margin:0 auto;}'
+        . '.door__org{color:var(--door-muted);font-size:.85rem;margin-top:1rem;}';
+
     private const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
     /** How many items a feed gives when `limit` is not sent. */
@@ -320,6 +337,7 @@ final class PublicDoor
         $surface = Site::doorSurface();
         $media   = '';
         $show    = '';
+        $noticeId = null;
         if ($surface === self::SURFACE_EVENTS || $surface === self::SURFACE_POSTERS) {
             $limit = self::limitFrom($_GET['limit'] ?? null);
             if ($limit === null) {
@@ -336,6 +354,14 @@ final class PublicDoor
         } elseif (str_starts_with($surface, self::MEDIA_PREFIX) === true) {
             $media = substr($surface, strlen(self::MEDIA_PREFIX));
             if (self::isMediaName($media) === false) {
+                self::notFound();
+            }
+            $limit = 0;
+        } elseif (str_starts_with($surface, self::NOTICE_PREFIX) === true) {
+            // #1257: ONE notice's page. A malformed number is refused with
+            // the same 404 as a number that names nothing public.
+            $noticeId = self::noticeNumberFrom(substr($surface, strlen(self::NOTICE_PREFIX)));
+            if ($noticeId === null) {
                 self::notFound();
             }
             $limit = 0;
@@ -388,6 +414,10 @@ final class PublicDoor
             if ($show !== 'events' && AppRegistry::isEnabledForSite('noticeboard', $siteId) === false) {
                 self::notFound();
             }
+        } elseif ($noticeId !== null) {
+            if (AppRegistry::isEnabledForSite('noticeboard', $siteId) === false) {
+                self::notFound();
+            }
         } else {
             $app = $surface === self::SURFACE_EVENTS ? 'calendar' : 'noticeboard';
             if (AppRegistry::isEnabledForSite($app, $siteId) === false) {
@@ -435,6 +465,22 @@ final class PublicDoor
             // frame-ancestors: the ONE place that decides it (D-082, D-094),
             // asked fresh for every answer. Never built here.
             self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly);
+            header('Content-Length: ' . (string) strlen($page));
+            echo $page;
+            exit();
+        }
+        if ($noticeId !== null) {
+            // One query, the same reader and the same website rule as the
+            // feed (posters()): every way of not being a public notice of
+            // THIS organisation is the same answer.
+            $read = self::posters($db, $siteId, 1, $noticeId);
+            if ($read['posters'] === []) {
+                self::notFound();
+            }
+            $page = self::renderNotice($read, self::noticeAddresses($db, $siteId, $noticeId));
+            // A single notice is never framed by another website: 'none' is
+            // written here and not asked of the framing list (#1257).
+            self::sendPageHeaders("'none'", $testCopy, $testersOnly, self::NOTICE_CSS);
             header('Content-Length: ' . (string) strlen($page));
             echo $page;
             exit();
@@ -849,7 +895,7 @@ final class PublicDoor
      *
      * @return array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>}
      */
-    public static function posters(\mysqli $db, int $siteId, int $limit): array
+    public static function posters(\mysqli $db, int $siteId, int $limit, ?int $onlyId = null): array
     {
         $org  = self::organisationFacts($db, $siteId);
         $pw   = PublicWebsite::posterWhere('p', self::organisationToday($siteId));
@@ -857,9 +903,13 @@ final class PublicDoor
             'SELECT p.`title`, p.`kicker`, p.`category`, p.`scheduleType`, p.`eventDate`, p.`weekday`, p.`eventTime`, '
             . 'p.`location`, p.`link`, p.`mediaType`, p.`mediaUrl`, p.`canvaUrl`, p.`thumbUrl` '
             . 'FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']
+            . ($onlyId === null ? '' : ' AND p.`posterID` = ?')
             . ' ORDER BY p.`sortOrder` ASC, p.`posterID` ASC LIMIT ?'
         );
-        $stmt->bind_param('i' . $pw['types'] . 'i', ...array_merge([$siteId], $pw['params'], [$limit]));
+        $stmt->bind_param(
+            'i' . $pw['types'] . ($onlyId === null ? '' : 'i') . 'i',
+            ...array_merge([$siteId], $pw['params'], $onlyId === null ? [] : [$onlyId], [$limit])
+        );
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
@@ -1152,6 +1202,117 @@ final class PublicDoor
     }
 
     /** The posters part of the page. */
+    /**
+     * A notice number from the address: 1 to 9 digits, no leading zero, or
+     * null. (Nine digits keeps the number inside a PHP int on every build.)
+     */
+    public static function noticeNumberFrom(string $text): ?int
+    {
+        return preg_match('/^[1-9][0-9]{0,8}$/D', $text) === 1 ? (int) $text : null;
+    }
+
+    /**
+     * #1257: the page for ONE public notice, with the tags a link preview
+     * (Teams, WhatsApp, a search result) reads. Everything comes from the
+     * public reading in $read, so it can show nothing the feed would not.
+     *
+     * @param array{organisation:array{name:string, timezone:string}, posters:list<array<string,mixed>>} $read
+     * @param array{media:string, own:string} $addresses From noticeAddresses(): a renderer is given arrays only.
+     */
+    private static function renderNotice(array $read, array $addresses): string
+    {
+        $p       = $read['posters'][0];
+        $orgName = trim((string) ($read['organisation']['name'] ?? ''));
+        $title   = (string) $p['title'];
+        $when    = self::posterWhenWords($p);
+        $kicker  = trim((string) ($p['kicker'] ?? ''));
+        $about   = trim($kicker . ($kicker !== '' && $when !== '' ? ' · ' : '') . $when);
+        if ($about === '') {
+            $about = $orgName === '' ? 'A notice' : 'A notice from ' . $orgName;
+        }
+        $mediaBase = $addresses['media'];
+        $media     = is_array($p['media'] ?? null) === true ? $p['media'] : null;
+        $picture   = $p['thumbUrl'] ?? (($media !== null && ($media['type'] ?? '') === 'image') ? ($media['url'] ?? null) : null);
+        $src       = is_string($picture) === true ? self::httpsOrNull($picture) : null;
+        // og:image ONLY for the door's own media address: an outside
+        // picture's host would be told by every preview service that asks.
+        $ogImage = ($src !== null && $mediaBase !== '' && str_starts_with($src, $mediaBase) === true) ? $src : null;
+
+        $out = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+            . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            . "<meta name=\"referrer\" content=\"no-referrer\">\n"
+            . '<title>' . self::text($title . ($orgName === '' ? '' : ' - ' . $orgName)) . "</title>\n"
+            . self::noticeMeta($addresses['own'], $title, $about, $orgName, $ogImage)
+            . '<style>' . self::NOTICE_CSS . "</style>\n</head>\n<body>\n<main class=\"door door__notice\" data-door-part=\"notice\">\n";
+        if ($src !== null) {
+            $out .= '<img class="door__picture" src="' . self::text($src) . '" alt="" decoding="async" referrerpolicy="no-referrer">' . "\n";
+        }
+        if ($kicker !== '') {
+            $out .= '<p class="door__kicker">' . self::text($kicker) . "</p>\n";
+        }
+        $out .= '<h1 class="door__title">' . self::text($title) . "</h1>\n";
+        if ($when !== '') {
+            $out .= '<p class="door__when">' . self::text($when) . "</p>\n";
+        }
+        $place = trim((string) ($p['location'] ?? ''));
+        if ($place !== '') {
+            $out .= '<p class="door__where">' . self::text($place) . "</p>\n";
+        }
+        // A Canva notice: its thumbnail (above) and a plain link, never a frame.
+        $out .= self::pageLink($p['canvaUrl'] ?? null, 'Open the design');
+        $out .= self::pageLink($p['link'] ?? null, 'Find out more');
+        if ($orgName !== '') {
+            $out .= '<p class="door__org">' . self::text($orgName) . "</p>\n";
+        }
+
+        return $out . "</main>\n</body>\n</html>\n";
+    }
+
+    /**
+     * The two door addresses a notice's page needs, asked before it is drawn
+     * (renderers are given arrays, never the connection): the media base, and
+     * this notice's own address. '' for either when none can be built.
+     *
+     * @return array{media:string, own:string}
+     */
+    private static function noticeAddresses(\mysqli $db, int $siteId, int $noticeId): array
+    {
+        return [
+            'media' => self::addressFor($db, $siteId, self::MEDIA_PREFIX),
+            'own'   => self::addressFor($db, $siteId, self::NOTICE_PREFIX . $noticeId),
+        ];
+    }
+
+    /**
+     * The preview tags of a notice's page, written HERE and only here (the
+     * door does not load the portal's head-meta.php, which needs a session
+     * and the members' template) keeping that file's two rules: no address
+     * tags while the address could be one a visitor chose, and none on an
+     * error answer — this method runs only on a 200, and the address comes
+     * only from addressFor(), which is the stored public address or the
+     * portal's own, never the request's host.
+     */
+    private static function noticeMeta(string $own, string $title, string $about, string $orgName, ?string $ogImage): string
+    {
+        $short = mb_strlen($about) > 200 ? mb_substr($about, 0, 197) . '...' : $about;
+        $tags  = '<meta name="description" content="' . self::text($short) . "\">\n"
+            . '<meta property="og:type" content="article">' . "\n"
+            . '<meta property="og:title" content="' . self::text($title) . "\">\n"
+            . '<meta property="og:description" content="' . self::text($short) . "\">\n";
+        if ($orgName !== '') {
+            $tags .= '<meta property="og:site_name" content="' . self::text($orgName) . "\">\n";
+        }
+        if ($ogImage !== null) {
+            $tags .= '<meta property="og:image" content="' . self::text($ogImage) . "\">\n";
+        }
+        if ($own !== '' && PortalAddress::visitorCanChooseHost() === false) {
+            $tags .= '<meta property="og:url" content="' . self::text($own) . "\">\n"
+                . '<link rel="canonical" href="' . self::text($own) . "\">\n";
+        }
+
+        return $tags;
+    }
+
     private static function pagePosters(array $posters, bool $heading): string
     {
         $out = "<section class=\"door__part\" data-door-part=\"posters\">\n"
@@ -1264,7 +1425,7 @@ final class PublicDoor
      * '' when the door is off, or no address can be built without trusting a
      * host the visitor chose — and then the door answers nothing on /w/.
      *
-     * @param string $what 'events.json', 'posters.json', 'door.js', 'page.html' or 'media/{file}'.
+     * @param string $what 'events.json', 'posters.json', 'door.js', 'page.html', 'media/{file}' or 'notice/{number}'.
      */
     public static function addressFor(\mysqli $db, int $siteId, string $what): string
     {
@@ -1481,9 +1642,9 @@ final class PublicDoor
      * `allow-popups-to-escape-sandbox` is what lets a "Find out more" link
      * open an ordinary new tab.
      */
-    public static function pageCsp(string $frameAncestors): string
+    public static function pageCsp(string $frameAncestors, string $css = self::PAGE_CSS): string
     {
-        return "default-src 'none'; img-src https:; style-src 'sha256-" . base64_encode(hash('sha256', self::PAGE_CSS, true)) . "'; "
+        return "default-src 'none'; img-src https:; style-src 'sha256-" . base64_encode(hash('sha256', $css, true)) . "'; "
             . "base-uri 'none'; form-action 'none'; frame-ancestors " . $frameAncestors . '; '
             . 'sandbox allow-popups allow-popups-to-escape-sandbox';
     }
@@ -1534,11 +1695,11 @@ final class PublicDoor
      *
      * @return list<string>
      */
-    public static function pageHeaderLines(string $frameAncestors, bool $testCopy, bool $testersOnly): array
+    public static function pageHeaderLines(string $frameAncestors, bool $testCopy, bool $testersOnly, string $css = self::PAGE_CSS): array
     {
         $lines = [
             'Content-Type: text/html; charset=utf-8',
-            'Content-Security-Policy: ' . self::pageCsp($frameAncestors),
+            'Content-Security-Policy: ' . self::pageCsp($frameAncestors, $css),
         ];
         if ($frameAncestors === "'none'") {
             $lines[] = 'X-Frame-Options: DENY';
@@ -1558,11 +1719,11 @@ final class PublicDoor
     }
 
     /** Send the page's headers (pageHeaderLines()), after clearing whatever start-up queued. */
-    private static function sendPageHeaders(string $frameAncestors, bool $testCopy, bool $testersOnly): void
+    private static function sendPageHeaders(string $frameAncestors, bool $testCopy, bool $testersOnly, string $css = self::PAGE_CSS): void
     {
         self::clearHeaders();
         http_response_code(200);
-        foreach (self::pageHeaderLines($frameAncestors, $testCopy, $testersOnly) as $line) {
+        foreach (self::pageHeaderLines($frameAncestors, $testCopy, $testersOnly, $css) as $line) {
             header($line);
         }
     }

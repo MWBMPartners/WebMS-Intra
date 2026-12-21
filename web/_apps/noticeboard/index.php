@@ -106,6 +106,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         const j = await r.json();
         if (!j || !Array.isArray(j.data)) { throw new Error('unexpected answer'); }
         host.notice('noticeboard-load', 'secondary', '');
+        // #1257: remember, per notice, the address the SERVER chose to share it at.
+        host.shares = {};
+        j.data.forEach(function (n) {
+          if (n && typeof n.id === 'string' && n.share && typeof n.share.url === 'string' && n.share.url !== '') {
+            host.shares[n.id] = { url: n.share.url, isPublic: n.share.isPublic === true };
+          }
+        });
         return j.data;
       } catch (e) {
         host.notice('noticeboard-load', 'danger', 'The noticeboard could not be loaded just now. Reload the page to try again.');
@@ -113,6 +120,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       } finally {
         clearTimeout(timer);
       }
+    },
+
+    // 🔗 #1257: where a notice is shared. The address comes from the server's own
+    //    list (a public notice has a PUBLIC address, anything else the signed-in
+    //    page), never built here from this page's address. Empty answer = the
+    //    board falls back to its old code.
+    shares: {},
+    shareUrl: function (id) {
+      var one = window.NoticeboardHost.shares[id];
+      return one ? one.url : '';
+    },
+    shareNote: function (id) {
+      var one = window.NoticeboardHost.shares[id];
+      if (!one) { return ''; }
+      return one.isPublic === true ? 'Scan to open this notice' : 'Only signed-in members can open this link. Anyone else will be asked to sign in.';
     },
 
     // 🔑 #1141 / #768: the form token is replaced by the server on every accepted

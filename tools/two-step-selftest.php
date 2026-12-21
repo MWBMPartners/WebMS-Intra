@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 207; // one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b)
+const EXPECTED_CHECKS = 209; // two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b)
 
 function refuse(string $why): never
 {
@@ -1818,6 +1818,19 @@ $yForm = req($yJar, 'GET', '/login', null, ip(91));
 $yIn   = req($yJar, 'POST', '/login?redirect=%2Faccount', ['csrf_token' => token($yForm['body']), 'username' => login('anna'), 'password' => $password], ip(91));
 $yDone = codeStep($yJar, ip(91), ['code' => appCode($key)]);
 ok('Z3 control: an ordinary ?redirect= still carries the person there after the code', $yIn['location'] === '/auth/2fa/verify' && $yDone['status'] === 302 && $yDone['location'] === '/account' && signedIn($yJar, ip(91)) === true, describe($yIn) . ' then ' . describe($yDone));
+
+// #1257: a shared notice link is /noticeboard?notice=p<number>. A signed-out visitor
+// is sent to sign in and, once in, must land on the SAME address, query and all,
+// or the share link would open the board without the notice.
+head('Z4. A members-only notice link survives sign-in (#1257)');
+$nJar   = newJar();
+$nAsk   = req($nJar, 'GET', '/noticeboard?notice=p5', null, ip(92));
+$nWhere = (string) ($nAsk['location'] ?? '');
+ok('Z4a signed out, the link sends the person to sign in with the whole address to come back to',
+    $nAsk['status'] === 302 && str_starts_with($nWhere, '/login?redirect=') && rawurldecode(substr($nWhere, strlen('/login?redirect='))) === '/noticeboard?notice=p5', describe($nAsk));
+$nForm = req($nJar, 'GET', $nWhere, null, ip(92));
+$nIn   = req($nJar, 'POST', $nWhere, ['csrf_token' => token($nForm['body']), 'username' => login('ben'), 'password' => $password], ip(92));
+ok('Z4b signing in lands on the same address, with ?notice= intact', $nIn['status'] === 302 && ($nIn['location'] ?? '') === '/noticeboard?notice=p5', describe($nIn));
 
 // =============================================================================
 head('K. A sign-in keeps nothing of somebody else\'s session, and all of the same person\'s (#900)');

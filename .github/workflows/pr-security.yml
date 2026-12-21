@@ -1419,6 +1419,16 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_no_outside_qr_service.py
 
+      # #1257: the board script asks the page for a notice's share address and
+      # the page supplies it; lose either half and the board quietly shares the
+      # members-only address again. Its own --self-test plants the faults.
+      - name: 'The noticeboard share hooks are live on both sides (hard gate, #1257)'
+        id: noticeboard_bundle_hooks
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_noticeboard_bundle_hooks.py
+          python3 tools/audit-checks/check_noticeboard_bundle_hooks.py --self-test
+
       # #778 (D-058, D-072): nothing under web/ names a member-identifying
       # outside host (Gravatar, Google's photo hosts, OpenStreetMap's tiles on
       # a member's map) except where it is listed, counted and explained, and

@@ -691,6 +691,44 @@ async function main() {
         await b.pin();
         await b.waitFor('return document.body.innerText.indexOf("Pinned to the board") > -1;', 'the second notice to save');
         check('L2b the second new notice does not get the first one\'s picture', fake.saves.map((x) => [x.poster.title, x.poster.image]), [['Second', '']]);
+        // M (#1257): the address a notice is shared at comes from the portal when it offers one.
+        console.log('M. The share link and QR use the address the portal gave, and the note says who can open it');
+        reset([real({ id: 'p7', share: { url: 'https://public.example.test/notice/7', isPublic: true } }),
+               real({ id: 'p8', title: 'Members only', share: { url: 'https://portal.example.test/noticeboard?notice=8', isPublic: false } })]);
+        await b.open(url);
+        await b.waitFor('return document.body.innerText.indexOf("Harvest supper") > -1;', 'the board');
+        await b.evaluate('document.querySelector(\'[data-card-id="p7"]\').click(); return 1;');
+        await b.waitFor('return document.body.innerText.indexOf("Share") > -1;', 'the notice to open');
+        await b.clickButton('QR');
+        await b.waitFor('return !!document.querySelector(\'img[alt^="QR code"]\');', 'the QR picture');
+        check('M1 a public notice\'s QR picture carries the PUBLIC address, not this page\'s',
+            decodeURIComponent((await b.evaluate('return document.querySelector(\'img[alt^="QR code"]\').getAttribute("src");'))).includes('https://public.example.test/notice/7'), true);
+        check('M2 and the line under it is the plain one', (await b.evaluate(TEXT)).includes('Scan to open this notice'), true);
+        await b.evaluate('window.__copied = null; navigator.share = undefined; try { Object.defineProperty(navigator, "clipboard", { value: { writeText: function (t) { window.__copied = t; return Promise.resolve(); } }, configurable: true }); } catch (e) {} return 1;');
+        await b.clickButton('Share');
+        await sleep(300);
+        check('M3 Share copies the public address', await b.evaluate('return window.__copied;'), 'https://public.example.test/notice/7');
+        await b.evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return 1;');
+        await sleep(300);
+        await b.evaluate('document.querySelector(\'[data-card-id="p8"]\').click(); return 1;');
+        await b.waitFor('return document.body.innerText.indexOf("Share") > -1;', 'the members-only notice to open');
+        await b.clickButton('QR');
+        await b.waitFor('return !!document.querySelector(\'img[alt^="QR code"]\');', 'the QR picture');
+        check('M4 a members-only notice says only signed-in members can open the link',
+            (await b.evaluate(TEXT)).includes('Only signed-in members can open this link. Anyone else will be asked to sign in.'), true);
+        check('M5 and its QR picture carries the portal\'s own address',
+            decodeURIComponent((await b.evaluate('return document.querySelector(\'img[alt^="QR code"]\').getAttribute("src");'))).includes('https://portal.example.test/noticeboard?notice=8'), true);
+        // Without a share answer the board does what it always did.
+        reset([real({ id: 'p7' })]);
+        await b.open(url);
+        await b.waitFor('return document.body.innerText.indexOf("Harvest supper") > -1;', 'the board');
+        await b.evaluate('document.querySelector(\'[data-card-id="p7"]\').click(); return 1;');
+        await b.waitFor('return document.body.innerText.indexOf("Share") > -1;', 'the notice to open');
+        await b.clickButton('QR');
+        await b.waitFor('return !!document.querySelector(\'img[alt^="QR code"]\');', 'the QR picture');
+        check('M6 with no share address from the portal, the QR picture links to this page with ?notice= (the old behaviour)',
+            decodeURIComponent((await b.evaluate('return document.querySelector(\'img[alt^="QR code"]\').getAttribute("src");'))).includes('/board?notice=p7'), true);
+        check('M7 and the line under it is the plain one', (await b.evaluate(TEXT)).includes('Scan to open this notice'), true);
     } finally {
         await stop();
     }

@@ -632,6 +632,21 @@
             "type": "integer",
             "example": 3,
             "description": "Which version of the notice this is. It goes up by one on every change and on removal. Send it back with a change or a removal: if somebody else has changed the notice since, the save is refused with 409 and nothing is written."
+          },
+          "share": {
+            "type": "object",
+            "description": "Where to share this notice, worked out by the server. Only the list answer carries it (a saved notice's answer does not). `isPublic` is true when the notice is on the organisation's public website today and the public door is on: `url` is then its public address, which anybody can open. Otherwise `url` is the portal's own address for it (the signed-in noticeboard with ?notice=), which only signed-in members can open.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "example": "https://example.org/notice/42",
+                "description": "The whole address to share or turn into a QR picture."
+              },
+              "isPublic": {
+                "type": "boolean",
+                "description": "true = anybody may open `url`; false = only signed-in members can, and anyone else is asked to sign in."
+              }
+            }
           }
         }
       },

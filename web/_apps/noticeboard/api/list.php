@@ -15,6 +15,9 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\ApiResponse;
 use Portal\Core\NoticeboardPosters;
+use Portal\Core\PortalAddress;
+use Portal\Core\PublicDoor;
+use Portal\Core\PublicWebsite;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -26,6 +29,23 @@ ApiAuth::requireRead('noticeboard:read');
 
 $db     = App::db();
 $siteId = Site::id();
+
+// 🔗 #1257: which notices are on the PUBLIC website today (the one rule,
+//    PublicWebsite::posterWhere()) and so have a public address. Empty when the
+//    door is off or has no address: every link is then the members' page.
+$publicIds = [];
+$timezone  = Site::timezone($siteId);
+$today     = (new \DateTimeImmutable('now', new \DateTimeZone($timezone)))->format('Y-m-d');
+$pw        = PublicWebsite::posterWhere('p', $today);
+$pubStmt   = $db->prepare('SELECT p.`posterID` FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?' . $pw['sql']);
+if ($pubStmt !== false) {
+    $pubStmt->bind_param('i' . $pw['types'], ...array_merge([$siteId], $pw['params']));
+    $pubStmt->execute();
+    foreach ($pubStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $one) {
+        $publicIds[(int) $one['posterID']] = true;
+    }
+    $pubStmt->close();
+}
 
 $rows = [];
 $stmt = $db->prepare(
@@ -39,7 +59,16 @@ if ($stmt !== false) {
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         // One place turns a row into the board's JSON; save.php uses it too.
-        $rows[] = NoticeboardPosters::shape($row);
+        $shaped = NoticeboardPosters::shape($row);
+        $pid    = (int) $row['posterID'];
+        $public = '';
+        if (isset($publicIds[$pid]) === true) {
+            $public = PublicDoor::addressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid);
+        }
+        $shaped['share'] = $public !== ''
+            ? ['url' => $public, 'isPublic' => true]
+            : ['url' => PortalAddress::forPage('noticeboard?notice=' . $pid, $siteId), 'isPublic' => false];
+        $rows[] = $shaped;
     }
     $stmt->close();
 }

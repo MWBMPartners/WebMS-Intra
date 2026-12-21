@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const PDS_EXPECTED_CHECKS = 387; // #880 adds C14b-C14f and P23b to the 381 below; #882 (D-129) and #898 add N01-N21, H06, PN1-PN18 to the 341 below; #895 (D-121) adds Q01-Q15 and PQ1-PQ17 to the 309 below; 170 in P4a; #493 P4b adds J01-J11, W01-W04, T10 and PJ1-PJ11; P4c adds V01-V19, VP01-VP16, T11, PV01-PV14, (round 1) T12 and PV15-PV18, and (round 2) PV19-PV20; P4d adds U01-U25 and PU01-PU18, and (round 1) U16b, U19b, U21b, U24b and PU19-PU23, U20 replaced; (round 2) U26 and U27, every sentence from doorReachWords(); (round 3) U28; (round 4) U28 with seven states
+const PDS_EXPECTED_CHECKS = 399; // #1257 adds NT01-NT12 to the 387 below; #880 adds C14b-C14f and P23b to the 381 below; #882 (D-129) and #898 add N01-N21, H06, PN1-PN18 to the 341 below; #895 (D-121) adds Q01-Q15 and PQ1-PQ17 to the 309 below; 170 in P4a; #493 P4b adds J01-J11, W01-W04, T10 and PJ1-PJ11; P4c adds V01-V19, VP01-VP16, T11, PV01-PV14, (round 1) T12 and PV15-PV18, and (round 2) PV19-PV20; P4d adds U01-U25 and PU01-PU18, and (round 1) U16b, U19b, U21b, U24b and PU19-PU23, U20 replaced; (round 2) U26 and U27, every sentence from doorReachWords(); (round 3) U28; (round 4) U28 with seven states
 
 $sep  = DIRECTORY_SEPARATOR;
 $repo = dirname(__DIR__);
@@ -2030,6 +2030,81 @@ check('C16 the moment its poster is unticked, the media stops answering and the 
     [$refusals['media the moment its poster is unticked']['status'], in_array('PDS poster shown', $titles($feedA('posters.json'), 'posters') ?? [], true)], [404, false]);
 $db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = {$pShown}");
 check('C17 ticked again, it answers again', $feedA('media/' . $upA)['status'], 200);
+
+// ── NT. One notice's own page (#1257): what a shared public link opens ───────
+$noticePage = static fn (string $n, array $opt = []) => $http('GET', '/w/' . (string) $doorName($siteA) . '/notice/' . $n, $opt);
+$nt  = $noticePage((string) $pShown);
+$ntDom = static function (string $html): array {
+    preg_match_all('/<meta (?:property|name)="([^"]+)" content="([^"]*)">/', $html, $m, PREG_SET_ORDER);
+    $out = [];
+    foreach ($m as $one) {
+        $out[$one[1]] = html_entity_decode($one[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+    return $out;
+};
+$ntMeta = $ntDom($nt['body']);
+check('NT01 a ticked, in-date notice answers 200 HTML with its title and the organisation in <title>',
+    [$nt['status'], str_contains($nt['headers']['content-type'] ?? '', 'text/html'),
+     str_contains($nt['body'], '<title>PDS poster shown')], [200, true, true]);
+check('NT02 it carries og:type article, og:title, og:description with the day in words, and a description tag',
+    [$ntMeta['og:type'] ?? null, $ntMeta['og:title'] ?? null, str_contains($ntMeta['og:description'] ?? '', 'Every Tuesday'),
+     ($ntMeta['description'] ?? '') === ($ntMeta['og:description'] ?? 'x')],
+    ['article', 'PDS poster shown', true, true]);
+$ntImage = $ntMeta['og:image'] ?? '';
+check('NT03 og:image is the door\'s own media address for this notice\'s picture, never an outside picture',
+    $ntImage, 'https://' . $hostA . '/media/' . $upA);
+$ntOutside = $noticePage((string) $pOutside);
+check('NT04 a notice whose picture is on an outside host has NO og:image (the preview service would be told that host)',
+    [$ntOutside['status'], array_key_exists('og:image', $ntDom($ntOutside['body']))], [200, false]);
+$ntCanonical = preg_match('/<link rel="canonical" href="([^"]*)">/', $nt['body'], $cm) === 1 ? html_entity_decode($cm[1]) : '';
+check('NT05 og:url and the canonical address are the door\'s own public address for THIS notice (built from the stored address, never the host the request named)',
+    [$ntCanonical, $ntMeta['og:url'] ?? ''], ['https://' . $hostA . '/notice/' . $pShown, 'https://' . $hostA . '/notice/' . $pShown]);
+$ntCsp = (string) ($nt['headers']['content-security-policy'] ?? '');
+preg_match('#<style>(.*?)</style>#s', $nt['body'], $sm);
+check('NT06 the content rule allows the page\'s style by the hash of the stylesheet really sent, forbids every frame, and the page is never framed',
+    [str_contains($ntCsp, "style-src 'sha256-" . base64_encode(hash('sha256', $sm[1] ?? '', true)) . "'"),
+     str_contains($ntCsp, "frame-ancestors 'none'"), $nt['headers']['x-frame-options'] ?? '', str_contains($nt['body'], '<iframe')],
+    [true, true, 'DENY', false]);
+$ntFramed = $feedA('page.html?show=posters');
+preg_match('#<style>(.*?)</style>#s', $ntFramed['body'], $fm);
+check('NT07 the notice page\'s stylesheet is the door\'s own page stylesheet plus its own rules (the framed page\'s text is its start), and is not empty',
+    [($fm[1] ?? '') !== '' && str_starts_with($sm[1] ?? '', $fm[1] ?? '-'), strlen($sm[1] ?? '') > strlen($fm[1] ?? '')], [true, true]);
+// Every way of not being a public notice of THIS organisation is the SAME answer.
+$ntRefusalWant = $signature($noticePage('999999999'));
+$ntShapes = [
+    'no such number'        => '999999999',
+    'unticked'              => (string) $pUnticked,
+    'deleted'               => (string) $pDeleted,
+    'outside its dates'     => (string) $pUntil,
+    'another organisation\'s' => (string) $pB,
+    'zero'                  => '0',
+    'leading zero'          => '0' . $pShown,
+    'ten digits'            => '1234567890',
+    'letters after'         => $pShown . 'x',
+    'empty'                 => '',
+    'a path after'          => $pShown . '/x',
+    'a minus'               => '-' . $pShown,
+];
+$ntGot = [];
+foreach ($ntShapes as $why => $n) {
+    $r = $noticePage($n);
+    $ntGot[$why] = [$r['status'], $signature($r) === $ntRefusalWant];
+}
+check('NT08 no number, an unticked, deleted, out-of-date or another organisation\'s notice, and every malformed number: the identical 404, byte for byte',
+    $ntGot, array_map(static fn (string $n): array => [404, true], $ntShapes));
+$db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 0 WHERE `posterID` = {$pShown}");
+$ntUnticked = $noticePage((string) $pShown);
+$db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = {$pShown}");
+check('NT09 the moment a notice is unticked its page is the same 404 (and ticked again it answers again)',
+    [$signature($ntUnticked) === $ntRefusalWant, $noticePage((string) $pShown)['status']], [true, 200]);
+check('NT10 B\'s name never shows A\'s notice, and A\'s name never shows B\'s',
+    [$signature($http('GET', '/w/' . $nameB . '/notice/' . $pShown)) === $ntRefusalWant,
+     $http('GET', '/w/' . $nameB . '/notice/' . $pB)['status']], [true, 200]);
+check('NT11 a wrong method is the same 404',
+    $signature($http('POST', '/w/' . (string) $doorName($siteA) . '/notice/' . $pShown)) === $ntRefusalWant, true);
+$ntBody = $nt['body'];
+check('NT12 the page writes nothing but the notice and the organisation: no number of a person, no member link, no script',
+    [str_contains($ntBody, '<script'), str_contains($ntBody, 'noticeboard?notice='), str_contains($ntBody, 'userID')], [false, false, false]);
 $allDayShown = static function () use ($setEv, $eAllDayToday, $eAllDayPast, $titles, $feedA): array {
     $setEv($eAllDayToday, ['showOnWebsite' => '1']);
     $setEv($eAllDayPast, ['showOnWebsite' => '1']);

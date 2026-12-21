@@ -5678,6 +5678,23 @@ person would notice (not every line: for example only the title's `maxlength` is
 15. An uploaded picture goes only into the form it was chosen in, and only if it is the latest file chosen there: each
     opened form has a `formId` (`nextFormId()`), and `handleFile()` drops an answer whose form is no longer open and
     says so. Without it a picture that finished uploading late landed on whichever notice had been opened meanwhile.
+16. (#1257) `shareUrl()` asks `window.NoticeboardHost.shareUrl(id)` first and falls back to the old `location.href` +
+    `?notice=` code when the host offers none. The portal's `api/noticeboard/list` works the address out on the server
+    (`share:{url,isPublic}`), because only the server knows whether a notice is on the public website. Do not touch
+    `qrUrl`/`qrSrc`: the QR picture is still drawn by the portal itself.
+17. (#1257) The line under the QR picture is `{{ shareNote }}`, from `host.shareNote(id)` (default "Scan to open this
+    notice"); a members-only link says who can open it. Guard: `tools/audit-checks/check_noticeboard_bundle_hooks.py`.
+
+**A public notice's own page (#1257).** `PublicDoor` answers `notice/{1-9 digits, no leading zero}` (`NOTICE_PREFIX`, on
+`/w/{name}/` and on a public address). It reads ONE row through `PublicDoor::posters()` (the new `$onlyId` argument adds
+`AND posterID = ?` to the same `PublicWebsite::posterWhere()` query), so it can show nothing the feed would not, and every
+failure (bad number, no such notice, another organisation's, not ticked, outside its dates, deleted, door off) is the
+door's one identical `notFound()`. `og:url` and the canonical link come only from `PublicDoor::addressFor()`; `og:image`
+only for the door's own media address; `frame-ancestors 'none'`; the style hash is of `NOTICE_CSS` (`pageCsp()` takes the
+text). `api/noticeboard/list` adds `share:{url,isPublic}` per notice (public = passes `posterWhere()` today AND the door has
+an address). **A notice just saved from the board has no `share` until the list is loaded again**, so it shares the old
+members-only address until a reload; the save answer is not changed. Not tested: sign-in in the organisation-name-first
+address mode (`tools/two-step-selftest.php` Z4 covers the ordinary mode only).
 
 The host side is `_apps/noticeboard/index.php` (one request at a time, uploads included, because each spends the form
 token). Field rules and the shape of a notice live once, in `_core/NoticeboardPosters.php`.
