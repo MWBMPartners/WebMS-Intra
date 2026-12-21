@@ -75,6 +75,13 @@ if ($isPost === true) {
         header('Location: ' . $here . ($pid > 0 ? (str_contains($here, '?') ? '&' : '?') . 'notice=' . $pid : ''));
         exit;
     }
+    // 🚦 The rule and the limit come BEFORE any file is stored (#1257 B4 fix 9): a refusal leaves no file behind.
+    $notNow = NoticeboardSuggestions::whyNotSendNow($mysqli, $userId, $siteId, $board);
+    if ($notNow !== '') {
+        NoticeboardManage::flash($notNow, 'danger');
+        header('Location: ' . $here);
+        exit;
+    }
     $upload  = $_FILES['media'] ?? null;
     $hasFile = is_array($upload) === true && (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
     if ($hasFile === true && $judged['hasVideoLink'] === true) {
@@ -172,10 +179,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
         <div class="mb-3"><label class="form-label" for="sg-link">A web link (optional)</label><input class="form-control" type="url" id="sg-link" name="link" value="<?php echo $esc($val('link')); ?>"></div>
         <div class="mb-3"><label class="form-label" for="sg-det">Details</label><textarea class="form-control" id="sg-det" name="details" rows="4" maxlength="2000"><?php echo $esc($val('details')); ?></textarea></div>
-        <div class="mb-3"><label class="form-label" for="sg-file">A picture or video (optional)</label><input class="form-control" type="file" id="sg-file" name="media" accept="image/*,video/mp4,video/webm">
+        <div class="mb-3"><label class="form-label" for="sg-file">A picture (optional)</label><input class="form-control" type="file" id="sg-file" name="media" accept="image/*">
             <div class="form-text">Only you and the managers see it until the notice is approved. Hidden details such as where a photo was taken are removed from the picture shown on the board.</div></div>
         <div class="mb-3"><label class="form-label" for="sg-alt">Describe the picture for people who cannot see it</label><input class="form-control" id="sg-alt" name="altText" maxlength="255" value="<?php echo $esc($val('altText')); ?>"></div>
-        <div class="mb-3"><label class="form-label" for="sg-vid">Or a YouTube or Vimeo link</label><input class="form-control" id="sg-vid" name="video" value="<?php echo $esc($val('mediaType') === 'video' ? $val('mediaUrl') : ''); ?>"></div>
+        <div class="mb-3"><label class="form-label" for="sg-vid">Or a YouTube or Vimeo video link</label><input class="form-control" id="sg-vid" name="video" value="<?php echo $esc($val('mediaType') === 'video' ? $val('mediaUrl') : ''); ?>"></div>
         <?php if ($edit !== null): ?>
         <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="sg-rm" name="mediaChoice" value="remove"><label class="form-check-label" for="sg-rm">Take off the picture I sent before</label></div>
         <?php endif; ?>

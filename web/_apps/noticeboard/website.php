@@ -64,6 +64,42 @@ $mayEdit = PublicWebsite::mayPublish($mysqli, $userId, $siteId);
 $esc     = static fn (?string $v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $today   = date('Y-m-d'); // the organisation's calendar: start-up sets PHP's zone to it
 
+// 🔒 #1257 B4 fix 1: WHICH notices this person may see on this page, and so change. The route needs only a sign-in, so the page itself decides:
+//    - a member's unfinished SUGGESTION is never listed or changeable here (it is not a notice yet, and it is private to its sender and the
+//      board's managers) — even for somebody who may choose what is on the website;
+//    - a notice of a board the person MANAGES is listed (drafts included);
+//    - anything else only while it is live-able to every member: not a draft, on a board open to every member and not archived.
+//    A board's own restricted audience, drafts and other boards' suggestions therefore never reach somebody who could not open them.
+$boardsById = [];
+$manageIds  = [];
+$ready      = NoticeboardBoards::ready($mysqli) === true;
+$withSuggest = $ready === true && \Portal\Core\NoticeboardSuggestions::ready($mysqli) === true;   // suggestState exists after migration 501
+if ($ready === true) {
+    foreach (\Portal\Core\NoticeboardManage::allBoardsWithArchived($mysqli, $siteId) as $b) {
+        $boardsById[(int) $b['boardID']] = $b;
+    }
+    foreach (NoticeboardBoards::manageableBy($mysqli, $userId, $siteId) as $b) {
+        $manageIds[(int) $b['boardID']] = true;
+    }
+}
+$defaultBoardForPage = $ready === true ? (int) NoticeboardBoards::defaultBoardId($mysqli, $siteId) : 0;
+/** May this person see (and so change the website ticks of) this notice row? Needs boardID, isDraft and suggestState. */
+$maySeeNotice = static function (array $r) use ($boardsById, $manageIds, $defaultBoardForPage, $ready): bool {
+    if ($ready === false) {
+        return true;   // before migration 496 there are no boards, drafts or suggestions to hide
+    }
+    if (($r['suggestState'] ?? null) !== null && $r['suggestState'] !== '') {
+        return false;
+    }
+    $bid = ($r['boardID'] ?? null) === null ? $defaultBoardForPage : (int) $r['boardID'];
+    if (isset($manageIds[$bid]) === true) {
+        return true;
+    }
+    $b = $boardsById[$bid] ?? null;
+
+    return $b !== null && (int) $r['isDraft'] === 0 && (int) $b['isArchived'] === 0 && (string) $b['audience'] === 'members';
+};
+
 // =============================================================================
 // 💾 Saving one poster's website fields
 // =============================================================================
@@ -95,14 +131,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $mysqli->begin_transaction();
     try {
         $stmt = $mysqli->prepare(
-            'SELECT `posterID`, `title`, `showOnWebsite`, `websiteFrom`, `websiteUntil` FROM `tblNoticeboardPosters` '
+            'SELECT `posterID`, `title`, `showOnWebsite`, `websiteFrom`, `websiteUntil`' . ($ready === true ? ', `boardID`, `isDraft`' . ($withSuggest === true ? ', `suggestState`' : '') : '') . ' FROM `tblNoticeboardPosters` '
             . 'WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 FOR UPDATE'
         );
         $stmt->bind_param('ii', $posterId, $siteId);
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-        if ($row === null) {
+        // Somebody who could not see this notice here gets the same answer as for one that does not exist.
+        if ($row === null || $maySeeNotice($row) === false) {
             $mysqli->rollback();
             $finish('That poster could not be found on this noticeboard. Nothing was changed.', 'danger');
         }
@@ -155,7 +192,7 @@ $richColumns = NoticeboardBoards::ready($mysqli) === true;   // #1257: the sched
 $orgZone     = Site::timezone($siteId);
 $stmt = $mysqli->prepare(
     'SELECT `posterID`, `title`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil`'
-    . ($richColumns === true ? ', `boardID`, `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`, `eventID`' : '') . ' '
+    . ($richColumns === true ? ', `boardID`, `endTime`, `isAllDay`, `scheduleRule`, `isDraft`, `isFallback`, `eventID`' . ($withSuggest === true ? ', `suggestState`' : '') : '') . ' '
     . 'FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 $stmt->bind_param('i', $siteId);
@@ -165,6 +202,7 @@ while ($r = $res->fetch_assoc()) {
     $posters[] = $r;
 }
 $stmt->close();
+$posters = $richColumns === true ? array_values(array_filter($posters, $maySeeNotice)) : $posters;
 // 🔒 #1257 PE: a notice built from an event the board's audience may not see is not listed (counted in a note).
 $unseenByAudience = NoticeboardEvents::forBoardAudience($mysqli, $siteId, $posters);
 $posters          = $unseenByAudience['rows'];

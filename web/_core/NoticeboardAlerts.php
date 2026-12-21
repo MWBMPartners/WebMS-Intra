@@ -70,6 +70,8 @@ final class NoticeboardAlerts
     public const PUSH_SECONDS = 86400;
     /** More new notices than this on one board in one pass are pushed as ONE message with a number. */
     public const MAX_SINGLE_PUSHES = 5;
+    /** How many notices of one board one sweep looks at, per kind (still-to-do, and done for the coming-up list). A test lowers it. */
+    public static int $rowLimit = 500;
     /** How many days ahead the round-up looks. */
     public const LOOK_AHEAD_DAYS = 14;
     public const MAX_LISTED = 20;
@@ -456,6 +458,7 @@ final class NoticeboardAlerts
             }
             try {
                 $live = self::liveNotices($db, $siteId, $board, $zone, $nowLocal, $defaultBoardId);
+                $live = self::reopenBackfilled($db, $siteId, $live, $zone);
                 // 1) first seen live: marked for every notice, opted in or not.
                 foreach ($live as $i => $row) {
                     if ($row['alertedAt'] === null) {
@@ -497,16 +500,76 @@ final class NoticeboardAlerts
     private static function liveNotices(\mysqli $db, int $siteId, array $board, string $zone, string $nowLocal, ?int $defaultBoardId): array
     {
         $bw   = NoticeboardBoards::boardWhere('', $board);
+        $cols = NoticeboardPosters::columnsFor($db) . ', `alertedAt`, `pushedAt`';
+        $base = 'SELECT ' . $cols . ' FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 AND `isDraft` = 0 AND `suggestState` IS NULL' . $bw['sql'];
+        $lim  = max(1, self::$rowLimit);
+
+        // 1) What STILL NEEDS ATTENTION first, newest first: not yet marked or pushed, or marked before its own show-from day (the upgrade's
+        //    backfill, see `reopenBackfilled()`; `DATE(alertedAt) <= showFrom` is a safe superset, the exact test is made in PHP). A once-only
+        //    notice whose day was before yesterday is over and is left out, so old ended rows never fill the batch and starve newer ones.
+        //    #1257 B4 fix 3: this used to be ONE query ordered by id with LIMIT 500 over every notice, so past 500 notices the newer ones were
+        //    never marked, pushed or rounded up. Anything left over by the limit is picked up by the next sweep.
+        $yesterday = (new \DateTimeImmutable(substr($nowLocal, 0, 10), new \DateTimeZone('UTC')))->modify('-1 day')->format('Y-m-d');
         $stmt = $db->prepare(
-            'SELECT ' . NoticeboardPosters::columnsFor($db) . ', `alertedAt`, `pushedAt` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 AND `isDraft` = 0 '
-            . 'AND `suggestState` IS NULL' . $bw['sql'] . ' ORDER BY `posterID` LIMIT 500'
+            $base . ' AND (`alertedAt` IS NULL OR `pushedAt` IS NULL OR (`showFrom` IS NOT NULL AND DATE(`alertedAt`) <= `showFrom`)) '
+            . "AND (`scheduleType` <> 'once' OR `eventDate` IS NULL OR `eventDate` >= ?) ORDER BY `posterID` DESC LIMIT " . $lim
         );
-        $stmt->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
+        $stmt->bind_param('i' . $bw['types'] . 's', $siteId, ...[...$bw['params'], $yesterday]);
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+        $seen = [];
+        foreach ($rows as $r) {
+            $seen[(int) $r['posterID']] = true;
+        }
+        // 2) Then what is already done, newest first: only needed for the round-up's "coming up soon" list.
+        $stmt = $db->prepare($base . ' AND `alertedAt` IS NOT NULL AND `pushedAt` IS NOT NULL ORDER BY `posterID` DESC LIMIT ' . $lim);
+        $stmt->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
+        $stmt->execute();
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+            if (isset($seen[(int) $r['posterID']]) === false) {
+                $rows[] = $r;
+            }
+        }
+        $stmt->close();
+        usort($rows, static fn (array $a, array $b): int => (int) $a['posterID'] <=> (int) $b['posterID']);
 
         return NoticeboardSchedule::liveRows($rows, $zone, NoticeboardSchedule::VIEW_READER, ', ', $nowLocal, $defaultBoardId);
+    }
+
+    /**
+     * 🔁 #1257 B4 fix 5. Migration 501 marked EVERY existing notice as already alerted and pushed, including ones scheduled to appear
+     * LATER (`showFrom` in the future); left alone those would never be announced. A notice cannot be marked before it is live, so a mark
+     * whose local day is EARLIER than the notice's own show-from day can only be that backfill: it is cleared (one conditional UPDATE) and
+     * the notice is announced as new when it appears. No schema change; a notice with no show-from day is untouched.
+     *
+     * @param list<array<string,mixed>> $live
+     * @return list<array<string,mixed>> `$live` with the cleared marks reflected.
+     */
+    private static function reopenBackfilled(\mysqli $db, int $siteId, array $live, string $zone): array
+    {
+        foreach ($live as $i => $row) {
+            $from = (string) ($row['showFrom'] ?? '');
+            if ($from === '' || $row['alertedAt'] === null) {
+                continue;
+            }
+            $markedDay = (new \DateTimeImmutable((string) $row['alertedAt'], new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone($zone))->format('Y-m-d');
+            if (strcmp($markedDay, $from) >= 0) {
+                continue;
+            }
+            $m   = $db->prepare('UPDATE `tblNoticeboardPosters` SET `alertedAt` = NULL, `pushedAt` = NULL WHERE `posterID` = ? AND `siteID` = ? AND `alertedAt` = ?');
+            $pid = (int) $row['posterID'];
+            $at  = (string) $row['alertedAt'];
+            $m->bind_param('iis', $pid, $siteId, $at);
+            $m->execute();
+            if ($m->affected_rows === 1) {
+                $live[$i]['alertedAt'] = null;
+                $live[$i]['pushedAt']  = null;
+            }
+            $m->close();
+        }
+
+        return $live;
     }
 
     /**
@@ -558,21 +621,32 @@ final class NoticeboardAlerts
             }
             WebPush::sendToChannel($siteId, self::CHANNEL, $payload, self::PUSH_SECONDS, 'normal', $tag, null, $to);
         };
-        if (count($claimed) > self::MAX_SINGLE_PUSHES) {
-            $send(['title' => count($claimed) . ' new notices on ' . (string) $board['name'], 'body' => '', 'url' => $path, 'tag' => 'noticeboard-' . $boardId], $may, 'noticeboard-' . $boardId);
-
-            return count($claimed);
+        // 🔒 #1257 B4 fix 6: what each person may SEE is asked first, so a message never counts or names a notice they cannot open
+        //    (a notice built from an event their board audience may not see). A person who may see more than MAX_SINGLE_PUSHES gets ONE
+        //    message worded with THEIR OWN count; people with the same count share one send.
+        $perNotice = [];
+        $bigCounts = [];
+        foreach ($may as $uid) {
+            $mine = NoticeboardEvents::visibleTo($db, $uid, $siteId, $claimed);
+            if ($mine === []) {
+                continue;
+            }
+            if (count($mine) > self::MAX_SINGLE_PUSHES) {
+                $bigCounts[count($mine)][] = $uid;
+                continue;
+            }
+            foreach ($mine as $row) {
+                $perNotice[(int) $row['posterID']][] = $uid;
+            }
+        }
+        foreach ($bigCounts as $n => $to) {
+            $send(['title' => $n . ' new notices on ' . (string) $board['name'], 'body' => '', 'url' => $path, 'tag' => 'noticeboard-' . $boardId], $to, 'noticeboard-' . $boardId);
         }
         foreach ($claimed as $row) {
-            $to = [];
-            foreach ($may as $uid) {
-                if (NoticeboardEvents::visibleTo($db, $uid, $siteId, [$row]) !== []) {
-                    $to[] = $uid;
-                }
-            }
-            if ($to !== []) {
+            $pid = (int) $row['posterID'];
+            if (isset($perNotice[$pid]) === true) {
                 // The notice's title and nothing else: the words can appear on a locked screen.
-                $send(['title' => (string) $row['title'], 'body' => '', 'url' => $path, 'tag' => 'noticeboard-' . (int) $row['posterID']], $to, 'noticeboard-' . (int) $row['posterID']);
+                $send(['title' => (string) $row['title'], 'body' => '', 'url' => $path, 'tag' => 'noticeboard-' . $pid], $perNotice[$pid], 'noticeboard-' . $pid);
             }
         }
 

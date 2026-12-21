@@ -547,6 +547,10 @@ final class NoticeboardManage
             if ($row === null) {
                 return ['ok' => false, 'message' => 'That notice is not on this board (it may have been removed).'];
             }
+            // 🔒 #1257 B4 fix 1: a member's unfinished suggestion is not a notice yet, so it cannot be put on the website.
+            if ($on === true && NoticeboardSuggestions::isSuggestion($db, $siteId, $posterId) === true) {
+                return ['ok' => false, 'message' => NoticeboardSuggestions::approveElsewhereWords()];
+            }
             // 🔒 #1257 (P5): only a notice of a board open to EVERY member may be put on the public website.
             //    Switching OFF is always allowed. Judged on the board row read under this transaction's lock.
             if ($on === true && (string) $board['audience'] !== 'members') {

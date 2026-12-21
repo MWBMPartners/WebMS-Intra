@@ -468,9 +468,11 @@ $payload = [
                 'SELECT `boardID`, `siteID`, `weeklyEmail`, `pushOnLive`, `roundupDay`, `createdAtUtc` FROM `tblNoticeboardAlerts` WHERE `userID` = ?'
             )
             : [],
+        // A suggestion a manager REMOVED is still listed (marked `removedByManager` = 1): the row keeps the member's words until
+        // an erasure empties it, so their copy of what we hold must show it (#1257 B4 fix 7).
         'noticesYouSuggested' => (($mysqli->query("SHOW COLUMNS FROM `tblNoticeboardPosters` LIKE 'suggestedByID'")->num_rows ?? 0) > 0)
             ? $fetchUserRows(
-                'SELECT `boardID`, `siteID`, `title`, `details`, `location`, `suggestState`, `suggestNote`, `createdAt` FROM `tblNoticeboardPosters` WHERE `suggestedByID` = ? AND `isDeleted` = 0'
+                'SELECT `boardID`, `siteID`, `title`, `details`, `location`, `suggestState`, `suggestNote`, `createdAt`, `isDeleted` AS `removedByManager` FROM `tblNoticeboardPosters` WHERE `suggestedByID` = ?'
             )
             : [],
         // 🖊️ A role key migration 202 could not place automatically on a

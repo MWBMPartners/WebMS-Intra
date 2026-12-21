@@ -487,7 +487,13 @@ final class NoticeboardSuggestions
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
         $mime  = $finfo === false ? false : finfo_file($finfo, $tmp);
         if ($mime === false || isset(self::ALLOWED_MIME_EXT[$mime]) === false) {
-            return $fail('That kind of file cannot be shown on a noticeboard. Use a picture (PNG, JPEG, GIF or WebP) or a short video (MP4 or WebM).');
+            return $fail('That kind of file cannot be shown on a noticeboard. Use a picture (PNG, JPEG, GIF or WebP).');
+        }
+        // 🎞️ #1257 B4 fix 2: a VIDEO file is refused. The portal cannot remove the place a video was filmed (ImageClean keeps video
+        //    files as sent), and an approved suggestion is public. A YouTube or Vimeo LINK still works. This is narrower than D-281's
+        //    "a picture or video"; the owner is told.
+        if (str_starts_with((string) $mime, 'video/') === true) {
+            return $fail('A video file cannot be sent with a suggestion, because it can carry the place it was filmed. Send a picture, or paste a YouTube or Vimeo link instead.');
         }
         $stored = bin2hex(random_bytes(16)) . '.' . self::ALLOWED_MIME_EXT[$mime];
         $dir    = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'noticeboard';
@@ -513,6 +519,36 @@ final class NoticeboardSuggestions
             'mediaType' => str_starts_with($mime, 'video/') === true ? 'video' : 'image',
             'note' => $put['status'] === ImageClean::CLEANED ? 'Hidden details were removed from your picture.' : (string) $put['reason'],
         ];
+    }
+
+    /**
+     * 🚦 #1257 B4 fix 9: why this person cannot send a suggestion NOW — the rule, or the limit of suggestions waiting — asked by the
+     * page BEFORE any file is stored, so a refusal leaves nothing behind. `submit()` asks both again under the board's lock.
+     *
+     * @param array<string,mixed>|null $board
+     */
+    public static function whyNotSendNow(\mysqli $db, int $userId, int $siteId, ?array $board): string
+    {
+        $why = self::whyNotPropose($db, $userId, $siteId, $board);
+        if ($why !== '' || $board === null) {
+            return $why;
+        }
+        $bw  = NoticeboardBoards::boardWhere('', $board);
+        $cnt = $db->prepare(
+            "SELECT COUNT(*) AS n FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 AND `suggestedByID` = ? AND `suggestState` = 'waiting'" . $bw['sql']
+        );
+        $cnt->bind_param('ii' . $bw['types'], $siteId, $userId, ...$bw['params']);
+        $cnt->execute();
+        $waiting = (int) $cnt->get_result()->fetch_assoc()['n'];
+        $cnt->close();
+
+        return $waiting >= self::MAX_WAITING ? self::tooManyWords() : '';
+    }
+
+    /** The one sentence for "too many waiting". */
+    public static function tooManyWords(): string
+    {
+        return 'You already have ' . self::MAX_WAITING . ' suggestions waiting on this noticeboard. Wait for a decision, or withdraw one, before sending another.';
     }
 
     /** Delete a stored file and its private original. Best effort: a missing file is the ordinary case. */
@@ -623,7 +659,7 @@ final class NoticeboardSuggestions
             if ($waiting >= self::MAX_WAITING) {
                 $db->rollback();
 
-                return ['ok' => false, 'message' => 'You already have ' . self::MAX_WAITING . ' suggestions waiting on this noticeboard. Wait for a decision, or withdraw one, before sending another.', 'status' => 422];
+                return ['ok' => false, 'message' => self::tooManyWords(), 'status' => 422];
             }
 
             $replaced = '';
@@ -977,7 +1013,9 @@ final class NoticeboardSuggestions
     // =========================================================================
 
     /**
-     * E-mail the managers of a board that a suggestion is waiting. ONCE per submission: the claim is one conditional UPDATE on
+     * E-mail the managers of a board that a suggestion is waiting. The mark `suggestMailedAt` is written BEFORE anything is sent, on purpose
+     * (leans to "never twice"): if the mail service then fails, that suggestion's e-mail is not retried — managers still see it
+     * waiting on the Suggestions page. ONCE per submission: the claim is one conditional UPDATE on
      * `suggestMailedAt`, so two presses cannot send it twice and sending it again after a return sends a fresh one. The message names
      * no member and holds nothing the member typed. NEVER THROWS: the suggest page must not fail because of a mail fault.
      *
