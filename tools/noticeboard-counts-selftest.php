@@ -391,14 +391,15 @@ $pid  = $mkPoster($siteId, 'Counted ' . $tag);
 $pidS = 'p' . $pid;
 $b1 = $post(['poster' => $pidS, 'kind' => 'open']);
 check('B1 an opening is counted (200, counted)', [$b1['status'], $b1['json']['data']['counted'] ?? null], [200, true]);
-$post(['poster' => $pidS, 'kind' => 'open']);
+$b1b = $post(['poster' => $pidS, 'kind' => 'open']);
+check('B1b the SAME session repeating the same look within a minute is quietly not counted (200, counted false)', [$b1b['status'], $b1b['json']['data']['counted'] ?? null], [200, false]);
 $post(['poster' => $pidS, 'kind' => 'link']);
 $post(['poster' => $pidS, 'kind' => 'ics']);
 $rows = [];
 $rs = $db->query("SELECT `kind`, `total` FROM `tblNoticeboardCounts` WHERE `posterID` = {$pid} ORDER BY `kind`");
 while ($row = $rs->fetch_assoc()) { $rows[(string) $row['kind']] = (int) $row['total']; }
 ksort($rows);
-check('B2 two openings, one link and one calendar file make 2, 1 and 1 (one row per day and kind)', $rows, ['ics' => 1, 'link' => 1, 'open' => 2]);
+check('B2 two openings sent, one counted; one link and one calendar file: 1, 1 and 1 (one row per day and kind)', $rows, ['ics' => 1, 'link' => 1, 'open' => 1]);
 $today = (new DateTimeImmutable('now', new DateTimeZone((string) $db->query("SELECT `timezone` FROM `tblSites` WHERE `siteID` = {$siteId}")->fetch_assoc()['timezone'])))->format('Y-m-d');
 check('B3 the day is the organisation\'s own calendar day', (int) $db->query("SELECT COUNT(*) AS c FROM `tblNoticeboardCounts` WHERE `posterID` = {$pid} AND `day` = '{$today}'")->fetch_assoc()['c'], 3);
 check('B4 the count belongs to the notice\'s organisation', (int) $db->query("SELECT COUNT(DISTINCT `siteID`) AS c FROM `tblNoticeboardCounts` WHERE `posterID` = {$pid} AND `siteID` = {$siteId}")->fetch_assoc()['c'], 1);
@@ -432,9 +433,9 @@ $ks = $db->prepare("INSERT INTO `tblApiKeys` (`siteID`, `name`, `keyHash`, `keyP
 $kh = hash('sha256', $plain); $kp = substr($plain, 0, 9);
 $ks->bind_param('iss', $siteId, $kh, $kp); $ks->execute(); $ks->close();
 $c8 = $post(['poster' => $pidS, 'kind' => 'open'], ['Content-Type: application/json', 'Authorization: Bearer ' . $plain]);
-check('C8 an API key counts nothing (404)', [$c8['status'], $cnt("`posterID` = {$pid}")], [404, 4]);
+check('C8 an API key counts nothing (404)', [$c8['status'], $cnt("`posterID` = {$pid}")], [404, 3]);
 $c9 = $http('POST', '/api/noticeboard/count', [], [], false);
-check('C9 a request with no sign-in and no form token counts nothing', [$c9['status'] >= 400, $cnt("`posterID` = {$pid}")], [true, 4]);
+check('C9 a request with no sign-in and no form token counts nothing', [$c9['status'] >= 400, $cnt("`posterID` = {$pid}")], [true, 3]);
 $c10 = $http('GET', '/api/noticeboard/count');
 check('C10 a GET is refused', $c10['status'] >= 400, true);
 check('C11 none of those refusals wrote a row anywhere', $cnt(), $total);
@@ -448,11 +449,48 @@ $dayStored = (string) ($db->query("SELECT `day` FROM `tblNoticeboardCounts` WHER
 check('D1 an organisation in Auckland has its count put on Auckland\'s date, not the server\'s', [$d1['status'], $dayStored], [200, $nz]);
 $db->query("UPDATE `tblSites` SET `timezone` = 'Pacific/Pago_Pago' WHERE `siteID` = {$siteId}");
 $west = (new DateTimeImmutable('now', new DateTimeZone('Pacific/Pago_Pago')))->format('Y-m-d');
-$db->query("DELETE FROM `tblNoticeboardCounts` WHERE `posterID` = {$dpid}");
-$post(['poster' => 'p' . $dpid, 'kind' => 'open']);
-check('D2 and one on the far side of the date line has THAT date', (string) ($db->query("SELECT `day` FROM `tblNoticeboardCounts` WHERE `posterID` = {$dpid}")->fetch_assoc()['day'] ?? ''), $west);
+$dpid2 = $mkPoster($siteId, 'Day west ' . $tag);
+$post(['poster' => 'p' . $dpid2, 'kind' => 'open']);
+check('D2 and one on the far side of the date line has THAT date', (string) ($db->query("SELECT `day` FROM `tblNoticeboardCounts` WHERE `posterID` = {$dpid2}")->fetch_assoc()['day'] ?? ''), $west);
 $db->query("UPDATE `tblSites` SET `timezone` = 'UTC' WHERE `siteID` = {$siteId}");
 $today = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d');
+
+echo "D3. A calendar file the portal serves is counted ONCE, by the portal alone\n";
+$icsPid = $mkPoster($siteId, 'Dated ' . $tag, "`scheduleType` = 'once', `eventDate` = '2099-03-01', `eventTime` = '19:00:00'");
+$beforeIcs = $cnt("`posterID` = {$icsPid} AND `kind` = 'ics'");
+$icsGet = $http('GET', '/noticeboard/ics?notice=p' . $icsPid);
+check('D3a the member gets the calendar file', [$icsGet['status'], str_contains($icsGet['body'], 'BEGIN:VCALENDAR')], [200, true]);
+check('D3b following that link leaves exactly one more on the day\'s calendar total (the page sends no second beacon: browser test T8)', $cnt("`posterID` = {$icsPid} AND `kind` = 'ics'") - $beforeIcs, 1);
+
+echo "D4. The once-a-minute allowance belongs to a session, and forgets after the minute\n";
+$throttleProbe = static function (string $code): string {
+    $php = escapeshellarg(PHP_BINARY);
+    $tmp = sys_get_temp_dir();
+    return trim((string) shell_exec($php . ' -d session.save_path=' . escapeshellarg($tmp) . ' -r ' . escapeshellarg($code) . ' 2>&1'));
+};
+$probeCode = 'require ' . var_export($repo . '/web/_core/NoticeboardCountThrottle.php', true) . ';
+use Portal\Core\NoticeboardCountThrottle as T; session_start(); $o = [];
+$o[] = T::allow(7, "open", 1000) ? "y" : "n";
+$o[] = T::allow(7, "open", 1030) ? "y" : "n";
+$o[] = T::allow(7, "link", 1030) ? "y" : "n";
+$o[] = T::allow(8, "open", 1030) ? "y" : "n";
+$o[] = T::allow(7, "open", 1061) ? "y" : "n";
+for ($i = 0; $i < 300; $i++) { T::allow(1000 + $i, "open", 5000); }
+$o[] = T::allow(1, "open", 5100) ? "y" : "n";
+$o[] = (string) count($_SESSION["noticeboardCountSeen"]);
+echo implode(",", $o);';
+check('D4 same look again: no; another kind: yes; another notice: yes; after the minute: yes; old entries are forgotten (list does not grow)', $throttleProbe($probeCode), 'y,n,y,y,y,y,1');
+check('D4b the throttle is not part of the counting path: it passes nothing about the session to the count', [
+    str_contains((string) file_get_contents($repo . '/web/_core/NoticeboardCounts.php'), 'Throttle'),
+    str_contains((string) file_get_contents($repo . '/web/_core/NoticeboardCountThrottle.php'), 'NoticeboardCounts::'),
+], [false, false]);
+
+echo "D5. The clear-out's sentence on Admin, Maintenance, Retention\n";
+$ret = (string) file_get_contents($repo . '/web/_apps/admin/maintenance/retention.php');
+check('D5 a failed totals clear-out (-1) is worded as "could not be checked" and is never printed as a number', [
+    str_contains($ret, "old noticeboard view totals could NOT be checked this time"),
+    preg_match('/\(int\) \(\$result\[\'noticeCountsDeleted\'\] \?\? 0\) >= 0/', $ret),
+], [true, 1]);
 
 echo "E. A removed notice's own count is kept out of the managers' board but the row cascades with the notice\n";
 $cascade = $mkPoster($siteId, 'Cascade ' . $tag);

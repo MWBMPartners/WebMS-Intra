@@ -120,32 +120,6 @@ final class NoticeboardCounts
     }
 
     /**
-     * Count one look, but only when the notice is a LIVE one of this organisation (not removed, not a draft,
-     * not a member's waiting suggestion). For the places that have no board or reader to ask (the file
-     * downloads and the public door): they have already decided the notice may be shown to this person.
-     */
-    public static function bumpLive(\mysqli $db, int $siteId, int $posterId, string $kind): bool
-    {
-        try {
-            if (self::ready($db) === false) {
-                return false;
-            }
-            $stmt = $db->prepare('SELECT 1 FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `isDraft` = 0 LIMIT 1');
-            if ($stmt === false) {
-                return false;
-            }
-            $stmt->bind_param('ii', $posterId, $siteId);
-            $stmt->execute();
-            $there = $stmt->get_result()->fetch_row() !== null;
-            $stmt->close();
-        } catch (\Throwable) {
-            return false;
-        }
-
-        return $there === true && self::bump($db, $siteId, $posterId, $kind);
-    }
-
-    /**
      * Whether a signed-in person (or a key, with `$viewerId` 0) sees this notice on this board RIGHT NOW as an
      * ordinary reader: the same rule `api/noticeboard/list` applies to a reader (the board is open to them, the
      * notice is on it and live, not a draft, not a waiting suggestion, inside its days, and an event-built

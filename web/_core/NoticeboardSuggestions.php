@@ -916,8 +916,15 @@ final class NoticeboardSuggestions
             if ((int) $row['revision'] !== $revision) {
                 return ['ok' => false, 'message' => 'The member changed that suggestion since you opened this page. Open the list again.'];
             }
-            if ($locationAccepted === false && self::hiddenDetailsOf($row)['hasLocation'] === true) {
-                return ['ok' => false, 'message' => 'This video holds the place it was filmed. Tick "I understand the filming location will be public" to approve it, or send it back.'];
+            if ($locationAccepted === false) {
+                $hid = self::hiddenDetailsOf($row);
+                if ($hid['hasLocation'] === true) {
+                    return ['ok' => false, 'message' => 'This video holds the place it was filmed. Tick "I understand the filming location will be public" to approve it, or send it back.'];
+                }
+                if ($hid['needsTick'] === true) {
+                    // 📍 A video whose details could not be fully read cannot be ruled out as holding a place: same tick, plain words.
+                    return ['ok' => false, 'message' => 'This video could not be fully read, so it may hold a filming location. Approving makes whatever it holds public. Tick "I understand what this video holds will be public" to approve it, or send it back.'];
+                }
             }
             $next = $db->prepare('SELECT COALESCE(MAX(`sortOrder`), 0) + 1 AS `n` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0' . $bw['sql']);
             $next->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
@@ -1016,11 +1023,15 @@ final class NoticeboardSuggestions
      * `readable` false. Never throws.
      *
      * @param array<string,mixed> $row A suggestion row holding `mediaType` and `mediaUrl`.
-     * @return array{isVideoFile:bool, hasLocation:bool, meta:array<string,mixed>|null, stored:string}
+     * `needsTick` is true when the manager must tick before approving: a place was FOUND (`hasLocation`), or the file could not be
+     * fully read (`readable` false: too large a header, cut short, not an MP4/MOV, missing), because then a place cannot be ruled out.
+     * A picture, a link, and a video read in full with no place need none.
+     *
+     * @return array{isVideoFile:bool, hasLocation:bool, needsTick:bool, meta:array<string,mixed>|null, stored:string}
      */
     public static function hiddenDetailsOf(array $row): array
     {
-        $none = ['isVideoFile' => false, 'hasLocation' => false, 'meta' => null, 'stored' => ''];
+        $none = ['isVideoFile' => false, 'hasLocation' => false, 'needsTick' => false, 'meta' => null, 'stored' => ''];
         if ((string) ($row['mediaType'] ?? '') !== 'video') {
             return $none;
         }
@@ -1030,7 +1041,11 @@ final class NoticeboardSuggestions
         }
         $meta = VideoMetadata::read(PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'noticeboard' . DIRECTORY_SEPARATOR . $stored);
 
-        return ['isVideoFile' => true, 'hasLocation' => $meta['hasLocation'] === true, 'meta' => $meta, 'stored' => $stored];
+        return [
+            'isVideoFile' => true, 'hasLocation' => $meta['hasLocation'] === true,
+            'needsTick'   => $meta['hasLocation'] === true || $meta['readable'] !== true,
+            'meta'        => $meta, 'stored' => $stored,
+        ];
     }
 
     // =========================================================================

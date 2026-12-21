@@ -561,7 +561,9 @@ final class PublicDoor
                     self::notFound();
                 }
                 // 🔢 #1257 (B3, D-279): one more on today's calendar-and-PDF downloads. A number only; nobody is recorded.
-                if ($method === 'GET') {
+                //    NOT on a test copy: a tester's looks must never add to the live totals (the one rule is `$testCopy`, from
+                //    `PublicWebsiteSetup::testCopyDoorRule()`, and it is true for testers-only, kept-out-of-search and ungated copies alike).
+                if ($method === 'GET' && $testCopy === false) {
                     NoticeboardCounts::bump($db, $siteId, $noticeId, 'ics');
                 }
                 self::sendDataHeaders($type, $testCopy, $testersOnly);
@@ -588,8 +590,11 @@ final class PublicDoor
             // 🔢 #1257 (B3, D-279): count this look, here on the server as the page is drawn (never from a script: the page runs
             //    none). `?via=qr` is the mark on the address a QR code carries, so a scan is counted apart from a page view.
             //    Only the day's total changes: the address, browser and referrer are not read.
-            if ($method === 'GET') {
-                NoticeboardCounts::bump($db, $siteId, $noticeId, (string) ($_GET['via'] ?? '') === 'qr' ? 'scan' : 'page');
+            //    Not on a test copy (see the download count above). `via` is read only when it is a plain string: `?via[]=x` is an
+            //    array, and casting one to a string writes a warning into the error log for every such request.
+            if ($method === 'GET' && $testCopy === false) {
+                $via = $_GET['via'] ?? '';
+                NoticeboardCounts::bump($db, $siteId, $noticeId, is_string($via) === true && $via === 'qr' ? 'scan' : 'page');
             }
             // A single notice is never framed by another website: 'none' is
             // written here and not asked of the framing list (#1257).

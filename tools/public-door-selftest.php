@@ -2133,11 +2133,36 @@ $icsOf((string) $pShown);
 check('NTC04 downloading its calendar file counts one calendar download', $ntcTotal((int) $pShown, 'ics') - $ntcBefore['ics'], 1);
 $http('HEAD', '/w/' . (string) $doorName($siteA) . '/notice/' . (string) $pShown);
 check('NTC05 a HEAD request (a link checker, a chat preview) counts nothing', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [2, 1]);
+// A page address asked with an array for the mark (`?via[]=x`) is an ordinary page view and writes nothing to the error log.
+$ntcLogBefore = is_file($child . $sep . 'php-errors.log') === true ? (string) file_get_contents($child . $sep . 'php-errors.log') : '';
+$noticePage((string) $pShown . '?via[]=x');
+$ntcLogAfter = is_file($child . $sep . 'php-errors.log') === true ? (string) file_get_contents($child . $sep . 'php-errors.log') : '';
+check('NTC05b an array for the mark is an ordinary page view and logs no PHP warning (the mark is read only when it is a string)',
+    [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], substr($ntcLogAfter, strlen($ntcLogBefore)) === '' || preg_match('/Array to string|Warning|Notice/', substr($ntcLogAfter, strlen($ntcLogBefore))) !== 1], [3, true]);
 $ntcOther = $ntcTotal((int) $pUnticked, 'page') + $ntcTotal((int) $pDeleted, 'page') + $ntcTotal((int) $pB, 'page');
 $noticePage((string) $pUnticked); $noticePage((string) $pDeleted); $noticePage((string) $pB);
 check('NTC06 a notice that is not public here (unticked, removed, another organisation\'s) counts nothing', $ntcTotal((int) $pUnticked, 'page') + $ntcTotal((int) $pDeleted, 'page') + $ntcTotal((int) $pB, 'page'), $ntcOther);
 $ntcWho = $db->query("SELECT COUNT(*) AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblNoticeboardCounts' AND COLUMN_NAME NOT IN ('siteID','posterID','day','kind','total')")->fetch_assoc();
 check('NTC07 the counts table still holds no column besides the organisation, notice, day, kind and total', (int) $ntcWho['c'], 0);
+// A TEST COPY's door must not add to the live totals (a tester's looks are not the congregation's): on alpha, with a signed-in tester
+// (the only way in), the page, a scan and the calendar file leave every total exactly as it was.
+$channel = 'alpha';
+$startServer();
+$waitForServer();
+$ntcJarT = $signIn('tester');
+$ntcCookie = ['cookie' => $cookieOf($ntcJarT)];
+$ntcMark = ['page' => $ntcTotal((int) $pShown, 'page'), 'scan' => $ntcTotal((int) $pShown, 'scan'), 'ics' => $ntcTotal((int) $pShown, 'ics')];
+$ntcT1 = $noticePage((string) $pShown, $ntcCookie);
+$ntcT2 = $noticePage((string) $pShown . '?via=qr', $ntcCookie);
+$ntcT3 = $feedA('notice/' . (string) $pShown . '/calendar.ics', $ntcCookie);
+check('NTC08 on a test copy a tester IS served the notice page and the calendar file (so the next check is not vacuous)', [$ntcT1['status'], $ntcT2['status'], $ntcT3['status']], [200, 200, 200]);
+check('NTC09 ...and none of those looks changed any live total (page, scan or calendar download)',
+    [$ntcTotal((int) $pShown, 'page') - $ntcMark['page'], $ntcTotal((int) $pShown, 'scan') - $ntcMark['scan'], $ntcTotal((int) $pShown, 'ics') - $ntcMark['ics']], [0, 0, 0]);
+$channel = 'prod';
+$startServer();
+$waitForServer();
+$noticePage((string) $pShown);
+check('NTC10 back on the live channel the same page counts again (the test copy rule, not a broken counter, held it back)', $ntcTotal((int) $pShown, 'page') - $ntcMark['page'], 1);
 // One visitor address may ask for only so many PDFs: the portal's own limiter, refused before the notice is looked up so the
 // answer says nothing about which notices exist. Six that reach a notice number were asked above (NTB04); the calendar file is not limited.
 $ntbStatuses = [];

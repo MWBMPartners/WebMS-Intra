@@ -238,5 +238,29 @@ echo "H  make and model are cleaned\n";
 $r = VideoMetadata::read($put('h.mp4', ftyp() . atom('moov', atom('udta', oldText("\xA9mak", "Ac\x00me<script>\x1B[0m" . str_repeat('x', 200))))));
 check('H1 control characters are dropped and the length capped at 60', [str_contains((string) $r['make'], "\x00"), str_contains((string) $r['make'], "\x1B"), strlen((string) $r['make'])], [false, false, 60]);
 
+echo "I  the 3GPP location atom (udta loci)\n";
+function fixed(float $v): string
+{
+    return pack('N', (int) round($v * 65536) & 0xFFFFFFFF);
+}
+function loci(string $name, float $lon, float $lat, bool $utf16 = false): string
+{
+    $n = $utf16 === true ? "\xFE\xFF" . mb_convert_encoding($name, 'UTF-16BE', 'UTF-8') . "\0\0" : $name . "\0";
+
+    return atom('loci', "\0\0\0\0" . pack('n', 0x15C7) . $n . "\x00" . fixed($lon) . fixed($lat) . fixed(0.0) . "\0\0");
+}
+$r = VideoMetadata::read($put('i1.mp4', ftyp() . atom('moov', mvhd($moment, 1000, 5000) . atom('udta', loci('Home', -0.125, 51.5)))));
+check('I1 a loci place is read, west as a minus', [$r['readable'], $r['hasLocation'], $r['latitude'], $r['longitude']], [true, true, 51.5, -0.125]);
+$r = VideoMetadata::read($put('i2.mp4', ftyp() . atom('moov', atom('udta', loci('Café', 2.5, -33.25, true)))));
+check('I2 a UTF-16 place name is stepped over, and the numbers after it are read', [$r['hasLocation'], $r['latitude'], $r['longitude']], [true, -33.25, 2.5]);
+$r = VideoMetadata::read($put('i3.mp4', ftyp() . atom('moov', atom('udta', loci('X', 200.0, 10.0)))));
+check('I3 a longitude out of range records nothing', [$r['readable'], $r['hasLocation']], [true, false]);
+$r = VideoMetadata::read($put('i4.mp4', ftyp() . atom('moov', atom('udta', loci('X', 0.0, 0.0)))));
+check('I4 a place of exactly 0,0 (an empty field) records nothing', $r['hasLocation'], false);
+$r = VideoMetadata::read($put('i5.mp4', ftyp() . atom('moov', atom('udta', atom('loci', "\0\0\0\0\x15\xC7Ho")))));
+check('I5 a cut-short loci atom records nothing and does not throw', [$r['readable'], $r['hasLocation']], [true, false]);
+$r = VideoMetadata::read($put('i6.mp4', ftyp() . atom('moov', atom('udta', atom('loci', "\0\0\0\0\x15\xC7" . str_repeat('A', 40))))));
+check('I6 a name that never ends records nothing and does not throw', [$r['readable'], $r['hasLocation']], [true, false]);
+
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

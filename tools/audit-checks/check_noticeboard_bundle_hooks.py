@@ -165,6 +165,26 @@ def b3_problems(code: str) -> list[str]:
     # 39: a removal is offered an undo only through offerUndo(), called from the successful branch of remove().
     if re.search(r"if\s*\(res && res\.ok\)\s*\{\s*drop\(\);\s*this\.offerUndo\(p,\s*res\.revision\);", code) is None:
         problems.append("bundle: a successful removal no longer offers Undo with the version the removal left")
+    # 44: a file or PDF the portal serves is counted by the portal (ics.php, pdf.php); a beacon on top counted every
+    # download twice. The server-file branch of addToCalendar(), the calendar link's click and the PDF link's click
+    # therefore carry no count call; only the browser-made fallback file does.
+    ac = body_after(code, re.compile(r"^\s*addToCalendar\(sel\)\s*\{", re.M))
+    if ac is None:
+        problems.append("bundle: no addToCalendar(sel) method found")
+    else:
+        server = re.search(r"if\s*\(u\)\s*\{(.*?)return;\s*\}", ac, re.S)
+        if server is None:
+            problems.append("bundle: addToCalendar() no longer has a branch for the portal's own file")
+        elif "count(" in server.group(1):
+            problems.append("bundle: the portal's own calendar file is counted by a beacon as well as by the server (twice)")
+        if ac.count(".count('ics'") != 1:
+            problems.append("bundle: the browser-made calendar file must send exactly one 'ics' beacon")
+    for handler in ("icsClick", "pdfClick"):
+        hm = re.search(handler + r":\s*\(e\)\s*=>\s*\{([^}]*)\}", code)
+        if hm is None:
+            problems.append("bundle: no " + handler + " handler found")
+        elif "count(" in hm.group(1):
+            problems.append("bundle: " + handler + " sends a beacon for a file the portal counts itself (twice)")
     # 42: the host's count is only ever asked, never given anything about the person.
     for m in re.finditer(r"h\.count\(([^)]*)\)", code):
         if m.group(1).replace(" ", "") != "kind,id":
@@ -388,6 +408,10 @@ def self_test() -> int:
     for what, needle in B3_NEEDLES:
         cases.append(("bundle: " + what + " removed", bundle_problems(good_b.replace(needle, "XGONEX")), True))
     cases.append(("bundle: removal no longer offers undo", bundle_problems(good_b.replace("this.offerUndo(p, res.revision);", "")), True))
+    cases.append(("bundle: server calendar file also beacons", bundle_problems(good_b.replace("if (u) { /* WebMS hand-edit (#1257): 44.", "if (u) { this.count('ics', sel.id); /* WebMS hand-edit (#1257): 44.")), True))
+    cases.append(("bundle: calendar link click beacons again", bundle_problems(good_b.replace("icsClick: (e) => { e.stopPropagation();", "icsClick: (e) => { e.stopPropagation(); this.count('ics', sl.id);")), True))
+    cases.append(("bundle: PDF link click beacons again", bundle_problems(good_b.replace("pdfClick: (e) => { e.stopPropagation();", "pdfClick: (e) => { e.stopPropagation(); this.count('ics', sl.id);")), True))
+    cases.append(("bundle: browser-made file no longer beacons", bundle_problems(good_b.replace("URL.revokeObjectURL(o), 5000); this.count('ics', sel.id);", "URL.revokeObjectURL(o), 5000);")), True))
     cases.append(("bundle: host.count is given more", bundle_problems(good_b + "\nh.count(kind, id, navigator.userAgent);\n"), True))
     cases.append(("page: icsUrl missing", page_problems(good_p.replace("icsUrl: function", "icsUrlGone: function")), True))
     cases.append(("page: restorePoster missing", page_problems(good_p.replace("restorePoster: function", "restorePosterGone: function")), True))

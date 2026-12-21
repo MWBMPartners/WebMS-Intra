@@ -787,8 +787,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postedAction !== 'sweep') {
                    // 🗺️ #1037: really deleted, so in the total, so itemised.
                    //    -1 is "could not run", said as such and not as 0.
                    . ($result['geocodeCacheDeleted'] >= 0
-                       ? ', ' . $result['geocodeCacheDeleted'] . ' remembered map answer(s) and ' . (int) ($result['noticeCountsDeleted'] ?? 0) . ' old noticeboard view total(s). '
-                       : '. Remembered map answers could NOT be cleared this time (the reason is in the server\'s error log). ')
+                       ? ', ' . $result['geocodeCacheDeleted'] . ' remembered map answer(s)'
+                       : ', no remembered map answers (that step could NOT run this time; the reason is in the server\'s error log)')
+                   // 📊 #1257 (B3): the noticeboard's old daily view totals have their own wording, and -1 (the step
+                   //    failed) is never printed as a number: it says it could not be checked.
+                   . ((int) ($result['noticeCountsDeleted'] ?? 0) >= 0
+                       ? ' and ' . (int) ($result['noticeCountsDeleted'] ?? 0) . ' old noticeboard view total(s). '
+                       : ', and the old noticeboard view totals could NOT be checked this time (the reason is in the server\'s error log). ')
                    // 🚪 Said as a separate sentence, with the word "emptied"
                    //    rather than "deleted", because nothing was deleted here
                    //    and the difference matters: the check-in rows and every

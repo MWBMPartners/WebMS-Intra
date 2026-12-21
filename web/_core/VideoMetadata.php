@@ -12,7 +12,7 @@
  * a four-byte size and a four-byte name.
  *
  * What it understands (and so what "no hidden details found" really means):
- *   - MP4 and MOV (ISO base media files): the `mvhd` header (creation time, length), the old-style `udta` atoms `©xyz` (place),
+ *   - MP4 and MOV (ISO base media files): the `mvhd` header (creation time, length), the old-style `udta` atoms `©xyz` (place), the 3GPP `loci` (place),
  *     `©mak` (make) and `©mod` (model), and Apple's `meta` / `keys` / `ilst` form (`com.apple.quicktime.location.ISO6709`,
  *     `.make`, `.model`, `.creationdate`).
  *   - WebM and anything else: NOT read. The answer says so; it is never "none exist".
@@ -211,6 +211,9 @@ final class VideoMetadata
                 case "\xA9xyz":
                     self::place(self::oldString($b, $bodyFrom, $bodyTo), $found);
                     break;
+                case 'loci':
+                    self::loci($b, $bodyFrom, $bodyTo, $found);
+                    break;
                 case "\xA9mak":
                     $found['make'] ??= self::clean(self::oldString($b, $bodyFrom, $bodyTo));
                     break;
@@ -367,6 +370,43 @@ final class VideoMetadata
         }
         $found['lat'] = $lat;
         $found['lon'] = $lon;
+    }
+
+    /**
+     * The 3GPP location atom `loci` (inside `udta`): version and flags (4 bytes), language (2), a place NAME ending in a zero byte
+     * (or two, if it starts with a UTF-16 byte-order mark), one role byte, then longitude and latitude as signed 16.16 fixed-point
+     * numbers. Only the two numbers are used. Anything short, out of range or malformed records nothing.
+     *
+     * @param array<string,mixed> $found
+     */
+    private static function loci(string $b, int $from, int $to, array &$found): void
+    {
+        if ($found['lat'] !== null || $to - $from < 6 + 1 + 1 + 8) {
+            return;
+        }
+        $p = $from + 6;
+        if (substr($b, $p, 2) === "\xFE\xFF" || substr($b, $p, 2) === "\xFF\xFE") {
+            while ($p + 2 <= $to && substr($b, $p, 2) !== "\0\0") {
+                $p += 2;
+            }
+            $p += 2;
+        } else {
+            while ($p < $to && $b[$p] !== "\0") {
+                $p++;
+            }
+            $p += 1;
+        }
+        $p += 1;   // the role byte
+        if ($p + 8 > $to) {
+            return;
+        }
+        $lon = (int) unpack('l', pack('l', (int) unpack('N', substr($b, $p, 4))[1]))[1] / 65536.0;
+        $lat = (int) unpack('l', pack('l', (int) unpack('N', substr($b, $p + 4, 4))[1]))[1] / 65536.0;
+        if (abs($lat) > 90.0 || abs($lon) > 180.0 || ($lat === 0.0 && $lon === 0.0)) {
+            return;
+        }
+        $found['lat'] = round($lat, 5);
+        $found['lon'] = round($lon, 5);
     }
 
     /** A make or model: printable characters only, at most 60, or null. */

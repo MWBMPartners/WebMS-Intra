@@ -71,15 +71,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php if (($r['details'] ?? '') !== ''): ?><p style="white-space: pre-line;"><?php echo $esc($r['details']); ?></p><?php endif; ?>
             <?php
             // 📍 B6: for an uploaded VIDEO FILE, what the file itself says about where and when it was filmed (read now, not stored).
-            $hid = $r['suggestState'] === 'waiting' ? NoticeboardSuggestions::hiddenDetailsOf($r) : ['isVideoFile' => false, 'hasLocation' => false, 'meta' => null, 'stored' => ''];
+            $hid = $r['suggestState'] === 'waiting' ? NoticeboardSuggestions::hiddenDetailsOf($r) : ['isVideoFile' => false, 'hasLocation' => false, 'needsTick' => false, 'meta' => null, 'stored' => ''];
             $vm  = $hid['meta'];
             ?>
             <?php if ($hid['isVideoFile'] === true && is_array($vm) === true): ?>
-                <div class="border rounded p-2 mb-2 small <?php echo $hid['hasLocation'] === true ? 'border-warning bg-warning-subtle' : 'bg-body-tertiary'; ?>" data-hidden-details>
+                <div class="border rounded p-2 mb-2 small <?php echo $hid['needsTick'] === true ? 'border-warning bg-warning-subtle' : 'bg-body-tertiary'; ?>" data-hidden-details>
                     <p class="fw-semibold mb-1"><i class="fa-solid fa-circle-info me-1"></i>Hidden details in this video</p>
                     <p class="mb-1"><a href="<?php echo $esc(Site::url('noticeboard/media') . '?f=' . rawurlencode($hid['stored'])); ?>" target="_blank" rel="noopener">Watch the video (opens in a new tab)</a></p>
                     <?php if ($vm['readable'] !== true): ?>
                         <p class="mb-0" data-hidden-none>No hidden details found. <?php echo $esc($vm['reason']); ?> This means none were READ, not that none exist.</p>
+                        <p class="mb-0 mt-1 text-danger fw-semibold" data-hidden-unread-warning>This video could not be fully read, so it may hold a filming location. Approving makes whatever it holds public.</p>
                     <?php else: ?>
                         <ul class="mb-1 ps-3">
                             <?php if ($hid['hasLocation'] === true): ?>
@@ -106,9 +107,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="hidden" name="board" value="<?php echo $boardId; ?>">
                 <input type="hidden" name="posterID" value="<?php echo (int) $r['posterID']; ?>">
                 <input type="hidden" name="revision" value="<?php echo (int) $r['revision']; ?>">
-                <?php if ($hid['hasLocation'] === true): ?>
+                <?php if ($hid['needsTick'] === true): ?>
                     <div class="form-check w-100 small"><input class="form-check-input" type="checkbox" name="locationOk" value="1" id="loc<?php echo (int) $r['posterID']; ?>">
-                        <label class="form-check-label" for="loc<?php echo (int) $r['posterID']; ?>">I understand the filming location will be public</label></div>
+                        <label class="form-check-label" for="loc<?php echo (int) $r['posterID']; ?>"><?php echo $hid['hasLocation'] === true ? 'I understand the filming location will be public' : 'I understand what this video holds will be public'; ?></label></div>
                 <?php endif; ?>
                 <button class="btn btn-success btn-sm" name="action" value="approve" type="submit">Approve</button>
                 <input class="form-control form-control-sm w-auto flex-grow-1" name="note" maxlength="500" placeholder="Why it is sent back (needed)" aria-label="Why it is sent back">

@@ -471,6 +471,9 @@ $vPic   = $suggestWith('PicOnly', 'image', '', $png, 'png');
 $vLink  = $suggestWith('VidLink', 'video', 'https://www.youtube.com/watch?v=abc', null, 'mp4');
 $vSwap  = $suggestWith('VidSwap', 'video', '', $mp4(null), 'mp4');
 $vWord  = $suggestWith('VidWord', 'video', '', $mp4('+10.00000+020.00000/'), 'mp4');
+$vTrunc = $suggestWith('VidTrunc', 'video', '', substr($mp4('+14.00000+024.00000/'), 0, -60), 'mp4');   // header section cut short
+$vBigMoov = $suggestWith('VidBigMoov', 'video', '', $atom('ftyp', 'isom' . pack('N', 512) . 'isomiso2mp41') . pack('N', 8 + 4194304 + 1) . 'moov' . str_repeat("\0", 4194304 + 1), 'mp4');   // header section over the bound
+$vUnreadPlant = $suggestWith('VidUnreadPlant', 'video', '', "\x1A\x45\xDF\xA3" . str_repeat("\0", 200), 'webm');
 $vPlant = $suggestWith('VidPlant', 'video', '', $mp4('+11.00000+021.00000/'), 'mp4');
 
 $S = "{$M}/suggestions?board={$boardA}";
@@ -503,7 +506,11 @@ check('H8 a video with no place: the box says none was READ, not that none exist
 check('H9 ...and has no tick-box and no warning', [str_contains($c, 'locationOk'), str_contains($c, 'data-hidden-warning')], [false, false]);
 $c = $card($page['body'], $vWebm['title']);
 check('H10 a WebM: "No hidden details found" with the plain reason that none were checked', [str_contains($c, 'No hidden details found'), str_contains($c, 'none were checked')], [true, true]);
-check('H10b ...and no tick-box', str_contains($c, 'locationOk'), false);
+check('H10b ...and now the plain warning and a tick-box, because a place cannot be ruled out', [str_contains($c, 'This video could not be fully read, so it may hold a filming location. Approving makes whatever it holds public.'), str_contains($c, 'name="locationOk"'), str_contains($c, 'I understand what this video holds will be public')], [true, true, true]);
+foreach ([$vTrunc, $vBigMoov] as $unreadable) {
+    $c = $card($page['body'], $unreadable['title']);
+    check('H10c a video whose header is cut short or too large is treated the same way: warning and tick-box', [str_contains($c, 'data-hidden-unread-warning'), str_contains($c, 'name="locationOk"')], [true, true]);
+}
 $c = $card($page['body'], $vPic['title']);
 check('H11 a picture: no box at all', [$c !== '', str_contains($c, 'data-hidden-details')], [true, false]);
 $c = $card($page['body'], $vLink['title']);
@@ -546,8 +553,16 @@ $approve($vPic);
 check('A6 a picture approves without any tick', $row($vPic['id'])['suggestState'], null);
 $approve($vLink);
 check('A7 a video link approves without any tick', $row($vLink['id'])['suggestState'], null);
-$approve($vWebm);
-check('A8 a WebM (not read) approves without a tick, as the page said it could', $row($vWebm['id'])['suggestState'], null);
+$r = $approve($vWebm);
+check('A8 a WebM (not read) is refused without the tick, in the plain words, and stays waiting', [$row($vWebm['id'])['suggestState'], str_contains($r['after'], 'This video could not be fully read, so it may hold a filming location. Approving makes whatever it holds public.')], ['waiting', true]);
+$approve($vWebm, ['locationOk' => '1']);
+check('A8b ...and approves with it', $row($vWebm['id'])['suggestState'], null);
+foreach ([$vTrunc, $vBigMoov] as $k => $unreadable) {
+    $approve($unreadable);
+    check('A8c a video header cut short / over the size bound (' . $k . ') is refused without the tick', $row($unreadable['id'])['suggestState'], 'waiting');
+    $approve($unreadable, ['locationOk' => '1']);
+    check('A8d ...and approves with it (' . $k . ')', $row($unreadable['id'])['suggestState'], null);
+}
 // The refusal is the server's: the file is swapped for a located one AFTER the manager's page was drawn, no tick posted.
 $signInAs($mgrA);
 $http('GET', $S);
@@ -563,9 +578,9 @@ check('A10 a hand-made post that never loaded the page is refused the same way',
 echo "Q. The server-side refusal is what stops it (planted out, then restored)\n";
 $copyFile = $child . $sep . 'web' . $sep . '_core' . $sep . 'NoticeboardSuggestions.php';
 $orig = (string) file_get_contents($copyFile);
-$needle = "if (\$locationAccepted === false && self::hiddenDetailsOf(\$row)['hasLocation'] === true) {";
+$needle = "if (\$locationAccepted === false) {";
 check('Q0 the premise: the refusal is in the copy of the file', str_contains($orig, $needle), true);
-file_put_contents($copyFile, str_replace($needle, "if (false && \$locationAccepted === false && self::hiddenDetailsOf(\$row)['hasLocation'] === true) {", $orig));
+file_put_contents($copyFile, str_replace($needle, "if (false && \$locationAccepted === false) {", $orig));
 $signInAs($mgrA);
 $approve($vPlant);
 check('Q1 with the refusal switched off, an untick approval of a located video goes through (the test can fail)', $row($vPlant['id'])['suggestState'], null);
@@ -575,6 +590,19 @@ $vAgain = $suggestWith('VidAgain', 'video', '', $mp4('+12.00000+022.00000/'), 'm
 $signInAs($mgrA);
 $approve($vAgain);
 check('Q3 restored: refused again', $row($vAgain['id'])['suggestState'], 'waiting');
+// The second branch: a video that could not be read. Planted out alone, an unread video goes through untick.
+$needle2 = "if (\$hid['needsTick'] === true) {";
+check('Q4 the premise: the unread-video refusal is in the copy of the file', str_contains($orig, $needle2), true);
+file_put_contents($copyFile, str_replace($needle2, "if (false && \$hid['needsTick'] === true) {", $orig));
+$signInAs($mgrA);
+$approve($vUnreadPlant);
+check('Q5 with the unread-video refusal switched off, an untick approval goes through (the test can fail)', $row($vUnreadPlant['id'])['suggestState'], null);
+file_put_contents($copyFile, $orig);
+check('Q6 restored byte-for-byte', md5((string) file_get_contents($copyFile)), md5($orig));
+$vUnreadAgain = $suggestWith('VidUnreadAgain', 'video', '', "\x1A\x45\xDF\xA3" . str_repeat("\0", 200), 'webm');
+$signInAs($mgrA);
+$approve($vUnreadAgain);
+check('Q7 restored: an unread video is refused again', $row($vUnreadAgain['id'])['suggestState'], 'waiting');
 
 $log = is_file($phpLog) === true ? (string) file_get_contents($phpLog) : '';
 $own = array_values(array_filter(explode("\n", $log), static fn (string $l): bool => preg_match('/PHP (Warning|Notice|Fatal|Deprecated|Parse)/', $l) === 1 && preg_match('#noticeboard|Noticeboard|VideoMetadata#', $l) === 1));

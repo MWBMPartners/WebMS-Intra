@@ -1000,14 +1000,21 @@ async function main() {
         // T8: opening and pressing the calendar link each count once, and the count says nothing about who.
         await b.evaluate(`var a = document.querySelector('[data-ics-link]'); a.addEventListener('click', function (e) { e.preventDefault(); }); a.click(); return 1;`);
         await settle(900);
-        check('T8 an opening and a calendar download were counted, and each count is only the board, the notice and the word',
-            fake.counts.map((c) => [Object.keys(c).sort().join(','), c.poster, c.kind]), [['board,kind,poster', 'p31', 'open'], ['board,kind,poster', 'p31', 'ics']]);
+        // The portal's own file counts itself where it is served (ics.php), so following that link sends NO beacon:
+        // a beacon as well counted every download twice (hand-edit 44).
+        check('T8 an opening was counted, and the download of the portal\'s own file sent no beacon (the server counts it); a count is only the board, the notice and the word',
+            fake.counts.map((c) => [Object.keys(c).sort().join(','), c.poster, c.kind]), [['board,kind,poster', 'p31', 'open']]);
         // T2: with no file from the portal the board makes a plain one itself.
         reset([dated({ id: 'p32', title: 'No file from the portal' })]);
         await b.open(`${base}/board`); await drawn('p32');
         await b.evaluate('delete window.NoticeboardHost.icsUrl; return 1;');
         await open('p32');
         check('T2 with no calendar file from the portal, a button makes one in the browser', await b.evaluate('return [document.querySelector("[data-ics-link]") === null, document.querySelector("[data-ics-button]") !== null];'), [true, true]);
+        // T2b: the file made in the browser never reaches the server, so ONLY that path sends the 'ics' beacon.
+        fake.counts = [];
+        await b.evaluate('document.querySelector("[data-ics-button]").click(); return 1;');
+        await settle(900);
+        check('T2b the browser-made calendar file is counted by the beacon, once', fake.counts.map((c) => c.kind), ['ics']);
         // T9: event page click is counted as a link.
         reset([dated({ id: 'p33', title: 'Has a link', link: 'https://events.example.test/x' })]);
         await b.open(`${base}/board`); await drawn('p33'); await open('p33');

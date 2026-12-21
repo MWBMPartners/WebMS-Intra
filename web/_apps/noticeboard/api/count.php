@@ -18,6 +18,8 @@
  * a key is not a person looking at a board. The public page, the QR scan and the file downloads are
  * counted by the server itself where they are served, never by this address.
  *
+ * The same session counts the same notice and kind once a minute (`NoticeboardCountThrottle`); a repeat answers `counted: false`.
+ *
  * Answers `{ "counted": true }` (or false when the look could not be written, which is silent for the
  * reader: a missed count must never trouble anybody). The form token is handed back in `meta.csrfToken`
  * as for every other board write.
@@ -32,6 +34,7 @@ use Portal\Core\ApiResponse;
 use Portal\Core\App;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardCounts;
+use Portal\Core\NoticeboardCountThrottle;
 use Portal\Core\Site;
 
 ApiAuth::requireMethod('POST');
@@ -59,6 +62,12 @@ $userId = (int) ApiAuth::actorUserId();
 $board  = NoticeboardBoards::boardFor($db, $siteId, $body['board'] ?? null);
 if (NoticeboardCounts::readerSees($db, $userId, $siteId, $board, $posterId) === false) {
     ApiResponse::error($notHere, 404);
+}
+
+// 🚦 The same session counts the same notice and kind once a minute, so repeating this request cannot push a figure up.
+//    The answer is the same quiet "not counted" as a failed write: a missed count must never trouble a reader.
+if (NoticeboardCountThrottle::allow($posterId, $kind, time()) === false) {
+    ApiResponse::success(['counted' => false]);
 }
 
 // The count: a number added to the day's total. Nothing about the reader is passed in.
