@@ -529,6 +529,7 @@ PLANTED_BY_THE_CHECK=(
     "key|_auth_keys/retired-keys.json" "txt|_core/retired-keys.json"
     $'txt|_core/secret.key\n|_core/secret.key\\n' "txt|_core/x.key |_core/x.key '" "txt|_core/x.key.|_core/x.key.'"
     "txt|_core/co:lon.txt" 'txt|_core/back\slash.txt|_core/back\\slash.txt'
+    "txt|public_html/assets/vendor/axe-core/axe.min.js" "txt|_core/axe.js"
 )
 # Twenty kinds of file that are on NO list in check-package.py, to show that
 # the allow list refuses what nobody thought of.
@@ -771,7 +772,8 @@ if wanted T02; then
         "txt|_core/db.sqlite" "gz|_core/dump.sql.gz" "txt|public_html/assets/js/app.js.map" "php|public_html/adminer.php" \
         "php|public_html/info.php" "php|public_html/phpinfo.php" "login|_core/auth_creds.php.txt" "php|_core/Database copy.php" \
         "txt|_core/server.crt" "txt|_core/putty.ppk" "txt|_core/keystore.jks" "php|_core/test.php" "txt|_sql/dump-2026-09-13.sql" \
-        "txt|_core/composer.json" "php|_core/config.php.bak2" "php|_core/h.php.save" "txt|_core/x.key |_core/x.key '" "txt|_core/x.key.|_core/x.key.'"
+        "txt|_core/composer.json" "php|_core/config.php.bak2" "php|_core/h.php.save" "txt|_core/x.key |_core/x.key '" "txt|_core/x.key.|_core/x.key.'" \
+        "txt|public_html/assets/vendor/axe-core/axe.min.js" "txt|_core/axe.js"
     check "T02 … an archive is refused AS an archive (nothing looks inside one)" has T02 "'_core/backup.zip' — an archive."
     check "T02 … whatever kind of archive it is" has T02 "'_core/site-backup.tar.gz' — an archive."
     check "T02 … and the run reached its end" has T02 "the run reached its end."

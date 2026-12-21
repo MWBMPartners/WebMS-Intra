@@ -51,8 +51,9 @@
     /* ----- Semantic colours ----- */
     --portal-secondary: #6b7280;
     --portal-accent:    #06b6d4;            /* cyan accent for links / info */
-    --portal-success:   #16a34a;
+    --portal-success:   #15803d;            /* was #16a34a: white words on it were 3.3:1; this is 5.0:1 (WCAG 1.4.3, #1263 F23) */
     --portal-warning:   #d97706;
+    --portal-warning-text: #b45309;         /* warning colour used as TEXT on a light surface: 5.0:1 where #d97706 is 3.2:1 */
     --portal-danger:    #dc2626;
 
     /* ----- Surfaces ----- */
@@ -191,6 +192,7 @@
     --portal-accent:  #22d3ee;
     --portal-success: #4ade80;
     --portal-warning: #fbbf24;
+    --portal-warning-text: #fbbf24;
     --portal-danger:  #f87171;
 
     --portal-bg:               #0f1115;     /* near-black with slight indigo cast */
@@ -320,20 +322,25 @@ body {
    4. WCAG Focus Indicators
    ============================================================================ */
 
-:focus-visible {
-    outline: 3px solid var(--portal-primary);
+:focus-visible:focus-visible:focus-visible {
+    outline: 3px solid var(--portal-focus, var(--portal-primary));
     outline-offset: 2px;
 }
 
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-    outline: 3px solid var(--portal-primary);
-    outline-offset: 2px;
-    border-radius: var(--portal-radius-sm);
+/* ONE ring (#1263 F22). This rule is the only place the ring is drawn. The pseudo-class is written three times ON
+   PURPOSE: Bootstrap's `.btn:focus-visible`, `.form-check-input:focus` and friends say `outline: 0` at specificity
+   (0,2,0), so a single `:focus-visible` (0,1,0) lost to them and buttons and tick boxes showed no ring at all (found
+   by tools/a11y-audit.mjs, which tabs through real pages). Three of them make (0,3,0), which beats every Bootstrap
+   rule and ties the top bar's own rule below, which comes later and so wins. Three older copies are gone (a second
+   `:focus-visible` rule, a `*:focus-visible` rule, and a faint 25% shadow on `.btn:focus-visible` that sat BESIDE the
+   ring), and the form controls no longer switch their outline off and swap in a faint 18% shadow, which a keyboard
+   user could not see. `--portal-focus` is not set anywhere, so the ring is the organisation's colour; a page or
+   theme may set it. The top bar keeps its own ring colour (#832), measured at 3:1 and better against the bar, and
+   draws the same 3px ring at the same distance. Buttons show no shadow beside the ring. */
+.btn:focus-visible,
+.btn-close:focus-visible,
+.page-link:focus-visible {
+    box-shadow: none;
 }
 
 /* ============================================================================
@@ -1456,19 +1463,10 @@ html { scroll-padding-top: 5rem; }
 
 .portal-skip-link:focus {
     top: 0;
-    outline: 3px solid var(--portal-warning);
-    outline-offset: 2px;
+    /* The ring is the portal's one ring (section 4); this link used to draw its own yellow one (#1263 F22). */
 }
 
-/* 🎯 Enhanced focus indicators for keyboard navigation (WCAG 2.4.7) */
-*:focus-visible {
-    outline: 3px solid var(--portal-primary);
-    outline-offset: 2px;
-}
-
-.btn:focus-visible {
-    box-shadow: 0 0 0 0.25rem rgba(var(--portal-primary-rgb), 0.5);
-}
+/* 🎯 Focus indicators: see section 4 (#1263 F22) — one rule, not a second copy here. */
 
 /* ============================================================================
    19. RTL (Right-to-Left) Overrides
@@ -1611,8 +1609,7 @@ html { scroll-padding-top: 5rem; }
 .form-control:focus,
 .form-select:focus {
     border-color: var(--portal-primary);
-    box-shadow: 0 0 0 3px rgba(var(--portal-primary-rgb), 0.18);
-    outline: none;
+    /* No box-shadow and no `outline: none`: the ONE focus ring (section 4) is what shows (#1263 F22). */
     background-color: var(--portal-surface);
     color: var(--portal-text);
 }
@@ -1667,7 +1664,7 @@ li code {
 }
 .form-check-input:focus {
     border-color: var(--portal-primary);
-    box-shadow: 0 0 0 3px rgba(var(--portal-primary-rgb), 0.18);
+    box-shadow: none; /* the ONE focus ring (section 4) is what shows (#1263 F22) */
 }
 .form-check-label {
     color: var(--portal-text);
@@ -1681,7 +1678,7 @@ li code {
 }
 .form-control.is-invalid:focus,
 .form-select.is-invalid:focus {
-    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);
+    box-shadow: none; /* the ONE focus ring (section 4); the red border still says invalid */
 }
 .form-control.is-valid,
 .form-select.is-valid {
@@ -1873,10 +1870,10 @@ body.d-flex.min-vh-100 > .card h1 {
 .btn-success {
     --bs-btn-bg:                  var(--portal-success);
     --bs-btn-border-color:        var(--portal-success);
-    --bs-btn-hover-bg:            #15803d;
-    --bs-btn-hover-border-color:  #15803d;
-    --bs-btn-active-bg:           #166534;
-    --bs-btn-active-border-color: #166534;
+    --bs-btn-hover-bg:            #166534;
+    --bs-btn-hover-border-color:  #166534;
+    --bs-btn-active-bg:           #14532d;
+    --bs-btn-active-border-color: #14532d;
 }
 .btn-danger {
     --bs-btn-bg:                  var(--portal-danger);
@@ -2186,7 +2183,7 @@ body.d-flex.min-vh-100 > .card h1 {
     font-size: var(--portal-font-size-xs);
     display: inline-block;
 }
-.portal-powered-by-prefix { color: var(--portal-text-subtle); }
+.portal-powered-by-prefix { color: var(--portal-text-muted); } /* was text-subtle: 2.5:1 on white, under the 4.5:1 WCAG asks for (#1263 F23) */
 .portal-powered-by-mark {
     color: var(--portal-text-muted);
     font-weight: var(--portal-font-weight-medium);
@@ -2202,10 +2199,7 @@ body.d-flex.min-vh-100 > .card h1 {
     opacity: 1;          /* was 0.5 — token gives proper dark-mode handling */
 }
 
-/* ----- Focus rings (sweep) -----
-   Use the --portal-shadow-focus token for buttons so focus reads correctly
-   in both light + dark mode (the token has dark-mode overrides). */
-.btn:focus-visible { box-shadow: var(--portal-shadow-focus); }
+/* ----- Focus rings: one rule, in section 4 (#1263 F22). ----- */
 
 /* ============================================================================
    PR 6 — Dark-mode overrides for components that need extra polish
@@ -2312,7 +2306,9 @@ body.d-flex.min-vh-100 > .card h1 {
     --bs-btn-close-hover-opacity: 1;
 }
 .text-success { color: var(--portal-success) !important; }
-.text-warning { color: var(--portal-warning) !important; }
+/* Bootstrap's grey (#6c757d) is 4.4:1 on the portal's light greys, just under the 4.5:1 WCAG asks for (#1263 F23). */
+:root:not([data-bs-theme="dark"]) .text-secondary { color: #565e6c !important; }
+.text-warning { color: var(--portal-warning-text, var(--portal-warning)) !important; }
 .text-info    { color: var(--portal-accent)  !important; }
 .text-danger  { color: var(--portal-danger)  !important; }
 
@@ -3029,5 +3025,28 @@ a:focus > .app-card {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+}
+
+/* ============================================================================
+   Phone tap targets (#1263 M26). Measured at 360 and 390 pixels wide across the
+   signed-in and signed-out pages: the same three controls were under 44px on
+   every page — the name in the top bar (40px tall), the menu button (40px) and
+   every breadcrumb link (18px tall). They are given the room a thumb needs
+   WITHOUT moving anything: the breadcrumb links grow by padding and pull the
+   same amount back with a negative margin, so the trail takes the same height.
+   Only on a phone width; a mouse does not need it.
+   ============================================================================ */
+@media (max-width: 575.98px) {
+    .portal-navbar .navbar-brand,
+    .portal-navbar .navbar-toggler {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+    }
+    .portal-breadcrumb .breadcrumb-item a {
+        display: inline-block;
+        padding-block: 13px;
+        margin-block: -13px;
     }
 }

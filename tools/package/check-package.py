@@ -536,6 +536,10 @@ DENY = [
     (r"(^|/)\.gitkeep$", "a placeholder the build should have removed"),
     (r"(^|/)\.git(ignore|attributes|modules)$", "a git settings file"),
     (r"^tools/|^docs/", "development tools or developer documents"),
+    # 🧪 D-279 (#1263 F23): the axe accessibility checker is kept under tools/ for TESTS ONLY. The rule above already
+    # refuses everything under tools/; this one refuses a copy that has been put anywhere else (a vendor folder under the
+    # web folder, say), because a customer should never be given a 650 KB test engine.
+    (r"(^|/)axe(\.min)?\.js$|(^|/)axe-core(/|$)", "the accessibility checker, which is kept for tests only and is never shipped"),
     (r"(^|/)composer\.(json|lock)$|(^|/)package(-lock)?\.json$", "a development file"),
     (r"^(README|DEV_NOTES|FEATURES|CLAUDE)\.md$", "a developer document"),
     # Five real pages in _apps/ are called test.php ("test this connection"),

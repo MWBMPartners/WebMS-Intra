@@ -1743,7 +1743,10 @@ class I18n
 
         $html  = '<div class="dropdown">';
         $html .= '<button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" ';
-        $html .= 'data-bs-toggle="dropdown" aria-expanded="false" aria-label="' . htmlspecialchars(self::t('nav.change_language'), ENT_QUOTES, 'UTF-8') . '">';
+        $html .= 'data-bs-toggle="dropdown" aria-expanded="false" aria-label="' . htmlspecialchars(self::t('nav.change_language') . ': ' . $currentMeta['native'], ENT_QUOTES, 'UTF-8') . '">';
+        // ♿ The button's name ENDS with the language it shows ("Change language: English"): a person who says
+        //    the words they can see ("click English") must find the control (WCAG 2.5.3, Label in Name; #1263 F23).
+
         $html .= '<i class="fa-solid fa-globe me-1" aria-hidden="true"></i>';
         // 🗣️ Each language's own name is marked with its own language code, so a
         //    screen reader says "Cymraeg" in Welsh rather than in the page's

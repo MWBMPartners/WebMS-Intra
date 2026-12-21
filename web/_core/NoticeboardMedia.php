@@ -207,6 +207,13 @@ class NoticeboardMedia
                     }
                 }
 
+                // 🧼 The private original kept beside a cleaned picture (D-279) goes with it, so no copy of a
+                //    removed picture is left on the disk. Best effort: a missing file is the usual case.
+                $original = ImageClean::originalPathFor($c['storedName']);
+                if (is_file($original) === true) {
+                    @unlink($original);
+                }
+
                 $del = $db->prepare('DELETE FROM tblNoticeboardUploads WHERE uploadID = ?');
                 if ($del !== false) {
                     $del->bind_param('i', $c['uploadID']);

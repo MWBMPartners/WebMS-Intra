@@ -76,23 +76,35 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { argv, exit } from 'node:process';
-
-// 📐 The widths to look at. 320 is the narrowest phone still in use; 390 is a
-// current iPhone; 768 is a tablet in portrait; 1024 and 1440 are laptops.
-const WIDTHS = [320, 390, 768, 1024, 1440];
 
 // 👆 Apple and Google both say about 44 CSS pixels is the smallest comfortable
 // tap target. Anything under this is reported as a warning.
 const MIN_TAP = 44;
 
-const EDGE = '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
-
 function arg(name, fallback = null) {
   const hit = argv.find(a => a.startsWith('--' + name + '='));
   return hit ? hit.slice(name.length + 3) : fallback;
 }
+
+// 📐 The widths to look at. 320 is the narrowest phone still in use; 390 is a
+// current iPhone; 768 is a tablet in portrait; 1024 and 1440 are laptops.
+// 360 is the commonest Android phone width (#1263 M26), so it sits beside 320 and 390. `--widths=360,390`
+// narrows a run to the phone widths.
+const WIDTHS = (arg('widths') || '320,360,390,768,1024,1440').split(',').map(Number).filter(n => n > 0);
+
+// 🌐 Which browser. `--browser=PATH`, else the BROWSER_PATH environment variable, else the first of the usual
+// Chromium-family programs that exists (Edge on a Mac, then Chrome and Chromium, on a Mac or Linux). It was
+// Edge on a Mac only, which made the audit unrunnable anywhere else.
+const BROWSER_CANDIDATES = [
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium', '/usr/bin/chromium-browser',
+];
+const EDGE = arg('browser') || process.env.BROWSER_PATH
+  || BROWSER_CANDIDATES.find(p => existsSync(p)) || BROWSER_CANDIDATES[0];
 
 // node 22 is where the built-in WebSocket arrived. Say so plainly rather than
 // failing later with "WebSocket is not defined", which names nothing useful.
@@ -518,7 +530,7 @@ async function main() {
       }
       if (m.smallCount > 0 && asked < 768) {
         warnings.push(`${page} @${asked}: ${m.smallCount} control(s) under ${MIN_TAP}px`
-          + ` — e.g. ${m.small.slice(0, 2).map(s => s.sel + ' ' + s.w + '×' + s.h).join(', ')}`);
+          + ` — e.g. ${m.small.slice(0, 4).map(s => s.sel + ' ' + s.w + '×' + s.h + (s.text ? ' "' + s.text + '"' : '')).join(', ')}`);
       }
 
       const shot = await send('Page.captureScreenshot', { format: 'png' }, sessionId);

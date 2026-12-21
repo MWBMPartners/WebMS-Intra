@@ -21,6 +21,8 @@
  *      video/mp4|webm — nothing the board's poster card can't already render).
  *   3. Generates a random, server-side stored filename — the extension is
  *      derived from the SNIFFED mime, never the client filename.
+ *   3b. Pictures are cleaned (hidden details removed, shrunk to 2000 px) by
+ *      Portal\Core\ImageClean; the original is kept privately (D-279).
  *   4. Enforces a hard size cap (`noticeboard.upload.maxBytes` setting,
  *      default 15 MB — can never be disabled by a bad/missing setting value).
  *
@@ -182,10 +184,16 @@ if (is_dir($uploadDir) === false) {
 }
 $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
 
-if (move_uploaded_file($file['tmp_name'], $destPath) === false) {
+// 🧼 Pictures (D-279, #1257): the copy that is served has its hidden details (where it was taken, the
+//    phone) removed and is no larger than 2000 pixels on its longest side; the picture exactly as sent is
+//    kept privately beside it and never served. A GIF or a video is stored as sent, and so is a picture this
+//    server cannot clean (no GD) — the answer says so with the reason.
+$stored = \Portal\Core\ImageClean::persist($file['tmp_name'], $destPath, $sniffedMime, true);
+if ($stored['ok'] === false) {
     Logger::errorPlatform('PHP', 'Error', 'NOTICEBOARD_UPLOAD_WRITE', 'Failed to persist uploaded file', $destPath);
     ApiResponse::error('Failed to save uploaded file', 500);
 }
+$fileSize = $stored['size'];
 
 // -----------------------------------------------------------------------------
 // 💾 Track the upload — lets media.php resolve the token + lets the save.php
@@ -197,6 +205,7 @@ $stmt = $db->prepare(
 );
 if ($stmt === false) {
     @unlink($destPath);
+    @unlink(\Portal\Core\ImageClean::originalPathFor($storedName));
     Logger::errorPlatform('MySQL', 'Error', 'NOTICEBOARD_UPLOAD_PREP', $db->error, '');
     ApiResponse::error('Database error', 500);
 }
@@ -207,6 +216,7 @@ $stmt->close();
 
 if ($ok === false) {
     @unlink($destPath);
+    @unlink(\Portal\Core\ImageClean::originalPathFor($storedName));
     Logger::errorPlatform('MySQL', 'Error', 'NOTICEBOARD_UPLOAD_FAIL', $db->error, '');
     ApiResponse::error('Failed to record upload', 500);
 }
@@ -216,4 +226,11 @@ Logger::activity('NoticeboardUpload', 'Uploaded noticeboard media #' . $newId . 
 ApiResponse::success([
     'url'       => Site::url('noticeboard/media') . '?f=' . rawurlencode($storedName),
     'mediaType' => $mediaType,
+    // 🧼 What was done to the picture, in words the editor can show. `resized` is true when it was larger than
+    //    2000 pixels and was made smaller; `cleaned` when its hidden details were removed.
+    'cleaned'   => $stored['status'] === \Portal\Core\ImageClean::CLEANED,
+    'resized'   => $stored['resized'],
+    'note'      => $stored['status'] === \Portal\Core\ImageClean::CLEANED
+        ? ($stored['resized'] === true ? 'Picture resized and its hidden details removed.' : 'Hidden details removed from the picture.')
+        : $stored['reason'],
 ], 201);
