@@ -199,4 +199,28 @@ return [
     'footer.privacy' => 'Preifatrwydd',
     'footer.contact' => 'Cysylltu',
 
+    // Added with the first member-experience pass (#1263). Written without a
+    // Welsh speaker to check them: please have a fluent speaker review these.
+    'nav.account_menu_of' => 'Dewislen cyfrif ar gyfer :name',
+    'nav.notification_preferences' => 'Dewisiadau hysbysiadau',
+    'nav.help_centre' => 'Canolfan gymorth',
+    'dashboard.welcome_title' => 'Croeso',
+    'dashboard.welcome_text' => 'Ychydig o leoedd gwerth edrych arnynt yn eich wythnosau cyntaf:',
+    'dashboard.welcome_getting_started' => 'Dechrau arni: canllaw byr',
+    'dashboard.welcome_hide' => 'Cuddio hyn',
+    'dashboard.no_apps_title' => 'Nid oes unrhyw apiau wedi\'u troi ymlaen i chi eto',
+    'dashboard.no_apps_text' => 'Nid yw eich sefydliad wedi troi ymlaen unrhyw apiau y gallwch eu hagor.',
+    'dashboard.no_apps_ask' => 'I ofyn am fynediad, ysgrifennwch at',
+    'dashboard.no_apps_ask_admin' => 'I ofyn am fynediad, cysylltwch â gweinyddwr eich sefydliad.',
+    'error.who_to_ask_403' => 'Os ydych yn credu y dylech gael mynediad, gofynnwch i weinyddwr eich sefydliad.',
+    'error.go_back' => 'Yn ôl',
+    'error.help_centre' => 'Canolfan gymorth',
+    'error.finding_things' => 'Dod o hyd i bethau yn y porth',
+    'help.search_label' => 'Chwilio\'r pynciau cymorth',
+    'help.search_button' => 'Chwilio',
+    'help.search_none' => 'Nid oes unrhyw bynciau cymorth yn cyfateb i\'ch chwiliad.',
+    'help.search_clear' => 'Dangos pob pwnc',
+    'auth.trouble_signing_in' => 'Trafferth mewngofnodi?',
+    'account.on_this_page' => 'Ar y dudalen hon',
+
 ];

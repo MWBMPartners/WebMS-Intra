@@ -83,7 +83,7 @@ $productName   = Site::productName();
             <?php endif; ?>
         </nav>
         <?php if (App::isAdmin() === true): ?>
-        <?php // 🔢 The version is for administrators only (#1263 F10): it tells an outsider which release to look for flaws in. ?>
+        <?php // 🔢 The page footer shows the version to administrators only (#1263 F10), so a visitor reading a page is not handed the release number. This does NOT keep it secret: the health address and some API answers still print it, and those are unchanged. ?>
         <span class="d-none d-md-inline ms-2 text-muted">
             v<?php echo htmlspecialchars(App::version(), ENT_QUOTES, 'UTF-8'); ?>
         </span>

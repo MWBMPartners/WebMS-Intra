@@ -67,7 +67,7 @@ if ($featureEnabled === false || $anonymousEnabled === false) {
 // 🔐 CSRF
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     Logger::activityNamingNobody('PrayerRequestAnonRejected', 'Invalid CSRF on anonymous prayer-request save');
-    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=' . urlencode('Security check failed. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=csrf', true, 302);
     exit();
 }
 
@@ -76,7 +76,7 @@ if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
 // anonymity: a refusal it records then names nobody too (#1017).
 if (Captcha::verify($_POST, Captcha::FOR_ANONYMOUS_PRAYER_REQUEST) === false) {
     Logger::activityNamingNobody('PrayerRequestAnonRejected', 'Captcha failed on anonymous prayer-request save');
-    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=' . urlencode('Captcha verification failed. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=captcha', true, 302);
     exit();
 }
 
@@ -114,24 +114,20 @@ if (RateLimiter::tooMany($anonBucket, $anonMax, $anonWindow) === true) {
     Logger::activityNamingNobody('PrayerRequestAnonBlocked', 'Too many anonymous prayer requests from this connection; this one was NOT saved, and the visitor was told so');
     $_SESSION['pr_anon_kept'] = ['name' => $name, 'email' => $email, 'subject' => $subject, 'body' => $body];
     $waitMinutes = max(1, (int) ceil(RateLimiter::retryAfter($anonBucket, $anonMax, $anonWindow) / 60));
-    header(
-        'Location: ' . Site::url('prayer-requests/anonymous') . '?err=' . urlencode(
-            'Your prayer request has NOT been sent: too many have been sent from this connection in the last 15 minutes. '
-            . 'What you typed is still below. Please try again in ' . $waitMinutes . ' minute' . ($waitMinutes === 1 ? '' : 's') . '.'
-        ),
-        true,
-        302
-    );
+    // 💬 A fixed code and a whole number of minutes (1 to 15), never a
+    //    sentence: the page words it (M12), so a link cannot carry words.
+    $waitMinutes = min(15, $waitMinutes);
+    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=wait&m=' . $waitMinutes, true, 302);
     exit();
 }
 
 // 🛡️ Validate
 if ($subject === '' || $body === '') {
-    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=' . urlencode('Subject and request text are required.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=required', true, 302);
     exit();
 }
 if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=' . urlencode('Please enter a valid email address (or leave it blank).'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/anonymous') . '?err=email', true, 302);
     exit();
 }
 

@@ -373,6 +373,16 @@ $body = $http('GET', '/prayer-requests/submit?err=required')['body'];
 check('M12 the known code shows its fixed words', str_contains($body, 'Please fill in both the subject and the request.'), true);
 check('M12 nothing was saved by the refused posts', (int) $db->query("SELECT COUNT(*) AS n FROM tblPrayerRequests WHERE submitterID = {$userId}")->fetch_assoc()['n'], $requestsBefore + 1);
 
+echo "M12b. The anonymous prayer form also prints only fixed words\n";
+$anonPlanted = 'Send_money_to_anon_' . $tag;
+$body = $http('GET', '/prayer-requests/anonymous?err=' . $anonPlanted)['body'];
+check('M12b a made-up ?err= is not printed on the anonymous form', [str_contains($body, 'alert-danger'), preg_match('~alert-danger.{0,400}' . preg_quote($anonPlanted, '~') . '~s', $body)], [false, 0]);
+$arr = $http('GET', '/prayer-requests/anonymous?err[]=x');
+check('M12b a list in ?err= prints nothing and raises no warning', [$arr['status'], str_contains($arr['body'], 'alert-danger'), str_contains($arr['body'], 'Array')], [200, false, false]);
+check('M12b the known code shows its fixed words', str_contains($http('GET', '/prayer-requests/anonymous?err=required')['body'], 'Subject and request text are required.'), true);
+$wait = $http('GET', '/prayer-requests/anonymous?err=wait&m=7')['body'];
+check('M12b the wait code shows a bounded number of minutes', [str_contains($wait, 'try again in 7 minutes'), str_contains($http('GET', '/prayer-requests/anonymous?err=wait&m=99999')['body'], 'try again in 15 minutes'), str_contains($http('GET', '/prayer-requests/anonymous?err=wait&m=%3Cb%3E')['body'], '<b>')], [true, true, false]);
+
 echo "M20. My pledges lists only the open organisation's pledges\n";
 $body = $http('GET', '/projects/my-pledges')['body'];
 check('M20 the pledge to this organisation\'s project is listed', str_contains($body, 'Own roof ' . $tag), true);

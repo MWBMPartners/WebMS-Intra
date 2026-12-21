@@ -918,7 +918,8 @@ if ($showFirstRun === true) {
         <h2 class="h5"><?php echo htmlspecialchars(t('dashboard.no_apps_title'), ENT_QUOTES, 'UTF-8'); ?></h2>
         <p class="mb-2">
             <?php echo htmlspecialchars(t('dashboard.no_apps_text'), ENT_QUOTES, 'UTF-8'); ?>
-            <?php if ($supportEmail !== ''): ?>
+            <?php // Only an address that is really one becomes a link, as the footer does. ?>
+            <?php if ($supportEmail !== '' && filter_var($supportEmail, FILTER_VALIDATE_EMAIL) !== false): ?>
                 <?php echo htmlspecialchars(t('dashboard.no_apps_ask'), ENT_QUOTES, 'UTF-8'); ?>
                 <a href="mailto:<?php echo htmlspecialchars($supportEmail, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($supportEmail, ENT_QUOTES, 'UTF-8'); ?></a>.
             <?php else: ?>
