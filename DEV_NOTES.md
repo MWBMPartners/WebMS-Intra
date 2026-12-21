@@ -25785,3 +25785,8 @@ installation's administrator. The token is read more strictly than for roles: th
 passkeys are not judged; taking someone out of a group does not end an open session. The editor lock is in
 `SsoGroupRoles::lockedInGeneralEditor()` (the one such method; a second fails the settings-locks test). Test:
 `tools/sso-group-gate-selftest.php` (planted faults) and M27b of `tools/two-step-selftest.php`.
+
+
+## Prayer-request save bound `status` as an integer (#1263, M1)
+
+`prayer-requests/save.php` bound `status` with the type string `'iissssi' . 'i'`, an integer. Under strict mysqli reporting every signed-in prayer submission ended in a 500 ("Data truncated for column 'status'"). The types are `'iisssssi'` now. Pinned by `tools/member-ux-selftest.php` (M1 fails on the old code); the same test, with a second organisation row, is the only guard for M20 (my pledges limited to the open organisation).
