@@ -42,7 +42,8 @@ if ($isPost === true) {
     $pid = NoticeboardManage::number($_POST['posterID'] ?? null);
     $rev = NoticeboardManage::number($_POST['revision'] ?? null);
     if (($_POST['action'] ?? '') === 'approve') {
-        $out = NoticeboardSuggestions::approve($mysqli, $userId, $siteId, $boardId, $pid, $rev);
+        // 📍 B6: the tick is only a statement; NoticeboardSuggestions::approve() judges it under the lock.
+        $out = NoticeboardSuggestions::approve($mysqli, $userId, $siteId, $boardId, $pid, $rev, ($_POST['locationOk'] ?? '') === '1');
         NoticeboardManage::flash($out['ok'] === true ? 'Approved. It is on the board now.' : $out['message'], $out['ok'] === true ? 'success' : 'danger');
     } elseif (($_POST['action'] ?? '') === 'return') {
         $out = NoticeboardSuggestions::returnToMember($mysqli, $userId, $siteId, $boardId, $pid, $rev, $_POST['note'] ?? '');
@@ -68,6 +69,35 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <span class="badge text-bg-<?php echo $r['suggestState'] === 'waiting' ? 'primary' : 'warning'; ?>"><?php echo $r['suggestState'] === 'waiting' ? 'Waiting' : 'Sent back'; ?></span></h2>
             <p class="small text-muted mb-1"><?php echo $esc($r['category'] ?? ''); ?> · <?php echo $esc($r['location'] ?? ''); ?></p>
             <?php if (($r['details'] ?? '') !== ''): ?><p style="white-space: pre-line;"><?php echo $esc($r['details']); ?></p><?php endif; ?>
+            <?php
+            // 📍 B6: for an uploaded VIDEO FILE, what the file itself says about where and when it was filmed (read now, not stored).
+            $hid = $r['suggestState'] === 'waiting' ? NoticeboardSuggestions::hiddenDetailsOf($r) : ['isVideoFile' => false, 'hasLocation' => false, 'meta' => null, 'stored' => ''];
+            $vm  = $hid['meta'];
+            ?>
+            <?php if ($hid['isVideoFile'] === true && is_array($vm) === true): ?>
+                <div class="border rounded p-2 mb-2 small <?php echo $hid['hasLocation'] === true ? 'border-warning bg-warning-subtle' : 'bg-body-tertiary'; ?>" data-hidden-details>
+                    <p class="fw-semibold mb-1"><i class="fa-solid fa-circle-info me-1"></i>Hidden details in this video</p>
+                    <p class="mb-1"><a href="<?php echo $esc(Site::url('noticeboard/media') . '?f=' . rawurlencode($hid['stored'])); ?>" target="_blank" rel="noopener">Watch the video (opens in a new tab)</a></p>
+                    <?php if ($vm['readable'] !== true): ?>
+                        <p class="mb-0" data-hidden-none>No hidden details found. <?php echo $esc($vm['reason']); ?> This means none were READ, not that none exist.</p>
+                    <?php else: ?>
+                        <ul class="mb-1 ps-3">
+                            <?php if ($hid['hasLocation'] === true): ?>
+                                <li data-hidden-location><strong>Filmed at:</strong> latitude <?php echo $esc(number_format((float) $vm['latitude'], 5, '.', '')); ?>, longitude <?php echo $esc(number_format((float) $vm['longitude'], 5, '.', '')); ?>
+                                    <span class="text-muted">(these numbers can be looked up on any map; no map is drawn here, so nothing is sent to an outside company)</span></li>
+                            <?php endif; ?>
+                            <?php if ($vm['createdAt'] !== null): ?><li><strong>Filmed on:</strong> <?php echo $esc($vm['createdAt']); ?></li><?php endif; ?>
+                            <?php if ($vm['make'] !== null || $vm['model'] !== null): ?><li><strong>Device:</strong> <?php echo $esc(trim((string) $vm['make'] . ' ' . (string) $vm['model'])); ?></li><?php endif; ?>
+                            <?php if ($vm['durationSeconds'] !== null): ?><li><strong>Length:</strong> <?php echo $esc(number_format((float) $vm['durationSeconds'], 1)); ?> seconds</li><?php endif; ?>
+                        </ul>
+                        <?php if ($hid['hasLocation'] === false): ?>
+                            <p class="mb-0" data-hidden-none>No hidden location found. This means none was READ: only common MP4 and MOV details are understood, so it does not prove there is none.</p>
+                        <?php else: ?>
+                            <p class="mb-0 text-danger fw-semibold" data-hidden-warning>Approving makes this video, including where it was filmed, public on the board.</p>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
             <?php if ($r['suggestState'] === 'returned'): ?>
                 <p class="small">Your note: <?php echo $esc($r['suggestNote'] ?? ''); ?></p>
             <?php else: ?>
@@ -76,6 +106,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="hidden" name="board" value="<?php echo $boardId; ?>">
                 <input type="hidden" name="posterID" value="<?php echo (int) $r['posterID']; ?>">
                 <input type="hidden" name="revision" value="<?php echo (int) $r['revision']; ?>">
+                <?php if ($hid['hasLocation'] === true): ?>
+                    <div class="form-check w-100 small"><input class="form-check-input" type="checkbox" name="locationOk" value="1" id="loc<?php echo (int) $r['posterID']; ?>">
+                        <label class="form-check-label" for="loc<?php echo (int) $r['posterID']; ?>">I understand the filming location will be public</label></div>
+                <?php endif; ?>
                 <button class="btn btn-success btn-sm" name="action" value="approve" type="submit">Approve</button>
                 <input class="form-control form-control-sm w-auto flex-grow-1" name="note" maxlength="500" placeholder="Why it is sent back (needed)" aria-label="Why it is sent back">
                 <button class="btn btn-outline-secondary btn-sm" name="action" value="return" type="submit">Send back</button>

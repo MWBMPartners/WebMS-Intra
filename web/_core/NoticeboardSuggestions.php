@@ -896,11 +896,15 @@ final class NoticeboardSuggestions
      * Approve a waiting suggestion: it becomes a live notice at the end of the board, its picture stops being private, and the suggestion
      * marks are cleared. The manager's right is asked again under the board's lock.
      *
+     * 📍 B6 (D-283): a video FILE is stored as sent, so a place it was filmed goes public with the approval. When the file holds one,
+     * the approval is refused unless `$locationAccepted` is true (the manager ticked "I understand the filming location will be
+     * public"). It is judged HERE, under the lock, from the file as it is now: the page's box is a courtesy, this is the rule (#647).
+     *
      * @return array{ok:bool, message:string, status:int}
      */
-    public static function approve(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, int $revision): array
+    public static function approve(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, int $revision, bool $locationAccepted = false): array
     {
-        $out = NoticeboardManage::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $userId, $siteId, $posterId, $revision): array {
+        $out = NoticeboardManage::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $userId, $siteId, $posterId, $revision, $locationAccepted): array {
             $bw  = NoticeboardBoards::boardWhere('', $board);
             $row = self::lockSuggestion($db, $siteId, $bw, $posterId);
             if ($row === null) {
@@ -911,6 +915,9 @@ final class NoticeboardSuggestions
             }
             if ((int) $row['revision'] !== $revision) {
                 return ['ok' => false, 'message' => 'The member changed that suggestion since you opened this page. Open the list again.'];
+            }
+            if ($locationAccepted === false && self::hiddenDetailsOf($row)['hasLocation'] === true) {
+                return ['ok' => false, 'message' => 'This video holds the place it was filmed. Tick "I understand the filming location will be public" to approve it, or send it back.'];
             }
             $next = $db->prepare('SELECT COALESCE(MAX(`sortOrder`), 0) + 1 AS `n` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0' . $bw['sql']);
             $next->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
@@ -992,7 +999,7 @@ final class NoticeboardSuggestions
     private static function lockSuggestion(\mysqli $db, int $siteId, array $bw, int $posterId): ?array
     {
         $stmt = $db->prepare(
-            'SELECT `posterID`, `revision`, `suggestState`, `suggestedByID` FROM `tblNoticeboardPosters` '
+            'SELECT `posterID`, `revision`, `suggestState`, `suggestedByID`, `mediaType`, `mediaUrl` FROM `tblNoticeboardPosters` '
             . 'WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `suggestState` IS NOT NULL' . $bw['sql'] . ' FOR UPDATE'
         );
         $stmt->bind_param('ii' . $bw['types'], $posterId, $siteId, ...$bw['params']);
@@ -1001,6 +1008,29 @@ final class NoticeboardSuggestions
         $stmt->close();
 
         return $row;
+    }
+
+    /**
+     * 📍 B6: what the VIDEO FILE of a suggestion says about where and when it was filmed, read from the private copy when asked (nothing
+     * is stored, so nothing needs erasing and nothing can go stale). A picture, a link or a missing file gives `isVideoFile` false or
+     * `readable` false. Never throws.
+     *
+     * @param array<string,mixed> $row A suggestion row holding `mediaType` and `mediaUrl`.
+     * @return array{isVideoFile:bool, hasLocation:bool, meta:array<string,mixed>|null, stored:string}
+     */
+    public static function hiddenDetailsOf(array $row): array
+    {
+        $none = ['isVideoFile' => false, 'hasLocation' => false, 'meta' => null, 'stored' => ''];
+        if ((string) ($row['mediaType'] ?? '') !== 'video') {
+            return $none;
+        }
+        $stored = NoticeboardMedia::extractStoredName((string) ($row['mediaUrl'] ?? ''));
+        if ($stored === null) {
+            return $none;   // a YouTube or Vimeo link: nothing of ours to read
+        }
+        $meta = VideoMetadata::read(PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'noticeboard' . DIRECTORY_SEPARATOR . $stored);
+
+        return ['isVideoFile' => true, 'hasLocation' => $meta['hasLocation'] === true, 'meta' => $meta, 'stored' => $stored];
     }
 
     // =========================================================================
