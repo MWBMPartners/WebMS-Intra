@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'recordings',
     'name'        => 'Recordings',
-    'description' => 'Searchable audio/video library with podcast RSS feed and HTML5 playback.',
+    'description' => 'Audio and video of past services.',
     'icon'        => 'fa-solid fa-microphone-lines',
     'color'       => '#7c3aed',
     'category'    => 'communications',

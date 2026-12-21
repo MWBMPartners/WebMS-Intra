@@ -344,6 +344,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
+<?php
+// 🧭 "On this page" (#1263 F20). The cards below are captured, and the list is made from the
+//    headings that really were drawn (each carries an id beginning "acc-"), so a card that is
+//    not shown for this person never leaves a dead link in the list.
+ob_start();
+?>
 <div class="row g-4">
 
     <!-- ========================================================== -->
@@ -352,7 +358,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-profile">
                     <i class="fa-solid fa-user me-1"></i> Profile Information
                 </h2>
             </div>
@@ -595,7 +601,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-password">
                     <i class="fa-solid fa-lock me-1"></i> Change Password
                 </h2>
             </div>
@@ -680,7 +686,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card border-warning">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-add-password">
                     <i class="fa-solid fa-key me-1" aria-hidden="true"></i> Add a password
                 </h2>
             </div>
@@ -708,7 +714,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-two-factor">
                     <i class="fa-solid fa-shield-halved me-1"></i> Two-Factor Authentication
                 </h2>
             </div>
@@ -862,7 +868,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12">
         <div class="card portal-card">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-info">
                     <i class="fa-solid fa-circle-info me-1"></i> Account Information
                 </h2>
             </div>
@@ -936,7 +942,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-linked">
                     <i class="fa-solid fa-link me-1"></i> Linked Accounts
                 </h2>
             </div>
@@ -1015,7 +1021,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h2 class="h5 card-title mb-0">
+                <h2 class="h5 card-title mb-0" id="acc-passkeys">
                     <i class="fa-solid fa-fingerprint me-1"></i> Passkeys
                 </h2>
             </div>
@@ -1296,7 +1302,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 🔔 Notification Preferences Card -->
 <div class="card shadow-sm mt-4">
     <div class="card-header">
-        <h2 class="h5 mb-0"><i class="fa-solid fa-bell me-2" aria-hidden="true"></i>Notification Preferences</h2>
+        <h2 class="h5 mb-0" id="acc-notifications"><i class="fa-solid fa-bell me-2" aria-hidden="true"></i>Notification Preferences</h2>
     </div>
     <div class="card-body">
         <p class="text-muted small">
@@ -1337,7 +1343,7 @@ $accAllowDelete = (\Portal\Core\App::settings('privacy.allowAccountDelete') ?? '
     <div class="col-12 col-lg-6">
         <div class="card shadow-sm">
             <div class="card-body">
-                <h2 class="h5"><i class="fa-solid fa-shield-halved me-1"></i>Your data &amp; privacy</h2>
+                <h2 class="h5" id="acc-privacy"><i class="fa-solid fa-shield-halved me-1"></i>Your data &amp; privacy</h2>
                 <p class="text-muted small">
                     Download a copy of everything we hold about you, read the privacy policy, or close your account.
                 </p>
@@ -1397,5 +1403,23 @@ $accAllowDelete = (\Portal\Core\App::settings('privacy.allowAccountDelete') ?? '
 </div>
 
 <?php
+$accBody = (string) ob_get_clean();
+$accJump = [];
+if (preg_match_all('/<h2[^>]*\sid="(acc-[a-z-]+)"[^>]*>(.*?)<\/h2>/s', $accBody, $accHeads, PREG_SET_ORDER) !== false) {
+    foreach ($accHeads as $accHead) {
+        $accJump[$accHead[1]] = trim((string) preg_replace('/\s+/', ' ', strip_tags(html_entity_decode($accHead[2], ENT_QUOTES, 'UTF-8'))));
+    }
+}
+if (count($accJump) > 1): ?>
+<nav aria-labelledby="accOnThisPage" class="mb-3" data-account-jump>
+    <h2 class="h6 text-secondary" id="accOnThisPage"><?php echo htmlspecialchars(t('account.on_this_page'), ENT_QUOTES, 'UTF-8'); ?></h2>
+    <ul class="list-inline mb-0">
+        <?php foreach ($accJump as $accJumpId => $accJumpLabel): ?>
+        <li class="list-inline-item"><a href="#<?php echo htmlspecialchars($accJumpId, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($accJumpLabel, ENT_QUOTES, 'UTF-8'); ?></a></li>
+        <?php endforeach; ?>
+    </ul>
+</nav>
+<?php endif;
+echo $accBody;
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
 ?>

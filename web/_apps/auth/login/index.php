@@ -355,6 +355,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <!-- 🔗 Forgot password link -->
         <div class="text-end mb-3">
             <a href="<?php echo htmlspecialchars(Site::url('forgot-password'), ENT_QUOTES, 'UTF-8'); ?>" class="small text-decoration-none"><?php echo htmlspecialchars(t('auth.forgot_password'), ENT_QUOTES, 'UTF-8'); ?></a>
+            <?php // 🆘 Readable signed out (#1263 F17). ?>
+            <br><a href="<?php echo htmlspecialchars(Site::url('help/signing-in'), ENT_QUOTES, 'UTF-8'); ?>" class="small text-decoration-none" data-trouble-signing-in><?php echo htmlspecialchars(t('auth.trouble_signing_in'), ENT_QUOTES, 'UTF-8'); ?></a>
         </div>
 
         <?php echo Captcha::widget(Captcha::FOR_SIGN_IN); ?>

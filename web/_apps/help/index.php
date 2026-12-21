@@ -30,6 +30,25 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
+<?php
+// 🔎 Searching the topics (#1263 F18). A plain GET form, matched on the server against each
+//    topic's title and summary, so it works with no script. `?q[]=x` is an array, not text,
+//    and is treated as no search rather than thrown at trim().
+$helpQuery = (isset($_GET['q']) === true && is_string($_GET['q']) === true)
+    ? mb_substr(trim($_GET['q']), 0, 100)
+    : '';
+$helpTopicsShown = 0;
+?>
+<form method="get" action="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="mb-4" role="search">
+    <label for="helpSearch" class="form-label visually-hidden"><?php echo htmlspecialchars(t('help.search_label'), ENT_QUOTES, 'UTF-8'); ?></label>
+    <div class="input-group">
+        <input type="search" class="form-control" id="helpSearch" name="q" maxlength="100"
+               value="<?php echo htmlspecialchars($helpQuery, ENT_QUOTES, 'UTF-8'); ?>"
+               placeholder="<?php echo htmlspecialchars(t('help.search_label'), ENT_QUOTES, 'UTF-8'); ?>">
+        <button type="submit" class="btn btn-outline-primary"><?php echo htmlspecialchars(t('help.search_button'), ENT_QUOTES, 'UTF-8'); ?></button>
+    </div>
+</form>
+
 <!-- Quick Links -->
 <div class="alert alert-primary d-flex align-items-start gap-3 mb-4" role="alert">
     <i class="fa-solid fa-bolt fa-lg mt-1"></i>
@@ -123,7 +142,10 @@ $helpGroups = [
     if ($helpGroupTitle === 'For administrators' && \Portal\Core\App::isAdmin() === false) {
         continue;
     }
-    $helpShown = array_values(array_filter($helpTopics, static function (array $t) use ($helpIsOn): bool {
+    $helpShown = array_values(array_filter($helpTopics, static function (array $t) use ($helpIsOn, $helpQuery): bool {
+        if ($helpQuery !== '' && mb_stripos($t[1] . ' ' . $t[4], $helpQuery) === false) {
+            return false;
+        }
         if ($t[5] === []) {
             return true;
         }
@@ -137,6 +159,7 @@ $helpGroups = [
     if ($helpShown === []) {
         continue;
     }
+    $helpTopicsShown += count($helpShown);
 ?>
 <h2 class="h5 mt-5 mb-3"><?php echo htmlspecialchars($helpGroupTitle, ENT_QUOTES, 'UTF-8'); ?></h2>
 <div class="row g-4">
@@ -157,6 +180,13 @@ $helpGroups = [
     <?php endforeach; ?>
 </div>
 <?php endforeach; ?>
+
+<?php if ($helpQuery !== '' && $helpTopicsShown === 0): ?>
+<p class="alert alert-info" role="status" data-help-no-match>
+    <?php echo htmlspecialchars(t('help.search_none'), ENT_QUOTES, 'UTF-8'); ?>
+    <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('help.search_clear'), ENT_QUOTES, 'UTF-8'); ?></a>
+</p>
+<?php endif; ?>
 
 <!-- Need more help -->
 <div class="card mt-5 border-0 bg-body-tertiary">

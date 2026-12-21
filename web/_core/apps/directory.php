@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'directory',
     'name'        => 'Member Directory',
-    'description' => 'Searchable directory of members with opt-in per-field visibility.',
+    'description' => 'Find other members. Each person chooses what others can see.',
     'icon'        => 'fa-solid fa-address-book',
     'color'       => '#0ea5e9',
     'category'    => 'community',

@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'help',
     'name'        => 'Help Centre',
-    'description' => 'In-app guides + support.',
+    'description' => 'Guides and answers.',
     'icon'        => 'fa-solid fa-circle-question',
     'color'       => '#5e6ad2',
     'category'    => 'core',

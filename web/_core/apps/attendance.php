@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'attendance',
     'name'        => 'Attendance',
-    'description' => 'Session attendance tracking with headcount by service type + CSV.',
+    'description' => 'Record who came to each service or meeting.',
     'icon'        => 'fa-solid fa-user-check',
     'color'       => '#0ea5e9',
     'category'    => 'community',

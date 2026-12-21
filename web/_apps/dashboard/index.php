@@ -374,6 +374,9 @@ foreach ($SETTINGS as $key => $arr) {
         'icon'  => $arr['displayIcon'] ?? ($appRegistryEntries[$key]['icon'] ?? 'fa-solid fa-cube'),
         'color' => $arr['brandColor']  ?? ($appRegistryEntries[$key]['color'] ?? '#0d6efd'),
         'url'   => Router::url($appRoute),
+        // 📝 One plain sentence about what the app is for, from the registry (#1263 F14).
+        //    Shown under the name so a new member can tell the tiles apart.
+        'description' => trim((string) ($appRegistryEntries[$key]['description'] ?? '')),
     ];
 }
 
@@ -697,6 +700,27 @@ if ($showFirstRun === true) {
 // 🎯 While the checklist is on screen the welcome tour does not start by
 //    itself (tours/api/active.php reads this), and the checklist offers it
 //    as a button instead, to somebody who has not taken it yet.
+// 👋 The welcome card (#1263 F14): for a member in their first 30 days in THIS organisation, and
+//    never in the same place as the administrator's set-up panel. It stores nothing: "Hide this"
+//    is remembered by the browser alone (like the theme), so there is no record for an erasure
+//    to reach. A failed read means no card.
+$showWelcome = false;
+if ($showFirstRun === false && $userId > 0) {
+    try {
+        $welcomeStmt = $mysqli->prepare(
+            'SELECT 1 FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 1 '
+            . 'AND `joinedAt` >= (UTC_TIMESTAMP() - INTERVAL 30 DAY) LIMIT 1'
+        );
+        $welcomeStmt->bind_param('ii', $userId, $siteId);
+        $welcomeStmt->execute();
+        $showWelcome = $welcomeStmt->get_result()->fetch_assoc() !== null;
+        $welcomeStmt->close();
+    } catch (\Throwable $e) {
+        $showWelcome = false;
+    }
+}
+$supportEmail = trim((string) ($SETTINGS['portal']['support']['email'] ?? ''));
+
 $offerTour = false;
 if ($showFirstRun === true) {
     $_SESSION['first_run_showing'] = $siteId;
@@ -869,6 +893,43 @@ if ($showFirstRun === true) {
 </section>
 <?php endif; ?>
 
+<?php if ($showWelcome === true): ?>
+<?php // 👋 Welcome card (#1263 F14). Hidden by portal.js when this browser has already hidden it. ?>
+<section class="card border-info mb-4" data-portal-welcome aria-labelledby="portalWelcomeHeading">
+    <div class="card-body d-flex flex-wrap gap-3 justify-content-between align-items-start">
+        <div>
+            <h2 class="h5" id="portalWelcomeHeading"><?php echo htmlspecialchars(t('dashboard.welcome_title'), ENT_QUOTES, 'UTF-8'); ?></h2>
+            <p class="mb-2"><?php echo htmlspecialchars(t('dashboard.welcome_text'), ENT_QUOTES, 'UTF-8'); ?></p>
+            <ul class="mb-0">
+                <li><a href="<?php echo htmlspecialchars(Site::url('help/getting-started'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('dashboard.welcome_getting_started'), ENT_QUOTES, 'UTF-8'); ?></a></li>
+                <li><a href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('nav.my_account'), ENT_QUOTES, 'UTF-8'); ?></a></li>
+                <li><a href="<?php echo htmlspecialchars(Site::url('account/notifications'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('nav.notification_preferences'), ENT_QUOTES, 'UTF-8'); ?></a></li>
+            </ul>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-portal-welcome-hide><?php echo htmlspecialchars(t('dashboard.welcome_hide'), ENT_QUOTES, 'UTF-8'); ?></button>
+    </div>
+</section>
+<?php endif; ?>
+
+<?php if (count($apps) === 0): ?>
+<?php // 📭 Nothing switched on for this person (#1263 F15): say so and say who to ask, not a blank page. ?>
+<div class="card mb-4" data-portal-no-apps>
+    <div class="card-body">
+        <h2 class="h5"><?php echo htmlspecialchars(t('dashboard.no_apps_title'), ENT_QUOTES, 'UTF-8'); ?></h2>
+        <p class="mb-2">
+            <?php echo htmlspecialchars(t('dashboard.no_apps_text'), ENT_QUOTES, 'UTF-8'); ?>
+            <?php if ($supportEmail !== ''): ?>
+                <?php echo htmlspecialchars(t('dashboard.no_apps_ask'), ENT_QUOTES, 'UTF-8'); ?>
+                <a href="mailto:<?php echo htmlspecialchars($supportEmail, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($supportEmail, ENT_QUOTES, 'UTF-8'); ?></a>.
+            <?php else: ?>
+                <?php echo htmlspecialchars(t('dashboard.no_apps_ask_admin'), ENT_QUOTES, 'UTF-8'); ?>
+            <?php endif; ?>
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><?php echo htmlspecialchars(t('nav.help_centre'), ENT_QUOTES, 'UTF-8'); ?></a>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- 🎴 App Cards Grid -->
 <?php // 📑 A heading for the grid, hidden from sight but there for a screen reader's heading list (#1263 F7). ?>
 <h2 class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.your_apps'), ENT_QUOTES, 'UTF-8'); ?></h2>
@@ -920,6 +981,9 @@ if ($showFirstRun === true) {
                             </div>
                         <?php endif; ?>
                         <h3 class="h5 card-title mb-0"><?php echo htmlspecialchars($app['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                        <?php if ($app['description'] !== ''): ?>
+                        <p class="small text-secondary mt-2 mb-0" data-app-description><?php echo htmlspecialchars($app['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+                        <?php endif; ?>
                     </div>
                 </div>
             </a>

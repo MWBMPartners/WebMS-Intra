@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'reading-plans',
     'name'        => 'Reading Plans',
-    'description' => 'Daily reading plans with streak tracking and per-day check-off.',
+    'description' => 'Daily reading plans you can tick off.',
     'icon'        => 'fa-solid fa-book-open',
     'color'       => '#a855f7',
     'category'    => 'content',

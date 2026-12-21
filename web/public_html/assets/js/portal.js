@@ -626,8 +626,12 @@
         // Build the toast element
         var toast = document.createElement('div');
         toast.className = 'toast align-items-center text-bg-' + type + ' border-0';
-        toast.setAttribute('role', 'alert');
-        toast.setAttribute('aria-live', 'assertive');
+        // M22 (#1263): a success or a note is announced politely; only a problem or a warning
+        // interrupts. It said "alert" / "assertive" for everything, so "Saved" cut across
+        // whatever a screen reader was reading.
+        var urgent = (type === 'danger' || type === 'warning');
+        toast.setAttribute('role', urgent === true ? 'alert' : 'status');
+        toast.setAttribute('aria-live', urgent === true ? 'assertive' : 'polite');
         toast.setAttribute('aria-atomic', 'true');
 
         toast.innerHTML =
@@ -744,6 +748,36 @@
         });
     }
 
+    /**
+     * Small member-shell behaviours (#1263 F14, F16).
+     *  - The welcome card's "Hide this" is remembered in THIS browser only (localStorage, like
+     *    the theme); nothing is stored on the server, so an erasure has nothing to reach.
+     *  - The error pages' "Go back" button is drawn hidden and shown only when there is
+     *    somewhere to go back to. It uses history, never a Referer or a javascript: address.
+     */
+    function initMemberShell() {
+        var welcome = document.querySelector('[data-portal-welcome]');
+        if (welcome) {
+            try {
+                if (localStorage.getItem('portal-welcome-hidden') === '1') {
+                    welcome.hidden = true;
+                }
+            } catch (e) { /* storage blocked: the card simply stays */ }
+            var hide = welcome.querySelector('[data-portal-welcome-hide]');
+            if (hide) {
+                hide.addEventListener('click', function () {
+                    welcome.hidden = true;
+                    try { localStorage.setItem('portal-welcome-hidden', '1'); } catch (e) { /* ignore */ }
+                });
+            }
+        }
+        var back = document.querySelector('[data-portal-go-back]');
+        if (back && window.history.length > 1) {
+            back.hidden = false;
+            back.addEventListener('click', function () { window.history.back(); });
+        }
+    }
+
     /* ========================================================================
        5. Initialisation
        ======================================================================== */
@@ -756,6 +790,7 @@
             initReadToggle();
             initDropzones();
             initPasswordMeters();
+            initMemberShell();
         });
     } else {
         initThemeToggle();
@@ -763,6 +798,7 @@
         initReadToggle();
         initDropzones();
         initPasswordMeters();
+        initMemberShell();
     }
 
     /* ========================================================================

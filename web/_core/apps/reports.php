@@ -26,7 +26,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'reports',
     'name'        => 'Reports',
-    'description' => 'Analytics dashboards plus a whitelist-driven custom report builder with CSV export.',
+    'description' => 'Figures and charts, and your own reports.',
     'icon'        => 'fa-solid fa-chart-bar',
     'color'       => '#0ea5e9',
     'category'    => 'admin',

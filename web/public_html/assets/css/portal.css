@@ -3015,3 +3015,19 @@ a:focus > .app-card {
 @media print {
     .portal-tour-overlay { display: none !important; }
 }
+
+/* ============================================================================
+   Reduced motion (#1263 F13). Anybody whose device asks for less movement gets
+   near-instant changes and no smooth scrolling. Durations are 0.01ms rather than
+   0 so that "transitionend" and "animationend" still fire for scripts waiting
+   on them. One block for the whole portal, never one per component.
+   ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto !important; }
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

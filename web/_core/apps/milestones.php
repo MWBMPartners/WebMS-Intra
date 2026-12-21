@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'milestones',
     'name'        => 'Milestones',
-    'description' => 'Birthdays, anniversaries, joining dates with daily digest for designated roles.',
+    'description' => 'Birthdays and anniversaries.',
     'icon'        => 'fa-solid fa-cake-candles',
     'color'       => '#ec4899',
     'category'    => 'community',

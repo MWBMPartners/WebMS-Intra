@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'giving',
     'name'        => 'Giving',
-    'description' => 'Contributions log with Gift Aid declaration capture, HMRC export, and year-end statements.',
+    'description' => 'Your giving record and year-end statements.',
     'icon'        => 'fa-solid fa-hand-holding-dollar',
     'color'       => '#059669',
     'category'    => 'finance',

@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'forms',
     'name'        => 'Forms Builder',
-    'description' => 'Design custom forms, publish them internally or publicly, and collect, review and export responses.',
+    'description' => 'Fill in forms your organisation has published.',
     'icon'        => 'fa-solid fa-clipboard-list',
     'color'       => '#0ea5e9',
     'category'    => 'productivity',

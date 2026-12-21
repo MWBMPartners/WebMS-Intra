@@ -591,7 +591,8 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 <!-- 👤 User dropdown -->
                 <div class="dropdown">
                     <a class="d-flex align-items-center gap-2 text-decoration-none dropdown-toggle"
-                       href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                       href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"
+                       aria-label="<?php echo htmlspecialchars(t('nav.account_menu_of', ['name' => (string) ($_SESSION['user_name'] ?? 'User')]), ENT_QUOTES, 'UTF-8'); ?>">
                         <?php
                         if ($navUser !== null) {
                             echo Avatar::img($navUser, 32, 'portal-avatar');
@@ -620,6 +621,11 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                         <li>
                             <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="fa-solid fa-user-gear me-1"></i> <?php echo htmlspecialchars(t('nav.my_account'), ENT_QUOTES, 'UTF-8'); ?>
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="<?php echo htmlspecialchars(Site::url('account/notifications'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <i class="fa-solid fa-bell me-1"></i> <?php echo htmlspecialchars(t('nav.notification_preferences'), ENT_QUOTES, 'UTF-8'); ?>
                             </a>
                         </li>
                         <li><hr class="dropdown-divider"></li>

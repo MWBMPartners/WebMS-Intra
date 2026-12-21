@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'service-plans',
     'name'        => 'Service Plans',
-    'description' => 'Programme run-sheet with sections (preacher, scripture, hymns, AV, welcome team).',
+    'description' => 'The plan for each service: who does what.',
     'icon'        => 'fa-solid fa-list-ol',
     'color'       => '#0891b2',
     'category'    => 'operations',
