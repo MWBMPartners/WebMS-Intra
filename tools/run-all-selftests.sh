@@ -284,6 +284,8 @@ privacy-page|tools/privacy-page-selftest.php|selftest_privpage|SELFTEST_WEB_PORT
 erasure-notice|tools/erasure-notice-selftest.php|selftest_erasurenotice|SELFTEST_WEB_PORT=9166
 noticeboard-save|tools/noticeboard-save-selftest.php|selftest_nbsave|SELFTEST_WEB_PORT=9167
 noticeboard-boards|tools/noticeboard-boards-selftest.php|selftest_nbboards|
+noticeboard-schedule|tools/noticeboard-schedule-selftest.php||
+noticeboard-schedule-pages|tools/noticeboard-schedule-pages-selftest.php|selftest_nbsched|
 visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WEB_PORT=9171
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174

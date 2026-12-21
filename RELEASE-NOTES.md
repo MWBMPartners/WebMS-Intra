@@ -54,6 +54,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: a notice can now repeat (daily, weekly, fortnightly, monthly or yearly), run over several days with some days left out, have an end time or be all-day, and a repeating notice shows once. A full schedule page is linked from the notice editor.
+- Noticeboard: a notice whose day has passed now drops off the board and the public website by itself; it stays in the manage list marked as ended.
+- Noticeboard: an administrator can mark a notice as a fallback poster, shown only while a board has nothing else live, so a board is never left empty.
 - Noticeboard: a notice can now be a link to a YouTube or Vimeo video: the card shows the video's picture and the video plays when the notice is opened (the picture comes from the video company, which the privacy pages now name).
 - Noticeboard: closing an opened notice no longer flashes the screen as it shrinks back to the board.
 - Noticeboard: sharing a public notice now gives a public link (and QR code) that anyone can open, with a proper preview when pasted into a chat or e-mail. A notice that is not on the public website still shares the signed-in link, and the board now says that only signed-in members can open it.
