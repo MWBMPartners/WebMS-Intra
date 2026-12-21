@@ -213,6 +213,19 @@ HAS_ROLE_REMAINING: dict[str, dict] = {
 # and `hasAnyOf()` about a set: a file swapping one for the other has changed
 # what it does.
 ROLES_HAS_REMAINING: dict[str, dict] = {
+    "web/_core/NoticeboardBoards.php": {
+        "calls": [
+            {
+                "line": 346,
+                "method": "hasAnyOf",
+                "why": "`maySee()` asks the role keys a noticeboard's managers ticked as its "
+                "audience (rows of `tblNoticeboardAudienceRoles`, one list per board, #1257). "
+                "That is a viewing audience chosen per board, not a door to a feature, so it "
+                "cannot be one capability; like the tours' `forRoles` column the key comes "
+                "from a row a customer filled in.",
+            }
+        ]
+    },
     "web/_core/ExpenseRules.php": {
         "calls": [
             {

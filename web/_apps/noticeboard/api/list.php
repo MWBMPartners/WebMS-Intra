@@ -14,6 +14,7 @@ use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\ApiResponse;
+use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicDoor;
@@ -48,14 +49,59 @@ if ($pubStmt !== false) {
     $pubStmt->close();
 }
 
+// 📌 #1257: which board. `?board=` names one; none means the organisation's default board,
+//    so every old caller gets what it always got. A board that is not this organisation's
+//    is "not here" (the same answer as one that does not exist). A signed-in person must be
+//    allowed to open it; an API key reads any board of its organisation (its scope is its
+//    authority, as for every other noticeboard endpoint). Before migration 496 there is one
+//    board and none of this applies.
+$boardSql    = '';
+$boardTypes  = '';
+$boardParams = [];
+$board = NoticeboardBoards::boardFor($db, $siteId, $_GET['board'] ?? null);
+if (NoticeboardBoards::ready($db) === true) {
+    if ($board === null
+        || (ApiAuth::source() === 'session' && NoticeboardBoards::maySee($db, (int) ApiAuth::actorUserId(), $siteId, $board) === false)
+    ) {
+        ApiResponse::error('That noticeboard is not here.', 404);
+    }
+    $mayManageHere = ApiAuth::source() === 'session'
+        && NoticeboardBoards::mayManage($db, (int) ApiAuth::actorUserId(), $siteId, $board) === true;
+    if ($board['kind'] === 'aggregate') {
+        $agg = NoticeboardBoards::aggregateWhere('', $board, $siteId, $today);
+        // aggregateWhere() also names the organisation; the query below already does, so reuse it whole.
+        $boardSql    = $agg['sql'];
+        $boardTypes  = $agg['types'];
+        $boardParams = $agg['params'];
+    } else {
+        $bw = NoticeboardBoards::boardWhere('', $board);
+        $boardSql    = $bw['sql'];
+        $boardTypes  = $bw['types'];
+        $boardParams = $bw['params'];
+        // A reader sees no draft and nothing outside its show-from and show-until days. The
+        // board's managers see everything of it, and an API key reads as a reader does not:
+        // a key is not a person who manages, so it too sees only what is live.
+        if ($mayManageHere === false) {
+            $rw = NoticeboardBoards::readerWhere('', $today);
+            $boardSql    .= $rw['sql'];
+            $boardTypes  .= $rw['types'];
+            $boardParams  = array_merge($boardParams, $rw['params']);
+        }
+    }
+}
+
 $rows = [];
 $stmt = $db->prepare(
     'SELECT ' . NoticeboardPosters::COLUMNS
-    . ' FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 '
-    . 'ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
+    . ' FROM `tblNoticeboardPosters` WHERE ' . ($board !== null && $board['kind'] === 'aggregate' ? '1 = 1' : '`siteID` = ? AND `isDeleted` = 0')
+    . $boardSql . ' ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('i', $siteId);
+    if ($board !== null && $board['kind'] === 'aggregate') {
+        $stmt->bind_param($boardTypes, ...$boardParams);
+    } else {
+        $stmt->bind_param('i' . $boardTypes, $siteId, ...$boardParams);
+    }
     $stmt->execute();
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {

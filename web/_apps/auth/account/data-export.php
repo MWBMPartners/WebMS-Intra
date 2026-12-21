@@ -453,6 +453,14 @@ $payload = [
                 'SELECT `siteID`, `capabilityKey`, `grantedAtUtc` FROM `tblCapabilityUserGrant` WHERE `userID` = ?'
             )
             : [],
+        // 📋 Noticeboards the person was named to look after (#1257). Who
+        // named them is another person's number and is left out. The table
+        // does not exist until migration 496 has run.
+        'noticeboardsYouLookAfter' => (($mysqli->query("SHOW TABLES LIKE 'tblNoticeboardManagers'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `boardID`, `siteID`, `grantedAtUtc` FROM `tblNoticeboardManagers` WHERE `userID` = ?'
+            )
+            : [],
         // 🖊️ A role key migration 202 could not place automatically on a
         // hand-edited database, still waiting for a global administrator
         // to place it at /admin/users/roles-unplaced (#516).

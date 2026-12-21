@@ -2636,7 +2636,20 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "board",
+            "in": "query",
+            "required": false,
+            "description": "Which noticeboard. Leave it out for the organisation's default board, so existing callers see no change. A board that is not this organisation's, is archived or does not exist is refused with 404 (the same answer for all three). A signed-in person who may not see the board is also refused with 404; one who manages it also sees its drafts and notices outside their showing dates.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,9}$",
+              "example": "3"
+            }
+          }
+        ]
       }
     },
     "/api/noticeboard/qr": {
@@ -2734,6 +2747,11 @@
                   "revision": {
                     "type": "integer",
                     "description": "Required with `remove`: the notice's current `revision`."
+                  },
+                  "board": {
+                    "type": "string",
+                    "example": "3",
+                    "description": "Which noticeboard. Leave it out for the organisation's default board, so existing callers see no change. A board that is not this organisation's, is archived or does not exist is refused with 404 (the same answer for all three). A signed-in person must manage that board (an administrator, a holder of `noticeboard.manage`, or a manager named for it) or the answer is 403; a combined board takes no notices of its own (422). A bearer key is judged by its scope."
                   }
                 }
               }
@@ -12383,6 +12401,11 @@
                     "type": "string",
                     "format": "binary",
                     "description": "The picture or video. Its real type is sniffed from the contents; the filename and declared type are ignored."
+                  },
+                  "board": {
+                    "type": "string",
+                    "example": "3",
+                    "description": "Which noticeboard the file is for; the same rule as `board` on save. Leave it out for the default board."
                   }
                 },
                 "required": [

@@ -378,6 +378,19 @@ final class Capabilities
     public const API_DOCS               = 'api.docs';
 
     /**
+     * #1257 (D-268): who may manage EVERY noticeboard of an organisation and
+     * who may choose each board's managers. Asked in ONE place,
+     * `NoticeboardBoards::mayManage()` / `mayManageBoards()`; an administrator
+     * of the organisation passes there before this is asked. Like a page of
+     * Settings it ships with NO role (no gate existed to carry over, so nobody's
+     * access changes on upgrade) and is handed out by pointing it at a role on
+     * the Roles page. It is NOT given to a named person: a board's named
+     * managers are their own table (`tblNoticeboardManagers`), and a manager
+     * cannot choose managers.
+     */
+    public const NOTICEBOARD_MANAGE     = 'noticeboard.manage';
+
+    /**
      * Every field an entry in either list MUST declare, in the order the
      * entries are written.
      *
@@ -1437,6 +1450,24 @@ final class Capabilities
             'askedAt' => [
                 'web/_core/ApiDescriptionAccess.php',
                 'web/_core/AppRegistry.php',
+            ],
+        ],
+
+        // 📌 #1257 (D-268): every noticeboard and who manages each. `standard` is
+        //    EMPTY on purpose, as for a page of Settings: no gate existed, so
+        //    nothing about who manages a board changes on upgrade.
+        self::NOTICEBOARD_MANAGE => [
+            'label' => 'Manage every noticeboard',
+            'opens' => 'Every noticeboard of this organisation: adding, changing, pinning and removing notices on any '
+                . 'board, making and archiving boards, and choosing who manages each one.',
+            'standard' => [],
+            'globalAdminFallsOpen' => true,
+            'organisationMayRepoint' => true,
+            'userGrantable' => false,
+            'emptyMeans' => 'No role will manage every noticeboard. Administrators of this organisation still can, '
+                . 'and so can the people named as managers of a single board, for that board only.',
+            'askedAt' => [
+                'web/_core/NoticeboardBoards.php',
             ],
         ],
 

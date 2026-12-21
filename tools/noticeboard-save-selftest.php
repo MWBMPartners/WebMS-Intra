@@ -564,6 +564,29 @@ check('K3 removed before anybody recorded when: the file is kept', is_file($dir 
 check('K4 unclaimed for 23 hours: the file is kept', is_file($dir . $sep . $fNew), true);
 check('K5 unclaimed for 25 hours: the file is gone', is_file($dir . $sep . $fDay), false);
 
+echo "L. Boards (#1257): the board number is carried through\n";
+$bdef = (int) ($db->query("SELECT `boardID` FROM `tblNoticeboards` WHERE `siteID` = {$siteId} AND `isDefault` = 1")->fetch_assoc()['boardID'] ?? 0);
+$db->query("INSERT INTO `tblNoticeboards` (`siteID`, `name`) VALUES ({$siteId}, 'Youth {$tag}')");
+$byouth = (int) $db->insert_id;
+$lp = $save(['board' => (string) $byouth, 'poster' => ['title' => 'Youth notice ' . $tag]]);
+check('L1 a save naming a board is accepted', $lp['status'], 200);
+check('L2 the notice is stored on that board', (int) ($db->query("SELECT `boardID` FROM `tblNoticeboardPosters` WHERE `siteID` = {$siteId} AND `title` = 'Youth notice {$tag}'")->fetch_assoc()['boardID'] ?? -1), $byouth);
+$ld = $save(['poster' => ['title' => 'Default notice ' . $tag]]);
+check('L3 a save naming no board is stored on the default board', (int) ($db->query("SELECT `boardID` FROM `tblNoticeboardPosters` WHERE `siteID` = {$siteId} AND `title` = 'Default notice {$tag}'")->fetch_assoc()['boardID'] ?? -1), $bdef);
+$ly = json_decode($http('GET', '/api/noticeboard/list?board=' . $byouth)['body'], true);
+check('L4 the list for that board holds only its own notice', array_column($ly['data'] ?? [], 'title'), ['Youth notice ' . $tag]);
+$lall = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+check('L5 the list with no board is the default board and does not show the youth notice', in_array('Youth notice ' . $tag, array_column($lall['data'] ?? [], 'title'), true), false);
+check('L6 a board that does not exist is 404 on the list', $http('GET', '/api/noticeboard/list?board=999999999')['status'], 404);
+check('L7 and 404 on a save', $save(['board' => '999999999', 'poster' => ['title' => 'Nowhere ' . $tag]])['status'], 404);
+$lyid = (string) ($lp['json']['data']['poster']['id'] ?? '');
+$lyrev = (int) ($lp['json']['data']['poster']['revision'] ?? 0);
+$cross = $save(['remove' => $lyid, 'revision' => $lyrev]);
+check('L8 removing the youth notice through the DEFAULT board finds nothing (board isolation)', $cross['status'], 404);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
+$db->query("DELETE FROM `tblNoticeboardPosters` WHERE `boardID` = {$byouth}");
+$db->query("DELETE FROM `tblNoticeboards` WHERE `boardID` = {$byouth}");
+
 $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

@@ -59,6 +59,7 @@ use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ApiResponse;
 use Portal\Core\Logger;
+use Portal\Core\NoticeboardBoards;
 use Portal\Core\Site;
 
 // 🛡️ POSTER media allowlist — sniffed (finfo) MIME ⇒ safe stored-file
@@ -92,13 +93,21 @@ ApiAuth::requireWrite('noticeboard:write', sessionNeedsAdmin: false);
 // opposite until 30 October 2026
 // (#641) - that isSiteAdmin() being session-only made it "fail closed for
 // bearer keys too". It does not fail closed; it is not reached.
-if (ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
-    ApiResponse::error('Admin access required', 403);
-}
-
+//
+// 📌 #1257: with several boards, "may manage the board this upload is for" (the
+//    form's `board` field; none = the default board). Uploads themselves stay
+//    organisation-wide: the picture is attached to a notice later, and the
+//    orphan clean-up counts the whole organisation.
 $db     = App::db();
 $siteId = Site::id();
 $userId = ApiAuth::actorUserId();
+$write  = NoticeboardBoards::boardForWrite($db, $siteId, $_POST['board'] ?? null, ApiAuth::source() === 'session', (int) $userId);
+if ($write['error'] !== null) {
+    ApiResponse::error($write['error'], $write['status']);
+}
+if ($write['board'] === null && ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
+    ApiResponse::error('Admin access required', 403);
+}
 
 // -----------------------------------------------------------------------------
 // 📥 multipart file field

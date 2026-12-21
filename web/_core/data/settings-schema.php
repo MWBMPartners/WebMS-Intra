@@ -307,9 +307,12 @@ $keys = [
     'newsletter.trackClicks'        => $oz,
     'newsletter.trackOpens'         => $oz,
 
+    'noticeboard.autoEventsAllowed' => $oz,
     'noticeboard.enabled'         => $tf,
+    'noticeboard.eventCardMode'   => $enum(['generated' => 'Make a plain card from the event', 'needs-poster' => 'Only send events that have a poster or video']),
     'noticeboard.foyer.permitted' => $txt(40),
     'noticeboard.foyer.shows'     => $txt(40),
+    'noticeboard.sendEventRule'   => $enum(['manager-of-both' => 'Managers of both the event and the board', 'event-editor' => 'Anybody who can edit the event', 'administrator' => 'Administrators only']),
     'noticeboard.upload.maxBytes' => $int(1, 1073741824, 'bytes'),
 
     'notifications.allowEmail'       => $tf,

@@ -134,6 +134,7 @@ final class SeriesRepattern
      * @var array<string,array{words:string,onDelete:string}>
      */
     public const ATTACHMENTS = [
+        'tblNoticeboardPosters'      => ['words' => 'it was sent to a noticeboard',                'onDelete' => 'set null'],
         'tblEventAttendance'         => ['words' => 'attendance has been marked',                  'onDelete' => 'cascade'],
         'tblAttendanceSessions'      => ['words' => 'an attendance session was opened',            'onDelete' => 'set null'],
         'tblEventRegistrations'      => ['words' => 'somebody has registered',                     'onDelete' => 'cascade'],

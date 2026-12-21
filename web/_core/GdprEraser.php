@@ -366,6 +366,10 @@ class GdprEraser
             // own grants go; a grant they made to somebody else stays, without
             // their name on it.
             ['table' => 'tblCapabilityUserGrant', 'userCol' => 'userID', 'action' => 'delete'],
+            ['table' => 'tblNoticeboardManagers', 'userCol' => 'userID', 'action' => 'delete'],
+            ['table' => 'tblNoticeboardManagers', 'userCol' => 'grantedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the naming stays (it is about the person it was given to); who named them is detached'],
+            ['table' => 'tblNoticeboards', 'userCol' => 'createdByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the board is the organisation\'s; only who made it is detached'],
+            ['table' => 'tblNoticeboards', 'userCol' => 'updatedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the board is the organisation\'s; only who last changed it is detached'],
             ['table' => 'tblCapabilityUserGrant', 'userCol' => 'grantedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the grant stays (it is about the person it was given to); who gave it is detached'],
             // #516 — a role key parked in the pen, waiting for a global
             // administrator to place it. About the person themselves, so

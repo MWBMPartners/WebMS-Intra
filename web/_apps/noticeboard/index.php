@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardVideo;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Router;
@@ -23,7 +24,27 @@ use Portal\Core\Site;
 Auth::ensureSession();
 Auth::requireLogin();
 
-$isAdmin = App::isSiteAdmin();          // 4-tier site admin check
+// 📌 #1257: which board. `?board=` names one; none is the organisation's default board, so
+//    the page's old address shows what it always showed. A board that is not this
+//    organisation's, is archived, or this person may not open is the same 404. Before
+//    migration 496 has run there is one board and the old administrator test applies.
+$siteIdNow = Site::id();
+$viewerId  = NoticeboardBoards::sessionViewerId();
+$board     = NoticeboardBoards::boardFor($mysqli, $siteIdNow, $_GET['board'] ?? null);
+if (NoticeboardBoards::ready($mysqli) === true) {
+    if ($board === null || NoticeboardBoards::maySee($mysqli, $viewerId, $siteIdNow, $board) === false) {
+        http_response_code(404);
+        exit('Noticeboard not found');
+    }
+    $isAdmin = NoticeboardBoards::mayEditNotices($mysqli, $viewerId, $siteIdNow, $board);
+} else {
+    $isAdmin = App::isSiteAdmin();      // 4-tier site admin check
+}
+$boardId = $board === null ? 0 : (int) $board['boardID'];
+// The board's number is added to the list address and sent with every write, but only
+// once migration 496 has run (before it there is no number, and nothing changes).
+$boardQuery = $boardId > 0 ? '?board=' . $boardId : '';
+$otherBoards = $board === null ? [] : NoticeboardBoards::seeableBy($mysqli, $viewerId, $siteIdNow);
 $csrf    = Auth::csrfToken();
 $nonce   = App::cspNonce();
 
@@ -49,6 +70,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php // 📺 #493 P2b: the foyer screen's link and choice, for whoever manages the board. ?>
 <p class="small mb-2"><a href="<?php echo htmlspecialchars(Site::url('noticeboard/foyer/setup'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-tv me-1"></i>Set up the foyer screen</a></p>
 <?php endif; ?>
+<?php if (count($otherBoards) > 1): ?>
+<?php // 📌 #1257: a plain list of the boards this person may open. ?>
+<nav class="small mb-2" aria-label="Noticeboards">
+<?php foreach ($otherBoards as $one): ?>
+  <?php $isHere = (int) $one['boardID'] === $boardId; ?>
+  <a class="me-3<?php echo $isHere === true ? ' fw-bold' : ''; ?>" href="<?php echo htmlspecialchars(Site::url('noticeboard') . ((int) $one['isDefault'] === 1 ? '' : '?board=' . (int) $one['boardID']), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isHere === true ? ' aria-current="page"' : ''; ?>><?php echo htmlspecialchars((string) $one['name'], ENT_QUOTES, 'UTF-8'); ?></a>
+<?php endforeach; ?>
+</nav>
+<?php endif; ?>
 <!-- The board mounts full-bleed inside the portal content area. -->
 <div id="noticeboard-root" style="position:relative; min-height:70vh;"></div>
 
@@ -57,6 +87,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
   window.NoticeboardHost = {
     mode: 'host',                                  // portal decides admin; no demo password
     isAdmin: <?php echo $isAdmin === true ? 'true' : 'false'; ?>,
+    // 📌 #1257: the board this page shows (0 = before migration 496). Sent with every write.
+    boardId: <?php echo $boardId; ?>,
     csrf: <?php echo json_encode($csrf); ?>,
     // 🏷️ The board's heading is the organisation's own name, not a demo title.
     props: {
@@ -103,7 +135,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       var ctl = new AbortController();
       var timer = setTimeout(function () { ctl.abort(); }, host.timeoutMs);
       try {
-        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/list'); ?>', { credentials: 'same-origin', signal: ctl.signal });
+        const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/list'); ?><?php echo $boardQuery; ?>', { credentials: 'same-origin', signal: ctl.signal });
         if (r.ok !== true) { throw new Error('error ' + r.status); }
         const j = await r.json();
         if (!j || !Array.isArray(j.data)) { throw new Error('unexpected answer'); }
@@ -181,7 +213,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
           credentials: 'same-origin',
           signal: ctl.signal,
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': host.liveToken() },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(host.boardId > 0 ? Object.assign({ board: String(host.boardId) }, payload) : payload)
         });
         const j = await r.json().catch(function () { return null; });
         host.keepToken(j);
@@ -246,6 +278,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
       return host.enqueue(async function () {
         const fd = new FormData();
         fd.append('file', file);
+        if (host.boardId > 0) { fd.append('board', String(host.boardId)); }
         const r = await fetch('<?php echo Router::urlForScript('api/noticeboard/upload'); ?>', {
           method: 'POST',
           credentials: 'same-origin',

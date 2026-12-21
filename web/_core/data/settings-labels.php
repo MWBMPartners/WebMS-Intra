@@ -480,6 +480,9 @@ $s += [
     'newsletter.trackOpens'        => ['Count newsletter opens', 'Whether the portal tries to count how many people open a newsletter (1 is on, 0 is off).'],
 
     'noticeboard.foyer.permitted' => ['Foyer screen: what organisations may show', 'The widest choice of posters an organisation may put on its foyer screen; "public" means public posters only.'],
+    'noticeboard.autoEventsAllowed' => ['Noticeboard: automatic event notices allowed', 'Whether a board may be set to carry upcoming calendar events by itself. 1 allows it, 0 does not. An organisation may only choose the same or stricter.' . $unused],
+    'noticeboard.eventCardMode' => ['Noticeboard: events without a poster', '"generated" makes a plain card (name, date, time, place) for an event that has no poster or video; "needs-poster" only sends events that have one.' . $unused],
+    'noticeboard.sendEventRule' => ['Noticeboard: who may send an event to a board', '"manager-of-both" (the default) needs a manager of the event and of the board, "event-editor" lets anybody who can edit the event, "administrator" is administrators only. The stricter of the installation and the organisation applies.' . $unused],
     'noticeboard.foyer.shows'     => ['Foyer screen: what it shows', 'Which posters appear on the foyer screen; "public" means public posters only.'],
     'noticeboard.upload.maxBytes' => ['Largest poster', 'The largest poster file that may be uploaded, in bytes (15728640 is 15 MB).'],
 

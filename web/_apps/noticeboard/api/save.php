@@ -31,6 +31,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ApiResponse;
+use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardVideo;
@@ -60,7 +61,20 @@ $body = ApiAuth::requireWrite('noticeboard:write', sessionNeedsAdmin: false);
 // The #323 Phase 2 B3 report's follow-up still stands - deciding whether a
 // site-pinned key should count as a site admin here - but it is a question
 // about what the gate SHOULD do, not a description of what it does.
-if (ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
+//
+// 📌 #1257: with several boards the gate is "may manage THIS board" (an
+//    administrator, a holder of `noticeboard.manage`, or a manager named for it),
+//    decided by NoticeboardBoards::boardForWrite() once the storage is there. The
+//    old test above stays as it was until then, and for a key it is still skipped.
+$db     = App::db();
+$siteId = Site::id();
+$userId = ApiAuth::actorUserId();
+$write  = NoticeboardBoards::boardForWrite($db, $siteId, $body['board'] ?? null, ApiAuth::source() === 'session', (int) $userId);
+if ($write['error'] !== null) {
+    ApiResponse::error($write['error'], $write['status']);
+}
+$board = $write['board'];
+if ($board === null && ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
     ApiResponse::error('Admin access required', 403);
 }
 
@@ -71,10 +85,6 @@ $hasRemove = array_key_exists('remove', $body);
 if (array_key_exists('posters', $body) === true || $hasPoster === $hasRemove) {
     ApiResponse::error($shapeHelp, 422);
 }
-
-$db     = App::db();
-$siteId = Site::id();
-$userId = ApiAuth::actorUserId();
 
 $conflictChanged = 'Someone else changed this notice since you opened the board, so your change was not saved. Reload the page to see their version.';
 $conflictRemoved = 'This notice was removed by someone else since you opened the board.';
@@ -105,7 +115,9 @@ if ($hasRemove === true) {
     if (is_array($p) === false) {
         ApiResponse::error($shapeHelp, 422);
     }
-    $judged = NoticeboardPosters::judge($p);
+    // The board's own categories (D-268); a board with none uses the nine it has always offered.
+    $boardCategories = $board === null ? [] : NoticeboardBoards::categoryNames($db, (int) $board['boardID'], $siteId);
+    $judged = NoticeboardPosters::judge($p, $boardCategories === [] ? null : $boardCategories);
     if (isset($judged['error']) === true) {
         ApiResponse::error($judged['error'], 422);
     }
@@ -152,6 +164,18 @@ if ($posterId !== null && (is_int($revision) === false || $revision < 1)) {
     ApiResponse::error('Say which version of the notice you are changing: "revision" must be the number the list gave for it.', 422);
 }
 
+// 📌 The board part of every statement that names an existing notice: a number from another
+//    board answers exactly like one that does not exist. Empty before migration 496.
+$boardSql    = '';
+$boardTypes  = '';
+$boardParams = [];
+if ($board !== null) {
+    $bw          = NoticeboardBoards::boardWhere('', $board);
+    $boardSql    = $bw['sql'];
+    $boardTypes  = $bw['types'];
+    $boardParams = $bw['params'];
+}
+
 App::beginTransaction();
 $savedId = 0;
 $refuse  = null;
@@ -163,9 +187,9 @@ try {
         //    board", exactly like a number that does not exist.
         $lock = $db->prepare(
             'SELECT `isDeleted`, `revision` FROM `tblNoticeboardPosters` '
-            . 'WHERE `posterID` = ? AND `siteID` = ? FOR UPDATE'
+            . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' FOR UPDATE'
         );
-        $lock->bind_param('ii', $posterId, $siteId);
+        $lock->bind_param('ii' . $boardTypes, $posterId, $siteId, ...$boardParams);
         $lock->execute();
         $current = $lock->get_result()->fetch_assoc();
         $lock->close();
@@ -185,9 +209,9 @@ try {
         $del = $db->prepare(
             'UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `showOnWebsite` = 0, '
             . '`deletedAt` = UTC_TIMESTAMP(), `revision` = `revision` + 1, `updatedByID` = ? '
-            . 'WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `revision` = ?'
+            . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' AND `isDeleted` = 0 AND `revision` = ?'
         );
-        $del->bind_param('iiii', $userId, $posterId, $siteId, $revision);
+        $del->bind_param('iii' . $boardTypes . 'i', $userId, $posterId, $siteId, ...[...$boardParams, $revision]);
         $del->execute();
         $done = $del->affected_rows;
         $del->close();
@@ -201,14 +225,15 @@ try {
             . '`eventDate` = ?, `weekday` = ?, `eventTime` = ?, `location` = ?, `link` = ?, `mediaType` = ?, '
             . '`mediaUrl` = ?, `canvaUrl` = ?, `thumbUrl` = ?, `colorIndex` = ?, `aspect` = ?, `useSerif` = ?, '
             . '`showOverlay` = ?, `updatedByID` = ?, `revision` = `revision` + 1 '
-            . 'WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `revision` = ?'
+            . 'WHERE `posterID` = ? AND `siteID` = ?' . $boardSql . ' AND `isDeleted` = 0 AND `revision` = ?'
         );
         $v = $values;
         $up->bind_param(
-            'sssssisssssssisiiiiii',
+            'sssssisssssssisiiiii' . $boardTypes . 'i',
             $v['title'], $v['kicker'], $v['category'], $v['schedule'], $v['date'], $v['weekday'], $v['time'],
             $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
-            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $userId, $posterId, $siteId, $revision
+            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $userId, $posterId, $siteId,
+            ...[...$boardParams, $revision]
         );
         $up->execute();
         $done = $up->affected_rows;
@@ -218,28 +243,37 @@ try {
         }
         $savedId = $posterId;
     } elseif ($refuse === null) {
+        // The next place in the line is counted per BOARD, so one board's notices never push another's.
         $next = $db->prepare(
-            'SELECT COALESCE(MAX(`sortOrder`), 0) + 1 AS `n` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0'
+            'SELECT COALESCE(MAX(`sortOrder`), 0) + 1 AS `n` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0' . $boardSql
         );
-        $next->bind_param('i', $siteId);
+        $next->bind_param('i' . $boardTypes, $siteId, ...$boardParams);
         $next->execute();
         $order = (int) $next->get_result()->fetch_assoc()['n'];
         $next->close();
 
+        // Every new notice names its board by number, never empty (D-268); before migration 496 there is no such column.
+        $boardCol = $board === null ? '' : ', `boardID`';
+        $boardVal = $board === null ? '' : ',?';
         $ins = $db->prepare(
             'INSERT INTO `tblNoticeboardPosters` '
             . '(`siteID`, `title`, `kicker`, `category`, `scheduleType`, `eventDate`, `weekday`, `eventTime`, '
             . '`location`, `link`, `mediaType`, `mediaUrl`, `canvaUrl`, `thumbUrl`, `colorIndex`, `aspect`, `useSerif`, '
-            . '`showOverlay`, `sortOrder`, `createdByID`, `updatedByID`) '
-            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            . '`showOverlay`, `sortOrder`, `createdByID`, `updatedByID`' . $boardCol . ') '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?' . $boardVal . ')'
         );
         $v = $values;
-        $ins->bind_param(
-            'isssssisssssssisiiiii',
+        $insParams = [
             $siteId, $v['title'], $v['kicker'], $v['category'], $v['schedule'], $v['date'], $v['weekday'], $v['time'],
             $v['location'], $v['link'], $v['mediaType'], $v['image'], $v['canva'], $v['thumb'],
-            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $order, $userId, $userId
-        );
+            $v['colorIndex'], $v['aspect'], $v['serif'], $v['overlay'], $order, $userId, $userId,
+        ];
+        $insTypes = 'isssssisssssssisiiiii';
+        if ($board !== null) {
+            $insParams[] = (int) $board['boardID'];
+            $insTypes   .= 'i';
+        }
+        $ins->bind_param($insTypes, ...$insParams);
         $ins->execute();
         $savedId = (int) $db->insert_id;
         $ins->close();

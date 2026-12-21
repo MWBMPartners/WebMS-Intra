@@ -86,10 +86,11 @@ final class NoticeboardPosters
     /**
      * Judge one posted poster.
      *
-     * @param array<mixed> $p The `poster` object from the request body.
+     * @param array<mixed>      $p          The `poster` object from the request body.
+     * @param list<string>|null $categories The words the notice's board offers (D-268), or null for the nine this board has always offered.
      * @return array{error: string}|array{values: array<string, mixed>, needsVimeoPicture: bool}
      */
-    public static function judge(array $p): array
+    public static function judge(array $p, ?array $categories = null): array
     {
         $text = static function (string $key) use ($p): ?string {
             $v = $p[$key] ?? '';
@@ -124,11 +125,13 @@ final class NoticeboardPosters
         }
 
         $category = $text('category');
+        $offered = $categories ?? self::CATEGORIES;
         if ($category === '') {
-            $category = 'Other';
+            // No word chosen: "Other", or the board's first word where it has no "Other".
+            $category = in_array('Other', $offered, true) === true ? 'Other' : $offered[0];
         }
-        if ($category === null || in_array($category, self::CATEGORIES, true) === false) {
-            return ['error' => 'Choose a category from the list: ' . implode(', ', self::CATEGORIES) . '.'];
+        if ($category === null || in_array($category, $offered, true) === false) {
+            return ['error' => 'Choose a category from the list: ' . implode(', ', $offered) . '.'];
         }
 
         $schedule = $text('schedule');
