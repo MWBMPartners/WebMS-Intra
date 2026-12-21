@@ -295,6 +295,7 @@ noticeboard-p5p7-fixes|tools/noticeboard-p5p7-fixes-selftest.php|selftest_nbfix|
 noticeboard-event-send|tools/noticeboard-event-send-selftest.php|selftest_nbevsend|
 noticeboard-suggest|tools/noticeboard-suggest-selftest.php|selftest_nbsuggest|
 noticeboard-alerts|tools/noticeboard-alerts-selftest.php|selftest_nbalerts|
+noticeboard-ics-pdf|tools/noticeboard-ics-pdf-selftest.php|selftest_nbicspdf|
 visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WEB_PORT=9171
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
