@@ -626,6 +626,8 @@ $s += [
     'reports.builder.pageSize' => ['Report rows per page', 'How many rows of a report are shown on one page.'],
 
     'resources.default_buffer' => ['Gap between bookings', 'The number of minutes suggested between one booking and the next when a new room or resource is set up.'],
+    'resources.dayList.mode' => ['Booking form: widest day list', 'What the room-booking form may show about a day\'s bookings: "times" (the default), "title" (times and what each is for) or "who" (times and who booked). It is the widest any organisation may choose. Set it on Resources, Manage.'],
+    'resources.dayList.orgMode' => ['Booking form: this organisation\'s own day list', 'An organisation may choose the same as the installation or narrower, never wider. Empty means follow the installation.'],
     'resources.lookahead_days' => ['Show bookings this far ahead', 'How many days of future bookings are shown for a room or resource.'],
 
     'rota.allow_open_swap'          => ['Open swap requests', 'Whether somebody may offer a duty to anybody, and not only to one named person (1 is yes).'],

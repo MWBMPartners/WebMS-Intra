@@ -24,6 +24,7 @@ use Portal\Core\Capabilities;
 use Portal\Core\DocumentLinks;
 use Portal\Core\I18n;
 use Portal\Core\LinkedFiles;
+use Portal\Core\ListSearch;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -38,7 +39,13 @@ $pageSection = 'documents';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Documents' => ''];
 
 $siteId    = Site::id();
-$filterCat = isset($_GET['cat']) ? (int) $_GET['cat'] : null;
+$filterCat = isset($_GET['cat']) && is_string($_GET['cat']) === true ? (int) $_GET['cat'] : null;
+// 🔎 A search word (M17): ANDed onto the page's own published-and-not-deleted
+//    rule below, never instead of it. Its % and _ are escaped, so they match
+//    only themselves.
+$q         = ListSearch::termFrom($_GET['q'] ?? null);
+$qSql      = $q === '' ? '' : "AND (d.title LIKE ? ESCAPE '\\\\' OR d.description LIKE ? ESCAPE '\\\\') ";
+$qLike     = ListSearch::likePattern($q);
 
 // 📋 Fetch categories
 $categories = [];
@@ -63,11 +70,15 @@ if ($filterCat !== null) {
         . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
         . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
         . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
-        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 AND d.categoryID = ? '
+        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 AND d.categoryID = ? ' . $qSql
         . 'ORDER BY d.title'
     );
     if ($docStmt !== false) {
-        $docStmt->bind_param('ii', $siteId, $filterCat);
+        if ($q === '') {
+            $docStmt->bind_param('ii', $siteId, $filterCat);
+        } else {
+            $docStmt->bind_param('iiss', $siteId, $filterCat, $qLike, $qLike);
+        }
         $docStmt->execute();
         $docResult = $docStmt->get_result();
         while ($row = $docResult->fetch_assoc()) {
@@ -81,11 +92,15 @@ if ($filterCat !== null) {
         . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
         . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
         . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
-        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 '
+        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 ' . $qSql
         . 'ORDER BY c.sortOrder, c.categoryName, d.title'
     );
     if ($docStmt !== false) {
-        $docStmt->bind_param('i', $siteId);
+        if ($q === '') {
+            $docStmt->bind_param('i', $siteId);
+        } else {
+            $docStmt->bind_param('iss', $siteId, $qLike, $qLike);
+        }
         $docStmt->execute();
         $docResult = $docStmt->get_result();
         while ($row = $docResult->fetch_assoc()) {
@@ -133,6 +148,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 </div>
 
+<!-- 🔎 Search -->
+<form method="get" action="<?php echo htmlspecialchars(Site::url('documents'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-3" role="search">
+    <?php if ($filterCat !== null): ?><input type="hidden" name="cat" value="<?php echo (int) $filterCat; ?>"><?php endif; ?>
+    <div class="col-auto"><label for="doc-q" class="visually-hidden">Search documents</label><input id="doc-q" type="search" name="q" maxlength="<?php echo (int) ListSearch::MAX_LENGTH; ?>" class="form-control form-control-sm" placeholder="Search titles and descriptions" value="<?php echo htmlspecialchars($q, ENT_QUOTES, 'UTF-8'); ?>"></div>
+    <div class="col-auto"><button type="submit" class="btn btn-outline-secondary btn-sm">Search</button></div>
+    <?php if ($q !== ''): ?><div class="col-auto"><a class="btn btn-link btn-sm" href="<?php echo htmlspecialchars(Site::url('documents'), ENT_QUOTES, 'UTF-8'); ?><?php echo $filterCat !== null ? '?cat=' . (int) $filterCat : ''; ?>">Clear search</a></div><?php endif; ?>
+</form>
+
 <!-- 🏷️ Category filter -->
 <?php if (count($categories) > 0): ?>
     <div class="mb-4">
@@ -152,7 +175,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <?php if (count($documents) === 0): ?>
     <div class="alert alert-info">
-        <i class="fa-solid fa-info-circle me-2"></i>No documents available.
+        <i class="fa-solid fa-info-circle me-2"></i><?php echo $q !== '' ? 'No documents match that search.' : 'No documents available.'; ?>
     </div>
 <?php else: ?>
     <?php foreach ($grouped as $catName => $docs): ?>

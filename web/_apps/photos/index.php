@@ -36,6 +36,23 @@ if ($rs !== false) {
     $rs->free();
 }
 
+// 🕒 The viewer's OWN uploads still waiting for a moderator (M18). Own rows
+//    only (uploadedByUserID is the signed-in person), this organisation only.
+$myWaiting = [];
+if (Auth::check() === true) {
+    $meId = (int) ($_SESSION['user_id'] ?? 0);
+    $w = $db->prepare(
+        'SELECT photoID, originalFilename, caption FROM tblPhoto '
+        . "WHERE siteID = ? AND uploadedByUserID = ? AND status = 'pending_approval' ORDER BY photoID DESC LIMIT 50"
+    );
+    if ($w !== false) {
+        $w->bind_param('ii', $siteId, $meId);
+        $w->execute();
+        $myWaiting = $w->get_result()->fetch_all(MYSQLI_ASSOC);
+        $w->close();
+    }
+}
+
 $pageTitle   = 'Photos';
 $pageSection = 'photos';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Photos' => ''];
@@ -92,6 +109,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             </div>
         <?php endforeach; ?>
+    </div>
+<?php endif; ?>
+
+<?php if (count($myWaiting) > 0): ?>
+    <div class="card mt-4" data-my-waiting>
+        <div class="card-body">
+            <h2 class="h6">My photos waiting for approval</h2>
+            <ul class="small mb-0">
+                <?php foreach ($myWaiting as $mw): ?>
+                    <li><a href="<?php echo htmlspecialchars(Site::url('photos/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $mw['photoID']; ?>"><?php echo htmlspecialchars((string) (($mw['caption'] ?? '') !== '' ? $mw['caption'] : $mw['originalFilename']), ENT_QUOTES, 'UTF-8'); ?></a></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
     </div>
 <?php endif; ?>
 

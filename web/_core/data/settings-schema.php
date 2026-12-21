@@ -469,6 +469,8 @@ $keys = [
 
     'resources.default_buffer' => $int(0, 240, 'minutes'),
     'resources.lookahead_days' => $int(1, 3650, 'days'),
+    'resources.dayList.mode'    => $enum(['times' => 'Taken times only', 'title' => 'Taken times and what each booking is for', 'who' => 'Taken times and who booked']),
+    'resources.dayList.orgMode' => $enum(['times' => 'Taken times only', 'title' => 'Taken times and what each booking is for', 'who' => 'Taken times and who booked'], true),
 
     'rota.allow_open_swap'        => $oz,
     'rota.reminder_days_before'   => $int(0, 365, 'days'),

@@ -58,6 +58,9 @@ $isUploader = (int) ($_SESSION['user_id'] ?? 0) === (int) $photo['uploadedByUser
 $showExif   = App::isAdmin() === true || $isUploader === true;
 $exif       = $showExif === true ? Photos::readExif($photo) : [];
 
+// ⏮️⏭️ Neighbours in the album, skipping anything this viewer may not see (M18).
+$near = Photos::neighbours($db, $photo, $album);
+
 $pageTitle   = 'Photo';
 $pageSection = 'photos';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Photos' => Site::url('photos')];
@@ -71,6 +74,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="text-center mb-3">
     <img src="<?php echo htmlspecialchars(Site::url('photos/serve'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>" class="img-fluid rounded" style="max-height:75vh;" alt="<?php echo htmlspecialchars((string) ($photo['caption'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
 </div>
+
+<?php if ($near['prev'] !== null || $near['next'] !== null): ?>
+    <nav class="d-flex justify-content-between mb-3" aria-label="Photos in this album">
+        <?php if ($near['prev'] !== null): ?>
+            <a class="btn btn-outline-secondary btn-sm" rel="prev" href="<?php echo htmlspecialchars(Site::url('photos/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $near['prev']; ?>"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Previous</a>
+        <?php else: ?><span></span><?php endif; ?>
+        <?php if ($near['next'] !== null): ?>
+            <a class="btn btn-outline-secondary btn-sm" rel="next" href="<?php echo htmlspecialchars(Site::url('photos/view'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $near['next']; ?>">Next<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i></a>
+        <?php endif; ?>
+    </nav>
+<?php endif; ?>
 
 <?php if (($photo['caption'] ?? '') !== ''): ?>
     <p class="text-center"><?php echo htmlspecialchars((string) $photo['caption'], ENT_QUOTES, 'UTF-8'); ?></p>

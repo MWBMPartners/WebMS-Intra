@@ -27,6 +27,9 @@ class Photos
 {
     public const VISIBILITY_LEVELS = ['public', 'volunteers', 'staff', 'admin_only'];
 
+    /** The most photos one upload form post may carry (M18). */
+    public const MAX_PER_POST = 20;
+
     /**
      * Filesystem root for photo uploads. Files NEVER live under the
      * webroot — every access goes through /photos/serve which enforces
@@ -178,6 +181,56 @@ class Photos
         //    photo through before it asks about rank, so a member with no tier
         //    still sees everything shared with everybody.
         return 0;
+    }
+
+    /**
+     * ⏮️⏭️ The photo before and after this one in its album (M18), in the same
+     * order the album page lists them (`takenAt` newest first, then newest
+     * upload), counting only photos that are APPROVED and that THIS viewer may
+     * see (`canView()`, the one rule). A photo the viewer may not see is
+     * skipped over, never offered and never named, so the buttons cannot be
+     * used to find out that a photo exists. A photo with no album has no
+     * neighbours.
+     *
+     * @param array<string,mixed>      $photo
+     * @param array<string,mixed>|null $album
+     *
+     * @return array{prev:?int,next:?int} photo numbers, or null at either end
+     */
+    public static function neighbours(\mysqli $db, array $photo, ?array $album): array
+    {
+        $none = ['prev' => null, 'next' => null];
+        if ($album === null || $photo['albumID'] === null) {
+            return $none;
+        }
+        $albumId = (int) $photo['albumID'];
+        $siteId  = (int) $photo['siteID'];
+        $stmt = $db->prepare(
+            'SELECT * FROM tblPhoto WHERE albumID = ? AND siteID = ? AND status = "approved" '
+            . 'ORDER BY takenAt DESC, photoID DESC LIMIT 2000'
+        );
+        if ($stmt === false) {
+            return $none;
+        }
+        $stmt->bind_param('ii', $albumId, $siteId);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $seen = [];
+        while ($row = $result->fetch_assoc()) {
+            if (self::canView($row, $album) === true || (int) $row['photoID'] === (int) $photo['photoID']) {
+                $seen[] = (int) $row['photoID'];
+            }
+        }
+        $stmt->close();
+        $at = array_search((int) $photo['photoID'], $seen, true);
+        if ($at === false) {
+            return $none;
+        }
+
+        return [
+            'prev' => $seen[$at - 1] ?? null,
+            'next' => $seen[$at + 1] ?? null,
+        ];
     }
 
     /**

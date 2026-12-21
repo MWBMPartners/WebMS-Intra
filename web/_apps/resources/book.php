@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\BookingDayList;
+use Portal\Core\I18n;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -245,6 +247,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
     }
 }
 
+// 📅 The day's existing bookings (M16, D-276). The day asked about is the one
+//    in the address, else the one just posted; only a REAL date counts, and it
+//    is judged as text (no moment is built, so a clock-change day is safe).
+$dayAsked = is_string($_GET['date'] ?? null) === true ? $_GET['date'] : $prefillDate;
+$dayWindow = BookingDayList::windowFor($dayAsked);
+$dayMode   = BookingDayList::modeFor($db, $siteId);
+$dayRows   = $dayWindow === null ? [] : BookingDayList::bookingsOn($db, $id, $dayAsked, $dayMode);
+if ($prefillDate === '' && $dayWindow !== null) {
+    $prefillDate = $dayAsked;
+}
+
 $pageTitle   = 'Book ' . $r['name'];
 $pageSection = 'resources';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Resources' => Site::url('resources'), $r['name'] => Site::url('resources/resource') . '?id=' . $id, 'Book' => ''];
@@ -263,6 +276,39 @@ $csrf = Auth::csrfToken();
         <i class="fa-solid fa-circle-info me-1"></i>This resource requires admin approval. Your booking will be marked "pending" until approved.
     </div>
 <?php endif; ?>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <h2 class="h6">What is already booked</h2>
+        <form method="get" class="row g-2 align-items-end mb-2">
+            <input type="hidden" name="id" value="<?php echo (int) $id; ?>">
+            <div class="col-auto">
+                <label for="f-day" class="form-label small mb-0">Day</label>
+                <input id="f-day" type="date" name="date" class="form-control form-control-sm" value="<?php echo htmlspecialchars($dayWindow === null ? '' : $dayAsked, ENT_QUOTES, 'UTF-8'); ?>">
+            </div>
+            <div class="col-auto"><button type="submit" class="btn btn-outline-secondary btn-sm">Show this day</button></div>
+        </form>
+        <?php if ($dayWindow === null): ?>
+            <p class="small text-muted mb-0">Choose a day to see which times are already taken.</p>
+        <?php elseif (count($dayRows) === 0): ?>
+            <p class="small text-muted mb-0">Nothing is booked on that day.</p>
+        <?php else: ?>
+            <ul class="list-unstyled small mb-0" data-day-list>
+                <?php foreach ($dayRows as $b): ?>
+                    <?php
+                    $from = substr($b['startAt'], 0, 10) === $dayAsked ? I18n::formatClockDateTime($b['startAt'], 'H:i') : I18n::formatClockDateTime($b['startAt'], 'D j M, H:i');
+                    $to   = substr($b['endAt'], 0, 10) === $dayAsked ? I18n::formatClockDateTime($b['endAt'], 'H:i') : I18n::formatClockDateTime($b['endAt'], 'D j M, H:i');
+                    ?>
+                    <li>
+                        <?php echo htmlspecialchars($from . ' to ' . $to, ENT_QUOTES, 'UTF-8'); ?>, taken<?php if ($b['status'] === 'pending'): ?> (waiting for approval)<?php endif; ?>
+                        <?php if ($b['purpose'] !== null && $b['purpose'] !== ''): ?> — <?php echo htmlspecialchars($b['purpose'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
+                        <?php if ($b['who'] !== null && $b['who'] !== ''): ?> — booked by <?php echo htmlspecialchars($b['who'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </div>
+</div>
 
 <div class="card">
     <div class="card-body">

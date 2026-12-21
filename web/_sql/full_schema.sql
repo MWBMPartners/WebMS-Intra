@@ -13057,3 +13057,12 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 -- ── from 493_linked_files_mode.sql ──
 INSERT INTO `tblMigrations` (`filename`) VALUES ('493_linked_files_mode.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 495_booking_day_list.sql ──
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'resources.dayList.mode',    'times', 'times', 0),
+    (NULL, 'resources.dayList.orgMode', '',      '',      0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('495_booking_day_list.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
