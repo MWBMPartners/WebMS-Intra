@@ -54,6 +54,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: every dated notice has an "Add to calendar" button that gives the portal's own calendar file; opened notices show a details strip (when, where, calendar, and Edit/Remove for managers); there is a search box and "Today" / "This week" chips with day badges.
+- Noticeboard: removing a notice now offers "Removed. Undo", and the manage page has a "Recently removed" list with "Put back" (30 days). A notice put back is never on the public website until ticked again.
+- Noticeboard: the portal keeps daily totals of how often each notice is looked at (opened, public page, QR scan, event link, calendar file or PDF). No one is recorded; managers see rough figures; totals older than 13 months are deleted. Described on the privacy page.
 - Managers deciding on a member's suggested notice that carries an uploaded video now see a "Hidden details in this video" box: where it was filmed (as latitude and longitude, no map is drawn), when, the phone's make and model, and its length. When a place is found, a warning says approving makes it public, and the manager must tick "I understand the filming location will be public" before the portal will approve it.
 - Noticeboard: a member's suggested notice can carry a picture, a video file or a YouTube/Vimeo link. Suggestions no longer show on the "public website" page to people who may not manage that board, and removed suggestions appear in the member's data copy.
 - Noticeboard: a manager can no longer publish a member's suggestion except through its Approve button; the board's activity log lines name a notice by number only.

@@ -1434,6 +1434,14 @@ jobs:
           python3 tools/audit-checks/check_noticeboard_bundle_hooks.py
           python3 tools/audit-checks/check_noticeboard_bundle_hooks.py --self-test
 
+      # #1257 (B3, D-279): the view totals hold no person, address or cookie.
+      - name: 'Noticeboard view counts stay anonymous (hard gate, #1257)'
+        id: noticeboard_counts_anonymous
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_noticeboard_counts_anonymous.py
+          python3 tools/audit-checks/check_noticeboard_counts_anonymous.py --self-test
+
       # #778 (D-058, D-072): nothing under web/ names a member-identifying
       # outside host (Gravatar, Google's photo hosts, OpenStreetMap's tiles on
       # a member's map) except where it is listed, counted and explained, and
