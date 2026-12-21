@@ -1688,6 +1688,16 @@ final class PublicDoor
         return self::nameAddressFor($db, $siteId, $what);
     }
 
+    /** The address of a notice's public page, or '' (see nameAddressFor() for the test-copy rule it follows). */
+    public static function noticeAddressFor(\mysqli $db, int $siteId, int $posterId): string
+    {
+        // The ONE place that chooses between the public address and the name address for a notice: a test copy that
+        // answers only signed-in testers has no public address that works for anybody.
+        return PublicWebsiteSetup::testCopyDoorRule($db, $siteId) === PublicWebsiteSetup::DOOR_TEST_TESTERS
+            ? self::nameAddressFor($db, $siteId, self::NOTICE_PREFIX . $posterId)
+            : self::addressFor($db, $siteId, self::NOTICE_PREFIX . $posterId);
+    }
+
     /**
      * 🔗 The door's address on the PORTAL'S OWN address — /w/{name}/… —
      * whether or not a public address is in effect, or '' when the door is

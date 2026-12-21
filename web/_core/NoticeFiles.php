@@ -106,9 +106,7 @@ final class NoticeFiles
     {
         $pid = (int) $row['posterID'];
         if (isset(NoticeboardSchedule::publicTodayIds($db, $siteId)[$pid]) === true) {
-            $public = PublicWebsiteSetup::testCopyDoorRule($db, $siteId) === PublicWebsiteSetup::DOOR_TEST_TESTERS
-                ? PublicDoor::nameAddressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid)
-                : PublicDoor::addressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid);
+            $public = PublicDoor::noticeAddressFor($db, $siteId, $pid);
             if ($public !== '') {
                 return $public;
             }

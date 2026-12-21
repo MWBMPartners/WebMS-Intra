@@ -124,9 +124,7 @@ if ($stmt !== false) {
         if (isset($publicIds[$pid]) === true) {
             // A test copy that answers only signed-in testers has no public
             // address that works for anybody: name the /w/{name}/ one there.
-            $public = PublicWebsiteSetup::testCopyDoorRule($db, $siteId) === PublicWebsiteSetup::DOOR_TEST_TESTERS
-                ? PublicDoor::nameAddressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid)
-                : PublicDoor::addressFor($db, $siteId, PublicDoor::NOTICE_PREFIX . $pid);
+            $public = PublicDoor::noticeAddressFor($db, $siteId, $pid);
         }
         $shaped['share'] = $public !== ''
             ? ['url' => $public, 'isPublic' => true]

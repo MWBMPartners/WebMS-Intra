@@ -176,7 +176,7 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
             // 🔗 The notice's own public page as a QR picture (B1), only when this screen shows QR codes and the notice is public.
             $qrSrc = '';
             if ($screen['qr'] === true && isset($publicIds[(int) $p['posterID']]) === true) {
-                $ownPage = PublicDoor::addressFor($mysqli, $siteId, PublicDoor::NOTICE_PREFIX . (int) $p['posterID']);
+                $ownPage = PublicDoor::noticeAddressFor($mysqli, $siteId, (int) $p['posterID']);
                 $qrSrc   = $ownPage === '' ? '' : Qr::dataUri($ownPage);
             }
             $picAlt  = trim((string) ($p['altText'] ?? '')) !== '' ? (string) $p['altText'] : (string) $p['title'];

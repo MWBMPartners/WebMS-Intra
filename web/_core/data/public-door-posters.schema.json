@@ -116,7 +116,7 @@
           }
         },
         "whenLabel": {
-          "description": "The notice's schedule already in words (for example 'Tue 14 Apr, 19:30 to 20:30 · Every 2nd Tuesday of the month'), worked out on the organisation's own clock, with times written in the organisation's own time style (its 24-hour or 12-hour setting). Present for every notice since the noticeboard's batch B1 and then it replaces `when` and `time` in what a page shows; null (or missing) only on an installation not yet upgraded. A repeating notice is ONE poster whose words name its next date. Posters are listed soonest next date first.",
+          "description": "The notice's schedule already in words (for example 'Tue 14 Apr, 19:30 to 20:30 · Every 2nd Tuesday of the month'), worked out on the organisation's own clock, with times written in the organisation's own time style (its 24-hour or 12-hour setting). Present for every notice since the noticeboard's batch B1 and then it replaces `when` and `time` in what a page shows; null (or missing) on an installation not yet upgraded, and null for a notice that has no date and no time at all. A repeating notice is ONE poster whose words name its next date. Posters are listed soonest next date first.",
           "type": ["string", "null"],
           "maxLength": 300
         },
