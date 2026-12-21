@@ -334,7 +334,10 @@ appended with its real date and a note that it was added later.
 | [D-276](276-room-booking-day-list-wording-is-configurable.md) | 2026-12-21 | D-276 · What the room-booking form shows about a day's existing bookings | in force |
 | [D-277](277-saved-drafts-only-on-three-forms.md) | 2026-12-21 | D-277 · Which forms may keep a saved draft | in force |
 | [D-278](278-send-an-event-to-a-noticeboard.md) | 2026-12-21 | D-278 · An event can be sent to a noticeboard | in force |
+| [D-279](279-noticeboard-counts-photos-time-axe.md) | 2026-12-21 | D-279 · Noticeboard: daily view counts, photo clean-up, time style, accessibility checker | in force |
+| [D-280](280-notice-calendar-file-and-print.md) | 2026-12-21 | D-280 · A notice can be added to a calendar and printed, with a PDF | in force |
+| [D-281](281-member-suggested-notices-and-alerts.md) | 2026-12-21 | D-281 · Suggested notices: sent back, pictures, e-mail; alert timing configurable | in force |
 
-*278 decisions. This index is checked against the folder by
+*281 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
