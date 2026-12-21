@@ -2267,6 +2267,16 @@ jobs:
         if: always()
         run: python3 -I tools/audit-checks/check_no_deprecated_php_functions.py
 
+      - name: "Shared message box is the only one (hard gate, #1263)"
+        id: shared_flash
+        if: always()
+        run: python3 tools/audit-checks/check_shared_flash.py
+
+      - name: "Shared message box check's own test (hard gate, #1263)"
+        id: shared_flash_selftest
+        if: always()
+        run: python3 tools/audit-checks/check_shared_flash.py --self-test
+
       # 🔮 PHP 8.6 deprecations that no other check can see (a name PHP reserves,
       #    `return` in `finally`, setAccessible() ...) and the two lines that
       #    keep argument values out of 8.6's warning text. Reads source only, so
