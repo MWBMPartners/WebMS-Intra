@@ -167,7 +167,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 122; // 108, then #971's P15 (eight checks and six plants)
+const EXPECTED_CHECKS = 124; // +2 for #1263's err codes; 108, then #971's P15 (eight checks and six plants)
 
 /** What a child process prints before its findings, so they can be found in whatever else it printed. */
 const RESULT_MARK = '@@mail-pages-selftest@@';
@@ -1575,6 +1575,40 @@ foreach ([
             . (shape($sent) === shape($baseline) ? '' : "\nthis:\n" . shape($sent) . "\nwhen sent:\n" . shape($baseline))
     );
 }
+// 💬 #1263 F1: a form that came back blank now says why, with a FIXED code and words that
+//    name no address. A stale form token goes back with err=expired; the page says so for the
+//    two known codes only, and says nothing for anything else.
+$staleJar   = newJar();
+$staleForm  = req($staleJar, 'GET', '/forgot-password', null, ip(25));
+$stale      = req($staleJar, 'POST', '/forgot-password/save', ['csrf_token' => 'not-the-real-token', 'email' => mailOf('member')], ip(25));
+$stalePage  = req($staleJar, 'GET', $stale['location'] === '' ? '/forgot-password' : $stale['location'], null, ip(25));
+$captchaPg  = req(newJar(), 'GET', '/forgot-password?err=captcha', null, ip(25));
+$junkPage   = req(newJar(), 'GET', '/forgot-password?err=' . rawurlencode('<b>x</b>'), null, ip(25));
+ok(
+    'a stale form goes back with err=expired and the page says the form expired; err=captcha says the robot check failed; any other value says nothing and nothing typed is printed',
+    str_contains($stale['location'], 'err=expired') === true && str_contains($stalePage['body'], 'has expired') === true
+        && str_contains($captchaPg['body'], 'robot check did not pass') === true
+        && str_contains($junkPage['body'], 'has expired') === false && str_contains($junkPage['body'], 'robot check') === false && str_contains($junkPage['body'], '<b>x</b>') === false
+        && str_contains($staleForm['body'], 'role="alert"') === false,
+    'location: ' . $stale['location']
+);
+// 🌐 #1263 F2-F5: the three standalone sign-in pages share one theme script (which follows
+//    the system's dark mode), the sign-in page carries the language menu with the rest of the
+//    address kept when the language changes, a show-password button that reports its state,
+//    and a passkey status line a screen reader announces.
+$loginPg   = req(newJar(), 'GET', '/login?redirect=%2Fcalendar', null, ip(25));
+$resetPg   = req(newJar(), 'GET', '/reset-password?token=nothing', null, ip(25));
+$forgotPg  = req(newJar(), 'GET', '/forgot-password', null, ip(25));
+ok(
+    'sign-in: the language menu keeps ?redirect= and only replaces lang, the password box has a show-password button (aria-pressed) and the passkey status is a live region; all three standalone pages follow the system dark mode, and an unusable reset link says so',
+    str_contains($loginPg['body'], 'href="?redirect=%2Fcalendar&amp;lang=cy"') === true
+        && str_contains($loginPg['body'], '<span lang="cy">Cymraeg</span>') === true
+        && str_contains($loginPg['body'], 'data-portal-reveal-for="password"') === true && str_contains($loginPg['body'], 'aria-pressed="false"') === true
+        && str_contains($loginPg['body'], 'id="passkeyLoginStatus" class="small mt-2 text-center" role="status"') === true
+        && str_contains($loginPg['body'], 'prefers-color-scheme') === true && str_contains($forgotPg['body'], 'prefers-color-scheme') === true && str_contains($resetPg['body'], 'prefers-color-scheme') === true
+        && str_contains($resetPg['body'], 'invalid or has already been used') === true,
+    'login ' . $loginPg['status'] . ', reset ' . $resetPg['status']
+);
 $row = one("SELECT status, errorCode, errorDetail FROM tblEmailLog WHERE toRecipients = ? ORDER BY emailLogID DESC LIMIT 1", 's', [mailOf('member')]);
 ok(
     'the failed certificate is in the send log as held (not sent, and kept), with its reason in plain words',

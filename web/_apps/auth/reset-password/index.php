@@ -56,7 +56,7 @@ $tokenValid     = false;
 $errorMsg       = '';
 
 if ($plaintextToken === '') {
-    $errorMsg = 'No reset token provided.';
+    $errorMsg = t('auth.reset_no_token');
 } else {
     // Auth::findResetLink() is the one place that decides. This page used to
     // carry its own copy of the test, on the page's own clock (#580).
@@ -69,11 +69,11 @@ if ($plaintextToken === '') {
     if ($linkState === 'usable') {
         $tokenValid = true;
     } elseif ($linkState === 'expired') {
-        $errorMsg = 'This reset link has expired. Please request a new one.';
+        $errorMsg = t('auth.reset_expired');
     } elseif ($linkState === 'error') {
-        $errorMsg = 'A system error occurred. Please try again later.';
+        $errorMsg = t('auth.reset_system_error');
     } else {
-        $errorMsg = 'This reset link is invalid or has already been used.';
+        $errorMsg = t('auth.reset_invalid');
     }
 }
 
@@ -103,31 +103,24 @@ $policyItems = $policy['rules'];
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Reset Password &bull; <?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></title>
+    <title><?php echo htmlspecialchars(t('auth.reset_password_title'), ENT_QUOTES, 'UTF-8'); ?> &bull; <?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></title>
     <?php
     // 🔗 #569 — the description, canonical address and preview card.
     //    This page prints its own <head>, so it includes the shared
     //    file itself rather than inheriting it from header.php.
-    $pageTitle       = 'Reset password';
-    $pageDescription = 'Choose a new password for your account.';
+    $pageTitle       = t('auth.reset_password_title');
+    $pageDescription = t('auth.reset_page_description');
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
     ?>
 
 
     <!-- 🎨 Stylesheets (CDN with local fallback) -->
-    <?php echo Asset::bootstrapCss(); ?>
+    <?php echo Asset::bootstrapCss(\Portal\Core\I18n::isRtl()); ?>
     <?php echo Asset::fontAwesomeCss(); ?>
     <?php echo Asset::portalCss(); ?>
 
-    <!-- 🌙 Prevent FOUC: apply saved theme before first paint -->
-    <script>
-    (function(){
-        var t = localStorage.getItem('portal-theme');
-        if (t === 'dark' || t === 'light') {
-            document.documentElement.setAttribute('data-bs-theme', t);
-        }
-    })();
-    </script>
+    <!-- 🌙 Prevent FOUC: apply the saved theme (light, dark or follow the system) before first paint -->
+    <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'auth-theme-script.php'; ?>
 
     <!-- 🤖 Captcha script (if configured) -->
     <?php echo Captcha::scriptTag(); ?>
@@ -138,8 +131,10 @@ $policyItems = $policy['rules'];
 
     <!-- 🏷️ Header -->
     <div class="text-center mb-3">
-        <i class="fa-solid fa-lock-open fa-2x text-muted mb-2"></i>
-        <h1 class="h4 mb-1">Reset Password</h1>
+        <?php $authLogo = Site::logoImagesFor('signin', (string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:' . (Site::hasSigninLogo() === true ? '64' : '48') . 'px;max-width:100%;"', 'mb-2'); ?>
+        <?php echo $authLogo; ?>
+        <?php if (trim($authLogo) === ''): ?><i class="fa-solid fa-lock-open fa-2x text-muted mb-2" aria-hidden="true"></i><?php endif; ?>
+        <h1 class="h4 mb-1"><?php echo htmlspecialchars(t('auth.reset_password_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
     </div>
 
     <?php if ($waitMinutes > 0): ?>
@@ -147,26 +142,24 @@ $policyItems = $policy['rules'];
              is a real one, so it gives nothing away about the link. -->
         <div class="alert alert-warning small" role="alert">
             <i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i>
-            Too many tries from this connection, so your password has not been changed.
-            Please wait about <?php echo $waitMinutes; ?> minute(s) and try again.
-            A reset link that has not run out will still work then.
+            <?php echo htmlspecialchars(t('auth.reset_wait', ['minutes' => (string) $waitMinutes]), ENT_QUOTES, 'UTF-8'); ?>
         </div>
     <?php endif; ?>
 
     <?php if ($tokenValid === false): ?>
         <!-- ❌ Invalid or expired token -->
         <div class="alert alert-danger small" role="alert">
-            <i class="fa-solid fa-circle-exclamation me-1"></i>
+            <i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i>
             <?php echo htmlspecialchars($errorMsg, ENT_QUOTES, 'UTF-8'); ?>
         </div>
         <a href="<?php echo htmlspecialchars(Site::url('forgot-password'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary w-100 mb-2">
-            <i class="fa-solid fa-paper-plane me-1"></i> Request a New Reset Link
+            <i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.request_new_link'), ENT_QUOTES, 'UTF-8'); ?>
         </a>
         <a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
-            <i class="fa-solid fa-arrow-left me-1"></i> Back to Sign In
+            <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.back_to_login'), ENT_QUOTES, 'UTF-8'); ?>
         </a>
     <?php else: ?>
-        <p class="text-muted small text-center mb-3">Enter your new password below.</p>
+        <p class="text-muted small text-center mb-3"><?php echo htmlspecialchars(t('auth.reset_enter_new'), ENT_QUOTES, 'UTF-8'); ?></p>
 
         <!-- 📝 New password form -->
         <form method="post" action="<?php echo htmlspecialchars(Site::url('reset-password/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
@@ -174,12 +167,15 @@ $policyItems = $policy['rules'];
             <input type="hidden" name="token" value="<?php echo htmlspecialchars($plaintextToken, ENT_QUOTES, 'UTF-8'); ?>">
 
             <div class="mb-3">
-                <label for="password" class="form-label">New Password</label>
+                <label for="password" class="form-label"><?php echo htmlspecialchars(t('auth.new_password'), ENT_QUOTES, 'UTF-8'); ?></label>
+                <div class="input-group">
                 <input type="password" class="form-control" id="password" name="password"
                        autocomplete="new-password" required autofocus
                        minlength="<?php echo (int) $policy['minLength']; ?>"
                        maxlength="<?php echo (int) $policy['maxLength']; ?>"
                        data-portal-password-input>
+                    <?php $revealTarget = 'password'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                </div>
                 <div class="portal-password-strength mt-2" data-portal-password-meter hidden>
                     <div class="progress" style="height:6px;">
                         <div class="progress-bar" role="progressbar" style="width:0%"></div>
@@ -189,16 +185,19 @@ $policyItems = $policy['rules'];
             </div>
 
             <div class="mb-2">
-                <label for="password_confirm" class="form-label">Confirm New Password</label>
+                <label for="password_confirm" class="form-label"><?php echo htmlspecialchars(t('auth.confirm_new_password'), ENT_QUOTES, 'UTF-8'); ?></label>
+                <div class="input-group">
                 <input type="password" class="form-control" id="password_confirm" name="password_confirm"
                        autocomplete="new-password" required
                        minlength="<?php echo (int) $policy['minLength']; ?>"
                        maxlength="<?php echo (int) $policy['maxLength']; ?>">
+                    <?php $revealTarget = 'password_confirm'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                </div>
             </div>
 
             <!-- 📋 Password requirements -->
             <div class="small text-muted mb-3">
-                <strong>Password requirements:</strong>
+                <strong><?php echo htmlspecialchars(t('auth.password_requirements'), ENT_QUOTES, 'UTF-8'); ?></strong>
                 <ul class="mb-0 ps-3">
                     <?php foreach ($policyItems as $item): ?>
                         <li><?php echo htmlspecialchars($item, ENT_QUOTES, 'UTF-8'); ?></li>
@@ -209,11 +208,11 @@ $policyItems = $policy['rules'];
             <?php echo Captcha::widget(Captcha::FOR_PASSWORD_RESET); ?>
 
             <button type="submit" class="btn btn-success w-100 mb-3">
-                <i class="fa-solid fa-check me-1"></i> Update Password
+                <i class="fa-solid fa-check me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.update_password'), ENT_QUOTES, 'UTF-8'); ?>
             </button>
 
             <a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
-                <i class="fa-solid fa-arrow-left me-1"></i> Back to Sign In
+                <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.back_to_login'), ENT_QUOTES, 'UTF-8'); ?>
             </a>
         </form>
     <?php endif; ?>
@@ -223,6 +222,7 @@ $policyItems = $policy['rules'];
 <!-- 📦 JavaScript (CDN with local fallback) -->
 <?php echo Asset::bootstrapJs(); ?>
 <?php echo Asset::portalJs(); ?>
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-script.php'; ?>
 
 </body>
 </html>

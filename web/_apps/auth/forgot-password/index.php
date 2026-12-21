@@ -43,6 +43,20 @@ if (Auth::check() === true) {
 
 $sent = (isset($_GET['sent']) === true && $_GET['sent'] === '1');
 
+// 💬 Why the form came back blank, when it did (#1263 F1). The save page sends
+//    a FIXED code, never free text: `captcha` (the robot check failed) or
+//    `expired` (the form's security token had gone stale). Anything else is
+//    ignored. Neither says anything about whether an address has an account,
+//    so this cannot be used to find out who is a member.
+$problem = '';
+if (isset($_GET['err']) === true && is_string($_GET['err']) === true) {
+    if ($_GET['err'] === 'captcha') {
+        $problem = t('auth.forgot_err_captcha');
+    } elseif ($_GET['err'] === 'expired') {
+        $problem = t('auth.forgot_err_expired');
+    }
+}
+
 // -----------------------------------------------------------------------------
 // 3. 🎨 Render page
 // -----------------------------------------------------------------------------
@@ -52,31 +66,24 @@ $sent = (isset($_GET['sent']) === true && $_GET['sent'] === '1');
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Forgot Password &bull; <?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></title>
+    <title><?php echo htmlspecialchars(t('auth.forgot_password_title'), ENT_QUOTES, 'UTF-8'); ?> &bull; <?php echo htmlspecialchars($SETTINGS['site']['name'] ?? 'Portal', ENT_QUOTES, 'UTF-8'); ?></title>
     <?php
     // 🔗 #569 — the description, canonical address and preview card.
     //    This page prints its own <head>, so it includes the shared
     //    file itself rather than inheriting it from header.php.
-    $pageTitle       = 'Forgot password';
-    $pageDescription = 'Ask for a link to set a new password.';
+    $pageTitle       = t('auth.forgot_password_title');
+    $pageDescription = t('auth.forgot_page_description');
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'head-meta.php';
     ?>
 
 
     <!-- 🎨 Stylesheets (CDN with local fallback) -->
-    <?php echo Asset::bootstrapCss(); ?>
+    <?php echo Asset::bootstrapCss(\Portal\Core\I18n::isRtl()); ?>
     <?php echo Asset::fontAwesomeCss(); ?>
     <?php echo Asset::portalCss(); ?>
 
-    <!-- 🌙 Prevent FOUC: apply saved theme before first paint -->
-    <script>
-    (function(){
-        var t = localStorage.getItem('portal-theme');
-        if (t === 'dark' || t === 'light') {
-            document.documentElement.setAttribute('data-bs-theme', t);
-        }
-    })();
-    </script>
+    <!-- 🌙 Prevent FOUC: apply the saved theme (light, dark or follow the system) before first paint -->
+    <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'auth-theme-script.php'; ?>
 
     <!-- 🤖 Captcha script (if configured) -->
     <?php echo Captcha::scriptTag(); ?>
@@ -87,28 +94,37 @@ $sent = (isset($_GET['sent']) === true && $_GET['sent'] === '1');
 
     <!-- 🏷️ Header -->
     <div class="text-center mb-3">
-        <i class="fa-solid fa-key fa-2x text-muted mb-2"></i>
-        <h1 class="h4 mb-1">Forgot Password</h1>
-        <p class="text-muted small mb-0">Enter your email address and we'll send you a reset link.</p>
+        <?php // 🖼️ The organisation's own sign-in logo, as on the sign-in page; with none uploaded it prints nothing and the key icon stands in. ?>
+        <?php $authLogo = Site::logoImagesFor('signin', (string) (Site::branding('name') ?? $SETTINGS['site']['name'] ?? 'Portal'), ' style="height:' . (Site::hasSigninLogo() === true ? '64' : '48') . 'px;max-width:100%;"', 'mb-2'); ?>
+        <?php echo $authLogo; ?>
+        <?php if (trim($authLogo) === ''): ?><i class="fa-solid fa-key fa-2x text-muted mb-2" aria-hidden="true"></i><?php endif; ?>
+        <h1 class="h4 mb-1"><?php echo htmlspecialchars(t('auth.forgot_password_title'), ENT_QUOTES, 'UTF-8'); ?></h1>
+        <p class="text-muted small mb-0"><?php echo htmlspecialchars(t('auth.forgot_intro'), ENT_QUOTES, 'UTF-8'); ?></p>
     </div>
 
     <?php if ($sent === true): ?>
         <!-- ✅ Generic confirmation (same message regardless of email match) -->
         <div class="alert alert-success small" role="alert">
-            <i class="fa-solid fa-circle-check me-1"></i>
-            If an account with that email address exists, a password reset link has been sent.
-            Please check your inbox.
+            <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>
+            <?php echo htmlspecialchars(t('auth.forgot_sent'), ENT_QUOTES, 'UTF-8'); ?>
         </div>
         <a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
-            <i class="fa-solid fa-arrow-left me-1"></i> Back to Sign In
+            <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.back_to_login'), ENT_QUOTES, 'UTF-8'); ?>
         </a>
     <?php else: ?>
+        <?php if ($problem !== ''): ?>
+            <!-- ❌ Why the form came back (#1263 F1) -->
+            <div class="alert alert-danger small" role="alert">
+                <i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i>
+                <?php echo htmlspecialchars($problem, ENT_QUOTES, 'UTF-8'); ?>
+            </div>
+        <?php endif; ?>
         <!-- 📝 Email form -->
         <form method="post" action="<?php echo htmlspecialchars(Site::url('forgot-password/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
             <div class="mb-3">
-                <label for="email" class="form-label">Email Address</label>
+                <label for="email" class="form-label"><?php echo htmlspecialchars(t('auth.email_address'), ENT_QUOTES, 'UTF-8'); ?></label>
                 <input type="email" class="form-control" id="email" name="email"
                        autocomplete="email" required autofocus
                        placeholder="you@example.com">
@@ -117,11 +133,11 @@ $sent = (isset($_GET['sent']) === true && $_GET['sent'] === '1');
             <?php echo Captcha::widget(Captcha::FOR_PASSWORD_RESET); ?>
 
             <button type="submit" class="btn btn-success w-100 mb-3">
-                <i class="fa-solid fa-paper-plane me-1"></i> Send Reset Link
+                <i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.send_reset_link'), ENT_QUOTES, 'UTF-8'); ?>
             </button>
 
             <a href="<?php echo htmlspecialchars(Site::url('login'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary w-100">
-                <i class="fa-solid fa-arrow-left me-1"></i> Back to Sign In
+                <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.back_to_login'), ENT_QUOTES, 'UTF-8'); ?>
             </a>
         </form>
     <?php endif; ?>

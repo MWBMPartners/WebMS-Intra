@@ -270,35 +270,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php echo Asset::fontAwesomeCss(); ?>
     <?php echo Asset::portalCss(); ?>
 
-    <!-- 🌙 Prevent FOUC: apply saved theme before first paint -->
-    <script>
-    (function(){
-        // The colour-blind-safe palette, and with it the colour-blind-safe logo
-        // when the organisation uploaded one (portal.css shows it for this mark).
-        // This page prints its own <head>, so header.php's copy of this never runs here.
-        try {
-            if (localStorage.getItem('portal-cb') === 'on') { document.documentElement.setAttribute('data-portal-cb', 'on'); }
-        } catch (e) { /* storage refused: the ordinary colours */ }
-        var t = localStorage.getItem('portal-theme');
-        if (t === 'dark' || t === 'light') {
-            document.documentElement.setAttribute('data-bs-theme', t);
-        } else if (t === 'auto' || t === null) {
-            var prefersDark = window.matchMedia
-                && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.setAttribute('data-bs-theme', prefersDark ? 'dark' : 'light');
-            // This page does not load portal.js, which does this everywhere
-            // else: follow the system's setting while the page is open.
-            if (window.matchMedia) {
-                var mq = window.matchMedia('(prefers-color-scheme: dark)');
-                if (mq.addEventListener) {
-                    mq.addEventListener('change', function (e) {
-                        document.documentElement.setAttribute('data-bs-theme', e.matches ? 'dark' : 'light');
-                    });
-                }
-            }
-        }
-    })();
-    </script>
+    <!-- 🌙 Prevent FOUC: apply the saved theme (light, dark or follow the system) before first paint.
+         The same script now serves the forgot-password and reset-password pages (#1263 F2). -->
+    <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'auth-theme-script.php'; ?>
 
     <!-- 🤖 Captcha script (if configured) -->
     <?php echo Captcha::scriptTag(); ?>
@@ -306,6 +280,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body class="d-flex align-items-center justify-content-center min-vh-100 py-4">
 <div class="card shadow p-4" style="min-width:min(320px,100%);max-width:420px;width:100%;">
+
+    <?php
+    // 🌐 The language menu, on the page everybody sees before they have an
+    //    account (#1263 F3). This page prints its own head and never includes
+    //    the top bar, so the menu used to be unreachable here. It prints
+    //    nothing when only one language is on offer.
+    $loginLanguageMenu = \Portal\Core\I18n::languageSwitcher();
+    if ($loginLanguageMenu !== ''): ?>
+    <div class="d-flex justify-content-end mb-2"><?php echo $loginLanguageMenu; ?></div>
+    <?php endif; ?>
 
     <!-- 🏷️ Site branding -->
     <div class="text-center mb-3">
@@ -361,8 +345,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <div class="mb-2">
             <label for="password" class="form-label"><?php echo htmlspecialchars(t('auth.password'), ENT_QUOTES, 'UTF-8'); ?></label>
-            <input type="password" class="form-control" id="password" name="password"
-                   autocomplete="current-password" required>
+            <div class="input-group">
+                <input type="password" class="form-control" id="password" name="password"
+                       autocomplete="current-password" required>
+                <?php $revealTarget = 'password'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+            </div>
         </div>
 
         <!-- 🔗 Forgot password link -->
@@ -404,7 +391,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <button type="button" class="btn btn-outline-secondary w-100" id="btnPasskeyLogin">
             <i class="fa-solid fa-fingerprint me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.sign_in_with_passkey'), ENT_QUOTES, 'UTF-8'); ?>
         </button>
-        <div id="passkeyLoginStatus" class="small mt-2 text-center"></div>
+        <?php // 📣 role="status" so a screen reader announces each step as it changes (#1263 F4) ?>
+        <div id="passkeyLoginStatus" class="small mt-2 text-center" role="status" aria-live="polite"
+             data-word-requesting="<?php echo htmlspecialchars(t('auth.passkey_requesting'), ENT_QUOTES, 'UTF-8'); ?>"
+             data-word-waiting="<?php echo htmlspecialchars(t('auth.passkey_waiting'), ENT_QUOTES, 'UTF-8'); ?>"
+             data-word-verifying="<?php echo htmlspecialchars(t('auth.passkey_verifying'), ENT_QUOTES, 'UTF-8'); ?>"
+             data-word-cancelled="<?php echo htmlspecialchars(t('auth.passkey_cancelled'), ENT_QUOTES, 'UTF-8'); ?>"
+             data-word-failed="<?php echo htmlspecialchars(t('auth.passkey_failed'), ENT_QUOTES, 'UTF-8'); ?>"></div>
     </div>
 
     <!-- 📜 Authorised-use notice (#221). Implied-consent terms required for
@@ -438,10 +431,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!-- 📦 JavaScript (CDN with local fallback) -->
 <?php echo Asset::bootstrapJs(); ?>
 
+<?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-script.php'; ?>
+
 <!-- 🔐 WebAuthn login script -->
-<script>
+<script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 (function() {
     'use strict';
+    // 🗣️ The words shown while the passkey button works, in the page's own
+    //    language (#1263 F4). They are printed as data- attributes on the
+    //    status line (escaped like any attribute) and read back here.
+    var words = {};
 
     // 📋 Only show passkey button if WebAuthn is supported
     if (!window.PublicKeyCredential) return;
@@ -451,9 +450,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     var statusEl  = document.getElementById('passkeyLoginStatus');
 
     section.classList.remove('d-none');
+    ['requesting', 'waiting', 'verifying', 'cancelled', 'failed'].forEach(function (k) {
+        words[k] = statusEl.getAttribute('data-word-' + k) || '';
+    });
 
     btn.addEventListener('click', async function() {
-        statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Requesting...';
+        statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1" aria-hidden="true"></i> ' + escapeHtml(words.requesting);
         btn.disabled = true;
 
         try {
@@ -464,7 +466,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 body: JSON.stringify({action: 'auth_options'})
             });
             var optData = await optResp.json();
-            if (!optData.success) throw new Error(optData.error || 'Failed to get options');
+            if (!optData.success) throw new Error(optData.error || words.failed);
 
             var options = optData.options;
             options.challenge = base64urlToBuffer(options.challenge);
@@ -475,12 +477,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 });
             }
 
-            statusEl.innerHTML = '<i class="fa-solid fa-fingerprint fa-beat me-1"></i> Waiting for authenticator...';
+            statusEl.innerHTML = '<i class="fa-solid fa-fingerprint fa-beat me-1" aria-hidden="true"></i> ' + escapeHtml(words.waiting);
 
             // 📋 Step 2: Get credential from authenticator
             var assertion = await navigator.credentials.get({publicKey: options});
 
-            statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Verifying...';
+            statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1" aria-hidden="true"></i> ' + escapeHtml(words.verifying);
 
             // 📋 Step 3: Send assertion to server
 <?php
@@ -520,13 +522,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (verifyData.success) {
                 window.location.href = verifyData.redirect || '<?php echo Router::urlForScript(''); ?>';
             } else {
-                throw new Error(verifyData.error || 'Authentication failed');
+                throw new Error(verifyData.error || words.failed);
             }
         } catch (err) {
             if (err.name === 'NotAllowedError') {
-                statusEl.innerHTML = '<span class="text-warning"><i class="fa-solid fa-triangle-exclamation me-1"></i> Cancelled.</span>';
+                statusEl.innerHTML = '<span class="text-warning"><i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i> ' + escapeHtml(words.cancelled) + '</span>';
             } else {
-                statusEl.innerHTML = '<span class="text-danger"><i class="fa-solid fa-circle-exclamation me-1"></i> ' + escapeHtml(err.message) + '</span>';
+                statusEl.innerHTML = '<span class="text-danger"><i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i> ' + escapeHtml(err.message) + '</span>';
             }
         } finally {
             btn.disabled = false;

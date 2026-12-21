@@ -39,9 +39,6 @@
 # --- Pages that draw themselves and send no script rule -----------------------
 
 # Signing in and getting back in. Shown to people who are not signed in.
-web/_apps/auth/login/index.php              no-rule  the sign-in page draws its own page; two scripts
-web/_apps/auth/forgot-password/index.php    no-rule  the "forgot my password" page draws its own page; one script
-web/_apps/auth/reset-password/index.php     no-rule  the "choose a new password" page draws its own page; one script
 web/_apps/auth/2fa/verify.php               no-rule  the second sign-in step draws its own page; one script
 
 # Pages for the public, with no portal menu round them.

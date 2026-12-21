@@ -122,7 +122,7 @@ LIST_FILE = Path(__file__).with_name("check_inline_scripts_have_nonce.exempt.txt
 # 19 since #942: web/_install/index.php now sends its own rule (web/_install/csp.php)
 # and every one of its scripts carries that answer's nonce, so it is held to
 # this check like any page.
-MOST_EXEMPTIONS = 19
+MOST_EXEMPTIONS = 16
 
 # Fewer files than this means the check is looking in the wrong place, and
 # "nothing found" would then mean "nothing read". web/ holds well over 900.

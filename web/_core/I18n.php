@@ -1744,16 +1744,22 @@ class I18n
         $html  = '<div class="dropdown">';
         $html .= '<button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" ';
         $html .= 'data-bs-toggle="dropdown" aria-expanded="false" aria-label="' . htmlspecialchars(self::t('nav.change_language'), ENT_QUOTES, 'UTF-8') . '">';
-        $html .= '<i class="fa-solid fa-globe me-1"></i>';
-        $html .= htmlspecialchars($currentMeta['native'], ENT_QUOTES, 'UTF-8');
+        $html .= '<i class="fa-solid fa-globe me-1" aria-hidden="true"></i>';
+        // 🗣️ Each language's own name is marked with its own language code, so a
+        //    screen reader says "Cymraeg" in Welsh rather than in the page's
+        //    language (#1263 F12).
+        $html .= '<span lang="' . htmlspecialchars($current, ENT_QUOTES, 'UTF-8') . '">'
+            . htmlspecialchars($currentMeta['native'], ENT_QUOTES, 'UTF-8') . '</span>';
         $html .= '</button>';
         $html .= '<ul class="dropdown-menu dropdown-menu-end">';
 
         foreach ($enabled as $code => $meta) {
             $active = ($code === $current) ? ' active' : '';
             $html .= '<li>';
-            $html .= '<a class="dropdown-item' . $active . '" href="?lang=' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '">';
-            $html .= htmlspecialchars($meta['native'], ENT_QUOTES, 'UTF-8');
+            $html .= '<a class="dropdown-item' . $active . '" href="' . htmlspecialchars(self::switchQueryFor($code), ENT_QUOTES, 'UTF-8') . '"'
+                . ($code === $current ? ' aria-current="true"' : '') . '>';
+            $html .= '<span lang="' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '">'
+                . htmlspecialchars($meta['native'], ENT_QUOTES, 'UTF-8') . '</span>';
             $html .= ' <span class="text-muted small">(' . htmlspecialchars($meta['name'], ENT_QUOTES, 'UTF-8') . ')</span>';
 
             // 🌐 Partial-coverage indicator — see #210. Locales with < 95%
@@ -1778,6 +1784,49 @@ class I18n
 
         $html .= '</ul></div>';
         return $html;
+    }
+
+    /**
+     * The relative address (just a query string) a language link goes to: the
+     * CURRENT query string with only `lang` replaced (#1263 F3).
+     *
+     * WHAT WAS WRONG. The links were a bare `?lang=cy`, and a link that is only
+     * a query string REPLACES the whole query, so switching language on
+     * `/calendar?month=2026-03` or on the sign-in page's `?redirect=...` threw
+     * the rest away. The switch itself (public_html/index.php) already puts
+     * every other parameter back after it has set the language; this keeps
+     * them on the way in.
+     *
+     * Only text parameters are kept (a list such as `a[]=1` is re-encoded by
+     * http_build_query as it came). The result is a query string only, so it
+     * can never name another host; the caller escapes it for HTML.
+     *
+     * @param string $code Locale code for the link
+     * @return string e.g. "?month=2026-03&lang=cy"
+     */
+    private static function switchQueryFor(string $code): string
+    {
+        $query = '';
+        $uri   = $_SERVER['REQUEST_URI'] ?? '';
+        // 🚫 An error answer (400 or above) keeps NOTHING of the request. Its
+        //    page is not somewhere to come back to, and echoing the visitor's
+        //    own parameters into every link would make a refusal for a real
+        //    record differ, byte for byte, from a refusal for a made-up one —
+        //    which the pages that hide whether a record exists (a claim, a
+        //    receipt) are tested not to do (D-103).
+        if (http_response_code() >= 400) {
+            $uri = '';
+        }
+        if (is_string($uri) === true) {
+            $q = parse_url($uri, PHP_URL_QUERY);
+            if (is_string($q) === true) {
+                $query = $q;
+            }
+        }
+        parse_str($query, $params);
+        unset($params['lang']);
+        $params['lang'] = $code;
+        return '?' . http_build_query($params);
     }
 
     /**

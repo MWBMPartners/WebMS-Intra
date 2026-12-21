@@ -251,11 +251,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                         <div class="mb-3">
                             <label for="new_password" class="form-label">New password</label>
+                            <div class="input-group">
                             <input type="password" class="form-control" id="new_password" name="new_password"
                                    autocomplete="new-password" required
                                    minlength="<?php echo (int) $policy['minLength']; ?>"
                                    maxlength="<?php echo (int) $policy['maxLength']; ?>"
                                    data-portal-password-input>
+                                <?php $revealTarget = 'new_password'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                            </div>
                             <div class="portal-password-strength mt-2" data-portal-password-meter hidden>
                                 <div class="progress" style="height:6px;">
                                     <div class="progress-bar" role="progressbar" style="width:0%"></div>
@@ -266,10 +269,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                         <div class="mb-3">
                             <label for="new_password_confirm" class="form-label">Type it again</label>
+                            <div class="input-group">
                             <input type="password" class="form-control" id="new_password_confirm" name="new_password_confirm"
                                    autocomplete="new-password" required
                                    minlength="<?php echo (int) $policy['minLength']; ?>"
                                    maxlength="<?php echo (int) $policy['maxLength']; ?>">
+                                <?php $revealTarget = 'new_password_confirm'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                            </div>
                         </div>
 
                         <div class="small text-muted mb-3">
@@ -285,6 +291,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <i class="fa-solid fa-key me-1" aria-hidden="true"></i> Add this password
                         </button>
                         <a href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>
+                        <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-script.php'; ?>
                     </form>
                 <?php endif; ?>
 
