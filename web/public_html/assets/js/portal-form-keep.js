@@ -170,10 +170,10 @@
             var snap = snapshot(form);
             if (same(snap, pristine)) { removeKey(storeKey); return; }
             var iv = window.crypto.getRandomValues(new Uint8Array(12));
-            subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new window.TextEncoder().encode(JSON.stringify(snap)))
+            subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new window.TextEncoder().encode(JSON.stringify({ f: name, s: snap })))
                 .then(function (ct) {
                     try {
-                        window.localStorage.setItem(storeKey, JSON.stringify({ v: 1, kid: kid, t: Date.now(), iv: bytesToB64(iv), ct: bytesToB64(ct) }));
+                        window.localStorage.setItem(storeKey, JSON.stringify({ v: 1, kid: kid, f: name, t: Date.now(), iv: bytesToB64(iv), ct: bytesToB64(ct) }));
                     } catch (e) { /* full or off: no draft */ }
                 }).catch(function () { /* ignore */ });
         }
@@ -182,9 +182,13 @@
         // Restore, if there is a readable one that differs from what was drawn.
         var stored = null;
         try { stored = JSON.parse(window.localStorage.getItem(storeKey) || 'null'); } catch (e) { stored = null; }
+        // The draft's name carries the organisation's number; a draft whose stored name is not THIS form's exact name is never restored (a member of two organisations keeps one session).
+        if (stored && stored.f !== name) { stored = null; }
         if (stored && stored.kid === kid && (Date.now() - stored.t) <= MAX_AGE_MS) {
             subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(stored.iv) }, key, b64ToBytes(stored.ct)).then(function (plain) {
-                var snap = JSON.parse(new window.TextDecoder().decode(plain));
+                var inner = JSON.parse(new window.TextDecoder().decode(plain));
+                if (!inner || inner.f !== name || !Array.isArray(inner.s)) { return; }
+                var snap = inner.s;
                 if (same(snap, pristine) === false && apply(form, snap) === true) { notice(form, storeKey, pristine); }
             }).catch(function () { removeKey(storeKey); });
         } else if (stored) {

@@ -138,7 +138,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
         <div class="card-body">
             <form method="post" action="<?php echo htmlspecialchars(Site::url('announcements/save'), ENT_QUOTES, 'UTF-8'); ?>"
-                  data-portal-draft="announcement-<?php echo (int) ($editing['announcementID'] ?? 0); ?>" data-portal-warn-unsaved>
+                  data-portal-draft="announcement-<?php echo (int) $siteId; ?>-<?php echo (int) ($editing['announcementID'] ?? 0); ?>" data-portal-warn-unsaved>
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="announcementID" value="<?php echo (int) ($editing['announcementID'] ?? 0); ?>">
 

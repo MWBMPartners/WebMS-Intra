@@ -86,7 +86,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card shadow-sm">
     <div class="card-body">
         <form method="post" action="<?php echo htmlspecialchars(Site::url('prayer-requests/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate
-              data-portal-draft="prayer" data-portal-warn-unsaved>
+              data-portal-draft="prayer-<?php echo (int) Site::id(); ?>" data-portal-warn-unsaved>
 <p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
 
             <input type="hidden" name="csrf_token"

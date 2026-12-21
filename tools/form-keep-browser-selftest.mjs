@@ -71,10 +71,10 @@ function check(name, got, want) {
 /* The fixture. ?key=<base64> prints the key tag with that value (empty prints an
    EMPTY tag, "none" prints no tag at all). The form has every kind of box the
    script must treat differently. */
-function page(key, extra = '') {
+function page(key, extra = '', name = 'prayer-1') {
     const meta = key === 'none' ? '' : `<meta name="portal-draft-key" content="${key}">`;
     return `<!doctype html><html lang="en"><head><meta charset="utf-8">${meta}<title>f</title></head><body>
-<form id="f" method="post" action="/ok" data-portal-draft="prayer" data-portal-warn-unsaved>
+<form id="f" method="post" action="/ok" data-portal-draft="${name}" data-portal-warn-unsaved>
  <input type="hidden" name="csrf_token" value="TOKEN"><input type="hidden" name="eventID" value="7">
  <input type="text" name="subject" value=""><textarea name="body"></textarea>
  <input type="password" name="pw" value=""><input type="text" name="captchaAnswer" value="">
@@ -159,7 +159,7 @@ async function main() {
     const server = createServer((req, res) => {
         const u = new URL(req.url, 'http://x');
         if (u.pathname === '/portal-form-keep.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(script); return; }
-        if (u.pathname === '/p') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams.get('key') ?? 'none')); return; }
+        if (u.pathname === '/p') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams.get('key') ?? 'none', '', u.searchParams.get('name') ?? 'prayer-1')); return; }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end('<!doctype html><title>after</title><p>after</p>');
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -197,8 +197,8 @@ async function main() {
         await b.goto(P(K1));
         check('A0 secure page: WebCrypto is available (the premise of every check below)', await b.evaluate('return !!(window.crypto && crypto.subtle);'), true);
         await b.evaluate(TYPE); await sleep(1200);
-        check('A1 one draft is stored', await b.evaluate(STORED), ['portal-draft:prayer']);
-        const raw = await b.evaluate('return localStorage.getItem("portal-draft:prayer");');
+        check('A1 one draft is stored', await b.evaluate(STORED), ['portal-draft:prayer-1']);
+        const raw = await b.evaluate('return localStorage.getItem("portal-draft:prayer-1");');
         check('A2 the stored text holds none of the typed words', raw.includes(WORDS), false);
         check('A3 nor the password or anti-robot answer', raw.includes('hunter2') || raw.includes('xk4'), false);
 
@@ -216,7 +216,7 @@ async function main() {
 
         console.log('C. Another session\'s key cannot read it, and erases it');
         await b.goto(P(K1)); await b.evaluate(TYPE); await sleep(1200);
-        check('C0 a draft exists again', await b.evaluate(STORED), ['portal-draft:prayer']);
+        check('C0 a draft exists again', await b.evaluate(STORED), ['portal-draft:prayer-1']);
         await b.goto(P(K2));
         const other = await b.evaluate(READ);
         check('C1 nothing restored under the new key', [other.subject, other.body, other.notice], ['', '', 0]);
@@ -224,7 +224,7 @@ async function main() {
 
         // A draft for a form that is NOT on the page being opened can only be found by the sweep.
         await b.goto(P(K1)); await b.evaluate(TYPE); await sleep(1200);
-        await b.evaluate('localStorage.setItem("portal-draft:elsewhere", localStorage.getItem("portal-draft:prayer")); localStorage.removeItem("portal-draft:prayer");');
+        await b.evaluate('localStorage.setItem("portal-draft:elsewhere", localStorage.getItem("portal-draft:prayer-1")); localStorage.removeItem("portal-draft:prayer-1");');
         await b.goto(P(K2));
         check('C3 another session\'s draft for a form not on this page is erased by the sweep', await b.evaluate(STORED), []);
 
@@ -237,7 +237,7 @@ async function main() {
 
         console.log('E. The sign-out button erases every draft before leaving');
         await b.goto(P(K1)); await b.evaluate(TYPE); await sleep(1200);
-        check('E0 a draft exists', await b.evaluate(STORED), ['portal-draft:prayer']);
+        check('E0 a draft exists', await b.evaluate(STORED), ['portal-draft:prayer-1']);
         await b.evaluate('document.getElementById("so").click();'); await sleep(1000);
         check('E1 gone after pressing sign out', await b.evaluate(STORED), []);
 
@@ -249,23 +249,37 @@ async function main() {
         console.log('G. A page with no key tag at all neither writes nor erases');
         await b.goto(P(K1)); await b.evaluate(TYPE); await sleep(1200);
         await b.goto(P('none'));
-        check('G1 the draft is still there', await b.evaluate(STORED), ['portal-draft:prayer']);
-        await b.evaluate('localStorage.removeItem("portal-draft:prayer");'); await b.evaluate(TYPE); await sleep(1200);
+        check('G1 the draft is still there', await b.evaluate(STORED), ['portal-draft:prayer-1']);
+        await b.evaluate('localStorage.removeItem("portal-draft:prayer-1");'); await b.evaluate(TYPE); await sleep(1200);
         check('G2 typing there writes no draft', await b.evaluate(STORED), []);
 
         console.log('H. A tampered or old draft is erased, not restored');
         await b.goto(P(K1)); await b.evaluate(TYPE); await sleep(1200);
-        await b.evaluate('var d = JSON.parse(localStorage.getItem("portal-draft:prayer")); d.ct = d.ct.slice(0, -6) + "AAAAAA"; localStorage.setItem("portal-draft:prayer", JSON.stringify(d));');
+        await b.evaluate('var d = JSON.parse(localStorage.getItem("portal-draft:prayer-1")); d.ct = d.ct.slice(0, -6) + "AAAAAA"; localStorage.setItem("portal-draft:prayer-1", JSON.stringify(d));');
         await b.goto(P(K1));
         const tam = await b.evaluate(READ);
         check('H1 a changed draft restores nothing', [tam.subject, tam.notice], ['', 0]);
         check('H2 and is erased', await b.evaluate(STORED), []);
         await b.evaluate(TYPE); await sleep(1200);
-        await b.evaluate('var d = JSON.parse(localStorage.getItem("portal-draft:prayer")); d.t = Date.now() - 8*24*3600*1000; localStorage.setItem("portal-draft:prayer", JSON.stringify(d));');
+        await b.evaluate('var d = JSON.parse(localStorage.getItem("portal-draft:prayer-1")); d.t = Date.now() - 8*24*3600*1000; localStorage.setItem("portal-draft:prayer-1", JSON.stringify(d));');
         await b.goto(P(K1));
         const old = await b.evaluate(READ);
         check('H3 an eight-day-old draft restores nothing', [old.subject, old.notice], ['', 0]);
         check('H4 and is erased', await b.evaluate(STORED), []);
+
+        console.log('J. A draft made in one organisation is never restored into another\'s form (same session, same key)');
+        const PB = (key) => `${base}/p?key=${encodeURIComponent(key)}&name=prayer-2`;
+        await b.goto(P(K1)); await b.evaluate(TYPE); await sleep(1200);
+        await b.goto(PB(K1));
+        const orgB = await b.evaluate(READ);
+        check('J1 organisation B\'s form (a different name) restores nothing', [orgB.subject, orgB.body, orgB.notice], ['', '', 0]);
+        check('J2 organisation A\'s draft is left alone (not wrongly erased on switching)', await b.evaluate(STORED), ['portal-draft:prayer-1']);
+        // Belt and braces: even filed under B's storage name, A's draft carries A's name and is refused.
+        await b.evaluate('localStorage.setItem("portal-draft:prayer-2", localStorage.getItem("portal-draft:prayer-1"));');
+        await b.goto(PB(K1));
+        const forged = await b.evaluate(READ);
+        check('J3 a draft whose stored name is not the form\'s own name is not restored', [forged.subject, forged.body, forged.notice], ['', '', 0]);
+        await b.evaluate('localStorage.removeItem("portal-draft:prayer-1"); localStorage.removeItem("portal-draft:prayer-2");');
 
         console.log('I. The unsaved-changes warning');
         await b.goto(P('none'));

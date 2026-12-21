@@ -458,7 +458,7 @@ try {
 </div>
 
 <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data"
-      data-portal-draft="event-<?php echo (int) $editEvent['eventID']; ?>" data-portal-warn-unsaved>
+      data-portal-draft="event-<?php echo (int) $siteId; ?>-<?php echo (int) $editEvent['eventID']; ?>" data-portal-warn-unsaved>
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="action" value="update">
     <input type="hidden" name="eventID" value="<?php echo (int) $editEvent['eventID']; ?>">
@@ -525,7 +525,7 @@ $createFormOpen = $draftEvent !== null || ($_GET['new'] ?? null) === '1'; ?>
         <div class="card-header"><h5 class="mb-0">Create New Event</h5></div>
         <div class="card-body">
             <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data"
-                  data-portal-draft="event-new" data-portal-warn-unsaved>
+                  data-portal-draft="event-<?php echo (int) $siteId; ?>-new" data-portal-warn-unsaved>
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="create">
 
