@@ -244,6 +244,7 @@ find-things|tools/find-things-selftest.php|selftest_findthings|
 rota-feed|tools/rota-feed-selftest.php|selftest_rotafeed|
 member-shell|tools/member-shell-selftest.php|selftest_membershell|
 form-keep|tools/form-keep-selftest.php|selftest_formkeep|
+form-keep-org|tools/form-keep-org-selftest.php|selftest_formkeeporg|
 expense-withdraw|tools/expense-withdraw-selftest.php|selftest_expensewithdraw|
 expense-payment-race|tools/expense-payment-race-selftest.php|selftest_expensepayrace|
 expense-edit|tools/expense-edit-selftest.php|selftest_expenseedit|
