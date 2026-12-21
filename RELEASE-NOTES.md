@@ -8,6 +8,7 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Admin: backup dates show on your organisation's clock; icon-only buttons are named for screen readers; irreversible actions use the red confirmation; the Migrations page says it takes no backup first; the Apps page links to each app and uses plain category names; the Integrations page shows a grey "Not set up" for cards nobody has started; the Organisations list has search and paging; page titles use sentence case.
 - An unsent prayer, announcement or event typed in one organisation is no longer offered back in another organisation's form.
 - Noticeboard: the portal can now hold several boards per organisation, each with its own managers and audience (the pages to use them follow). Existing notices stay on the organisation's main board.
 - Rota calendar links now follow the Rota switch of the organisation they belong to, and are named after that organisation.
