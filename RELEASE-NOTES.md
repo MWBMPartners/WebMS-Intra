@@ -54,6 +54,17 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The noticeboard shows the board's own name as its subtitle when it is not the organisation's name.
+- Videos on the noticeboard no longer start by themselves on the wall: a card shows the first picture with a play mark, and the video plays when the notice is opened (not when "reduce motion" is on).
+- Noticeboard managers can save a notice as a draft (only managers see it), see a live preview of the card while editing, and add a "Describe the picture" text and longer "Details" to a notice.
+- Closing the noticeboard form with unsaved changes now asks "Discard this notice?" in the page; leaving the page also warns.
+- The noticeboard form says which pictures and videos it accepts and how big they may be, shows a preview, and takes dropped or pasted pictures.
+- The noticeboard's editor lists every notice, including ended ones and drafts, with a mark.
+- Links that open another page from the noticeboard open in a new tab with no link back to the portal, and the event page button says it opens in a new tab.
+- On phones the noticeboard page scrolls normally and its columns never get wider than the screen.
+- The board title colour chosen for a board is used again (a stray comment in the page had made it black).
+- Adding, changing, drafting or removing a notice is written to the activity log (number and title only).
+- After saving, the noticeboard shows the plain-words notes the portal made (for example "http changed to https").
 - Notices now show times the way your organisation's time setting says (24-hour by default), on the noticeboard, public website and foyer screen.
 - Public website and foyer screen list notices soonest date first (after deciding which are live).
 - A notice can be added to a calendar (.ics) or downloaded as a one-page PDF from its public page; notice pages print on one A4 page.

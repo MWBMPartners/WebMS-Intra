@@ -401,6 +401,7 @@ public-door-script|node tools/public-door-script-selftest.mjs
 brand-colour-browser|node tools/brand-colour-selftest.mjs
 noticeboard-babel-browser|node tools/noticeboard-babel-browser-selftest.mjs
 a11y-audit|node tools/a11y-audit-selftest.mjs
+form-keep-browser|node tools/form-keep-browser-selftest.mjs
 noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs
