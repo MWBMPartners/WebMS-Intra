@@ -1,6 +1,4 @@
 # Decisions — one file each
-| [D-276](276-room-booking-day-list-wording-is-configurable.md) | 2026-12-21 | D-276 · What the room-booking form shows about a day's existing bookings | in force |
-| [D-277](277-saved-drafts-only-on-three-forms.md) | 2026-12-21 | D-277 · Which forms may keep a saved draft | in force |
 
 **Issues: [#751](https://github.com/MWBMPartners/WebMS-Intra/issues/751)** (why
 this exists and how it is maintained) and
@@ -333,6 +331,8 @@ appended with its real date and a note that it was added later.
 | [D-273](273-save-and-resume-forms-signed-in-only.md) | 2026-12-21 | D-273 · Saved drafts of long forms for signed-in members only | in force |
 | [D-274](274-members-may-suggest-notices-set-by-administrators.md) | 2026-12-21 | D-274 · Who may suggest a noticeboard notice is set by administrators | in force |
 | [D-275](275-noticeboard-new-notice-alerts-both-opt-in.md) | 2026-12-21 | D-275 · Members can ask to be told of new notices by weekly e-mail and by push | in force |
+| [D-276](276-room-booking-day-list-wording-is-configurable.md) | 2026-12-21 | D-276 · What the room-booking form shows about a day's existing bookings | in force |
+| [D-277](277-saved-drafts-only-on-three-forms.md) | 2026-12-21 | D-277 · Which forms may keep a saved draft | in force |
 
 *277 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
