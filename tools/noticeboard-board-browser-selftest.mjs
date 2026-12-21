@@ -796,6 +796,43 @@ async function main() {
         await b.waitFor('return !!document.querySelector(\'[data-card-id="p7"]\');', 'the board');
         await sleep(500);
         check('P6 a video notice with no picture shows no frame on its card', await b.evaluate('return [document.querySelector(\'[data-card-id="p7"] iframe\') === null, document.querySelector(\'[data-card-id="p7"]\').innerText.indexOf("VIMEO") > -1];'), [true, true]);
+
+        // Q (#1257, PV fixes): editing a video notice. The form speaks of a video link and shows the
+        // watch address; a picture uploaded over it replaces the video instead of being thrown away.
+        console.log('Q. Editing a video notice');
+        const editNotice = async (title) => b.evaluate(`
+            var btn = Array.prototype.slice.call(document.querySelectorAll('#noticeboard-root div')).filter(function (e) {
+                return e.textContent.trim() === 'Edit' && e.children.length === 0 && e.parentElement.textContent.indexOf(${jsValue(title)}) > -1;
+            })[0];
+            if (!btn) { throw new Error('no Edit beside ' + ${jsValue(title)}); }
+            btn.click(); return 1;`);
+        const openVideoForEdit = async () => {
+            reset([video()]);
+            await b.open(`${base}/board`);
+            await b.waitFor('return !!document.querySelector(\'[data-card-id="p7"]\');', 'the board');
+            await b.clickButton('Manage');
+            await b.waitFor('return /on the board \\(/i.test(document.body.innerText);', 'the Manage list');
+            await editNotice('Harvest film');
+            await sleep(400);
+        };
+        await openVideoForEdit();
+        const formText = await b.evaluate(TEXT);
+        check('Q1 the form says it is a video link, not a Canva design', [formText.includes('Video link (YouTube or Vimeo)'), formText.includes('Canva design')], [true, false]);
+        check('Q2 the box shows the original watch address, not the player address',
+            await b.evaluate('return Array.prototype.slice.call(document.querySelectorAll("input")).map(function (i) { return i.value; }).filter(function (v) { return /youtube/.test(v); });'),
+            ['https://www.youtube.com/watch?v=wFhlwVMb9wY']);
+        await b.evaluate(`
+            var input = document.querySelector('input[type=file]');
+            var dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.png', { type: 'image/png' }));
+            input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+            return 1;`);
+        await b.waitFor('return document.body.innerText.indexOf("Pin to board") > -1 || document.body.innerText.indexOf("Save changes") > -1;', 'the upload to finish');
+        await sleep(500);
+        await b.clickButton('Save changes');
+        await b.waitFor('return document.body.innerText.indexOf("Changes saved") > -1;', 'the save');
+        const sent = fake.saves[0]?.poster ?? {};
+        check('Q3 a picture uploaded over a video notice is what is saved: the picture, no Canva or video left',
+            [sent.image, sent.mediaType, sent.canva || '', sent.canvaCode || ''], ['/x.png', 'image', '', '']);
     } finally {
         await stop();
     }

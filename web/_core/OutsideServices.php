@@ -380,9 +380,10 @@ final class OutsideServices
             'from'      => 'browser',
             'when'      => 'When you open a page that shows one: an event\'s hub page (where its videos are kept), or '
                          . 'the noticeboard. A noticeboard notice that links to a YouTube or Vimeo video shows that '
-                         . 'company\'s picture of the video on the board (so the company is contacted by everybody who '
-                         . 'sees the board, whether or not they play the video) and loads its player only when the '
-                         . 'notice is opened. The portal\'s own server also asks Vimeo, once, for a video\'s picture '
+                         . 'company\'s picture of the video on the board, and on the organisation\'s public website pages '
+                         . 'if it shows its noticeboard there (so the company is contacted by everybody who sees '
+                         . 'the board or that website page, whether or not they play the video), and loads its '
+                         . 'player only when the notice is opened on the board. The portal\'s own server also asks Vimeo, once, for a video\'s picture '
                          . 'when such a notice is saved. The livestream page also puts the player of YouTube, Vimeo, Facebook (Meta) '
                          . 'or Twitch into the page, but the portal currently tells your browser not to load it there, '
                          . 'so nothing is fetched from that company on that page.',

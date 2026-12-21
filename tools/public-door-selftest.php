@@ -3018,10 +3018,10 @@ $vpFixture = [
     'posters' => ['organisation' => ['name' => 'VP </title><img src=x onerror=1> org', 'timezone' => 'Europe/London'], 'posters' => [
         ['title' => 'VP <img src=x onerror=3>poster', 'kicker' => 'VP <i>kicker</i>', 'category' => null, 'when' => ['type' => 'weekly', 'weekday' => 2],
             'time' => 'VP <b>10:30</b>', 'location' => 'VP <s>where</s>', 'link' => 'http://plain.example.invalid/',
-            'media' => ['type' => 'image', 'url' => 'http://pictures.example.invalid/a.png'], 'thumbUrl' => null, 'canvaUrl' => null],
+            'media' => ['type' => 'image', 'url' => 'http://pictures.example.invalid/a.png'], 'thumbUrl' => null, 'canvaUrl' => null, 'videoUrl' => null, 'embedUrl' => null],
         ['title' => 'VP poster two', 'kicker' => null, 'category' => null, 'when' => ['type' => 'once', 'date' => '2030-07-04'], 'time' => null,
             'location' => null, 'link' => 'https://more.example.invalid/x?a=1&lt;b', 'media' => null,
-            'thumbUrl' => 'https://pictures.example.invalid/t.png?a=1&lt;b', 'canvaUrl' => null],
+            'thumbUrl' => 'https://pictures.example.invalid/t.png?a=1&lt;b', 'canvaUrl' => null, 'videoUrl' => null, 'embedUrl' => null],
     ]],
 ];
 file_put_contents($child . $sep . 'vp-fixture.json', json_encode($vpFixture));

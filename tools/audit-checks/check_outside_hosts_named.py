@@ -254,6 +254,7 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/NoticeboardVideo.php': 3,
         '_core/OutsideServices.php': 1,
         '_core/data/public-door-posters.schema.json': 1,
+        '_core/api-spec.json': 1,
     },
     'm.youtube.com': {
         '_core/NoticeboardVideo.php': 1,
@@ -537,6 +538,7 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         '_core/VideoEmbed.php': 2,
         '_core/data/public-door-posters.schema.json': 1,
+        '_core/api-spec.json': 1,
     },
     'push.apple.com': {
         '_core/OutsideServices.php': 1,
@@ -623,12 +625,15 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         '_core/VideoEmbed.php': 2,
         '_core/data/public-door-posters.schema.json': 1,
+        '_core/api-spec.json': 1,
     },
     'www.youtube.com': {
         '_core/Livestream.php': 2,
         '_core/NoticeboardVideo.php': 2,
         '_core/OutsideServices.php': 1,
         '_core/data/public-door-posters.schema.json': 1,
+        '_core/api-spec.json': 1,
+        '_apps/help/noticeboard.php': 1,
     },
     'teams.live.com': {
         '_core/OutsideServices.php': 1,

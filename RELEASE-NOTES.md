@@ -8,6 +8,7 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Noticeboard: uploading a picture over a video or Canva notice now replaces it (it was silently ignored). The editing form of a YouTube or Vimeo notice says "Video link" and shows the video's own address. The privacy pages say the video picture also loads on the public website's poster list.
 - Prayer requests: a request sent to a leader for review now shows a thank-you on the list. Saving a request while signed in no longer fails with an error (a database column was being given the wrong kind of value).
 - Prayer requests: error messages on the form are fixed wording chosen by the portal, never text taken from the address.
 - The prayer-request list says "the anonymous request page" with a Copy link button instead of a raw path.
