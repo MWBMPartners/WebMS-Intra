@@ -315,6 +315,9 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'My Account' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
+<?php // 📑 The page's one top-level heading; the cards below are its sections (#1263 F6). ?>
+<h1 class="h3 mb-3"><?php echo htmlspecialchars(t('account.heading'), ENT_QUOTES, 'UTF-8'); ?></h1>
+
 <!-- ✅ Success message -->
 <?php if ($successMsg !== ''): ?>
     <div class="alert alert-success alert-dismissible fade show" role="alert">
@@ -349,9 +352,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-user me-1"></i> Profile Information
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <!-- 🖼️ Avatar display -->
@@ -592,9 +595,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-lock me-1"></i> Change Password
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <form method="post" action="<?php echo htmlspecialchars(Site::url('account/change-password'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
@@ -602,17 +605,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                     <div class="mb-3">
                         <label for="current_password" class="form-label">Current Password</label>
+                        <div class="input-group">
                         <input type="password" class="form-control" id="current_password" name="current_password"
                                autocomplete="current-password" required>
+                            <?php $revealTarget = 'current_password'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                        </div>
                     </div>
 
                     <div class="mb-3">
                         <label for="new_password" class="form-label">New Password</label>
+                        <div class="input-group">
                         <input type="password" class="form-control" id="new_password" name="new_password"
                                autocomplete="new-password" required
                                minlength="<?php echo (int) $policy['minLength']; ?>"
                                maxlength="<?php echo (int) $policy['maxLength']; ?>"
                                data-portal-password-input>
+                            <?php $revealTarget = 'new_password'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                        </div>
                         <div class="portal-password-strength mt-2" data-portal-password-meter hidden>
                             <div class="progress" style="height:6px;">
                                 <div class="progress-bar" role="progressbar" style="width:0%"></div>
@@ -623,10 +632,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                     <div class="mb-2">
                         <label for="new_password_confirm" class="form-label">Confirm New Password</label>
+                        <div class="input-group">
                         <input type="password" class="form-control" id="new_password_confirm" name="new_password_confirm"
                                autocomplete="new-password" required
                                minlength="<?php echo (int) $policy['minLength']; ?>"
                                maxlength="<?php echo (int) $policy['maxLength']; ?>">
+                            <?php $revealTarget = 'new_password_confirm'; require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-button.php'; ?>
+                        </div>
                     </div>
 
                     <!-- 📋 Password requirements -->
@@ -643,6 +655,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <i class="fa-solid fa-key me-1"></i> Update Password
                     </button>
                 </form>
+                <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'password-reveal-script.php'; ?>
+
             </div>
         </div>
     </div>
@@ -666,9 +680,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card border-warning">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-key me-1" aria-hidden="true"></i> Add a password
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <p class="mb-2">
@@ -694,9 +708,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-shield-halved me-1"></i> Two-Factor Authentication
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <?php if ($totpEnabled === true): ?>
@@ -848,9 +862,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12">
         <div class="card portal-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-circle-info me-1"></i> Account Information
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <div class="row g-3">
@@ -922,9 +936,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-link me-1"></i> Linked Accounts
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <?php if (count($linkedAccounts) === 0 && $hasLocalAccount === false): ?>
@@ -1001,9 +1015,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="col-12 col-lg-6">
         <div class="card portal-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
+                <h2 class="h5 card-title mb-0">
                     <i class="fa-solid fa-fingerprint me-1"></i> Passkeys
-                </h5>
+                </h2>
             </div>
             <div class="card-body">
                 <?php if (count($webauthnCreds) === 0): ?>
@@ -1282,7 +1296,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 🔔 Notification Preferences Card -->
 <div class="card shadow-sm mt-4">
     <div class="card-header">
-        <h5 class="mb-0"><i class="fa-solid fa-bell me-2" aria-hidden="true"></i>Notification Preferences</h5>
+        <h2 class="h5 mb-0"><i class="fa-solid fa-bell me-2" aria-hidden="true"></i>Notification Preferences</h2>
     </div>
     <div class="card-body">
         <p class="text-muted small">
@@ -1301,7 +1315,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input class="form-check-input" type="checkbox" id="notifyEvents" name="prefs[eventReminders]" value="1"
                        <?php echo ($notifyPrefs['eventReminders'] === true) ? 'checked' : ''; ?>>
                 <label class="form-check-label" for="notifyEvents">
-                    <strong>Event reminders</strong>
+                    <strong>Event reminders</strong> <span class="badge text-bg-light border ms-1 fw-normal"><?php echo htmlspecialchars(t('notify.by_email'), ENT_QUOTES, 'UTF-8'); ?></span>
                     <div class="text-muted small">Reminders for upcoming events you've registered for</div>
                 </label>
             </div>

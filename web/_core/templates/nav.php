@@ -512,7 +512,7 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 <!-- 🌐 Organisation switcher -->
                 <div class="dropdown">
                     <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
-                            data-bs-toggle="dropdown" aria-expanded="false" aria-label="Switch organisation">
+                            data-bs-toggle="dropdown" aria-expanded="false" aria-label="<?php echo htmlspecialchars(t('nav.switch_organisation'), ENT_QUOTES, 'UTF-8'); ?>">
                         <i class="fa-solid fa-building me-1"></i>
                         <span class="d-inline-block text-truncate align-bottom" style="max-width: min(10rem, 30vw);"><?php echo htmlspecialchars($navSiteName, ENT_QUOTES, 'UTF-8'); ?></span>
                     </button>
@@ -564,25 +564,25 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 <div class="dropdown" data-portal-display>
                     <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle portal-display-toggle"
                             data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
-                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> Display
+                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('display.menu'), ENT_QUOTES, 'UTF-8'); ?>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end portal-display-menu">
                         <li>
                             <button type="button" class="dropdown-item portal-theme-toggle">
                                 <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
-                                <span data-portal-label>Dark mode: Auto</span>
+                                <span data-portal-label data-label-name="<?php echo htmlspecialchars(t('display.dark_mode'), ENT_QUOTES, 'UTF-8'); ?>" data-label-on="<?php echo htmlspecialchars(t('display.on'), ENT_QUOTES, 'UTF-8'); ?>" data-label-off="<?php echo htmlspecialchars(t('display.off'), ENT_QUOTES, 'UTF-8'); ?>" data-label-auto="<?php echo htmlspecialchars(t('display.auto'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('display.dark_mode') . ': ' . t('display.auto'), ENT_QUOTES, 'UTF-8'); ?></span>
                             </button>
                         </li>
                         <li>
                             <button type="button" class="dropdown-item portal-cb-toggle" aria-pressed="false">
                                 <i class="fa-solid fa-eye-low-vision" aria-hidden="true"></i>
-                                <span data-portal-label>Colour-blind colours: Off</span>
+                                <span data-portal-label data-label-name="<?php echo htmlspecialchars(t('display.colour_blind'), ENT_QUOTES, 'UTF-8'); ?>" data-label-on="<?php echo htmlspecialchars(t('display.on'), ENT_QUOTES, 'UTF-8'); ?>" data-label-off="<?php echo htmlspecialchars(t('display.off'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('display.colour_blind') . ': ' . t('display.off'), ENT_QUOTES, 'UTF-8'); ?></span>
                             </button>
                         </li>
                         <li>
                             <button type="button" class="dropdown-item portal-read-toggle" aria-pressed="false">
                                 <i class="fa-solid fa-book-open-reader" aria-hidden="true"></i>
-                                <span data-portal-label>Easy-read text: Off</span>
+                                <span data-portal-label data-label-name="<?php echo htmlspecialchars(t('display.easy_read'), ENT_QUOTES, 'UTF-8'); ?>" data-label-on="<?php echo htmlspecialchars(t('display.on'), ENT_QUOTES, 'UTF-8'); ?>" data-label-off="<?php echo htmlspecialchars(t('display.off'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('display.easy_read') . ': ' . t('display.off'), ENT_QUOTES, 'UTF-8'); ?></span>
                             </button>
                         </li>
                     </ul>
@@ -650,25 +650,25 @@ if ($isLoggedIn === true && Site::isMultisiteEnabled() === true && $navUser !== 
                 <li class="nav-item dropdown" data-portal-display>
                     <button type="button" class="nav-link dropdown-toggle portal-display-toggle"
                             data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
-                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> Display
+                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('display.menu'), ENT_QUOTES, 'UTF-8'); ?>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end portal-display-menu">
                         <li>
                             <button type="button" class="dropdown-item portal-theme-toggle">
                                 <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
-                                <span data-portal-label>Dark mode: Auto</span>
+                                <span data-portal-label data-label-name="<?php echo htmlspecialchars(t('display.dark_mode'), ENT_QUOTES, 'UTF-8'); ?>" data-label-on="<?php echo htmlspecialchars(t('display.on'), ENT_QUOTES, 'UTF-8'); ?>" data-label-off="<?php echo htmlspecialchars(t('display.off'), ENT_QUOTES, 'UTF-8'); ?>" data-label-auto="<?php echo htmlspecialchars(t('display.auto'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('display.dark_mode') . ': ' . t('display.auto'), ENT_QUOTES, 'UTF-8'); ?></span>
                             </button>
                         </li>
                         <li>
                             <button type="button" class="dropdown-item portal-cb-toggle" aria-pressed="false">
                                 <i class="fa-solid fa-eye-low-vision" aria-hidden="true"></i>
-                                <span data-portal-label>Colour-blind colours: Off</span>
+                                <span data-portal-label data-label-name="<?php echo htmlspecialchars(t('display.colour_blind'), ENT_QUOTES, 'UTF-8'); ?>" data-label-on="<?php echo htmlspecialchars(t('display.on'), ENT_QUOTES, 'UTF-8'); ?>" data-label-off="<?php echo htmlspecialchars(t('display.off'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('display.colour_blind') . ': ' . t('display.off'), ENT_QUOTES, 'UTF-8'); ?></span>
                             </button>
                         </li>
                         <li>
                             <button type="button" class="dropdown-item portal-read-toggle" aria-pressed="false">
                                 <i class="fa-solid fa-book-open-reader" aria-hidden="true"></i>
-                                <span data-portal-label>Easy-read text: Off</span>
+                                <span data-portal-label data-label-name="<?php echo htmlspecialchars(t('display.easy_read'), ENT_QUOTES, 'UTF-8'); ?>" data-label-on="<?php echo htmlspecialchars(t('display.on'), ENT_QUOTES, 'UTF-8'); ?>" data-label-off="<?php echo htmlspecialchars(t('display.off'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('display.easy_read') . ': ' . t('display.off'), ENT_QUOTES, 'UTF-8'); ?></span>
                             </button>
                         </li>
                     </ul>

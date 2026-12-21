@@ -61,9 +61,33 @@ $productName   = Site::productName();
         <span>&copy; <?php echo htmlspecialchars($yearDisplay, ENT_QUOTES, 'UTF-8'); ?>
               <?php echo htmlspecialchars($copyrightOrg, ENT_QUOTES, 'UTF-8'); ?>.
               <?php echo htmlspecialchars(t('common.all_rights_reserved'), ENT_QUOTES, 'UTF-8'); ?></span>
+        <?php
+        // 🔗 Help, Privacy and Contact in the footer of every page (#1263 F10).
+        //    Contact is a mailto: link to the organisation's own support
+        //    address (setting portal.support.email, read for THIS
+        //    organisation) and is left out when none is set, never pointing
+        //    at an address nobody chose. The address is checked as an
+        //    e-mail address before it is put in a link.
+        $footerSupport = trim((string) (App::settings('portal.support.email') ?? ''));
+        if (filter_var($footerSupport, FILTER_VALIDATE_EMAIL) === false) {
+            $footerSupport = '';
+        }
+        ?>
+        <nav class="d-inline-block ms-md-2" aria-label="<?php echo htmlspecialchars(t('footer.links_label'), ENT_QUOTES, 'UTF-8'); ?>">
+            <a class="text-decoration-none" href="<?php echo htmlspecialchars(Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('footer.help'), ENT_QUOTES, 'UTF-8'); ?></a>
+            <span aria-hidden="true">&middot;</span>
+            <a class="text-decoration-none" href="<?php echo htmlspecialchars(Site::url('privacy'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('footer.privacy'), ENT_QUOTES, 'UTF-8'); ?></a>
+            <?php if ($footerSupport !== ''): ?>
+                <span aria-hidden="true">&middot;</span>
+                <a class="text-decoration-none" href="mailto:<?php echo htmlspecialchars($footerSupport, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('footer.contact'), ENT_QUOTES, 'UTF-8'); ?></a>
+            <?php endif; ?>
+        </nav>
+        <?php if (App::isAdmin() === true): ?>
+        <?php // 🔢 The version is for administrators only (#1263 F10): it tells an outsider which release to look for flaws in. ?>
         <span class="d-none d-md-inline ms-2 text-muted">
             v<?php echo htmlspecialchars(App::version(), ENT_QUOTES, 'UTF-8'); ?>
         </span>
+        <?php endif; ?>
         <?php if ($showPoweredBy === true): ?>
             <span class="portal-powered-by ms-md-2">
                 <span class="portal-powered-by-prefix">Powered by</span>

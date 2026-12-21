@@ -203,6 +203,25 @@
     }
 
     /**
+     * Build a Display-menu item's words in the page's own language (#1263 F11).
+     * The server prints the item's name and its state words as data attributes
+     * on the label span (data-label-name, data-label-on, -off, -auto); where a
+     * page does not carry them the English words are used, as before.
+     *
+     * @param {string} selector - The toggle's class selector
+     * @param {string} fallbackName - English name when the page printed none
+     * @param {string} state - One of 'on', 'off', 'auto'
+     * @param {string} fallbackState - English state word when none was printed
+     * @returns {string}
+     */
+    function displayWords(selector, fallbackName, state, fallbackState) {
+        var span = document.querySelector(selector + ' [data-portal-label]');
+        var name = (span && span.getAttribute('data-label-name')) || fallbackName;
+        var word = (span && span.getAttribute('data-label-' + state)) || fallbackState;
+        return name + ': ' + word;
+    }
+
+    /**
      * Update the theme item's icon and words to reflect the saved preference.
      * Saved preference is one of: 'light', 'dark', 'auto'.
      *
@@ -218,7 +237,8 @@
                 icon.className = icons[preference] || icons.light;
             }
         }
-        setToggleLabel('.portal-theme-toggle', 'Dark mode: ' + (words[preference] || words.light));
+        var themeState = { dark: 'on', auto: 'auto', light: 'off' }[preference] || 'off';
+        setToggleLabel('.portal-theme-toggle', displayWords('.portal-theme-toggle', 'Dark mode', themeState, words[preference] || words.light));
     }
 
     /**
@@ -231,7 +251,7 @@
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         }
-        setToggleLabel('.portal-cb-toggle', 'Colour-blind colours: ' + (on ? 'On' : 'Off'));
+        setToggleLabel('.portal-cb-toggle', displayWords('.portal-cb-toggle', 'Colour-blind colours', on ? 'on' : 'off', on ? 'On' : 'Off'));
     }
 
     /**
@@ -244,7 +264,7 @@
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         }
-        setToggleLabel('.portal-read-toggle', 'Easy-read text: ' + (on ? 'On' : 'Off'));
+        setToggleLabel('.portal-read-toggle', displayWords('.portal-read-toggle', 'Easy-read text', on ? 'on' : 'off', on ? 'On' : 'Off'));
     }
 
     /* ========================================================================

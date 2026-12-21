@@ -407,7 +407,7 @@ header("Content-Security-Policy: default-src 'self'; "
 </noscript>
 
 <!-- ♿ Skip to main content link (WCAG 2.4.1) -->
-<a href="#main-content" class="portal-skip-link">Skip to main content</a>
+<a href="#main-content" class="portal-skip-link"><?php echo htmlspecialchars(t('nav.skip_to_content'), ENT_QUOTES, 'UTF-8'); ?></a>
 
 <?php
 // 🧭 Include the navigation bar

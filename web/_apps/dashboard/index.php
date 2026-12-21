@@ -537,13 +537,13 @@ if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === fal
 // 🌅 Build greeting for the hero. UK-style "Good morning/afternoon/evening".
 $hour = (int) date('G');
 if ($hour < 12) {
-    $greeting = 'Good morning';
+    $greeting = t('dashboard.greeting_morning');
 } elseif ($hour < 17) {
-    $greeting = 'Good afternoon';
+    $greeting = t('dashboard.greeting_afternoon');
 } elseif ($hour < 22) {
-    $greeting = 'Good evening';
+    $greeting = t('dashboard.greeting_evening');
 } else {
-    $greeting = 'Hello';
+    $greeting = t('dashboard.greeting_hello');
 }
 $userFirstName = $_SESSION['user_name'] ?? 'there';
 // First word of the full name — friendlier than "Alex Example" in a greeting
@@ -564,7 +564,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php echo htmlspecialchars($greeting . ', ' . $userFirstName, ENT_QUOTES, 'UTF-8'); ?>
     </h1>
     <p class="portal-dashboard-hero-subtitle">
-        Welcome to <?php echo htmlspecialchars($heroSiteName, ENT_QUOTES, 'UTF-8'); ?>.
+        <?php echo htmlspecialchars(t('dashboard.welcome_to', ['site' => $heroSiteName]), ENT_QUOTES, 'UTF-8'); ?>
     </p>
 </section>
 
@@ -738,10 +738,12 @@ if ($showFirstRun === true) {
             <?php foreach ($firstRunSteps as $step): ?>
                 <li class="py-1">
                     <?php if ($step['done']): ?>
-                        <i class="fa-solid fa-check-circle text-success me-1"></i>
+                        <i class="fa-solid fa-check-circle text-success me-1" aria-hidden="true"></i>
+                        <span class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.step_done'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <s class="text-muted"><?php echo htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8'); ?></s>
                     <?php else: ?>
-                        <i class="fa-regular fa-circle text-muted me-1"></i>
+                        <i class="fa-regular fa-circle text-muted me-1" aria-hidden="true"></i>
+                        <span class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.step_todo'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <a href="<?php echo htmlspecialchars($step['href'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8'); ?></a>
                     <?php endif; ?>
                 </li>
@@ -868,6 +870,8 @@ if ($showFirstRun === true) {
 <?php endif; ?>
 
 <!-- 🎴 App Cards Grid -->
+<?php // 📑 A heading for the grid, hidden from sight but there for a screen reader's heading list (#1263 F7). ?>
+<h2 class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.your_apps'), ENT_QUOTES, 'UTF-8'); ?></h2>
 <div class="row g-4">
     <?php foreach ($apps as $app): ?>
         <div class="col-6 col-sm-6 col-md-4 col-lg-3">
@@ -915,7 +919,7 @@ if ($showFirstRun === true) {
                                 <i class="<?php echo htmlspecialchars($iconLooksFile === true ? 'fa-solid fa-cube' : $iconName, ENT_QUOTES, 'UTF-8'); ?> fa-2x" aria-hidden="true"></i>
                             </div>
                         <?php endif; ?>
-                        <h5 class="card-title mb-0"><?php echo htmlspecialchars($app['name'], ENT_QUOTES, 'UTF-8'); ?></h5>
+                        <h3 class="h5 card-title mb-0"><?php echo htmlspecialchars($app['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
                     </div>
                 </div>
             </a>
