@@ -419,6 +419,18 @@ if ($cols === 1) {
     check('D2 a notice with markup in its details still makes a PDF', [$pdf2['status'], str_starts_with($pdf2['body'], '%PDF-')], [200, true]);
 }
 
+// A title is a visitor-controlled string that ends up on a line of the file. A line break inside it must not be able to end
+// the event and start another (or add a line of its own): it has to be escaped on the one SUMMARY line.
+$evil = $put(['title' => "Fake\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Injected, with; marks", 'eventDate' => $tomorrow]);
+$icsEvil = $http('GET', '/noticeboard/ics?notice=p' . $evil);
+$unfolded = (string) preg_replace('/\r\n[ \t]/', '', $icsEvil['body']);
+$icsLines = explode("\r\n", $unfolded);
+$summaryLines = array_values(array_filter($icsLines, static fn (string $l): bool => str_starts_with($l, 'SUMMARY')));
+check('D3 a title holding line breaks and "END:VEVENT" cannot start a second event: exactly one event, and the title escaped on one SUMMARY line',
+    [$icsEvil['status'], count(array_keys($icsLines, 'BEGIN:VEVENT', true)), count(array_keys($icsLines, 'END:VEVENT', true)), count($summaryLines),
+     str_contains((string) ($summaryLines[0] ?? ''), 'Fake\\nEND:VEVENT\\nBEGIN:VEVENT\\nSUMMARY:Injected\\, with\\; marks')],
+    [200, 1, 1, 1, true]);
+
 echo "E. The save address's judge: links, alt text, details\n";
 spl_autoload_register(static function (string $c) use ($repo, $sep): void {
     if (str_starts_with($c, 'Portal\\Core\\') === true) {
