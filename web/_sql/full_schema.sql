@@ -13504,3 +13504,11 @@ ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('496_noticeboards.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 497_noticeboard_schedule_page.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/schedule', 'noticeboard/schedule.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('497_noticeboard_schedule_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

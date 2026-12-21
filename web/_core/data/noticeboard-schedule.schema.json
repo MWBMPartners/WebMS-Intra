@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "noticeboard-schedule.schema.json",
+  "title": "A noticeboard notice's repeat or run of days",
+  "description": "The JSON text kept in tblNoticeboardPosters.scheduleRule for a notice whose scheduleType is 'rule' (a repeat) or 'range' (a run of consecutive days). Judged ONLY by Portal\\Core\\NoticeboardSchedule, which re-checks every part each time it is read, so a hand-edited row cannot put anything unchecked on a page. The times of day are NOT here: they are the row's own eventTime, endTime and isAllDay columns. Every date is a calendar day on the organisation's own calendar, written YYYY-MM-DD; none is a moment. Never compare this text with another copy: MariaDB keeps JSON as plain text and MySQL rewrites its key order.",
+  "$comment": "Nothing in a stored rule names a person. The day lists hold weekday numbers, 0 for Sunday to 6 for Saturday.",
+  "oneOf": [
+    {
+      "title": "A repeat",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "startDate", "frequency", "interval", "endType", "skipDates"],
+      "properties": {
+        "v": { "description": "The format version; always 1.", "const": 1 },
+        "kind": { "description": "repeat: the notice happens again and again.", "const": "repeat" },
+        "startDate": { "description": "The first date of the repeat, YYYY-MM-DD. A monthly repeat on a day of the month, a repeat in a chosen week of the month and a yearly repeat all take their day, weekday and month from this date.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "frequency": { "description": "daily, weekly, monthly or yearly. 'Every weekday' is stored as weekly on Monday to Friday.", "enum": ["daily", "weekly", "monthly", "yearly"] },
+        "interval": { "description": "Every N days, weeks, months or years: a whole number from 1 to 99 (at most 10 for yearly).", "type": "integer", "minimum": 1, "maximum": 99 },
+        "weekdays": { "description": "Weekly only: the days of the week it happens on, 0 (Sunday) to 6 (Saturday), sorted, no repeats.", "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "uniqueItems": true },
+        "monthlyMode": { "description": "Monthly only. day: on startDate's day of the month (a month without that day is skipped, never moved). nth: on startDate's weekday, in the week given by weekOfMonth.", "enum": ["day", "nth"] },
+        "weekOfMonth": { "description": "Monthly in 'nth' mode only: 1 to 4 for the 1st to 4th such weekday of the month, -1 for the last.", "type": "integer", "enum": [1, 2, 3, 4, -1] },
+        "endType": { "description": "never: no end. on: no date after endDate. after: stops after endCount dates (skipped dates do not use up a time).", "enum": ["never", "on", "after"] },
+        "endDate": { "description": "Present only when endType is 'on': the last date a notice may happen on, inclusive.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "endCount": { "description": "Present only when endType is 'after': how many times it happens. It may not exceed the number of dates the organisation allows for one repeat (EventRecurrence::limitsFrom), counting skipped dates.", "type": "integer", "minimum": 1, "maximum": 1000 },
+        "skipDates": { "description": "Dates the repeat misses, YYYY-MM-DD, sorted, at most 100.", "type": "array", "maxItems": 100, "items": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } }
+      }
+    },
+    {
+      "title": "A run of consecutive days",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "from", "to", "excludeWeekdays", "excludeDates"],
+      "properties": {
+        "v": { "description": "The format version; always 1.", "const": 1 },
+        "kind": { "description": "range: every day from `from` to `to`, less the days left out.", "const": "range" },
+        "from": { "description": "The first day of the run, YYYY-MM-DD.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "to": { "description": "The last day of the run, YYYY-MM-DD, inclusive. A run covers at most 731 days.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "excludeWeekdays": { "description": "Days of the week left out, 0 (Sunday) to 6 (Saturday). Not all seven.", "type": "array", "maxItems": 6, "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "uniqueItems": true },
+        "excludeDates": { "description": "Named days left out, YYYY-MM-DD, sorted, at most 100.", "type": "array", "maxItems": 100, "items": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } }
+      }
+    }
+  ]
+}
