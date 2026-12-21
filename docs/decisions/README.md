@@ -326,7 +326,8 @@ appended with its real date and a note that it was added later.
 | [D-268](268-noticeboards-boards-manage-section-colours-and-share-links.md) | 2026-12-21 | D-268 · Noticeboards: several boards, a manage section, a combined board, colours, and the share-link fix | in force |
 | [D-269](269-noticeboard-notices-get-end-times-repeats-and-day-ranges.md) | 2026-12-21 | D-269 · Noticeboard notices get end times, repeats and multi-day runs | in force |
 | [D-270](270-a-repeating-notice-shows-once-on-the-board.md) | 2026-12-21 | D-270 · A repeating notice shows once | in force |
+| [D-271](271-noticeboard-understands-youtube-and-vimeo-links.md) | 2026-12-21 | D-271 · The noticeboard understands YouTube and Vimeo links | in force |
 
-*270 decisions. This index is checked against the folder by
+*271 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
