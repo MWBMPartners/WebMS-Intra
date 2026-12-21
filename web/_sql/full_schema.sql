@@ -7850,6 +7850,7 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardPosters` (
     `suggestMailedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when the board''s managers were e-mailed about this submission. NULL = not yet; cleared each time the member sends it again (#1257, D-281).',
     `alertedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when the alert sweep first saw this notice live. Set for every notice, opted-in members or not (#1257, D-275).',
     `pushedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when the push messages for this notice were sent. NULL = still to send (a push is held overnight) (#1257, D-275).',
+    `eventSyncedAtUtc` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when a notice built from an event was last brought in step with it (by the event being saved or by the sweep). NULL = never. The sweep takes the least recently looked-at first (#1257, PE).',
     PRIMARY KEY (`posterID`),
     KEY `idx_poster_site` (`siteID`, `isDeleted`),
     KEY `idx_poster_date` (`siteID`, `isDeleted`, `eventDate`),
@@ -13599,5 +13600,9 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('501_noticeboard_suggestions_alerts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 502_noticeboard_event_synced.sql ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('502_noticeboard_event_synced.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
