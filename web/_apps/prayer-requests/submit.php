@@ -46,8 +46,18 @@ if ($featureEnabled === false) {
     exit();
 }
 
-// 💬 Read flash error from query string (set by save.php)
-$flashError = (string) ($_GET['err'] ?? '');
+// 💬 Read flash error from query string (set by save.php).
+//    save.php sends a short fixed CODE, never words: a page that prints whatever
+//    arrives in `?err=` lets anybody build a link that puts their own sentence
+//    on this page (M12). Only the codes below are understood; anything else
+//    prints nothing.
+$errorWords = [
+    'csrf'     => 'Your session check failed. Please try again.',
+    'required' => 'Please fill in both the subject and the request.',
+    'failed'   => 'Something went wrong and your request was not saved. Please try again.',
+];
+$errorCode  = isset($_GET['err']) === true && is_string($_GET['err']) === true ? $_GET['err'] : '';
+$flashError = $errorWords[$errorCode] ?? '';
 
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -70,13 +80,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card shadow-sm">
     <div class="card-body">
         <form method="post" action="<?php echo htmlspecialchars(Site::url('prayer-requests/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token"
                    value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
             <!-- 📝 Subject -->
             <div class="mb-3">
                 <label for="subject" class="form-label">
-                    Subject <span class="text-danger">*</span>
+                    Subject <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                 </label>
                 <input type="text" class="form-control" id="subject" name="subject"
                        maxlength="255" required autofocus
@@ -86,7 +98,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <!-- 📜 Body -->
             <div class="mb-3">
                 <label for="body" class="form-label">
-                    Request <span class="text-danger">*</span>
+                    Request <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                 </label>
                 <textarea class="form-control" id="body" name="body" rows="6"
                           maxlength="4000" required

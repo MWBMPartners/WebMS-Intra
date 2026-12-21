@@ -166,6 +166,8 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
     when it meets next. Its roll is recorded once it has happened.</p>
 
 <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/meeting-save'), ENT_QUOTES, 'UTF-8'); ?>">
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
     <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
     <input type="hidden" name="groupID" value="<?php echo $groupId; ?>">
     <?php if ($editMeeting !== null): ?>
@@ -177,7 +179,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-12 col-md-3">
-                    <label for="meetingDate" class="form-label">Date <span class="text-danger">*</span></label>
+                    <label for="meetingDate" class="form-label">Date <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="date" name="meetingDate" id="meetingDate" class="form-control" required
                            value="<?php echo $esc($editMeeting['meetingDate'] ?? date('Y-m-d')); ?>">
                 </div>

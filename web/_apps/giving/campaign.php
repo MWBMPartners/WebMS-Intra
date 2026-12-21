@@ -310,7 +310,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="hidden" name="action" value="save">
                 <div class="col-md-3">
                     <label class="form-label small">Amount</label>
-                    <input type="text" class="form-control form-control-sm" name="amount" required
+                    <input type="text" inputmode="decimal" class="form-control form-control-sm" name="amount" required
                            value="<?php echo $myPledge !== null ? htmlspecialchars(number_format(((int) $myPledge['amountPence']) / 100, 2, '.', ''), ENT_QUOTES, 'UTF-8') : ''; ?>"
                            placeholder="25.00">
                 </div>
@@ -417,7 +417,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small">Goal amount</label>
-                    <input type="text" class="form-control form-control-sm" name="goalAmount" required value="<?php echo htmlspecialchars(number_format($goal / 100, 2, '.', ''), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="text" inputmode="decimal" class="form-control form-control-sm" name="goalAmount" required value="<?php echo htmlspecialchars(number_format($goal / 100, 2, '.', ''), ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small">Start date</label>

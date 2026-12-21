@@ -177,6 +177,13 @@ $renderStatusBadge = static function (string $status): string {
     </div>
 </div>
 
+<?php if (isset($_GET['submitted']) === true && $_GET['submitted'] === '1'): ?>
+    <div class="alert alert-success" role="status">
+        <i class="fa-solid fa-circle-check me-1"></i>
+        Thank you. Your prayer request has been received. A leader will review it before it is shared.
+    </div>
+<?php endif; ?>
+
 <?php if ($featureEnabled === false): ?>
     <div class="alert alert-warning">
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
@@ -190,8 +197,9 @@ $renderStatusBadge = static function (string $status): string {
     <?php if ($anonymousEnabled === true): ?>
         <div class="alert alert-info small">
             <i class="fa-solid fa-circle-info me-1"></i>
-            Visitors without an account can submit anonymously at
-            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">/prayer-requests/anonymous</a>.
+            Visitors without an account can send a request without signing in, using
+            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link" id="pr-anon-link">the anonymous request page</a>.
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-pr-copy="pr-anon-link">Copy link</button>
         </div>
     <?php endif; ?>
 
@@ -247,6 +255,9 @@ $renderStatusBadge = static function (string $status): string {
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php if (count($myRequests) >= 20): ?>
+                <p class="small text-muted mt-2">Showing your 20 newest requests.</p>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
 
@@ -315,9 +326,28 @@ $renderStatusBadge = static function (string $status): string {
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
+            <?php if (count($congFeed) >= 25): ?>
+                <p class="small text-muted mt-2">Showing the 25 newest requests.</p>
+            <?php endif; ?>
         </section>
     <?php endif; ?>
 
+<?php endif; ?>
+
+<?php if ($anonymousEnabled === true && $featureEnabled === true): ?>
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+// 📋 "Copy link" for the anonymous request page. Does nothing where the browser
+//    has no clipboard, and the link itself is still there to copy by hand.
+document.querySelectorAll('[data-pr-copy]').forEach(function (button) {
+    button.addEventListener('click', function () {
+        var link = document.getElementById(button.getAttribute('data-pr-copy'));
+        if (link === null || !navigator.clipboard) { return; }
+        navigator.clipboard.writeText(link.href).then(function () {
+            button.textContent = 'Copied';
+        });
+    });
+});
+</script>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

@@ -318,6 +318,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <strong><?php echo count($entries); ?></strong> entries
     <strong>Total: <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($totals, $currency), ENT_QUOTES, 'UTF-8'); ?></strong>
 </div>
+<?php if (count($entries) >= 500): ?>
+    <p class="small text-muted">Showing the newest 500 matching entries, and the total above counts only these. Use the filters to narrow the list.</p>
+<?php endif; ?>
 
 <?php if (count($entries) === 0): ?>
     <div class="alert alert-info">No entries match the filter.</div>

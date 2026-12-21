@@ -271,24 +271,24 @@ $csrf = Auth::csrfToken();
             <input type="hidden" name="resourceID" value="<?php echo (int) $id; ?>">
             <div class="row g-2">
                 <div class="col-md-4">
-                    <label class="form-label">Date</label>
-                    <input type="date" name="date" class="form-control" required min="<?php echo date('Y-m-d'); ?>" value="<?php echo htmlspecialchars($prefillDate, ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="f-date" class="form-label">Date</label>
+                    <input id="f-date" type="date" name="date" class="form-control" required min="<?php echo date('Y-m-d'); ?>" value="<?php echo htmlspecialchars($prefillDate, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Start time</label>
-                    <input type="time" name="startTime" class="form-control" required value="<?php echo htmlspecialchars($prefillStart, ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="f-startTime" class="form-label">Start time</label>
+                    <input id="f-startTime" type="time" name="startTime" class="form-control" required value="<?php echo htmlspecialchars($prefillStart, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">End time</label>
-                    <input type="time" name="endTime" class="form-control" required value="<?php echo htmlspecialchars($prefillEnd, ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="f-endTime" class="form-label">End time</label>
+                    <input id="f-endTime" type="time" name="endTime" class="form-control" required value="<?php echo htmlspecialchars($prefillEnd, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Purpose (visible to admins + on the resource's booking list)</label>
-                    <input type="text" name="purpose" class="form-control" maxlength="255" value="<?php echo htmlspecialchars($prefillPurpose, ENT_QUOTES, 'UTF-8'); ?>" placeholder="e.g. Sabbath school class">
+                    <label for="f-purpose" class="form-label">Purpose (visible to admins + on the resource's booking list)</label>
+                    <input id="f-purpose" type="text" name="purpose" class="form-control" maxlength="255" value="<?php echo htmlspecialchars($prefillPurpose, ENT_QUOTES, 'UTF-8'); ?>" placeholder="e.g. Sabbath school class">
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Notes (optional)</label>
-                    <textarea name="notes" class="form-control" rows="2"><?php echo htmlspecialchars($prefillNotes, ENT_QUOTES, 'UTF-8'); ?></textarea>
+                    <label for="f-notes" class="form-label">Notes (optional)</label>
+                    <textarea id="f-notes" name="notes" class="form-control" rows="2"><?php echo htmlspecialchars($prefillNotes, ENT_QUOTES, 'UTF-8'); ?></textarea>
                 </div>
             </div>
             <div class="mt-3">

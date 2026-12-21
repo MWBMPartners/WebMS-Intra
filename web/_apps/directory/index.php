@@ -42,7 +42,7 @@ if ($q !== '') {
 $sql .= " AND (u.visibilityName IN ('members','public') OR u.userID = ?)";
 $types .= 'i';
 $params[] = $userId;
-$sql .= ' ORDER BY u.fullName LIMIT 200';
+$sql .= ' ORDER BY u.fullName LIMIT 201';
 
 $stmt = $db->prepare($sql);
 if ($stmt !== false) {
@@ -53,6 +53,14 @@ if ($stmt !== false) {
         $users[] = $r;
     }
     $stmt->close();
+}
+
+// 📏 One more row than the page shows is read, only to know whether the list was
+//    cut short, so the page can say so instead of quietly hiding members.
+$directoryShown   = 200;
+$directoryCutShort = count($users) > $directoryShown;
+if ($directoryCutShort === true) {
+    $users = array_slice($users, 0, $directoryShown);
 }
 
 /**
@@ -88,7 +96,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </form>
 
 <?php if (count($users) === 0): ?>
-    <div class="alert alert-info">No members match.</div>
+    <div class="alert alert-info"><?php echo $q === '' ? 'No members are listed in the directory yet.' : 'No members match that search. Try part of a name.'; ?></div>
 <?php else: ?>
     <div class="row g-3">
         <?php foreach ($users as $u):
@@ -103,16 +111,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             </a>
                         </h2>
                         <?php if ($can($u['visibilityEmail'], $uid) === true && trim((string) $u['email']) !== ''): ?>
-                            <p class="small text-muted mb-1 text-break"><i class="fa-solid fa-envelope me-1"></i><?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p class="small text-muted mb-1 text-break"><i class="fa-solid fa-envelope me-1" aria-hidden="true"></i><a href="mailto:<?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?>" class="text-reset"><?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?></a></p>
                         <?php endif; ?>
                         <?php if ($can($u['visibilityPhone'], $uid) === true && trim((string) $u['displayPhone']) !== ''): ?>
-                            <p class="small text-muted mb-1 text-break"><i class="fa-solid fa-phone me-1"></i><?php echo htmlspecialchars((string) $u['displayPhone'], ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p class="small text-muted mb-1 text-break"><i class="fa-solid fa-phone me-1" aria-hidden="true"></i><?php
+                                // 📞 Link only digits and a leading +, so spaces, brackets or letters typed into the number cannot make a broken link.
+                                $dialable = preg_replace('/(?!^\+)[^0-9]/', '', trim((string) $u['displayPhone']));
+                                if (is_string($dialable) === true && strlen($dialable) >= 5): ?><a href="tel:<?php echo htmlspecialchars($dialable, ENT_QUOTES, 'UTF-8'); ?>" class="text-reset"><?php echo htmlspecialchars((string) $u['displayPhone'], ENT_QUOTES, 'UTF-8'); ?></a><?php else: echo htmlspecialchars((string) $u['displayPhone'], ENT_QUOTES, 'UTF-8'); endif; ?></p>
                         <?php endif; ?>
                     </div>
                 </div>
             </div>
         <?php endforeach; ?>
     </div>
+    <?php if ($directoryCutShort === true): ?>
+        <p class="small text-muted mt-3">Showing the first <?php echo (int) $directoryShown; ?> members. Search by name to narrow the list.</p>
+    <?php endif; ?>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

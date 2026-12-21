@@ -119,7 +119,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-md-3">
                 <label class="form-label">Target amount</label>
-                <input type="text" class="form-control" name="targetAmount" required placeholder="15000.00" value="<?php echo $editing !== null ? number_format(((int) $editing['targetAmountPence']) / 100, 2, '.', '') : ''; ?>">
+                <input type="text" inputmode="decimal" class="form-control" name="targetAmount" required placeholder="15000.00" value="<?php echo $editing !== null ? number_format(((int) $editing['targetAmountPence']) / 100, 2, '.', '') : ''; ?>">
             </div>
             <div class="col-md-3">
                 <label class="form-label">Status</label>

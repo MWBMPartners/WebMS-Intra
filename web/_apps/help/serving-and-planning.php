@@ -75,7 +75,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">2</span>
-            <div><strong>Give it a title (required) and anything else you want</strong><p class="mb-0 small text-secondary">Priority is low, normal, high or urgent. Due date is the day it should be done. "Assign To" defaults to Myself.</p></div>
+            <div><strong>Give it a title (required) and anything else you want</strong><p class="mb-0 small text-secondary">Priority is low, normal, high or urgent. Due date is the day it should be done. "Assign to" defaults to Myself.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">3</span>
@@ -83,7 +83,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
-            <div><strong>Optionally tick Recurring</strong><p class="mb-0 small text-secondary">Choose how often, "Every N" (for example every 2 weeks) and an end date.</p></div>
+            <div><strong>Optionally tick Recurring</strong><p class="mb-0 small text-secondary">Choose how often, "Repeat every" (for example every 2 weeks) and an end date.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">5</span>

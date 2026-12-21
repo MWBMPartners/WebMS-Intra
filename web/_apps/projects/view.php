@@ -161,22 +161,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="slug" value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>">
                     <div class="mb-2">
-                        <label class="form-label small">Amount (<?php echo htmlspecialchars($cur, ENT_QUOTES, 'UTF-8'); ?>)</label>
-                        <input type="text" class="form-control" name="amount" required placeholder="50.00">
+                        <label for="f-amount" class="form-label small">Amount (<?php echo htmlspecialchars($cur, ENT_QUOTES, 'UTF-8'); ?>)</label>
+                        <input id="f-amount" type="text" inputmode="decimal" class="form-control" name="amount" required placeholder="50.00">
                     </div>
                     <?php if (Auth::check() === false): ?>
                         <div class="mb-2">
-                            <label class="form-label small">Your name (optional)</label>
-                            <input type="text" class="form-control" name="donorName" maxlength="255">
+                            <label for="f-donorName" class="form-label small">Your name (optional)</label>
+                            <input id="f-donorName" type="text" class="form-control" name="donorName" maxlength="255">
                         </div>
                         <div class="mb-2">
-                            <label class="form-label small">Email (optional — for receipts)</label>
-                            <input type="email" class="form-control" name="donorEmail" maxlength="255">
+                            <label for="f-donorEmail" class="form-label small">Email (optional — for receipts)</label>
+                            <input id="f-donorEmail" type="email" class="form-control" name="donorEmail" maxlength="255">
                         </div>
                     <?php endif; ?>
                     <div class="mb-2">
-                        <label class="form-label small">Message (optional)</label>
-                        <textarea class="form-control" name="message" rows="2" maxlength="500"></textarea>
+                        <label for="f-message" class="form-label small">Message (optional)</label>
+                        <textarea id="f-message" class="form-control" name="message" rows="2" maxlength="500"></textarea>
                     </div>
                     <div class="form-check mb-2">
                         <input type="checkbox" class="form-check-input" id="anon" name="isAnonymous" value="1" checked>

@@ -143,12 +143,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <form method="post" enctype="multipart/form-data" class="card"><div class="card-body row g-3">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
     <div class="col-md-6">
-        <label class="form-label">Photo</label>
-        <input type="file" class="form-control" name="photo" accept="image/jpeg,image/png,image/webp" required>
+        <label for="f-photo" class="form-label">Photo</label>
+        <input id="f-photo" type="file" class="form-control" name="photo" accept="image/jpeg,image/png,image/webp" required>
     </div>
     <div class="col-md-6">
-        <label class="form-label">Album</label>
-        <select class="form-select" name="albumID">
+        <label for="f-albumID" class="form-label">Album</label>
+        <select id="f-albumID" class="form-select" name="albumID">
             <option value="0">— No album (admin to assign) —</option>
             <?php foreach ($albums as $a): ?>
                 <option value="<?php echo (int) $a['albumID']; ?>"><?php echo htmlspecialchars((string) $a['name'], ENT_QUOTES, 'UTF-8'); ?></option>
@@ -156,12 +156,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </select>
     </div>
     <div class="col-md-8">
-        <label class="form-label">Caption (optional)</label>
-        <input type="text" class="form-control" name="caption" maxlength="500">
+        <label for="f-caption" class="form-label">Caption (optional)</label>
+        <input id="f-caption" type="text" class="form-control" name="caption" maxlength="500">
     </div>
     <div class="col-md-4">
-        <label class="form-label">Visibility</label>
-        <select class="form-select" name="visibility">
+        <label for="f-visibility" class="form-label">Visibility</label>
+        <select id="f-visibility" class="form-select" name="visibility">
             <option value="inherit">Inherit from album</option>
             <option value="public">Public</option>
             <option value="volunteers">Volunteers</option>

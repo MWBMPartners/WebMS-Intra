@@ -25,8 +25,10 @@ $rs = $db->query(
     . 'WHERE siteID = ' . (int) $siteId . ' ORDER BY name'
 );
 $albums = [];
+$albumsInTotal = 0; // every album the organisation has, seen or not, to tell "none at all" from "none you may open"
 if ($rs !== false) {
     while ($r = $rs->fetch_assoc()) {
+        $albumsInTotal++;
         if (Photos::tierRank((string) $r['visibility']) <= $rank || App::isAdmin() === true) {
             $albums[] = $r;
         }
@@ -53,7 +55,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h1 class="mb-0"><i class="fa-solid fa-images me-2"></i>Photos</h1>
     <div class="d-flex flex-wrap gap-2">
         <?php if (Auth::check() === true): ?>
-            <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('photos/upload'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-upload me-1"></i>Upload</a>
+            <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('photos/upload'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-upload me-1" aria-hidden="true"></i>Upload</a>
         <?php endif; ?>
         <?php if (App::isAdmin() === true): ?>
             <a class="btn btn-outline-warning btn-sm" href="<?php echo htmlspecialchars(Site::url('admin/photos/queue'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-clock me-1"></i>Moderation queue</a>
@@ -63,7 +65,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <?php if (count($albums) === 0): ?>
-    <div class="alert alert-info">No albums visible to you yet.</div>
+    <div class="alert alert-info">
+        <?php if ($albumsInTotal === 0): ?>
+            There are no photo albums yet.
+            <?php if (App::isAdmin() === true): ?>An administrator can create one from &ldquo;Albums&rdquo; above.<?php else: ?>Check back soon.<?php endif; ?>
+        <?php else: ?>
+            None of the photo albums are open to you at the moment. Ask a leader if you think you should see some.
+        <?php endif; ?>
+    </div>
 <?php else: ?>
     <div class="row g-3">
         <?php foreach ($albums as $a): ?>

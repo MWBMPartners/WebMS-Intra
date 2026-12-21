@@ -144,7 +144,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small">Goal amount</label>
-                        <input type="text" class="form-control form-control-sm" name="goalAmount" required placeholder="5000.00">
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm" name="goalAmount" required placeholder="5000.00">
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small">Start date</label>

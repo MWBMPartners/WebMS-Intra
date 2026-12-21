@@ -76,7 +76,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="<?php echo htmlspecialchars(Site::url('giving/give'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-success btn-sm"><i class="fa-solid fa-heart me-1"></i>Give online</a>
         <?php endif; ?>
         <a href="<?php echo htmlspecialchars(Site::url('giving/campaigns'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-bullseye me-1"></i>Campaigns</a>
-        <a href="<?php echo htmlspecialchars(Site::url('giving/my-statement'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-pdf me-1"></i>Year-end statement</a>
+        <?php // 📄 This year's and last year's statement (M6): the page behind these links accepts ?year= and refuses anything outside a sensible range. ?>
+        <?php $statementYear = (int) date('Y'); ?>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/my-statement') . '?year=' . $statementYear, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-pdf me-1" aria-hidden="true"></i>Year-end statement <?php echo $statementYear; ?></a>
+        <a href="<?php echo htmlspecialchars(Site::url('giving/my-statement') . '?year=' . ($statementYear - 1), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-file-pdf me-1" aria-hidden="true"></i>Year-end statement <?php echo $statementYear - 1; ?></a>
         <?php if (Giving::giftAidOffered(Site::id()) === true || $hasDeclaration === true): ?>
         <a href="<?php echo htmlspecialchars(Site::url('giving/gift-aid'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-<?php echo $hasDeclaration === true ? 'success' : 'warning'; ?> btn-sm">
             <i class="fa-solid fa-file-signature me-1"></i>Gift Aid
@@ -112,6 +115,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php if (count($entries) >= 200): ?>
+                <p class="small text-muted mt-2 mb-0">Showing your 200 newest gifts. The year-end statement covers every gift in the year.</p>
+            <?php endif; ?>
         </div>
     </div>
 <?php endif; ?>

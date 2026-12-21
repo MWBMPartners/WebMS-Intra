@@ -43,16 +43,26 @@ $stmt = $db->prepare(
     'SELECT p.pledgeID, p.amountPence, p.pledgedAt, p.fulfilledAt, p.`cancelledAt`, p.message, '
     . '       pr.title, pr.slug, COALESCE(NULLIF(p.`currency`, \'\'), pr.`currency`) AS `currency` '
     . 'FROM tblProjectPledge p INNER JOIN tblProject pr ON pr.projectID = p.projectID '
-    . 'WHERE p.donorID = ? ORDER BY p.pledgedAt DESC LIMIT 200'
+    // 🏢 Only the organisation that is open (M20): a person who belongs to more
+    //    than one organisation must not see, here, what they pledged to another,
+    //    and the "Pay now" button below would charge on the wrong organisation's
+    //    page. The project carries the organisation. One more row than shown is
+    //    read only to know whether the list was cut short.
+    . 'WHERE p.donorID = ? AND pr.siteID = ? ORDER BY p.pledgedAt DESC LIMIT 201'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('i', $userId);
+    $openSiteId = \Portal\Core\Site::id();
+    $stmt->bind_param('ii', $userId, $openSiteId);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
         $rows[] = $r;
     }
     $stmt->close();
+}
+$pledgesCutShort = count($rows) > 200;
+if ($pledgesCutShort === true) {
+    $rows = array_slice($rows, 0, 200);
 }
 
 $pageTitle   = 'My Pledges';
@@ -102,6 +112,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
             <?php endforeach; ?>
         </div>
+        <?php if ($pledgesCutShort === true): ?>
+            <p class="small text-muted mt-2 mb-0">Showing your 200 newest pledges.</p>
+        <?php endif; ?>
     </div></div>
 <?php endif; ?>
 

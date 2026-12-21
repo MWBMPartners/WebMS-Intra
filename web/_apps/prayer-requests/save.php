@@ -46,7 +46,7 @@ if ((App::settings('prayer-requests.enabled') ?? 'true') !== 'true') {
 // 🔐 CSRF
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     Logger::activity('PrayerRequestRejected', 'Invalid CSRF on prayer-requests/save');
-    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Security check failed. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=csrf', true, 302);
     exit();
 }
 
@@ -58,7 +58,7 @@ $isAnonymous = isset($_POST['isAnonymous']) === true && $_POST['isAnonymous'] ==
 
 // 🛡️ Validate
 if ($subject === '' || $body === '') {
-    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Subject and request text are required.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=required', true, 302);
     exit();
 }
 if (mb_strlen($subject) > 255) {
@@ -108,12 +108,18 @@ $stmt = $mysqli->prepare(
 );
 if ($stmt === false) {
     Logger::errorPlatform('MySQL', 'Error', 'PR_INSERT_PREP', $mysqli->error, '');
-    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Something went wrong. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=failed', true, 302);
     exit();
 }
 
+// 🔤 Types, in the order of the INSERT above: siteID i, submitterID i, IP s,
+//    subject s, body s, visibility s, STATUS s, isAnonymous i. The status used to
+//    be bound as a whole number ('iissssi' . 'i' — the seventh letter was an i),
+//    so 'pending' became 0 and the database, which refuses a value that does not
+//    fit, answered "Data truncated for column 'status'": every request a signed-in
+//    member sent ended in a bare 500 error (found by tools/member-ux-selftest.php).
 $stmt->bind_param(
-    'iissssi' . 'i',
+    'iisssssi',
     $siteId,
     $userId,
     $ip,
@@ -129,7 +135,7 @@ $stmt->close();
 
 if ($ok === false) {
     Logger::errorPlatform('MySQL', 'Error', 'PR_INSERT_FAIL', $mysqli->error, '');
-    header('Location: ' . Site::url('prayer-requests/submit') . '?err=' . urlencode('Failed to save your request. Please try again.'), true, 302);
+    header('Location: ' . Site::url('prayer-requests/submit') . '?err=failed', true, 302);
     exit();
 }
 

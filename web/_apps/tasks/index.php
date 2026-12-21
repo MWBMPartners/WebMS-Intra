@@ -176,11 +176,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
         <div class="card-body">
             <form method="post" action="<?php echo htmlspecialchars(Site::url('tasks/save'), ENT_QUOTES, 'UTF-8'); ?>">
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="taskID" value="<?php echo (int) ($editing['taskID'] ?? 0); ?>">
 
                 <div class="mb-3">
-                    <label for="title" class="form-label">Title <span class="text-danger">*</span></label>
+                    <label for="title" class="form-label">Title <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="text" class="form-control" id="title" name="title" required maxlength="255"
                            value="<?php echo htmlspecialchars($editing['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
@@ -202,13 +204,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </select>
                     </div>
                     <div class="col-md-3">
-                        <label for="dueDate" class="form-label">Due Date</label>
+                        <label for="dueDate" class="form-label">Due date</label>
                         <input type="date" class="form-control" id="dueDate" name="dueDate"
                                value="<?php echo htmlspecialchars($editing['dueDate'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
                     <?php if ($isAdmin === true): ?>
                         <div class="col-md-3">
-                            <label for="assignedToID" class="form-label">Assign To</label>
+                            <label for="assignedToID" class="form-label">Assign to</label>
                             <select class="form-select" id="assignedToID" name="assignedToID">
                                 <option value="">Myself</option>
                                 <?php foreach ($users as $u): ?>
@@ -268,12 +270,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </select>
                     </div>
                     <div class="col-md-3" data-portal-show-when="isRecurring=1">
-                        <label for="recurrenceInterval" class="form-label">Every N</label>
+                        <label for="recurrenceInterval" class="form-label">Repeat every (days, weeks, months or years)</label>
                         <input type="number" class="form-control" id="recurrenceInterval" name="recurrenceInterval"
                                min="1" value="<?php echo (int) ($editing['recurrenceInterval'] ?? 1); ?>">
                     </div>
                     <div class="col-md-3" data-portal-show-when="isRecurring=1">
-                        <label for="recurrenceEndDate" class="form-label">End Date</label>
+                        <label for="recurrenceEndDate" class="form-label">End date</label>
                         <input type="date" class="form-control" id="recurrenceEndDate" name="recurrenceEndDate"
                                value="<?php echo htmlspecialchars($editing['recurrenceEndDate'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
@@ -293,7 +295,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 📋 Task List -->
 <?php if (count($tasks) === 0): ?>
     <div class="alert alert-info">
-        <i class="fa-solid fa-info-circle me-2"></i>No tasks found.
+        <i class="fa-solid fa-info-circle me-2" aria-hidden="true"></i>
+        <?php if ($filterStatus !== ''): ?>
+            No <?php echo htmlspecialchars(strtolower(str_replace('_', ' ', $filterStatus)), ENT_QUOTES, 'UTF-8'); ?> tasks right now.
+            <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Show all my tasks</a>.
+        <?php elseif ($showAll === true): ?>
+            Nobody has any tasks yet. Use &ldquo;New Task&rdquo; above to add the first one.
+        <?php else: ?>
+            You have no tasks. Use &ldquo;New Task&rdquo; above to add one.
+        <?php endif; ?>
     </div>
 <?php else: ?>
     <div class="portal-data-list">
@@ -315,7 +325,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="portal-data-row <?php echo ($task['status'] === 'completed' ? 'opacity-50' : ''); ?>">
                 <div class="col-4">
                     <?php if ((int) $task['isRecurring'] === 1): ?>
-                        <i class="fa-solid fa-rotate text-info me-1" title="Recurring"></i>
+                        <i class="fa-solid fa-rotate text-info me-1" title="Recurring" aria-hidden="true"></i><span class="visually-hidden">Recurring task:</span>
                     <?php endif; ?>
                     <strong><?php echo htmlspecialchars($task['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
                     <?php if ($task['assigneeName'] !== null): ?>
@@ -333,7 +343,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php echo htmlspecialchars(I18n::formatDate($task['dueDate'], 'short'), ENT_QUOTES, 'UTF-8'); ?>
                         </span>
                         <?php if ($isOverdue === true): ?>
-                            <i class="fa-solid fa-exclamation-triangle text-danger ms-1" title="Overdue"></i>
+                            <i class="fa-solid fa-exclamation-triangle text-danger ms-1" title="Overdue" aria-hidden="true"></i><span class="visually-hidden">Overdue</span>
                         <?php endif; ?>
                     <?php else: ?>
                         <span class="text-muted">—</span>
@@ -349,18 +359,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <form method="post" action="<?php echo htmlspecialchars(Site::url('tasks/complete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="taskID" value="<?php echo (int) $task['taskID']; ?>">
-                            <button type="submit" class="btn btn-sm btn-outline-success" title="Complete">
-                                <i class="fa-solid fa-check"></i>
+                            <button type="submit" class="btn btn-sm btn-outline-success" title="Mark as complete" aria-label="Mark &ldquo;<?php echo htmlspecialchars($task['title'], ENT_QUOTES, 'UTF-8'); ?>&rdquo; as complete">
+                                <i class="fa-solid fa-check" aria-hidden="true"></i>
                             </button>
                         </form>
                     <?php endif; ?>
-                    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $task['taskID']; ?>" class="btn btn-sm btn-outline-primary" title="Edit">
-                        <i class="fa-solid fa-pen"></i>
+                    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?edit=<?php echo (int) $task['taskID']; ?>" class="btn btn-sm btn-outline-primary" title="Edit task" aria-label="Edit &ldquo;<?php echo htmlspecialchars($task['title'], ENT_QUOTES, 'UTF-8'); ?>&rdquo;">
+                        <i class="fa-solid fa-pen" aria-hidden="true"></i>
                     </a>
                 </div>
             </div>
         <?php endforeach; ?>
     </div>
+    <?php if (count($tasks) >= 100): ?>
+        <p class="small text-muted mt-2">Showing the first 100 tasks. Use the filters above to narrow the list.</p>
+    <?php endif; ?>
 <?php endif; ?>
 
 <?php

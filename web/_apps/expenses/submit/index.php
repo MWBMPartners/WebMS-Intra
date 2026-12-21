@@ -324,8 +324,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 
     <div class="mb-3">
-        <label class="form-label">Claim Title</label>
-        <input type="text" class="form-control" name="claimTitle" value="<?php echo htmlspecialchars($draftTitle, ENT_QUOTES, 'UTF-8'); ?>" required>
+        <label for="f-claimTitle" class="form-label">Claim Title</label>
+        <input id="f-claimTitle" type="text" class="form-control" name="claimTitle" value="<?php echo htmlspecialchars($draftTitle, ENT_QUOTES, 'UTF-8'); ?>" required>
     </div>
 
     <div class="mb-3">

@@ -40,6 +40,7 @@ if (App::isAdmin() === false && Photos::tierRank((string) $album['visibility']) 
 }
 
 $rows = [];
+$photosInTotal = 0; // approved photos in the album before any are hidden from this viewer
 $stmt = $db->prepare(
     'SELECT photoID, albumID, uploadedByUserID, filePath, mimeType, caption, visibility, takenAt '
     . 'FROM tblPhoto WHERE albumID = ? AND siteID = ? AND status = "approved" ORDER BY takenAt DESC, photoID DESC'
@@ -49,6 +50,7 @@ if ($stmt !== false) {
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
+        $photosInTotal++;
         if (Photos::canView($r, $album) === true) {
             $rows[] = $r;
         }
@@ -70,7 +72,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php endif; ?>
 
 <?php if (count($rows) === 0): ?>
-    <div class="alert alert-info">No photos in this album yet.</div>
+    <div class="alert alert-info">
+        <?php if ($photosInTotal === 0): ?>
+            No photos in this album yet. <?php if (Auth::check() === true): ?><a href="<?php echo htmlspecialchars(Site::url('photos/upload'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Upload one</a>.<?php endif; ?>
+        <?php else: ?>
+            The photos in this album are not open to you at the moment.
+        <?php endif; ?>
+    </div>
 <?php else: ?>
     <div class="row g-2">
         <?php foreach ($rows as $p): ?>

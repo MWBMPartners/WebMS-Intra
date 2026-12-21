@@ -175,16 +175,18 @@ if ($captchaOn === true) {
         <a href="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Back to calendar</a>
     <?php else: ?>
         <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/submit-save'), ENT_QUOTES, 'UTF-8'); ?>" autocomplete="off">
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
 
             <div class="row g-3">
                 <div class="col-md-12">
-                    <label for="eventName" class="form-label">Event title <span class="text-danger">*</span></label>
+                    <label for="eventName" class="form-label">Event title <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="text" id="eventName" name="eventName" required maxlength="255" class="form-control">
                 </div>
 
                 <div class="col-md-6">
-                    <label for="startDateTime" class="form-label">Starts <span class="text-danger">*</span></label>
+                    <label for="startDateTime" class="form-label">Starts <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="datetime-local" id="startDateTime" name="startDateTime" required class="form-control">
                 </div>
                 <div class="col-md-6">
@@ -213,11 +215,11 @@ if ($captchaOn === true) {
 
                 <?php if ($isLoggedIn === false): ?>
                     <div class="col-md-6">
-                        <label for="submitterName" class="form-label">Your name <span class="text-danger">*</span></label>
+                        <label for="submitterName" class="form-label">Your name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                         <input type="text" id="submitterName" name="submitterName" required maxlength="120" class="form-control">
                     </div>
                     <div class="col-md-6">
-                        <label for="submitterEmail" class="form-label">Your email <span class="text-danger">*</span></label>
+                        <label for="submitterEmail" class="form-label">Your email <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                         <input type="email" id="submitterEmail" name="submitterEmail" required maxlength="255" class="form-control">
                         <div class="form-text">We'll email you at this address once, if your event is approved, and not otherwise.</div>
                     </div>

@@ -224,38 +224,38 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                    class="btn btn-sm btn-outline-primary"
                                    title="Open in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?>"
                                    aria-label="Open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?> in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?> (opens in a new tab)">
-                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                    <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
                                 </a>
                             <?php endif; ?>
                         <?php else: ?>
-                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>"<?php echo $isAccountLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
-                            <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>"></i>
+                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>" aria-label="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>: <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isAccountLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
+                            <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>" aria-hidden="true"></i>
                         </a>
                         <?php endif; ?>
                         <?php if ($isAccountLink === true && (App::isAdmin() === true || App::can(Capabilities::DOCUMENTS_LINK) === true)): ?>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/link/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Check again who can open it"><i class="fa-solid fa-shield-halved"></i></button>
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Check again who can open it" aria-label="Check again who can open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></button>
                             </form>
                         <?php endif; ?>
                         <?php if (App::isAdmin() === true): ?>
                             <!-- ✏️ Edit metadata (#gap-fix D6) — opens the shared #docEditModal below,
                                  populated from these data-* attributes; index.php previously exposed
                                  only Download/Delete even though api/update.php already supported it. -->
-                            <button type="button" class="btn btn-sm btn-outline-secondary portal-doc-edit-btn" title="Edit"
+                            <button type="button" class="btn btn-sm btn-outline-secondary portal-doc-edit-btn" title="Edit" aria-label="Edit <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"
                                     data-doc-id="<?php echo (int) $doc['documentID']; ?>"
                                     data-doc-title="<?php echo htmlspecialchars($doc['title'], ENT_QUOTES, 'UTF-8'); ?>"
                                     data-doc-description="<?php echo htmlspecialchars((string) ($doc['description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
                                     data-doc-category-id="<?php echo $doc['categoryID'] !== null ? (int) $doc['categoryID'] : ''; ?>"
                                     data-doc-published="<?php echo ((int) $doc['isPublished'] === 1) ? '1' : '0'; ?>">
-                                <i class="fa-solid fa-pen"></i>
+                                <i class="fa-solid fa-pen" aria-hidden="true"></i>
                             </button>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" data-confirm="Delete this document?" data-confirm-destructive="true">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">
-                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
-                                    <i class="fa-solid fa-trash"></i>
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                 </button>
                             </form>
                         <?php endif; ?>

@@ -188,8 +188,8 @@ $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'S
                             <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
                             <input type="hidden" name="action" value="join">
                             <input type="hidden" name="groupID" value="<?php echo $gid; ?>">
-                            <button type="submit" class="btn btn-sm btn-outline-success" title="Request to join">
-                                <i class="fa-solid fa-user-plus"></i> Join
+                            <button type="submit" class="btn btn-sm btn-outline-success" title="Request to join" aria-label="Request to join <?php echo $esc((string) ($g['groupName'] ?? 'this group')); ?>">
+                                <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Join
                             </button>
                         </form>
                     <?php elseif ($isPendingHere === true): ?>

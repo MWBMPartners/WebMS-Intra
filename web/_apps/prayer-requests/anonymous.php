@@ -170,6 +170,8 @@ $signedIn = Auth::check();
         <?php endif; ?>
 
         <form method="post" action="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token"
                    value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
@@ -189,7 +191,7 @@ $signedIn = Auth::check();
 
             <div class="mb-3">
                 <label for="subject" class="form-label small">
-                    Subject <span class="text-danger">*</span>
+                    Subject <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                 </label>
                 <input type="text" class="form-control" id="subject" name="subject"
                        maxlength="255" required
@@ -199,7 +201,7 @@ $signedIn = Auth::check();
 
             <div class="mb-3">
                 <label for="body" class="form-label small">
-                    Request <span class="text-danger">*</span>
+                    Request <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                 </label>
                 <textarea class="form-control" id="body" name="body" rows="5"
                           maxlength="4000" required
