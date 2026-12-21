@@ -21,14 +21,29 @@ $siteId   = Site::id();
 $settings = App::settings()['projects'] ?? [];
 $currency = \Portal\Core\Currency::ofSite();
 
+$pageRaw = $_GET['page'] ?? null;
+$page    = (is_string($pageRaw) === true && ctype_digit($pageRaw) === true) ? min(1000000, max(1, (int) $pageRaw)) : 1;
+$perPage = 24;
+$totalRows = 0;
+$cStmt = $db->prepare('SELECT COUNT(*) AS cnt FROM tblProject WHERE siteID = ? AND isPublic = 1 AND status IN ("active","funded","completed")');
+if ($cStmt !== false) {
+    $cStmt->bind_param('i', $siteId);
+    $cStmt->execute();
+    $totalRows = (int) ($cStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $cStmt->close();
+}
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
+
 $rows = [];
 $stmt = $db->prepare(
     'SELECT projectID, slug, title, description, targetAmountPence, currency, status, coverImagePath '
     . 'FROM tblProject WHERE siteID = ? AND isPublic = 1 AND status IN ("active","funded","completed") '
-    . 'ORDER BY status = "active" DESC, updatedAt DESC LIMIT 60'
+    . 'ORDER BY status = "active" DESC, updatedAt DESC, projectID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('i', $siteId);
+    $stmt->bind_param('iii', $siteId, $perPage, $offset);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
@@ -86,6 +101,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         <?php endforeach; ?>
     </div>
+<?php
+$paginationPage       = $page;
+$paginationTotalPages = $totalPages;
+$paginationLabel      = 'Projects';
+require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+?>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

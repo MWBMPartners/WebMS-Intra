@@ -39,6 +39,24 @@ for path in sorted((ROOT / "web").rglob("*.php")):
         line = text.count("\n", 0, match.start()) + 1
         found.append(f"{path.relative_to(ROOT)}:{line}  {match.group(0)}")
 
+# 📄 The shared page list (#1263 M14) is the page list the list pages use now, so the
+#    check READS IT: it must exist, must track `$inGap`, and each page that was
+#    moved onto it must still read it (a page that goes back to its own copied
+#    loop is caught by the shape above; a page that drops the list entirely and
+#    silently stops at a fixed number is caught here).
+TEMPLATE = ROOT / "web" / "_core" / "templates" / "pagination.php"
+USERS = ["announcements", "prayer-requests", "praise", "projects", "recordings", "service-plans", "payments", "tasks"]
+if not TEMPLATE.is_file():
+    found.append("web/_core/templates/pagination.php is missing")
+else:
+    template_text = TEMPLATE.read_text(encoding="utf-8", errors="replace")
+    if "$inGap" not in template_text or "&hellip;" not in template_text:
+        found.append("web/_core/templates/pagination.php no longer tracks $inGap before printing a '…'")
+for app in USERS:
+    page = ROOT / "web" / "_apps" / app / "index.php"
+    if page.is_file() and "templates' . DIRECTORY_SEPARATOR . 'pagination.php" not in page.read_text(encoding="utf-8", errors="replace"):
+        found.append(f"web/_apps/{app}/index.php does not read the shared page list (templates/pagination.php)")
+
 if found:
     print("A page list prints a '…' at a FIXED position, so two can sit side by side (#852):")
     for item in found:

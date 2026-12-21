@@ -23,6 +23,21 @@ $siteId = Site::id();
 // themselves; this only keeps a button that would be refused off the page.
 $canEditPlans = App::isAdmin() === true || App::can(Capabilities::SERVICE_PLANS_EDIT) === true;
 
+$pageRaw = $_GET['page'] ?? null;
+$page    = (is_string($pageRaw) === true && ctype_digit($pageRaw) === true) ? min(1000000, max(1, (int) $pageRaw)) : 1;
+$perPage = 25;
+$totalRows = 0;
+$cStmt = $db->prepare('SELECT COUNT(*) AS cnt FROM tblServicePlan p WHERE p.siteID = ?');
+if ($cStmt !== false) {
+    $cStmt->bind_param('i', $siteId);
+    $cStmt->execute();
+    $totalRows = (int) ($cStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $cStmt->close();
+}
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
+
 $plans = [];
 $stmt = $db->prepare(
     'SELECT p.planID, p.title, p.serviceDate, p.status, '
@@ -31,10 +46,10 @@ $stmt = $db->prepare(
     . 'FROM tblServicePlan p '
     . 'LEFT JOIN tblUsers u ON u.userID = p.preparedByID '
     . 'WHERE p.siteID = ? '
-    . 'ORDER BY p.serviceDate DESC LIMIT 50'
+    . 'ORDER BY p.serviceDate DESC, p.planID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('i', $siteId);
+    $stmt->bind_param('iii', $siteId, $perPage, $offset);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
@@ -92,6 +107,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+<?php
+$paginationPage       = $page;
+$paginationTotalPages = $totalPages;
+$paginationLabel      = 'Service plans';
+require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+?>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

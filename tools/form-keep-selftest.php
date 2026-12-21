@@ -565,7 +565,8 @@ foreach (FormKeep::FORMS as $form => $def) {
     }
 }
 ok('A17 no listed box has a secret-looking name', $bad === [], implode(', ', $bad));
-ok('A18 the list is exactly the two forms D-277 allows', array_keys(FormKeep::FORMS) === ['prayer', 'suggest-event']);
+// The task form (Batch 5, #1263 M13) keeps words after a REFUSED save only; it has no browser draft, which D-277 limits to three forms.
+ok('A18 the list is exactly the three forms that may keep words after a refusal', array_keys(FormKeep::FORMS) === ['prayer', 'task', 'suggest-event']);
 
 head('A2. The draft key');
 $s = [];
@@ -608,8 +609,8 @@ sort($withDraft);
 sort($namingKeep);
 ok('B01 a saved draft is switched on in exactly three pages (D-277)',
     $withDraft === ['announcements/manage.php', 'calendar/manage/index.php', 'prayer-requests/submit.php'], implode(', ', $withDraft));
-ok('B02 FormKeep is named only by the prayer and suggestion pages',
-    $namingKeep === ['calendar/submit-save.php', 'calendar/submit.php', 'prayer-requests/save.php', 'prayer-requests/submit.php'], implode(', ', $namingKeep));
+ok('B02 FormKeep is named only by the prayer, suggestion and task pages',
+    $namingKeep === ['calendar/submit-save.php', 'calendar/submit.php', 'prayer-requests/save.php', 'prayer-requests/submit.php', 'tasks/index.php', 'tasks/save.php'], implode(', ', $namingKeep));
 $anonymous = [];
 foreach (glob($webSrc . $sep . '_apps' . $sep . 'prayer-requests' . $sep . 'anonymous*') ?: [] as $f) {
     $anonymous[] = $f;

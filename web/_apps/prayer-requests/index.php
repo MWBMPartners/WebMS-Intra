@@ -45,7 +45,27 @@ $anonymousEnabled     = (App::settings('prayer-requests.allowAnonymous') ?? 'tru
 // -----------------------------------------------------------------------------
 // 📋 Fetch the current user's own requests (newest first, limit 20)
 // -----------------------------------------------------------------------------
+// 📊 Each list pages on its own address name (#1263 M14), so moving through one
+//    does not move the other. Only a plain run of digits counts as a page.
+$readPage = static function (string $name): int {
+    $raw = $_GET[$name] ?? null;
+
+    return (is_string($raw) === true && ctype_digit($raw) === true) ? min(1000000, max(1, (int) $raw)) : 1;
+};
+$myPerPage = 20;
 $myRequests = [];
+$myTotal    = 0;
+$myWhere    = "WHERE siteID = ? AND submitterID = ? AND kind = 'request' ";
+$stmt = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM tblPrayerRequests ' . $myWhere);
+if ($stmt !== false) {
+    $stmt->bind_param('ii', $siteId, $userId);
+    $stmt->execute();
+    $myTotal = (int) ($stmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $stmt->close();
+}
+$myTotalPages = max(1, (int) ceil($myTotal / $myPerPage));
+$myPage       = min($readPage('mypage'), $myTotalPages);
+$myOffset     = ($myPage - 1) * $myPerPage;
 $stmt = $mysqli->prepare(
     'SELECT requestID, subject, visibility, status, isAnonymous, '
     . 'answeredAt, createdAt '
@@ -53,11 +73,11 @@ $stmt = $mysqli->prepare(
     // 🛡️ kind = 'request' — Praise (#260) shares this table with kind=
     // 'praise'; without this filter a member's own praise posts would show
     // up unlabelled in their "My Requests" list.
-    . "WHERE siteID = ? AND submitterID = ? AND kind = 'request' "
-    . 'ORDER BY createdAt DESC LIMIT 20'
+    . $myWhere
+    . 'ORDER BY createdAt DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('ii', $siteId, $userId);
+    $stmt->bind_param('iiii', $siteId, $userId, $myPerPage, $myOffset);
     $stmt->execute();
     $result = $stmt->get_result();
     while ($row = $result->fetch_assoc()) {
@@ -70,21 +90,36 @@ if ($stmt !== false) {
 // 🌿 Fetch active congregation-visible requests (if feature enabled)
 // -----------------------------------------------------------------------------
 $congFeed = [];
+$congPerPage   = 25;
+$congTotalPages = 1;
+$congPage       = 1;
 if ($congregationEnabled === true && $featureEnabled === true) {
+    // 🛡️ kind = 'request' — keep the Praise app's posts (kind='praise')
+    // off the prayer feed; they have their own listing at /praise.
+    $congWhere = 'WHERE pr.siteID = ? AND pr.kind = \'request\' AND pr.visibility = \'congregation\' '
+        . 'AND pr.status IN (\'active\',\'answered\') ';
+    $congTotal = 0;
+    $stmt = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM tblPrayerRequests pr ' . $congWhere);
+    if ($stmt !== false) {
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $congTotal = (int) ($stmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+        $stmt->close();
+    }
+    $congTotalPages = max(1, (int) ceil($congTotal / $congPerPage));
+    $congPage       = min($readPage('page'), $congTotalPages);
+    $congOffset     = ($congPage - 1) * $congPerPage;
     $stmt = $mysqli->prepare(
         'SELECT pr.requestID, pr.subject, pr.body, pr.isAnonymous, '
         . 'pr.status, pr.answeredAt, pr.testimony, pr.createdAt, '
         . 'u.fullName AS submitterFullName '
         . 'FROM tblPrayerRequests pr '
         . 'LEFT JOIN tblUsers u ON u.userID = pr.submitterID '
-        // 🛡️ kind = 'request' — keep the Praise app's posts (kind='praise')
-        // off the prayer feed; they have their own listing at /praise.
-        . 'WHERE pr.siteID = ? AND pr.kind = \'request\' AND pr.visibility = \'congregation\' '
-        . 'AND pr.status IN (\'active\',\'answered\') '
-        . 'ORDER BY pr.createdAt DESC LIMIT 25'
+        . $congWhere
+        . 'ORDER BY pr.createdAt DESC LIMIT ? OFFSET ?'
     );
     if ($stmt !== false) {
-        $stmt->bind_param('i', $siteId);
+        $stmt->bind_param('iii', $siteId, $congPerPage, $congOffset);
         $stmt->execute();
         $result = $stmt->get_result();
         while ($row = $result->fetch_assoc()) {
@@ -255,9 +290,13 @@ $renderStatusBadge = static function (string $status): string {
                     </div>
                 <?php endforeach; ?>
             </div>
-            <?php if (count($myRequests) >= 20): ?>
-                <p class="small text-muted mt-2">Showing your 20 newest requests.</p>
-            <?php endif; ?>
+            <?php
+            $paginationPage       = $myPage;
+            $paginationTotalPages = $myTotalPages;
+            $paginationLabel      = 'My requests';
+            $paginationParam      = 'mypage';
+            require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+            ?>
         <?php endif; ?>
     </section>
 
@@ -326,9 +365,12 @@ $renderStatusBadge = static function (string $status): string {
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
-            <?php if (count($congFeed) >= 25): ?>
-                <p class="small text-muted mt-2">Showing the 25 newest requests.</p>
-            <?php endif; ?>
+            <?php
+            $paginationPage       = $congPage;
+            $paginationTotalPages = $congTotalPages;
+            $paginationLabel      = 'Congregation prayer feed';
+            require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+            ?>
         </section>
     <?php endif; ?>
 

@@ -20,7 +20,9 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\FormKeep;
 use Portal\Core\I18n;
+use Portal\Core\ListSearch;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -38,12 +40,36 @@ $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $isAdmin = App::isAdmin();
 
-// 🔍 Filters
-$filterStatus = trim($_GET['status'] ?? '');
-$showAll      = isset($_GET['all']) === true && $isAdmin === true;
+// 🔍 Filters (#1263 M15). They COMBINE: status, priority, whose tasks, a word
+//    in the title or description, and the order. Every value is read as a
+//    string and checked against a short list, so `?status[]=x` or an unknown
+//    word is "not given", never an error. The paging links keep all of them.
+$readWord = static function (string $name, array $allowed): string {
+    $raw = $_GET[$name] ?? null;
+
+    return (is_string($raw) === true && in_array($raw, $allowed, true) === true) ? $raw : '';
+};
+$statusChoices   = ['pending', 'in_progress', 'completed', 'cancelled'];
+$priorityChoices = ['urgent', 'high', 'normal', 'low'];
+$scopeChoices    = $isAdmin === true ? ['assigned', 'created', 'all'] : ['assigned', 'created'];
+$sortChoices     = ['due', 'priority', 'newest'];
+$filterStatus    = $readWord('status', $statusChoices);
+$filterPriority  = $readWord('priority', $priorityChoices);
+$filterScope     = $readWord('scope', $scopeChoices);
+// The old "All Tasks" link was `?all=1`; it still works, for an administrator.
+if ($filterScope === '' && $isAdmin === true && (($_GET['all'] ?? null) === '1')) {
+    $filterScope = 'all';
+}
+$filterSort = $readWord('sort', $sortChoices);
+$filterQ    = ListSearch::termFrom($_GET['q'] ?? null);
+$showAll    = $filterScope === 'all';
+$pageRaw    = $_GET['page'] ?? null;
+$page       = (is_string($pageRaw) === true && ctype_digit($pageRaw) === true) ? min(1000000, max(1, (int) $pageRaw)) : 1;
+$perPage    = 25;
+$anyFilter  = $filterStatus !== '' || $filterPriority !== '' || $filterScope !== '' || $filterQ !== '';
 
 // 🔍 Editing mode?
-$editId  = isset($_GET['edit']) ? (int) $_GET['edit'] : null;
+$editId  = (isset($_GET['edit']) === true && is_string($_GET['edit']) === true) ? (int) $_GET['edit'] : null;
 $editing = null;
 if ($editId !== null && $editId > 0) {
     $eStmt = $mysqli->prepare(
@@ -71,23 +97,85 @@ if ($editId !== null && $editId > 0) {
     }
 }
 
+// ✍️ Words kept from a refused save (#1263 M13). `tasks/save.php` keeps the
+//    boxes when it refuses (no title, an unreal reminder, an expired form) and
+//    sends the person back here with ?edit=. They are handed back ONCE, and
+//    only to the same task (the kept `taskID` must match), so an old refusal
+//    cannot fill a different task's form. A box a person had ticked and the
+//    refusal left unticked is simply absent from what was kept, which is why
+//    `$kept !== null` decides the tick boxes below.
+$kept = null;
+if ($editId !== null) {
+    $keptRaw = FormKeep::takeNow('task', $siteId);
+    if ($keptRaw !== null && (string) ($keptRaw['taskID'] ?? '0') === (string) $editId) {
+        $kept = $keptRaw;
+    }
+}
+$typed = static function (string $name, string $stored) use ($kept): string {
+    return $kept !== null ? (string) ($kept[$name] ?? '') : $stored;
+};
+
 // 📋 Build task query
 $where  = 'WHERE t.siteID = ? AND t.isDeleted = 0';
 $params = [$siteId];
 $types  = 'i';
 
-if ($showAll === false) {
+if ($filterScope === 'assigned') {
+    $where  .= ' AND t.assignedToID = ?';
+    $params[] = $userId;
+    $types   .= 'i';
+} elseif ($filterScope === 'created') {
+    $where  .= ' AND t.createdByID = ?';
+    $params[] = $userId;
+    $types   .= 'i';
+} elseif ($showAll === false) {
+    // 🛡️ The default, and the only thing a member may see: tasks they were
+    //     given or made. "All" is an administrator's, checked above.
     $where  .= ' AND (t.assignedToID = ? OR t.createdByID = ?)';
     $params[] = $userId;
     $params[] = $userId;
     $types   .= 'ii';
 }
 
-if ($filterStatus !== '' && in_array($filterStatus, ['pending', 'in_progress', 'completed', 'cancelled'], true) === true) {
+if ($filterStatus !== '') {
     $where  .= ' AND t.status = ?';
     $params[] = $filterStatus;
     $types   .= 's';
 }
+if ($filterPriority !== '') {
+    $where  .= ' AND t.priority = ?';
+    $params[] = $filterPriority;
+    $types   .= 's';
+}
+if ($filterQ !== '') {
+    $where  .= ' AND (t.title LIKE ? ESCAPE \'\\\\\' OR t.description LIKE ? ESCAPE \'\\\\\')';
+    $like     = ListSearch::likePattern($filterQ);
+    $params[] = $like;
+    $params[] = $like;
+    $types   .= 'ss';
+}
+
+// 🔢 Count with the same WHERE, then fetch one page.
+$totalRows = 0;
+$cStmt = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM tblTasks t ' . $where);
+if ($cStmt !== false) {
+    $cStmt->bind_param($types, ...$params);
+    $cStmt->execute();
+    $totalRows = (int) ($cStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $cStmt->close();
+}
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
+
+// 🔀 The order. The default is the page's old one. Each choice ends with the
+//    task number so a task never moves between pages while paging.
+$orderBy = match ($filterSort) {
+    'due'      => "t.status = 'completed' ASC, t.dueDate IS NULL ASC, t.dueDate ASC, t.taskID ASC",
+    'priority' => "t.status = 'completed' ASC, FIELD(t.priority, 'urgent', 'high', 'normal', 'low') ASC, t.dueDate IS NULL ASC, t.dueDate ASC, t.taskID ASC",
+    'newest'   => 't.createdAt DESC, t.taskID DESC',
+    default    => "t.status = 'completed' ASC, t.priority = 'urgent' DESC, t.priority = 'high' DESC, t.dueDate ASC, t.createdAt DESC, t.taskID DESC",
+};
 
 $tasks = [];
 $stmt = $mysqli->prepare(
@@ -95,11 +183,12 @@ $stmt = $mysqli->prepare(
     . 'FROM tblTasks t '
     . 'LEFT JOIN tblUsers u ON u.userID = t.assignedToID '
     . 'LEFT JOIN tblUsers c ON c.userID = t.createdByID '
-    . $where . ' ORDER BY t.status = \'completed\' ASC, t.priority = \'urgent\' DESC, '
-    . 't.priority = \'high\' DESC, t.dueDate ASC, t.createdAt DESC LIMIT 100'
+    . $where . ' ORDER BY ' . $orderBy . ' LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
-    $stmt->bind_param($types, ...$params);
+    $pageTypes  = $types . 'ii';
+    $pageParams = array_merge($params, [$perPage, $offset]);
+    $stmt->bind_param($pageTypes, ...$pageParams);
     $stmt->execute();
     $result = $stmt->get_result();
     while ($row = $result->fetch_assoc()) {
@@ -155,18 +244,58 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </a>
 </div>
 
-<!-- 🔍 Filters -->
-<div class="d-flex gap-2 mb-4">
-    <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo ($filterStatus === '' && $showAll === false ? 'btn-primary' : 'btn-outline-primary'); ?>">My Tasks</a>
-    <?php foreach (['pending', 'in_progress', 'completed'] as $fs): ?>
-        <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?status=<?php echo $fs; ?>" class="btn btn-sm <?php echo ($filterStatus === $fs ? 'btn-primary' : 'btn-outline-primary'); ?>">
-            <?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $fs)), ENT_QUOTES, 'UTF-8'); ?>
-        </a>
-    <?php endforeach; ?>
-    <?php if ($isAdmin === true): ?>
-        <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>?all=1" class="btn btn-sm <?php echo ($showAll === true ? 'btn-primary' : 'btn-outline-primary'); ?>">All Tasks</a>
-    <?php endif; ?>
-</div>
+<!-- 🔍 Filters: one GET form, so they combine and the page list keeps them (#1263 M15) -->
+<form method="get" action="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 align-items-end mb-4">
+    <div class="col-md-3">
+        <label for="task-q" class="form-label small mb-1">Search</label>
+        <input type="search" class="form-control form-control-sm" id="task-q" name="q" maxlength="100"
+               value="<?php echo htmlspecialchars($filterQ, ENT_QUOTES, 'UTF-8'); ?>" placeholder="Title or description">
+    </div>
+    <div class="col-6 col-md-2">
+        <label for="task-status" class="form-label small mb-1">Status</label>
+        <select class="form-select form-select-sm" id="task-status" name="status">
+            <option value="">Any status</option>
+            <?php foreach ($statusChoices as $fs): ?>
+                <option value="<?php echo $fs; ?>" <?php echo ($filterStatus === $fs ? 'selected' : ''); ?>><?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $fs)), ENT_QUOTES, 'UTF-8'); ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-6 col-md-2">
+        <label for="task-priority" class="form-label small mb-1">Priority</label>
+        <select class="form-select form-select-sm" id="task-priority" name="priority">
+            <option value="">Any priority</option>
+            <?php foreach ($priorityChoices as $fp): ?>
+                <option value="<?php echo $fp; ?>" <?php echo ($filterPriority === $fp ? 'selected' : ''); ?>><?php echo htmlspecialchars(ucfirst($fp), ENT_QUOTES, 'UTF-8'); ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-6 col-md-2">
+        <label for="task-scope" class="form-label small mb-1">Whose</label>
+        <select class="form-select form-select-sm" id="task-scope" name="scope">
+            <option value="">Given to me or made by me</option>
+            <option value="assigned" <?php echo ($filterScope === 'assigned' ? 'selected' : ''); ?>>Given to me</option>
+            <option value="created" <?php echo ($filterScope === 'created' ? 'selected' : ''); ?>>Made by me</option>
+            <?php if ($isAdmin === true): ?>
+                <option value="all" <?php echo ($filterScope === 'all' ? 'selected' : ''); ?>>Everyone's tasks</option>
+            <?php endif; ?>
+        </select>
+    </div>
+    <div class="col-6 col-md-2">
+        <label for="task-sort" class="form-label small mb-1">Order</label>
+        <select class="form-select form-select-sm" id="task-sort" name="sort">
+            <option value="">Open first, most urgent</option>
+            <option value="due" <?php echo ($filterSort === 'due' ? 'selected' : ''); ?>>Due date</option>
+            <option value="priority" <?php echo ($filterSort === 'priority' ? 'selected' : ''); ?>>Priority</option>
+            <option value="newest" <?php echo ($filterSort === 'newest' ? 'selected' : ''); ?>>Newest first</option>
+        </select>
+    </div>
+    <div class="col-12 col-md-1 d-flex gap-2">
+        <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+        <?php if ($anyFilter === true || $filterSort !== ''): ?>
+            <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-secondary">Clear</a>
+        <?php endif; ?>
+    </div>
+</form>
 
 <?php if ($editId !== null): ?>
     <!-- 📝 Create / Edit Form -->
@@ -184,12 +313,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="mb-3">
                     <label for="title" class="form-label">Title <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="text" class="form-control" id="title" name="title" required maxlength="255"
-                           value="<?php echo htmlspecialchars($editing['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                           value="<?php echo htmlspecialchars($typed('title', (string) ($editing['title'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <div class="mb-3">
                     <label for="description" class="form-label">Description</label>
-                    <textarea class="form-control" id="description" name="description" rows="3"><?php echo htmlspecialchars($editing['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
+                    <textarea class="form-control" id="description" name="description" rows="3"><?php echo htmlspecialchars($typed('description', (string) ($editing['description'] ?? '')), ENT_QUOTES, 'UTF-8'); ?></textarea>
                 </div>
 
                 <div class="row g-3 mb-3">
@@ -197,7 +326,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <label for="priority" class="form-label">Priority</label>
                         <select class="form-select" id="priority" name="priority">
                             <?php foreach (['low', 'normal', 'high', 'urgent'] as $p): ?>
-                                <option value="<?php echo $p; ?>" <?php echo (($editing['priority'] ?? 'normal') === $p ? 'selected' : ''); ?>>
+                                <option value="<?php echo $p; ?>" <?php echo ($typed('priority', (string) ($editing['priority'] ?? 'normal')) === $p ? 'selected' : ''); ?>>
                                     <?php echo htmlspecialchars(ucfirst($p), ENT_QUOTES, 'UTF-8'); ?>
                                 </option>
                             <?php endforeach; ?>
@@ -206,7 +335,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-3">
                         <label for="dueDate" class="form-label">Due date</label>
                         <input type="date" class="form-control" id="dueDate" name="dueDate"
-                               value="<?php echo htmlspecialchars($editing['dueDate'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                               value="<?php echo htmlspecialchars($typed('dueDate', (string) ($editing['dueDate'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
                     <?php if ($isAdmin === true): ?>
                         <div class="col-md-3">
@@ -215,7 +344,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                 <option value="">Myself</option>
                                 <?php foreach ($users as $u): ?>
                                     <option value="<?php echo (int) $u['userID']; ?>"
-                                            <?php echo ((int) ($editing['assignedToID'] ?? 0) === (int) $u['userID'] ? 'selected' : ''); ?>>
+                                            <?php echo ((int) $typed('assignedToID', (string) ($editing['assignedToID'] ?? 0)) === (int) $u['userID'] ? 'selected' : ''); ?>>
                                         <?php echo htmlspecialchars($u['fullName'], ENT_QUOTES, 'UTF-8'); ?>
                                     </option>
                                 <?php endforeach; ?>
@@ -235,7 +364,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         $reminderShown = $editing !== null ? I18n::wallClockReading($editing['reminderDate'] !== null ? (string) $editing['reminderDate'] : null) : null;
                         ?>
                         <input type="datetime-local" class="form-control" id="reminderDate" name="reminderDate"
-                               value="<?php echo $reminderShown !== null ? htmlspecialchars($reminderShown->format('Y-m-d\TH:i'), ENT_QUOTES, 'UTF-8') : ''; ?>">
+                               value="<?php echo htmlspecialchars($typed('reminderDate', $reminderShown !== null ? $reminderShown->format('Y-m-d\TH:i') : ''), ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
                 </div>
 
@@ -254,7 +383,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             $taskRecurringFlag = $editing['isRecurring'] ?? null;
                             ?>
                             <input class="form-check-input" type="checkbox" id="isRecurring" name="isRecurring" value="1"
-                                   <?php echo (($taskRecurringFlag === 1 || $taskRecurringFlag === '1') ? 'checked' : ''); ?>>
+                                   <?php echo ($kept !== null ? (isset($kept['isRecurring']) === true) : ($taskRecurringFlag === 1 || $taskRecurringFlag === '1')) ? 'checked' : ''; ?>>
                             <label class="form-check-label" for="isRecurring">Recurring</label>
                         </div>
                     </div>
@@ -263,7 +392,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <select class="form-select" id="recurrenceType" name="recurrenceType">
                             <option value="">—</option>
                             <?php foreach (['daily', 'weekly', 'monthly', 'yearly'] as $rt): ?>
-                                <option value="<?php echo $rt; ?>" <?php echo (($editing['recurrenceType'] ?? '') === $rt ? 'selected' : ''); ?>>
+                                <option value="<?php echo $rt; ?>" <?php echo ($typed('recurrenceType', (string) ($editing['recurrenceType'] ?? '')) === $rt ? 'selected' : ''); ?>>
                                     <?php echo htmlspecialchars(ucfirst($rt), ENT_QUOTES, 'UTF-8'); ?>
                                 </option>
                             <?php endforeach; ?>
@@ -272,12 +401,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <div class="col-md-3" data-portal-show-when="isRecurring=1">
                         <label for="recurrenceInterval" class="form-label">Repeat every (days, weeks, months or years)</label>
                         <input type="number" class="form-control" id="recurrenceInterval" name="recurrenceInterval"
-                               min="1" value="<?php echo (int) ($editing['recurrenceInterval'] ?? 1); ?>">
+                               min="1" value="<?php echo (int) $typed('recurrenceInterval', (string) ($editing['recurrenceInterval'] ?? 1)); ?>">
                     </div>
                     <div class="col-md-3" data-portal-show-when="isRecurring=1">
                         <label for="recurrenceEndDate" class="form-label">End date</label>
                         <input type="date" class="form-control" id="recurrenceEndDate" name="recurrenceEndDate"
-                               value="<?php echo htmlspecialchars($editing['recurrenceEndDate'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                               value="<?php echo htmlspecialchars($typed('recurrenceEndDate', (string) ($editing['recurrenceEndDate'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
                     </div>
                 </div>
 
@@ -296,9 +425,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php if (count($tasks) === 0): ?>
     <div class="alert alert-info">
         <i class="fa-solid fa-info-circle me-2" aria-hidden="true"></i>
-        <?php if ($filterStatus !== ''): ?>
-            No <?php echo htmlspecialchars(strtolower(str_replace('_', ' ', $filterStatus)), ENT_QUOTES, 'UTF-8'); ?> tasks right now.
-            <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Show all my tasks</a>.
+        <?php if ($anyFilter === true): ?>
+            No tasks match those filters.
+            <a href="<?php echo htmlspecialchars(Site::url('tasks'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">Clear the filters</a>.
         <?php elseif ($showAll === true): ?>
             Nobody has any tasks yet. Use &ldquo;New Task&rdquo; above to add the first one.
         <?php else: ?>
@@ -371,9 +500,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         <?php endforeach; ?>
     </div>
-    <?php if (count($tasks) >= 100): ?>
-        <p class="small text-muted mt-2">Showing the first 100 tasks. Use the filters above to narrow the list.</p>
-    <?php endif; ?>
+    <?php
+    $paginationPage       = $page;
+    $paginationTotalPages = $totalPages;
+    $paginationLabel      = 'Tasks';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+    ?>
 <?php endif; ?>
 
 <?php

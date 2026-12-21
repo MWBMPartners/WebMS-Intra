@@ -21,34 +21,56 @@ Auth::requireLogin();
 $db     = App::db();
 $siteId = Site::id();
 
-$q     = trim((string) ($_GET['q'] ?? ''));
-$kind  = (string) ($_GET['kind'] ?? '');
-$topic = trim((string) ($_GET['topic'] ?? ''));
+// ?q[]=x is an array, and casting one to a string only warns: read every
+// filter as a string or treat it as not given (#1263 M14).
+$q     = \Portal\Core\ListSearch::termFrom($_GET['q'] ?? null);
+$kind  = is_string($_GET['kind'] ?? null) === true ? (string) $_GET['kind'] : '';
+$topic = is_string($_GET['topic'] ?? null) === true ? trim((string) $_GET['topic']) : '';
+$pageRaw = $_GET['page'] ?? null;
+$page    = (is_string($pageRaw) === true && ctype_digit($pageRaw) === true) ? min(1000000, max(1, (int) $pageRaw)) : 1;
+$perPage = 50;
 
-$sql = 'SELECT r.recordingID, r.title, r.recordedAt, r.durationSeconds, r.kind, r.scripture, '
-    . '       r.topics, r.filePath, r.externalUrl, r.presenterText, '
-    . '       u.fullName AS presenterName '
-    . 'FROM tblRecording r LEFT JOIN tblUsers u ON u.userID = r.presenterID '
+$fromWhere = 'FROM tblRecording r LEFT JOIN tblUsers u ON u.userID = r.presenterID '
     . 'WHERE r.siteID = ? AND r.isPublished = 1';
 $types  = 'i';
 $params = [$siteId];
 if ($q !== '') {
-    $sql .= ' AND (r.title LIKE ? OR r.summary LIKE ? OR r.scripture LIKE ?)';
-    $like = '%' . $q . '%';
+    $fromWhere .= ' AND (r.title LIKE ? ESCAPE \'\\\\\' OR r.summary LIKE ? ESCAPE \'\\\\\' OR r.scripture LIKE ? ESCAPE \'\\\\\')';
+    $like = \Portal\Core\ListSearch::likePattern($q);
     $types .= 'sss';
     $params[] = $like; $params[] = $like; $params[] = $like;
 }
 if (in_array($kind, ['sermon','teaching','music','event','other'], true) === true) {
-    $sql .= ' AND r.kind = ?';
+    $fromWhere .= ' AND r.kind = ?';
     $types .= 's';
     $params[] = $kind;
 }
 if ($topic !== '') {
-    $sql .= ' AND FIND_IN_SET(?, REPLACE(LOWER(r.topics), \' \', \'\')) > 0';
+    $fromWhere .= ' AND FIND_IN_SET(?, REPLACE(LOWER(r.topics), \' \', \'\')) > 0';
     $types .= 's';
     $params[] = strtolower($topic);
 }
-$sql .= ' ORDER BY r.recordedAt DESC, r.recordingID DESC LIMIT 200';
+
+// 📊 Count with the same WHERE, then fetch one page (#1263 M14).
+$totalRows = 0;
+$cStmt = $db->prepare('SELECT COUNT(*) AS cnt ' . $fromWhere);
+if ($cStmt !== false) {
+    $cStmt->bind_param($types, ...$params);
+    $cStmt->execute();
+    $totalRows = (int) ($cStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $cStmt->close();
+}
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
+
+$sql = 'SELECT r.recordingID, r.title, r.recordedAt, r.durationSeconds, r.kind, r.scripture, '
+    . '       r.topics, r.filePath, r.externalUrl, r.presenterText, '
+    . '       u.fullName AS presenterName '
+    . $fromWhere . ' ORDER BY r.recordedAt DESC, r.recordingID DESC LIMIT ? OFFSET ?';
+$types   .= 'ii';
+$params[] = $perPage;
+$params[] = $offset;
 
 $recordings = [];
 $stmt = $db->prepare($sql);
@@ -182,6 +204,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+    <?php
+    $paginationPage       = $page;
+    $paginationTotalPages = $totalPages;
+    $paginationLabel      = 'Recordings';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+    ?>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

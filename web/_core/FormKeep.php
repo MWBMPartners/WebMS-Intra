@@ -24,7 +24,9 @@
  *    in again (new session, new key). There is NO key for a visitor and NO key
  *    for a kiosk browser (`kiosk_user_id`), so no draft is ever kept for them.
  *
- * WHICH FORMS (D-277): only the forms listed in `FORMS` below. The anonymous
+ * WHICH FORMS (D-277 for drafts): only the forms listed in `FORMS` below. (The
+ * task form is listed for words kept after a refused save only; it has no
+ * browser draft.) The anonymous
  * prayer form (`prayer-requests/anonymous*`) promises that nothing links the
  * words to anybody, so it must NEVER appear here — `tools/form-keep-selftest.php`
  * pins that those files do not name this class. Pastoral care notes,
@@ -85,6 +87,16 @@ final class FormKeep
     public const FORMS = [
         'prayer' => [
             'fields'  => ['subject', 'body', 'visibility', 'isAnonymous'],
+            'visitor' => false,
+        ],
+        // ✍️ A refused task save (#1263 M13, Batch 5). Words kept after a REFUSAL
+        //    only, for the same account; the task form has NO saved browser draft
+        //    (D-277 is about drafts). `taskID` is kept so the words are handed back
+        //    only to the same task's form.
+        'task' => [
+            'fields'  => ['taskID', 'title', 'description', 'priority', 'dueDate', 'assignedToID',
+                          'reminderDate', 'isRecurring', 'recurrenceType', 'recurrenceInterval',
+                          'recurrenceEndDate'],
             'visitor' => false,
         ],
         'suggest-event' => [
