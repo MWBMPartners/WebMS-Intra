@@ -13512,3 +13512,20 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VAL
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('497_noticeboard_schedule_page.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 498_noticeboard_manage_pages.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('noticeboard/manage',            'noticeboard/manage/index.php',      1),
+    ('noticeboard/manage/board',      'noticeboard/manage/board.php',      1),
+    ('noticeboard/manage/act',        'noticeboard/manage/act.php',        1),
+    ('noticeboard/manage/notice',     'noticeboard/manage/notice.php',     1),
+    ('noticeboard/manage/remove',     'noticeboard/manage/remove.php',     1),
+    ('noticeboard/manage/categories', 'noticeboard/manage/categories.php', 1),
+    ('noticeboard/manage/new',        'noticeboard/manage/new.php',        1),
+    ('noticeboard/manage/archive',    'noticeboard/manage/archive.php',    1),
+    ('noticeboard/manage/settings',   'noticeboard/manage/settings.php',   1),
+    ('noticeboard/manage/managers',   'noticeboard/manage/managers.php',   1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('498_noticeboard_manage_pages.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
