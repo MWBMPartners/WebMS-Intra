@@ -68,7 +68,7 @@ foreach ($rows as $row) {
         $fallbacks[] = $row;
     } elseif ($row['_ended'] === true) {
         $ended[] = $row;
-    } elseif ((int) $row['isPinned'] === 1) {
+    } elseif (NoticeboardManage::isVisiblyPinned($row, $zone) === true) {
         $pinned[] = $row;
     } else {
         $live[] = $row;
@@ -119,6 +119,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
     <?php foreach ($groups as $heading => $list): ?>
         <?php if ($list === []) { continue; } ?>
+        <?php $pinnedGroup = $list === $pinned; // up and down belong to the visible pinned group only ?>
         <h2 class="h6 mt-4"><?php echo $esc($heading); ?></h2>
         <div class="portal-data-list">
             <?php foreach ($list as $i => $n): ?>
@@ -128,6 +129,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <input type="hidden" name="board" value="<?php echo $boardId; ?>">
                     <input type="hidden" name="notice" value="<?php echo $pid; ?>">
                     <input type="hidden" name="drawn" value="1">
+                    <?php // What this page SHOWED, so "Save these" writes only what the person changed (a stale page never undoes another manager's change). ?>
+                    <input type="hidden" name="wasDrawn" value="1">
+                    <input type="hidden" name="was[shared]" value="<?php echo (int) $n['sharedOut'] === 1 ? '1' : '0'; ?>">
+                    <input type="hidden" name="was[fallback]" value="<?php echo (int) $n['isFallback'] === 1 ? '1' : '0'; ?>">
+                    <input type="hidden" name="was[draft]" value="<?php echo (int) $n['isDraft'] === 1 ? '1' : '0'; ?>">
+                    <input type="hidden" name="was[showFrom]" value="<?php echo $esc((string) ($n['showFrom'] ?? '')); ?>">
+                    <input type="hidden" name="was[showUntil]" value="<?php echo $esc((string) ($n['showUntil'] ?? '')); ?>">
+                    <input type="hidden" name="was[website]" value="<?php echo (int) $n['showOnWebsite'] === 1 ? '1' : '0'; ?>">
                     <?php if ($mayPublish === true): ?><input type="hidden" name="websiteDrawn" value="1"><?php endif; ?>
                     <div class="d-flex flex-wrap justify-content-between gap-2">
                         <div>
@@ -139,9 +148,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <div class="small text-muted"><?php echo $esc($n['category']); ?><?php echo $n['_when'] !== '' ? ' &middot; ' . $esc($n['_when']) : ''; ?></div>
                         </div>
                         <div class="d-flex flex-wrap gap-1 align-items-start">
-                            <?php if ((int) $n['isPinned'] === 1): ?>
+                            <?php if ($pinnedGroup === true): ?>
                                 <button type="submit" name="do" value="up" class="btn btn-outline-secondary btn-sm" aria-label="Move up"<?php echo $i === 0 ? ' disabled' : ''; ?>><i class="fa-solid fa-arrow-up"></i></button>
                                 <button type="submit" name="do" value="down" class="btn btn-outline-secondary btn-sm" aria-label="Move down"<?php echo $i === $pinCount - 1 ? ' disabled' : ''; ?>><i class="fa-solid fa-arrow-down"></i></button>
+                                <button type="submit" name="do" value="unpin" class="btn btn-outline-secondary btn-sm">Unpin</button>
+                            <?php elseif ((int) $n['isPinned'] === 1): ?>
+                                <?php // Pinned, but listed under another heading (ended or fallback): no order to change here. ?>
                                 <button type="submit" name="do" value="unpin" class="btn btn-outline-secondary btn-sm">Unpin</button>
                             <?php else: ?>
                                 <button type="submit" name="do" value="pin" class="btn btn-outline-secondary btn-sm">Pin</button>

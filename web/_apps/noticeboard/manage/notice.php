@@ -40,7 +40,7 @@ $ctx    = NoticeboardManage::start($mysqli);
 $siteId = $ctx['siteId'];
 $userId = $ctx['userId'];
 $source = $_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : $_GET;
-$board  = NoticeboardManage::boardFrom($mysqli, $siteId, $source, false);
+$board  = NoticeboardManage::boardFrom($mysqli, $siteId, $source, $_SERVER['REQUEST_METHOD'] === 'POST'); // a post must name its board: never fall back to the default one by accident
 if ($board === null || NoticeboardBoards::mayEditNotices($mysqli, $userId, $siteId, $board) === false) {
     NoticeboardManage::notFound();
 }

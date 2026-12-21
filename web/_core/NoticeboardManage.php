@@ -289,7 +289,7 @@ final class NoticeboardManage
     private static function lockPoster(\mysqli $db, int $siteId, array $board, int $posterId, bool $includeDeleted = false): ?array
     {
         $bw  = NoticeboardBoards::boardWhere('', $board);
-        $sql = 'SELECT `posterID`, `title`, `revision`, `scheduleType`, `isPinned`, `sharedOut`, `isFallback`, `isDraft`, `showOnWebsite`, `sortOrder`, `isDeleted` '
+        $sql = 'SELECT `posterID`, `title`, `revision`, `scheduleType`, `isPinned`, `sharedOut`, `isFallback`, `isDraft`, `showOnWebsite`, `sortOrder`, `isDeleted`, `showFrom`, `showUntil` '
             . 'FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?' . $bw['sql']
             . ($includeDeleted === true ? '' : ' AND `isDeleted` = 0') . ' FOR UPDATE';
         $stmt = $db->prepare($sql);
@@ -312,21 +312,34 @@ final class NoticeboardManage
      * these columns are ones the board's own editor never sends, and moving
      * the revision would make an open board's next save look like a clash.
      *
+     * `$was` is what the person's page SHOWED for this mark (null = the caller
+     * does not say, the mark is simply set). When it is given and the stored
+     * mark is no longer that, somebody else changed it meanwhile: if it is
+     * already what this person wants nothing is written, otherwise the change is
+     * refused, so a stale page can never undo another manager's work (#1257).
+     *
      * @return array{ok:bool, message:string, status:int}
      */
-    public static function setFlag(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, string $flag, bool $on): array
+    public static function setFlag(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, string $flag, bool $on, ?bool $was = null): array
     {
         if (isset(self::FLAGS[$flag]) === false) {
             return ['ok' => false, 'message' => 'That is not something a notice can be marked as.', 'status' => 422];
         }
         $meta = self::FLAGS[$flag];
-        $out  = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId, $posterId, $flag, $on, $meta): array {
+        $out  = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId, $posterId, $flag, $on, $meta, $was): array {
             $poster = self::lockPoster($db, $siteId, $board, $posterId);
             if ($poster === null) {
                 return ['ok' => false, 'message' => 'That notice is not on this board (it may have been removed).'];
             }
             $value = $on === true ? 1 : 0;
             $column = $meta['column'];
+            if ($was !== null && (int) $poster[$column] !== ($was === true ? 1 : 0)) {
+                // Somebody else changed this mark since the page was drawn.
+                if ((int) $poster[$column] === $value) {
+                    return ['ok' => true, 'message' => 'The notice is already ' . ($on === true ? $meta['on'] : $meta['off']) . '.', 'data' => (string) $poster['title']];
+                }
+                return ['ok' => false, 'message' => 'Someone else changed this notice (' . $flag . ') since you opened the page, so that mark was not changed. Reload the page and look again.'];
+            }
             if ($flag === 'pinned' && $on === true) {
                 $bw   = NoticeboardBoards::boardWhere('', $board);
                 $next = $db->prepare(
@@ -354,6 +367,22 @@ final class NoticeboardManage
     }
 
     /**
+     * Is this pinned notice one the manage page lists under "Pinned"? An ended
+     * notice and a fallback notice are listed in their own groups, so they must
+     * not count when somebody moves a notice up or down (the page and `move()`
+     * both ask this, so the buttons and the move agree).
+     *
+     * @param array<string,mixed> $row A row holding the poster and schedule columns.
+     */
+    public static function isVisiblyPinned(array $row, string $zone): bool
+    {
+        if ((int) $row['isPinned'] !== 1 || (int) $row['isFallback'] === 1) {
+            return false;
+        }
+        return NoticeboardSchedule::state($row, $zone)['ended'] !== true;
+    }
+
+    /**
      * Move a PINNED notice one place up or down among the pinned ones. The
      * unpinned notices follow their dates, so they have no order to change.
      *
@@ -372,13 +401,16 @@ final class NoticeboardManage
         $out = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId, $posterId, $direction): array {
             $bw   = NoticeboardBoards::boardWhere('', $board);
             $stmt = $db->prepare(
-                'SELECT `posterID`, `sortOrder` FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 AND `isPinned` = 1' . $bw['sql']
+                'SELECT ' . NoticeboardPosters::COLUMNS . ', ' . NoticeboardPosters::SCHEDULE_COLUMNS . ' FROM `tblNoticeboardPosters` WHERE `siteID` = ? AND `isDeleted` = 0 AND `isPinned` = 1' . $bw['sql']
                 . ' ORDER BY `sortOrder` ASC, `posterID` ASC FOR UPDATE'
             );
             $stmt->bind_param('i' . $bw['types'], $siteId, ...$bw['params']);
             $stmt->execute();
-            $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $all = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
+            // Only the notices the page lists under "Pinned" count: an ended or fallback notice is listed in another group.
+            $zone = Site::timezone($siteId);
+            $rows = array_values(array_filter($all, static fn (array $r): bool => self::isVisiblyPinned($r, $zone)));
             $ids = array_map(static fn (array $r): int => (int) $r['posterID'], $rows);
             $at  = array_search($posterId, $ids, true);
             if ($at === false) {
@@ -390,6 +422,10 @@ final class NoticeboardManage
             }
             [$ids[$at], $ids[$to]] = [$ids[$to], $ids[$at]];
             $upd = $db->prepare('UPDATE `tblNoticeboardPosters` SET `sortOrder` = ? WHERE `posterID` = ? AND `siteID` = ?');
+            // Renumber the whole stored pinned list, the hidden ones keeping their place after the visible ones' swap.
+            $visible = $ids;
+            $hidden  = array_values(array_map(static fn (array $r): int => (int) $r['posterID'], array_filter($all, static fn (array $r): bool => self::isVisiblyPinned($r, $zone) === false)));
+            $ids     = array_merge($visible, $hidden);
             foreach ($ids as $i => $id) {
                 $place = $i + 1;
                 $upd->bind_param('iii', $place, $id, $siteId);
@@ -408,21 +444,62 @@ final class NoticeboardManage
      * Set the first and last day a notice is shown on its board. Both are
      * optional; the last day may not be before the first.
      *
+     * `$rawWas` is what the page SHOWED (`['from' => ..., 'until' => ...]`; null
+     * = not said). When given, only the day the person really changed is
+     * written, and a day somebody else changed meanwhile is refused rather than
+     * overwritten; the other day is left exactly as stored (#1257).
+     *
+     * @param array{from:mixed,until:mixed}|null $rawWas
      * @return array{ok:bool, message:string, status:int}
      */
-    public static function setDates(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, mixed $rawFrom, mixed $rawUntil): array
+    public static function setDates(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, mixed $rawFrom, mixed $rawUntil, ?array $rawWas = null): array
     {
         $from  = self::day($rawFrom);
         $until = self::day($rawUntil);
         if ($from === false || $until === false) {
             return ['ok' => false, 'message' => 'A day must be a real date, written like 2027-03-14 (or left empty for no limit).', 'status' => 422];
         }
-        if ($from !== null && $until !== null && $until < $from) {
+        $was = null;
+        if ($rawWas !== null) {
+            $was = ['from' => self::day($rawWas['from']), 'until' => self::day($rawWas['until'])];
+            if ($was['from'] === false || $was['until'] === false) {
+                return ['ok' => false, 'message' => 'The page sent a day that is not a real date, so nothing was changed.', 'status' => 422];
+            }
+        }
+        if ($was === null && $from !== null && $until !== null && $until < $from) {
             return ['ok' => false, 'message' => 'The last day cannot be before the first day.', 'status' => 422];
         }
-        $out = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId, $posterId, $from, $until): array {
-            if (self::lockPoster($db, $siteId, $board, $posterId) === null) {
+        $out = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId, $posterId, $from, $until, $was): array {
+            $poster = self::lockPoster($db, $siteId, $board, $posterId);
+            if ($poster === null) {
                 return ['ok' => false, 'message' => 'That notice is not on this board (it may have been removed).'];
+            }
+            if ($was !== null) {
+                // Judge each day on what is stored NOW, read under the lock.
+                $stored = ['from' => $poster['showFrom'] === null ? null : (string) $poster['showFrom'], 'until' => $poster['showUntil'] === null ? null : (string) $poster['showUntil']];
+                $new    = ['from' => $from, 'until' => $until];
+                $final  = $stored;
+                $clash  = false;
+                foreach (['from', 'until'] as $k) {
+                    if ($new[$k] === $was[$k]) {
+                        continue; // this person did not touch it: leave whatever is stored
+                    }
+                    if ($stored[$k] !== $was[$k] && $stored[$k] !== $new[$k]) {
+                        $clash = true;
+                    }
+                    $final[$k] = $new[$k];
+                }
+                if ($clash === true) {
+                    return ['ok' => false, 'message' => 'Someone else changed the first or last day of this notice since you opened the page, so the days were not changed. Reload the page and look again.'];
+                }
+                if ($final === $stored) {
+                    return ['ok' => true, 'message' => 'The days were already as you wanted.'];
+                }
+                if ($final['from'] !== null && $final['until'] !== null && $final['until'] < $final['from']) {
+                    return ['ok' => false, 'message' => 'The last day cannot be before the first day.'];
+                }
+                $from  = $final['from'];
+                $until = $final['until'];
             }
             $upd = $db->prepare('UPDATE `tblNoticeboardPosters` SET `showFrom` = ?, `showUntil` = ? WHERE `posterID` = ? AND `siteID` = ?');
             $upd->bind_param('ssii', $from, $until, $posterId, $siteId);
@@ -928,7 +1005,7 @@ final class NoticeboardManage
         Logger::activity('NoticeboardBoardCreated', 'Noticeboard #' . $boardId . ' created' . ($kind === 'aggregate' ? ' (combined).' : '.'), $userId);
         return ['ok' => true, 'message' => $kind === 'aggregate'
             ? 'The combined noticeboard was made. It shows the notices other boards have shared out; choose below which boards it draws from.'
-            : 'The noticeboard was made. It has no managers yet: administrators can manage it, and you can name managers below.', 'status' => 200, 'data' => $boardId];
+            : 'The noticeboard was made. It has no managers yet: administrators and anybody holding "Manage every noticeboard" can manage it, and you can name managers below.', 'status' => 200, 'data' => $boardId];
     }
 
     /**

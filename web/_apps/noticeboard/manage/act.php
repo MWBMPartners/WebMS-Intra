@@ -62,24 +62,40 @@ if ($do === 'stopsharing') {
     $results[] = NoticeboardManage::move($mysqli, $userId, $siteId, $boardId, $posterId, $do);
 } elseif ($do === 'save') {
     // Switch OFF first, so two marks that must not be on together can never block each other.
+    // The row form also sends what the page SHOWED (`was[...]`): only what the person changed is written, and a
+    // field somebody else changed meanwhile is refused with words (never silently undone). A post with no
+    // `wasDrawn` marker (an older form) is applied as drawn, as before.
+    $was    = (($_POST['wasDrawn'] ?? null) === '1' && is_array($_POST['was'] ?? null)) ? $_POST['was'] : null;
+    $wasOf  = static fn (string $k): ?string => ($was !== null && is_string($was[$k] ?? null)) ? (string) $was[$k] : null;
     $wanted = [];
     if (($_POST['drawn'] ?? null) === '1') {
         foreach (['shared', 'fallback', 'draft'] as $flag) {
-            $wanted[] = [$flag, array_key_exists($flag, $_POST) === true && $_POST[$flag] === '1'];
+            $on    = array_key_exists($flag, $_POST) === true && $_POST[$flag] === '1';
+            $wasOn = $wasOf($flag) === null ? null : $wasOf($flag) === '1';
+            if ($wasOn !== null && $wasOn === $on) {
+                continue; // not touched by this person
+            }
+            $wanted[] = [$flag, $on, $wasOn];
         }
         usort($wanted, static fn (array $a, array $b): int => (int) $a[1] <=> (int) $b[1]);
     }
-    foreach ($wanted as [$flag, $on]) {
-        $results[] = NoticeboardManage::setFlag($mysqli, $userId, $siteId, $boardId, $posterId, $flag, $on);
+    foreach ($wanted as [$flag, $on, $wasOn]) {
+        $results[] = NoticeboardManage::setFlag($mysqli, $userId, $siteId, $boardId, $posterId, $flag, $on, $wasOn);
     }
     if (array_key_exists('showFrom', $_POST) === true && array_key_exists('showUntil', $_POST) === true) {
-        $results[] = NoticeboardManage::setDates($mysqli, $userId, $siteId, $boardId, $posterId, $_POST['showFrom'], $_POST['showUntil']);
+        $wasDays = ($wasOf('showFrom') !== null && $wasOf('showUntil') !== null) ? ['from' => $wasOf('showFrom'), 'until' => $wasOf('showUntil')] : null;
+        $results[] = NoticeboardManage::setDates($mysqli, $userId, $siteId, $boardId, $posterId, $_POST['showFrom'], $_POST['showUntil'], $wasDays);
     }
     if (($_POST['websiteDrawn'] ?? null) === '1') {
-        $results[] = NoticeboardManage::setWebsite($mysqli, $userId, $siteId, $boardId, $posterId, array_key_exists('website', $_POST) === true && $_POST['website'] === '1');
+        $webOn = array_key_exists('website', $_POST) === true && $_POST['website'] === '1';
+        if ($wasOf('website') === null || ($wasOf('website') === '1') !== $webOn) {
+            $results[] = NoticeboardManage::setWebsite($mysqli, $userId, $siteId, $boardId, $posterId, $webOn);
+        }
     }
     if ($results === []) {
-        $results[] = ['ok' => false, 'message' => 'Nothing was sent to save.'];
+        $results[] = $was !== null
+            ? ['ok' => true, 'message' => 'Nothing was different, so nothing changed.']
+            : ['ok' => false, 'message' => 'Nothing was sent to save.'];
     }
 } else {
     $results[] = ['ok' => false, 'message' => 'That button is not one this page knows.'];

@@ -510,6 +510,38 @@ check('C12 the administrator\'s page draws the website tick', str_contains($tick
 $signInAs($mgrA);
 check('C13 a manager\'s page does not draw it', str_contains($http('GET', "{$M}/board?board={$boardA}")['body'], 'name="website"'), false);
 
+// ---- C14-C18: a stale "Save these" never undoes another manager's change; Up/Down count only the visible pinned group ----
+$signInAs($mgrA);
+$q("UPDATE tblNoticeboardPosters SET isDraft = 0, showFrom = NULL, showUntil = NULL, sharedOut = 0, isFallback = 0, isPinned = 0 WHERE posterID = {$a1}");
+$q("UPDATE tblNoticeboardPosters SET isDraft = 1 WHERE posterID = {$a1}");      // manager B makes it a draft after A's page was drawn
+$d1 = $ymd(5);
+$post("{$M}/act", ['board' => $boardA, 'notice' => $a1, 'do' => 'save', 'drawn' => '1', 'wasDrawn' => '1',
+    'was' => ['shared' => '0', 'fallback' => '0', 'draft' => '0', 'showFrom' => '', 'showUntil' => ''],
+    'showFrom' => '', 'showUntil' => $d1]);
+$r1 = $row($a1);
+check('C14 a stale page that only changed "Show until" does not publish a draft another manager made, and the day is saved', [(int) $r1['isDraft'], $r1['showUntil']], [1, $d1]);
+$q("UPDATE tblNoticeboardPosters SET showFrom = '{$ymd(1)}' WHERE posterID = {$a1}");   // manager B sets the first day
+$post("{$M}/act", ['board' => $boardA, 'notice' => $a1, 'do' => 'save', 'drawn' => '1', 'wasDrawn' => '1', 'draft' => '1',
+    'was' => ['shared' => '0', 'fallback' => '0', 'draft' => '1', 'showFrom' => '', 'showUntil' => $d1],
+    'showFrom' => '', 'showUntil' => $ymd(9)]);
+$r1 = $row($a1);
+check('C15 changing only the last day leaves a first day another manager set exactly as stored', [$r1['showFrom'], $r1['showUntil']], [$ymd(1), $ymd(9)]);
+$q("UPDATE tblNoticeboardPosters SET showUntil = '{$ymd(12)}' WHERE posterID = {$a1}");   // manager B changes the last day too
+$post("{$M}/act", ['board' => $boardA, 'notice' => $a1, 'do' => 'save', 'drawn' => '1', 'wasDrawn' => '1', 'draft' => '1',
+    'was' => ['shared' => '0', 'fallback' => '0', 'draft' => '1', 'showFrom' => $ymd(1), 'showUntil' => $ymd(9)],
+    'showFrom' => $ymd(1), 'showUntil' => $ymd(15)]);
+check('C16 a last day somebody else changed meanwhile is refused, not overwritten', $row($a1)['showUntil'], $ymd(12));
+// Another group: a pinned FALLBACK notice is listed elsewhere, so it must not take part in Up/Down.
+$q("UPDATE tblNoticeboardPosters SET isDraft = 0, showFrom = NULL, showUntil = NULL, isPinned = 1, isFallback = 1, sortOrder = 1 WHERE posterID = {$a1}");
+$q("UPDATE tblNoticeboardPosters SET isPinned = 1, isFallback = 0, sortOrder = 2 WHERE posterID = {$a2}");
+$post("{$M}/act", ['board' => $boardA, 'notice' => $a2, 'do' => 'up']);
+check('C17 Up on the only visibly pinned notice does not swap with a pinned fallback listed in another group', [(int) $row($a1)['sortOrder'], (int) $row($a2)['sortOrder']], [1, 2]);
+$pg = $http('GET', "{$M}/board?board={$boardA}")['body'];
+$posA2 = strpos($pg, 'data-notice="' . $a2 . '"');
+$formA2 = substr($pg, (int) $posA2, 2200);
+check('C18 and its Up and Down buttons are both disabled (it is alone in the Pinned group)', [str_contains($formA2, 'aria-label="Move up" disabled'), str_contains($formA2, 'aria-label="Move down" disabled')], [true, true]);
+$q("UPDATE tblNoticeboardPosters SET isPinned = 0, isFallback = 0 WHERE posterID IN ({$a1}, {$a2})");
+
 // ===== D. Remove, after asking =====
 echo "D. Remove\n";
 $d1 = $put(['title' => 'To go', 'board' => $boardA, 'showOnWebsite' => 1, 'revision' => 4]);
@@ -673,7 +705,6 @@ while ($running > 0 && microtime(true) - $t0 < 30) {
     curl_multi_select($mh, 0.2);
 }
 curl_multi_remove_handle($mh, $ch);
-curl_close($ch);
 curl_multi_close($mh);
 check('H1 the press was really waiting for the board\'s lock (premise)', $stillWaiting, true);
 check('H2 once the lock is free the press is REFUSED, because the right was asked again inside the transaction, and nothing changed', $row($a2)['isPinned'], $beforeH);
