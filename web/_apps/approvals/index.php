@@ -98,6 +98,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 </div>
 
+<?php
+// 💡 #1257 B4: notices members have suggested for noticeboards this person manages — a count and a link per board.
+$nbWaiting = \Portal\Core\NoticeboardSuggestions::waitingFor($mysqli, $userId, $siteId);
+if ($nbWaiting['total'] > 0): ?>
+<div class="alert alert-info">
+    <strong><?php echo (int) $nbWaiting['total']; ?></strong> suggested noticeboard notice<?php echo $nbWaiting['total'] === 1 ? '' : 's'; ?> waiting:
+    <?php foreach ($nbWaiting['boards'] as $nbRow): ?>
+        <a class="ms-2" href="<?php echo htmlspecialchars(Site::url('noticeboard/manage/suggestions') . '?board=' . $nbRow['boardID'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($nbRow['name'], ENT_QUOTES, 'UTF-8'); ?> (<?php echo (int) $nbRow['waiting']; ?>)</a>
+    <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
 <h2 class="h5 mb-3">Awaiting your decision</h2>
 <?php if (count($actionable) === 0): ?>
     <div class="alert alert-info mb-4">

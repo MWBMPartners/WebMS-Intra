@@ -331,6 +331,11 @@ final class NoticeboardManage
             if ($poster === null) {
                 return ['ok' => false, 'message' => 'That notice is not on this board (it may have been removed).'];
             }
+            // ✋ #1257 B4: a member's suggestion becomes a live notice ONLY by being approved (it carries a private picture
+            //    and the member's words); publishing it through this mark would skip that and leave it half-finished.
+            if ($flag === 'draft' && NoticeboardSuggestions::isSuggestion($db, $siteId, $posterId) === true) {
+                return ['ok' => false, 'message' => NoticeboardSuggestions::approveElsewhereWords()];
+            }
             // 📅 #1257 PE: an event's notice ends WITH its event; a fallback notice stays up after ending, which would defeat that.
             if ($flag === 'fallback' && $on === true && $poster['eventID'] !== null) {
                 return ['ok' => false, 'message' => NoticeboardEvents::fallbackWords()];
@@ -652,6 +657,10 @@ final class NoticeboardManage
                 }
                 if ((int) $poster['revision'] !== $revision) {
                     return ['ok' => false, 'message' => 'Someone else changed this notice since you opened this page, so your change was not saved. Open it again to see their version.'];
+                }
+                if (NoticeboardSuggestions::isSuggestion($db, $siteId, $posterId) === true) {
+                    // ✋ #1257 B4: a member's suggestion is decided on the suggestions page, never edited as an ordinary notice.
+                    return ['ok' => false, 'message' => NoticeboardSuggestions::approveElsewhereWords()];
                 }
                 if ($poster['eventID'] !== null) {
                     // 📅 #1257 PE: an event's notice is the event's own; its words and times change on the event.

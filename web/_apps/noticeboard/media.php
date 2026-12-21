@@ -37,7 +37,11 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\Auth;
 use Portal\Core\ByteRange;
+use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardSuggestions;
+use Portal\Core\Site;
 use Portal\Core\Router;
 
 // 🛡️ Strict token format — 32 lowercase hex chars (bin2hex(random_bytes(16)))
@@ -74,6 +78,27 @@ if ($upload === null) {
 //    apply basename() again as a last-resort belt — the physical path never
 //    incorporates anything the client supplied directly.
 $storedName = basename((string) $upload['storedName']);
+
+// 🔒 #1257 B4: a picture or video a member sent with a SUGGESTED notice is private until a manager approves it. Only the
+//    member who sent it and the managers of its board may fetch it; everybody else (and every public address) gets the
+//    same 404 an unknown file gets, and nothing about it is cached.
+$isPending = false;
+if (NoticeboardSuggestions::ready($db) === true) {
+    $pend = $db->prepare('SELECT `isPending` FROM `tblNoticeboardUploads` WHERE `storedName` = ? LIMIT 1');
+    $pend->bind_param('s', $storedName);
+    $pend->execute();
+    $pr = $pend->get_result()->fetch_assoc();
+    $pend->close();
+    $isPending = $pr !== null && (int) $pr['isPending'] === 1;
+    if ($isPending === true) {
+        Auth::ensureSession();
+        $viewer = NoticeboardBoards::sessionViewerId();
+        if (NoticeboardSuggestions::mayReadPending($db, $viewer, Site::id(), $storedName) === false) {
+            Router::renderError(404);
+            return;
+        }
+    }
+}
 $filePath   = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR
             . 'noticeboard' . DIRECTORY_SEPARATOR . $storedName;
 
@@ -96,7 +121,7 @@ if (is_readable($filePath) === false) {
 //    there — still comes first: nothing is sent until they have all passed.
 $mimeType = (string) ($upload['mimeType'] ?? 'application/octet-stream');
 header('Content-Type: ' . $mimeType);
-header('Cache-Control: public, max-age=31536000, immutable');
+header($isPending === true ? 'Cache-Control: private, no-store' : 'Cache-Control: public, max-age=31536000, immutable');
 header('X-Content-Type-Options: nosniff');
 if (ByteRange::send($filePath) === false) {
     // The file could not be opened after all. `send()` sent nothing, so the

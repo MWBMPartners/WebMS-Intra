@@ -1002,7 +1002,7 @@ final class PublicDoor
         $own = [];
         if ($named !== []) {
             $marks = implode(',', array_fill(0, count($named), '?'));
-            $up    = $db->prepare('SELECT `storedName` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` IN (' . $marks . ')');
+            $up    = $db->prepare('SELECT `storedName` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` IN (' . $marks . ')' . (NoticeboardSuggestions::ready($db) === true ? ' AND `isPending` = 0' : ''));
             $up->bind_param('i' . str_repeat('s', count($named)), ...array_merge([$siteId], array_keys($named)));
             $up->execute();
             foreach ($up->get_result()->fetch_all(MYSQLI_ASSOC) as $one) {
@@ -1077,7 +1077,7 @@ final class PublicDoor
         if (self::isMediaName($stored) === false) {
             return null;
         }
-        $stmt = $db->prepare('SELECT `mimeType` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` = ? LIMIT 1');
+        $stmt = $db->prepare('SELECT `mimeType` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` = ?' . (NoticeboardSuggestions::ready($db) === true ? ' AND `isPending` = 0' : '') . ' LIMIT 1');
         $stmt->bind_param('is', $siteId, $stored);
         $stmt->execute();
         $upload = $stmt->get_result()->fetch_assoc();

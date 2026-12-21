@@ -237,12 +237,12 @@ $movedActorShaped = array_values(array_filter(M::BY_TREATMENT[M::MOVE],
     static fn (string $n): bool => preg_match('/By(?:User)?ID$/', explode('.', $n)[1]) === 1));
 $ownership = ['tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
     'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblResourceBooking.bookedByID',
-    'tblRotaSwapRequest.requestedByID', 'tblTasks.createdByID'];
+    'tblRotaSwapRequest.requestedByID', 'tblTasks.createdByID', 'tblNoticeboardPosters.suggestedByID'];
 sort($ownership);
 sort($movedActorShaped);
 $namedByTheCheck = ['tblWorkflowActions.actedByID', 'tblExpenseClaimApprovals.userID', 'tblExternalEventApprovals.decidedByID',
     'tblAssetValueHistory.recordedByID', 'tblSmsMessage.recipientUserID'];
-check('A10 D-199 applied consistently: no "who did it" column moves except the eight that mean ownership of a live record, '
+check('A10 D-199 applied consistently: no "who did it" column moves except the nine that mean ownership of a live record, '
     . 'and the five the check named stay as written',
     $movedActorShaped === $ownership && array_diff($namedByTheCheck, M::BY_TREATMENT[M::KEEP]) === [],
     json_encode(array_values(array_diff($movedActorShaped, $ownership))) . ' ' . json_encode(array_values(array_diff($namedByTheCheck, M::BY_TREATMENT[M::KEEP]))));

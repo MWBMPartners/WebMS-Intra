@@ -461,6 +461,18 @@ $payload = [
                 'SELECT `boardID`, `siteID`, `grantedAtUtc` FROM `tblNoticeboardManagers` WHERE `userID` = ?'
             )
             : [],
+        // 🔔 The noticeboard alerts the person switched on, and the notices they suggested (#1257 B4). The table
+        // and columns do not exist until migration 501 has run.
+        'noticeboardAlertChoices' => (($mysqli->query("SHOW TABLES LIKE 'tblNoticeboardAlerts'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `boardID`, `siteID`, `weeklyEmail`, `pushOnLive`, `roundupDay`, `createdAtUtc` FROM `tblNoticeboardAlerts` WHERE `userID` = ?'
+            )
+            : [],
+        'noticesYouSuggested' => (($mysqli->query("SHOW COLUMNS FROM `tblNoticeboardPosters` LIKE 'suggestedByID'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `boardID`, `siteID`, `title`, `details`, `location`, `suggestState`, `suggestNote`, `createdAt` FROM `tblNoticeboardPosters` WHERE `suggestedByID` = ? AND `isDeleted` = 0'
+            )
+            : [],
         // 🖊️ A role key migration 202 could not place automatically on a
         // hand-edited database, still waiting for a global administrator
         // to place it at /admin/users/roles-unplaced (#516).

@@ -18,6 +18,7 @@ use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
+use Portal\Core\NoticeboardSuggestions;
 use Portal\Core\PortalAddress;
 use Portal\Core\PublicDoor;
 use Portal\Core\PublicWebsite;
@@ -88,7 +89,7 @@ $defaultBoardId = NoticeboardBoards::defaultBoardId($db, $siteId);
 $stmt = $db->prepare(
     'SELECT ' . NoticeboardPosters::columnsFor($db)
     . ' FROM `tblNoticeboardPosters` WHERE ' . ($board !== null && $board['kind'] === 'aggregate' ? '1 = 1' : '`siteID` = ? AND `isDeleted` = 0')
-    . $boardSql . ' ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
+    . $boardSql . (NoticeboardSuggestions::ready($db) === true ? ' AND `suggestState` IS NULL' : '') . ' ORDER BY `sortOrder` ASC, `eventDate` ASC, `posterID` ASC'
 );
 if ($stmt !== false) {
     if ($board !== null && $board['kind'] === 'aggregate') {

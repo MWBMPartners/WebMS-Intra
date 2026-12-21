@@ -165,6 +165,8 @@ final class AccountMerge
             // every page that asks, and a page that forgot would quietly lose the person's right.
             'tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
             'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblTasks.createdByID',
+            // a member's own notice suggestion: they see it, change it and withdraw it by this number (#1257 B4)
+            'tblNoticeboardPosters.suggestedByID',
         ],
 
         // 🤝 The two copies say the same thing (the same group, role, meeting,
@@ -175,7 +177,7 @@ final class AccountMerge
         self::KEEP_KEPT_ON_CLASH => [
             'tblExternalApprovalNotices.userID', 'tblSmallGroupMeetingAttendance.userID',
             'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID', 'tblSsoGroupRoleGrant.userID', 'tblDirectorySyncPerson.userID',
-            'tblCapabilityUserGrant.userID', 'tblNoticeboardManagers.userID',
+            'tblCapabilityUserGrant.userID', 'tblNoticeboardManagers.userID', 'tblNoticeboardAlerts.userID',
         ],
 
         // 🔕 A person's own choice; the stricter one survives (see CLASH_RULES).

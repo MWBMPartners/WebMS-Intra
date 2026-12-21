@@ -378,4 +378,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="/assets/vendor/react/react-dom-18.3.1.production.min.js" defer></script>
 <script nonce="<?php echo htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8'); ?>" src="/assets/noticeboard/noticeboard.noeval.js" defer></script>
 
+<?php
+// 💡🔔 #1257 B4: the member's two small extras under the board — suggest a notice, and the opt-in alerts for THIS board.
+if ($board !== null && $viewerId > 0 && (string) $board['kind'] === 'board') {
+    $nbEsc = static fn (mixed $v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+    if (\Portal\Core\NoticeboardSuggestions::mayPropose($mysqli, $viewerId, $siteIdNow, $board) === true) {
+        echo '<p class="container mt-3"><a class="btn btn-outline-primary btn-sm" href="' . $nbEsc(Site::url('noticeboard/suggest') . '?board=' . $boardId) . '">Suggest a notice</a></p>';
+    }
+    foreach (\Portal\Core\NoticeboardAlerts::choicesFor($mysqli, $viewerId, $siteIdNow) as $nbChoice) {
+        if ($nbChoice['boardID'] === $boardId) {
+            echo '<form method="post" class="container mt-3 mb-4" action="' . $nbEsc(Site::url('noticeboard/alerts')) . '"><input type="hidden" name="csrf_token" value="' . $nbEsc(Auth::csrfToken()) . '"><input type="hidden" name="board" value="' . $boardId . '"><h2 class="h6">Alerts for this board</h2>'
+                . \Portal\Core\NoticeboardAlerts::formFields($nbChoice, \Portal\Core\NoticeboardAlerts::effectiveMode($mysqli, $siteIdNow), 'nb-')
+                . '<button class="btn btn-sm btn-outline-secondary mt-2" type="submit">Save my alert choices</button></form>';
+        }
+    }
+}
+?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

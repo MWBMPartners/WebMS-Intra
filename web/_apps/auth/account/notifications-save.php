@@ -193,6 +193,9 @@ if ($newsletterChoice !== null) {
     }
 }
 
+// 🔔 #1257 B4: noticeboard alert choices live in their OWN table with ONE writer; only boards the form marked as drawn are touched.
+\Portal\Core\NoticeboardAlerts::saveFromPost($mysqli, $userId, $siteId, $_POST);
+
 Logger::activity('NotificationPrefsUpdated', 'User updated notification preferences');
 // 📰 "Preferences saved." must not read as covering the newsletter when the
 //    newsletter choice was left alone (#875): it is on, so the page this

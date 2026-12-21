@@ -90,6 +90,7 @@ final class DataKinds
         'tblCapabilityMap'               => 'Decisions you made about who can open which parts of the portal',
         'tblCapabilityUserGrant'         => 'Pages of Settings you have been asked to look after',
         'tblNoticeboardManagers'         => 'Noticeboards you have been asked to look after',
+        'tblNoticeboardAlerts'           => 'Your choices about noticeboard alerts',
         'tblNoticeboards'                => 'Noticeboards you created or changed',
         'tblCareAccessLog'               => 'The times you opened a pastoral care file',
         'tblCareCase'                    => 'Pastoral care cases about you',

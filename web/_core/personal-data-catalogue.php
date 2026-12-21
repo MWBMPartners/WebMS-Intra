@@ -2196,7 +2196,12 @@ return [
                     . ' row would destroy the organisation\'s own work because a'
                     . ' departed volunteer typed it in. The content stays; the name'
                     . ' goes',
-        'columns'  => ['createdByID', 'updatedByID'],
+        'columns'  => ['createdByID', 'updatedByID', 'suggestedByID'],
+    ],
+    'tblNoticeboardAlerts' => [
+        'decision' => 'erase',
+        'reason'   => 'Which noticeboards a member asked to be alerted about, by account - that is about them, so it goes (the rows also go with the account through the database links).',
+        'columns'  => ['userID'],
     ],
     'tblPathways' => [
         'decision' => 'unlink',

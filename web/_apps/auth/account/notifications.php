@@ -471,6 +471,20 @@ $switchRow = static function (string $key, string $label, string $helpText, stri
     </div>
     <?php endif; ?>
 
+    <?php
+    // 🔔 #1257 B4: the opt-in noticeboard alerts, one block per board this person may see.
+    $nbChoices = \Portal\Core\NoticeboardAlerts::choicesFor($mysqli, $userId, $siteId);
+    if ($nbChoices !== []):
+        $nbMode = \Portal\Core\NoticeboardAlerts::effectiveMode($mysqli, $siteId); ?>
+    <div class="card mb-3"><div class="card-header">Noticeboard alerts</div><div class="card-body">
+        <p class="text-muted small"><?php echo htmlspecialchars(\Portal\Core\NoticeboardAlerts::modeWords($nbMode), ENT_QUOTES, 'UTF-8'); ?></p>
+        <?php foreach ($nbChoices as $nbChoice): ?>
+            <h3 class="h6 mt-2"><?php echo htmlspecialchars($nbChoice['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+            <?php echo \Portal\Core\NoticeboardAlerts::formFields($nbChoice, $nbMode, 'np-'); ?>
+        <?php endforeach; ?>
+    </div></div>
+    <?php endif; ?>
+
     <button type="submit" class="btn btn-success">
         <i class="fa-solid fa-save me-1"></i> Save preferences
     </button>

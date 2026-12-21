@@ -788,6 +788,59 @@ final class NoticeboardSuggestions
         return ['ok' => true, 'message' => 'Your suggestion was withdrawn.', 'status' => 200];
     }
 
+    /**
+     * Erasure (D-282): delete every UNFINISHED suggestion (waiting or sent back) these accounts made, with its pictures, its private
+     * originals and its ledger rows, plus any pending file they staged that no suggestion owns. Approved notices are the organisation's and
+     * only lose the account number (the catalogue's `unlink`). THROWS with fixed words on a failed read or delete, so a request cannot close
+     * as completed over a suggestion that is still there.
+     *
+     * @param list<int> $userIds
+     * @return int How many suggestions were deleted.
+     */
+    public static function eraseUnfinishedOf(\mysqli $db, array $userIds): int
+    {
+        if (self::ready($db) === false) {
+            return 0;
+        }
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        if ($userIds === []) {
+            return 0;
+        }
+        try {
+            $marks = implode(',', array_fill(0, count($userIds), '?'));
+            $types = str_repeat('i', count($userIds));
+            $sel   = $db->prepare('SELECT `posterID`, `siteID` FROM `tblNoticeboardPosters` WHERE `suggestedByID` IN (' . $marks . ') AND `suggestState` IS NOT NULL');
+            $sel->bind_param($types, ...$userIds);
+            $sel->execute();
+            $rows = $sel->get_result()->fetch_all(MYSQLI_ASSOC);
+            $sel->close();
+            $stray = $db->prepare('SELECT `storedName`, `siteID` FROM `tblNoticeboardUploads` WHERE `createdByID` IN (' . $marks . ') AND `isPending` = 1 AND `posterID` IS NULL');
+            $stray->bind_param($types, ...$userIds);
+            $stray->execute();
+            $strays = $stray->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stray->close();
+            foreach ($rows as $r) {
+                $site  = (int) $r['siteID'];
+                $files = self::uploadNamesOf($db, $site, [(int) $r['posterID']]);
+                $del   = $db->prepare('DELETE FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ?');
+                $pid   = (int) $r['posterID'];
+                $del->bind_param('ii', $pid, $site);
+                $del->execute();
+                $del->close();
+                foreach ($files as $stored) {
+                    self::discardUpload($db, $site, $stored);
+                }
+            }
+            foreach ($strays as $r) {
+                self::discardUpload($db, (int) $r['siteID'], (string) $r['storedName']);
+            }
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('the notices this person suggested but nobody had approved yet could not all be deleted');
+        }
+
+        return count($rows);
+    }
+
     /** @param list<int> $posterIds @return list<string> Stored names of the uploads these notices own. */
     private static function uploadNamesOf(\mysqli $db, int $siteId, array $posterIds): array
     {

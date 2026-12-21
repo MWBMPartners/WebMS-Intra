@@ -68,6 +68,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <h1 class="h3 mb-0"><i class="fa-solid fa-thumbtack me-2"></i>Manage noticeboards</h1>
         <?php if ($mayBoards === true): ?>
             <span class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/rules')); ?>"><i class="fa-solid fa-bell me-1"></i>Suggestions and alerts</a>
                 <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/events')); ?>"><i class="fa-solid fa-calendar-days me-1"></i>Events on noticeboards</a>
                 <a class="btn btn-primary btn-sm" href="<?php echo $esc(Site::url('noticeboard/manage/new')); ?>"><i class="fa-solid fa-plus me-1"></i>Make a noticeboard</a>
             </span>
@@ -78,6 +79,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <a href="<?php echo $esc(Site::url('help/noticeboard')); ?>#manage">How this works</a>.
     </p>
     <?php echo NoticeboardManage::takeFlash(); ?>
+    <?php $nbWaiting = \Portal\Core\NoticeboardSuggestions::waitingFor($mysqli, $userId, $siteId);
+    if ($nbWaiting['total'] > 0): ?>
+        <div class="alert alert-info"><?php echo (int) $nbWaiting['total']; ?> suggested notice<?php echo $nbWaiting['total'] === 1 ? '' : 's'; ?> waiting:
+        <?php foreach ($nbWaiting['boards'] as $nbRow): ?><a class="ms-2" href="<?php echo $esc(Site::url('noticeboard/manage/suggestions') . '?board=' . $nbRow['boardID']); ?>"><?php echo $esc($nbRow['name']); ?> (<?php echo (int) $nbRow['waiting']; ?>)</a><?php endforeach; ?></div>
+    <?php endif; ?>
 
     <div class="portal-data-list" data-manage-boards>
         <?php foreach ($boards as $b): ?>

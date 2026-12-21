@@ -370,6 +370,9 @@ class GdprEraser
             ['table' => 'tblNoticeboardManagers', 'userCol' => 'grantedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the naming stays (it is about the person it was given to); who named them is detached'],
             ['table' => 'tblNoticeboards', 'userCol' => 'createdByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the board is the organisation\'s; only who made it is detached'],
             ['table' => 'tblNoticeboards', 'userCol' => 'updatedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the board is the organisation\'s; only who last changed it is detached'],
+            ['table' => 'tblNoticeboardPosters', 'userCol' => 'createdByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the notice is the organisation\'s own work; only who made it is detached'],
+            ['table' => 'tblNoticeboardPosters', 'userCol' => 'updatedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the notice is the organisation\'s own work; only who last changed it is detached'],
+            ['table' => 'tblNoticeboardPosters', 'userCol' => 'suggestedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'an APPROVED notice is the organisation\'s own; only who suggested it is detached (a notice nobody approved is deleted by its own step)'],
             ['table' => 'tblCapabilityUserGrant', 'userCol' => 'grantedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'the grant stays (it is about the person it was given to); who gave it is detached'],
             // #516 — a role key parked in the pen, waiting for a global
             // administrator to place it. About the person themselves, so
@@ -2525,6 +2528,13 @@ class GdprEraser
             $outcomes[] = self::asOneStep(
                 $db,
                 static fn (): string => self::eraseNoticeboardOriginals($db, $requestId, array_merge([$userId], array_keys($mergedIn)))
+            );
+            // 💡 #1257 B4: notices this person SUGGESTED that nobody approved yet are theirs alone, so they are deleted with their
+            //    pictures. BEFORE the walk for the same reason as above: the walk empties `suggestedByID`, the only thing saying
+            //    whose a suggestion is. An approved notice is the organisation's and only loses the number.
+            $outcomes[] = self::asOneStep(
+                $db,
+                static fn (): string => self::eraseNoticeboardSuggestions($db, $requestId, array_merge([$userId], array_keys($mergedIn)))
             );
             if ($mergedIn !== []) {
                 $outcomes[] = self::asOneStep($db, static fn (): string => self::eraseMergeRecords($requestId, array_keys($mergedIn)));
@@ -9968,6 +9978,29 @@ class GdprEraser
             $gone > 0 ? $gone . ' file(s)' : null,
             'The private originals (which may hold where a photo was taken) of noticeboard pictures this person uploaded: '
             . ($gone > 0 ? $gone . ' deleted' : 'none found') . '. The cleaned pictures on the board stay.'
+        );
+
+        return $gone > 0 ? self::STEP_CHANGED : self::STEP_UNCHANGED;
+    }
+
+    /**
+     * 💡 Delete the noticeboard suggestions of these accounts that nobody has approved, with their files (#1257 B4).
+     * THROWS (fixed words) on a failure; the audit line names no title and no file.
+     *
+     * @param list<int> $userIds
+     * @return string STEP_CHANGED or STEP_UNCHANGED.
+     */
+    private static function eraseNoticeboardSuggestions(\mysqli $db, int $requestId, array $userIds): string
+    {
+        $gone = NoticeboardSuggestions::eraseUnfinishedOf($db, $userIds);
+        self::logAudit(
+            $db,
+            $requestId,
+            $gone > 0 ? 'delete' : 'none',
+            'NoticeboardSuggestions',
+            $gone > 0 ? $gone . ' row(s)' : null,
+            'Noticeboard notices this person suggested that no manager had approved yet, with their pictures: ' . ($gone > 0 ? $gone . ' deleted' : 'none found')
+            . '. Approved notices stay, with the person detached.'
         );
 
         return $gone > 0 ? self::STEP_CHANGED : self::STEP_UNCHANGED;
