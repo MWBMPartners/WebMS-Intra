@@ -540,11 +540,12 @@ final class NoticeboardBoards
      *
      * @return string Begins with ' AND '.
      */
-    public static function membersBoardSql(string $alias): string
+    public static function membersBoardSql(string $alias, bool $onDoorOnly = false): string
     {
         $p = self::column($alias, '');
+        // 🚪 P7: a notice shared onto a combined board that is shown at the door is shown only if its OWN board is on the door.
         return ' AND EXISTS (SELECT 1 FROM `tblNoticeboards` mb WHERE mb.`siteID` = ' . $p . '`siteID` AND mb.`kind` = \'board\' '
-            . 'AND mb.`isArchived` = 0 AND mb.`audience` = \'members\' '
+            . 'AND mb.`isArchived` = 0 AND mb.`audience` = \'members\' ' . ($onDoorOnly === true ? 'AND mb.`onPublicDoor` = 1 ' : '')
             . 'AND (mb.`boardID` = ' . $p . '`boardID` OR (' . $p . '`boardID` IS NULL AND mb.`isDefault` = 1)))';
     }
 

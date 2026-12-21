@@ -466,11 +466,23 @@ final class PublicDoor
             if ($show !== 'events') {
                 $asked = NoticeboardBoards::forDoor($db, $siteId, $_GET['board'] ?? null);
                 if ($asked['ok'] === false) {
-                    self::notFound();
+                    // show=both with NO board named: the default board being off the door is not a reason to lose the
+                    // events too, so the page draws them with an empty notices part (as before boards existed).
+                    // An explicitly named board, or show=notices, stays the door's one 404.
+                    $named = isset($_GET['board']) === true && $_GET['board'] !== '';
+                    if ($show !== 'both' || $named === true) {
+                        self::notFound();
+                    }
+                    $noPosters = true;
+                } else {
+                    $board = $asked['board'];
                 }
-                $board = $asked['board'];
             }
             $posters = $show === 'events' ? null : self::posters($db, $siteId, $limit, null, $board);
+            if (($noPosters ?? false) === true) {
+                $posters['posters'] = [];
+                $posters['board']   = null;
+            }
             // 🎨 #1257 (P6): the board's own accent colour, only where it reads (NoticeboardColours::doorAccent()).
             $accent  = $posters === null ? null : ($posters['board']['accent'] ?? null);
             $css     = self::pageCss($accent);

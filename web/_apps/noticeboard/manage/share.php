@@ -101,7 +101,7 @@ if ($frameLine !== '') {
     $frameLine = '<iframe src="' . $pageUrl . '?show=posters&amp;board=' . $boardId . '" title="' . htmlspecialchars((string) $board['name'], ENT_QUOTES, 'UTF-8') . '" style="border:0;width:100%;min-height:600px;"></iframe>';
 }
 $onToday = null;
-if ($boardOnDoor === true) {
+if ($boardOnDoor === true && $doorState === 'on') {
     // The door's own reader, asked for THIS board: the number the public sees today.
     $onToday = count(PublicDoor::posters($mysqli, $siteId, 1000, null, $board)['posters']);
 }

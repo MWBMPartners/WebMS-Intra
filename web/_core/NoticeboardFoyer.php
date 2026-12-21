@@ -333,7 +333,7 @@ final class NoticeboardFoyer
                 : $today;
             // 🔒 #1257: "every notice" still means every notice of a board open to every member.
             if ($rich === true) {
-                $sql .= NoticeboardBoards::membersBoardSql('p');
+                $sql .= NoticeboardBoards::membersBoardSql('p', $board !== null && (string) $board['kind'] === 'aggregate');
             }
             $sql .= ' AND p.`isDeleted` = 0'
                 . " AND (p.`scheduleType` <> 'once' OR p.`eventDate` IS NULL OR p.`eventDate` >= ?)";

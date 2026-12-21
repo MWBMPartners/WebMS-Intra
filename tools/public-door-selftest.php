@@ -2214,6 +2214,15 @@ $db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 1 WHERE `boardID` = {$
 check('PB16 a combined board that is on the door shows a shared notice only if its OWN board is on the door too (not off-door, private or archived ones)',
     $pbTitles($feedA('posters.json?board=' . $pbCombined)), ['PDS pb on door', 'PDS pb shared on door']);
 $db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = {$pbCombined}");
+// show=both with NO board named, while the default board is off the door: the events still show, with an empty notices part.
+$pbDefaultWas = (int) ($db->query("SELECT `onPublicDoor` FROM `tblNoticeboards` WHERE `boardID` = {$pbDefault}")->fetch_assoc()['onPublicDoor'] ?? 0);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = {$pbDefault}");
+$bothDefault = $feedA('page.html?show=both');
+check('PB16b show=both with no board named and the default board off the door still answers 200, events shown, notices part empty',
+    [$bothDefault['status'], str_contains($bothDefault['body'], 'data-door-part="events"'), str_contains($bothDefault['body'], 'Nothing on the noticeboard just now.')], [200, true, true]);
+check('PB16c ...but an explicitly named bad board, or show=posters, is still the door\'s 404',
+    [$feedA('page.html?show=both&board=' . $pbOff)['status'], $feedA('page.html?show=posters')['status']], [404, 404]);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = {$pbDefaultWas} WHERE `boardID` = {$pbDefault}");
 // The picture of a notice: served only while the notice's OWN board is on the door.
 $pbUp = $upload($siteA);
 $pbOnPic  = $pbPoster('PDS pb picture on door', $pbOn, ['mediaType' => 'image', 'mediaUrl' => '/noticeboard/media?f=' . $pbUp]);

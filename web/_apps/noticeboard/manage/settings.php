@@ -61,6 +61,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $typed = [];
         foreach (array_keys(NoticeboardColours::COLUMNS) as $one) {
             $usual = is_array($_POST['usual'] ?? null) === true && array_key_exists($one, $_POST['usual']);
+            // A picker moved away from the value the page drew wins over a still-ticked "usual" box: the person
+            // changed the colour on purpose, and the box was only ticked because the page drew it so.
+            $drawn  = is_array($_POST['was'] ?? null) === true ? ($_POST['was'][$one] ?? null) : null;
+            $posted = is_array($_POST['colour'] ?? null) === true ? ($_POST['colour'][$one] ?? null) : null;
+            if ($usual === true && is_string($drawn) === true && is_string($posted) === true && strtolower($drawn) !== strtolower($posted)) {
+                $usual = false;
+            }
             $typed[$one] = $usual === true || is_array($_POST['colour'] ?? null) === false ? '' : ($_POST['colour'][$one] ?? '');
         }
         if (array_key_exists('useBrand', $_POST) === true) {
@@ -197,6 +204,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php foreach (NoticeboardColours::LABELS as $one => $label): ?>
             <div class="d-flex flex-wrap align-items-center gap-3">
                 <input class="form-control form-control-color" type="color" name="colour[<?php echo $esc($one); ?>]" id="col-<?php echo $esc($one); ?>" value="<?php echo $esc($paint[$one]); ?>" aria-label="<?php echo $esc($label); ?>">
+                <input type="hidden" name="was[<?php echo $esc($one); ?>]" value="<?php echo $esc($paint[$one]); ?>">
                 <label class="form-label mb-0" for="col-<?php echo $esc($one); ?>"><?php echo $esc($label); ?></label>
                 <div class="form-check ms-md-auto">
                     <input class="form-check-input" type="checkbox" name="usual[<?php echo $esc($one); ?>]" value="1" id="usual-<?php echo $esc($one); ?>"<?php echo $chosenCol[$one] === null ? ' checked' : ''; ?>>

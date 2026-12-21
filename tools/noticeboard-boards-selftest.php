@@ -488,6 +488,17 @@ nb_check('the foyer in every-notice mode never shows a managers-board notice', i
 nb_check('nor an archived board\'s notice', in_array('W archived', $allShown, true), false);
 nb_check('but does show a members board\'s', in_array('W default empty', $allShown, true), true);
 nb_check('one board\'s foyer shows only that board\'s', $foyerTitles(NoticeboardBoards::boardFor($mysqli, $siteA, (string) $doorBoard)), ['W on the door']);
+// 🚪 P7: a notice shared onto a combined board that is on the door shows at the foyer ("every notice") only if its OWN board is on the door.
+$p7Off  = nb_exec("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `audience`, `onPublicDoor`) VALUES (?, 'P7 off door', 'members', 0)", 'i', [$siteA]);
+$p7On   = nb_exec("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `audience`, `onPublicDoor`) VALUES (?, 'P7 on door', 'members', 1)", 'i', [$siteA]);
+$p7Comb = nb_exec("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `kind`, `audience`, `onPublicDoor`) VALUES (?, 'P7 combined', 'aggregate', 'members', 1)", 'i', [$siteA]);
+nb_exec("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `boardID`, `sharedOut`) VALUES (?, 'P7 shared off door', ?, 1)", 'ii', [$siteA, $p7Off]);
+nb_exec("INSERT INTO `tblNoticeboardPosters` (`siteID`, `title`, `boardID`, `sharedOut`) VALUES (?, 'P7 shared on door', ?, 1)", 'ii', [$siteA, $p7On]);
+$p7Shown = $foyerTitles(NoticeboardBoards::boardFor($mysqli, $siteA, (string) $p7Comb));
+nb_check('foyer "every notice" for a combined board on the door: a shared notice of a board that is OFF the door is not shown, one of an on-door board is',
+    [in_array('P7 shared off door', $p7Shown, true), in_array('P7 shared on door', $p7Shown, true)], [false, true]);
+nb_exec('DELETE FROM `tblNoticeboardPosters` WHERE `boardID` IN (?, ?)', 'ii', [$p7Off, $p7On]);
+nb_exec('DELETE FROM `tblNoticeboards` WHERE `boardID` IN (?, ?, ?)', 'iii', [$p7Off, $p7On, $p7Comb]);
 nb_exec("DELETE FROM `tblSettings` WHERE `settingKey` IN ('noticeboard.foyer.permitted', 'noticeboard.foyer.shows') AND (`siteID` IS NULL OR `siteID` = ?)", 'i', [$siteA]);
 
 // updateSettings asks again, under the lock, whether this person may choose what is on the public website.
