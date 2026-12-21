@@ -9992,6 +9992,12 @@ class GdprEraser
      */
     private static function eraseNoticeboardSuggestions(\mysqli $db, int $requestId, array $userIds): string
     {
+        // Loaded by hand as eraseNoticeboardOriginals() does: the self-test of this class has no autoloader.
+        foreach (['ImageClean', 'NoticeboardSuggestions'] as $needed) {
+            if (class_exists(__NAMESPACE__ . '\\' . $needed) === false) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . $needed . '.php';
+            }
+        }
         $gone = NoticeboardSuggestions::eraseUnfinishedOf($db, $userIds);
         self::logAudit(
             $db,
