@@ -111,7 +111,7 @@ final class MemberLimits
                 'money'   => false,
                 'min'     => 0,
                 'label'   => 'Days a member may stay signed in on one browser (0 = off)',
-                'help'    => 'When this is above 0, the sign-in page offers a tick to stay signed in on that browser, and each visit starts the days again. 0 switches it off. Somebody who signs in with a Microsoft or Google group deciding their roles is never offered it. Your organisation can choose fewer days, or 0, never more than the installation allows.',
+                'help'    => 'When this is above 0, the sign-in page offers a tick to stay signed in on that browser, and each visit starts the days again. 0 switches it off. Somebody whose roles are decided by a Microsoft or Google group can tick the box but is not kept signed in: after they sign in, the portal tells them this browser will ask again, because their roles must be read at a real sign-in. Your organisation can choose fewer days, or 0, never more than the installation allows.',
                 'inForce' => SettingLimit::effective(RememberedSignIn::DAYS_KEY, RememberedSignIn::DAYS_DEFAULT, RememberedSignIn::DAYS_HARD_MAX),
             ],
         ];

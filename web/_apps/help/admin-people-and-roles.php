@@ -83,6 +83,7 @@ $show = [
     <p class="small mb-3"><span class="badge text-bg-warning me-2">Who can do this</span>Any administrator. A few things (making someone a global administrator, changing a global administrator's account, placing homeless accounts) are for a global administrator only, and are said so below.</p>
     <h3 class="h6 text-uppercase text-secondary">What this is for</h3>
     <p>The Users page is the list of everybody who has an account here. You add people, change their details, switch an account off, and choose which roles they hold.</p>
+    <p>One thing to know about being kept signed in: an administrator whose own browser was kept signed in (the "Stay signed in" tick) can still change another person's e-mail address or password on this page without signing in again first. The sign-in-again check is for the changes a member makes to their own account. If that matters to you, leave the tick off for administrators, or ask them to sign out and in before working here.</p>
     <h3 class="h6 text-uppercase text-secondary">Before you start</h3>
     <ul class="mb-3">
         <li>Open <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Users</a>. You can search by name or e-mail address and filter by Active or Inactive.</li>
