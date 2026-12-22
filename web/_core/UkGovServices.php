@@ -340,6 +340,87 @@ final class UkGovServices
         return $result;
     }
 
+    /**
+     * Why the "Suggest my nation" button cannot be used now, in one plain sentence, or
+     * null when it can. It asks only the organisation's own switches, keys and today's
+     * count (nothing is sent anywhere, and nothing is counted). The button is usable
+     * when OS Names is on with a key it can open, or OS Places is on with a key it may
+     * use and today's limit is not yet reached.
+     */
+    public static function nationSuggestionRefusal(\mysqli $db, int $siteId): ?string
+    {
+        $states = [
+            'osNames'  => self::state($db, $siteId, 'osNames'),
+            'osPlaces' => self::state($db, $siteId, 'osPlaces'),
+        ];
+        if ($states['osNames'] === self::STATE_ON) {
+            return null;
+        }
+        if ($states['osPlaces'] === self::STATE_ON) {
+            return self::placesLimitReached($siteId) === true
+                ? 'This organisation has made its ' . self::OS_PLACES_PER_DAY . ' Ordnance Survey Places look-ups for today (or the count could not be read), so no suggestion can be asked for until tomorrow.'
+                : null;
+        }
+        $all = array_values($states);
+        $to  = 'Admin, Integrations, UK government services';
+        if (in_array(self::STATE_UNREADABLE, $all, true) === true) {
+            return 'The settings for the Ordnance Survey services could not be read, so no suggestion can be asked for.';
+        }
+        if (in_array(self::STATE_NO_KEY, $all, true) === true) {
+            return 'An Ordnance Survey service is switched on but there is no key it may use, so no suggestion can be asked for. Add a key at Admin, Integrations, Geocoding.';
+        }
+        if (in_array(self::STATE_OFF, $all, true) === true) {
+            return 'The Ordnance Survey services are switched off for this organisation, so no suggestion can be asked for. Switch one on at ' . $to . '.';
+        }
+
+        return 'Whoever runs this installation has withheld the Ordnance Survey services, so no suggestion can be asked for.';
+    }
+
+    /**
+     * The ONE place a postcode becomes a nation SUGGESTION in plain words, for the
+     * "Suggest my nation" button on the Public holidays page. It asks
+     * `nationForPostcode()` (which applies the switches, the keys and the daily
+     * limit) and keeps nothing: not the postcode, not Ordnance Survey's answer
+     * beyond the one nation word. It never chooses or saves anything.
+     *
+     * @return array{ok:bool, nation:?string, sentence:string}  `nation` is England, Scotland, Wales
+     *         or Northern Ireland when `ok`; otherwise null with the reason in `sentence`
+     */
+    public static function nationSuggestion(\mysqli $db, int $siteId, string $postcode): array
+    {
+        $refusal = self::nationSuggestionRefusal($db, $siteId);
+        if ($refusal !== null) {
+            return ['ok' => false, 'nation' => null, 'sentence' => $refusal];
+        }
+        $outcome = self::nationForPostcode($db, $siteId, $postcode);
+        if ($outcome === null) {
+            return ['ok' => false, 'nation' => null, 'sentence' => 'The Ordnance Survey services cannot be used now, so no suggestion was made.'];
+        }
+        if ($outcome->ok !== true) {
+            return ['ok' => false, 'nation' => null, 'sentence' => match ($outcome->word) {
+                Outcome::NOT_VALID => 'That is not a full UK postcode, so nothing was sent. Type it like SW1A 2AA.',
+                Outcome::TOO_MANY  => 'This organisation has made its ' . self::OS_PLACES_PER_DAY . ' Ordnance Survey Places look-ups for today (or the count could not be read), so no suggestion was made.',
+                default            => $outcome->sentence() . ' No suggestion was made.',
+            }];
+        }
+        $nation = is_array($outcome->data) === true ? (string) ($outcome->data['nation'] ?? Nation::NONE) : Nation::NONE;
+        $words  = [
+            Nation::ENGLAND          => 'England',
+            Nation::SCOTLAND         => 'Scotland',
+            Nation::WALES            => 'Wales',
+            Nation::NORTHERN_IRELAND => 'Northern Ireland',
+        ];
+        if (isset($words[$nation]) === true) {
+            return ['ok' => true, 'nation' => $words[$nation], 'sentence' => 'Ordnance Survey says that postcode is in ' . $words[$nation] . '.'];
+        }
+
+        return ['ok' => false, 'nation' => null, 'sentence' => match ($nation) {
+            Nation::OUTSIDE_UK => 'Ordnance Survey says that postcode is outside the four nations of the United Kingdom (for example the Channel Islands or the Isle of Man), so no suggestion was made.',
+            Nation::MIXED      => 'Ordnance Survey says that postcode covers more than one nation, so no suggestion was made. Choose the nation yourself.',
+            default            => 'Ordnance Survey does not know that postcode, so no suggestion was made.',
+        }];
+    }
+
     // 🧪 =========================================================================
     // Test the connection
     // =========================================================================

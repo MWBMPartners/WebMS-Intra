@@ -43,8 +43,8 @@
  *   test-only hooks `HolidaySources::$selfTestUrls` and
  *   `SafeFetch::$testResolverOverride`; `safefetch-selftest.php` covers those
  *   rules alone); the 20-second slow-answer path (a delay that long is not
- *   waited for); an Ordnance Survey look-up (there is none to drive: the page
- *   never calls it); a second administrator racing the first (the importer's
+ *   waited for); an Ordnance Survey look-up (driven in
+ *   `nation-button-selftest.php` against a stand-in, not here); a second administrator racing the first (the importer's
  *   own race is driven in `holiday-sources-selftest.php`, part B7).
  *
  * Usage:  SELFTEST_DB_NAME=selftest_… [SELFTEST_DB_PORT=…] [SELFTEST_DB_PASS=…] \
@@ -731,12 +731,19 @@ head('J. The words claim only what was tested');
 // =============================================================================
 $page = strtolower(hpWords());
 $bad = [];
-foreach (['worldwide', 'every country in the world', 'all countries', 'guaranteed', 'tested against', 'verified against', 'ordnance survey'] as $phrase) {
+foreach (['worldwide', 'every country in the world', 'all countries', 'guaranteed', 'tested against', 'verified against'] as $phrase) {
     if (str_contains($page, $phrase) === true) {
         $bad[] = $phrase;
     }
 }
-ok('J01 the holidays page claims nothing about worldwide cover, guarantees, testing or Ordnance Survey', $bad === [], implode(', ', $bad));
+ok('J01 the holidays page claims nothing about worldwide cover, guarantees or testing', $bad === [], implode(', ', $bad));
+// Ordnance Survey is named only by the "Suggest my nation" control (built since D-291/D-292), which says what is sent;
+// outside that control the page still says nothing about it. The control's own behaviour is driven by tools/nation-button-selftest.php.
+$rawPage = (string) (req($who['admin']['jar'], 'GET', '/admin/calendar/holidays')['body'] ?? '');
+$outsideControl = (string) preg_replace('#<div class="ms-4 mb-2" id="nation-suggest".*?</div>\s*</div>\s*(?=<div class="form-check">)#s', '', $rawPage);
+$outsideControl = strtolower(html_entity_decode(trim((string) preg_replace('/\s+/', ' ', strip_tags($outsideControl))), ENT_QUOTES, 'UTF-8'));
+ok('J01b Ordnance Survey is named on the page only inside the Suggest my nation control (and the one sentence beside the form saying what it sends)',
+    substr_count($outsideControl, 'ordnance survey') === 1 && str_contains($outsideControl, 'sends only the postcode you type, to ordnance survey') === true, (string) substr_count($outsideControl, 'ordnance survey'));
 ok('J02 it says only what the general list covers: "about 36 countries, not every country"', str_contains($page, 'about 36 countries, not every country') === true);
 foreach (['calendar-imports', 'calendar'] as $slug) {
     $help = req($who['admin']['jar'], 'GET', '/help/' . $slug);

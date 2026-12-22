@@ -54,6 +54,7 @@ use Portal\Core\HolidayPlace;
 use Portal\Core\HolidaySources;
 use Portal\Core\Router;
 use Portal\Core\Site;
+use Portal\Core\UkGovServices;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -80,7 +81,8 @@ $suggest = ($ready === true) ? HolidayPlace::suggest($mysqli, $siteId) : ['count
 // What was typed last time (a refused or previewed press), once.
 $typed   = is_array($_SESSION['holiday_form'] ?? null) === true ? $_SESSION['holiday_form'] : [];
 $preview = is_array($_SESSION['holiday_preview'] ?? null) === true ? $_SESSION['holiday_preview'] : null;
-unset($_SESSION['holiday_form'], $_SESSION['holiday_preview']);
+$nationAnswer = is_array($_SESSION['holiday_nation'] ?? null) === true ? $_SESSION['holiday_nation'] : null;
+unset($_SESSION['holiday_form'], $_SESSION['holiday_preview'], $_SESSION['holiday_nation']);
 $val = static fn (string $k, string $fallback = ''): string => is_string($typed[$k] ?? null) === true ? (string) $typed[$k] : $fallback;
 
 // ✏️ When public holidays are already on, the form starts from the saved choice
@@ -98,6 +100,12 @@ if ($isOn === true && $typed === []) {
     ];
 }
 $audienceNow = $val('audience', 'members');
+
+// 🇬🇧 "Suggest my nation" (D-291/D-292). Shown only while the UK government's list is the chosen
+//    source, or no source is chosen yet; hidden once another kind of source is chosen. Reading the
+//    reason it cannot be used asks only this organisation's switches and today's count: no outside request.
+$showNation    = in_array($val('kind'), ['', 'official'], true);
+$nationRefusal = ($showNation === true) ? UkGovServices::nationSuggestionRefusal($mysqli, $siteId) : null;
 
 $sourceWords = [
     'uk-official'      => 'The UK government\'s bank holidays list',
@@ -262,6 +270,35 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php if ($showNation === true): ?>
+            <div class="ms-4 mb-2" id="nation-suggest" data-nation-suggest="1">
+                <?php if ($nationAnswer !== null): ?>
+                    <div class="alert alert-<?php echo ($nationAnswer['ok'] ?? false) === true ? 'info' : 'warning'; ?> small py-2 mb-2" data-nation-answer="<?php echo ($nationAnswer['ok'] ?? false) === true ? 'found' : 'none'; ?>">
+                        <?php if (($nationAnswer['ok'] ?? false) === true): ?>
+                            Suggestion: <strong><?php echo $esc($nationAnswer['nation']); ?></strong>. This is only a suggestion from Ordnance Survey:
+                            nothing has been chosen or saved. Choose the nation in the box above yourself, then confirm it.
+                        <?php else: ?>
+                            <?php echo $esc($nationAnswer['sentence']); ?> Nothing has been chosen or saved.
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if ($nationRefusal !== null): ?>
+                    <p class="small text-muted mb-0" data-nation-unavailable="1">Suggest my nation is not available: <?php echo $esc($nationRefusal); ?></p>
+                <?php else: ?>
+                    <label class="form-label small" for="hol-nation-postcode">Not sure which nation? Type the organisation's postcode and we will ask Ordnance Survey</label>
+                    <div class="input-group input-group-sm" style="max-width:24rem;">
+                        <input class="form-control" type="text" name="nationPostcode" id="hol-nation-postcode" maxlength="10" value="" autocomplete="off" placeholder="for example SW1A 2AA">
+                        <button type="submit" name="action" value="suggest-nation" formnovalidate class="btn btn-outline-secondary">Suggest my nation</button>
+                    </div>
+                    <div class="small text-muted mt-1">
+                        Only the postcode is sent, to Ordnance Survey, and only when you press this button; it is not kept anywhere.
+                        If the organisation is run from somebody's home, that is the postcode of that home. The answer is a suggestion:
+                        you still choose and confirm the nation. A small charge from Ordnance Survey can apply to some requests.
+                        What you have typed above is kept, except the tick that confirms the place.
+                    </div>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
             <div class="form-check">
                 <input class="form-check-input" type="radio" name="kind" value="address" id="hol-kind-address"<?php echo $val('kind') === 'address' ? ' checked' : ''; ?>>
                 <label class="form-check-label small" for="hol-kind-address">An official calendar address (a .ics file)</label>
@@ -323,7 +360,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <p class="small text-muted mt-2 mb-0">
                 Pressing a button here asks the chosen source for its list. Nothing about any person is sent: see the
-                privacy page for exactly what is.
+                privacy page for exactly what is. (The Suggest my nation button sends only the postcode you type, to Ordnance Survey.)
             </p>
         </div>
     </form>

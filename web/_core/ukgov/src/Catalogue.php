@@ -107,7 +107,7 @@ final class Catalogue
             'cost' => 'Free, with a key. Ordnance Survey\'s own guides disagree on whether a key from a free plan is enough; the first real test settles it.',
             'limits' => 'About 600 requests a minute for each project. Great Britain only: Northern Ireland postcodes are not found.',
             'sends' => 'The organisation\'s postcode and the key, and nothing else. If the organisation is run from somebody\'s home, that is the postcode of that home.',
-            'usedFor' => 'Suggesting which nation an organisation is in, so the right public holidays can be offered.',
+            'usedFor' => 'The Suggest my nation button on the Public holidays page: it suggests which nation an organisation is in, so the right public holidays list can be chosen. The administrator still chooses and confirms.',
             'aboutPeople' => 'The organisation\'s postcode',
         ],
         'osPlaces' => [
@@ -120,7 +120,7 @@ final class Catalogue
             'cost' => 'Paid: about 3p a request plus VAT (£0.0294, found 22 December 2026; check Ordnance Survey\'s own page for today\'s price). The free allowance on its plans does not cover it. Free for public-sector members.',
             'limits' => 'About 600 requests a minute for each project. Ordnance Survey says it may not suit Northern Ireland. This portal allows 20 a day for each organisation, and only when a button is pressed.',
             'sends' => 'The organisation\'s postcode and the key, and nothing else. If the organisation is run from somebody\'s home, that is the postcode of that home.',
-            'usedFor' => 'Suggesting which nation an organisation is in, when the free service found nothing.',
+            'usedFor' => 'The Suggest my nation button on the Public holidays page, when the free service found nothing. Each press that reaches it is a small charge from Ordnance Survey.',
             'aboutPeople' => 'The organisation\'s postcode',
         ],
         'notify' => [

@@ -128,8 +128,12 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
             free. It covers Great Britain only, so a Northern Ireland postcode is never sent to it.</li>
         <li><strong>Ordnance Survey Places.</strong> The same question, asked of Ordnance Survey's address service, which <strong>costs money for every
             request</strong> (see below). It is asked only if the free one found nothing.</li>
-        <li>Both are used by the <em>Suggest my nation</em> button on the public holidays page. The answer is a suggestion; an administrator
-            confirms it.</li>
+        <li>Both are used by the <em>Suggest my nation</em> button on the public holidays page (Admin, Calendar, Public holidays), shown beside
+            the UK government's list. An administrator types the organisation's postcode and presses the button; the portal asks the free service
+            first and the paid one only if the free one found nothing, then shows England, Scotland, Wales or Northern Ireland as a
+            <strong>suggestion only</strong>. Nothing is chosen or saved for you: you still pick the nation yourself and confirm it. The button says why
+            it cannot be used when the services are off, withheld, have no key, or today's limit is used up. The postcode is not kept anywhere,
+            and the record of the press says only that a suggestion was asked for.</li>
         <li><strong>What they are sent:</strong> the organisation's postcode and the key, nothing else. <strong>If your organisation is run from
             somebody's home, that is the postcode of that home.</strong> Never a member's address, a house number or a name: anything that is
             not a full UK postcode is refused before any request is made.</li>

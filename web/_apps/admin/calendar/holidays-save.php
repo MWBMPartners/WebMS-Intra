@@ -15,6 +15,8 @@
  *   change      change the place, source or who can see the dates, and check
  *               again at once.
  *   check-now   run a check now.
+ *   suggest-nation  ask Ordnance Survey which nation a typed postcode is in and SHOW it (D-291/D-292).
+ *               Nothing is chosen or saved; the postcode is never kept, logged or shown again.
  *
  * THE ORDER OF CHECKS (the same as the other Outside calendars handlers):
  * a GET goes back to the page; signed in; an administrator OF THIS
@@ -42,6 +44,7 @@ use Portal\Core\HolidayCalendar;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
+use Portal\Core\UkGovServices;
 
 $pageUrl = Site::url('admin/calendar/holidays');
 
@@ -75,7 +78,7 @@ if (Auth::verifyCsrf(is_string($_POST['csrf_token'] ?? null) === true ? (string)
 $action = is_string($_POST['action'] ?? null) === true ? (string) $_POST['action'] : '';
 $failed = 'That could not be saved, so nothing was changed. The problem has been recorded.';
 
-if (in_array($action, ['preview', 'switch-on', 'change', 'check-now'], true) === false) {
+if (in_array($action, ['preview', 'switch-on', 'change', 'check-now', 'suggest-nation'], true) === false) {
     $finish('Unknown action. Nothing was changed.', 'danger', $pageUrl);
 }
 
@@ -101,6 +104,37 @@ $post = [];
 foreach ($fields as $field) {
     $post[$field] = is_string($_POST[$field] ?? null) === true ? (string) $_POST[$field] : '';
 }
+
+// 🇬🇧 Suggest my nation: ask Ordnance Survey (through the ONE class that applies the switches, the
+//    key and the daily limit) which nation a typed postcode is in, and SHOW it. Nothing is chosen or
+//    saved. The postcode is read here, handed over and dropped: it is not put in the session (only the
+//    nation's word or a sentence is), not in the activity record and not in any message.
+if ($action === 'suggest-nation') {
+    $_SESSION['holiday_form'] = $post;   // what was typed above stays, so nothing is typed twice
+    unset($_SESSION['holiday_preview'], $_SESSION['holiday_nation']);
+    if (in_array($post['kind'], ['', 'official'], true) === false) {
+        $finish('The nation suggestion is only for the UK government\'s list. Nothing was asked.', 'warning', $pageUrl . '#nation-suggest');
+    }
+    $typedPostcode = is_string($_POST['nationPostcode'] ?? null) === true ? trim((string) $_POST['nationPostcode']) : '';
+    if (strlen($typedPostcode) > 20) {
+        $typedPostcode = '';   // far too long for a postcode: refused as not valid, before anything is sent
+    }
+    if ($typedPostcode === '') {
+        $finish('Type a postcode first. Nothing was asked.', 'warning', $pageUrl . '#nation-suggest');
+    }
+    try {
+        $suggestion = UkGovServices::nationSuggestion($mysqli, $siteId, $typedPostcode);
+    } catch (\Throwable $e) {
+        Logger::errorPlatform('HolidayCalendar', 'Error', 'HOLIDAY_NATION', 'Suggesting a nation failed', 'The look-up threw an error.');
+        $finish($failed, 'danger', $pageUrl . '#nation-suggest');
+    }
+    unset($typedPostcode);
+    // Only the fixed words go to the page: never the postcode, never Ordnance Survey's own text.
+    $_SESSION['holiday_nation'] = ['ok' => $suggestion['ok'] === true, 'nation' => $suggestion['nation'], 'sentence' => $suggestion['sentence']];
+    Logger::activity('NationSuggestionAsked', 'A nation suggestion was asked for', $userId);
+    $finish($suggestion['ok'] === true ? 'Here is a suggestion. Nothing has been chosen or saved.' : 'No suggestion was made. Nothing has been chosen or saved.', $suggestion['ok'] === true ? 'info' : 'warning', $pageUrl . '#nation-suggest');
+}
+
 $judged = HolidayCalendar::validate($post);
 
 if ($action === 'preview') {

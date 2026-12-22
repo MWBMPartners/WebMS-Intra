@@ -754,7 +754,7 @@ jobs:
           for container in "$MYSQL_CID" "$SECOND_CID" "$LOOSE_CID"; do
             ask "$container" -e 'SELECT VERSION(), @@collation_server, @@GLOBAL.sql_mode'
           done
-          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered selftest_stayin selftest_osk selftest_ukgov selftest_govukdoc; do
+          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered selftest_stayin selftest_osk selftest_ukgov selftest_govukdoc selftest_nationbtn; do
             ask "$MYSQL_CID" -e "CREATE DATABASE ${db}"
             ask "$MYSQL_CID" "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
@@ -1797,6 +1797,20 @@ jobs:
           SELFTEST_DB_NAME: selftest_govukdoc
           SELFTEST_WEB_PORT: '9452'
         run: php tools/govuk-documents-selftest.php
+
+      # 🇬🇧 UK government services (D-291, D-292): the Suggest my nation button on
+      #    the Public holidays page. Drives the real page and its handler over HTTP
+      #    against the stand-in: who may press it, the plain reasons it is
+      #    unavailable, the four nations shown as a suggestion only (nothing chosen
+      #    or saved), the postcode found nowhere afterwards, and nine planted
+      #    faults. The stand-in speaks plain HTTP; nothing real was called.
+      #    ⚠️ Not yet a live gate (#754).
+      - name: "Suggest my nation on Public holidays (D-291)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_nationbtn
+          SELFTEST_WEB_PORT: '9453'
+        run: php tools/nation-button-selftest.php
 
       # 🧒 #816 (D-074): the OPTIONAL installation ceiling on how long event
       #    registrations are kept. Drives /admin/settings/registrations, its
