@@ -44,8 +44,12 @@ function row(label, auto, removable) {
         + `<div class="col-4"><input type="number" name="counts[]" class="count-input" min="0" required></div>`
         + `<div class="col-2">${removable ? '<button type="button" class="remove-row">x</button>' : ''}</div></div>`;
 }
+// The page's script also reads the service type box and the Notes box with its hint (the "Other needs Notes" rule),
+// so the made-up page carries them exactly as record.php writes them (S4 below checks the page still does).
+const TYPE_AND_NOTES = `<select name="serviceTypeID" id="serviceTypeID" required><option value="">- select -</option><option value="1">Sabbath School</option><option value="2" data-needs-note="1">Other</option></select>
+<label for="notes">Notes <small id="notesHint">(optional)</small></label><input type="text" name="notes" id="notes">`;
 function fixture(rowsHtml, script) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>f</title></head><body><form>
+    return `<!doctype html><html><head><meta charset="utf-8"><title>f</title></head><body><form>${TYPE_AND_NOTES}
 <button type="button" id="addCountRow">Add Group</button><div id="countRows">${rowsHtml}</div>
 <span id="totalHeadcount">0</span></form><script>${script}</script></body></html>`;
 }
@@ -113,6 +117,7 @@ async function main() {
     // Text checks on the page source.
     check('S1 the new-session first row carries the automatic marker', /data-auto-label="<\?php echo htmlspecialchars\(\$group/.test(source), true);
     check('S2 the running-total bar no longer uses the light-only bg-light', /bg-light[^"]*"[^>]*>\s*<strong>Total Headcount/.test(source), false);
+    check('S4 the page still has the three elements the made-up page copies (type box, Notes box, its hint)', ['id="serviceTypeID"', 'id="notes"', 'id="notesHint"', 'data-needs-note="1"'].map((x) => source.includes(x)), [true, true, true, true]);
     check('S3 the bar uses theme-aware classes', source.includes('bg-body-secondary text-body'), true);
 
     const work = await mkdtemp(path.join(tmpdir(), 'att-label-'));
@@ -183,6 +188,14 @@ async function main() {
         check('D1 a lone saved "Adults" stays Adults', await b.evaluate(LABELS), ['Adults']);
         await b.evaluate(ADD);
         check('D2 adding a row changes nothing', (await b.evaluate(LABELS))[0], 'Adults');
+
+        console.log('E. "Other" makes Notes required (the same script)');
+        await b.goto(`${base}/new`);
+        check('E1 starts optional', await b.evaluate('return [document.getElementById("notes").required, document.getElementById("notesHint").textContent];'), [false, '(optional)']);
+        await b.evaluate('var s = document.getElementById("serviceTypeID"); s.value = "2"; s.dispatchEvent(new Event("change", {bubbles:true}));');
+        check('E2 choosing Other makes Notes required and says so', await b.evaluate('return [document.getElementById("notes").required, document.getElementById("notesHint").textContent];'), [true, '(required)']);
+        await b.evaluate('var s = document.getElementById("serviceTypeID"); s.value = "1"; s.dispatchEvent(new Event("change", {bubbles:true}));');
+        check('E3 choosing another type makes it optional again', await b.evaluate('return document.getElementById("notes").required;'), false);
 
         check('Z not one uncaught exception or console error', b.errors, []);
     } finally {
