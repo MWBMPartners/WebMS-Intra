@@ -404,6 +404,17 @@ final class HolidayCalendar
             }
 
             $categoryId = self::ensureCategory($db, $siteId);
+
+            // 🔁 After a restore that lost the holiday columns, the old holiday
+            //    calendar is still here as an ORDINARY calendar holding the
+            //    organisation's holiday events. Making a second calendar beside it
+            //    would write every holiday twice (the events are identified by
+            //    their calendar), so switching on again TAKES THAT ROW BACK: it is
+            //    given the choice again and its events are updated in place. It is
+            //    found by what it holds (events whose identity begins
+            //    `public-holiday:`) or by its address being a built-in list, never
+            //    by its name, which an administrator may have changed.
+            $orphanId   = self::lostHolidayFeed($db, $siteId);
             $source     = (string) $choice['source'];
             $country    = (string) $choice['country'];
             $region     = $choice['region'];
@@ -413,6 +424,24 @@ final class HolidayCalendar
             $website    = (int) $choice['website'];
             $every      = self::CHECK_EVERY_MINS;
             $name       = 'Public holidays';
+
+            if ($orphanId !== null) {
+                $adopt = $db->prepare(
+                    'UPDATE `tblExternalFeeds` SET `name` = ?, `url` = ?, `fetchEveryMins` = ?, `categoryID` = ?, `audienceLevel` = ?, '
+                    . '`websiteOptIn` = ?, `apiOptOut` = 0, `isActive` = 1, `nextFetchAt` = UTC_TIMESTAMP(), `refreshLeaseUntil` = NULL, '
+                    . '`lastContentHash` = NULL, `consecutiveFailures` = 0, `holidaySource` = ?, `holidayCountry` = ?, `holidayRegion` = ?, '
+                    . '`holidayMapping` = ?, `holidayImportedFor` = NULL, `updatedByID` = ?, `updatedAt` = UTC_TIMESTAMP() '
+                    . 'WHERE `feedID` = ? AND `siteID` = ? AND `holidaySource` IS NULL'
+                );
+                $adopt->bind_param('ssiisissssiii', $name, $url, $every, $categoryId, $audience, $website, $source, $country, $region, $mapping, $userId, $orphanId, $siteId);
+                $adopt->execute();
+                $adopt->close();
+                FeedResolver::resolveFeed($db, $orphanId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+                $db->commit();
+                Logger::activity('PublicHolidaysSwitchedOn', 'Calendar #' . $orphanId . ' (taken back after a restore), ' . $country . ($region !== null ? ' ' . $region : '') . ', ' . $source, $userId);
+
+                return ['ok' => true, 'message' => 'Public holidays are switched on. The earlier holiday calendar was found and taken back, so no date is listed twice.', 'feedId' => $orphanId];
+            }
 
             $stmt = $db->prepare(
                 'INSERT INTO `tblExternalFeeds` (`siteID`, `name`, `url`, `fetchEveryMins`, `timezone`, `categoryID`, '
@@ -454,6 +483,32 @@ final class HolidayCalendar
         );
 
         return ['ok' => true, 'message' => 'Public holidays are switched on.', 'feedId' => $feedId];
+    }
+
+    /**
+     * The organisation's former holiday calendar, now an ordinary calendar
+     * because a restore emptied the holiday columns, or null. Read inside the
+     * caller's transaction with the rows locked.
+     */
+    private static function lostHolidayFeed(\mysqli $db, int $siteId): ?int
+    {
+        $stmt = $db->prepare(
+            'SELECT f.`feedID`, f.`url`, '
+            . '(SELECT COUNT(*) FROM `tblEvents` e WHERE e.`externalFeedID` = f.`feedID` AND e.`siteID` = f.`siteID` '
+            . "AND e.`externalUid` LIKE 'public-holiday:%') AS held "
+            . 'FROM `tblExternalFeeds` f WHERE f.`siteID` = ? AND f.`holidaySource` IS NULL ORDER BY f.`feedID` FOR UPDATE'
+        );
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        foreach ($rows as $row) {
+            if ((int) $row['held'] > 0 || HolidaySources::isBuiltInAddress((string) $row['url']) === true) {
+                return (int) $row['feedID'];
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -818,6 +818,31 @@ hs_ok('B9e columns lost in a restore: it fails safely, keeps the events, names t
     $r['outcome'] === 'failed' && str_contains($r['message'], 'Switch public holidays on again') && count(hs_requests()) === $before
     && (int) hs_q("SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0", 'i', [$feedB])[0]['n'] === 1, $r['message']);
 
+// F8: switching on again after that loss takes the old calendar BACK instead of making a second one beside it (which wrote every holiday twice).
+$feedsB = static fn (): int => (int) hs_q('SELECT COUNT(*) AS n FROM tblExternalFeeds WHERE siteID = ?', 'i', [SITE_B])[0]['n'];
+$feedsBBefore = $feedsB();
+$again = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot);
+hs_ok('B9e2 switching on again after a restore took the old calendar back: same calendar number, no second row, its event kept',
+    $again['ok'] === true && ($again['feedId'] ?? 0) === $feedB && $feedsB() === $feedsBBefore
+    && hs_q('SELECT holidaySource AS s FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedB])[0]['s'] === 'uk-official'
+    && (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0', 'i', [$feedB])[0]['n'] === 1
+    && str_contains((string) $again['message'], 'taken back'), hs_j($again));
+hs_ok('B9e3 ...and a second press is still refused as already on', HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot)['ok'] === false);
+// The same loss for an official-address calendar, found by what it holds (its address is the administrator's own, so it proves nothing).
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, url = 'https://official.example.org/x.ics' WHERE feedID = " . $feedB);
+$mysqli->query("UPDATE tblEvents SET externalUid = 'public-holiday:" . $year . "-01-01:1' WHERE externalFeedID = " . $feedB);
+$feedsBBefore = $feedsB();
+$again = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot);
+hs_ok('B9e4 a lost holiday calendar with an address of its own is found by the holiday events it holds', $again['ok'] === true && ($again['feedId'] ?? 0) === $feedB && $feedsB() === $feedsBBefore, hs_j($again));
+// An unrelated ordinary calendar of the organisation is never taken.
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, url = 'https://plain.example.org/p.ics' WHERE feedID = " . $feedB);
+$mysqli->query("UPDATE tblEvents SET externalUid = 'plain-uid' WHERE externalFeedID = " . $feedB);
+$feedsBBefore = $feedsB();
+$fresh = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot);
+hs_ok('B9e5 an ordinary calendar that holds no holiday events and has no built-in address is left alone: a new calendar is made', $fresh['ok'] === true && ($fresh['feedId'] ?? 0) !== $feedB && $feedsB() === $feedsBBefore + 1, hs_j($fresh));
+$mysqli->query('DELETE FROM tblExternalFeeds WHERE feedID = ' . (int) ($fresh['feedId'] ?? 0));
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, url = '" . HolidaySources::UK_URL . "' WHERE feedID = " . $feedB);
+
 // The importer and the page code before the migration: drop the columns, run, put them back.
 $mysqli->query('ALTER TABLE tblExternalFeeds DROP INDEX uq_feed_holiday_slot');
 foreach (['holidaySlot', 'holidayImportedFor', 'holidayMapping', 'holidayRegion', 'holidayCountry', 'holidaySource'] as $col) {
