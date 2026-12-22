@@ -29,7 +29,7 @@ final class CleanExample
     {
         // Text is only text: none of these is a call or a variable.
         $this->lines[] = 'the words getenv( and $_SERVER and global $x inside single quotes';
-        $this->lines[] = "a new line\n and a name in double quotes: {$this->fetcher::class}";
+        $this->lines[] = "a new line\n and a name in double quotes: {$this->lines[0]}";
         self::$kept ??= new \WeakMap();
     }
 
