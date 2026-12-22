@@ -311,7 +311,9 @@ service-plans-access|tools/service-plans-access-selftest.php|selftest_servicepla
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
 attendance-record|tools/attendance-record-selftest.php|selftest_attendrecord|SELFTEST_WEB_PORT=9175
 attendance-short-codes|tools/attendance-short-codes-selftest.php|selftest_attshort|SELFTEST_WEB_PORT=9185
+attendance-types-page|tools/attendance-types-page-selftest.php|selftest_atttypes|SELFTEST_WEB_PORT=9187
 attendance-classes|tools/attendance-classes-selftest.php|selftest_attclasses|
+attendance-list-filter|tools/attendance-list-filter-selftest.php|selftest_attlistfilter|SELFTEST_WEB_PORT=9187
 attendance-report-figures|tools/attendance-report-figures-selftest.php|selftest_attreport|
 attendance-report-page|tools/attendance-report-selftest.php|selftest_attrpage|SELFTEST_WEB_PORT=9693
 attendance-report-pdf|tools/attendance-report-pdf-selftest.php|selftest_attpdf|SELFTEST_WEB_PORT=9151

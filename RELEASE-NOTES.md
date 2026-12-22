@@ -56,6 +56,9 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Attendance, Manage Types: service types now show as a tree nested as deep as you need, and you can rename, re-order, move and switch off a type or class at any level, set its short code, age group, whether counts are split by who, and (for a type with classes) whether it is recorded as one session or a session per class. Attendance already recorded is never changed.
+
+- Attendance list: the Service Type filter now shows every type and class as an indented tree. Choosing a type shows its own sessions and those of every class under it; choosing a class shows only that class, including sessions that recorded a figure for it.
 - Attendance reports: the Reports page now draws charts you can hover over and switch between (bar, line, area, stacked, pie, doughnut), lets you choose any dates, group by month, week or service type, break down by class or age group, and compare two periods. Service types are listed as a tree with subtotals. New buttons give a spreadsheet of the totals and a PDF report with its charts. The PDF report has a format picker and uses the dates chosen on the page; administrators can design new layouts and try each one under "Report formats". Notes typed when sessions were recorded are never included.
 - New help page "Attendance Reports" in the Help Centre.
 - Reports: the report builder's chart now loads from a copy of Chart.js kept with the portal (version 4.6.3), so no outside website is asked for it any more.
