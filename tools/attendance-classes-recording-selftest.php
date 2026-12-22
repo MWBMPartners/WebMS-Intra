@@ -1421,11 +1421,72 @@ $qScenarioStoredFields = static function () use ($qD, $post, $db, $editPage, $se
     ];
 };
 
+/** Choosing "no event" really removes a record's link: with one editor, after a refused save, after a stale refusal, and when the event was deleted. */
+$qScenarioEventRemove = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $db, $qEvent, $freshToken): array {
+    $stored = static fn (int $s): int => (int) $db->query("SELECT COALESCE(eventID, 0) FROM tblAttendanceSessions WHERE sessionID = {$s}")->fetch_row()[0];
+    $link = static function () use ($qD, $base, $post, $lastSession, $db, $qEvent): array {
+        static $n = 0;
+        $n++;
+        $ev = $qEvent(-3);
+        $post($base($qD('08-0' . $n)));
+        $s = $lastSession('ss');
+        $db->query("UPDATE tblAttendanceSessions SET eventID = {$ev} WHERE sessionID = {$s}");
+        return [$s, $ev];
+    };
+    $out = [];
+    // One editor, choose none, save.
+    [$s, $ev] = $link();
+    $f = $serialiseForm($editPage($s));
+    $out['one editor: the linked event is drawn selected first'] = ($f['eventID'] ?? '') === (string) $ev;
+    $f['eventID'] = '';
+    $f['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $f);
+    $out['one editor: choosing none removes the link'] = $stored($s) === 0;
+    // A refused save in between (no date), then none again.
+    [$s, $ev] = $link();
+    $f = $serialiseForm($editPage($s));
+    $f['eventID'] = '';
+    $f['sessionDate'] = '';
+    $f['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $f);
+    $out['refused save: nothing changes, the link is still there'] = $stored($s) === $ev;
+    $g = $serialiseForm($editPage($s));
+    $g['eventID'] = '';
+    $g['sessionDate'] = $qD('08-20');
+    $g['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $g);
+    $out['after a refused save: choosing none removes the link'] = $stored($s) === 0;
+    // Somebody else saved first (stale refusal), then none again on the page shown.
+    [$s, $ev] = $link();
+    $a = $serialiseForm($editPage($s));
+    $b = $serialiseForm($editPage($s));
+    $b['notes'] = 'from B';
+    $http('POST', '/attendance/record/save', $b);
+    $a['eventID'] = '';
+    $a['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $a);
+    $out['stale refusal: the link is still there'] = $stored($s) === $ev;
+    $c = $serialiseForm($editPage($s));
+    $c['eventID'] = '';
+    $c['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $c);
+    $out['after a stale refusal: choosing none removes the link'] = $stored($s) === 0;
+    // The event was deleted: the next save drops the link.
+    [$s, $ev] = $link();
+    $db->query("UPDATE tblEvents SET isDeleted = 1 WHERE eventID = {$ev}");
+    $d = $serialiseForm($editPage($s));
+    $d['notes'] = 'event is gone';
+    $d['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $d);
+    $out['a deleted event: the next save drops the link'] = $stored($s) === 0;
+    return $out;
+};
+
 $qScenarios = [
     'back' => $qScenarioBackAgain, 'refused' => $qScenarioRefusedOnce, 'member' => $qScenarioMember,
     'up' => $qScenarioMoveUp, 'kinds' => $qScenarioKinds, 'api' => $qScenarioApiMove,
     'twotab' => $qScenarioTwoEditors, 'emptied' => $qScenarioEmptied, 'storedtype' => $qScenarioStoredType, 'notice' => $qScenarioNotice,
-    'eventlink' => $qScenarioEventLink, 'noticetrue' => $qScenarioNoticeTrue, 'noversion' => $qScenarioNoVersion, 'fields' => $qScenarioStoredFields,
+    'eventlink' => $qScenarioEventLink, 'noticetrue' => $qScenarioNoticeTrue, 'noversion' => $qScenarioNoVersion, 'fields' => $qScenarioStoredFields, 'eventremove' => $qScenarioEventRemove,
 ];
 echo "Q. Round 3 findings: a refused form never drops a count, and the answers match D-109\n";
 $qGood = [];
@@ -1479,6 +1540,8 @@ $qPlants = [
         "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$editSession['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$old['eventID'], 'notes' => \$editSession['notes']] : (\$editSession ?? []);", 'fields'],
     'Q-P15e the stale page shows the older page\'s notes' => ['_apps/attendance/record.php',
         "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$editSession['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$editSession['eventID'], 'notes' => \$old['notes']] : (\$editSession ?? []);", 'fields'],
+    'Q-P16 saving with no event leaves the old link in place' => ['_apps/attendance/record/save.php',
+        "serviceTypeID = ?, eventID = ?, sessionDate = ?, sessionTime = ?, notes = ?, updatedByID = ? '", "serviceTypeID = ?, eventID = COALESCE(?, eventID), sessionDate = ?, sessionTime = ?, notes = ?, updatedByID = ? '", 'eventremove'],
     'Q-P15a the stale page shows the older page\'s serviceTypeID' => ['_apps/attendance/record.php',
         "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$old['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$editSession['eventID'], 'notes' => \$editSession['notes']] : (\$editSession ?? []);", 'fields'],
 ];
@@ -1508,7 +1571,7 @@ foreach ($qScenarios as $key => $fn) {
     $qRun++;
     $again[$key] = in_array(false, $fn(), true) === false;
 }
-check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true, 'twotab' => true, 'emptied' => true, 'storedtype' => true, 'notice' => true, 'eventlink' => true, 'noticetrue' => true, 'noversion' => true, 'fields' => true]);
+check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true, 'twotab' => true, 'emptied' => true, 'storedtype' => true, 'notice' => true, 'eventlink' => true, 'noticetrue' => true, 'noversion' => true, 'fields' => true, 'eventremove' => true]);
 
 // Source-text pins for what one worker cannot reach by timing (two requests never overlap here).
 $recSrc = (string) file_get_contents($repo . $sep . 'web' . $sep . '_apps' . $sep . 'attendance' . $sep . 'record.php');
