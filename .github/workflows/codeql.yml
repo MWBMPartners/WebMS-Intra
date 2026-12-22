@@ -57,7 +57,7 @@ jobs:
           fetch-depth: 1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4.39.6
+        uses: github/codeql-action/init@v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
@@ -70,7 +70,7 @@ jobs:
         id: analyze
         # Code Security is on (14-16 December 2026, D-232), so an upload that
         # is refused now fails this check and is not hidden.
-        uses: github/codeql-action/analyze@v4.39.6
+        uses: github/codeql-action/analyze@v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
           output: codeql-results
