@@ -225,6 +225,9 @@ final class GovUkDocuments
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
         $path = $row === null ? null : DocumentLinks::govUkPathOf((string) $row['linkUrl']);
+        if ($row !== null && $path === null && str_contains((string) $row['linkUrl'], '?') === true) {
+            return ['ok' => false, 'sentence' => 'This address has a query part (after the ?), so it cannot be checked. Add the page again without it.', 'state' => ''];
+        }
         if ($row === null || $path === null) {
             return ['ok' => false, 'sentence' => 'That is not a GOV.UK page in this library, so nothing was checked.', 'state' => ''];
         }

@@ -224,6 +224,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 $isLink      = $isPasted === true || $isAccountLink === true;
                 $linkOpenUrl = $isPasted === true ? DocumentLinks::openAddress($doc['linkUrl'] ?? null) : null;
                 $isGovUk     = $isPasted === true && ($doc['linkService'] ?? '') === 'govuk';
+                // 🇬🇧 A pasted GOV.UK address with a query part (after ?) cannot be checked, so it gets no check button.
+                $govUkCheckable = $isGovUk === true && DocumentLinks::govUkPathOf($doc['linkUrl'] ?? null) !== null;
                 $openNote    = $isGovUk === true ? DocumentLinks::GOVUK_NOTE : DocumentLinks::ACCESS_NOTE;
                 if ($isPasted === true) {
                     $fileIcon = DocumentLinks::icon($doc['linkService'] ?? null);
@@ -281,7 +283,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>" aria-hidden="true"></i>
                         </a>
                         <?php endif; ?>
-                        <?php if ($isGovUk === true && App::isAdmin() === true): ?>
+                        <?php if ($govUkCheckable === true && App::isAdmin() === true): ?>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/govuk/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">

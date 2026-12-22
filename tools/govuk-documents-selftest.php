@@ -493,6 +493,38 @@ function gdChecks(): array
     }
     $on('G04 the host is matched whole: the class itself says govuk for www.gov.uk and nothing for any look-alike', $bad === [], implode(' ', $bad));
 
+    // ---- G2. hostile words in a stored GOV.UK page are shown as text; an address with a query part cannot be checked ----
+    q("DELETE FROM `tblDocuments` WHERE `title` LIKE 'Selftest GDoc hostile%' OR `title` = 'Selftest GDoc query'");
+    $hostileTitle = "Selftest GDoc hostile <script>alert(1)</script><img src=x onerror=alert(2)>\u{200F}";
+    $hostileDesc  = "Words <script>alert(3)</script><img src=y onerror=alert(4)>\u{200F}";
+    q("INSERT INTO `tblDocuments` (`siteID`, `kind`, `linkUrl`, `linkService`, `sourceState`, `title`, `description`, `fileName`, `filePath`, `fileSize`) VALUES (1, 'link', 'https://www.gov.uk/guidance/hostile', 'govuk', 'live', ?, ?, '', '', 0)", 'ss', [$hostileTitle, $hostileDesc]);
+    q("INSERT INTO `tblDocuments` (`siteID`, `kind`, `linkUrl`, `linkService`, `title`, `description`, `fileName`, `filePath`, `fileSize`) VALUES (1, 'link', 'https://www.gov.uk/guidance/with-query?x=1', 'govuk', 'Selftest GDoc query', '', '', '', 0)");
+    $queryId = (int) q('SELECT LAST_INSERT_ID() AS i')[0]['i'];
+    $badShown = [];
+    foreach (['admin1', 'member'] as $viewer) {
+        $page = req($who[$viewer]['jar'], 'GET', '/documents')['body'];
+        $raw  = str_contains($page, '<script>alert(1)</script>') || str_contains($page, '<script>alert(3)</script>') || str_contains($page, '<img src=x') || str_contains($page, '<img src=y');
+        $esc  = str_contains($page, '&lt;script&gt;alert(1)&lt;/script&gt;') && str_contains($page, '&lt;img src=x onerror=alert(2)&gt;') && str_contains($page, '&lt;script&gt;alert(3)&lt;/script&gt;');
+        if ($raw === true || $esc !== true) {
+            $badShown[] = $viewer;
+        }
+    }
+    $on('G05 a GOV.UK title and description holding <script>, <img onerror> and a right-to-left mark are shown on the library page as escaped text, to an administrator and to a member', $badShown === [], implode(' ', $badShown));
+    $adminPage = req($who['admin1']['jar'], 'GET', '/documents')['body'];
+    preg_match_all('~<form[^>]*documents/govuk/recheck[^>]*>(.*?)</form>~s', $adminPage, $forms);
+    $buttonIds = [];
+    foreach ($forms[1] as $inner) {
+        if (preg_match('~name="documentID" value="(\d+)"~', $inner, $m) === 1) {
+            $buttonIds[] = (int) $m[1];
+        }
+    }
+    $on('G06 a GOV.UK address with a query part (after ?) gets no "Check for changes" button, while the other GOV.UK pages still do', in_array($queryId, $buttonIds, true) === false && count($buttonIds) >= 1, json_encode($buttonIds));
+    svReset();
+    $gq = post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $queryId]);
+    $on('G07 pressing check on it by a hand-made post says truthfully that the address has a query part, asks GOV.UK nothing and changes nothing',
+        noAsk() && str_contains(followed('admin1', $gq), 'query part') === true && q('SELECT `sourceCheckedAtUtc` AS c FROM `tblDocuments` WHERE `documentID` = ?', 'i', [$queryId])[0]['c'] === null);
+    q("DELETE FROM `tblDocuments` WHERE `title` LIKE 'Selftest GDoc hostile%' OR `title` = 'Selftest GDoc query'");
+
     // ---- H. the API ----
     svReset();
     $api = req($who['admin1']['jar'], 'GET', '/api/documents/list?limit=50');
@@ -596,6 +628,14 @@ gdPlant('P11 a search hit that leaves GOV.UK is shown', '_core/ukgov/src/GovUkSe
     "if (GovUkPath::isSafe(\$hit['link'] ?? null) !== true || \$title === '') {", "if (\$title === '') {", ['C06']);
 gdPlant('P12 the same page can be added twice', '_core/GovUkDocuments.php',
     'if (self::existing($db, $siteId, $address) !== null) {', 'if (false) {', ['D08']);
+gdPlant('P14 the library prints a GOV.UK title without escaping', '_apps/documents/index.php',
+    '<strong><?php echo htmlspecialchars($doc[\'title\'], ENT_QUOTES, \'UTF-8\'); ?></strong>', '<strong><?php echo $doc[\'title\']; ?></strong>', ['G05']);
+gdPlant('P15 the library prints a GOV.UK description without escaping', '_apps/documents/index.php',
+    '<small class="text-muted"><?php echo htmlspecialchars($doc[\'description\'], ENT_QUOTES, \'UTF-8\'); ?></small>', '<small class="text-muted"><?php echo $doc[\'description\']; ?></small>', ['G05']);
+gdPlant('P16 an address with a query part is offered the check button', '_apps/documents/index.php',
+    '$govUkCheckable = $isGovUk === true && DocumentLinks::govUkPathOf($doc[\'linkUrl\'] ?? null) !== null;', '$govUkCheckable = $isGovUk === true;', ['G06']);
+gdPlant('P17 the query-part answer is the untrue old one', '_core/GovUkDocuments.php',
+    "str_contains((string) \$row['linkUrl'], '?') === true) {", 'false) {', ['G07']);
 gdPlant('P13 the typed words go into the activity record', '_apps/documents/govuk/index.php',
     "'Searched GOV.UK for a page to add: ' . (\$outcome === null ? 'not-allowed' : \$outcome->word)", "'Searched GOV.UK for ' . \$words . ': ' . (\$outcome === null ? 'not-allowed' : \$outcome->word)", ['I01']);
 
