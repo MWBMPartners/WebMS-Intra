@@ -125,12 +125,12 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
     <h3 class="h5">Ordnance Survey</h3>
     <ul>
         <li><strong>Ordnance Survey Names.</strong> Says which nation a postcode is in. It needs a key, which Ordnance Survey says is
-            free. It covers Great Britain only, so a Northern Ireland postcode is never sent to it.</li>
+            free. It covers Great Britain only, so a Northern Ireland (BT) postcode is never sent to it: the portal knows that one from its first letters and asks nobody.</li>
         <li><strong>Ordnance Survey Places.</strong> The same question, asked of Ordnance Survey's address service, which <strong>costs money for every
-            request</strong> (see below). It is asked only if the free one found nothing.</li>
+            request</strong> (see below). It is asked only if the free one found nothing, or if the free one is not switched on. If the free one fails, that failure is reported and the paid one is not asked in its place.</li>
         <li>Both are used by the <em>Suggest my nation</em> button on the public holidays page (Admin, Calendar, Public holidays), shown beside
             the UK government's list. An administrator types the organisation's postcode and presses the button; the portal asks the free service
-            first and the paid one only if the free one found nothing, then shows England, Scotland, Wales or Northern Ireland as a
+            first and the paid one only if the free one found nothing or is not switched on, then shows England, Scotland, Wales or Northern Ireland as a
             <strong>suggestion only</strong>. Nothing is chosen or saved for you: you still pick the nation yourself and confirm it. The button says why
             it cannot be used when the services are off, withheld, have no key, or today's limit is used up. The postcode is not kept anywhere,
             and the record of the press says only that a suggestion was asked for.</li>
@@ -164,8 +164,7 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
         <li><strong>Cost and limit.</strong> At the time this was written Ordnance Survey charged about 3p for each Places request plus VAT, and its free
             allowance did not cover it. Check Ordnance Survey's own pricing page; the card names the price and its date. The portal therefore asks Places
             only when somebody presses a button, never in the background, and at most <strong>20 times a day for each organisation</strong>. A request that fails
-            still counts, because Ordnance Survey may still charge for it. The count is not exact if two people press in the same moment, so a few more than
-            20 can get through.</li>
+            still counts, because Ordnance Survey may still charge for it. The count is exact even if two people press in the same moment.</li>
     </ul>
 </div>
 

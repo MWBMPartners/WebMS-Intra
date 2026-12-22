@@ -31,8 +31,8 @@
  *     organisation (the owner, 22 December 2026). The count is taken before the
  *     request and a failed request still counts, because Ordnance Survey may
  *     still charge. It is a count, not a priced spend, so `ProviderSpend` is
- *     not touched. The count is not exact when two presses arrive in the same
- *     moment; a few more than 20 could then get through.
+ *     not touched. The count is taken under a lock, so it is exact even when two
+ *     presses arrive in the same moment (check round 2, F4).
  *
  * WHAT IS NEVER KEPT OR SHOWN: the key, the postcode asked about, the words
  * searched for, an address, or a full answer. The pages show a sentence from the
@@ -313,7 +313,9 @@ final class UkGovServices
     /**
      * Which nation is a postcode in? OS Names first (free); OS Places only when it
      * is on, has the organisation's own key (or a shared one) and is within today's
-     * limit, and Names found nothing. Null when neither service may be used.
+     * limit, and Names was not used or answered but found nothing (a Names failure is
+     * reported as it is, never answered by the paid service). A BT postcode is
+     * Northern Ireland from its letters and nobody is asked. Null when neither service may be used.
      * Only the postcode leaves the portal, and only a full UK postcode.
      *
      * @return Outcome|null on success `['nation' => <a Nation word>]` (or with a count from Places)
@@ -323,14 +325,33 @@ final class UkGovServices
         if (Postcode::normalise($postcode) === null) {
             return Outcome::failed(Outcome::NOT_VALID);
         }
-        $result = null;
+        // 🇬🇧 A BT postcode is Northern Ireland from its letters alone. Ordnance Survey Names covers
+        //    Great Britain only, so asking it (or the paid Places service) would send a postcode out
+        //    for nothing and could cost money (check round 2, F1). Nobody is asked.
+        if (Postcode::area($postcode) === 'BT') {
+            return Outcome::success(['nation' => Nation::NORTHERN_IRELAND]);
+        }
+        // The free service first. `$namesAnswered` is true only when it really gave an answer
+        // (including "found nothing"); a refusal, a failure or a missing key is NOT "found nothing".
+        $result        = null;
+        $namesAnswered = false;
         if (self::whyNotAllowed($db, $siteId, 'osNames') === null) {
-            $key    = self::keyFor($db, $siteId, 'osNames');
-            $result = $key === null ? Outcome::failed(Outcome::NO_KEY) : (new OsNames(self::fetcher($db)))->nationOf($postcode, $key);
+            $key = self::keyFor($db, $siteId, 'osNames');
+            if ($key !== null) {
+                $result        = (new OsNames(self::fetcher($db)))->nationOf($postcode, $key);
+                $namesAnswered = true;
+            }
             unset($key);
-            if ($result->ok === true && is_array($result->data) === true && ($result->data['nation'] ?? Nation::NONE) !== Nation::NONE) {
+            if ($result !== null && $result->ok === true && is_array($result->data) === true && ($result->data['nation'] ?? Nation::NONE) !== Nation::NONE) {
                 return $result;
             }
+        }
+        // 💷 The paid service is asked ONLY when the free one was not used, or used and found nothing.
+        //    If the free one FAILED (key refused, no answer) its failure is the answer: the paid
+        //    one is not asked in its place (check round 2, F3; the owner's rule is "only if the
+        //    free one found nothing").
+        if ($namesAnswered === true && ($result === null || $result->ok !== true)) {
+            return $result;
         }
         if (self::whyNotAllowed($db, $siteId, 'osPlaces') === null) {
             $key = self::keyFor($db, $siteId, 'osPlaces');
@@ -338,7 +359,8 @@ final class UkGovServices
                 return $result ?? Outcome::failed(Outcome::NO_KEY);
             }
             if (self::takePlacesLook($db, $siteId) !== true) {
-                return $result ?? Outcome::failed(Outcome::TOO_MANY);
+                // Always the limit's own words, even when the free service found nothing (F2).
+                return Outcome::failed(Outcome::TOO_MANY);
             }
 
             return (new OsPlaces(self::fetcher($db)))->nationOf($postcode, $key);

@@ -758,7 +758,7 @@ ukPlant('P12 the page prints the key owner\'s key', '_apps/admin/integrations/uk
     "\$facts[] = ['Key', \$ownerWords[\$owner]];", "\$facts[] = ['Key', \$ownerWords[\$owner] . ' ' . (string) \\Portal\\Core\\OsKey::keyFor(\$db, \$siteId)];", ['F01']);
 
 ukPlant('P13 the daily limit is dropped from nationForPostcode() only', '_core/UkGovServices.php',
-    "if (self::takePlacesLook(\$db, \$siteId) !== true) {\n                return \$result ?? Outcome::failed(Outcome::TOO_MANY);", "if (false) {\n                return \$result ?? Outcome::failed(Outcome::TOO_MANY);", ['J13'], ['D10']);
+    "if (self::takePlacesLook(\$db, \$siteId) !== true) {\n                // Always the limit's own words, even when the free service found nothing (F2).\n                return Outcome::failed(Outcome::TOO_MANY);", "if (false) {\n                return Outcome::failed(Outcome::TOO_MANY);", ['J13'], ['D10']);
 ukPlant('P14 nationForPostcode() ignores whether OS Places is on or withheld', '_core/UkGovServices.php',
     "if (self::whyNotAllowed(\$db, \$siteId, 'osPlaces') === null) {", 'if (true) {', ['J14', 'J15']);
 ukPlant('P15 Try it works while the service is switched off', '_core/UkGovServices.php',

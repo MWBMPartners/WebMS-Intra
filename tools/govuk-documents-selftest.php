@@ -464,6 +464,23 @@ function gdChecks(): array
     post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
     $on('E13 the limit is this organisation\'s own and a rolling day: another organisation\'s count is untouched, and rows over a day old do not count (a check goes through again)',
         $rows('ukgov:govukrecheck:' . $siteTwo) === 0 && count(svLog()) === 1);
+    // E14 (check round 2, F6): the OTHER organisation presses, as itself, while organisation 1's day is used up.
+    //     Its check must go through and be counted under ITS OWN number; organisation 1's count must not move.
+    q('DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE \'ukgov:govukrecheck:%\'');
+    svReset();
+    svServe(contentName(GD_PATH), contentBody(GD_PATH));
+    post('admin2', GD_PAGE . '/save', ['path' => GD_PATH]);
+    $twoDoc = q("SELECT `documentID` FROM `tblDocuments` WHERE `siteID` = ? AND `linkService` = 'govuk' AND `isDeleted` = 0", 'i', [$siteTwo]);
+    for ($i = 0; $i < 200; $i++) {
+        q('INSERT INTO `tblApiRateLimits` (`bucket`, `hitAt`) VALUES (?, UTC_TIMESTAMP())', 's', [$bucket]);
+    }
+    svReset();
+    svServe(contentName(GD_PATH), contentBody(GD_PATH));
+    if ($twoDoc !== []) {
+        post('admin2', GD_PAGE . '/recheck', ['documentID' => (string) $twoDoc[0]['documentID']]);
+    }
+    $on('E14 another organisation\'s check, while organisation 1\'s day is used up, goes through (premise: it has its own page) and is counted under its OWN number; organisation 1\'s count does not move',
+        $twoDoc !== [] && count(svLog()) === 1 && $rows('ukgov:govukrecheck:' . $siteTwo) === 1 && $rows($bucket) === 200, 'docs=' . count($twoDoc) . ' requests=' . count(svLog()) . ' own=' . $rows('ukgov:govukrecheck:' . $siteTwo));
     q('DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE \'ukgov:govukrecheck:%\'');
     svReset();
 
@@ -669,6 +686,8 @@ gdPlant('P18 the day\'s limit on checks is not asked', '_core/GovUkDocuments.php
     'if (UkGovServices::takeGovUkRecheck($db, $siteId) !== true) {', 'if (false) {', ['E12']);
 gdPlant('P19 every organisation shares one count', '_core/UkGovServices.php',
     "'ukgov:govukrecheck:' . \$siteId,", "'ukgov:govukrecheck:0',", ['E11']);
+gdPlant('P21 every organisation shares organisation 1\'s count', '_core/UkGovServices.php',
+    "'ukgov:govukrecheck:' . \$siteId,", "'ukgov:govukrecheck:1',", ['E14']);
 gdPlant('P20 the count is taken but the limit is never reached', '_core/UkGovServices.php',
     'self::GOVUK_RECHECKS_PER_DAY);', '99999999);', ['E12']);
 gdPlant('P13 the typed words go into the activity record', '_apps/documents/govuk/index.php',

@@ -340,7 +340,7 @@ function nbChecks(bool $full = true): array
     nbReset();
     nbPress('admin1', 'osNames', 'enable');
     nbKey('admin1', 'own', 'save', $KEY1);
-    $cases = ['England' => ['SW1A 2AA', 'England'], 'Scotland' => ['EH1 1YZ', 'Scotland'], 'Wales' => [NB_PC, 'Wales'], 'Northern Ireland' => ['BT1 1AA', 'Northern Ireland']];
+    $cases = ['Northern Ireland' => ['BT1 1AA', 'Northern Ireland'], 'England' => ['SW1A 2AA', 'England'], 'Scotland' => ['EH1 1YZ', 'Scotland'], 'Wales' => [NB_PC, 'Wales']];
     $okAll = [];
     foreach ($cases as $nation => [$postcode, $country]) {
         svReset();
@@ -348,11 +348,11 @@ function nbChecks(bool $full = true): array
         $before = nbCounts();
         $s = nbSuggest('admin1', $postcode);
         $okAll[$nation] = preg_match('#data-nation-answer="found".*?Suggestion: <strong>' . preg_quote($nation, '#') . '</strong>#s', $s['page']['body']) === 1
-            && count(svLog('search_names_v1_find')) === 1 && nbCounts() === $before
+            && count(svLog('search_names_v1_find')) === ($nation === 'Northern Ireland' ? 0 : 1) && nbCounts() === $before
             && preg_match('#<option value="[^"]+" selected#', (string) preg_replace('#<select[^>]*id="hol-country".*?</select>#s', '', $s['page']['body'])) === 0
             && str_contains($s['page']['body'], 'nothing has been chosen or saved') === true;
     }
-    $on('C01 each of the four nations is shown as a suggestion, with one request each, and nothing is chosen or saved (no setting, calendar, event or selected box)',
+    $on('C01 each of the four nations is shown as a suggestion, with one request each (none for Northern Ireland, known from the letters BT), and nothing is chosen or saved (no setting, calendar, event or selected box)',
         in_array(false, $okAll, true) === false && count($okAll) === 4, json_encode($okAll));
     $on('C02 a second look at the page does not show the suggestion again (it is shown once)', str_contains(req($who['admin1']['jar'], 'GET', NB_PAGE)['body'], 'data-nation-answer=') === false);
     $on('C03 the request carried only the postcode and the key, and no cookie or sign-in header',
@@ -445,6 +445,81 @@ function nbChecks(bool $full = true): array
         str_contains(nbWords($pageHtml), 'Only the postcode is sent, to Ordnance Survey') === true && str_contains($pageHtml, 'postcode of that home') === true
         && str_contains(nbWords($pageHtml), 'small charge from Ordnance Survey') === true && str_contains(nbWords($pageHtml), 'you still choose and confirm the nation') === true);
 
+    // ---- H. check round 2 (F1, F2, F3, F5, F6) ----
+    // F1: a BT postcode is Northern Ireland from its letters: nobody is asked, nothing counted, even with BOTH services on.
+    nbReset();
+    nbPress('admin1', 'osNames', 'enable');
+    nbPress('admin1', 'osPlaces', 'enable');
+    nbKey('admin1', 'own', 'save', $KEY1);
+    svServe('search_names_v1_find', namesAnswer('BT1 5GS', 'Northern Ireland'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    $bt = nbSuggest('admin1', 'BT1 5GS');
+    $on('H01 a Northern Ireland (BT) postcode is answered from its letters: nobody is asked and no Places look-up is counted',
+        svLog() === [] && preg_match('#data-nation-answer="found".*?Suggestion: <strong>Northern Ireland</strong>#s', $bt['page']['body']) === 1
+        && (int) q("SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` LIKE 'ukgov:osplaces:%'")[0]['n'] === 0, nbWords($bt['page']['body']));
+
+    // F2: both on, today's twenty used, Names found nothing: the page says the limit is reached, not "does not know".
+    nbReset();
+    nbPress('admin1', 'osNames', 'enable');
+    nbPress('admin1', 'osPlaces', 'enable');
+    nbKey('admin1', 'own', 'save', $KEY1);
+    for ($i = 0; $i < 20; $i++) {
+        q('INSERT INTO `tblApiRateLimits` (`bucket`, `hitAt`) VALUES (?, UTC_TIMESTAMP())', 's', ['ukgov:osplaces:1']);
+    }
+    svServe('search_names_v1_find', fixture('os-names-none'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    $lm = nbSuggest('admin1', NB_PC);
+    $lmWords = nbWords($lm['page']['body']);
+    $on('H02 with both services on, Names finding nothing and today\'s twenty Places look-ups used, the page says the limit is reached (not "does not know") and Places is not asked',
+        str_contains($lmWords, '20 Ordnance Survey Places look-ups for today') === true && str_contains($lmWords, 'does not know that postcode') === false
+        && svLog('search_places_v1_postcode') === [], substr($lmWords, (int) strpos($lmWords, 'No suggestion'), 200));
+
+    // F3: the paid service is asked only when the free one found nothing (or is not on), never when the free one FAILED.
+    nbReset();
+    nbPress('admin1', 'osNames', 'enable');
+    nbPress('admin1', 'osPlaces', 'enable');
+    nbKey('admin1', 'own', 'save', $KEY1);
+    svServe('search_names_v1_find', '', 401);
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    $fail = nbSuggest('admin1', 'SW1A 2AA');
+    $failedCount = (int) q("SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` = 'ukgov:osplaces:1'")[0]['n'];
+    $on('H03 when the free service FAILS (key refused) the paid one is not asked in its place and no look-up is counted',
+        svLog('search_places_v1_postcode') === [] && $failedCount === 0 && str_contains(nbWords($fail['page']['body']), 'refused the key') === true, nbWords($fail['page']['body']));
+    svReset();
+    svServe('search_names_v1_find', fixture('os-names-none'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    nbSuggest('admin1', 'SW1A 2AA');
+    $on('H04 when the free service answers but finds nothing, the paid one IS asked, once, and is counted', count(svLog('search_places_v1_postcode')) === 1
+        && (int) q("SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` = 'ukgov:osplaces:1'")[0]['n'] === 1);
+
+    // F5: Enter in a text box presses the FIRST submit button of the form, which must stay "Show me the dates".
+    $formHtml = (string) (preg_match('#<form[^>]*id="holidays-form".*?</form>#s', $pageHtml, $fm) === 1 ? $fm[0] : '');
+    $firstSubmit = preg_match('#<button[^>]*type="submit"[^>]*>#', $formHtml, $fb) === 1 ? $fb[0] : '';
+    $on('H05 the first submit button in the form (the one the Enter key presses) is "Show me the dates", not "Suggest my nation"',
+        $formHtml !== '' && str_contains($firstSubmit, 'value="preview"') === true && str_contains($firstSubmit, 'suggest-nation') === false, $firstSubmit);
+
+    // F6a: a COMPLETE, valid form posted WITH this button saves nothing at all, holidays off.
+    nbReset();
+    nbPress('admin1', 'osNames', 'enable');
+    nbKey('admin1', 'own', 'save', $KEY1);
+    svServe('search_names_v1_find', namesAnswer('SW1A 2AA', 'England'));
+    $everything = static fn (): string => md5(json_encode([
+        q('SELECT * FROM `tblSettings` ORDER BY `settingKey`, `siteID`'), q('SELECT * FROM `tblExternalFeeds` ORDER BY 1'),
+        q('SELECT * FROM `tblEvents` ORDER BY 1'), q('SELECT * FROM `tblEventCategories` ORDER BY 1'),
+    ]));
+    $rowsBefore = $everything();
+    nbSuggest('admin1', 'SW1A 2AA', ['country' => 'GB', 'confirmPlace' => '1', 'region' => 'scotland', 'audience' => 'public', 'website' => '1']);
+    $on('H06 a complete, valid form (country, confirm tick, Scotland, everyone, website) posted with the suggest button changes no setting, calendar or event', $everything() === $rowsBefore);
+
+    // F6b: the same, with holidays already ON.
+    q('DELETE FROM `tblExternalFeeds` WHERE `name` = \'Selftest NB Holidays\'');
+    q('INSERT INTO `tblExternalFeeds` (`siteID`, `name`, `url`, `audienceLevel`, `isActive`, `holidaySource`, `holidayCountry`, `holidayRegion`, `fetchEveryMins`, `nextFetchAt`) VALUES (1, \'Selftest NB Holidays\', \'https://www.gov.uk/bank-holidays.json\', \'members\', 1, \'uk-official\', \'GB\', \'england\', 1440, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 DAY))');
+    $isOn = (int) q('SELECT COUNT(*) AS n FROM `tblExternalFeeds` WHERE `holidaySource` IS NOT NULL')[0]['n'];
+    $rowsOn = $everything();
+    nbSuggest('admin1', 'SW1A 2AA', ['country' => 'GB', 'confirmPlace' => '1', 'region' => 'scotland', 'audience' => 'public', 'website' => '1']);
+    $on('H07 the same with holidays switched ON (premise: they are on) leaves every row identical', $isOn >= 1 && $everything() === $rowsOn, 'on=' . $isOn);
+    q('DELETE FROM `tblExternalFeeds` WHERE `name` = \'Selftest NB Holidays\'');
+
     return $r;
 }
 
@@ -500,5 +575,20 @@ nbPlant('P8 the administrator gate is dropped on the handler', '_apps/admin/cale
 nbPlant('P9 the form token is not checked', '_apps/admin/calendar/holidays-save.php',
     "if (Auth::verifyCsrf(is_string(\$_POST['csrf_token'] ?? null) === true ? (string) \$_POST['csrf_token'] : '') === false) {",
     "if (false) {", ['A04']);
+nbPlant('P10 the suggest button also saves a complete form', '_apps/admin/calendar/holidays-save.php',
+    "if (\$action === 'suggest-nation') {",
+    "if (\$action === 'suggest-nation' && (\$_POST['confirmPlace'] ?? '') !== '1') {", ['H06']);
+nbPlant('P11 a failed free service is answered by the paid one', '_core/UkGovServices.php',
+    "if (\$namesAnswered === true && (\$result === null || \$result->ok !== true)) {",
+    "if (false) {", ['H03']);
+nbPlant('P12 a Northern Ireland postcode is asked about', '_core/UkGovServices.php',
+    "if (Postcode::area(\$postcode) === 'BT') {",
+    "if (false) {", ['H01', 'C01']);
+nbPlant('P13 the limit sentence is lost when Names found nothing', '_core/UkGovServices.php',
+    "return Outcome::failed(Outcome::TOO_MANY);\n            }\n\n            return (new OsPlaces",
+    "return \$result ?? Outcome::failed(Outcome::TOO_MANY);\n            }\n\n            return (new OsPlaces", ['H02']);
+nbPlant('P14 the hidden default button is gone (Enter would suggest a nation)', '_apps/admin/calendar/holidays.php',
+    '<button type="submit" name="action" value="preview" class="visually-hidden"',
+    '<button type="button" name="action" value="preview" class="visually-hidden"', ['H05']);
 
 hh_finish();

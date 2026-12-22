@@ -83,7 +83,6 @@ $typed   = is_array($_SESSION['holiday_form'] ?? null) === true ? $_SESSION['hol
 $preview = is_array($_SESSION['holiday_preview'] ?? null) === true ? $_SESSION['holiday_preview'] : null;
 $nationAnswer = is_array($_SESSION['holiday_nation'] ?? null) === true ? $_SESSION['holiday_nation'] : null;
 unset($_SESSION['holiday_form'], $_SESSION['holiday_preview'], $_SESSION['holiday_nation']);
-$val = static fn (string $k, string $fallback = ''): string => is_string($typed[$k] ?? null) === true ? (string) $typed[$k] : $fallback;
 
 // ✏️ When public holidays are already on, the form starts from the saved choice
 //    (it is a CONFIRMED choice, unlike the suggestion). The confirm box is still unticked.
@@ -99,6 +98,10 @@ if ($isOn === true && $typed === []) {
         'website'  => ((int) $status['websiteOptIn'] === 1) ? '1' : '',
     ];
 }
+// ✏️ Made only NOW, after the saved choice has been put in `$typed`: a short function keeps the copy it
+//    was made with, so building it earlier meant the form never showed what is stored (a saved "everyone"
+//    drew as "Members only", and a plain Save could quietly change who sees the dates).
+$val = static fn (string $k, string $fallback = ''): string => is_string($typed[$k] ?? null) === true ? (string) $typed[$k] : $fallback;
 $audienceNow = $val('audience', 'members');
 
 // 🇬🇧 "Suggest my nation" (D-291/D-292). Shown only while the UK government's list is the chosen
@@ -230,6 +233,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="card-body">
             <h2 class="h6"><?php echo $isOn === true ? 'Change the place, source or who sees them' : 'Set up public holidays'; ?></h2>
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+            <?php // ⏎ The FIRST submit button in a form is the one Enter presses. "Suggest my nation" comes
+                  //    before "Show me the dates", so this hidden twin keeps Enter doing what it always did (F5). ?>
+            <button type="submit" name="action" value="preview" class="visually-hidden" tabindex="-1" aria-hidden="true" data-enter-default="1">Show me the dates</button>
 
             <h3 class="h6 mt-3">1. The place</h3>
             <p class="small" data-suggestion="1">

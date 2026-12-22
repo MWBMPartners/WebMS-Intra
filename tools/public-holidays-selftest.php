@@ -495,6 +495,27 @@ ok('D09 the year view lists the holiday for a member', str_contains($year1['body
 $all = hpPress('admin', ['action' => 'change'] + hpScot('scotland', 'public'));
 $asVisitor = req('', 'GET', '/calendar/event?slug=' . rawurlencode($xmasSlug));
 ok('D10 everyone: the same dates are now shown to a signed-out visitor, as for any copied calendar', (string) hpFeed()['audienceLevel'] === 'public' && $asVisitor['status'] === 200 && str_contains($asVisitor['body'], 'Christmas Day') === true, said($asVisitor));
+// D10b/D10c (check round 2): the form must show what is STORED. `$val` used to be built before the saved choice was
+// put in `$typed`, so a saved "everyone" drew as "Members only", and a plain Save could change who sees the dates.
+$hpShown = static function (): array {
+    global $who;
+    $b = req($who['admin']['jar'], 'GET', '/admin/calendar/holidays')['body'];
+
+    return [
+        'public'   => preg_match('#value="public" id="hol-aud-public" checked#', $b) === 1,
+        'members'  => preg_match('#value="members"[^>]*id="hol-aud-members" checked|id="hol-aud-members"[^>]*checked#', $b) === 1,
+        'scotland' => preg_match('#<option value="scotland" selected#', $b) === 1,
+        'country'  => preg_match('#<option value="GB" selected#', $b) === 1,
+        'official' => preg_match('#id="hol-kind-official" checked|id="hol-kind-official"[^>]*checked#', $b) === 1,
+    ];
+};
+$shown = $hpShown();
+ok('D10b on first load the form shows the STORED choice: everyone, Scotland, Great Britain, the UK list (not "Members only")',
+    $shown['public'] === true && $shown['members'] === false && $shown['scotland'] === true && $shown['country'] === true && $shown['official'] === true, json_encode($shown));
+$sameBefore = (string) hpFeed()['audienceLevel'] . '/' . (string) hpFeed()['holidayRegion'];
+hpPress('admin', ['action' => 'change', 'country' => 'GB', 'confirmPlace' => '1', 'kind' => 'official'
+    , 'region' => $shown['scotland'] === true ? 'scotland' : '', 'audience' => $shown['public'] === true ? 'public' : 'members']);
+ok('D10c a Save that touches nothing (the page\'s own values posted back) leaves who sees the dates unchanged', (string) hpFeed()['audienceLevel'] . '/' . (string) hpFeed()['holidayRegion'] === $sameBefore, $sameBefore);
 hpPress('admin', ['action' => 'change'] + hpScot('scotland', 'members'));
 $asVisitor = req('', 'GET', '/calendar/event?slug=' . rawurlencode($xmasSlug));
 ok('D11 and back to members only hides them from the visitor again', (string) hpFeed()['audienceLevel'] === 'members' && str_contains($asVisitor['body'], 'Christmas Day') === false);
@@ -875,6 +896,17 @@ hpPlant('the importer no longer pauses the UK list while the service is off', '_
         hpService(1, 'ukgov.bankHolidays.enabled', '1');
 
         return $same;
+    });
+
+hpPlant('the form is built before the saved choice is known (a saved "everyone" draws as members only)', '_apps/admin/calendar/holidays.php',
+    "\$typed  = [\n        'country'  => (string) \$status['holidayCountry'],", "\$typedNot  = [\n        'country'  => (string) \$status['holidayCountry'],",
+    static function () use ($feedId): bool {
+        q('UPDATE `tblExternalFeeds` SET `audienceLevel` = \'public\', `holidayRegion` = \'scotland\' WHERE `feedID` = ?', 'i', [$feedId]);
+        $b = req($GLOBALS['who']['admin']['jar'], 'GET', '/admin/calendar/holidays')['body'];
+
+        return preg_match('#value="public" id="hol-aud-public" checked#', $b) === 1;
+    }, static function () use ($restoreChoice): void {
+        $restoreChoice();
     });
 
 hpPlant('the postcode is written into the activity log', '_apps/admin/calendar/holidays-save.php',
