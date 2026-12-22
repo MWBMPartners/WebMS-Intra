@@ -1186,9 +1186,101 @@ $qScenarioApiMove = static function () use ($qD, $post, $http, $db, $tokenOn, $a
     ];
 };
 
+/** Round 4 finding 1: after ANY earlier refusal the redrawn page still carries the OLD version, so the next Save is refused for somebody else's changes. */
+$qScenarioTwoEditors = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $T, $qRaw, $qTotal, $qText, $freshToken): array {
+    $out = [];
+    foreach (['token' => 'two tabs: the other tab is refused for its token first', 'slip' => 'a typing slip in one count', 'date' => 'an empty date', 'type' => 'a wrong service type picked, then changed back'] as $way => $label) {
+        $post($base($qD('05-1' . count($out))));
+        $s = $lastSession('ss');
+        $aPage = $serialiseForm($editPage($s));                 // A opens the record
+        $b = $serialiseForm($editPage($s));                     // B opens it too and saves boxes A's page already drew
+        $b['classCount'][(string) $T['primary']] = '44';
+        $b['classCount'][(string) $T['youth']] = '99';
+        $b['counts'][0] = '70';
+        $http('POST', '/attendance/record/save', $b);
+        $bTotal = $qTotal($s);
+        $bLines = $qRaw($s);
+        $first = $aPage;
+        $first['csrf_token'] = $way === 'token' ? $first['csrf_token'] : $freshToken();   // the old token is dead after B's save
+        if ($way === 'slip') {
+            $first['classCount'][(string) $T['primary']] = 'abc';
+        } elseif ($way === 'date') {
+            $first['sessionDate'] = '';
+        } elseif ($way === 'type') {
+            $first['serviceTypeID'] = (string) $T['otherSvc'];
+        }
+        $http('POST', '/attendance/record/save', $first);
+        $page = $editPage($s);                                  // the redrawn form
+        $second = $serialiseForm($page, $way === 'type' ? $T['ss'] : null);
+        if ($way === 'type') {
+            $second['serviceTypeID'] = (string) $T['ss'];
+        } elseif ($way === 'slip') {
+            $second['classCount'][(string) $T['primary']] = '12';       // A corrects the slip and presses Save
+        } elseif ($way === 'date') {
+            $second['sessionDate'] = $qD('05-28');                      // A fills the date in and presses Save
+        }
+        $http('POST', '/attendance/record/save', $second);
+        $after = $editPage($s);
+        $out["{$way}: B's changes (184 here) are still stored after A's second press"] = $bTotal > 0 && $qTotal($s) === $bTotal && $qRaw($s) === $bLines;
+        $out["{$way}: A is told somebody else changed the record"] = str_contains($qText($after), 'Somebody else changed this record');
+    }
+    return $out;
+};
+
+/** Round 4 finding 4: a box emptied on purpose stays empty on the redraw after a refusal (token). */
+$qScenarioEmptied = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $T): array {
+    $post($base($qD('05-30')));
+    $s = $lastSession('ss');
+    $f = $serialiseForm($editPage($s));
+    $f['classCount'][(string) $T['primary']] = '';
+    $f['csrf_token'] = 'not-a-real-token';
+    $http('POST', '/attendance/record/save', $f);
+    $box = $serialiseForm($editPage($s))['classCount'][(string) $T['primary']] ?? 'missing';
+    return ['a box emptied on purpose is not filled again on the redraw' => $box === ''];
+};
+
+/** Round 4 finding 2: the "somebody else changed this" page shows the STORED service type. */
+$qScenarioStoredType = static function () use ($qD, $post, $db, $siteId, $editPage, $serialiseForm, $http, $qType, &$qMade, $freshToken): array {
+    $p1 = $qType('Plain one', null);
+    $p2 = $qType('Plain two', null);
+    $qMade[] = $p1;
+    $qMade[] = $p2;
+    $post(['action' => 'create', 'serviceTypeID' => (string) $p1, 'sessionDate' => $qD('06-01'), 'sessionTime' => '10:00', 'notes' => '', 'groups' => ['Visitors'], 'counts' => ['7']]);
+    $s = (int) $db->query("SELECT MAX(sessionID) FROM tblAttendanceSessions WHERE serviceTypeID = {$p1}")->fetch_row()[0];
+    $a = $serialiseForm($editPage($s));
+    $b = $serialiseForm($editPage($s));
+    $b['serviceTypeID'] = (string) $p2;
+    $http('POST', '/attendance/record/save', $b);
+    $a['csrf_token'] = $freshToken();
+    $a['notes'] = 'from the older page';
+    $http('POST', '/attendance/record/save', $a);
+    $shown = $serialiseForm($editPage($s))['serviceTypeID'] ?? '';
+    return ['after the refusal the page offers the stored service type, not the older one' => $shown === (string) $p2];
+};
+
+/** Round 4 finding 4: counts typed under a refused wrong service type are said to be reset. */
+$qScenarioNotice = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $T, $freshToken): array {
+    $post($base($qD('06-10')));
+    $s = $lastSession('ss');
+    $f = $serialiseForm($editPage($s));
+    $f['serviceTypeID'] = (string) $T['otherSvc'];
+    $f['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $f);
+    $page = $editPage($s);
+    $g = $serialiseForm($editPage($s));
+    $g['csrf_token'] = 'not-a-real-token';
+    $http('POST', '/attendance/record/save', $g);
+    $plain = $editPage($s);
+    return [
+        'the redraw after a refused type says the typed counts were not carried over' => str_contains($page, 'data-typed-for-other-type'),
+        'and an ordinary token refusal does not say it' => str_contains($plain, 'data-typed-for-other-type') === false,
+    ];
+};
+
 $qScenarios = [
     'back' => $qScenarioBackAgain, 'refused' => $qScenarioRefusedOnce, 'member' => $qScenarioMember,
     'up' => $qScenarioMoveUp, 'kinds' => $qScenarioKinds, 'api' => $qScenarioApiMove,
+    'twotab' => $qScenarioTwoEditors, 'emptied' => $qScenarioEmptied, 'storedtype' => $qScenarioStoredType, 'notice' => $qScenarioNotice,
 ];
 echo "Q. Round 3 findings: a refused form never drops a count, and the answers match D-109\n";
 $qGood = [];
@@ -1219,6 +1311,14 @@ $qPlants = [
         "if (\$drawSplit === true && \$c['split'] === false) {", "if (false) {", 'kinds'],
     'Q-P7 a stored by-who line licenses another type' => ['_core/AttendanceClasses.php',
         "\$sameType = \$existing !== null && (int) \$existing['typeId'] === \$sessionTypeId;", "\$sameType = \$existing !== null;", 'api'],
+    'Q-P8 a refusal does not keep the version the refused page carried' => ['_apps/attendance/record/save.php',
+        "'loadedVersion' => (string) (\$_POST['loadedVersion'] ?? ''),", "'loadedVersion' => '',", 'twotab'],
+    'Q-P9 a box emptied on purpose is filled again on the redraw' => ['_apps/attendance/record.php',
+        "        \$prefill['class'][(int) \$k] = (string) \$v;", "        if ((string) \$v !== '') { \$prefill['class'][(int) \$k] = (string) \$v; }", 'emptied'],
+    'Q-P10 the older page\'s service type is kept after a "somebody else" refusal' => ['_apps/attendance/record.php',
+        "if (\$old !== null && (\$old['stale'] ?? false) !== true) {", "if (\$old !== null) {", 'storedtype'],
+    'Q-P11 the "typed counts not carried over" notice is never shown' => ['_apps/attendance/record.php',
+        "<?php if (\$typedForOtherType === true): ?>", "<?php if (false): ?>", 'notice'],
 ];
 foreach ($qPlants as $name => [$rel, $find, $replace, $key]) {
     $file = $targetOf($rel);
@@ -1246,7 +1346,7 @@ foreach ($qScenarios as $key => $fn) {
     $qRun++;
     $again[$key] = in_array(false, $fn(), true) === false;
 }
-check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true]);
+check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true, 'twotab' => true, 'emptied' => true, 'storedtype' => true, 'notice' => true]);
 
 echo "K. Planted faults: each must turn its check red, then be put back byte for byte\n";
 $plants = [

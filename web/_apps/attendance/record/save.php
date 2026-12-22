@@ -125,6 +125,10 @@ $refuse = static function (string $message, string $duplicateKey = '', string $t
         'classWho'      => array_slice($_POST['classWho'] ?? [], 0, 200, true),
         'ownWho'        => array_slice($_POST['ownWho'] ?? [], 0, 3, true),
         'duplicateKey'  => $duplicateKey,
+        // The version the refused page was drawn from. The redraw prints THIS one
+        // again (never today's), so a refusal for some other reason cannot make an
+        // old page look current and let the next Save overwrite somebody's changes.
+        'loadedVersion' => (string) ($_POST['loadedVersion'] ?? ''),
         // After a "somebody else changed this" refusal the page shows the saved
         // numbers and lays nothing typed over them.
         'stale'         => $stale,
@@ -288,7 +292,7 @@ if (count($postedLines) === 0) {
 }
 
 $staleWords = 'Somebody else changed this record after you opened it. The page now shows what is saved. '
-    . 'Your date, time and notes are kept, but the counts are the saved ones, so please check them and enter yours again. Nothing was saved.';
+    . 'It shows the saved service type, event, date, time, notes and counts, so please check them and enter yours again. Nothing was saved.';
 
 // 🔒 Who may change an EXISTING session is decided BEFORE anything about it is read
 //    or said (D-109, #917): overwriting a session's counts is for the people who

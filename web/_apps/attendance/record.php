@@ -83,6 +83,7 @@ if ($editId > 0
     return;
 }
 
+$pageVersion = '';
 if ($editId > 0) {
     $stmt = $mysqli->prepare(
         'SELECT s.*, st.typeName FROM tblAttendanceSessions s '
@@ -97,6 +98,10 @@ if ($editId > 0) {
     }
 
     if ($editSession !== null) {
+        // 🔒 The version is worked out BEFORE the counts are read, so a save landing
+        //    in between gives old numbers with an OLDER version, which the next Save
+        //    refuses, and never old numbers that look current.
+        $pageVersion = (string) AttendanceClasses::versionOf($mysqli, $siteId, (int) $editSession['sessionID']);
         // 📋 Fetch existing count rows
         $stmt = $mysqli->prepare(
             'SELECT countID, groupLabel, headcount, sortOrder, classTypeID, who '
@@ -178,7 +183,9 @@ if (is_array($old) === false || (int) $old['sessionID'] !== ($editSession !== nu
     $old = null;
 }
 $formValues = $editSession ?? [];
-if ($old !== null) {
+// After a "somebody else changed this" refusal the page shows what is STORED
+// (type, event, date, time, notes and counts), never the older page's values.
+if ($old !== null && ($old['stale'] ?? false) !== true) {
     $formValues = [
         'serviceTypeID' => $old['serviceTypeID'],
         'sessionDate'   => $old['sessionDate'],
@@ -254,6 +261,17 @@ if ($editSession !== null) {
 // fields the refused post really carried. After a "somebody else changed this"
 // refusal nothing typed is laid over: the stored numbers are the newer ones.
 $refusedAsStale = $old !== null && ($old['stale'] ?? false) === true;
+// The version printed on the form: after any refusal that is not the "somebody else
+// changed this" one it is the version the refused page carried, so the redrawn old
+// numbers still count as old; otherwise it is the one read with the counts.
+$shownVersion = $pageVersion;
+if ($old !== null && $refusedAsStale === false && $editSession !== null && (string) ($old['loadedVersion'] ?? '') !== '') {
+    $shownVersion = (string) $old['loadedVersion'];
+}
+// Counts typed for the boxes of a service type that was refused are not carried over
+// to another type's boxes; the page says so plainly.
+$typedForOtherType = $old !== null && $refusedAsStale === false && $editSession !== null
+    && (int) $old['serviceTypeID'] !== (int) $editSession['serviceTypeID'];
 if ($old !== null && $refusedAsStale === false) {
     foreach ((array) ($old['classCount'] ?? []) as $k => $v) {
         $prefill['class'][(int) $k] = (string) $v;
@@ -428,13 +446,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
+<?php if ($typedForOtherType === true): ?>
+    <div class="alert alert-info" role="status" data-typed-for-other-type>
+        Nothing was saved. The counts you typed for the service type you picked are not carried over to the boxes of this
+        record&rsquo;s own service type, so the class and who boxes below show what is saved. Please type them again.
+    </div>
+<?php endif; ?>
 <form method="post" action="<?php echo htmlspecialchars(Site::url('attendance/record/save'), ENT_QUOTES, 'UTF-8'); ?>" id="attendanceForm">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="action" value="<?php echo $editSession !== null ? 'update' : 'create'; ?>">
     <?php if ($editSession !== null): ?>
         <input type="hidden" name="sessionID" value="<?php echo (int) $editSession['sessionID']; ?>">
         <?php // What the record held when this page was drawn; the save refuses if it has changed since (two people editing one record). ?>
-        <input type="hidden" name="loadedVersion" value="<?php echo htmlspecialchars((string) AttendanceClasses::versionOf($mysqli, $siteId, (int) $editSession['sessionID']), ENT_QUOTES, 'UTF-8'); ?>">
+        <input type="hidden" name="loadedVersion" value="<?php echo htmlspecialchars($shownVersion, ENT_QUOTES, 'UTF-8'); ?>">
     <?php endif; ?>
 
     <div class="card mb-4">

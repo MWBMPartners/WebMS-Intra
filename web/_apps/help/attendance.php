@@ -130,8 +130,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         the same date, the page first warns that people may be counted twice and nothing is refused; if they really are
         different people, press &ldquo;Record anyway&rdquo;. Editing a record keeps every class and kind of person on it. You
         cannot change a record that holds class counts to a service type those classes do not belong to. If somebody else
-        saved the same record after you opened it, your save is refused: the page shows what is saved now, keeps your date,
-        time and notes, and you enter your counts again, so nobody&rsquo;s numbers are replaced without anyone seeing.
+        saved the same record after you opened it, your save is refused: the page shows what is saved now (service type, event, date, time, notes
+        and counts), and you enter yours again, so nobody&rsquo;s numbers are replaced without anyone seeing.
     </p>
 </div>
 
@@ -162,7 +162,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             counts and your list names none, the request is refused (409) unless you send <code>replaceClassLines: true</code>.
             <strong>A list that names only some of the classes is not refused: it removes the others.</strong> Always send
             back every class line you want to keep. A count by who that the session already holds is accepted back even if the
-            class has since stopped counting by who.</li>
+            class has since stopped counting by who, but only while the service type stays the same.</li>
         <li>A class or kind of person that is not allowed is refused (422) with a sentence saying which line and why.</li>
         <li>The list of sessions also tells you each service type's parent.</li>
     </ul>
