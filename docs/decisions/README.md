@@ -346,7 +346,8 @@ appended with its real date and a note that it was added later.
 | [D-288](288-public-holidays-from-official-sources.md) | 2026-12-22 | D-288 · Public holidays are imported from official sources, topped up every year | in force |
 | [D-289](289-stay-signed-in-details.md) | 2026-12-22 | D-289 · Stay signed in: no group-role sign-ins, and sensitive pages ask everybody to sign in again | in force |
 | [D-290](290-public-holidays-choices.md) | 2026-12-22 | D-290 · Public holidays: the fall-back list, data services, and the Ordnance Survey key | in force |
+| [D-291](291-uk-government-services-connection-area.md) | 2026-12-22 | D-291 · A reusable UK government services connection area, with ready-made connections | in force |
 
-*290 decisions. This index is checked against the folder by
+*291 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
