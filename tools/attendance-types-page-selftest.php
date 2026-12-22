@@ -16,7 +16,7 @@
  *
  * Usage: SELFTEST_DB_NAME=selftest_atttypes SELFTEST_DB_PASS=... SELFTEST_DB_PORT=... \
  *        php tools/attendance-types-page-selftest.php
- * Optional SELFTEST_WEB_PORT (default 9187). The database must already hold
+ * Optional SELFTEST_WEB_PORT (default 9188). The database must already hold
  * web/_sql/full_schema.sql. Refuses rather than skipping when anything is missing.
  *
  * @package   Portal\Tools
@@ -162,7 +162,7 @@ return true;
 ROUTER;
 file_put_contents($child . $sep . 'router.php', $router);
 
-$port     = getenv('SELFTEST_WEB_PORT') !== false ? (int) getenv('SELFTEST_WEB_PORT') : 9187;
+$port     = getenv('SELFTEST_WEB_PORT') !== false ? (int) getenv('SELFTEST_WEB_PORT') : 9188;
 $jar      = $child . $sep . 'cookies-member.txt';
 $state['jar'] = $jar;
 $phpLog   = $child . $sep . 'php-errors.log';
