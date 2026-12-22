@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\AttendanceAccess;
+use Portal\Core\AttendanceRules;
 use Portal\Core\Auth;
 use Portal\Core\EventVisibility;
 use Portal\Core\Router;
@@ -332,7 +333,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         });
                         foreach ($topLevel as $parent) {
                             $selected = $selectedType === (int) $parent['serviceTypeID'] ? 'selected' : '';
-                            echo '<option value="' . (int) $parent['serviceTypeID'] . '" ' . $selected . '>'
+                            $needsAttr = AttendanceRules::typeNeedsNote((string) $parent['typeSlug']) ? ' data-needs-note="1"' : '';
+                            echo '<option value="' . (int) $parent['serviceTypeID'] . '" ' . $selected . $needsAttr . '>'
                                . htmlspecialchars($parent['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
 
                             // 📋 Child types
@@ -341,7 +343,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             });
                             foreach ($children as $child) {
                                 $childSelected = $selectedType === (int) $child['serviceTypeID'] ? 'selected' : '';
-                                echo '<option value="' . (int) $child['serviceTypeID'] . '" ' . $childSelected . '>'
+                                $childNeeds = AttendanceRules::typeNeedsNote((string) $child['typeSlug']) ? ' data-needs-note="1"' : '';
+                                echo '<option value="' . (int) $child['serviceTypeID'] . '" ' . $childSelected . $childNeeds . '>'
                                    . '&nbsp;&nbsp;&nbsp;&mdash; ' . htmlspecialchars($child['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
                             }
                         }
@@ -385,7 +388,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
                 <!-- 📝 Notes -->
                 <div class="col-12 col-md-6">
-                    <label for="notes" class="form-label">Notes <small class="text-muted">(optional)</small></label>
+                    <label for="notes" class="form-label">Notes <small class="text-muted" id="notesHint">(optional)</small></label>
                     <input type="text" name="notes" id="notes" class="form-control"
                            placeholder="e.g. Combined service, guest speaker"
                            value="<?php echo htmlspecialchars($formValues['notes'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
@@ -532,6 +535,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
 document.addEventListener('DOMContentLoaded', function () {
     'use strict';
+
+    // 📝 "Other" must say what it was: the Notes box becomes required, with a
+    // visible "(required)", only while a type marked data-needs-note is chosen.
+    // The server refuses it anyway (AttendanceRules); this just saves a round trip.
+    var typeSelect = document.getElementById('serviceTypeID');
+    var notesBox   = document.getElementById('notes');
+    var notesHint  = document.getElementById('notesHint');
+    function syncNotesRequired() {
+        var opt = typeSelect.options[typeSelect.selectedIndex];
+        var need = opt !== undefined && opt.getAttribute('data-needs-note') === '1';
+        notesBox.required = need;
+        notesHint.textContent = need ? '(required)' : '(optional)';
+    }
+    typeSelect.addEventListener('change', syncNotesRequired);
+    syncNotesRequired();
 
     var countRows       = document.getElementById('countRows');
     var addBtn          = document.getElementById('addCountRow');

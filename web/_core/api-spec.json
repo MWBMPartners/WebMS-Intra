@@ -986,7 +986,7 @@
           "notes": {
             "type": "string",
             "nullable": true,
-            "description": "A free-text remark about this one count — why the number was unusual, what else was on. For people to read; nothing acts on it. An empty or blank value is stored as null."
+            "description": "A free-text remark about this one count — why the number was unusual, what else was on. For people to read; nothing acts on it. An empty or blank value is stored as null. **Required (422 otherwise) when the service type is the built-in \"Other\" type (slug `other`)**: for that type the notes say what the gathering was, and the attendance list shows them in its Event column when no event is linked. Spaces alone count as empty."
           },
           "counts": {
             "type": "array",
@@ -1023,7 +1023,7 @@
           "notes": {
             "type": "string",
             "nullable": true,
-            "description": "A free-text remark about this count. Send null, or an empty value, to clear it — an empty value is stored as null rather than as empty text."
+            "description": "A free-text remark about this count. Send null, or an empty value, to clear it — an empty value is stored as null rather than as empty text. **Exception:** when the session is (or this request makes it) the built-in \"Other\" type (slug `other`), empty notes are refused with 422, because there the notes say what the gathering was. Checked only when the request sends `notes` or `serviceTypeID`; an older Other session with empty notes can still have its date, time or counts corrected."
           },
           "counts": {
             "type": "array",
@@ -6373,6 +6373,16 @@
               }
             }
           },
+          "422": {
+            "description": "The service type is the built-in \"Other\" type and `notes` is empty or only spaces: \"Please say what this was in the Notes box.\"",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Authentication required — no valid session and no valid bearer API key.",
             "content": {
@@ -6484,6 +6494,16 @@
           },
           "400": {
             "description": "Validation error — missing/invalid field, or (on an /{id} path) a non-numeric resource id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces: \"Please say what this was in the Notes box.\"",
             "content": {
               "application/json": {
                 "schema": {
@@ -6718,6 +6738,16 @@
           },
           "400": {
             "description": "Validation error — missing/invalid field, or (on an /{id} path) a non-numeric resource id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces: \"Please say what this was in the Notes box.\"",
             "content": {
               "application/json": {
                 "schema": {

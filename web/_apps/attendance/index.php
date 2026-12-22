@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\AttendanceAccess;
+use Portal\Core\AttendanceRules;
 // ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and
 //    the line only fails when it RUNS — `php -l` is happy without it (#536).
 use Portal\Core\I18n;
@@ -371,7 +372,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-12 col-md-<?php echo $mayViewReports === true ? 2 : 4; ?>">
                     <span class="d-md-none fw-semibold">Event: </span>
-                    <small><?php echo htmlspecialchars($sess['eventName'] ?? '—', ENT_QUOTES, 'UTF-8'); ?></small>
+                    <?php
+                    // 📝 The linked event's name; else, for a type that must say what it
+                    //    was ("Other"), its Notes; else a dash. AttendanceRules decides.
+                    $evShown = AttendanceRules::listingEvent(
+                        $sess['eventName'] !== null ? (string) $sess['eventName'] : null,
+                        AttendanceRules::typeNeedsNote((string) $sess['typeSlug']),
+                        $sess['notes'] !== null ? (string) $sess['notes'] : null
+                    );
+                    ?>
+                    <small<?php echo $evShown['title'] !== '' ? ' title="' . htmlspecialchars($evShown['title'], ENT_QUOTES, 'UTF-8') . '"' : ''; ?>><?php echo htmlspecialchars($evShown['text'], ENT_QUOTES, 'UTF-8'); ?></small>
                 </div>
                 <?php if ($mayViewReports === true): ?>
                 <div class="col-12 col-md-2 text-md-center">

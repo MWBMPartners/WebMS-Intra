@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\AttendanceAccess;
+use Portal\Core\AttendanceRules;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Router;
@@ -160,6 +161,14 @@ if ($stmt !== false) {
 }
 if ($typeValid === false) {
     $refuse('Invalid service type selected.');
+}
+
+// 📝 A type such as "Other" has no name that says what the gathering was, so its
+//    Notes are required (AttendanceRules is the ONE place that decides).
+//    Spaces alone count as empty. Applies to creating AND editing.
+if (AttendanceRules::typeIdNeedsNote($mysqli, $serviceTypeID, $siteId) === true
+    && AttendanceRules::noteIsMissing($notes) === true) {
+    $refuse(AttendanceRules::NOTE_REQUIRED_MESSAGE . ' Nothing was saved.');
 }
 
 // 🔍 Validate date format

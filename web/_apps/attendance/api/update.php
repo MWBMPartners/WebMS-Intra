@@ -28,6 +28,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\AttendanceRules;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
@@ -155,6 +156,16 @@ if (array_key_exists('notes', $body) === true) {
     $types   .= 's';
     $params[] = $notes;
     $new['notes'] = $notes;
+}
+
+// 📝 A type such as "Other" must say what it was in `notes`. Checked only when the
+//    request changes the type or the notes, so an older "Other" session with empty
+//    notes can still have its counts or date corrected without being forced.
+if (array_key_exists('serviceTypeID', $body) === true || array_key_exists('notes', $body) === true) {
+    if (AttendanceRules::typeIdNeedsNote($db, (int) $new['serviceTypeID'], $siteId) === true
+        && AttendanceRules::noteIsMissing($new['notes'] !== null ? (string) $new['notes'] : null) === true) {
+        ApiResponse::error(AttendanceRules::NOTE_REQUIRED_MESSAGE, 422);
+    }
 }
 
 // 📊 Optional replace-all counts payload

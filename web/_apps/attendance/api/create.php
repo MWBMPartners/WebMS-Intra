@@ -35,6 +35,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\AttendanceRules;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 
@@ -154,6 +155,12 @@ if (isset($body['counts']) === true && is_array($body['counts']) === true) {
             'sortOrder'  => $sortOrder,
         ];
     }
+}
+
+// 📝 A type such as "Other" must say what it was in `notes` (422, same words as the page).
+if (AttendanceRules::typeIdNeedsNote($db, $serviceTypeId, $siteId) === true
+    && AttendanceRules::noteIsMissing($notes) === true) {
+    ApiResponse::error(AttendanceRules::NOTE_REQUIRED_MESSAGE, 422);
 }
 
 $creatorId = ApiAuth::actorUserId();
