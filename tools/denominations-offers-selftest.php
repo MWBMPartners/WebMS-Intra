@@ -452,7 +452,7 @@ $manage    = static fn(): string => $http('GET', '/attendance/manage')['body'];
 $press     = static function (array $fields = ['action' => 'add-classes'], bool $withToken = true) use ($http, $tokenOn): array {
     $t = $tokenOn($http('GET', '/attendance/manage')['body']);
     if ($t === '') {
-        refuse('no form token on the Manage Types page');
+        refuse('no form token on the Manage Types page (status ' . $GLOBALS['http']('GET', '/attendance/manage')['status'] . ')');
     }
     return $http('POST', '/attendance/manage/save', $withToken === true ? $fields + ['csrf_token' => $t] : $fields);
 };
