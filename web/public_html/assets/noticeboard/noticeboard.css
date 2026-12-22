@@ -9,3 +9,36 @@
 @keyframes modalIn  { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
 
 x-dc { display: none !important; }
+
+/* 🪧 #1257 (B5): keyboard and screen-reader access. Hand-written, not part of the generated bundle. */
+
+/* Text for a screen reader only (the live region that says results, removals and counts). */
+.nb-sr-only {
+  position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* The portal's one focus ring (portal.css: 3px, --portal-focus) on the board's dark surfaces. The board's wall and its
+   layers are dark brown, where the organisation's own colour can be hard to see, so the ring colour is the board's
+   gold (#e8c98a, about 10:1 against the wall) unless a page sets --portal-focus itself. Inline styles on the board's
+   controls never set an outline, so nothing here fights them. */
+#noticeboard-root { --portal-focus: #e8c98a; }
+#noticeboard-root :focus-visible {
+  outline: 3px solid var(--portal-focus, var(--portal-primary));
+  outline-offset: 2px;
+}
+/* A card's lifted look must not hide its ring, and a layer that took focus itself shows none. */
+#noticeboard-root [data-card-id]:focus-visible { outline-offset: 6px; }
+#noticeboard-root [data-nb-layer]:focus { outline: none; }
+
+/* Less movement: the portal's setting (and the board's own "Reduce motion" tick, which adds .nb-reduce). */
+@media (prefers-reduced-motion: reduce) {
+  #noticeboard-root *, #noticeboard-root *::before, #noticeboard-root *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}
+#noticeboard-root.nb-reduce *, #noticeboard-root.nb-reduce *::before, #noticeboard-root.nb-reduce *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important; scroll-behavior: auto !important;
+}

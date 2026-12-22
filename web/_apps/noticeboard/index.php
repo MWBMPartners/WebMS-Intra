@@ -15,6 +15,8 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\I18n;
+use Portal\Core\NoticeboardWords;
 use Portal\Core\NoticeFiles;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardColours;
@@ -68,6 +70,8 @@ if ($boardId > 0) {
 }
 // 🎨 #1257 P6: this board's own colours (none chosen = today's look, exactly). Re-checked by the class.
 $boardColours = NoticeboardColours::propsFor($board);
+// 🪧 #1257 (B5): the board's words in the reader's language (none for English).
+$boardWords = NoticeboardWords::forLocale(I18n::locale(), PORTAL_ROOT . DIRECTORY_SEPARATOR . '_lang');
 // 📺 #1257 P5: who may put the board on a website or screen.
 $mayShare = $board !== null && NoticeboardBoards::mayManage($mysqli, $viewerId, $siteIdNow, $board) === true;
 // 🏷️ #1257 (B2, item 5): the line under the board's heading is the board's own name (the demo wording "What's on · pinned
@@ -118,7 +122,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php endif; ?>
 <?php if (count($otherBoards) > 1): ?>
 <?php // 📌 #1257: a plain list of the boards this person may open. ?>
-<nav class="small mb-2" aria-label="Noticeboards">
+<nav class="small mb-2" aria-label="<?php echo htmlspecialchars(I18n::t('noticeboard.page.nav'), ENT_QUOTES, 'UTF-8'); ?>">
 <?php foreach ($otherBoards as $one): ?>
   <?php $isHere = (int) $one['boardID'] === $boardId; ?>
   <a class="me-3<?php echo $isHere === true ? ' fw-bold' : ''; ?>" href="<?php echo htmlspecialchars(Site::url('noticeboard') . ((int) $one['isDefault'] === 1 ? '' : '?board=' . (int) $one['boardID']), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isHere === true ? ' aria-current="page"' : ''; ?>><?php echo htmlspecialchars((string) $one['name'], ENT_QUOTES, 'UTF-8'); ?></a>
@@ -137,6 +141,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     boardId: <?php echo $boardId; ?>,
     // 🏷️ #1257 P3: the words THIS board offers for sorting its notices (hand-edit 24); empty = the usual nine.
     categories: <?php echo json_encode($boardCategories, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>,
+    // 🪧 #1257 (B5, item 27): the board's own words in the reader's language, English text => translation. Empty for English;
+    //    a word with no translation is left out, so the board shows the English (Portal\Core\NoticeboardWords).
+    words: <?php echo json_encode($boardWords, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT); ?>,
     csrf: <?php echo json_encode($csrf); ?>,
     // 🏷️ The board's heading is the organisation's own name, not a demo title.
     props: Object.assign(<?php echo json_encode(['colours' => $boardColours], JSON_HEX_TAG | JSON_HEX_AMP | JSON_FORCE_OBJECT); ?>, {
@@ -474,13 +481,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 if ($board !== null && $viewerId > 0 && (string) $board['kind'] === 'board') {
     $nbEsc = static fn (mixed $v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
     if (\Portal\Core\NoticeboardSuggestions::mayPropose($mysqli, $viewerId, $siteIdNow, $board) === true) {
-        echo '<p class="container mt-3"><a class="btn btn-outline-primary btn-sm" href="' . $nbEsc(Site::url('noticeboard/suggest') . '?board=' . $boardId) . '">Suggest a notice</a></p>';
+        echo '<p class="container mt-3"><a class="btn btn-outline-primary btn-sm" href="' . $nbEsc(Site::url('noticeboard/suggest') . '?board=' . $boardId) . '">' . $nbEsc(I18n::t('noticeboard.page.suggest')) . '</a></p>';
     }
     foreach (\Portal\Core\NoticeboardAlerts::choicesFor($mysqli, $viewerId, $siteIdNow) as $nbChoice) {
         if ($nbChoice['boardID'] === $boardId) {
             echo '<form method="post" class="container mt-3 mb-4" action="' . $nbEsc(Site::url('noticeboard/alerts')) . '"><input type="hidden" name="csrf_token" value="' . $nbEsc(Auth::csrfToken()) . '"><input type="hidden" name="board" value="' . $boardId . '"><h2 class="h6">Alerts for this board</h2>'
                 . \Portal\Core\NoticeboardAlerts::formFields($nbChoice, \Portal\Core\NoticeboardAlerts::effectiveMode($mysqli, $siteIdNow), 'nb-')
-                . '<button class="btn btn-sm btn-outline-secondary mt-2" type="submit">Save my alert choices</button></form>';
+                . '<button class="btn btn-sm btn-outline-secondary mt-2" type="submit">' . $nbEsc(I18n::t('noticeboard.page.save_alerts')) . '</button></form>';
         }
     }
 }

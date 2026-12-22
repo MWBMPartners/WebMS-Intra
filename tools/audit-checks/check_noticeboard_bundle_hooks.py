@@ -157,6 +157,86 @@ B3_NEEDLES = (
 )
 
 
+# Hand-edits 45 and 46 (#1257, B5): keyboard and screen-reader access, and the board's words. Same rule as above: each
+# needle is searched with comments removed, and the self-test removes each one in turn and requires a complaint.
+B5_NEEDLES = (
+    ("45 the opened notice is a modal dialog layer", 'data-nb-layer=\\"detail\\" role=\\"dialog\\" aria-modal=\\"true\\"'),
+    ("45 the sign-in is a modal dialog layer", 'data-nb-layer=\\"auth\\" role=\\"dialog\\" aria-modal=\\"true\\"'),
+    ("45 the editor drawer is a modal dialog layer", 'data-nb-layer=\\"admin\\" role=\\"dialog\\" aria-modal=\\"true\\"'),
+    ("45 the discard question is a layer", 'data-nb-layer=\\"discard\\"'),
+    ("45 the layers are found top-down (discard first)", "['discard', 'auth', 'admin', 'detail']"),
+    ("45 Tab is kept inside the top layer", "e.key === 'Tab'"),
+    ("45 Tab wraps from the last control to the first", "f[0].focus()"),
+    ("45 focus goes back to what opened a layer", "back.focus()"),
+    ("45 focus moves into a layer when it opens", "this._lfocus = nm"),
+    ("45 the discard question takes focus on Keep editing", "[data-keep-editing]"),
+    ("45 Enter and Space press a button that is not a <button>", "t.click()"),
+    ("45 arrow keys move between cards", "'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'"),
+    ("45 the wall is one tab stop", "c === stop ? '0' : '-1'"),
+    ("45 cards are announced as opening a dialog", "aria-haspopup"),
+    ("45 a polite live region", "'aria-live', 'polite'"),
+    ("45 a removal is said aloud", "this.tr('Removed.') + ' ' + this.tr('Undo')"),
+    ("45 the number of notices is said aloud", "this.tr('{n} notices', { n })"),
+    ("45 results are said aloud (flash)", "this.announce(msg)"),
+    ("45 the category chips say whether they are chosen", 'aria-pressed=\\"{{ c.pressed }}\\"'),
+    ("45 the colour choices have names and a state", 'aria-label=\\"{{ sw.label }}\\" aria-pressed=\\"{{ sw.pressed }}\\"'),
+    ("45 the wall is a labelled region", 'role=\\"region\\" aria-label=\\"Notices\\"'),
+    ("45 the board marks itself for less motion", "'nb-reduce'"),
+    ("46 a notice's own words are never translated", "data-nb-user"),
+    ("46 only the chrome inside a notice is translated", "data-nb-chrome"),
+    ("46 the words come from the host", "h.words"),
+    ("46 text nodes are translated as text", "n.nodeValue = r"),
+    ("46 labels are translated", "['aria-label', 'title', 'placeholder', 'alt']"),
+    ("46 the removal question is translated", "this.tr('Remove “{x}” from the board?"),
+    ("46 the drawer heading is translated", "this.tr('On the board ({n})'"),
+)
+
+
+def b5_problems(code: str, raw: str) -> list[str]:
+    problems = []
+    for what, needle in B5_NEEDLES:
+        hay = raw if "\\\"" in needle else code
+        if needle not in hay:
+            problems.append("bundle: " + what + " (`" + needle + "` is gone)")
+    # The pass runs after every draw and at the start, and not behind a condition that cannot be true.
+    for method, where in (("componentDidMount", "start"), ("componentDidUpdate", "every draw")):
+        # The runtime above the board has methods of the same name: the board's own is the one that runs the pass.
+        bodies = [body_after(code[m.start():], re.compile(r"^\s*" + method + r"\(\)\s*\{", re.M)) for m in re.finditer(r"^\s*" + method + r"\(\)\s*\{", code, re.M)]
+        mb = next((x for x in bodies if x is not None and "nbPass" in x), None)
+        if mb is None:
+            problems.append("bundle: " + method + "() no longer runs the keyboard / words pass (" + where + ")")
+            continue
+        call = re.search(r"try\s*\{\s*this\.nbPass\(\);\s*\}\s*catch", mb)
+        if call is None:
+            problems.append("bundle: " + method + "() no longer runs the keyboard / words pass (" + where + ")")
+        elif DEAD.search(mb[max(0, call.start() - 60): call.end()]) is not None:
+            problems.append("bundle: the pass in " + method + "() sits behind a condition that can never be true")
+    # The pass translates the board's words FIRST, then names things in that language.
+    pb = body_after(code, re.compile(r"^\s*nbPass\(\)\s*\{", re.M))
+    if pb is None:
+        problems.append("bundle: no nbPass() found")
+    elif pb.find("this.translateDom(root)") < 0 or pb.find("this.translateDom(root)") > pb.find("role', 'button'"):
+        problems.append("bundle: nbPass() must translate the words before it names the controls")
+    # Text only, in every method of these two edits: nothing here may make markup.
+    for method in ("nbPass", "translateDom", "announce", "nbBind", "tr"):
+        mb = body_after(code, re.compile(r"^\s*" + method + r"\([^)]*\)\s*\{", re.M))
+        if mb is None:
+            problems.append("bundle: no " + method + "() found")
+        elif re.search(r"innerHTML|insertAdjacentHTML|document\.write|outerHTML", mb) is not None:
+            problems.append("bundle: " + method + "() makes markup (the board's words and announcements are text only)")
+    # The Tab keeper is installed on the window, in the capture phase, so no other handler can let focus out first.
+    if "window.addEventListener('keydown', this._nbKey, true)" not in code:
+        problems.append("bundle: the Tab / arrow-key handler is no longer installed on the window")
+    # The Tab keeper's own conditions are live (a wrap switched off with `false &&` would let focus out of a dialog).
+    tk = code.find("e.key === 'Tab'")
+    if tk >= 0 and DEAD.search(code[tk:tk + 700]) is not None:
+        problems.append("bundle: the Tab keeper in nbBind() has a condition that can never be true")
+    # A toast is translated before it is shown.
+    if re.search(r"flash\(msg\)\s*\{\s*msg\s*=\s*this\.tr\(msg\);", code) is None:
+        problems.append("bundle: flash() no longer translates the message before it shows it")
+    return problems
+
+
 def b3_problems(code: str) -> list[str]:
     problems = []
     for what, needle in B3_NEEDLES:
@@ -313,6 +393,7 @@ def bundle_problems(text: str) -> list[str]:
             problems.append("bundle: the template no longer draws with " + want)
     problems += b2_problems(text, code)
     problems += b3_problems(code)
+    problems += b5_problems(code, text)
     return problems
 
 
@@ -345,6 +426,9 @@ def page_problems(text: str) -> list[str]:
             problems.append(f"index.php: no live `{prop}: function` property")
         elif DEAD.search(body) is not None:
             problems.append(f"index.php: {prop} is behind a condition that can never be true")
+    # B5 (#1257): the page hands the board its words, made by the one class from the language files.
+    if re.search(r"\bwords\s*:\s*<\?php[^;]*\$boardWords\b", code) is None or re.search(r"\$boardWords\s*=\s*NoticeboardWords::forLocale\(\s*I18n::locale\(\)", code) is None:
+        problems.append("index.php: the page no longer gives the board its words (host.words from NoticeboardWords::forLocale)")
     for what, needle in (
         ("counting posts to the count address", "api/noticeboard/count"),
         ("the QR for a public notice carries ?via=qr", "via=qr"),
@@ -407,6 +491,20 @@ def self_test() -> int:
     cases.append(("bundle: the event link loses its rel", bundle_problems(good_b.replace('rel=\\"noopener noreferrer\\"', 'rel=\\"nofollow\\"')), True))
     for what, needle in B3_NEEDLES:
         cases.append(("bundle: " + what + " removed", bundle_problems(good_b.replace(needle, "XGONEX")), True))
+    for what, needle in B5_NEEDLES:
+        assert needle in good_b, "self-test: a B5 needle is not in the bundle: " + needle
+        cases.append(("bundle: " + what + " removed", bundle_problems(good_b.replace(needle, "XGONEX")), True))
+    cases.append(("bundle: the pass no longer runs after a draw", bundle_problems(good_b.replace("/* WebMS hand-edit (#1257): 45, 46. After every draw: the board's words in the reader's language, then names, tab stops, focus and live announcements. */ try { this.nbPass(); } catch(e) {}", "")), True))
+    cases.append(("bundle: the pass behind && false", bundle_problems(good_b.replace("try { this.nbPass(); } catch(e) {}\n  }\n\n  palette()", "if (false) try { this.nbPass(); } catch(e) {}\n  }\n\n  palette()")), True))
+    cases.append(("bundle: the pass at the start removed", bundle_problems(good_b.replace("this.nbBind(); try { this.nbPass(); } catch(e) {}", "this.nbBind();")), True))
+    cases.append(("bundle: words translated after naming", bundle_problems(good_b.replace("    this.translateDom(root);\n    root.classList.toggle", "    root.classList.toggle").replace("    // Said aloud: that a notice", "    this.translateDom(root);\n    // Said aloud: that a notice")), True))
+    cases.append(("bundle: the words go in as markup", bundle_problems(good_b.replace("if (r !== t) n.nodeValue = r;", "if (r !== t) pe.innerHTML = r;")), True))
+    cases.append(("bundle: an announcement goes in as markup", bundle_problems(good_b.replace("el.textContent = text; }, 60)", "el.innerHTML = text; }, 60)")), True))
+    cases.append(("bundle: the key handler moves off the window", bundle_problems(good_b.replace("window.addEventListener('keydown', this._nbKey, true)", "document.addEventListener('keydown', this._nbKey, true)")), True))
+    cases.append(("bundle: flash shows an untranslated message", bundle_problems(good_b.replace("flash(msg) { msg = this.tr(msg); this.announce(msg);", "flash(msg) { this.announce(msg);")), True))
+    cases.append(("bundle: Tab is no longer kept inside (the wrap is switched off)", bundle_problems(good_b.replace("if (e.shiftKey && (!inside || a === f[0]))", "if (false && e.shiftKey && (!inside || a === f[0]))")), True))
+    cases.append(("page: words not handed over", page_problems(good_p.replace("words: <?php", "wordsGone: <?php")), True))
+    cases.append(("page: words not made by the one class", page_problems(good_p.replace("NoticeboardWords::forLocale(I18n::locale()", "[] + (I18n::locale()")), True))
     cases.append(("bundle: removal no longer offers undo", bundle_problems(good_b.replace("this.offerUndo(p, res.revision);", "")), True))
     cases.append(("bundle: server calendar file also beacons", bundle_problems(good_b.replace("if (u) { /* WebMS hand-edit (#1257): 44.", "if (u) { this.count('ics', sel.id); /* WebMS hand-edit (#1257): 44.")), True))
     cases.append(("bundle: calendar link click beacons again", bundle_problems(good_b.replace("icsClick: (e) => { e.stopPropagation();", "icsClick: (e) => { e.stopPropagation(); this.count('ics', sl.id);")), True))

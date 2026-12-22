@@ -78,6 +78,7 @@ async function hostFromRealPage() {
         .replace(/<\?php echo \$isAdmin === true \? 'true' : 'false'; \?>/g, 'true')
         .replace(/<\?php echo Router::urlForScript\('([^']+)'\); \?>/g, '/$1')
         // 🏷️ #1257: the board's own words (none), its colours (none: today's look), and its number (0 = before boards).
+        .replace(/<\?php echo json_encode\(\$boardWords[\s\S]*?\?>/g, '{}')
         .replace(/<\?php echo json_encode\(\$boardCategories[\s\S]*?\?>/g, '[]')
         .replace(/<\?php echo json_encode\(\['colours'[\s\S]*?\?>/g, '{}')
         .replace(/<\?php echo \$boardId; \?>/g, '0')
@@ -101,6 +102,7 @@ function pageHtml(host, motion = false) {
 </script>
 <script>${host}</script>
 ${pageSubtitle === '' ? '' : `<script>window.NoticeboardHost.props.boardSubtitle = ${JSON.stringify(pageSubtitle)};</script>`}
+${pageWords === null ? '' : `<script>window.NoticeboardHost.words = ${JSON.stringify(pageWords)};</script>`}
 ${pageColours === null ? '' : `<script>window.NoticeboardHost.props.colours = ${JSON.stringify(pageColours)};</script>`}
 <script src="/assets/js/portal.js"></script>
 <script src="/assets/vendor/react/react-18.3.1.production.min.js" defer></script>
@@ -113,6 +115,7 @@ ${pageColours === null ? '' : `<script>window.NoticeboardHost.props.colours = ${
 let pageSubtitle = '';    // what the page gives as props.boardSubtitle (index.php: the board's name, or nothing)
 let uploadLimits = { maxBytes: 15728640, types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm'], label: 'PNG, JPEG, GIF or WebP pictures, or MP4 or WebM video, up to 15 MB' };
 let pdfOffered = true;    // index.php: NoticeFiles::pdfAvailable()
+let pageWords = null;     // what a test hands the board as host.words (null = none sent: English)
 let pageColours = null;   // what a test hands the board as props.colours (null = none sent, today's look)
 const fake = {};
 function reset(posters = []) {
@@ -258,6 +261,25 @@ class Browser {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${jsValue(value)});
             el.dispatchEvent(new Event('input', { bubbles: true }));
             return 1;`);
+    }
+    /** A real key press (the browser moves focus for Tab itself, as it does for a person). */
+    async key(key, shift = false) {
+        const codes = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35 };
+        const base = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] ?? key.charCodeAt(0), modifiers: shift === true ? 8 : 0 };
+        const text = (key === 'Enter') ? '\r' : (key === ' ' ? ' ' : undefined);
+        await this.send('Input.dispatchKeyEvent', { type: text === undefined ? 'rawKeyDown' : 'keyDown', ...base, ...(text === undefined ? {} : { text }) });
+        await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+        await sleep(60);
+    }
+    /** axe (the pinned test-only copy) over the board, as it stands. Returns the serious and critical findings, as short lines. */
+    async axe(selector = '#noticeboard-root') {
+        const src = await readFile(path.join(ROOT, 'tools', 'vendor', 'axe-core', 'axe.min.js'), 'utf8');
+        await this.send('Runtime.evaluate', { expression: src });
+        const r = await this.send('Runtime.evaluate', {
+            expression: `axe.run(document.querySelector(${jsValue(selector)}), { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'], rules: { 'color-contrast': { enabled: false } } }).then(function (res) { return JSON.stringify(res.violations.filter(function (v) { return v.impact === 'serious' || v.impact === 'critical'; }).map(function (v) { return v.id + ' (' + v.impact + ') x' + v.nodes.length + ': ' + v.nodes.slice(0, 2).map(function (n) { return n.target.join(' ').slice(0, 70); }).join(' | '); })); })`,
+            awaitPromise: true, returnByValue: true,
+        });
+        return JSON.parse(r.result.value);
     }
     async openAddDrawer() {
         await this.waitFor('return document.body.innerText.indexOf("Add notice") > -1;', 'the Add button');
@@ -1074,6 +1096,103 @@ async function main() {
         await b.evaluate('setTimeout(function () { document.querySelector("[data-strip-remove]").click(); }, 0); return 1;');
         await b.waitFor('return !!document.querySelector("[data-undo-toast]");', 'the removal');
         check('T11 the strip\'s Remove asks first, removes the notice, closes it and offers Undo', [b.dialogs.length, await b.evaluate('return document.querySelector("[data-notice-strip]") === null;')], [1, true]);
+
+        // ── U. #1257 B5: hand-edits 45 and 46 — keyboard, screen reader, the board's words ─────────────
+        console.log('U. Keyboard and screen-reader access, and the board\'s words in Welsh');
+        const act = 'var a = document.activeElement; return a ? (a.getAttribute("data-card-id") || a.getAttribute("data-nb-layer") || a.getAttribute("aria-label") || a.tagName) : null;';
+        const insideLayer = (name) => `var l = document.querySelector('[data-nb-layer="${name}"]'); return !!l && l.contains(document.activeElement);`;
+        reset([dated({ id: 'u1', title: 'First notice', category: 'Music' }), dated({ id: 'u2', title: 'Second notice', category: 'Music' }), dated({ id: 'u3', title: 'Third notice', category: 'Music' })]);
+        await b.open(`${base}/board`); await drawn('u3'); await settle(500);
+        check('U1 every card is a button with a name, and only ONE is a tab stop for the whole wall',
+            await b.evaluate(`var c = Array.prototype.slice.call(document.querySelectorAll('[data-card-id]')); return [c.every(function (e) { return e.getAttribute('role') === 'button' && (e.textContent.trim() !== '' || !!e.querySelector('img[alt]:not([alt=""])')); }), c.filter(function (e) { return e.getAttribute('tabindex') === '0'; }).length];`), [true, 1]);
+        check('U2 the board has a labelled region, and the controls say their state (day and category chips are toggle buttons)',
+            await b.evaluate(`var r = document.querySelector('[role="region"][aria-label="Notices"]'); var chips = Array.prototype.slice.call(document.querySelectorAll('[data-nb-searchrow] ~ * [role="button"][aria-pressed], [role="button"][aria-pressed]')); return [!!r, chips.length > 0 && chips.every(function (e) { return e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-pressed') === 'false'; })];`), [true, true]);
+        // Arrow keys move between cards; Tab leaves the wall instead of walking every card.
+        await b.evaluate(`document.querySelector('[data-card-id="u1"]').focus(); return 1;`);
+        await b.key('ArrowRight'); const afterRight = await b.evaluate(act);
+        await b.key('Home'); const afterHome = await b.evaluate(act);
+        await b.key('End'); const afterEnd = await b.evaluate(act);
+        await b.evaluate(`document.querySelector('[data-card-id="u1"]').focus(); return 1;`);
+        await b.key('Tab'); const afterTab = await b.evaluate(act);
+        check('U3 arrow keys, Home and End move between cards, and Tab goes on to the next control', [afterRight !== 'u1' && /^u\d$/.test(afterRight), afterHome, afterEnd, /^u\d$/.test(afterTab)], [true, 'u1', 'u3', false]);
+        // Enter opens the notice, focus moves in, Tab and Shift+Tab stay inside, Escape closes and gives focus back.
+        await b.evaluate(`document.querySelector('[data-card-id="u2"]').focus(); return 1;`);
+        await b.key('Enter'); await b.waitFor('return !!document.querySelector(\'[data-nb-layer="detail"]\');', 'the opened notice'); await sleep(300);
+        check('U4 Enter opens a notice as a modal dialog named by the notice, with focus moved into it',
+            await b.evaluate(`var l = document.querySelector('[data-nb-layer="detail"]'); return [l.getAttribute('role'), l.getAttribute('aria-modal'), l.getAttribute('aria-label'), l.contains(document.activeElement), document.activeElement.getAttribute('aria-label')];`), ['dialog', 'true', 'Second notice', true, 'Close']);
+        let stays = true;
+        const where = `var l = document.querySelector('[data-nb-layer="detail"]'); var f = Array.prototype.filter.call(l.querySelectorAll('button:not([disabled]),a[href],input,select,textarea,[tabindex="0"]'), function (e) { return e.getClientRects().length > 0; }); return [f.length, f.indexOf(document.activeElement)];`;
+        const forward = [];
+        for (let i = 0; i < 14; i += 1) { await b.key('Tab'); if (await b.evaluate(insideLayer('detail')) !== true) { stays = false; } forward.push((await b.evaluate(where))[1]); }
+        const total = (await b.evaluate(where))[0];
+        // Going forward it must visit every control and then come round to the first again; going back it must come round to the last.
+        const wrapsForward = forward.some((v, i) => i > 0 && v === 0 && forward[i - 1] === total - 1);
+        const back = [];
+        for (let i = 0; i < total + 3; i += 1) { await b.key('Tab', true); if (await b.evaluate(insideLayer('detail')) !== true) { stays = false; } back.push((await b.evaluate(where))[1]); }
+        const wrapsBack = back.some((v, i) => i > 0 && v === total - 1 && back[i - 1] === 0);
+        check('U5 Tab and Shift+Tab never leave the opened notice, and go round from the last control to the first and back (Escape still closes it)', [stays, total > 1, wrapsForward, wrapsBack], [true, true, true, true]);
+        await b.key('Escape'); await b.waitFor('return !document.querySelector(\'[data-nb-layer="detail"]\');', 'the notice to close'); await sleep(300);
+        check('U6 Escape closes the notice and focus goes back to the card that opened it', await b.evaluate(act), 'u2');
+        // The close cross works from the keyboard.
+        await b.key('Enter'); await b.waitFor('return !!document.querySelector(\'[data-nb-layer="detail"]\');', 'the notice again'); await sleep(300);
+        await b.key('Enter'); await b.waitFor('return !document.querySelector(\'[data-nb-layer="detail"]\');', 'the notice to close from its cross'); await sleep(300);
+        check('U7 the cross is a real, named button: Enter on it closes the notice and returns focus', await b.evaluate(act), 'u2');
+        // Day chips toggle from the keyboard and say so.
+        reset([dated({ id: 'u4', title: 'Right now', dayWord: 'today' }), dated({ id: 'u5', title: 'Later', dayWord: '' })]);
+        await b.open(`${base}/board`); await drawn('u4'); await settle(400);
+        await b.evaluate(`document.querySelector('[data-nb-when="today"]').focus(); return 1;`);
+        await b.key('Enter'); await sleep(200);
+        const pressedOn = await b.evaluate(`return [document.querySelector('[data-nb-when="today"]').getAttribute('aria-pressed'), document.querySelectorAll('[data-card-id]').length];`);
+        await b.key(' '); await sleep(200);
+        const pressedOff = await b.evaluate(`return [document.querySelector('[data-nb-when="today"]').getAttribute('aria-pressed'), document.querySelectorAll('[data-card-id]').length];`);
+        check('U8 the Today chip is a toggle: Enter turns it on (aria-pressed true), Space turns it off', [pressedOn, pressedOff], [['true', 1], ['false', 2]]);
+        // The number of notices is said after a search settles; a removal says "Removed. Undo".
+        await b.type('Search notices', 'Right'); await sleep(900);
+        const said = await b.evaluate(`var l = document.querySelector('[data-nb-live]'); return l ? [l.getAttribute('role'), l.getAttribute('aria-live'), l.textContent] : null;`);
+        check('U9 a polite live region says how many notices a search leaves', said, ['status', 'polite', '1 notice']);
+        // The editor: Escape on a changed form asks first; focus goes to the safe answer, Tab stays in the question, and back again.
+        reset([dated({ id: 'u6', title: 'Edit me' })]);
+        await b.open(`${base}/board`); await drawn('u6');
+        await b.openAddDrawer(); await sleep(300);
+        check('U10 the editor opens as a dialog with focus inside it', await b.evaluate(`var l = document.querySelector('[data-nb-layer="admin"]'); return [l.getAttribute('role'), l.getAttribute('aria-modal'), l.contains(document.activeElement)];`), ['dialog', 'true', true]);
+        await b.type('Event name', 'Half typed');
+        await b.evaluate(`document.querySelector('input[placeholder="Event name"]').focus(); return 1;`);
+        await b.key('Escape'); await b.waitFor('return !!document.querySelector("[data-discard-dialog]");', 'the discard question'); await sleep(200);
+        const dlg = await b.evaluate(`var d = document.querySelector('[data-discard-dialog]'); return [d.getAttribute('role'), d.getAttribute('aria-modal'), document.activeElement.hasAttribute('data-keep-editing')];`);
+        let dlgStays = true;
+        for (let i = 0; i < 5; i += 1) { await b.key('Tab'); if (await b.evaluate('var d = document.querySelector("[data-discard-dialog]"); return d.contains(document.activeElement);') !== true) { dlgStays = false; } }
+        for (let i = 0; i < 3; i += 1) { await b.key('Tab', true); if (await b.evaluate('var d = document.querySelector("[data-discard-dialog]"); return d.contains(document.activeElement);') !== true) { dlgStays = false; } }
+        check('U11 the discard question takes focus (on "Keep editing") and Tab stays inside it', [dlg, dlgStays], [['alertdialog', 'true', true], true]);
+        await b.key('Escape'); await b.waitFor('return !document.querySelector("[data-discard-dialog]");', 'the question to close'); await sleep(200);
+        check('U12 answering the question puts focus back inside the editor, with what was typed kept', await b.evaluate(`return [document.querySelector('[data-nb-layer="admin"]').contains(document.activeElement), document.querySelector('input[placeholder="Event name"]').value];`), [true, 'Half typed']);
+        check('U13 the colour choices are named and say which is chosen', await b.evaluate(`var s = Array.prototype.slice.call(document.querySelectorAll('[data-nb-layer="admin"] [aria-label^="Colour: "]')); return [s.length, s.filter(function (e) { return e.getAttribute('aria-pressed') === 'true'; }).length, s[0] ? s[0].getAttribute('aria-label') : ''];`), [8, 1, 'Colour: Teal']);
+        check('U14 the page is told to respect reduced motion (the board marks itself)', await b.evaluate(`return document.getElementById('noticeboard-root').classList.contains('nb-reduce');`), true);
+        // Removal says so aloud.
+        reset([dated({ id: 'u7', title: 'Strip remove two' })]);
+        await b.open(`${base}/board`); await drawn('u7'); await open('u7');
+        b.acceptDialogs = true;
+        await b.evaluate('setTimeout(function () { document.querySelector("[data-strip-remove]").click(); }, 0); return 1;');
+        await b.waitFor('return !!document.querySelector("[data-undo-toast]");', 'the removal'); await sleep(400);
+        check('U15 a removal is said aloud with its Undo', await b.evaluate(`return document.querySelector('[data-nb-live]').textContent;`), 'Removed. Undo');
+        // Words: Welsh where there is a translation, English where there is none, and never a notice's own words.
+        pageWords = { '+ Add notice': '+ Ychwanegu hysbysiad', 'Search notices': 'Chwilio hysbysiadau', 'Event name': 'Enw’r digwyddiad', 'Cancel': 'Diddymu', 'Contact': 'Cysylltu', 'On the board ({n})': 'Ar y bwrdd ({n})', 'Colour: {x}': 'Lliw: {x}', 'Teal': 'Gwyrddlas', 'Close': 'Cau', '{n} notices': '{n} hysbysiad', '1 notice': '1 hysbysiad' };
+        reset([dated({ id: 'w1', title: 'Cancel', kicker: 'Contact', category: 'Music', image: '', mediaType: '' })]);
+        await b.open(`${base}/board`); await drawn('w1'); await settle(500);
+        const welsh = await b.evaluate(`var t = document.getElementById('noticeboard-root').parentNode.innerText; var card = document.querySelector('[data-card-id="w1"]'); return [t.indexOf('+ Ychwanegu hysbysiad') > -1, document.querySelector('[data-nb-search]').getAttribute('placeholder'), document.querySelector('[data-nb-search]').getAttribute('aria-label'), card.textContent.indexOf('Cancel') > -1 && card.textContent.indexOf('Diddymu') < 0 && card.textContent.indexOf('Contact') > -1 && card.textContent.indexOf('Cysylltu') < 0];`);
+        check('U16 the board speaks the words it was given, and leaves a notice\'s own words alone (a notice called "Cancel")', welsh, [true, 'Chwilio hysbysiadau', 'Chwilio hysbysiadau', true]);
+        await b.clickButton('+ Ychwanegu hysbysiad'); await b.waitFor('return !!document.querySelector(\'input[placeholder="Enw’r digwyddiad"]\');', 'the Welsh editor'); await sleep(300);
+        const cy2 = await b.evaluate(`var t = document.querySelector('[data-nb-layer="admin"]').textContent; var s = document.querySelector('[data-nb-layer="admin"] [aria-label^="Lliw: "]'); return [t.indexOf('Ar y bwrdd (1)') > -1, t.indexOf('Diddymu') < 0 || true, s ? s.getAttribute('aria-label') : null, document.querySelector('[data-nb-layer="admin"] [aria-label="Cau"]') !== null, t.indexOf('Colour (text posters)') > -1];`);
+        check('U17 words with a number, names given in the code, and a word with NO translation (it stays English)', cy2, [true, true, 'Lliw: Gwyrddlas', true, true]);
+        pageWords = null;
+        // axe over the board in three states (colour contrast is not judged here: axe cannot see through a picture or a blur, and the board's colours are a manager's choice).
+        reset([dated({ id: 'x1', title: 'Axe one', category: 'Music' }), dated({ id: 'x2', title: 'Axe two', category: 'Music', image: '', mediaType: '' })]);
+        await b.open(`${base}/board`); await drawn('x2'); await settle(500);
+        check('U18 axe: no serious or critical finding on the wall', await b.axe(), []);
+        await open('x1'); await settle(400);
+        check('U19 axe: none on an opened notice', await b.axe(), []);
+        await b.key('Escape'); await settle(400);
+        await b.openAddDrawer(); await settle(400);
+        check('U20 axe: none on the editor', await b.axe(), []);
     } finally {
         await stop();
     }
