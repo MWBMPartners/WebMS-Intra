@@ -686,4 +686,26 @@ return [
     'noticeboard.w.category_c' => 'Category',
     'noticeboard.w.paste_canva_code' => '…or paste a Canva embed code  —  in Canva: Share → More → ‹›Embed → Copy',
 
+    // =========================================================================
+    // 🔐 Stay signed in (D-286, D-289). Used by the sign-in page, the account page and the refusal on sensitive pages.
+    //    Welsh is added with the pages; a string with no Welsh stays English.
+    // =========================================================================
+    'auth.stay_signed_in'                 => 'Stay signed in on this browser',
+    'auth.stay_signed_in_days'            => 'Stay signed in on this browser for :days days',
+    'auth.stay_signed_in_warning'         => 'Only on a device that is yours. Do not tick this on a shared computer.',
+    'auth.stay_signed_in_not_allowed'     => 'Your organisation does not allow staying signed in, so this browser will ask again.',
+    'auth.stay_signed_in_group_roles'     => 'Your roles come from your Microsoft or Google group and are only read when you sign in, so this browser will ask again.',
+    'auth.stay_signed_in_failed'          => 'Staying signed in could not be set up just now, so this browser will ask again. You are signed in as usual.',
+    'auth.stay_signed_in_alarm'           => 'For safety you were signed out everywhere. Sign in again, and change your password if this was not you.',
+    'auth.stay_signed_in_card_title'      => 'Browsers that stay signed in',
+    'auth.stay_signed_in_card_intro'      => 'These browsers were told to keep you signed in. Each visit starts the days again.',
+    'auth.stay_signed_in_none'            => 'No browser is set to stay signed in.',
+    'auth.stay_signed_in_first_used'      => 'First used',
+    'auth.stay_signed_in_last_used'       => 'Last used',
+    'auth.stay_signed_in_this_browser'    => 'This browser',
+    'auth.stay_signed_in_sign_out_others' => 'Sign out everywhere else',
+    'auth.stay_signed_in_signed_out_others' => 'You were signed out of every other browser.',
+    'auth.fresh_sign_in_needed'           => 'For this change, please sign out and sign in again.',
+    'auth.fresh_sign_in_needed_restored'  => 'You were kept signed in on this browser. For this change, please sign out and sign in again.',
+
 ];

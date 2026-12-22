@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Admin, Settings, Member limits has a new setting, "Days a member may stay signed in on one browser". It ships at 0 (off), so nothing changes until an administrator of the whole installation allows some days (up to 30); an organisation can then choose fewer days or switch it off for itself. Nothing on the sign-in page changes yet.
 - Noticeboard: a notice's picture or video is now shown only to people the notice's board is shown to, checked every time it is fetched, and is never kept by browsers or caches. A manager can also switch on a share link for one notice's picture or video (anybody holding the link can see it, and switching it off or removing the notice stops it at once). Any web address copied straight from a members-only board stops working for people outside its audience; the foyer screen and the public website are not affected.
 - The noticeboard no longer translates a notice's or organisation's own words when they happen to match a word the board uses (for example a notice called "Close").
 - A board manager looking at a suggested video that holds a filming place sees a "View this place on a map" link beside its hidden details. Nothing is loaded from the map company (OpenStreetMap) when the page is drawn; it hears from the manager's browser only if they click, and then only the latitude and longitude. The link is left out where maps are not allowed for that manager (installation, organisation or their own choice). The privacy pages name this use.

@@ -344,6 +344,7 @@ class GdprEraser
             ['table' => 'tblLocalAccounts',    'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblLinkedAccounts',   'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblTrustedDevices',   'userCol' => 'userID', 'action' => 'delete'],
+            ['table' => 'tblRememberedSignIn', 'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblPasswordResets',   'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblUserSites',        'userCol' => 'userID', 'action' => 'delete'],
             ['table' => 'tblUserRoles',        'userCol' => 'userID', 'action' => 'delete'],

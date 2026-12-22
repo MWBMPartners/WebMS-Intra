@@ -4335,6 +4335,29 @@ class Auth
     }
 
     /**
+     * 🔁 Has ANY password sign-in of this ACCOUNT been asked to choose a new password and not yet done so?
+     * Read by RememberedSignIn before a remembered PASSWORD sign-in is restored (D-286): somebody everybody
+     * was asked to re-choose a password for must not be let back in on the old one's say-so. This file is
+     * the only one that names the flag, so the question is asked here. Any fault is thrown, as the private
+     * one above does.
+     */
+    public static function accountMustChooseNewPassword(\mysqli $db, int $userId): bool
+    {
+        $stmt = $db->prepare('SELECT `localID` FROM `tblLocalAccounts` WHERE `userID` = ?');
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        foreach ($rows as $row) {
+            if (self::mustChooseNewPassword($db, (int) $row['localID']) === true) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * 🔁 Clear the flag on ONE sign-in row (storeHash() calls it, and nothing
      * else). Same 1054 allowance as the other two.
      */

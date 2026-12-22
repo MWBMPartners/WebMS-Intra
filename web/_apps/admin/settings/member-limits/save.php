@@ -136,7 +136,9 @@ if ($result['saved'] === false) {
     $leave(match ($result['reason']) {
         'below-min'          => 'The least this can be is ' . $shown($limit['min']) . ': it cannot be switched off. Nothing was saved.',
         'above-hard-max'     => SettingLimit::refusalWords('above-hard-max', $limit['hardMax'], ''),
-        'above-installation' => 'This installation allows at most ' . $shown($result['allowed']) . ', so that was not saved. You can choose '
+        'above-installation' => $limit['min'] === 0 && $result['allowed'] === 0
+            ? 'The installation has not allowed this, so it cannot be switched on for your organisation. Ask whoever runs this installation. Nothing was saved.'
+            : 'This installation allows at most ' . $shown($result['allowed']) . ', so that was not saved. You can choose '
             . $shown($result['allowed']) . ' or less. Ask whoever runs this installation if you need more.',
         default              => 'It could not be saved because the database refused the change. Nothing was changed.',
     }, 'danger');

@@ -1385,6 +1385,15 @@ return [
         // #1063: deliberately NOT in the member's data copy.
         'notInDataCopy' => 'These are your spare two-step sign-in codes, stored only scrambled. A sign-in secret, even scrambled, is never handed over in a file anybody holding it could read; you can make a new set at any time from your account, which replaces these.',
     ],
+    // 🔐 Browsers that stay signed in (D-286, D-289). Hash of a secret only; no network address is kept at all.
+    'tblRememberedSignIn' => [
+        'decision' => 'erase',
+        'reason'   => 'A browser the person chose to keep signed in. It names the person, how they signed in and a short label for the browser, so it goes with them. It holds only a scrambled copy of a secret and never a network address. A row that has not been used for 30 days (the most the portal allows) is cleared every night, whatever any organisation chose.',
+        'columns'  => ['userID', 'browserLabel'],
+        'period'   => 'No more than 30 days after it was last used, and sooner where the installation or an organisation allows fewer days.',
+        // The data copy lists these by label, how they signed in and first and last used. The secret, the selector and
+        // the scrambled copies are never handed over (a sign-in secret is not put in a file anybody holding it could read).
+    ],
     'tblTrustedDevices' => [
         'decision' => 'erase',
         'reason'   => 'Holds information about the person themselves',

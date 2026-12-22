@@ -320,6 +320,7 @@ $s += [
     'auth.totpIssuer'             => ['Name shown in authenticator apps', 'The name people see beside their code in an app such as Google Authenticator.'],
     'auth.turnstile.secretKey'    => ['Turnstile secret key', 'The secret key for Cloudflare\'s Turnstile robot check.'],
     'auth.turnstile.siteKey'      => ['Turnstile site key', 'The public key for Cloudflare\'s Turnstile robot check.'],
+    'auth.staySignedIn.days' => ['Stay signed in for', 'How many days a member who ticks "stay signed in" is remembered on that browser (0 to 30; 0 is off). Set on Admin, Settings, Member limits.'],
     'auth.twoFactor.trustedDeviceDays' => ['Remember a trusted device for', 'How many days a device a person has chosen to trust can skip the sign-in code.'],
     'auth.twoStep.requireAdmins'  => ['Administrators must use two-step sign-in', 'Whether administrators are required to set up a second step, such as a code from their phone.'],
     'auth.webauthn.rpID'          => ['Passkeys: website domain', 'The domain name passkeys are tied to.'],

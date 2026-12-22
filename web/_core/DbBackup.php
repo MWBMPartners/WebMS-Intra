@@ -542,6 +542,10 @@ class DbBackup
         //    merge records back together with the accounts they describe.
         'tblAccountMergeSide'    => 'It is the record of which accounts were merged into which. Putting an older copy back on its own forgets every merge made since, so an account a merge closed could be switched back on and changed as if it were somebody new, and an erasure or a copy of somebody\'s data would stop reaching the records the merge left under its old number.',
         'tblAccountMergeRequest' => 'It holds the merge requests the record of merges belongs to. Putting an older copy back on its own forgets the merges made since, with the same harm as putting back an older record of merges.',
+        // 🔐 Added for D-286. A row here is a browser that stays signed in, and signing out deletes the row. Putting
+        //    an older copy back on its own would bring back a browser that had been signed out on purpose. (A WHOLE
+        //    restore needs nothing: it moves every account's sign-in number once the tables are back, which ends every row.)
+        'tblRememberedSignIn'    => 'It is the list of browsers that were kept signed in, and signing out of one deletes its row. Putting an older copy back on its own would bring back browsers that had been signed out on purpose, and let them in again without a password.',
     ];
 
     /**

@@ -130,6 +130,7 @@ $keys = [
     'auth.totpIssuer'               => $txt(100),
     'auth.turnstile.secretKey'      => $sec,
     'auth.turnstile.siteKey'        => $sec,
+    'auth.staySignedIn.days'           => $int(0, 30, 'days'),
     'auth.twoFactor.trustedDeviceDays' => $int(1, 365, 'days'),
     'auth.twoStep.requireAdmins'    => $oz,
     // Judged by PasskeyAddress::check(), the one test of this value, in the

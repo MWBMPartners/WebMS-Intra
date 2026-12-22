@@ -158,6 +158,7 @@ return [
     'auth.recaptcha.version' => 'v2',
     'auth.sso.createAccounts' => '1',
     'auth.ssoGroups.installationAllowed' => 'true',
+    'auth.staySignedIn.days' => '0',
     'auth.totpEnabled' => 'true',
     'auth.totpIssuer' => 'WebMS Portal',
     'auth.twoFactor.trustedDeviceDays' => '30',

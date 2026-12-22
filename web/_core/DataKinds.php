@@ -190,6 +190,7 @@ final class DataKinds
         'tblSongs'                       => 'Songs you added',
         'tblTasks'                       => 'Tasks you were given or created',
         'tblTotpBackupCodes'             => 'Your two-step sign-in backup codes',
+        'tblRememberedSignIn'            => 'Browsers you chose to keep signed in',
         'tblTrustedDevices'              => 'Devices you chose to trust at sign-in',
         'tblUserDepts'                   => 'Departments you belong to',
         'tblUserDeptsUnplaced'           => 'Department memberships waiting to be placed in an organisation',
