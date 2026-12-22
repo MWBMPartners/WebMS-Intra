@@ -295,3 +295,10 @@ Protected arm: stored data and reported figures (D-051; three rounds until the f
 **Catholic churches in the UK.** The service you named has no calendar for England and Wales, Scotland or Ireland, only the worldwide one and a few other
 countries. Some feast days would differ from what UK bishops publish. (a) **Offer it, clearly labelled as the worldwide calendar, off until switched on**
 (recommended); (b) offer it only to churches in countries it covers; (c) leave it out of 1.6.0.
+
+
+## Amendments of 22 December 2026 (from the attendance reports plan, D-296, D-297)
+- **Build B-1 first** (data and `AttendanceClasses`); the reports build (plan-attendance-reports.md, R-1) starts after it.
+- **Drop B-4's separate class report page and class CSV** (`attendance/report/classes.php`, `attendance/export/classes.php`): the class and age-group split is a choice on the main attendance report (R-3). B-4 keeps only the list-filter fix in `attendance/index.php`.
+- **Remove the rule that a parent must be top level** in `judgeType()`: types may nest to any depth (grand-parents), per D-296 and D-297.
+- **`manage/save.php` now checks the posted parent's organisation** (D-296 build); the note that it does not is out of date.
