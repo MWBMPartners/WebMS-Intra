@@ -72,6 +72,7 @@ if (q("SHOW COLUMNS FROM `tblExternalFeeds` LIKE 'holidaySource'") === []) {
 // 🏗️ The world
 // =============================================================================
 $memberName = hh_person('hdisp', 'member', 942001, 1, false, false);
+$adminName  = hh_person('hdisp', 'admin', 942002, 1, true, false);
 hh_start();
 
 $year = (int) gmdate('Y', time() + 60 * 86400);
@@ -140,10 +141,30 @@ function hdReset(): void
 $invHoliday  = hdInvite($evHoliday, 'holiday');
 $invOrdinary = hdInvite($evOrdinary, 'ordinary');
 
+$adminIn = hh_signIn($adminName);
+ok('S02 the made-up administrator signs in through the real sign-in page', $adminIn['in'] === true, said($adminIn['answer']));
 $member = hh_signIn($memberName);
 ok('S01 the made-up member signs in through the real sign-in page', $member['in'] === true, said($member['answer']));
 if ($member['in'] !== true) {
-    hh_finish();
+    
+/** A plant judged on the save-page checks only. @param list<string> $mustBeRed */
+function hdPlantSave(string $name, string $relative, string $find, string $replace, array $mustBeRed): void
+{
+    $original = hh_plant($relative, $find, $replace);
+    $got      = hdSaveChecks();
+    $red      = array_keys(array_filter($got, static fn (array $v): bool => $v[0] === false));
+    $back     = hh_unplant($relative, $original);
+    $redOk    = true;
+    foreach ($mustBeRed as $prefix) {
+        $redOk = $redOk && array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix)) !== [];
+    }
+    ok('F ' . $name . ': the named checks went red (' . implode(', ', $mustBeRed) . '); red: ' . implode(' ', array_map(static fn (string $l): string => substr($l, 0, 4), $red)), $redOk);
+    ok('F ' . $name . ': the file was put back byte for byte', $back === true);
+}
+hdPlantSave('P6 the save page forgets its administrator check', '_apps/admin/calendar/holidays-save.php', 'if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === false) {', 'if (false) {', ['G02']);
+hdPlantSave('P7 the save page forgets its form token check', '_apps/admin/calendar/holidays-save.php', "if (Auth::verifyCsrf(is_string(\$_POST['csrf_token'] ?? null) === true ? (string) \$_POST['csrf_token'] : '') === false) {", 'if (false) {', ['G04']);
+hdPlantSave('P8 the page goes back to promising the dates are checked now', '_core/HolidayCalendar.php', "return ['ok' => true, 'message' => 'Saved.'];", "return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];", ['G06']);
+hh_finish();
 }
 
 /** Every check, as label => passed, so the plants can ask which went red. @return array<string,array{0:bool,1:string}> */
@@ -214,12 +235,70 @@ function hdChecks(): array
     return $r;
 }
 
+
+/**
+ * G. The Public holidays save page (F4, F10): who may use it, the form token, and what it tells the administrator.
+ * The holiday calendar is `$feedHoliday` (uk-official, GB). Every run starts it level.
+ *
+ * @return array<string,array{0:bool,1:string}>
+ */
+function hdSaveChecks(): array
+{
+    global $member, $adminIn, $feedHoliday;
+    hdReset();
+    q('UPDATE `tblExternalFeeds` SET `holidayRegion` = \'scotland\', `isActive` = 1 WHERE `feedID` = ?', 'i', [$feedHoliday]);
+    q('DELETE FROM `tblExternalFeedRuns` WHERE `feedID` = ?', 'i', [$feedHoliday]);
+    $r  = [];
+    $on = static function (string $label, bool $passed, string $detail = '') use (&$r): void {
+        $r[$label] = [$passed, $detail];
+    };
+    $region = static fn (): string => (string) q('SELECT `holidayRegion` AS r FROM `tblExternalFeeds` WHERE `feedID` = ?', 'i', [$feedHoliday])[0]['r'];
+    $form   = ['action' => 'change', 'country' => 'GB', 'confirmPlace' => '1', 'kind' => 'official', 'region' => 'england-and-wales', 'audience' => 'members'];
+    $page   = static fn (array $who): array => req($who['jar'], 'GET', '/admin/calendar/holidays');
+    $words  = static function (array $who) use ($page): string {
+        return trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($page($who)['body']), ENT_QUOTES, 'UTF-8')));
+    };
+
+    $visitor = req('', 'POST', '/admin/calendar/holidays/save', $form);
+    $on('G01 a visitor is sent to sign in and nothing changes', $visitor['status'] === 302 && str_contains($visitor['location'], 'login') === true && $region() === 'scotland', said($visitor));
+    // A member can reach some page with a form token; use their own account page's token.
+    $memberTok = hh_token(req($member['jar'], 'GET', '/account')['body']);
+    $asMember  = req($member['jar'], 'POST', '/admin/calendar/holidays/save', ['csrf_token' => $memberTok] + $form);
+    $on('G02 an ordinary member is refused with 403 and nothing changes (the administrator check on the save page)', $asMember['status'] === 403 && $region() === 'scotland', said($asMember));
+    $asMemberCheck = req($member['jar'], 'POST', '/admin/calendar/holidays/save', ['csrf_token' => $memberTok, 'action' => 'check-now']);
+    $on('G02b ...and so is "check now"', $asMemberCheck['status'] === 403 && (int) q('SELECT COUNT(*) AS c FROM `tblExternalFeedRuns` WHERE `feedID` = ?', 'i', [$feedHoliday])[0]['c'] === 0, said($asMemberCheck));
+    $getAdmin = $page($adminIn);
+    $on('G03 an administrator opens the page', $getAdmin['status'] === 200, said($getAdmin));
+    $badTok = req($adminIn['jar'], 'POST', '/admin/calendar/holidays/save', ['csrf_token' => str_repeat('0', 64)] + $form);
+    $on('G04 a wrong form token changes nothing and says so', $badTok['status'] === 302 && $region() === 'scotland' && str_contains($words($adminIn), 'Invalid or expired form token') === true, said($badTok));
+    $noTok = req($adminIn['jar'], 'POST', '/admin/calendar/holidays/save', $form);
+    $on('G04b no form token at all changes nothing', $region() === 'scotland', said($noTok));
+
+    // F4: a check made within a minute of the last one is refused, and the page must not say the dates were checked.
+    q('INSERT INTO `tblExternalFeedRuns` (`feedID`, `siteID`, `startedAt`, `outcome`, `triggeredBy`) VALUES (?, 1, UTC_TIMESTAMP(), \'ok\', \'schedule\')', 'i', [$feedHoliday]);
+    $tok = hh_token($page($adminIn)['body']);
+    $saved = req($adminIn['jar'], 'POST', '/admin/calendar/holidays/save', ['csrf_token' => $tok] + $form);
+    $said = $words($adminIn);
+    $on('G05 an administrator can change the nation', $saved['status'] === 302 && $region() === 'england-and-wales', said($saved));
+    $on('G06 when the immediate check is refused as too soon, the page does NOT say the dates are checked again now', str_contains($said, 'checked again now') === false && str_contains($said, 'Saved.') === true, $said);
+    $on('G07 ...it says plainly they have not been checked yet and what happens next', str_contains($said, 'The dates have not been checked again yet') === true && str_contains($said, 'next time the scheduled check runs') === true, $said);
+    $due = (int) q('SELECT (`nextFetchAt` <= UTC_TIMESTAMP()) AS d FROM `tblExternalFeeds` WHERE `feedID` = ?', 'i', [$feedHoliday])[0]['d'];
+    $on('G08 ...and that is true: the calendar is left due at once', $due === 1);
+
+    return $r;
+}
+
 // =============================================================================
 // ✅ The real run
 // =============================================================================
 head('A-D. The real pages');
 $base = hdChecks();
 foreach ($base as $label => [$passed, $detail]) {
+    ok($label, $passed, $detail);
+}
+
+head('G. The Public holidays save page');
+foreach (hdSaveChecks() as $label => [$passed, $detail]) {
     ok($label, $passed, $detail);
 }
 

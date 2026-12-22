@@ -530,7 +530,36 @@ final class HolidayCalendar
             $userId
         );
 
-        return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];
+        return ['ok' => true, 'message' => 'Saved.'];
+    }
+
+    /**
+     * What to tell an administrator after a switch-on or a change, from what the
+     * check that was run straight afterwards REALLY did. The save page used to
+     * promise "The dates are checked again now" before knowing: a check made
+     * within a minute of the last one is refused ("refreshed a moment ago"), so
+     * the old place's dates stayed and the page said otherwise.
+     *
+     * @param array{outcome:string, message:string} $answer From `FeedImporter::refresh()`.
+     *
+     * @return array{message:string, type:string} type is the flash colour word.
+     */
+    public static function afterSaveWords(string $saved, array $answer): array
+    {
+        $said = (string) $answer['message'];
+        switch ((string) $answer['outcome']) {
+            case 'ok':
+            case 'unchanged':
+                return ['message' => $saved . ' The dates were checked just now. ' . $said, 'type' => 'success'];
+            case 'skipped':
+                return [
+                    'message' => $saved . ' The dates have not been checked again yet. ' . $said
+                        . ' They are checked again the next time the scheduled check runs, and until then the dates already listed stay as they were.',
+                    'type' => 'info',
+                ];
+            default:
+                return ['message' => $saved . ' The dates could not be checked just now. ' . $said, 'type' => 'warning'];
+        }
     }
 
     /**
