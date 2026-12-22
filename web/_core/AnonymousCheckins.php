@@ -809,6 +809,37 @@ class AnonymousCheckins
      */
     public static function summaryForSite(mysqli $db, int $siteId, int $year, int $month = 0): array
     {
+        return self::summarise($db, $siteId, $year, $month, '', '');
+    }
+
+    /**
+     * The same figures for any two days, first and last inclusive (the
+     * attendance report's own dates, D-297). `byMonth` is keyed `YYYY-MM` here
+     * (a range may cross a year, where the plain month number would add two
+     * Januaries together) and each entry also carries `year`.
+     *
+     * Both days must be real days written `Y-m-d`; anything else returns the
+     * empty figures. The two differ from `summaryForSite()` in nothing else:
+     * the same rows, the same stored senders figure, the same deleted-event rule.
+     *
+     * @param string $from First day, `Y-m-d`.
+     * @param string $to   Last day, `Y-m-d`.
+     *
+     * @return array<string, mixed> Same shape as `summaryForSite()`.
+     */
+    public static function summaryForRange(mysqli $db, int $siteId, string $from, string $to): array
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) !== 1 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) !== 1) {
+            return self::summarise($db, 0, 0, 0, '', '');
+        }
+
+        return self::summarise($db, $siteId, 0, 0, $from, $to);
+    }
+
+    /** The one body behind both summaries. A year-and-month, or (when `$from` is given) a range. @return array<string, mixed> */
+    private static function summarise(mysqli $db, int $siteId, int $year, int $month, string $from, string $to): array
+    {
+        $byRange = $from !== '';
         $out = [
             'checkins'                   => 0,
             'people'                     => 0,
@@ -819,16 +850,19 @@ class AnonymousCheckins
             'byMonth'                    => [],
         ];
 
-        if ($siteId <= 0 || $year <= 0) {
+        if ($siteId <= 0 || ($byRange === false && $year <= 0)) {
             return $out;
         }
 
         // true: a deleted event's headcount stays in the organisation's totals
         // (owner decision, 20 September 2026) — only the per-event spreadsheet
         // (rowsForCsv, below) leaves deleted events out.
-        foreach (self::eventDayRows($db, $siteId, $year, $month, false, true) as $row) {
+        foreach (self::eventDayRows($db, $siteId, $year, $month, false, true, $from, $to) as $row) {
             $senders = (int) $row['senders'];
             $monthNo = (int) substr((string) $row['dayText'], 5, 2);
+            if ($byRange === true) {
+                $monthNo = substr((string) $row['dayText'], 0, 7);
+            }
 
             $out['checkins'] += (int) $row['checkins'];
             $out['people']   += (int) $row['people'];
@@ -843,11 +877,14 @@ class AnonymousCheckins
 
             if (isset($out['byMonth'][$monthNo]) === false) {
                 $out['byMonth'][$monthNo] = [
-                    'month'    => $monthNo,
+                    'month'    => $byRange === true ? (int) substr((string) $monthNo, 5, 2) : $monthNo,
                     'checkins' => 0,
                     'people'   => 0,
                     'senders'  => 0,
                 ];
+                if ($byRange === true) {
+                    $out['byMonth'][$monthNo]['year'] = (int) substr((string) $monthNo, 0, 4);
+                }
             }
             $out['byMonth'][$monthNo]['checkins'] += (int) $row['checkins'];
             $out['byMonth'][$monthNo]['people']   += (int) $row['people'];
@@ -951,10 +988,13 @@ class AnonymousCheckins
         int $year,
         int $month,
         bool $withNames,
-        bool $includeDeleted
+        bool $includeDeleted,
+        string $from = '',
+        string $to = ''
     ): array {
         $out = [];
-        if ($siteId <= 0 || $year <= 0) {
+        $byRange = $from !== '';
+        if ($siteId <= 0 || ($byRange === false && $year <= 0)) {
             return $out;
         }
 
@@ -978,11 +1018,13 @@ class AnonymousCheckins
              . 'SUM(CASE WHEN tblAnonymousCheckins.ipHash IS NULL THEN 1 ELSE 0 END) AS nullRows '
              . 'FROM tblAnonymousCheckins '
              . 'INNER JOIN tblEvents e ON e.eventID = tblAnonymousCheckins.eventID AND e.siteID = ?' . $deletedCondition . ' '
-             . 'WHERE YEAR(tblAnonymousCheckins.checkedInAt) = ?';
+             . ($byRange === true
+                 ? 'WHERE DATE(tblAnonymousCheckins.checkedInAt) >= ? AND DATE(tblAnonymousCheckins.checkedInAt) <= ?'
+                 : 'WHERE YEAR(tblAnonymousCheckins.checkedInAt) = ?');
 
-        // Three bound values when a month is chosen, two otherwise. The ? in the
-        // JOIN comes first in the text, so the organisation binds first.
-        if ($month >= 1 && $month <= 12) {
+        // Three bound values when a month is chosen, two otherwise (a range binds
+        // two days). The ? in the JOIN comes first in the text, so the organisation binds first.
+        if ($byRange === false && $month >= 1 && $month <= 12) {
             $sql .= ' AND MONTH(tblAnonymousCheckins.checkedInAt) = ?';
         }
         $sql .= ' GROUP BY tblAnonymousCheckins.eventID, DATE(tblAnonymousCheckins.checkedInAt) '
@@ -992,7 +1034,9 @@ class AnonymousCheckins
         if ($stmt === false) {
             return $out;
         }
-        if ($month >= 1 && $month <= 12) {
+        if ($byRange === true) {
+            $stmt->bind_param('iss', $siteId, $from, $to);
+        } elseif ($month >= 1 && $month <= 12) {
             $stmt->bind_param('iii', $siteId, $year, $month);
         } else {
             $stmt->bind_param('ii', $siteId, $year);
@@ -1010,7 +1054,7 @@ class AnonymousCheckins
             return $out;
         }
 
-        $stored = self::storedDaysForSite($db, $siteId, $year, $month);
+        $stored = self::storedDaysForSite($db, $siteId, $year, $month, $from, $to);
 
         foreach ($raw as $row) {
             $key = (string) $row['ev'] . '|' . (string) $row['dayText'];
@@ -1050,9 +1094,10 @@ class AnonymousCheckins
      *
      * @return array<string, array<string, mixed>>
      */
-    private static function storedDaysForSite(mysqli $db, int $siteId, int $year, int $month): array
+    private static function storedDaysForSite(mysqli $db, int $siteId, int $year, int $month, string $from = '', string $to = ''): array
     {
-        $out = [];
+        $out     = [];
+        $byRange = $from !== '';
 
         $sql = 'SELECT tblAnonymousCheckinDays.eventID AS ev, '
              . 'DATE(tblAnonymousCheckinDays.checkinDay) AS dayText, '
@@ -1061,9 +1106,11 @@ class AnonymousCheckins
              . 'tblAnonymousCheckinDays.hasLateArrivals '
              . 'FROM tblAnonymousCheckinDays '
              . 'INNER JOIN tblEvents e ON e.eventID = tblAnonymousCheckinDays.eventID AND e.siteID = ? '
-             . 'WHERE YEAR(tblAnonymousCheckinDays.checkinDay) = ?';
+             . ($byRange === true
+                 ? 'WHERE DATE(tblAnonymousCheckinDays.checkinDay) >= ? AND DATE(tblAnonymousCheckinDays.checkinDay) <= ?'
+                 : 'WHERE YEAR(tblAnonymousCheckinDays.checkinDay) = ?');
 
-        if ($month >= 1 && $month <= 12) {
+        if ($byRange === false && $month >= 1 && $month <= 12) {
             $sql .= ' AND MONTH(tblAnonymousCheckinDays.checkinDay) = ?';
         }
 
@@ -1071,7 +1118,9 @@ class AnonymousCheckins
         if ($stmt === false) {
             return $out;
         }
-        if ($month >= 1 && $month <= 12) {
+        if ($byRange === true) {
+            $stmt->bind_param('iss', $siteId, $from, $to);
+        } elseif ($month >= 1 && $month <= 12) {
             $stmt->bind_param('iii', $siteId, $year, $month);
         } else {
             $stmt->bind_param('ii', $siteId, $year);

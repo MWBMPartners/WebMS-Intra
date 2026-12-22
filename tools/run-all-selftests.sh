@@ -312,6 +312,7 @@ attendance-record|tools/attendance-record-selftest.php|selftest_attendrecord|SEL
 attendance-short-codes|tools/attendance-short-codes-selftest.php|selftest_attshort|SELFTEST_WEB_PORT=9185
 attendance-classes|tools/attendance-classes-selftest.php|selftest_attclasses|
 attendance-report-figures|tools/attendance-report-figures-selftest.php|selftest_attreport|
+attendance-report-page|tools/attendance-report-selftest.php|selftest_attrpage|SELFTEST_WEB_PORT=9693
 attendance-report-formats|tools/attendance-report-formats-selftest.php|selftest_attformats|SELFTEST_WEB_PORT=9186
 offboarding-return|tools/offboarding-return-selftest.php|selftest_obreturn|SELFTEST_WEB_PORT=9172
 event-place-map|tools/event-place-map-selftest.php|selftest_eventplace|
@@ -417,6 +418,7 @@ a11y-audit|node tools/a11y-audit-selftest.mjs
 form-keep-browser|node tools/form-keep-browser-selftest.mjs
 attendance-label-browser|node tools/attendance-label-browser-selftest.mjs
 chartjs-browser|node tools/chartjs-browser-selftest.mjs
+attendance-report-browser|node tools/attendance-report-browser-selftest.mjs
 noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs

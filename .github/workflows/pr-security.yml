@@ -1746,6 +1746,11 @@ jobs:
         if: always()
         run: node tools/attendance-label-browser-selftest.mjs
 
+      - name: 'The attendance report chart: types, legend, keys, dark mode, in a browser (R-3)'
+        id: attendance_report_browser
+        if: always()
+        run: node tools/attendance-report-browser-selftest.mjs
+
       - name: 'The portal copy of Chart.js draws bar and line charts, in a browser (R-2)'
         id: chartjs_browser
         if: always()
