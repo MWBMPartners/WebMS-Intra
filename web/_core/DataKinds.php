@@ -89,6 +89,9 @@ final class DataKinds
         'tblBankTxns'                    => 'Bank transactions you matched to records',
         'tblCapabilityMap'               => 'Decisions you made about who can open which parts of the portal',
         'tblCapabilityUserGrant'         => 'Pages of Settings you have been asked to look after',
+        'tblNoticeboardManagers'         => 'Noticeboards you have been asked to look after',
+        'tblNoticeboardAlerts'           => 'Your choices about noticeboard alerts',
+        'tblNoticeboards'                => 'Noticeboards you created or changed',
         'tblCareAccessLog'               => 'The times you opened a pastoral care file',
         'tblCareCase'                    => 'Pastoral care cases about you',
         'tblCareVisit'                   => 'Pastoral care visits about you',
@@ -227,6 +230,7 @@ final class DataKinds
         'tblDirectorySyncPerson'         => 'A note that your account was matched to your company\'s Microsoft people list',
         'tblZoomMeeting'                 => 'Zoom meetings you created',
         'tblTeamsAccount'                => 'A Microsoft account you connected for Teams meetings',
+        'tblRotaFeedToken'               => 'A private calendar link for your rota duties',
         'tblTeamsMeeting'                => 'Microsoft Teams meetings you created',
     ];
 
@@ -264,6 +268,7 @@ final class DataKinds
         'tblUserGroups'              => 'Group members you added',
         'tblUserRoles'               => 'Roles you gave to other people',
         'tblCapabilityUserGrant'     => 'People you asked to look after a page of Settings',
+        'tblNoticeboardManagers'     => 'People you asked to look after a noticeboard',
         'tblVisitor'                 => 'Visitor records you created or were given to follow up',
     ];
 

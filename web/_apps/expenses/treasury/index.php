@@ -94,9 +94,6 @@ if (App::can(Capabilities::EXPENSES_TREASURY) === false && App::isAdmin() === fa
 }
 
 // 📋 Flash message
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // 📋 Fetch approved claims awaiting reimbursement — except the viewer's own
 //    (#545). save.php refuses a person's own claim, so listing it would be
@@ -147,13 +144,6 @@ if (count($claims) > 0) {
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <!-- 💷 Treasury Dashboard -->
 <h1 class="mb-4"><i class="fa-solid fa-money-bill-wave me-2"></i>Treasury — Approved Claims</h1>

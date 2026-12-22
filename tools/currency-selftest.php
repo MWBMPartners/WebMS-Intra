@@ -1592,7 +1592,7 @@ check('T2 a repair in EUR recorded WHILE the edit waited makes the edit refuse o
 // now, before another page shows (and so uses up) the message.
 $standFlash = html_entity_decode($http('GET', '/assets/edit?id=' . $stand)['body'], ENT_QUOTES, 'UTF-8');
 // Only the MESSAGE is judged: the page's own form has an "Asset tag code" field.
-$standMessage = preg_match('/<div class="alert alert-danger">(.*?)<\/div>/s', $standFlash, $mm) === 1 ? trim($mm[1]) : '';
+$standMessage = preg_match('/<div class="alert alert-danger"(?: data-portal-flash)?(?: role="\w+")?>(.*?)<\/div>/s', $standFlash, $mm) === 1 ? trim($mm[1]) : '';
 check('T2b the asset page says WHY the raced edit was refused — a record in another currency than USD — and does not blame the asset tag code',
     str_contains($standMessage, 'in another currency than USD') === true && str_contains($standMessage, 'tag code') === false, $standMessage);
 

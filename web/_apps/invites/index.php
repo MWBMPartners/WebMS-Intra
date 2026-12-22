@@ -86,14 +86,6 @@ $csrf = Auth::csrfToken();
     <a href="<?php echo htmlspecialchars(Site::url('invites/new'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>New invitation</a>
 </div>
 
-<?php
-// 💬 What the save page said. Read and removed here, so it is shown once.
-$inviteMessage = is_string($_SESSION['flash_msg'] ?? null) === true ? $_SESSION['flash_msg'] : '';
-$inviteType    = in_array($_SESSION['flash_type'] ?? '', ['success', 'danger', 'warning', 'info'], true) === true ? $_SESSION['flash_type'] : 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if ($inviteMessage !== ''): ?>
-    <div class="alert alert-<?php echo $inviteType; ?>" role="alert"><?php echo htmlspecialchars($inviteMessage, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <?php if ($linksOnce !== []): ?>
     <div class="card border-warning mb-4" data-invite-links-once>

@@ -1221,6 +1221,8 @@ $normalise = static function (string $body): string {
     $body = (string) preg_replace('/(name="csrf_token"\s+value=")[^"]*"/', '$1T"', $body);
     $body = (string) preg_replace('/(<meta\s+name="csrf-token"\s+content=")[^"]*"/i', '$1T"', $body);
     $body = (string) preg_replace('/\bdata-csrf="[^"]*"/', 'data-csrf="T"', $body);
+    // The draft key (templates/header.php, FormKeep) is made per session, so two renders differ by it alone.
+    $body = (string) preg_replace('/(<meta\s+name="portal-draft-key"\s+content=")[^"]*"/i', '$1K"', $body);
     // The cookie banner's script (templates/footer.php) carries the form token too.
     $body = (string) preg_replace('/(\bvar csrf = ")[0-9a-f]*"/', '$1T"', $body);
     return (string) preg_replace('/^DTSTAMP:.*$/m', 'DTSTAMP:X', $body);

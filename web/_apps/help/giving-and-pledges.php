@@ -83,7 +83,7 @@ $show = [
     <div class="list-group list-group-flush mb-3">
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">1</span>
-            <div><strong>Press "Year-end statement"</strong><p class="mb-0 small text-secondary">You get a PDF of the current calendar year. Ask your treasurer for a different period.</p></div>
+            <div><strong>Press "Year-end statement" for this year or last year</strong><p class="mb-0 small text-secondary">You get a PDF of that calendar year. Ask your treasurer for a different period.</p></div>
         </div>
     </div>
     <h3 class="h5 mt-4">How to make a Gift Aid declaration (UK taxpayers)</h3>

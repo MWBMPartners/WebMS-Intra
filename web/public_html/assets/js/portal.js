@@ -203,6 +203,25 @@
     }
 
     /**
+     * Build a Display-menu item's words in the page's own language (#1263 F11).
+     * The server prints the item's name and its state words as data attributes
+     * on the label span (data-label-name, data-label-on, -off, -auto); where a
+     * page does not carry them the English words are used, as before.
+     *
+     * @param {string} selector - The toggle's class selector
+     * @param {string} fallbackName - English name when the page printed none
+     * @param {string} state - One of 'on', 'off', 'auto'
+     * @param {string} fallbackState - English state word when none was printed
+     * @returns {string}
+     */
+    function displayWords(selector, fallbackName, state, fallbackState) {
+        var span = document.querySelector(selector + ' [data-portal-label]');
+        var name = (span && span.getAttribute('data-label-name')) || fallbackName;
+        var word = (span && span.getAttribute('data-label-' + state)) || fallbackState;
+        return name + ': ' + word;
+    }
+
+    /**
      * Update the theme item's icon and words to reflect the saved preference.
      * Saved preference is one of: 'light', 'dark', 'auto'.
      *
@@ -218,7 +237,8 @@
                 icon.className = icons[preference] || icons.light;
             }
         }
-        setToggleLabel('.portal-theme-toggle', 'Dark mode: ' + (words[preference] || words.light));
+        var themeState = { dark: 'on', auto: 'auto', light: 'off' }[preference] || 'off';
+        setToggleLabel('.portal-theme-toggle', displayWords('.portal-theme-toggle', 'Dark mode', themeState, words[preference] || words.light));
     }
 
     /**
@@ -231,7 +251,7 @@
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         }
-        setToggleLabel('.portal-cb-toggle', 'Colour-blind colours: ' + (on ? 'On' : 'Off'));
+        setToggleLabel('.portal-cb-toggle', displayWords('.portal-cb-toggle', 'Colour-blind colours', on ? 'on' : 'off', on ? 'On' : 'Off'));
     }
 
     /**
@@ -244,7 +264,7 @@
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         }
-        setToggleLabel('.portal-read-toggle', 'Easy-read text: ' + (on ? 'On' : 'Off'));
+        setToggleLabel('.portal-read-toggle', displayWords('.portal-read-toggle', 'Easy-read text', on ? 'on' : 'off', on ? 'On' : 'Off'));
     }
 
     /* ========================================================================
@@ -606,8 +626,12 @@
         // Build the toast element
         var toast = document.createElement('div');
         toast.className = 'toast align-items-center text-bg-' + type + ' border-0';
-        toast.setAttribute('role', 'alert');
-        toast.setAttribute('aria-live', 'assertive');
+        // M22 (#1263): a success or a note is announced politely; only a problem or a warning
+        // interrupts. It said "alert" / "assertive" for everything, so "Saved" cut across
+        // whatever a screen reader was reading.
+        var urgent = (type === 'danger' || type === 'warning');
+        toast.setAttribute('role', urgent === true ? 'alert' : 'status');
+        toast.setAttribute('aria-live', urgent === true ? 'assertive' : 'polite');
         toast.setAttribute('aria-atomic', 'true');
 
         toast.innerHTML =
@@ -724,6 +748,36 @@
         });
     }
 
+    /**
+     * Small member-shell behaviours (#1263 F14, F16).
+     *  - The welcome card's "Hide this" is remembered in THIS browser only (localStorage, like
+     *    the theme); nothing is stored on the server, so an erasure has nothing to reach.
+     *  - The error pages' "Go back" button is drawn hidden and shown only when there is
+     *    somewhere to go back to. It uses history, never a Referer or a javascript: address.
+     */
+    function initMemberShell() {
+        var welcome = document.querySelector('[data-portal-welcome]');
+        if (welcome) {
+            try {
+                if (localStorage.getItem('portal-welcome-hidden') === '1') {
+                    welcome.hidden = true;
+                }
+            } catch (e) { /* storage blocked: the card simply stays */ }
+            var hide = welcome.querySelector('[data-portal-welcome-hide]');
+            if (hide) {
+                hide.addEventListener('click', function () {
+                    welcome.hidden = true;
+                    try { localStorage.setItem('portal-welcome-hidden', '1'); } catch (e) { /* ignore */ }
+                });
+            }
+        }
+        var back = document.querySelector('[data-portal-go-back]');
+        if (back && window.history.length > 1) {
+            back.hidden = false;
+            back.addEventListener('click', function () { window.history.back(); });
+        }
+    }
+
     /* ========================================================================
        5. Initialisation
        ======================================================================== */
@@ -736,6 +790,7 @@
             initReadToggle();
             initDropzones();
             initPasswordMeters();
+            initMemberShell();
         });
     } else {
         initThemeToggle();
@@ -743,6 +798,7 @@
         initReadToggle();
         initDropzones();
         initPasswordMeters();
+        initMemberShell();
     }
 
     /* ========================================================================

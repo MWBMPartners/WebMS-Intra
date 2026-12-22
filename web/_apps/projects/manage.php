@@ -90,9 +90,6 @@ try {
     // Giving app not installed — leave empty.
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Manage Projects';
@@ -100,10 +97,6 @@ $pageSection = 'projects';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Projects' => Site::url('projects'), 'Manage' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-gear me-2"></i>Manage projects</h1>
 
@@ -119,7 +112,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
             <div class="col-md-3">
                 <label class="form-label">Target amount</label>
-                <input type="text" class="form-control" name="targetAmount" required placeholder="15000.00" value="<?php echo $editing !== null ? number_format(((int) $editing['targetAmountPence']) / 100, 2, '.', '') : ''; ?>">
+                <input type="text" inputmode="decimal" class="form-control" name="targetAmount" required placeholder="15000.00" value="<?php echo $editing !== null ? number_format(((int) $editing['targetAmountPence']) / 100, 2, '.', '') : ''; ?>">
             </div>
             <div class="col-md-3">
                 <label class="form-label">Status</label>

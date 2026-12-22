@@ -45,7 +45,27 @@ $anonymousEnabled     = (App::settings('prayer-requests.allowAnonymous') ?? 'tru
 // -----------------------------------------------------------------------------
 // 📋 Fetch the current user's own requests (newest first, limit 20)
 // -----------------------------------------------------------------------------
+// 📊 Each list pages on its own address name (#1263 M14), so moving through one
+//    does not move the other. Only a plain run of digits counts as a page.
+$readPage = static function (string $name): int {
+    $raw = $_GET[$name] ?? null;
+
+    return (is_string($raw) === true && ctype_digit($raw) === true) ? min(1000000, max(1, (int) $raw)) : 1;
+};
+$myPerPage = 20;
 $myRequests = [];
+$myTotal    = 0;
+$myWhere    = "WHERE siteID = ? AND submitterID = ? AND kind = 'request' ";
+$stmt = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM tblPrayerRequests ' . $myWhere);
+if ($stmt !== false) {
+    $stmt->bind_param('ii', $siteId, $userId);
+    $stmt->execute();
+    $myTotal = (int) ($stmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $stmt->close();
+}
+$myTotalPages = max(1, (int) ceil($myTotal / $myPerPage));
+$myPage       = min($readPage('mypage'), $myTotalPages);
+$myOffset     = ($myPage - 1) * $myPerPage;
 $stmt = $mysqli->prepare(
     'SELECT requestID, subject, visibility, status, isAnonymous, '
     . 'answeredAt, createdAt '
@@ -53,11 +73,11 @@ $stmt = $mysqli->prepare(
     // 🛡️ kind = 'request' — Praise (#260) shares this table with kind=
     // 'praise'; without this filter a member's own praise posts would show
     // up unlabelled in their "My Requests" list.
-    . "WHERE siteID = ? AND submitterID = ? AND kind = 'request' "
-    . 'ORDER BY createdAt DESC LIMIT 20'
+    . $myWhere
+    . 'ORDER BY createdAt DESC, requestID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('ii', $siteId, $userId);
+    $stmt->bind_param('iiii', $siteId, $userId, $myPerPage, $myOffset);
     $stmt->execute();
     $result = $stmt->get_result();
     while ($row = $result->fetch_assoc()) {
@@ -70,21 +90,36 @@ if ($stmt !== false) {
 // 🌿 Fetch active congregation-visible requests (if feature enabled)
 // -----------------------------------------------------------------------------
 $congFeed = [];
+$congPerPage   = 25;
+$congTotalPages = 1;
+$congPage       = 1;
 if ($congregationEnabled === true && $featureEnabled === true) {
+    // 🛡️ kind = 'request' — keep the Praise app's posts (kind='praise')
+    // off the prayer feed; they have their own listing at /praise.
+    $congWhere = 'WHERE pr.siteID = ? AND pr.kind = \'request\' AND pr.visibility = \'congregation\' '
+        . 'AND pr.status IN (\'active\',\'answered\') ';
+    $congTotal = 0;
+    $stmt = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM tblPrayerRequests pr ' . $congWhere);
+    if ($stmt !== false) {
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $congTotal = (int) ($stmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+        $stmt->close();
+    }
+    $congTotalPages = max(1, (int) ceil($congTotal / $congPerPage));
+    $congPage       = min($readPage('page'), $congTotalPages);
+    $congOffset     = ($congPage - 1) * $congPerPage;
     $stmt = $mysqli->prepare(
         'SELECT pr.requestID, pr.subject, pr.body, pr.isAnonymous, '
         . 'pr.status, pr.answeredAt, pr.testimony, pr.createdAt, '
         . 'u.fullName AS submitterFullName '
         . 'FROM tblPrayerRequests pr '
         . 'LEFT JOIN tblUsers u ON u.userID = pr.submitterID '
-        // 🛡️ kind = 'request' — keep the Praise app's posts (kind='praise')
-        // off the prayer feed; they have their own listing at /praise.
-        . 'WHERE pr.siteID = ? AND pr.kind = \'request\' AND pr.visibility = \'congregation\' '
-        . 'AND pr.status IN (\'active\',\'answered\') '
-        . 'ORDER BY pr.createdAt DESC LIMIT 25'
+        . $congWhere
+        . 'ORDER BY pr.createdAt DESC, pr.requestID DESC LIMIT ? OFFSET ?'
     );
     if ($stmt !== false) {
-        $stmt->bind_param('i', $siteId);
+        $stmt->bind_param('iii', $siteId, $congPerPage, $congOffset);
         $stmt->execute();
         $result = $stmt->get_result();
         while ($row = $result->fetch_assoc()) {
@@ -177,6 +212,13 @@ $renderStatusBadge = static function (string $status): string {
     </div>
 </div>
 
+<?php if (isset($_GET['submitted']) === true && $_GET['submitted'] === '1'): ?>
+    <div class="alert alert-success" role="status">
+        <i class="fa-solid fa-circle-check me-1"></i>
+        Thank you. Your prayer request has been received. A leader will review it before it is shared.
+    </div>
+<?php endif; ?>
+
 <?php if ($featureEnabled === false): ?>
     <div class="alert alert-warning">
         <i class="fa-solid fa-triangle-exclamation me-1"></i>
@@ -190,8 +232,9 @@ $renderStatusBadge = static function (string $status): string {
     <?php if ($anonymousEnabled === true): ?>
         <div class="alert alert-info small">
             <i class="fa-solid fa-circle-info me-1"></i>
-            Visitors without an account can submit anonymously at
-            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link">/prayer-requests/anonymous</a>.
+            Visitors without an account can send a request without signing in, using
+            <a href="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous'), ENT_QUOTES, 'UTF-8'); ?>" class="alert-link" id="pr-anon-link">the anonymous request page</a>.
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-pr-copy="pr-anon-link">Copy link</button>
         </div>
     <?php endif; ?>
 
@@ -247,6 +290,13 @@ $renderStatusBadge = static function (string $status): string {
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php
+            $paginationPage       = $myPage;
+            $paginationTotalPages = $myTotalPages;
+            $paginationLabel      = 'My requests';
+            $paginationParam      = 'mypage';
+            require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+            ?>
         <?php endif; ?>
     </section>
 
@@ -315,9 +365,31 @@ $renderStatusBadge = static function (string $status): string {
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
+            <?php
+            $paginationPage       = $congPage;
+            $paginationTotalPages = $congTotalPages;
+            $paginationLabel      = 'Congregation prayer feed';
+            require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+            ?>
         </section>
     <?php endif; ?>
 
+<?php endif; ?>
+
+<?php if ($anonymousEnabled === true && $featureEnabled === true): ?>
+<script nonce="<?php echo htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+// 📋 "Copy link" for the anonymous request page. Does nothing where the browser
+//    has no clipboard, and the link itself is still there to copy by hand.
+document.querySelectorAll('[data-pr-copy]').forEach(function (button) {
+    button.addEventListener('click', function () {
+        var link = document.getElementById(button.getAttribute('data-pr-copy'));
+        if (link === null || !navigator.clipboard) { return; }
+        navigator.clipboard.writeText(link.href).then(function () {
+            button.textContent = 'Copied';
+        });
+    });
+});
+</script>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

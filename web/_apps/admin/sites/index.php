@@ -36,6 +36,41 @@ $db = App::db();
 // 📋 Fetch all sites with user counts
 $sites = Site::all($db);
 
+// 🔎 A long list of organisations gets a search box and pages; a short one is left exactly as it was.
+//    The list is read whole above (Site::all()) and cut here, so the numbers and the cards cannot disagree.
+//    Search matches the name, the key and the own address, ignoring capitals; a posted-in page number is
+//    pulled back into range rather than trusted.
+$orgPerPage = 12;
+$allSitesCount = count($sites);
+$listIsLong    = $allSitesCount > $orgPerPage;
+$orgSearch     = '';
+$orgPage       = 1;
+$orgPages      = 1;
+if ($listIsLong === true) {
+    $rawSearch = $_GET['q'] ?? '';
+    $orgSearch = is_string($rawSearch) === true ? mb_substr(trim($rawSearch), 0, 100) : '';
+    if ($orgSearch !== '') {
+        $needle = mb_strtolower($orgSearch);
+        $sites  = array_values(array_filter(
+            $sites,
+            static function (array $row) use ($needle): bool {
+                foreach (['siteName', 'siteKey', 'hostPattern'] as $field) {
+                    if (mb_strpos(mb_strtolower((string) ($row[$field] ?? '')), $needle) !== false) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        ));
+    }
+    $orgMatches = count($sites);
+    $orgPages   = max(1, (int) ceil($orgMatches / $orgPerPage));
+    $rawPage    = $_GET['page'] ?? '1';
+    $orgPage    = is_string($rawPage) === true && ctype_digit($rawPage) === true ? (int) $rawPage : 1;
+    $orgPage    = min(max(1, $orgPage), $orgPages);
+    $sites      = array_slice($sites, ($orgPage - 1) * $orgPerPage, $orgPerPage);
+}
+
 // 📊 Get user counts per site
 $userCounts = [];
 $countResult = $db->query(
@@ -104,7 +139,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </noscript>
 
 <?php if ($flashMsg !== ''): ?>
-<div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="alert">
+<div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
     <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 </div>
@@ -144,9 +179,25 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
 </div>
 <?php endif; ?>
 
+<?php if ($listIsLong === true): ?>
+<form method="get" action="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-3" data-organisations-search>
+    <div class="col-12 col-md-6">
+        <label for="orgSearch" class="form-label visually-hidden">Search organisations</label>
+        <input type="search" class="form-control" id="orgSearch" name="q" maxlength="100" placeholder="Search by name, key or address"
+               value="<?php echo htmlspecialchars($orgSearch, ENT_QUOTES, 'UTF-8'); ?>">
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary"><i class="fa-solid fa-magnifying-glass me-1" aria-hidden="true"></i>Search</button>
+        <?php if ($orgSearch !== ''): ?>
+            <a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars(Site::url('admin/sites'), ENT_QUOTES, 'UTF-8'); ?>">Clear</a>
+        <?php endif; ?>
+    </div>
+</form>
+<?php endif; ?>
+
 <?php if (count($sites) === 0): ?>
 <div class="alert alert-info">
-    <i class="fa-solid fa-info-circle me-1"></i> No organisations yet.
+    <i class="fa-solid fa-info-circle me-1"></i> <?php echo $orgSearch !== '' ? 'No organisation matches that search.' : 'No organisations yet.'; ?>
 </div>
 <?php else: ?>
 <div class="row g-3">
@@ -247,6 +298,17 @@ $zonesWait = Site::timezoneFacts()['inRow'] === false;
     </div>
     <?php endforeach; ?>
 </div>
+<?php if ($listIsLong === true && $orgPages > 1): ?>
+<nav aria-label="Organisation list pages" class="mt-3" data-organisations-pages>
+    <ul class="pagination pagination-sm flex-wrap mb-0">
+        <?php for ($pg = 1; $pg <= $orgPages; $pg++): ?>
+            <li class="page-item<?php echo $pg === $orgPage ? ' active' : ''; ?>"<?php echo $pg === $orgPage ? ' aria-current="page"' : ''; ?>>
+                <a class="page-link" href="<?php echo htmlspecialchars(Site::url('admin/sites') . '?' . http_build_query($orgSearch !== '' ? ['q' => $orgSearch, 'page' => $pg] : ['page' => $pg]), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $pg; ?></a>
+            </li>
+        <?php endfor; ?>
+    </ul>
+</nav>
+<?php endif; ?>
 <?php endif; ?>
 
 <!-- 📝 New / Edit organisation box (the "New Site" / "Edit Site" box until #973) -->

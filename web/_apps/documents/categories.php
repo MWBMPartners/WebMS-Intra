@@ -129,11 +129,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-header"><h5 class="mb-0">Add Category</h5></div>
     <div class="card-body">
         <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/categories'), ENT_QUOTES, 'UTF-8'); ?>">
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="categoryID" value="0">
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label for="categoryName" class="form-label">Name <span class="text-danger">*</span></label>
+                    <label for="categoryName" class="form-label">Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="text" class="form-control" id="categoryName" name="categoryName" required maxlength="100">
                 </div>
                 <div class="col-md-4">

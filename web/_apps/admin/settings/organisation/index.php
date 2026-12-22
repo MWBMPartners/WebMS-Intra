@@ -285,9 +285,6 @@ $supportInherited   = trim((string) (InstallationSettings::layer()['portal']['su
 $addressesLocked    = $mayChangeAddresses === false ? ' disabled' : '';
 $e                  = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
@@ -297,19 +294,13 @@ if ($hasCoords === true) {
     $cspImgExtra = 'https://*.tile.openstreetmap.org';
 }
 
-$pageTitle   = 'Organisation Address';
+$pageTitle   = 'Organisation address';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Settings' => Site::url('admin/settings'), 'Organisation' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
-
-<h1 class="mb-3"><i class="fa-solid fa-house-chimney me-2"></i>Organisation Address</h1>
+<h1 class="mb-3"><i class="fa-solid fa-house-chimney me-2"></i>Organisation address</h1>
 <p class="text-secondary">
     <?php /* This said the address "feeds public pages, feeds, and branding ... for this install".
               Both halves were wrong by #677: searched on 30 October 2026, NOTHING outside this page

@@ -37,7 +37,7 @@ $siteId = Site::id();
 $now    = gmdate('Y-m-d H:i:s');
 
 // 📊 Pagination
-$page    = max(1, (int) ($_GET['page'] ?? 1));
+$page    = (isset($_GET['page']) === true && is_string($_GET['page']) === true && ctype_digit($_GET['page']) === true) ? min(1000000, max(1, (int) $_GET['page'])) : 1;
 $perPage = 15;
 $offset  = ($page - 1) * $perPage;
 
@@ -56,6 +56,8 @@ if ($cntStmt !== false) {
     $cntStmt->close();
 }
 $totalPages = max(1, (int) ceil($totalItems / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
 
 // 📋 Fetch announcements (pinned first, then by date)
 $announcements = [];
@@ -65,7 +67,7 @@ $stmt = $mysqli->prepare(
     . 'WHERE a.siteID = ? AND a.isPublished = 1 AND a.isDeleted = 0 '
     . 'AND (a.publishAt IS NULL OR a.publishAt <= ?) '
     . 'AND (a.expiresAt IS NULL OR a.expiresAt > ?) '
-    . 'ORDER BY a.isPinned DESC, a.createdAt DESC LIMIT ? OFFSET ?'
+    . 'ORDER BY a.isPinned DESC, a.createdAt DESC, a.announcementID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
     $stmt->bind_param('issii', $siteId, $now, $now, $perPage, $offset);
@@ -134,36 +136,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     <?php endforeach; ?>
 
-    <!-- 📊 Pagination -->
-    <?php if ($totalPages > 1): ?>
-        <nav aria-label="Announcements pagination">
-            <ul class="pagination justify-content-center flex-wrap">
-                <li class="page-item <?php echo ($page <= 1 ? 'disabled' : ''); ?>">
-                    <a class="page-link" href="?page=<?php echo $page - 1; ?>">Previous</a>
-                </li>
-                <?php
-                // ONE "…" per run of hidden pages (#852): this printed one at a fixed
-                // position (4 and N-3), and the two sat side by side when every page
-                // between them was hidden too (near either end of a long list),
-                // giving « 1 2 3 … … 6 7 8 ». tools/audit-checks/check_pagination_one_ellipsis.py
-                // fails if that shape comes back.
-                $inGap = false;
-                ?>
-                <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-                    <?php if ($p <= 3 || $p >= $totalPages - 2 || abs($p - $page) <= 1): $inGap = false; ?>
-                        <li class="page-item <?php echo ($p === $page ? 'active' : ''); ?>">
-                            <a class="page-link" href="?page=<?php echo $p; ?>"><?php echo $p; ?></a>
-                        </li>
-                    <?php elseif ($inGap === false): $inGap = true; ?>
-                        <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
-                    <?php endif; ?>
-                <?php endfor; ?>
-                <li class="page-item <?php echo ($page >= $totalPages ? 'disabled' : ''); ?>">
-                    <a class="page-link" href="?page=<?php echo $page + 1; ?>">Next</a>
-                </li>
-            </ul>
-        </nav>
-    <?php endif; ?>
+    <?php
+    // 📊 The shared page list keeps any other filter in the address (#1263 M14).
+    $paginationPage       = $page;
+    $paginationTotalPages = $totalPages;
+    $paginationLabel      = 'Announcements';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+    ?>
 <?php endif; ?>
 
 <?php

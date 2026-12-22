@@ -340,7 +340,7 @@ $pageTitle = 'Two-Factor Verification';
                     </h3>
 
                     <?php if (isset($_SESSION['flash_msg']) === true): ?>
-                        <div class="alert alert-<?php echo htmlspecialchars($_SESSION['flash_type'] ?? 'info', ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
+                        <div class="alert alert-<?php echo htmlspecialchars($_SESSION['flash_type'] ?? 'info', ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="<?php echo ($_SESSION['flash_type'] ?? 'info') === 'danger' ? 'alert' : 'status'; ?>">
                             <?php echo htmlspecialchars($_SESSION['flash_msg'], ENT_QUOTES, 'UTF-8'); ?>
                             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                         </div>

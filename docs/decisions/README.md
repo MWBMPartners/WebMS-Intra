@@ -323,7 +323,25 @@ appended with its real date and a note that it was added later.
 | [D-265](265-backups-need-a-typed-name-a-safety-copy-and-a-last-copy.md) | 2026-12-19 | D-265 · Backups: a typed name, a safety copy first, never delete the last copy, and the emergency file copy expires | in force |
 | [D-266](266-company-libraries-are-chosen-by-the-installation-with-ample-warnings.md) | 2026-12-19 | D-266 · How people link files from company SharePoint libraries and shared drives | in force |
 | [D-267](267-changing-the-encryption-key-is-a-guarded-admin-page.md) | 2026-12-19 | D-267 · Changing the encryption key is a guarded administrator page | in force |
+| [D-268](268-noticeboards-boards-manage-section-colours-and-share-links.md) | 2026-12-21 | D-268 · Noticeboards: several boards, a manage section, a combined board, colours, and the share-link fix | in force |
+| [D-269](269-noticeboard-notices-get-end-times-repeats-and-day-ranges.md) | 2026-12-21 | D-269 · Noticeboard notices get end times, repeats and multi-day runs | in force |
+| [D-270](270-a-repeating-notice-shows-once-on-the-board.md) | 2026-12-21 | D-270 · A repeating notice shows once | in force |
+| [D-271](271-noticeboard-understands-youtube-and-vimeo-links.md) | 2026-12-21 | D-271 · The noticeboard understands YouTube and Vimeo links | in force |
+| [D-272](272-rota-calendar-link-for-my-duties.md) | 2026-12-21 | D-272 · A member can subscribe to their own rota duties in their phone calendar | in force |
+| [D-273](273-save-and-resume-forms-signed-in-only.md) | 2026-12-21 | D-273 · Saved drafts of long forms for signed-in members only | in force |
+| [D-274](274-members-may-suggest-notices-set-by-administrators.md) | 2026-12-21 | D-274 · Who may suggest a noticeboard notice is set by administrators | in force |
+| [D-275](275-noticeboard-new-notice-alerts-both-opt-in.md) | 2026-12-21 | D-275 · Members can ask to be told of new notices by weekly e-mail and by push | in force |
+| [D-276](276-room-booking-day-list-wording-is-configurable.md) | 2026-12-21 | D-276 · What the room-booking form shows about a day's existing bookings | in force |
+| [D-277](277-saved-drafts-only-on-three-forms.md) | 2026-12-21 | D-277 · Which forms may keep a saved draft | in force |
+| [D-278](278-send-an-event-to-a-noticeboard.md) | 2026-12-21 | D-278 · An event can be sent to a noticeboard | in force |
+| [D-279](279-noticeboard-counts-photos-time-axe.md) | 2026-12-21 | D-279 · Noticeboard: daily view counts, photo clean-up, time style, accessibility checker | in force |
+| [D-280](280-notice-calendar-file-and-print.md) | 2026-12-21 | D-280 · A notice can be added to a calendar and printed, with a PDF | in force |
+| [D-281](281-member-suggested-notices-and-alerts.md) | 2026-12-21 | D-281 · Suggested notices: sent back, pictures, e-mail; alert timing configurable | in force |
+| [D-282](282-originals-deleted-with-uploader.md) | 2026-12-21 | D-282 · A notice picture's private original is deleted when its uploader is erased | in force |
+| [D-283](283-suggestion-video-files-allowed.md) | 2026-12-21 | D-283 · Members may send a video file with a suggested notice | in force |
+| [D-284](284-video-location-map-link.md) | 2026-12-22 | D-284 · A manager may open a video's filming place on a map | in force |
+| [D-285](285-notice-media-follows-audience-and-share-link.md) | 2026-12-22 | D-285 · A notice's picture or video follows who the board is shown to, plus an optional share link | in force |
 
-*267 decisions. This index is checked against the folder by
+*285 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

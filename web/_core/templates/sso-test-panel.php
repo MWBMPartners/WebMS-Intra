@@ -24,16 +24,12 @@ if ($ssoResult !== null && (string) ($ssoResult['provider'] ?? '') !== $ssoTestP
     $_SESSION[SsoSetupTest::RESULT_KEY] = $ssoResult;
     $ssoResult = null;
 }
-// The reason a test was not started (set by sso-guide/test), said once.
-$ssoFlash = (string) ($_SESSION['flash_msg'] ?? '');
-if ($ssoFlash !== '') {
-    unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-}
+// The reason a test was not started (set by sso-guide/test) is printed once by
+// the shared message box in header.php, which the page has already run.
 ?>
 <div class="card mb-4" id="test-result">
     <div class="card-header"><h2 class="h5 mb-0"><i class="fa-solid fa-flask me-2" aria-hidden="true"></i>Test sign-in</h2></div>
     <div class="card-body">
-        <?php if ($ssoFlash !== ''): ?><div class="alert alert-warning" role="alert"><?php echo $ssoE($ssoFlash); ?></div><?php endif; ?>
         <?php if ($ssoResult !== null): ?>
             <?php $ssoOk = ($ssoResult['ok'] ?? false) === true; ?>
             <div class="alert alert-<?php echo $ssoOk === true ? 'success' : 'danger'; ?>" role="status" data-sso-test-result="<?php echo $ssoOk === true ? 'ok' : 'failed'; ?>">

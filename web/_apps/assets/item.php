@@ -629,9 +629,6 @@ if ($aStmt !== false) {
 
 $csrf = Auth::csrfToken();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $statusBadge = [
     'in-service' => 'success',
@@ -697,12 +694,6 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Assets' => Site::url('assets'), (
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 $nonce = htmlspecialchars(App::cspNonce(), ENT_QUOTES, 'UTF-8');
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3">
     <div>

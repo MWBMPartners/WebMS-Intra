@@ -26,9 +26,9 @@ if (App::isAdmin() === false) {
     return;
 }
 
-$pageTitle   = 'Email Templates';
+$pageTitle   = 'Email templates';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Email Templates' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Email templates' => ''];
 
 $siteId = Site::id();
 
@@ -60,7 +60,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-    <h1 class="mb-0"><i class="fa-solid fa-envelope me-2"></i>Email Templates</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-envelope me-2"></i>Email templates</h1>
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
         <i class="fa-solid fa-arrow-left me-1"></i> Back to Admin
     </a>

@@ -608,17 +608,26 @@ $uploads = [
         'accepted' => static fn (array $r): bool => $r['status'] === 201 || $r['status'] === 200,
         'refused'  => static fn (array $r): bool => $r['status'] === 400 && str_contains($r['body'], 'Unsupported or unrecognized file type'),
     ],
+    // Since 28b2cc3 the page answers EVERY post with a redirect back to /photos/upload and says what happened in
+    // the message waiting there, so both cases read that message (the shared box, templates/flash.php) and put
+    // its words and colour into the answer's body for the two checks below.
     'photos/upload' => [
         'good' => static function () use ($http, $freshToken, $fileOf): array {
             $t = $freshToken('/photos/upload');
-            return $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('pic.png', 'image/png'), 'visibility' => 'inherit']);
+            $r = $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('pic.png', 'image/png'), 'visibility' => 'inherit']);
+            $r['body'] = (string) $http('GET', '/photos/upload')['body'];
+            return $r;
         },
         'bad' => static function () use ($http, $freshToken, $fileOf): array {
             $t = $freshToken('/photos/upload');
-            return $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('fake.png', 'image/png'), 'visibility' => 'inherit']);
+            $r = $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('fake.png', 'image/png'), 'visibility' => 'inherit']);
+            $r['body'] = (string) $http('GET', '/photos/upload')['body'];
+            return $r;
         },
-        'accepted' => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos'),
-        'refused'  => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos/upload'),
+        'accepted' => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos/upload')
+            && preg_match('#alert-success"[^>]*>\s*1 of 1 photo uploaded\.#', $r['body']) === 1,
+        'refused'  => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos/upload')
+            && preg_match('#alert-danger"[^>]*>\s*0 of 1 photo#', $r['body']) === 1,
     ],
     'venues/agreement-files' => [
         'good' => static function () use ($http, $freshToken, $fileOf, $agreementId): array {
@@ -800,11 +809,18 @@ $rangeMatrix = static function (string $label, string $path, string $whole, bool
 // =============================================================================
 echo "N. /noticeboard/media sends a poster video in pieces (#880)\n";
 // =============================================================================
-$rangeMatrix('N', '/noticeboard/media?f=' . $uploadedVideo, $video, false);
-$nType = $http('GET', '/noticeboard/media?f=' . $uploadedVideo, [], ['Range: bytes=0-1'], false);
-check('N: the piece still carries the type, nosniff and the year-long cache', [
+// D-285: a picture or video is served only to those the notice's board is shown to. This file was uploaded by the
+// signed-in administrator and is on no notice yet, so ITS UPLOADER may fetch it (and a signed-out visitor may not).
+$rangeMatrix('N', '/noticeboard/media?f=' . $uploadedVideo, $video, true);
+$nType = $http('GET', '/noticeboard/media?f=' . $uploadedVideo, [], ['Range: bytes=0-1'], true);
+check('N: the piece still carries the type and nosniff, and is NEVER cached (private, no-store, no referrer: D-285)', [
     $nType['headers']['content-type'] ?? '', $nType['headers']['x-content-type-options'] ?? '', $nType['headers']['cache-control'] ?? '',
-], ['video/mp4', 'nosniff', 'public, max-age=31536000, immutable']);
+    $nType['headers']['referrer-policy'] ?? '',
+], ['video/mp4', 'nosniff', 'private, no-store', 'no-referrer']);
+check('N: signed out, the same file is the ordinary 404 (no Accept-Ranges, no Content-Range)', (static function () use ($http, $uploadedVideo): array {
+    $r = $http('GET', '/noticeboard/media?f=' . $uploadedVideo, [], ['Range: bytes=0-1'], false);
+    return [$r['status'], $r['headers']['accept-ranges'] ?? '', $r['headers']['content-range'] ?? ''];
+})(), [404, '', '']);
 // Access first: a name of the right SHAPE that is no upload, asked for with a
 // Range header, is the ordinary 404 — no byte, and no range header saying a
 // file is there.

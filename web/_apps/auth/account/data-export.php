@@ -431,6 +431,12 @@ $payload = [
         // deliberately left out (another person's account number, not
         // this subject's own data — the same reasoning already applied to
         // every other "who did this to me" column in this export).
+        // 🔑 #1263 M19: that you hold a private calendar link for your rota duties, and when it was made. The
+        //    fingerprint of the link (`tokenHash`) is never selected: it is no use to you and the link itself is
+        //    shown only once, when you make it.
+        'rotaCalendarLink' => $fetchUserRows(
+            'SELECT `tokenID`, `siteID`, `userID`, `createdAtUtc` FROM `tblRotaFeedToken` WHERE `userID` = ?'
+        ),
         'roles' => $fetchUserRows(
             'SELECT ur.userRoleID, ur.siteID, s.siteName, r.roleKey, r.roleName, ur.grantedAt '
             . 'FROM tblUserRoles ur '
@@ -445,6 +451,28 @@ $payload = [
         'settingsPagesYouLookAfter' => (($mysqli->query("SHOW TABLES LIKE 'tblCapabilityUserGrant'")->num_rows ?? 0) > 0)
             ? $fetchUserRows(
                 'SELECT `siteID`, `capabilityKey`, `grantedAtUtc` FROM `tblCapabilityUserGrant` WHERE `userID` = ?'
+            )
+            : [],
+        // 📋 Noticeboards the person was named to look after (#1257). Who
+        // named them is another person's number and is left out. The table
+        // does not exist until migration 496 has run.
+        'noticeboardsYouLookAfter' => (($mysqli->query("SHOW TABLES LIKE 'tblNoticeboardManagers'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `boardID`, `siteID`, `grantedAtUtc` FROM `tblNoticeboardManagers` WHERE `userID` = ?'
+            )
+            : [],
+        // 🔔 The noticeboard alerts the person switched on, and the notices they suggested (#1257 B4). The table
+        // and columns do not exist until migration 501 has run.
+        'noticeboardAlertChoices' => (($mysqli->query("SHOW TABLES LIKE 'tblNoticeboardAlerts'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `boardID`, `siteID`, `weeklyEmail`, `pushOnLive`, `roundupDay`, `createdAtUtc` FROM `tblNoticeboardAlerts` WHERE `userID` = ?'
+            )
+            : [],
+        // A suggestion a manager REMOVED is still listed (marked `removedByManager` = 1): the row keeps the member's words until
+        // an erasure empties it, so their copy of what we hold must show it (#1257 B4 fix 7).
+        'noticesYouSuggested' => (($mysqli->query("SHOW COLUMNS FROM `tblNoticeboardPosters` LIKE 'suggestedByID'")->num_rows ?? 0) > 0)
+            ? $fetchUserRows(
+                'SELECT `boardID`, `siteID`, `title`, `details`, `location`, `suggestState`, `suggestNote`, `createdAt`, `isDeleted` AS `removedByManager` FROM `tblNoticeboardPosters` WHERE `suggestedByID` = ?'
             )
             : [],
         // 🖊️ A role key migration 202 could not place automatically on a
@@ -1157,6 +1185,22 @@ foreach (['textMessagesSentToYou', 'aiAssistantUse', 'eventAnswers', 'newsletter
         $payload['shortened'][$kind] = 'Only the newest ' . number_format(DATA_COPY_ROWS_PER_KIND)
             . ' of these are shown here. Ask the organisation\'s office for the rest.';
     }
+}
+
+// 🖨️ #1263 M21: the SAME $payload, set out to read and print instead of a
+//    download. Built once above; only this last step differs, so the two
+//    cannot disagree about what is held. Nothing is stored or cached.
+$printCopy = isset($_GET['format']) === true && $_GET['format'] === 'print';
+if ($printCopy === true) {
+    Logger::activity('DataExport', 'User opened a printable copy of their data');
+    header('Cache-Control: no-store');
+    $pageTitle   = 'Your data, to read or print';
+    $pageSection = 'account';
+    $breadcrumbs = ['Dashboard' => Site::url(''), 'My Account' => Site::url('account'), 'My data' => Site::url('account/my-data'), 'Printable copy' => ''];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'data-copy-print.php';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    exit();
 }
 
 // 📝 Audit log — the act of exporting one's own data is itself an event

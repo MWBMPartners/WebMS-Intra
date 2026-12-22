@@ -77,9 +77,6 @@ if ($isMgr === true) {
     }
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Gift Aid';
@@ -87,10 +84,6 @@ $pageSection = 'giving';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Gift Aid' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-file-signature me-2"></i>Gift Aid</h1>
 <p class="text-secondary">Gift Aid lets the charity reclaim 25p in every £1 you donate, at no cost to you. To qualify you must be a UK taxpayer.</p>

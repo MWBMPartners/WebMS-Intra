@@ -103,6 +103,13 @@ WHOLE_SESSION_USERS: dict[str, tuple[int, str]] = {
         "the entries named in SESSION_KEYS_KEPT_FOR_A_DIFFERENT_PERSON (array_intersect_key on the left and the "
         "right of one assignment, two uses): it removes values from the session and copies none anywhere else.",
     ),
+    "_core/FormKeep.php": (
+        4,
+        "FormKeep::keepNow(), takeNow(), forgetNow() and draftKeyNow() (#1263) forward the live session to the "
+        "array versions, which keep only named boxes of a refused form (a fixed list, never a password or "
+        "token) in the person's OWN session, or read and add one random draft key to it. Nothing is copied to a "
+        "table, file or other service. The pages call these so they never hand the whole session on.",
+    ),
     "_core/Debug.php": (
         1,
         "The debug bar shows the session ON SCREEN, to the person whose session it is, with secret-looking names "

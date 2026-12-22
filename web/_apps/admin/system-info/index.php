@@ -232,9 +232,9 @@ $phpLimits = [
     'How PHP is being run'         => PHP_SAPI,
 ];
 
-$pageTitle   = 'Server Information';
+$pageTitle   = 'Server information';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Server Information' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Server information' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
 /**
@@ -256,7 +256,7 @@ $colourFor = static function (string $state): string {
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-server me-2"></i>Server Information</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-server me-2"></i>Server information</h1>
         <p class="text-secondary mb-0">
             What this portal is running on: the version of PHP, the database it is
             connected to, and the limits set by your hosting.

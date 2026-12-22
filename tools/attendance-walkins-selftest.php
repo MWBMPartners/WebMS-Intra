@@ -499,7 +499,7 @@ function outcome(array $answer): string
     $flash = '';
     if ($answer['status'] === 302) {
         $grid = req($jar, 'GET', '/calendar/event/attendance?eventID=' . EVENT)['body'];
-        if (preg_match('/<div class="alert alert-(\w+)">\s*(.*?)\s*<\/div>/s', $grid, $m) === 1) {
+        if (preg_match('/<div class="alert alert-(\w+)"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*<\/div>/s', $grid, $m) === 1) {
             $flash = $m[1] . ': ' . html_entity_decode($m[2], ENT_QUOTES, 'UTF-8');
         }
     }

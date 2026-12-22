@@ -218,6 +218,27 @@ foreach ($apps as $slug => $meta) {
 }
 ksort($grouped);
 
+// 🏷️ Plain names for the category slugs the app files carry, so the page never
+//    prints a raw slug such as "cop" or "integrations" as a heading. An unknown
+//    slug (a new app with a new category) falls back to the slug with its
+//    hyphens turned into spaces and a capital, never an error.
+$categoryWords = [
+    'admin'          => 'Administration',
+    'communications' => 'Communications',
+    'community'      => 'Community',
+    'content'        => 'Content',
+    'cop'            => 'Community of practice',
+    'core'           => 'Built in',
+    'finance'        => 'Finance',
+    'fundraising'    => 'Fundraising',
+    'integrations'   => 'Connections to other services',
+    'media'          => 'Media',
+    'operations'     => 'Operations',
+    'pastoral'       => 'Pastoral care',
+    'productivity'   => 'Productivity',
+    'other'          => 'Other',
+];
+
 $pageTitle   = 'Apps';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Apps' => ''];
@@ -251,13 +272,13 @@ $csrf = Auth::csrfToken();
         <p class="mb-0">
             <strong>Current:</strong>
             <code><?php echo $orgIndustry !== '' ? htmlspecialchars($orgIndustry, ENT_QUOTES, 'UTF-8') : '(unset — all apps shown)'; ?></code>
-            &middot; <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Change in /admin/settings</a>
+            &middot; <a href="<?php echo htmlspecialchars(Site::url('admin/settings'), ENT_QUOTES, 'UTF-8'); ?>">Change in Settings</a>
         </p>
     </div>
 </div>
 
 <?php foreach ($grouped as $category => $apps): ?>
-    <h2 class="h5 mt-4 mb-2 text-capitalize"><?php echo htmlspecialchars($category, ENT_QUOTES, 'UTF-8'); ?></h2>
+    <h2 class="h5 mt-4 mb-2"><?php echo htmlspecialchars($categoryWords[$category] ?? ucfirst(str_replace(['-', '_'], ' ', (string) $category)), ENT_QUOTES, 'UTF-8'); ?></h2>
     <div class="row g-3 mb-2">
         <?php foreach ($apps as $slug => $meta):
             $enabled = AppRegistry::isEnabled($slug);
@@ -269,7 +290,7 @@ $csrf = Auth::csrfToken();
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-2">
                             <span style="color:<?php echo htmlspecialchars((string) $meta['color'], ENT_QUOTES, 'UTF-8'); ?>;font-size:1.25rem;margin-right:.5rem;">
-                                <i class="<?php echo htmlspecialchars((string) $meta['icon'], ENT_QUOTES, 'UTF-8'); ?>"></i>
+                                <i class="<?php echo htmlspecialchars((string) $meta['icon'], ENT_QUOTES, 'UTF-8'); ?>" aria-hidden="true"></i>
                             </span>
                             <strong><?php echo htmlspecialchars((string) $meta['name'], ENT_QUOTES, 'UTF-8'); ?></strong>
                             <?php if ($comingSoon === true): ?>
@@ -289,6 +310,17 @@ $csrf = Auth::csrfToken();
                                     <span class="badge bg-light text-muted me-1"><?php echo htmlspecialchars((string) $ind, ENT_QUOTES, 'UTF-8'); ?></span>
                                 <?php endforeach; ?>
                             </p>
+                        <?php endif; ?>
+                        <?php
+                        // 🔗 "Open" only where the app is on and THIS viewer may open its
+                        //    front page (the same rule the menu uses), and the app names a
+                        //    route. Drawn beside the switch buttons, never instead of them.
+                        $openRoute = (string) ($meta['route'] ?? '');
+                        $mayOpenIt = $enabled === true && $comingSoon === false && $openRoute !== ''
+                            && AppRegistry::mayOpen((string) $slug, $openRoute) === true;
+                        if ($mayOpenIt === true): ?>
+                            <a class="btn btn-outline-primary btn-sm me-1" href="<?php echo htmlspecialchars(Site::url($openRoute), ENT_QUOTES, 'UTF-8'); ?>"
+                               aria-label="Open <?php echo htmlspecialchars((string) $meta['name'], ENT_QUOTES, 'UTF-8'); ?>">Open</a>
                         <?php endif; ?>
                         <?php
                         // 🔒 No Enable / Disable buttons for somebody who may not

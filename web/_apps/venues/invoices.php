@@ -41,9 +41,6 @@ if (Venues::canManage() !== true) {
 
 $siteId = Site::id();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // -----------------------------------------------------------------------------
 // 📋 Filters + the list.
@@ -92,12 +89,6 @@ $pageSection = 'venues';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Venue Bookings' => Site::url('venues'), 'Invoices' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-file-invoice-dollar me-2"></i>Invoices &amp; Payments</h1>
 <p class="text-muted">What the landlord has billed, and what has been paid — money OUT only. This app never takes card payments.</p>

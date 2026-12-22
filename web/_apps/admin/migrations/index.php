@@ -44,7 +44,7 @@ use Portal\Core\Router;
 use Portal\Core\Site;
 
 // 📌 Page metadata
-$pageTitle   = 'Database Migrations';
+$pageTitle   = 'Database migrations';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Migrations' => ''];
 
@@ -62,7 +62,7 @@ if (App::isUmbrellaAdmin() === false) {
     http_response_code(403);
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
     ?>
-    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database Migrations</h1>
+    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database migrations</h1>
     <div class="alert alert-danger" id="migrations-global-only">
         <p class="mb-0">
             <strong>This page is for a global administrator only.</strong>
@@ -82,7 +82,7 @@ if (App::isUmbrellaAdmin() === false) {
 if (Maintenance::versionIsBehind() === true) {
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
     ?>
-    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database Migrations</h1>
+    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database migrations</h1>
     <div class="alert alert-warning" id="migrations-use-upgrade">
         <p><strong>Nothing can be run here just now: the portal is part way through an upgrade.</strong></p>
         <p>
@@ -109,7 +109,7 @@ if (Maintenance::versionIsBehind() === true) {
 if (Maintenance::databaseIsAhead() === true) {
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
     ?>
-    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database Migrations</h1>
+    <h1 class="mb-4"><i class="fa-solid fa-database me-2"></i>Database migrations</h1>
     <div class="alert alert-danger" id="migrations-database-ahead">
         <?php if ($_SERVER['REQUEST_METHOD'] === 'POST'): ?>
             <p><strong>Nothing was run and nothing was recorded: the database is ahead of these files.</strong></p>
@@ -181,18 +181,27 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <!-- 🔄 Migration Runner -->
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="mb-0"><i class="fa-solid fa-database me-2"></i>Database Migrations</h1>
+    <h1 class="mb-0"><i class="fa-solid fa-database me-2"></i>Database migrations</h1>
     <?php if (count($pendingList) > 0): ?>
         <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/migrations'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="run" value="all">
             <button type="submit" class="btn btn-warning"
-                    data-confirm="Run all <?php echo count($pendingList); ?> pending migration(s)?">
+                    data-confirm="Run all <?php echo count($pendingList); ?> pending migration(s)? This page takes no backup first, and a database change cannot be undone from here. If you have not taken a recent backup, cancel and do that first (Admin, Maintenance, Backup).">
                 <i class="fa-solid fa-play me-1"></i> Run All Pending (<?php echo count($pendingList); ?>)
             </button>
         </form>
     <?php endif; ?>
 </div>
+
+<?php if (count($pendingList) > 0): ?>
+    <!-- 💾 This page takes no snapshot (the Upgrade page does): say so before anybody presses Run. -->
+    <div class="alert alert-warning" data-migrations-no-backup>
+        <i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>
+        Running a database upgrade here does <strong>not</strong> take a backup first.
+        <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup'), ENT_QUOTES, 'UTF-8'); ?>">Take a backup</a> before you run one.
+    </div>
+<?php endif; ?>
 
 <!-- 📊 Summary badges -->
 <div class="mb-4">
@@ -270,7 +279,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="run" value="single">
                         <input type="hidden" name="filename" value="<?php echo htmlspecialchars($file, ENT_QUOTES, 'UTF-8'); ?>">
                         <button type="submit" class="btn btn-sm btn-outline-warning"
-                                data-confirm="Run migration: <?php echo htmlspecialchars($file, ENT_QUOTES, 'UTF-8'); ?>?">
+                                data-confirm="Run migration: <?php echo htmlspecialchars($file, ENT_QUOTES, 'UTF-8'); ?>? This page takes no backup first, and a database change cannot be undone from here. If you have not taken a recent backup, cancel and do that first (Admin, Maintenance, Backup).">
                             <i class="fa-solid fa-play me-1"></i> Run
                         </button>
                     </form>

@@ -251,9 +251,9 @@ function feeds() {
             format: 'webms-public-posters', version: 1, organisation: org('Europe/London'), generatedAt: new Date().toISOString(),
             posters: [
                 { title: EVIL_POSTER, kicker: EVIL_KICKER, category: null, when: { type: 'weekly', weekday: 2 }, time: EVIL_TIME, location: EVIL_POSTER_PLACE,
-                    link: 'javascript:window.__pwned=5', media: { type: 'image', url: 'https://pictures.example.invalid/a.png' }, thumbUrl: null, canvaUrl: null },
+                    link: 'javascript:window.__pwned=5', media: { type: 'image', url: 'https://pictures.example.invalid/a.png' }, thumbUrl: null, canvaUrl: null, videoUrl: null, embedUrl: null },
                 { title: 'Second poster', kicker: null, category: null, when: null, time: null, location: null,
-                    link: 'https://more.example.invalid/', media: { type: 'image', url: 'http://pictures.example.invalid/plain.png' }, thumbUrl: null, canvaUrl: null },
+                    link: 'https://more.example.invalid/', media: { type: 'image', url: 'http://pictures.example.invalid/plain.png' }, thumbUrl: null, canvaUrl: null, videoUrl: null, embedUrl: null },
             ],
         },
         // The NEXT case: listed in the feed's own order Auckland FIRST (as a
@@ -376,7 +376,7 @@ const FRAME_FIXTURE = {
     }] },
     posters: { organisation: { name: 'Made-up organisation </title><i>', timezone: 'Europe/London' }, posters: [{
         title: FRAME_POSTER, kicker: null, category: null, when: null, time: null, location: null, link: 'https://more.example.invalid/',
-        media: null, thumbUrl: null, canvaUrl: null,
+        media: null, thumbUrl: null, canvaUrl: null, videoUrl: null, embedUrl: null,
     }] },
 };
 /* The PHP that answers for the portal's half. `cert` makes a certificate;

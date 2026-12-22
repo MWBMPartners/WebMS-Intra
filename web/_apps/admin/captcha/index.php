@@ -89,7 +89,7 @@ use Portal\Core\SecretSettings;
 use Portal\Core\Site;
 
 // 📌 Page metadata
-$pageTitle   = 'Captcha Providers';
+$pageTitle   = 'Captcha providers';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Captcha' => ''];
 
@@ -109,9 +109,6 @@ $mayChangePortalWideSettings = App::isRootAdmin();
 $readOnlyAttr = $mayChangePortalWideSettings === false ? ' disabled' : '';
 
 // 💬 Flash message from save handler
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // -----------------------------------------------------------------------------
 // 📋 Pull current config snapshot
@@ -205,7 +202,7 @@ $providerIcon = static function (string $key): string {
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-robot me-2"></i>Captcha Providers</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-robot me-2"></i>Captcha providers</h1>
         <p class="text-secondary mb-0">
             <?php
             // Same reason as the "Drag to re-order" sentence below: only
@@ -221,13 +218,6 @@ $providerIcon = static function (string $key): string {
         <i class="fa-solid fa-arrow-left me-1"></i> Back to Admin
     </a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars((string) $flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="alert">
-        <?php echo htmlspecialchars((string) $flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <?php if ($botCheckBroken !== ''): ?>
     <!-- 🚫 The provider in use has a key that cannot be read. Shown to every

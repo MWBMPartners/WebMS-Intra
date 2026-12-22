@@ -147,9 +147,32 @@ $capIsGlobalAdmin = App::isRootAdmin();
 $capLockedKeys    = Capabilities::installationLocks($capInstallationLayer);
 
 // 📋 Flash message from the save handler
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+// 📋 A message left by the save handler is printed once by the shared box in header.php.
+
+// 🔎 A18: filter the role list by a word in its name, key or description (GET, so it
+//    works without a script). A value that is not text is no filter.
+$roleFilter = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 100) : '';
+// The filter narrows the LIST only: `$roles` itself stays whole, because the doors
+// below draw one tick-box per role and a form missing one would save it as unticked.
+$shownRoles = $roles;
+if ($roleFilter !== '') {
+    $shownRoles = array_values(array_filter($roles, static function (array $r) use ($roleFilter): bool {
+        $hay = mb_strtolower($r['roleName'] . ' ' . $r['roleKey'] . ' ' . (string) ($r['description'] ?? ''));
+
+        return str_contains($hay, mb_strtolower($roleFilter));
+    }));
+}
+
+// 🚪 A18: for each role, the doors it opens: the capabilities whose set IN FORCE (what is
+//    chosen, or what the portal ships) names that role. Read only; it changes nothing.
+//    A global administrator also passes the doors that fall open to them, which is
+//    their own standing and is not listed against any role.
+$opensByRole = [];
+foreach ($capRows as $opensRow) {
+    foreach ($opensRow['inForce'] as $opensRoleKey) {
+        $opensByRole[strtolower((string) $opensRoleKey)][] = (string) $opensRow['definition']['label'];
+    }
+}
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
@@ -171,11 +194,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <a href="<?php echo htmlspecialchars(Site::url('leadership'), ENT_QUOTES, 'UTF-8'); ?>">Leadership</a> instead.
 </p>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+<form method="get" action="<?php echo htmlspecialchars(Site::url('admin/roles'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-3" data-roles-filter>
+    <div class="col-12 col-md-6">
+        <label for="roles-q" class="form-label visually-hidden">Find a role</label>
+        <input type="text" class="form-control" id="roles-q" name="q" maxlength="100" value="<?php echo htmlspecialchars($roleFilter, ENT_QUOTES, 'UTF-8'); ?>" placeholder="Find a role by name or description&hellip;">
     </div>
+    <div class="col-auto"><button type="submit" class="btn btn-outline-primary">Find</button></div>
+    <?php if ($roleFilter !== ''): ?>
+        <div class="col-auto"><a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars(Site::url('admin/roles'), ENT_QUOTES, 'UTF-8'); ?>">Show all</a></div>
+    <?php endif; ?>
+</form>
+<?php if ($roleFilter !== '' && count($shownRoles) === 0): ?>
+    <div class="alert alert-info">No role matches &ldquo;<?php echo htmlspecialchars($roleFilter, ENT_QUOTES, 'UTF-8'); ?>&rdquo;.</div>
 <?php endif; ?>
 
 <div class="portal-data-list">
@@ -186,7 +216,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <div class="col-md-1">Holders</div>
         <div class="col-md-2 text-end">Actions</div>
     </div>
-    <?php foreach ($roles as $role): ?>
+    <?php foreach ($shownRoles as $role): ?>
         <?php
         $rid     = (int) $role['roleID'];
         $holders = $holderCounts[$rid] ?? 0;
@@ -206,6 +236,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-12 col-md-4">
                 <span class="d-md-none fw-semibold">Description: </span>
                 <small class="text-muted"><?php echo htmlspecialchars((string) ($role['description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></small>
+                <?php $opens = $opensByRole[strtolower((string) $role['roleKey'])] ?? []; ?>
+                <div class="small mt-1" data-role-opens>
+                    <?php if (count($opens) > 0): ?>
+                        <span class="fw-semibold">Opens:</span> <?php echo htmlspecialchars(implode('; ', $opens), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php else: ?>
+                        <span class="text-muted">Opens none of the doors listed below.</span>
+                    <?php endif; ?>
+                </div>
             </div>
             <div class="col-12 col-md-1">
                 <span class="d-md-none fw-semibold">Holders: </span>
@@ -226,7 +264,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="roleID" value="<?php echo $rid; ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the role &quot;<?php echo htmlspecialchars($role['roleName'], ENT_QUOTES, 'UTF-8'); ?>&quot;? This cannot be undone.">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the role &quot;<?php echo htmlspecialchars($role['roleName'], ENT_QUOTES, 'UTF-8'); ?>&quot;? This cannot be undone." data-confirm-destructive="true">
                             <i class="fa-solid fa-trash me-1"></i>Delete
                         </button>
                     </form>

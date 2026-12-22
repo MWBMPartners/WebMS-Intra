@@ -272,7 +272,7 @@ unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
                  setup code above. htmlspecialchars() even though every
                  flash string this file's own controller sets is a fixed
                  literal (defence in depth — never trust that stays true). -->
-            <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> mb-3" role="alert">
+            <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> mb-3" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
                 <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
             </div>
         <?php endif; ?>

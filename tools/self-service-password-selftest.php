@@ -1027,7 +1027,7 @@ $pressAdd = static function (string $jar, string $password, string $tokenFrom = 
     $after = req($jar, 'GET', '/account/add-password');
     $flash = '';
     $type  = '';
-    if (preg_match('#<div class="alert alert-([a-z]+)" role="alert">\s*(.*?)\s*</div>#s', $after['body'], $m) === 1) {
+    if (preg_match('#<div class="alert alert-([a-z]+)"(?: data-portal-flash)? role="\w+">\s*(.*?)\s*</div>#s', $after['body'], $m) === 1) {
         $type  = $m[1];
         $flash = trim(html_entity_decode(strip_tags($m[2]), ENT_QUOTES, 'UTF-8'));
     }

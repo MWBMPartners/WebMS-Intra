@@ -148,9 +148,6 @@ if (is_array($draft) === true && (int) ($draft['siteID'] ?? 0) === $siteId && (i
     }
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Manage Giving';
@@ -158,10 +155,6 @@ $pageSection = 'giving';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Manage' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-hand-holding-dollar me-2"></i>Manage Giving</h1>
@@ -318,6 +311,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <strong><?php echo count($entries); ?></strong> entries
     <strong>Total: <?php echo htmlspecialchars(\Portal\Core\Currency::totalsWords($totals, $currency), ENT_QUOTES, 'UTF-8'); ?></strong>
 </div>
+<?php if (count($entries) >= 500): ?>
+    <p class="small text-muted">Showing the newest 500 matching entries, and the total above counts only these. Use the filters to narrow the list.</p>
+<?php endif; ?>
 
 <?php if (count($entries) === 0): ?>
     <div class="alert alert-info">No entries match the filter.</div>

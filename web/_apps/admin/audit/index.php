@@ -44,9 +44,10 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Hi
 $siteId = Site::id();
 
 // 📊 Filters
-$filterTable  = trim($_GET['table'] ?? '');
-$filterAction = trim($_GET['action'] ?? '');
-$page         = max(1, (int) ($_GET['page'] ?? 1));
+// A value that is not text (`?table[]=1`) is "no filter": trim() on an array throws.
+$filterTable  = is_string($_GET['table'] ?? null) ? trim($_GET['table']) : '';
+$filterAction = is_string($_GET['action'] ?? null) ? trim($_GET['action']) : '';
+$page         = max(1, (int) (is_string($_GET['page'] ?? null) ? $_GET['page'] : 1));
 $perPage      = 50;
 $offset       = ($page - 1) * $perPage;
 
@@ -136,7 +137,8 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
 <!-- 🔍 Filters -->
 <form method="get" action="<?php echo htmlspecialchars(Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3 mb-4">
     <div class="col-md-4">
-        <select class="form-select" name="table">
+        <label for="auditTable" class="form-label visually-hidden">What changed</label>
+        <select class="form-select" id="auditTable" name="table">
             <option value="">Everything</option>
             <?php foreach ($tables as $tbl): ?>
                 <option value="<?php echo htmlspecialchars($tbl, ENT_QUOTES, 'UTF-8'); ?>"
@@ -147,7 +149,8 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
         </select>
     </div>
     <div class="col-md-3">
-        <select class="form-select" name="action">
+        <label for="auditAction" class="form-label visually-hidden">Kind of change</label>
+        <select class="form-select" id="auditAction" name="action">
             <option value="">All Actions</option>
             <?php foreach (['create', 'update', 'delete'] as $act): ?>
                 <option value="<?php echo $act; ?>" <?php echo ($filterAction === $act ? 'selected' : ''); ?>>

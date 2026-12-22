@@ -144,9 +144,6 @@ if (is_array($_SESSION['settings_topic_retry'] ?? null) === true && ($_SESSION['
 }
 unset($_SESSION['settings_topic_retry']);
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $words = static function (string $key, string $value): string {
     $choices = SettingSchema::choicesFor($key);
@@ -173,10 +170,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <button type="submit" class="btn btn-outline-primary">Search</button>
     </form>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType); ?>" role="alert"><?php echo $h($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="row g-3">
     <div class="col-md-3">

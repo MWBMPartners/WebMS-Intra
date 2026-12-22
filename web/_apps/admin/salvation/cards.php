@@ -47,12 +47,12 @@ if ($rs !== false) {
     $rs->free();
 }
 
-$pageTitle = 'Decision Cards';
+$pageTitle = 'Decision cards';
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container-fluid py-3">
-    <h1 class="h4 mb-2"><i class="fa-solid fa-hand-holding-heart me-2 text-primary"></i>Decision Cards</h1>
+    <h1 class="h4 mb-2"><i class="fa-solid fa-hand-holding-heart me-2 text-primary"></i>Decision cards</h1>
 
     <div class="btn-group btn-group-sm mb-3">
         <?php foreach (['new','assigned','contacted','complete','archived','all'] as $s): ?>

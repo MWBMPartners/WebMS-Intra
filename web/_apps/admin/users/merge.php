@@ -101,9 +101,6 @@ if ($asked === true) {
 
 $openRequests = AccountMerge::openRequests($mysqli, 0, Site::id());
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $e    = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $csrf = $e(Auth::csrfToken());
@@ -117,10 +114,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Users
     </a>
 </div>
-
-<?php if (is_string($flashMsg) === true && $flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e((string) $flashType); ?>" data-merge-flash><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="alert alert-info">
     <p class="mb-2">

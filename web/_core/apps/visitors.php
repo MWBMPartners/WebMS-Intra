@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'visitors',
     'name'        => 'Visitor Tracking',
-    'description' => 'First-time visitor capture with follow-up cadence + kanban workflow.',
+    'description' => 'Following up first-time visitors.',
     'icon'        => 'fa-solid fa-user-plus',
     'color'       => '#06b6d4',
     'category'    => 'community',

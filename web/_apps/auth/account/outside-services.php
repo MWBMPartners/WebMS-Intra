@@ -44,9 +44,6 @@ Auth::requireLogin();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $facts  = OutsideServices::factsFor($mysqli, $userId, Site::id());
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $e    = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $csrf = $e(Auth::csrfToken());
@@ -57,10 +54,6 @@ $pageSection     = 'account';
 $breadcrumbs     = ['Dashboard' => Site::url(''), 'My Account' => Site::url('account'), 'Outside services' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType !== '' ? $flashType : 'info'); ?>" role="status"><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Outside services</h1>
 

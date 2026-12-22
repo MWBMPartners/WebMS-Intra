@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'tasks',
     'name'        => 'Tasks',
-    'description' => 'Reminders and task list.',
+    'description' => 'Your reminders and to-do list.',
     'icon'        => 'fa-solid fa-list-check',
     'color'       => '#22c55e',
     'category'    => 'productivity',

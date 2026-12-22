@@ -1,0 +1,45 @@
+# Path: tools/audit-checks/check_shared_flash.exempt.txt
+#
+# Pages that are NOT held to the rule "the message a form leaves is printed by
+# the shared box in web/_core/templates/flash.php, once, and by nothing else".
+# Read by tools/audit-checks/check_shared_flash.py, which explains the rule.
+#
+# One entry per line:   <file> | <kind> | <the words that explain it>
+#
+# The kind is one of four:
+#   own-head     The page draws its own <head> and never includes header.php,
+#                so the shared box never runs there. The page must NOT include
+#                header.php (the check tests that) and its message must carry a
+#                role (the check tests that too).
+#   own-message  The page also makes a message of its own in the same request
+#                (not from a redirect), or reads the message for another reason,
+#                so it keeps one box of its own. It must carry a role.
+#   marker       A self-test finds the message by an attribute the page writes,
+#                so the box stays on the page. It must carry a role.
+#   waiting      Held by other work today (another builder is changing the file).
+#                The line goes when that work has landed. No role test.
+#
+# THE CHECK TESTS THIS LIST ITSELF. An entry whose file no longer takes the
+# message out of the session itself is reported (the list must not outlive its
+# reasons), and so is a file that does so and is not here.
+web/_apps/admin/integrations/email.php | marker | tools/mail-queue-pages-selftest.php finds the message by data-mail-flash, and the page also makes messages of its own in the same request (a refused save, a test send).
+web/_apps/admin/maintenance/retention.php | own-message | The sweep it runs on this very request sets its own message after the page has read the saved one; both go into one box.
+web/_apps/admin/sites/index.php | own-message | The kept-form logic below also asks what type the message was, so the page reads it itself.
+web/_apps/settings/index.php | own-message | Falls back to its own "Setting saved successfully." for the old ?success=1 address when no message is waiting.
+web/_apps/assets/kiosk.php | own-head | A kiosk screen draws its own page head, so header.php never runs.
+web/_apps/assets/tag.php | own-head | The public tag page draws its own page head, so header.php never runs.
+web/_apps/auth/2fa/verify.php | own-head | The two-step code page draws its own page head; it also must not show a message another person left in the same browser.
+web/_apps/site/choose.php | own-head | The organisation chooser draws its own page head.
+web/_apps/invites/new.php | marker | tools/invite-roles-selftest.php finds the refusal by data-invite-refusal.
+web/_apps/calendar/event.php | marker | tools/calendar-pages-selftest.php finds the message by data-event-flash.
+web/_apps/dashboard/index.php | waiting | The Dashboard is outside the messages batch; another batch owns it.
+web/_apps/noticeboard/schedule.php | waiting | The noticeboard pages are being changed by other work today.
+web/_apps/noticeboard/website.php | waiting | The noticeboard pages are being changed by other work today.
+web/_apps/noticeboard/foyer-setup.php | waiting | The noticeboard pages are being changed by other work today.
+web/_apps/calendar/manage/index.php | waiting | The calendar manage pages are being changed by other work today (send an event to a noticeboard).
+web/_apps/calendar/manage/series-repattern.php | waiting | The calendar manage pages are being changed by other work today.
+web/_apps/calendar/manage/types.php | waiting | The calendar manage pages are being changed by other work today.
+web/_apps/calendar/manage/series.php | waiting | The calendar manage pages are being changed by other work today.
+web/_apps/calendar/manage/month-themes.php | waiting | The calendar manage pages are being changed by other work today.
+web/_apps/calendar/manage/series-edit.php | waiting | The calendar manage pages are being changed by other work today.
+web/_apps/calendar/manage/save.php | waiting | The calendar manage pages are being changed by other work today.

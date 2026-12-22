@@ -1113,7 +1113,7 @@ function text(string $html): string
 /** The message a page shows in its coloured box: "[colour] words". */
 function message(string $html): string
 {
-    return preg_match('/<div class="alert alert-(\w+)">(.*?)<\/div>/s', $html, $m) === 1
+    return preg_match('/<div class="alert alert-(\w+)"(?: data-portal-flash)?(?: role="\w+")?>(.*?)<\/div>/s', $html, $m) === 1
         ? '[' . $m[1] . '] ' . text($m[2]) : '(no message shown)';
 }
 
@@ -2077,7 +2077,7 @@ $givingRows = static fn (int $site): array => array_column(
     'settingKey'
 );
 /** The first coloured box on the settings page: "[colour] words". */
-$givingSaid = static fn (string $html): string => preg_match('/<div class="alert alert-(\w+)" role="status">(.*?)<\/div>/s', $html, $m) === 1
+$givingSaid = static fn (string $html): string => preg_match('/<div class="alert alert-(\w+)"(?: data-portal-flash)?(?: role="\w+")?>(.*?)<\/div>/s', $html, $m) === 1
     ? '[' . $m[1] . '] ' . text($m[2]) : '(no message shown)';
 $givingForm = static fn (array $over = []): array => $over + ['countryCode' => '', 'scope' => 'receipted', 'years' => '', 'yearEndMonth' => '', 'yearEndDay' => ''];
 // A country the data file has a figure for that is not below the minimum, and
@@ -2380,7 +2380,7 @@ $settingsPress = static function (string $jar, string $path, array $post): strin
     // not the one message() looks for.
     $after = req($jar, 'GET', '/settings?topic=advanced')['body'];
 
-    return preg_match('/<div class="alert alert-(\w+) alert-dismissible fade show">(.*?)<\/div>/s', $after, $m) === 1
+    return preg_match('/<div class="alert alert-(\w+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>(.*?)<\/div>/s', $after, $m) === 1
         ? '[' . $m[1] . '] ' . text($m[2]) : '(no message shown)';
 };
 $rowsBefore   = [$givingRows(ORG_A), $givingRows(ORG_B)];
@@ -3673,7 +3673,7 @@ ok('L7 the Retention card\'s explanation for an organisation administrator says 
 // as shown, compared with literal words. The installation's figure is put back
 // to 365 afterwards (and the clean-up restores the original).
 $alrFlash = static function (string $html): string {
-    return preg_match('/<div class="alert alert-\w+ alert-dismissible[^"]*">\s*(.*?)\s*<button/s', $html, $m) === 1
+    return preg_match('/<div class="alert alert-\w+(?: alert-dismissible[^"]*)?"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*(?:<button|<\/div>)/s', $html, $m) === 1
         ? trim((string) preg_replace('/\s+/', ' ', html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'))) : '(no message shown)';
 };
 $alrPress = static function (array $fields) use ($jar, $alrFlash): string {

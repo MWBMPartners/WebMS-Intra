@@ -109,9 +109,6 @@ foreach (array_keys($ways) as $way) {
 }
 
 // 📋 A message from the save handler.
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 // 🎨 Page setup
 $pageTitle   = 'How organisations are told apart';
@@ -131,10 +128,6 @@ $current = ($stored !== null && $stored['enabled'] === true) ? $stored['mode'] :
 <h1 class="h3 mb-3">
     <i class="fa-solid fa-route me-2"></i> How organisations are told apart
 </h1>
-
-<?php if ($flashMsg !== ''): ?>
-<div class="alert alert-<?php echo $esc($flashType); ?>" role="alert" style="white-space: pre-line;"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 
 <?php if ($readError === true): ?>
 <div class="alert alert-danger" role="alert">

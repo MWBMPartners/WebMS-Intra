@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\BookingDayList;
+use Portal\Core\I18n;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -245,6 +247,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
     }
 }
 
+// 📅 The day's existing bookings (M16, D-276). The day asked about is the one
+//    in the address, else the one just posted; only a REAL date counts, and it
+//    is judged as text (no moment is built, so a clock-change day is safe).
+$dayAsked = is_string($_GET['date'] ?? null) === true ? $_GET['date'] : $prefillDate;
+$dayWindow = BookingDayList::windowFor($dayAsked);
+$dayMode   = BookingDayList::modeFor($db, $siteId);
+$dayRows   = $dayWindow === null ? [] : BookingDayList::bookingsOn($db, $id, $dayAsked, $dayMode);
+if ($prefillDate === '' && $dayWindow !== null) {
+    $prefillDate = $dayAsked;
+}
+
 $pageTitle   = 'Book ' . $r['name'];
 $pageSection = 'resources';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Resources' => Site::url('resources'), $r['name'] => Site::url('resources/resource') . '?id=' . $id, 'Book' => ''];
@@ -264,6 +277,39 @@ $csrf = Auth::csrfToken();
     </div>
 <?php endif; ?>
 
+<div class="card mb-3">
+    <div class="card-body">
+        <h2 class="h6">What is already booked</h2>
+        <form method="get" class="row g-2 align-items-end mb-2">
+            <input type="hidden" name="id" value="<?php echo (int) $id; ?>">
+            <div class="col-auto">
+                <label for="f-day" class="form-label small mb-0">Day</label>
+                <input id="f-day" type="date" name="date" class="form-control form-control-sm" value="<?php echo htmlspecialchars($dayWindow === null ? '' : $dayAsked, ENT_QUOTES, 'UTF-8'); ?>">
+            </div>
+            <div class="col-auto"><button type="submit" class="btn btn-outline-secondary btn-sm">Show this day</button></div>
+        </form>
+        <?php if ($dayWindow === null): ?>
+            <p class="small text-muted mb-0">Choose a day to see which times are already taken.</p>
+        <?php elseif (count($dayRows) === 0): ?>
+            <p class="small text-muted mb-0">Nothing is booked on that day.</p>
+        <?php else: ?>
+            <ul class="list-unstyled small mb-0" data-day-list>
+                <?php foreach ($dayRows as $b): ?>
+                    <?php
+                    $from = substr($b['startAt'], 0, 10) === $dayAsked ? I18n::formatClockDateTime($b['startAt'], 'H:i') : I18n::formatClockDateTime($b['startAt'], 'D j M, H:i');
+                    $to   = substr($b['endAt'], 0, 10) === $dayAsked ? I18n::formatClockDateTime($b['endAt'], 'H:i') : I18n::formatClockDateTime($b['endAt'], 'D j M, H:i');
+                    ?>
+                    <li>
+                        <?php echo htmlspecialchars($from . ' to ' . $to, ENT_QUOTES, 'UTF-8'); ?>, taken<?php if ($b['status'] === 'pending'): ?> (waiting for approval)<?php endif; ?>
+                        <?php if ($b['purpose'] !== null && $b['purpose'] !== ''): ?> — <?php echo htmlspecialchars($b['purpose'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
+                        <?php if ($b['who'] !== null && $b['who'] !== ''): ?> — booked by <?php echo htmlspecialchars($b['who'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-body">
         <form method="post">
@@ -271,24 +317,24 @@ $csrf = Auth::csrfToken();
             <input type="hidden" name="resourceID" value="<?php echo (int) $id; ?>">
             <div class="row g-2">
                 <div class="col-md-4">
-                    <label class="form-label">Date</label>
-                    <input type="date" name="date" class="form-control" required min="<?php echo date('Y-m-d'); ?>" value="<?php echo htmlspecialchars($prefillDate, ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="f-date" class="form-label">Date</label>
+                    <input id="f-date" type="date" name="date" class="form-control" required min="<?php echo date('Y-m-d'); ?>" value="<?php echo htmlspecialchars($prefillDate, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Start time</label>
-                    <input type="time" name="startTime" class="form-control" required value="<?php echo htmlspecialchars($prefillStart, ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="f-startTime" class="form-label">Start time</label>
+                    <input id="f-startTime" type="time" name="startTime" class="form-control" required value="<?php echo htmlspecialchars($prefillStart, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">End time</label>
-                    <input type="time" name="endTime" class="form-control" required value="<?php echo htmlspecialchars($prefillEnd, ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="f-endTime" class="form-label">End time</label>
+                    <input id="f-endTime" type="time" name="endTime" class="form-control" required value="<?php echo htmlspecialchars($prefillEnd, ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Purpose (visible to admins + on the resource's booking list)</label>
-                    <input type="text" name="purpose" class="form-control" maxlength="255" value="<?php echo htmlspecialchars($prefillPurpose, ENT_QUOTES, 'UTF-8'); ?>" placeholder="e.g. Sabbath school class">
+                    <label for="f-purpose" class="form-label">Purpose (visible to admins + on the resource's booking list)</label>
+                    <input id="f-purpose" type="text" name="purpose" class="form-control" maxlength="255" value="<?php echo htmlspecialchars($prefillPurpose, ENT_QUOTES, 'UTF-8'); ?>" placeholder="e.g. Sabbath school class">
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Notes (optional)</label>
-                    <textarea name="notes" class="form-control" rows="2"><?php echo htmlspecialchars($prefillNotes, ENT_QUOTES, 'UTF-8'); ?></textarea>
+                    <label for="f-notes" class="form-label">Notes (optional)</label>
+                    <textarea id="f-notes" name="notes" class="form-control" rows="2"><?php echo htmlspecialchars($prefillNotes, ENT_QUOTES, 'UTF-8'); ?></textarea>
                 </div>
             </div>
             <div class="mt-3">

@@ -88,7 +88,7 @@ foreach ($queue as $r) {
 
 $csrfToken   = Auth::csrfToken();
 $autoApprove = (string) Settings::get('chat.autoApprove', 'false');
-$pageTitle   = 'Live Chat Moderation';
+$pageTitle   = 'Live chat moderation';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">

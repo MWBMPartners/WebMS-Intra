@@ -41,7 +41,21 @@ $anonymousEnabled = (App::settings('prayer-requests.allowAnonymous') ?? 'true') 
 
 $siteName  = (string) (App::settings('site.name') ?? 'Portal');
 $submitted = isset($_GET['submitted']) === true && $_GET['submitted'] === '1';
-$flashErr  = (string) ($_GET['err'] ?? '');
+// 💬 The save handler sends a fixed CODE, never words (M12): anything else
+//    prints nothing, and a list instead of text is ignored. The wait time is a
+//    whole number of minutes, bounded 1-15, never free text.
+$errCode = isset($_GET['err']) === true && is_string($_GET['err']) === true ? $_GET['err'] : '';
+$errMins = isset($_GET['m']) === true && is_string($_GET['m']) === true && ctype_digit($_GET['m']) === true
+    ? max(1, min(15, (int) $_GET['m']))
+    : 1;
+$flashErr = [
+    'csrf'     => 'Your session check failed. Please try again.',
+    'captcha'  => 'Captcha verification failed. Please try again.',
+    'required' => 'Subject and request text are required.',
+    'email'    => 'Please enter a valid email address (or leave it blank).',
+    'wait'     => 'Your prayer request has NOT been sent: too many have been sent from this connection in the last 15 minutes. '
+        . 'What you typed is still below. Please try again in ' . $errMins . ' minute' . ($errMins === 1 ? '' : 's') . '.',
+][$errCode] ?? '';
 
 // ✍️ What the visitor typed, kept by the save handler when it REFUSED the
 //    request because too many came from this connection (#598 item 4), so a
@@ -170,6 +184,8 @@ $signedIn = Auth::check();
         <?php endif; ?>
 
         <form method="post" action="<?php echo htmlspecialchars(Site::url('prayer-requests/anonymous/save'), ENT_QUOTES, 'UTF-8'); ?>" novalidate>
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token"
                    value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
@@ -189,7 +205,7 @@ $signedIn = Auth::check();
 
             <div class="mb-3">
                 <label for="subject" class="form-label small">
-                    Subject <span class="text-danger">*</span>
+                    Subject <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                 </label>
                 <input type="text" class="form-control" id="subject" name="subject"
                        maxlength="255" required
@@ -199,7 +215,7 @@ $signedIn = Auth::check();
 
             <div class="mb-3">
                 <label for="body" class="form-label small">
-                    Request <span class="text-danger">*</span>
+                    Request <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
                 </label>
                 <textarea class="form-control" id="body" name="body" rows="5"
                           maxlength="4000" required

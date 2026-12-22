@@ -1806,6 +1806,14 @@ check('PA30 ...UNMARKED with no host -> no', OutsideServices::markedPlaceMapFrom
 check('PA31 ...marked but WITH a host -> no (it is somebody\'s home)', OutsideServices::markedPlaceMapFrom(true, true, $yes) === false);
 check('PA32 ...the viewer objects, or it cannot be read -> no', OutsideServices::markedPlaceMapFrom(true, false, $no) === false
     && OutsideServices::markedPlaceMapFrom(true, false, $bad) === false);
+// D-284 (B7): the address a manager's browser opens to see where a suggested video was filmed. Every expected address is typed by hand.
+check('PA33 D-284: a real place -> the OpenStreetMap address with the two numbers to five places',
+    OutsideServices::videoPlacePageUrl(51.5074, -0.1278) === 'https://www.openstreetmap.org/?mlat=51.50740&mlon=-0.12780#map=17/51.50740/-0.12780');
+check('PA34 ...rounded, not cut, and never in scientific form', OutsideServices::videoPlacePageUrl(0.000004, 179.999996) === 'https://www.openstreetmap.org/?mlat=0.00000&mlon=180.00000#map=17/0.00000/180.00000');
+check('PA35 ...the edges of the range are real places', OutsideServices::videoPlacePageUrl(90.0, 180.0) !== null && OutsideServices::videoPlacePageUrl(-90.0, -180.0) !== null);
+check('PA36 ...out of range or not a number -> no address at all', OutsideServices::videoPlacePageUrl(90.1, 0.0) === null
+    && OutsideServices::videoPlacePageUrl(0.0, -180.1) === null && OutsideServices::videoPlacePageUrl(NAN, 0.0) === null
+    && OutsideServices::videoPlacePageUrl(0.0, INF) === null && OutsideServices::videoPlacePageUrl(-INF, 0.0) === null);
 
 // ---- P-B. The real pages --------------------------------------------------
 $sgEnabledBefore = $state['settings']['small-groups.enabled'];
@@ -2637,14 +2645,14 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 //    the list being tested would pass on a list that had quietly lost an entry.
 $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
-    'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
+    'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'videoPlaceLink', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
     'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'googleGroups', 'documentLinks', 'videoUploads', 'transcription', 'translation',
                        'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).
 $wantFrom = [
-    'what3words' => 'server', 'addressLookup' => 'server', 'placeMaps' => 'browser', 'embeddedContent' => 'browser',
+    'what3words' => 'server', 'addressLookup' => 'server', 'placeMaps' => 'browser', 'videoPlaceLink' => 'browser', 'embeddedContent' => 'browser',
     'sharedLibraries' => 'browser', 'robotCheck' => 'both', 'errorMonitoring' => 'server',
     // Added since this list was last pinned: the address suggestions and the chat alerts and the directory sync are
     // all the portal's server talking; a pasted document link is only ever opened by the browser; and linking a
@@ -2681,6 +2689,9 @@ $wantSaid = [
     'embeddedContent#web2' => 'and this portal\'s web address unless the page has been set to send none.',
     // #1088: an event's map is drawn only for a place marked not anybody's home, so the sentence pinned here is the new one.
     'placeMaps'       => 'A map of where an event is held is drawn only when whoever set the event marked the place as not anybody\'s home, and only if maps are allowed for the person looking: the installation, the organisation and, when you are signed in, your own choice on Account, Outside services.',
+    // D-284 (B7): a board manager's link to the place a suggested video was filmed. The two sentences that matter most are pinned by hand.
+    'videoPlaceLink'       => 'Nothing is loaded from OpenStreetMap when the page is drawn',
+    'videoPlaceLink#sends' => 'The member\'s name is not sent.',
     'signIn'          => 'Your browser is sent to the company\'s own sign-in page',
     'payments'        => 'Your browser is then sent to the company\'s own payment page',
     'textMessages'    => 'The telephone number it is sent to and the words of the message.',

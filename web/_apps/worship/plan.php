@@ -178,18 +178,11 @@ $pageTitle = $isNew === true ? 'New worship presentation' : (string) $plan['name
 $csrf      = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
 // 🚩 Flash (e.g. gap #6 pair/unpair refusals redirected back here).
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:880px;">
     <h1 class="h4 mb-3"><i class="fa-solid fa-music me-2 text-primary"></i><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
-
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-    <?php endif; ?>
 
     <?php if ($canWrite === false): ?>
         <div class="alert alert-info small">Read-only view. To edit this plan, you must be an admin or a coordinator of its bound event.</div>

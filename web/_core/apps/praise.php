@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'praise',
     'name'        => 'Praise Reports',
-    'description' => 'Share gratitude, answered prayers, celebrations, wins. Counterpart to prayer requests.',
+    'description' => 'Share thanks and good news.',
     'icon'        => 'fa-solid fa-hands-clapping',
     'color'       => '#22c55e',
     'category'    => 'community',

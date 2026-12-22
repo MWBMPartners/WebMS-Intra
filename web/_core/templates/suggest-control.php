@@ -60,7 +60,7 @@ $scNote = [
     .portal-suggest-chips { display: contents; }
     .portal-suggest-box { min-height: 2.4rem; height: auto; }
     .portal-suggest-input { outline: 0; background: transparent; min-width: 8rem; }
-    .portal-suggest-box:focus-within { border-color: #86b7fe; box-shadow: 0 0 0 .25rem rgba(13, 110, 253, .25); }
+    .portal-suggest-box:focus-within { border-color: var(--portal-focus, var(--portal-primary)); outline: 3px solid var(--portal-focus, var(--portal-primary)); outline-offset: 2px; }
     .portal-suggest-list { z-index: 1050; max-height: 14rem; overflow-y: auto; margin: 0; padding: 0; }
     .portal-suggest-list li { cursor: pointer; }
 </style>

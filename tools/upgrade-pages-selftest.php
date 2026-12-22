@@ -724,7 +724,7 @@ brs_check(
     'HTTP ' . $dash['status'] . '; notice: ' . ($dashNote === '' ? 'none' : $dashNote)
 );
 brs_check(
-    $dashAdmin['status'] === 200 && str_contains($dashAdmin['body'], 'Admin Dashboard') === true
+    $dashAdmin['status'] === 200 && str_contains($dashAdmin['body'], 'Admin dashboard') === true
     && str_contains($dashAdmin['body'], 'id="admin-upgrade-notice"') === false
     && str_contains($dashAdmin['body'], 'Pending Migrations') === false && str_contains($dashAdmin['body'], 'admin/migrations') === false,
     'an administrator of ONE organisation gets the dashboard with no such notice and no link to Migrations (card, button or menu): both pages would refuse them',
@@ -806,7 +806,7 @@ brs_check(str_contains($usual['body'], 'id="migrations-use-upgrade"') === false 
 brs_check(str_contains(ups_healthLine($jar['root']), 'every request asks') === false, 'and the health page\'s Migrations line says nothing more about an upgrade');
 $dash = ups_request($jar['root'], 'GET', '/admin');
 brs_check(
-    $dash['status'] === 200 && str_contains($dash['body'], 'Admin Dashboard') === true && str_contains($dash['body'], 'id="admin-upgrade-notice"') === false,
+    $dash['status'] === 200 && str_contains($dash['body'], 'Admin dashboard') === true && str_contains($dash['body'], 'id="admin-upgrade-notice"') === false,
     'nor does the Admin dashboard: its notice is gone once the version is recorded',
     'HTTP ' . $dash['status']
 );

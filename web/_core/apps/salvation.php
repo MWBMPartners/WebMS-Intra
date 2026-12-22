@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'salvation',
     'name'        => 'Decision Card',
-    'description' => 'Public decision-card / salvation tracker form with admin follow-up workflow.',
+    'description' => 'The decision card, for those who have made a commitment.',
     'icon'        => 'fa-solid fa-heart',
     'color'       => '#dc2626',
     'category'    => 'pastoral',

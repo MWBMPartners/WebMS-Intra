@@ -577,7 +577,7 @@ ok('C24 and a posted answer for it is refused', (int) q('SELECT COUNT(*) AS `n` 
 
 head('C. Small things');
 $a = req($jars['member'], 'GET', '/calendar?view=year&date=9999');
-ok('C25 the year 9999 shows this year instead', $a['status'] === 200 && $has($a, '9999') === false && $has($a, date('Y')) === true, said($a));
+ok('C25 the year 9999 shows this year instead', $a['status'] === 200 && str_contains((string) preg_replace('#<ul class="dropdown-menu dropdown-menu-end">.*?</ul>#s', '', $a['body']), '9999') === false /* the language menu keeps the address (798410e) */ && $has($a, date('Y')) === true, said($a));
 $a = req($jars['member'], 'GET', '/calendar?view=week');
 ok('C26 the week view says where to open its grid, and asks for no prompts over it', $has($a, 'data-cal-open-at="') === true && $has($a, 'data-portal-no-prompts') === true, said($a));
 $a = req($jars['member'], 'GET', '/account');

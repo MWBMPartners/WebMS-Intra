@@ -25,6 +25,7 @@ use Portal\Core\Captcha;
 use Portal\Core\EventDateRange;
 use Portal\Core\Events;
 use Portal\Core\EventSuggestions;
+use Portal\Core\FormKeep;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 // ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and
@@ -38,6 +39,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 Auth::ensureSession();
 
+// 💾 Keep what was typed when the form is sent back (#1263 M13), so a visitor
+//    does not lose their name, e-mail address and event to a stale token or a
+//    wrong date. Handed back once by calendar/submit, to the same person, within
+//    fifteen minutes; never the anti-robot answer (FormKeep::NEVER_KEPT).
+$keepForRetry = static function (): void {
+    FormKeep::keepNow('suggest-event', $_POST, Site::id());
+};
+
 if ((App::settings('calendar.publicSubmit.enabled') ?? 'true') !== 'true') {
     http_response_code(404);
     exit('Submissions are closed');
@@ -45,6 +54,7 @@ if ((App::settings('calendar.publicSubmit.enabled') ?? 'true') !== 'true') {
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     Logger::activity('EventSubmitRejected', 'Invalid CSRF on /calendar/submit-save');
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=csrf', true, 302);
     exit();
 }
@@ -82,6 +92,7 @@ $captchaUsable = class_exists(Captcha::class) === true && Captcha::isConfigured(
 if ($isLoggedIn === false && $requireCap === true && $captchaUsable === true) {
     if (Captcha::verify($_POST, 'event-submission') === false) {
         Logger::activity('EventSubmitRejected', 'Failed captcha on /calendar/submit-save');
+        $keepForRetry();
         header('Location: ' . Site::url('calendar/submit') . '?err=captcha', true, 302);
         exit();
     }
@@ -106,6 +117,7 @@ $submitterName   = EventSuggestions::oneLine((string) ($_POST['submitterName']  
 $submitterEmail  = trim((string) ($_POST['submitterEmail'] ?? ''));
 
 if ($eventName === '' || $startRaw === '') {
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=required', true, 302);
     exit();
 }
@@ -178,6 +190,7 @@ if ($eventName === '' || $startRaw === '') {
 //    CSV import all had their own copy for about an hour.
 $startUtc = I18n::wallClockFromInput($startRaw);
 if ($startUtc === null) {
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=date', true, 302);
     exit();
 }
@@ -185,6 +198,7 @@ $endUtc = null;
 if ($endRaw !== '') {
     $endUtc = I18n::wallClockFromInput($endRaw);
     if ($endUtc === null) {
+        $keepForRetry();
         header('Location: ' . Site::url('calendar/submit') . '?err=date', true, 302);
         exit();
     }
@@ -201,6 +215,7 @@ if ($endRaw !== '') {
     //    about what it may hold, and the decision was already taken and
     //    written down.
     if ($endUtc < $startUtc) {
+        $keepForRetry();
         header('Location: ' . Site::url('calendar/submit') . '?err=date', true, 302);
         exit();
     }
@@ -212,15 +227,18 @@ if ($endRaw !== '') {
 //    `EventDateRange` is the ONE place; the form prints its own words for
 //    `?err=range`, so the sentence names the range the handler applied.
 if (EventDateRange::whyRefused([$startUtc, $endUtc]) !== null) {
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=range', true, 302);
     exit();
 }
 
 if ($isLoggedIn === false && ($submitterName === '' || $submitterEmail === '')) {
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=contact', true, 302);
     exit();
 }
 if ($submitterEmail !== '' && filter_var($submitterEmail, FILTER_VALIDATE_EMAIL) === false) {
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=email', true, 302);
     exit();
 }
@@ -234,6 +252,7 @@ $categoryArg = Events::postedIdOrNone($_POST['categoryID'] ?? null);
 //    the save. `Events::whyCategoryOrTypeRefused()` decides, with one answer
 //    for both, so a stranger learns nothing about other organisations.
 if ($categoryArg === false || Events::whyCategoryOrTypeRefused($mysqli, $siteId, $categoryArg, null) !== null) {
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=category', true, 302);
     exit();
 }
@@ -317,6 +336,7 @@ $stmt = $mysqli->prepare(
 );
 if ($stmt === false) {
     Logger::errorPlatform('MySQL', 'Error', 'EVENT_SUBMIT_PREP', $mysqli->error, '');
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=db', true, 302);
     exit();
 }
@@ -334,6 +354,7 @@ try {
     //    it refused, which here is a stranger's typing. The code says which.
     $stmt->close();
     Logger::errorPlatform('MySQL', 'Error', 'EVENT_SUBMIT_FAIL', 'error ' . (int) $refused->getCode(), '');
+    $keepForRetry();
     header('Location: ' . Site::url('calendar/submit') . '?err=save', true, 302);
     exit();
 }
@@ -389,5 +410,6 @@ if (class_exists(\Portal\Core\WebhookDispatcher::class) === true) {
     ]);
 }
 
+FormKeep::forgetNow('suggest-event');
 header('Location: ' . Site::url('calendar/submit') . '?submitted=1', true, 302);
 exit();

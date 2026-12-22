@@ -96,6 +96,7 @@ use Portal\Core\GivingRetention;
 use Portal\Core\Logger;
 use Portal\Core\Memberships;
 use Portal\Core\NetworkAddressRetention;
+use Portal\Core\NoticeboardCounts;
 use Portal\Core\ConsentRetention;
 use Portal\Core\Pdf;
 use Portal\Core\RegistrationRetention;
@@ -1686,6 +1687,21 @@ function run_consent_sweep(bool $reallyDelete): int
     }
 }
 
+function run_noticeboard_counts_sweep(bool $reallyDelete): int
+{
+    // 📊 #1257 (B3): the noticeboard's daily view totals are kept 13 months and no longer
+    //    (NoticeboardCounts::KEEP_MONTHS). They hold no personal data; the clear-out is there so
+    //    the table does not grow for ever. -1 = it could not run and deleted nothing.
+    try {
+        return NoticeboardCounts::sweep(App::db(), $reallyDelete);
+    } catch (\Throwable $e) {
+        error_log('[WebMS-Intra] retention sweep: the noticeboard view totals could not be cleared ('
+            . get_class($e) . ').');
+
+        return -1;
+    }
+}
+
 function run_geocode_cache_sweep(bool $reallyDelete): int
 {
     try {
@@ -1834,6 +1850,7 @@ function run_retention_sweep(): array
     $webhookPayloadsCleared = run_webhook_payload_sweep();
     $transcriptsDeleted    = run_transcript_sweep();
     $geocodeCacheDeleted   = run_geocode_cache_sweep(true);
+    $noticeCountsDeleted   = run_noticeboard_counts_sweep(true);
     $partFiles             = run_part_file_sweep();
 
     return [
@@ -1877,6 +1894,9 @@ function run_retention_sweep(): array
         //    totalDeleted; -1 means the clear-out could not run and deleted
         //    nothing, and counts as 0 there.
         'geocodeCacheDeleted'  => $geocodeCacheDeleted,
+        // 📊 Noticeboard daily view totals older than 13 months (#1257, B3). Really deleted, so counted in
+        //    totalDeleted; -1 means it could not run and counts as 0 there.
+        'noticeCountsDeleted'  => $noticeCountsDeleted,
         // 🧹 Part-written PDFs a killed process left behind (#721). FILES, not
         //    rows, so NOT added to totalDeleted — that figure is what somebody
         //    reads to work out what happened to the database, and mixing files
@@ -1886,6 +1906,7 @@ function run_retention_sweep(): array
         'partFilesRemoved'     => $partFiles['removed'],
         'partFilesLeft'        => $partFiles['left'],
         'totalDeleted'         => $activityDeleted + $errorsDeleted + $registrationsDeleted
-                                + $transcriptsDeleted + max(0, $geocodeCacheDeleted) + max(0, $consentRecordsDeleted),
+                                + $transcriptsDeleted + max(0, $geocodeCacheDeleted) + max(0, $consentRecordsDeleted)
+                                + max(0, $noticeCountsDeleted),
     ];
 }

@@ -21,17 +21,19 @@
  *      video/mp4|webm — nothing the board's poster card can't already render).
  *   3. Generates a random, server-side stored filename — the extension is
  *      derived from the SNIFFED mime, never the client filename.
+ *   3b. Pictures are cleaned (hidden details removed, shrunk to 2000 px) by
+ *      Portal\Core\ImageClean; the original is kept privately (D-279).
  *   4. Enforces a hard size cap (`noticeboard.upload.maxBytes` setting,
  *      default 15 MB — can never be disabled by a bad/missing setting value).
  *
  * STORAGE + SERVING DESIGN (A — chosen over a web-served uploads dir):
  *   Files land under PORTAL_ROOT/_uploads/noticeboard/, OUTSIDE the webroot —
  *   identical precedent to documents/api/create.php's _uploads/documents/.
- *   The sibling PUBLIC route GET /noticeboard/media?f=<storedName> (see
- *   media.php) streams the bytes back out with no login gate — posters are
- *   shareable via QR, so the media itself must render for an anonymous
- *   scanner even though the board's editor page (/noticeboard) stays
- *   login-gated. Funnelling every read through media.php (rather than a
+ *   The sibling route GET /noticeboard/media?f=<storedName> (see media.php)
+ *   streams the bytes back out, but only where `NoticeboardMedia::mayServe()`
+ *   says yes (D-285): a signed-in viewer of the board's audience, a
+ *   notice's own share link (`&token=`), or the foyer screen's secret. The
+ *   public website has its own media address and is unaffected. Funnelling every read through media.php (rather than a
  *   web-served dir) lets that ONE handler enforce the strict
  *   `[a-f0-9]{32}\.ext` token allowlist + a DB-row existence check, instead of
  *   relying on webroot/Apache listing hygiene to keep arbitrary files out of
@@ -59,6 +61,7 @@ use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ApiResponse;
 use Portal\Core\Logger;
+use Portal\Core\NoticeboardBoards;
 use Portal\Core\Site;
 
 // 🛡️ POSTER media allowlist — sniffed (finfo) MIME ⇒ safe stored-file
@@ -92,13 +95,21 @@ ApiAuth::requireWrite('noticeboard:write', sessionNeedsAdmin: false);
 // opposite until 30 October 2026
 // (#641) - that isSiteAdmin() being session-only made it "fail closed for
 // bearer keys too". It does not fail closed; it is not reached.
-if (ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
-    ApiResponse::error('Admin access required', 403);
-}
-
+//
+// 📌 #1257: with several boards, "may manage the board this upload is for" (the
+//    form's `board` field; none = the default board). Uploads themselves stay
+//    organisation-wide: the picture is attached to a notice later, and the
+//    orphan clean-up counts the whole organisation.
 $db     = App::db();
 $siteId = Site::id();
 $userId = ApiAuth::actorUserId();
+$write  = NoticeboardBoards::boardForWrite($db, $siteId, $_POST['board'] ?? null, ApiAuth::source() === 'session', (int) $userId);
+if ($write['error'] !== null) {
+    ApiResponse::error($write['error'], $write['status']);
+}
+if ($write['board'] === null && ApiAuth::source() === 'session' && App::isSiteAdmin() === false) {
+    ApiResponse::error('Admin access required', 403);
+}
 
 // -----------------------------------------------------------------------------
 // 📥 multipart file field
@@ -173,10 +184,16 @@ if (is_dir($uploadDir) === false) {
 }
 $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
 
-if (move_uploaded_file($file['tmp_name'], $destPath) === false) {
+// 🧼 Pictures (D-279, #1257): the copy that is served has its hidden details (where it was taken, the
+//    phone) removed and is no larger than 2000 pixels on its longest side; the picture exactly as sent is
+//    kept privately beside it and never served. A GIF or a video is stored as sent, and so is a picture this
+//    server cannot clean (no GD) — the answer says so with the reason.
+$stored = \Portal\Core\ImageClean::persist($file['tmp_name'], $destPath, $sniffedMime, true);
+if ($stored['ok'] === false) {
     Logger::errorPlatform('PHP', 'Error', 'NOTICEBOARD_UPLOAD_WRITE', 'Failed to persist uploaded file', $destPath);
     ApiResponse::error('Failed to save uploaded file', 500);
 }
+$fileSize = $stored['size'];
 
 // -----------------------------------------------------------------------------
 // 💾 Track the upload — lets media.php resolve the token + lets the save.php
@@ -188,6 +205,7 @@ $stmt = $db->prepare(
 );
 if ($stmt === false) {
     @unlink($destPath);
+    @unlink(\Portal\Core\ImageClean::originalPathFor($storedName));
     Logger::errorPlatform('MySQL', 'Error', 'NOTICEBOARD_UPLOAD_PREP', $db->error, '');
     ApiResponse::error('Database error', 500);
 }
@@ -198,6 +216,7 @@ $stmt->close();
 
 if ($ok === false) {
     @unlink($destPath);
+    @unlink(\Portal\Core\ImageClean::originalPathFor($storedName));
     Logger::errorPlatform('MySQL', 'Error', 'NOTICEBOARD_UPLOAD_FAIL', $db->error, '');
     ApiResponse::error('Failed to record upload', 500);
 }
@@ -207,4 +226,11 @@ Logger::activity('NoticeboardUpload', 'Uploaded noticeboard media #' . $newId . 
 ApiResponse::success([
     'url'       => Site::url('noticeboard/media') . '?f=' . rawurlencode($storedName),
     'mediaType' => $mediaType,
+    // 🧼 What was done to the picture, in words the editor can show. `resized` is true when it was larger than
+    //    2000 pixels and was made smaller; `cleaned` when its hidden details were removed.
+    'cleaned'   => $stored['status'] === \Portal\Core\ImageClean::CLEANED,
+    'resized'   => $stored['resized'],
+    'note'      => $stored['status'] === \Portal\Core\ImageClean::CLEANED
+        ? ($stored['resized'] === true ? 'Picture resized and its hidden details removed.' : 'Hidden details removed from the picture.')
+        : $stored['reason'],
 ], 201);

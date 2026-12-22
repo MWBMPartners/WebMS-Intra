@@ -52,12 +52,6 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'danger', 'warning', 'info'], true) === false) {
-    $flashType = 'info';
-}
 
 $words = [
     WhatsAppPublic::PENDING   => ['Waiting for approval', 'bg-warning text-dark'],
@@ -79,10 +73,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     copy it into WhatsApp yourself. Urgent messages to a small team can go straight to a WhatsApp group through
     <a href="<?php echo $esc(Site::url('admin/integrations/chat-alerts')); ?>">Chat alerts</a>.
 </p>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?>" role="status"><?php echo $esc($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="card mb-4">
     <div class="card-header"><strong>Write a message</strong></div>

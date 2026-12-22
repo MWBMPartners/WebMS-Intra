@@ -79,9 +79,6 @@ try {
         . 'Until they can be read, every outside service is treated as not allowed.';
 }
 
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 /** One short helper, because every value on this page goes through it. */
 $e = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
@@ -95,12 +92,6 @@ $pageSection     = 'admin';
 $breadcrumbs     = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Outside services' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType !== '' ? $flashType : 'info'); ?>" role="status">
-        <?php echo $e($flashMsg); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
     <h1 class="mb-0 text-break"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Outside services</h1>

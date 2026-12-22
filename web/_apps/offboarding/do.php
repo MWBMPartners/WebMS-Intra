@@ -306,6 +306,23 @@ try {
         );
     }
 
+    // 6 (also). Noticeboards they were named to look after (#1257), in every
+    //    organisation, for the same reason. Absent before migration 496.
+    if (($db->query("SHOW TABLES LIKE 'tblNoticeboardManagers'")->num_rows ?? 0) > 0) {
+        $run('delete_noticeboard_managers',
+            'DELETE FROM `tblNoticeboardManagers` WHERE `userID` = ?',
+            [$userId], 'i'
+        );
+    }
+
+    // 6 (also, #1257 B4). Their noticeboard alert choices, in every organisation. Absent before migration 501.
+    if (($db->query("SHOW TABLES LIKE 'tblNoticeboardAlerts'")->num_rows ?? 0) > 0) {
+        $run('delete_noticeboard_alerts',
+            'DELETE FROM `tblNoticeboardAlerts` WHERE `userID` = ?',
+            [$userId], 'i'
+        );
+    }
+
     // 6a/6b. Remove EVERY user-group and department membership, in EVERY
     //    organisation (#517), flags included — the same reasoning as step 6.
     //    Offboarding is a WHOLE-PORTAL exit, and step 4 above only switches

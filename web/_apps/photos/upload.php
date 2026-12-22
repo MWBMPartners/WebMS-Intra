@@ -39,19 +39,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(400);
         exit('Bad request');
     }
-    if (isset($_FILES['photo']) === false || $_FILES['photo']['error'] !== UPLOAD_ERR_OK) {
+    // 📸 SEVERAL FILES IN ONE POST (M18), at most MAX_PER_POST. `photo[]` is
+    //    the form's field; a single `photo` (an old bookmark or script) still
+    //    works. Each file goes through the SAME checks as before, on its own,
+    //    and gets its own result line: one bad file never stops the good ones
+    //    already stored, and never undoes them.
+    $files = [];
+    if (isset($_FILES['photo']) === true && is_array($_FILES['photo']['error'] ?? null) === true) {
+        foreach (array_keys($_FILES['photo']['error']) as $k) {
+            $files[] = [
+                'name'     => is_string($_FILES['photo']['name'][$k] ?? null) === true ? $_FILES['photo']['name'][$k] : '',
+                'tmp_name' => is_string($_FILES['photo']['tmp_name'][$k] ?? null) === true ? $_FILES['photo']['tmp_name'][$k] : '',
+                'error'    => (int) ($_FILES['photo']['error'][$k] ?? UPLOAD_ERR_NO_FILE),
+                'size'     => (int) ($_FILES['photo']['size'][$k] ?? 0),
+            ];
+        }
+    } elseif (isset($_FILES['photo']) === true && is_array($_FILES['photo']) === true && is_scalar($_FILES['photo']['error'] ?? null) === true) {
+        $files[] = [
+            'name'     => is_string($_FILES['photo']['name'] ?? null) === true ? $_FILES['photo']['name'] : '',
+            'tmp_name' => is_string($_FILES['photo']['tmp_name'] ?? null) === true ? $_FILES['photo']['tmp_name'] : '',
+            'error'    => (int) $_FILES['photo']['error'],
+            'size'     => (int) ($_FILES['photo']['size'] ?? 0),
+        ];
+    }
+    // A slot the browser sent empty (no file chosen) is not a file.
+    $files = array_values(array_filter($files, static fn (array $f): bool => $f['error'] !== UPLOAD_ERR_NO_FILE));
+    if (count($files) === 0) {
         $_SESSION['flash_msg']  = 'No file uploaded.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('photos/upload'));
         exit();
     }
-    $f = $_FILES['photo'];
-    if ((int) $f['size'] > $maxBytes) {
-        $_SESSION['flash_msg']  = 'File exceeds ' . $maxMb . ' MB.';
+    if (count($files) > Photos::MAX_PER_POST) {
+        $_SESSION['flash_msg']  = 'Please send at most ' . Photos::MAX_PER_POST . ' photos at a time. Nothing was uploaded.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('photos/upload'));
         exit();
     }
+
+    // The album must be one of THIS organisation's; anything else is "no album".
+    $albumId = (int) ($_POST['albumID'] ?? 0) ?: null;
+    if ($albumId !== null && in_array($albumId, array_map(static fn (array $a): int => (int) $a['albumID'], $albums), true) === false) {
+        $albumId = null;
+    }
+    $caption = is_string($_POST['caption'] ?? null) === true ? trim($_POST['caption']) : '';
+    $vis     = is_string($_POST['visibility'] ?? null) === true ? $_POST['visibility'] : 'inherit';
+    if (in_array($vis, ['public','volunteers','staff','admin_only','inherit'], true) === false) {
+        $vis = 'inherit';
+    }
+
     // 🛡️ Never trust the client-declared MIME type ($f['type']) — finfo-sniff
     // the real type from the uploaded bytes and derive the stored extension
     // from THAT, mirroring documents/api/create.php's allowlist pattern.
@@ -60,71 +96,90 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'image/png'  => 'png',
         'image/webp' => 'webp',
     ];
-    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $sniffedMime = $finfo !== false ? finfo_file($finfo, (string) $f['tmp_name']) : false;
-    // ⚠️ No `finfo_close()` (#1003). It has done nothing since PHP 8.1 — the
-    //    finfo object is freed when it goes out of scope — and PHP 8.5 deprecates
-    //    it, so every upload here wrote a deprecation notice into the portal's
-    //    error log. Removing it changes nothing about the type found above.
-    if ($sniffedMime === false || array_key_exists($sniffedMime, $allowedMimeExt) === false) {
-        $_SESSION['flash_msg']  = 'Only JPEG / PNG / WebP accepted.';
-        $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('photos/upload'));
-        exit();
-    }
-    $mime = $sniffedMime;
-    $ext  = $allowedMimeExt[$sniffedMime];
-    $name = 'q-' . date('Ymd_His') . '-' . bin2hex(random_bytes(6)) . '.' . $ext;
-    $dst  = Photos::queueDir() . DIRECTORY_SEPARATOR . $name;
-    if (move_uploaded_file((string) $f['tmp_name'], $dst) === false) {
-        $_SESSION['flash_msg']  = 'Could not save file.';
-        $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('photos/upload'));
-        exit();
+
+    $results = [];
+    $stored  = 0;
+    foreach ($files as $f) {
+        $label = $f['name'] !== '' ? mb_substr(basename($f['name']), 0, 80) : 'A file';
+        if ($f['error'] !== UPLOAD_ERR_OK) {
+            $results[] = [false, $label . ': not uploaded (' . ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE ? 'too large' : 'the upload did not finish') . ').'];
+            continue;
+        }
+        if ($f['size'] > $maxBytes) {
+            $results[] = [false, $label . ': larger than ' . $maxMb . ' MB.'];
+            continue;
+        }
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $sniffedMime = $finfo !== false ? finfo_file($finfo, $f['tmp_name']) : false;
+        // ⚠️ No `finfo_close()` (#1003). It has done nothing since PHP 8.1 — the
+        //    finfo object is freed when it goes out of scope — and PHP 8.5 deprecates
+        //    it, so every upload here wrote a deprecation notice into the portal's
+        //    error log. Removing it changes nothing about the type found above.
+        if ($sniffedMime === false || array_key_exists($sniffedMime, $allowedMimeExt) === false) {
+            $results[] = [false, $label . ': only JPEG / PNG / WebP accepted.'];
+            continue;
+        }
+        $mime = $sniffedMime;
+        $ext  = $allowedMimeExt[$sniffedMime];
+        $name = 'q-' . date('Ymd_His') . '-' . bin2hex(random_bytes(6)) . '.' . $ext;
+        $dst  = Photos::queueDir() . DIRECTORY_SEPARATOR . $name;
+        if (move_uploaded_file($f['tmp_name'], $dst) === false) {
+            $results[] = [false, $label . ': could not be saved.'];
+            continue;
+        }
+
+        $width = null;
+        $height = null;
+        $info = @getimagesize($dst);
+        if ($info !== false) {
+            $width  = (int) $info[0];
+            $height = (int) $info[1];
+        }
+        $taken = Photos::exifTakenAt($dst);
+        $rel  = 'queue' . DIRECTORY_SEPARATOR . $name;
+        $size = $f['size'];
+
+        // A row that cannot be written must not leave its file behind with
+        // nothing pointing at it: the file is removed and the line says so.
+        $ok = false;
+        try {
+            $stmt = $db->prepare(
+                'INSERT INTO tblPhoto (siteID, albumID, uploadedByUserID, filePath, originalFilename, '
+                . 'mimeType, fileSize, widthPx, heightPx, caption, visibility, status, takenAt) '
+                . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "pending_approval", ?)'
+            );
+            if ($stmt !== false) {
+                $origName = $f['name'];
+                $stmt->bind_param(
+                    'iiissssiisss',
+                    $siteId, $albumId, $userId, $rel, $origName, $mime, $size, $width, $height, $caption, $vis, $taken
+                );
+                $ok = $stmt->execute() === true;
+                $stmt->close();
+            }
+        } catch (\Throwable $e) {
+            $ok = false;
+        }
+        if ($ok === false) {
+            if (is_file($dst) === true) {
+                unlink($dst);
+            }
+            $results[] = [false, $label . ': could not be recorded, so it was not kept.'];
+            continue;
+        }
+        $stored++;
+        $results[] = [true, $label . ': uploaded, waiting for a moderator.'];
     }
 
-    $width = null;
-    $height = null;
-    $info = @getimagesize($dst);
-    if ($info !== false) {
-        $width  = (int) $info[0];
-        $height = (int) $info[1];
-    }
-    $taken = Photos::exifTakenAt($dst);
-
-    $albumId = (int) ($_POST['albumID'] ?? 0) ?: null;
-    $caption = trim((string) ($_POST['caption'] ?? ''));
-    $vis     = (string) ($_POST['visibility'] ?? 'inherit');
-    if (in_array($vis, ['public','volunteers','staff','admin_only','inherit'], true) === false) {
-        $vis = 'inherit';
-    }
-    $rel = 'queue' . DIRECTORY_SEPARATOR . $name;
-    $size = (int) $f['size'];
-
-    $stmt = $db->prepare(
-        'INSERT INTO tblPhoto (siteID, albumID, uploadedByUserID, filePath, originalFilename, '
-        . 'mimeType, fileSize, widthPx, heightPx, caption, visibility, status, takenAt) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "pending_approval", ?)'
-    );
-    if ($stmt !== false) {
-        $origName = (string) $f['name'];
-        $stmt->bind_param(
-            'iiissssiisss',
-            $siteId, $albumId, $userId, $rel, $origName, $mime, $size, $width, $height, $caption, $vis, $taken
-        );
-        $stmt->execute();
-        $stmt->close();
-    }
-
-    $_SESSION['flash_msg']  = 'Photo uploaded — pending moderator approval.';
-    $_SESSION['flash_type'] = 'success';
-    header('Location: ' . Site::url('photos'));
+    $_SESSION['photo_upload_results'] = $results;
+    $_SESSION['flash_msg']  = $stored . ' of ' . count($files) . ' photo' . (count($files) === 1 ? '' : 's') . ' uploaded.';
+    $_SESSION['flash_type'] = $stored === count($files) ? 'success' : ($stored === 0 ? 'danger' : 'warning');
+    header('Location: ' . Site::url('photos/upload'));
     exit();
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+$uploadResults = is_array($_SESSION['photo_upload_results'] ?? null) === true ? $_SESSION['photo_upload_results'] : [];
+unset($_SESSION['photo_upload_results']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Upload photo';
@@ -133,22 +188,26 @@ $breadcrumbs = ['Dashboard' => Site::url(''), 'Photos' => Site::url('photos'), '
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php if (count($uploadResults) > 0): ?>
+    <ul class="list-unstyled small" data-upload-results>
+        <?php foreach ($uploadResults as $line): ?>
+            <li class="<?php echo $line[0] === true ? 'text-success' : 'text-danger'; ?>"><?php echo htmlspecialchars((string) $line[1], ENT_QUOTES, 'UTF-8'); ?></li>
+        <?php endforeach; ?>
+    </ul>
 <?php endif; ?>
 
-<h1 class="mb-3"><i class="fa-solid fa-upload me-2"></i>Upload photo</h1>
-<p class="text-secondary">Photos are reviewed by a moderator before publishing. Max <?php echo (int) $maxMb; ?> MB. JPEG / PNG / WebP.</p>
+<h1 class="mb-3"><i class="fa-solid fa-upload me-2"></i>Upload photos</h1>
+<p class="text-secondary">Photos are reviewed by a moderator before publishing. Up to <?php echo (int) Photos::MAX_PER_POST; ?> photos at once, each max <?php echo (int) $maxMb; ?> MB. JPEG / PNG / WebP.</p>
 
 <form method="post" enctype="multipart/form-data" class="card"><div class="card-body row g-3">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
     <div class="col-md-6">
-        <label class="form-label">Photo</label>
-        <input type="file" class="form-control" name="photo" accept="image/jpeg,image/png,image/webp" required>
+        <label for="f-photo" class="form-label">Photos</label>
+        <input id="f-photo" type="file" class="form-control" name="photo[]" multiple accept="image/jpeg,image/png,image/webp" required>
     </div>
     <div class="col-md-6">
-        <label class="form-label">Album</label>
-        <select class="form-select" name="albumID">
+        <label for="f-albumID" class="form-label">Album</label>
+        <select id="f-albumID" class="form-select" name="albumID">
             <option value="0">— No album (admin to assign) —</option>
             <?php foreach ($albums as $a): ?>
                 <option value="<?php echo (int) $a['albumID']; ?>"><?php echo htmlspecialchars((string) $a['name'], ENT_QUOTES, 'UTF-8'); ?></option>
@@ -156,12 +215,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </select>
     </div>
     <div class="col-md-8">
-        <label class="form-label">Caption (optional)</label>
-        <input type="text" class="form-control" name="caption" maxlength="500">
+        <label for="f-caption" class="form-label">Caption (optional)</label>
+        <input id="f-caption" type="text" class="form-control" name="caption" maxlength="500">
     </div>
     <div class="col-md-4">
-        <label class="form-label">Visibility</label>
-        <select class="form-select" name="visibility">
+        <label for="f-visibility" class="form-label">Visibility</label>
+        <select id="f-visibility" class="form-select" name="visibility">
             <option value="inherit">Inherit from album</option>
             <option value="public">Public</option>
             <option value="volunteers">Volunteers</option>

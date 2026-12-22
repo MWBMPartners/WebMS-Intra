@@ -120,9 +120,6 @@ if ($assetId > 0) {
 
 $csrf = Auth::csrfToken();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $maintTypeIcon = [
     'service'     => 'fa-screwdriver-wrench',
@@ -142,12 +139,6 @@ $breadcrumbs = $asset !== null
 
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <?php if ($asset !== null): ?>
     <!-- ============================================================ -->

@@ -2531,8 +2531,9 @@ ok('five from one address in 15 minutes are all saved', $saved($at) === 5, 'save
 $typed  = 'Selftest 598 the sixth, which must come back to the form';
 $answer = $pray($prayJar, $at, 'Selftest 598 six', $typed);
 $back   = urldecode((string) (parse_url($answer['location'], PHP_URL_QUERY) ?? ''));
-ok('the SIXTH is not saved, and the visitor is told plainly it has NOT been sent, never "thank you"', $saved($at) === 5 && str_contains($back, 'Your prayer request has NOT been sent') === true && str_contains($answer['location'], 'submitted=1') === false, describe($answer) . '; ' . $back);
 $form = req($prayJar, 'GET', $answer['location'], null, $at);
+// The address carries a fixed code (M12); the page words it.
+ok('the SIXTH is not saved, and the visitor is told plainly it has NOT been sent, never "thank you"', $saved($at) === 5 && str_contains($back, 'err=wait') === true && str_contains($form['body'], 'Your prayer request has NOT been sent') === true && str_contains($answer['location'], 'submitted=1') === false, describe($answer) . '; ' . $back);
 ok('and the form they are sent back to still holds what they typed', str_contains($form['body'], $typed) === true && str_contains($form['body'], 'has NOT been sent') === true);
 
 // =============================================================================

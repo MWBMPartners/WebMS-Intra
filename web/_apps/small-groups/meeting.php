@@ -137,9 +137,6 @@ $pushSiteOn  = $pushSetting === '1' || $pushSetting === 'true';
 $canOfferPush = $pushSiteOn === true && $group['serviceTypeID'] !== null;
 $pushDefaultChecked = $editMeeting !== null ? ($editMeeting['attendanceSessionID'] !== null) : true;
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = ($editMeeting !== null ? 'Edit Meeting' : 'Record Meeting') . ' — ' . $group['groupName'];
 $pageSection = 'small-groups';
@@ -150,13 +147,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 ?>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?> alert-dismissible fade show">
-        <?php echo $esc($flashMsg); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
-
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-clipboard-check me-2"></i><?php echo $editMeeting !== null ? 'Edit Meeting' : 'Record Meeting'; ?> — <?php echo $esc($group['groupName']); ?></h1>
     <a href="<?php echo htmlspecialchars(Site::url('small-groups/group'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $groupId; ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
@@ -166,6 +156,8 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
     when it meets next. Its roll is recorded once it has happened.</p>
 
 <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/meeting-save'), ENT_QUOTES, 'UTF-8'); ?>">
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
     <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
     <input type="hidden" name="groupID" value="<?php echo $groupId; ?>">
     <?php if ($editMeeting !== null): ?>
@@ -177,7 +169,7 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-12 col-md-3">
-                    <label for="meetingDate" class="form-label">Date <span class="text-danger">*</span></label>
+                    <label for="meetingDate" class="form-label">Date <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input type="date" name="meetingDate" id="meetingDate" class="form-control" required
                            value="<?php echo $esc($editMeeting['meetingDate'] ?? date('Y-m-d')); ?>">
                 </div>

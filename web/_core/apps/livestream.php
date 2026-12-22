@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'livestream',
     'name'        => 'Livestream',
-    'description' => 'Embed YouTube / Vimeo / Twitch / Facebook livestreams on the dashboard during scheduled times.',
+    'description' => 'Watch services live.',
     'icon'        => 'fa-solid fa-tower-broadcast',
     'color'       => '#ef4444',
     'category'    => 'communications',

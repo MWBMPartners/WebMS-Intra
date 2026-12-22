@@ -89,7 +89,7 @@ foreach ($perEvent as $i => $r) {
     $perEvent[$i]['anonPeople']   = $summary['people'];
 }
 
-$pageTitle = 'Livestream Analytics';
+$pageTitle = 'Livestream analytics';
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
@@ -99,7 +99,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
          the button that tells subscribers "we are live now". Migration 186
          gave it an address of its own; this is the way in. -->
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-        <h1 class="h4 mb-0"><i class="fa-solid fa-video me-2 text-primary"></i>Livestream Analytics</h1>
+        <h1 class="h4 mb-0"><i class="fa-solid fa-video me-2 text-primary"></i>Livestream analytics</h1>
         <a href="<?php echo htmlspecialchars(Site::url('admin/livestream/channels'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary">
             <i class="fa-solid fa-sliders me-1"></i> Channels &amp; schedule
         </a>

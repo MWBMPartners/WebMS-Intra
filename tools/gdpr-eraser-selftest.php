@@ -2411,6 +2411,10 @@ function ge_checkAudit(array $world, array $lines, bool $demoLine, array $failTa
     // stand-in answers "removed"; a second run finds nothing held).
     $expected[] = ['tblMailercloudMember', ['delete', 'none']];
     $expected[] = ['tblGeocodeCache', ['none']];
+    // The private originals of noticeboard pictures (D-282), then the unfinished noticeboard suggestions (#1257 B4):
+    // each writes one line, and the made-up world holds neither.
+    $expected[] = ['NoticeboardPictureOriginals', ['none']];
+    $expected[] = ['NoticeboardSuggestions', ['none']];
     $expected[] = ['tblAuditTrail', ['none']];
     $rowsFor = [];
     foreach ($world['rows'] as $tracked) {
@@ -2672,8 +2676,8 @@ ge_ok('it reports no failed step, and the number of steps it ran',
     // CHANGED by #1064 round 5: + 2 more when the person has an earlier address
     // (the mail queue and send log searched by it too).
     $resultA['failed'] === 0 && $resultA['changed'] === true
-        && $resultA['steps'] === $instructionCount + 10 + 2 * $worldA['earlier'],
-    json_encode($resultA) . ' (expected steps: ' . ($instructionCount + 10 + 2 * $worldA['earlier']) . ')');
+        && $resultA['steps'] === $instructionCount + 12 + 2 * $worldA['earlier'],
+    json_encode($resultA) . ' (expected steps: ' . ($instructionCount + 12 + 2 * $worldA['earlier']) . ')');
 
 $reqA = ge_one('SELECT * FROM tblErasureRequest WHERE requestID = ?', 'i', [REQ_A]);
 ge_ok('the request row still exists and is "completed"', $reqA !== null && $reqA['status'] === 'completed', json_encode($reqA));
@@ -2808,9 +2812,10 @@ ge_ok('the number of lines is the instructions, the Demo Data step, the giving-r
     // CHANGED by mail package M3: four dedicated lines became five (the mail queue's).
     // CHANGED by #707: five became six (the change history about the person).
     // CHANGED by the Mailercloud package: six became seven (the list contact removed from Mailercloud).
-    . ', one per organisation), the seven dedicated lines and the closing line',
+    // CHANGED by #1257 B4: seven became eight (the noticeboard suggestions step) — the eight is the dedicated lines; the closing line and the Demo Data step are the +11's other parts.
+    . ', one per organisation), the eight dedicated lines and the closing line',
     // CHANGED by #1064 round 5: + 2 when the person has an earlier address.
-    count($auditA) === $instructionCount + 10 + 2 * $worldA['earlier'] + $givingCountA && $givingCountA >= 3,
+    count($auditA) === $instructionCount + 12 + 2 * $worldA['earlier'] + $givingCountA && $givingCountA >= 3,
     count($auditA) . ' lines for ' . $instructionCount . ' instructions and ' . $givingCountA . ' organisations');
 ge_ok('the chain of the audit trail verifies', GdprEraser::verifyAuditChain(REQ_A) === true);
 // CHANGED by roll-out package A2b, in two ways. The giving-records step
@@ -3601,7 +3606,7 @@ ge_ok('the run still ends without an exception, and reports exactly one failed s
     // CHANGED by #707: + 7 became + 8 (the change-history step).
     // CHANGED by #1064 round 5: + 2 when the person has an earlier address.
     is_array($resultB1) === true && $resultB1['failed'] === 1
-        && $resultB1['steps'] === $instructionCount + 10 + 2 * $worldB['earlier'],
+        && $resultB1['steps'] === $instructionCount + 12 + 2 * $worldB['earlier'],
     $resultB1 instanceof Throwable ? get_class($resultB1) . ': ' . $resultB1->getMessage() : json_encode($resultB1));
 $reqB = ge_one('SELECT * FROM tblErasureRequest WHERE requestID = ?', 'i', [REQ_B]);
 ge_ok('the request is back at "pending review" with its account number, name, address and notes all still on it',
@@ -3614,7 +3619,7 @@ ge_ok('the audit trail has a line for EVERY instruction: one "failed", and nothi
     $auditB1Problems === [], implode('; ', array_slice($auditB1Problems, 0, 8)));
 $summary = $auditB1[count($auditB1) - 1] ?? ['details' => ''];
 ge_ok('its last line says how many steps failed and that the request can be run again',
-    str_contains((string) $summary['details'], '1 of ' . ($instructionCount + 10 + 2 * $worldB['earlier']) . ' steps failed')
+    str_contains((string) $summary['details'], '1 of ' . ($instructionCount + 12 + 2 * $worldB['earlier']) . ' steps failed')
     && str_contains((string) $summary['details'], 'back at pending review'), (string) $summary['details']);
 $rowsB1 = ge_checkRows($worldB, $beforeRowsB, ['tblExternalFeedRuns.triggeredByID']);
 ge_ok('the failed table\'s row is untouched, and every other instruction still did its work',
@@ -3662,7 +3667,7 @@ ge_ok('the second run also wrote one line per instruction, most of them "nothing
     // (And one line for the counted envelopes, which is why "- 1" below.)
     // CHANGED by mail package M3: + 5 became + 6 (the mail queue's line).
     // CHANGED by #707: + 6 became + 7 (the change-history step's line).
-    count($auditB2) === $instructionCount + 9 + $givingCountB2 && $givingCountB2 >= 3 && $noneLines > 100
+    count($auditB2) === $instructionCount + 11 + $givingCountB2 && $givingCountB2 >= 3 && $noneLines > 100
     && ($auditB2[count($auditB2) - 1]['action'] ?? '') === 'completed'
     && count(array_filter($auditB2, static fn (array $l): bool => $l['tableName'] === 'GivingRecords'
         && str_contains((string) $l['details'], 'already dealt with by an earlier run')
@@ -3671,7 +3676,7 @@ ge_ok('the second run also wrote one line per instruction, most of them "nothing
     // The expected count printed here said "+ 6" after #707 made the check
     // "+ 7", so a failure here printed a wrong expectation. It prints the
     // number the check really asks for, and the "not overwritten" count.
-    count($auditB2) . ' lines, expected ' . ($instructionCount + 9 + $givingCountB2) . '; "already dealt with ... nothing was overwritten" lines: '
+    count($auditB2) . ' lines, expected ' . ($instructionCount + 11 + $givingCountB2) . '; "already dealt with ... nothing was overwritten" lines: '
     . count(array_filter($auditB2, static fn (array $l): bool => $l['tableName'] === 'GivingRecords'
         && str_contains((string) $l['details'], 'nothing was overwritten'))) . ', expected ' . ($givingCountB2 - 1));
 $lateNow = ge_row($lateLog);
@@ -3739,9 +3744,13 @@ ge_ok('run again with the audit trail working: completed, and the first step is 
     // so the first instruction's line is the eighth.
     && (ge_audit(REQ_PC)[4 + $offC]['tableName'] ?? '') === 'tblMailercloudMember'
     && (ge_audit(REQ_PC)[5 + $offC]['tableName'] ?? '') === 'tblGeocodeCache'
-    && (ge_audit(REQ_PC)[6 + $offC]['tableName'] ?? '') === 'tblAuditTrail'
-    && (ge_audit(REQ_PC)[7 + $offC]['tableName'] ?? '') === (string) $first['table']
-    && in_array(ge_audit(REQ_PC)[7 + $offC]['action'] ?? '', ['anonymise', 'delete'], true),
+    // CHANGED by #1257 B4 (and the noticeboard originals step before it, which this list had not recorded):
+    // those two lines come before the change history, so the first instruction's line is the tenth.
+    && (ge_audit(REQ_PC)[6 + $offC]['tableName'] ?? '') === 'NoticeboardPictureOriginals'
+    && (ge_audit(REQ_PC)[7 + $offC]['tableName'] ?? '') === 'NoticeboardSuggestions'
+    && (ge_audit(REQ_PC)[8 + $offC]['tableName'] ?? '') === 'tblAuditTrail'
+    && (ge_audit(REQ_PC)[9 + $offC]['tableName'] ?? '') === (string) $first['table']
+    && in_array(ge_audit(REQ_PC)[9 + $offC]['action'] ?? '', ['anonymise', 'delete'], true),
     $resultC2 instanceof Throwable ? $resultC2->getMessage() : json_encode([$resultC2, $reqPc2, ge_audit(REQ_PC)[0] ?? null, ge_audit(REQ_PC)[4] ?? null]));
 
 // =============================================================================

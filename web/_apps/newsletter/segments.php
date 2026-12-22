@@ -37,9 +37,6 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Newsletter Segments';
@@ -47,10 +44,6 @@ $pageSection = 'newsletter';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Newsletter' => Site::url('newsletter'), 'Segments' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-users me-2"></i>Newsletter segments</h1>
 <p class="text-secondary">Reusable recipient filters. Leave a segment off the newsletter to send to all opted-in members.</p>

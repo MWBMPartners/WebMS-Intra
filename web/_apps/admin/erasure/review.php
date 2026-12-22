@@ -90,9 +90,6 @@ if (App::can(Capabilities::ERASURE_REVIEW) === false) {
 
 $requestId = (int) ($_GET['id'] ?? 0);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 // 🗂️ The table a decision is kept in arrives with migration 242. Asked before
@@ -184,10 +181,6 @@ $breadcrumbs = [
 ];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-scale-balanced me-2"></i>Erasure review</h1>
 <p class="text-secondary">
@@ -409,7 +402,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="columnName" value="<?php echo htmlspecialchars((string) $item['column'], ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="rowKey" value="<?php echo (int) $item['rowKey']; ?>">
                         <input type="hidden" name="decision" value="<?php echo htmlspecialchars(ErasureReview::DECISION_EMPTY, ENT_QUOTES, 'UTF-8'); ?>">
-                        <button class="btn btn-danger btn-sm" type="submit" data-confirm="Empty this line? The text is deleted from the row straight away and cannot be brought back. The report will record that you emptied it, by account number and time &mdash; it will NOT record the text.">
+                        <button class="btn btn-danger btn-sm" type="submit" data-confirm="Empty this line? The text is deleted from the row straight away and cannot be brought back. The report will record that you emptied it, by account number and time &mdash; it will NOT record the text." data-confirm-destructive="true">
                             <i class="fa-solid fa-eraser me-1"></i>Empty it
                         </button>
                     </form>

@@ -30,6 +30,24 @@
       "type": "array",
       "maxItems": 50,
       "items": { "$ref": "#/$defs/poster" }
+    },
+    "board": {
+      "description": "Which noticeboard this answer is for (#1257): its name, and the accent colour its managers chose. OPTIONAL and added without moving `version`: a reader that ignores properties it does not know is unaffected, and an answer with no `board` (an older portal) reads as before. A reader must check `accent` itself before using it as a colour.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "accent"],
+      "properties": {
+        "name": {
+          "description": "The board's name as its managers typed it (1 to 80 characters). Text only: never put it in markup.",
+          "type": "string",
+          "maxLength": 80
+        },
+        "accent": {
+          "description": "The board's accent colour as # and six lower-case hexadecimal digits, or null when the board kept the door's own look or its chosen colour would not read on a page of unknown colour (the portal then leaves it out). The script checks the pattern again.",
+          "type": ["string", "null"],
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      }
     }
   },
   "$defs": {
@@ -57,7 +75,7 @@
       "description": "One poster.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["title", "kicker", "category", "when", "time", "location", "link", "media", "thumbUrl", "canvaUrl"],
+      "required": ["title", "kicker", "category", "when", "time", "location", "link", "media", "thumbUrl", "canvaUrl", "videoUrl", "embedUrl"],
       "properties": {
         "title": {
           "description": "The poster's title.",
@@ -96,6 +114,27 @@
               "maximum": 6
             }
           }
+        },
+        "whenLabel": {
+          "description": "The notice's schedule already in words (for example 'Tue 14 Apr, 19:30 to 20:30 · Every 2nd Tuesday of the month'), worked out on the organisation's own clock, with times written in the organisation's own time style (its 24-hour or 12-hour setting). Present for every notice since the noticeboard's batch B1 and then it replaces `when` and `time` in what a page shows; null (or missing) on an installation not yet upgraded, and null for a notice that has no date and no time at all. A repeating notice is ONE poster whose words name its next date. Posters are listed soonest next date first.",
+          "type": ["string", "null"],
+          "maxLength": 300
+        },
+        "page": {
+          "description": "The address of this notice's own public page (where it can be shared, scanned, added to a calendar and printed), or null when the door has no address to build it on. Always https.",
+          "type": ["string", "null"],
+          "pattern": "^https://",
+          "maxLength": 1100
+        },
+        "altText": {
+          "description": "A description of the picture for people who cannot see it, as the manager wrote it, or null. Plain text.",
+          "type": ["string", "null"],
+          "maxLength": 255
+        },
+        "details": {
+          "description": "The notice's longer details as plain text with line breaks, or null. Never HTML: draw it as text.",
+          "type": ["string", "null"],
+          "maxLength": 2000
         },
         "time": {
           "description": "The time of day it is about, HH:MM on the organisation's clock, or null.",
@@ -138,6 +177,16 @@
           "description": "For a poster designed in Canva: its https://www.canva.com/ address, or null.",
           "type": ["string", "null"],
           "pattern": "^https://www\\.canva\\.com/"
+        },
+        "videoUrl": {
+          "description": "For a poster that links to a YouTube or Vimeo video: the video's own page, as https://www.youtube.com/watch?v=... or https://vimeo.com/..., or null. Its picture is in thumbUrl.",
+          "type": ["string", "null"],
+          "pattern": "^https://(www\\.youtube\\.com/watch\\?v=|vimeo\\.com/)"
+        },
+        "embedUrl": {
+          "description": "For the same poster: the video company's player address (https://www.youtube-nocookie.com/embed/... or https://player.vimeo.com/video/...), for a website that wants to play it in its own frame, or null.",
+          "type": ["string", "null"],
+          "pattern": "^https://(www\\.youtube-nocookie\\.com/embed/|player\\.vimeo\\.com/video/)"
         }
       }
     }

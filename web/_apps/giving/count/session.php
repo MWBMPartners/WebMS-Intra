@@ -157,9 +157,6 @@ $statusClass = match ($session['status']) {
     default       => 'secondary',
 };
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Count Session — ' . date('d/m/Y', (int) strtotime((string) $session['serviceDate']));
@@ -167,10 +164,6 @@ $pageSection = 'giving';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Giving' => Site::url('giving'), 'Count Sessions' => Site::url('giving/count'), $pageTitle => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
@@ -238,15 +231,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                   would be refused over a figure they never typed (#1004). */ ?>
                         <div class="col-4">
                             <label class="form-label small">Loose cash</label>
-                            <input type="text" class="form-control form-control-sm" name="cashAmount" value="<?php echo $cash !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $cash)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm" name="cashAmount" value="<?php echo $cash !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $cash)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
                         </div>
                         <div class="col-4">
                             <label class="form-label small">Loose cheque</label>
-                            <input type="text" class="form-control form-control-sm" name="chequeAmount" value="<?php echo $cheque !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $cheque)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm" name="chequeAmount" value="<?php echo $cheque !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $cheque)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
                         </div>
                         <div class="col-4">
                             <label class="form-label small">Envelope total</label>
-                            <input type="text" class="form-control form-control-sm" name="envelopeAmount" value="<?php echo $envelope !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $envelope)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm" name="envelopeAmount" value="<?php echo $envelope !== null ? htmlspecialchars(\Portal\Core\Currency::hundredthsToDecimal(\Portal\Core\Currency::storedDecimalToHundredths((string) $envelope)), ENT_QUOTES, 'UTF-8') : ''; ?>" placeholder="0.00" required>
                         </div>
                         <div class="col-12 mt-2">
                             <button type="submit" class="btn btn-primary btn-sm w-100">
@@ -312,15 +305,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <input type="hidden" name="countSessionID" value="<?php echo $countSessionId; ?>">
             <div class="col-md-2">
                 <label class="form-label small">Agreed cash</label>
-                <input type="text" class="form-control form-control-sm" name="cashAmount" placeholder="0.00" required>
+                <input type="text" inputmode="decimal" class="form-control form-control-sm" name="cashAmount" placeholder="0.00" required>
             </div>
             <div class="col-md-2">
                 <label class="form-label small">Agreed cheque</label>
-                <input type="text" class="form-control form-control-sm" name="chequeAmount" placeholder="0.00" required>
+                <input type="text" inputmode="decimal" class="form-control form-control-sm" name="chequeAmount" placeholder="0.00" required>
             </div>
             <div class="col-md-2">
                 <label class="form-label small">Agreed envelope</label>
-                <input type="text" class="form-control form-control-sm" name="envelopeAmount" placeholder="0.00" required>
+                <input type="text" inputmode="decimal" class="form-control form-control-sm" name="envelopeAmount" placeholder="0.00" required>
             </div>
             <div class="col-md-4">
                 <label class="form-label small">Resolution note</label>
@@ -403,7 +396,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small">Amount</label>
-                    <input type="text" class="form-control form-control-sm" name="amount" placeholder="0.00" required>
+                    <input type="text" inputmode="decimal" class="form-control form-control-sm" name="amount" placeholder="0.00" required>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small">Method</label>

@@ -171,7 +171,7 @@ require_once PORTAL_APPS . DIRECTORY_SEPARATOR . 'cron' . DIRECTORY_SEPARATOR . 
 // -----------------------------------------------------------------------------
 // 🛡️ Web mode — admin-only
 // -----------------------------------------------------------------------------
-$pageTitle   = 'Audit Retention Sweeper';
+$pageTitle   = 'Audit retention sweeper';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Maintenance' => '', 'Retention' => ''];
 
@@ -678,7 +678,7 @@ if ($isGlobalAdmin === false) {
         // Auth::ensureSession() runs — reused here rather than repeated.
         require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
         ?>
-        <h1 class="mb-3"><i class="fa-solid fa-broom me-2"></i>Audit Retention Sweeper</h1>
+        <h1 class="mb-3"><i class="fa-solid fa-broom me-2"></i>Audit retention sweeper</h1>
         <div class="alert alert-danger">
             This sweep deletes activity-log and error rows, and event
             registrations — including children's names, dates of birth, allergies
@@ -703,7 +703,7 @@ if ($isGlobalAdmin === false) {
     ?>
     <h1 class="mb-3"><i class="fa-solid fa-list-check me-2"></i>How long the activity log is kept</h1>
     <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
+        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
             <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
@@ -787,8 +787,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postedAction !== 'sweep') {
                    // 🗺️ #1037: really deleted, so in the total, so itemised.
                    //    -1 is "could not run", said as such and not as 0.
                    . ($result['geocodeCacheDeleted'] >= 0
-                       ? ', and ' . $result['geocodeCacheDeleted'] . ' remembered map answer(s). '
-                       : '. Remembered map answers could NOT be cleared this time (the reason is in the server\'s error log). ')
+                       ? ', ' . $result['geocodeCacheDeleted'] . ' remembered map answer(s)'
+                       : ', no remembered map answers (that step could NOT run this time; the reason is in the server\'s error log)')
+                   // 📊 #1257 (B3): the noticeboard's old daily view totals have their own wording, and -1 (the step
+                   //    failed) is never printed as a number: it says it could not be checked.
+                   . ((int) ($result['noticeCountsDeleted'] ?? 0) >= 0
+                       ? ' and ' . (int) ($result['noticeCountsDeleted'] ?? 0) . ' old noticeboard view total(s). '
+                       : ', and the old noticeboard view totals could NOT be checked this time (the reason is in the server\'s error log). ')
                    // 🚪 Said as a separate sentence, with the word "emptied"
                    //    rather than "deleted", because nothing was deleted here
                    //    and the difference matters: the check-in rows and every
@@ -863,7 +868,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-broom me-2"></i>Audit Retention Sweeper</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-broom me-2"></i>Audit retention sweeper</h1>
         <?php // 📜 #940: this said "older than the configured window", which ignored an activity log
               //    whose period is "never delete" (D-117): the clear-out deletes none of those. ?>
         <p class="text-secondary mb-0" data-retention-subtitle="1">Hard-delete activity-log and error rows older than the period that applies to each: its organisation&rsquo;s, or the installation&rsquo;s for a row that belongs to none. Activity-log rows whose period is &ldquo;Never delete&rdquo; are not deleted.</p>
@@ -874,7 +879,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
+    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
         <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>

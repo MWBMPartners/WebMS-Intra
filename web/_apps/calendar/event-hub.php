@@ -233,9 +233,6 @@ if ($canManage === true && $cfConfigured === true) {
     $cspConnectExtra = 'https://upload.videodelivery.net https://upload.cloudflarestream.com';
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
@@ -259,12 +256,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 
 <div class="container-fluid py-3">
-
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-            <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        </div>
-    <?php endif; ?>
 
     <!-- 📅 Event banner -->
     <div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">

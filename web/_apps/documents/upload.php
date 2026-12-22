@@ -242,6 +242,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="card">
     <div class="card-body">
         <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/upload'), ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data">
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
 
             <!-- 🔗 Two ways to add a document: keep a copy here, or link to the original. -->
@@ -257,14 +259,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
 
             <div class="mb-3" id="fileBox">
-                <label for="document" class="form-label">File <span class="text-danger">*</span></label>
+                <label for="document" class="form-label">File <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                 <input type="file" class="form-control" id="document" name="document" required
                        accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/*,text/plain,text/csv">
                 <small class="text-muted">Maximum size: <?php echo round($maxSize / 1048576, 1); ?> MB · iOS users will see Photo Library + Files alongside the file picker.</small>
             </div>
 
             <div class="mb-3" id="linkBox" hidden>
-                <label for="linkUrl" class="form-label">Share link <span class="text-danger">*</span></label>
+                <label for="linkUrl" class="form-label">Share link <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                 <input type="url" class="form-control" id="linkUrl" name="linkUrl" maxlength="1000" disabled
                        placeholder="https://…">
                 <div class="form-text">

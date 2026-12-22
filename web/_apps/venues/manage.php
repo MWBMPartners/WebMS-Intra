@@ -86,9 +86,6 @@ $editLandlord = ($editVenue !== null && (int) ($editVenue['landlordOrgID'] ?? 0)
     ? ($orgsById[(int) $editVenue['landlordOrgID']] ?? null)
     : null;
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 // 🌐 All IANA timezones the system knows about, for the venue timezone field.
@@ -99,12 +96,6 @@ $pageSection = 'venues';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Venues' => Site::url('venues'), 'Manage' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-building-columns me-2"></i>Manage Venues</h1>

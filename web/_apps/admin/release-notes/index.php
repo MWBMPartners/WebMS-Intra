@@ -28,9 +28,9 @@ use Portal\Core\ReleaseNotes;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
-$pageTitle   = 'Release Notes';
+$pageTitle   = 'Release notes';
 $pageSection = 'admin';
-$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Release Notes' => ''];
+$breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Release notes' => ''];
 
 Auth::ensureSession();
 if (App::isAdmin() === false) {
@@ -54,7 +54,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-clipboard-list me-2"></i>Release Notes</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-clipboard-list me-2"></i>Release notes</h1>
         <p class="text-secondary mb-0">Installed version <?php echo htmlspecialchars($installed, ENT_QUOTES, 'UTF-8'); ?>.</p>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">

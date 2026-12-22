@@ -135,6 +135,8 @@ if ($stmt !== false) {
 
     if ($affected > 0) {
         Logger::activity('EventModerated', 'Event #' . $eventId . ' action=' . $action);
+        // 📅 #1257 PE: a rejection takes the event back to a draft, so a notice built from it comes off the board now.
+        \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $siteId, $eventId);
 
         // ✍️ THE REASON FOLLOWS THE STATUS (#998, round 2 of #1081's check).
         //    An approval publishes; a rejection makes a draft. Neither carries

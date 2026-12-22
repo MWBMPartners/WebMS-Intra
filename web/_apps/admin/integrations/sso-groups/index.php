@@ -133,9 +133,6 @@ if (trim($tryText) !== '') {
 
 $csrf = Auth::csrfToken();
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $saveUrl = Site::url('admin/integrations/sso-groups/save');
 
 $pageTitle   = 'Sign-in groups';
@@ -150,10 +147,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     up by hand. You say "members of this group get this role"; each time someone signs in with Microsoft or Google, the portal
     checks their groups and lines their roles up. Microsoft is sections 1 to 4; Google is section 5.
 </p>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $e($flashType); ?>" role="alert"><?php echo $e($flashMsg); ?></div>
-<?php endif; ?>
 
 <div class="alert alert-light border">
     <strong>New to this?</strong> Follow the

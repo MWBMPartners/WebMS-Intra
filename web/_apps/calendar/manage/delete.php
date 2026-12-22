@@ -56,6 +56,8 @@ if ($eventID > 0) {
     }
 
     Logger::activity('EventDeleted', 'Soft-deleted event #' . $eventID, $_SESSION['user_id'] ?? null);
+    // 📅 #1257 PE: a notice built from this event follows it. Never throws.
+    \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $siteId, $eventID);
 
     $_SESSION['flash_msg']  = 'Event deleted.';
     $_SESSION['flash_type'] = 'success';

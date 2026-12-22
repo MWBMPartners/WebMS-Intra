@@ -39,13 +39,14 @@ use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Mailer;
 use Portal\Core\MailerGoogle;
+use Portal\Core\MailRoutes;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\SsoNewAccounts;
 use Portal\Core\WebPush;
 
 // 📌 Page metadata
-$pageTitle   = 'Integration Diagnostics';
+$pageTitle   = 'Integration diagnostics';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => ''];
 
@@ -55,10 +56,7 @@ if (App::isAdmin() === false) {
     return;
 }
 
-// 🚩 Flash message from a redirect — e.g. ms365-mail-save.php (#234).
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+// 🚩 A message left by a redirect (e.g. ms365-mail-save.php, #234) is printed once by the shared box in header.php.
 
 // ============================================================================
 // 🚧 This page's three tests are for a global administrator only (#592)
@@ -331,6 +329,30 @@ $keyFileName    = (string) (App::settings('mail.google.serviceAccountKeyFile') ?
 $keyFileProblem = $keyFileName !== '' ? MailerGoogle::keyFileProblem($keyFileName) : null;
 $keyFileExists  = $keyFileName !== '' && $keyFileProblem === null;
 
+// 🏷️ "Incomplete" is a red word, so it is kept for a card the portal is really using or somebody has
+//    started filling in. A feature nobody has switched on or begun to set up reads "Not set up", in
+//    a neutral colour: a fresh installation should not open on four red marks for things it never
+//    asked for (#1263, A10). A card counts as IN USE when any value that only a person would have
+//    typed is present, or (for the two mail cards) when it is the route mail is really sent by.
+//    This only changes the badge: every Missing mark and every instruction below it is untouched,
+//    so a genuine half-finished set-up is still red.
+$anySet = static function (array $keys): bool {
+    foreach ($keys as $k) {
+        if (trim((string) (App::settings($k) ?? '')) !== '') {
+            return true;
+        }
+    }
+    return false;
+};
+$mailRouteChosen    = MailRoutes::chosenRoute();
+$ms365OAuthInUse    = $anySet(['auth.ms365.enduser.clientID', 'auth.ms365.enduser.clientSecret', 'auth.ms365.enduser.redirectURI']);
+$ms365GraphInUse    = $anySet(['auth.ms365.appwide.clientID', 'auth.ms365.appwide.clientSecret', 'mail.ms365.sharedMailbox'])
+    || str_contains($mailRouteChosen, 'ms365') === true;
+$googleOAuthInUse   = $anySet(['auth.google.clientID', 'auth.google.clientSecret', 'auth.google.redirectURI']);
+$googleMailInUse    = $anySet(['mail.google.serviceAccountKeyFile', 'mail.google.delegateUser'])
+    || str_contains($mailRouteChosen, 'google') === true;
+$notSetUpBadge = '<span class="badge bg-secondary" data-not-set-up><i class="fa-solid fa-circle-minus me-1" aria-hidden="true"></i>Not set up</span>';
+
 // -- Webhooks (#324) — count configured for the Webhooks card badge --
 $webhookCount = 0;
 $webhookSiteId = Site::id();
@@ -379,19 +401,48 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 🔌 Integration Diagnostics -->
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-plug-circle-check me-2" aria-hidden="true"></i>Integration Diagnostics</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-plug-circle-check me-2" aria-hidden="true"></i>Integration diagnostics</h1>
         <p class="text-secondary mb-0">Test Microsoft 365 OAuth, Graph API email, and Google OAuth integrations.</p>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('admin'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary mt-2 mt-md-0">
-        <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Admin Dashboard
+        <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Admin dashboard
     </a>
 </div>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>" role="alert">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
+<?php
+// 🧭 A16: the way to EVERY page under admin/integrations/. Most had no link from here, so
+//    they were reachable only by typing the address. Each entry is a real page with a route
+//    (tools/admin-lists-selftest.php compares this list with the folder, both ways: a page
+//    added without a link here, or a link here to a page that is gone, fails it).
+$hubPages = [
+    ['admin/integrations/api-keys',          'fa-key',               'API keys',               'Keys for other programs to use the portal'],
+    ['admin/integrations/email',             'fa-envelope',          'E-mail sending',          'How the portal sends e-mail, and its certificate check'],
+    ['admin/integrations/email-templates',   'fa-envelope-open-text', 'E-mail wording',          'The wording of each e-mail the portal sends'],
+    ['admin/integrations/chat-alerts',       'fa-comments',          'Chat alerts',            'Urgent notices in Slack, Teams or WhatsApp groups'],
+    ['admin/integrations/whatsapp-public',   'fa-comment-dots', 'WhatsApp messages',       'Public messages waiting for approval'],
+    ['admin/integrations/mailercloud',       'fa-paper-plane',       'Mailercloud',            'A mailing list kept in step with people who opted in'],
+    ['admin/integrations/files',             'fa-folder-tree',       'OneDrive and Google Drive', 'Linking files from OneDrive or Google Drive'],
+    ['admin/integrations/google-directory',  'fa-address-book',      'Google directory',       'Google Workspace people and groups'],
+    ['admin/integrations/monitoring',        'fa-heart-pulse',       'Monitoring',             'An outside service that checks the portal is up'],
+    ['admin/integrations/teams',             'fa-video',             'Microsoft Teams meetings', 'Making Teams meetings for events'],
+    ['admin/integrations/zoom',              'fa-video',             'Zoom',                   'Making Zoom meetings for events'],
+];
+?>
+<div class="card mb-4" data-integration-hub>
+    <div class="card-header"><h2 class="h5 mb-0"><i class="fa-solid fa-plug me-2" aria-hidden="true"></i>More integrations</h2></div>
+    <div class="card-body">
+        <div class="row g-2">
+            <?php foreach ($hubPages as $hubPage): ?>
+                <div class="col-12 col-md-6 col-lg-4">
+                    <a href="<?php echo htmlspecialchars(Site::url($hubPage[0]), ENT_QUOTES, 'UTF-8'); ?>" class="d-block text-decoration-none border rounded p-2 h-100">
+                        <i class="fa-solid <?php echo htmlspecialchars($hubPage[1], ENT_QUOTES, 'UTF-8'); ?> me-1" aria-hidden="true"></i><strong><?php echo htmlspecialchars($hubPage[2], ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <div class="small text-muted"><?php echo htmlspecialchars($hubPage[3], ENT_QUOTES, 'UTF-8'); ?></div>
+                    </a>
+                </div>
+            <?php endforeach; ?>
+        </div>
     </div>
-<?php endif; ?>
+</div>
 
 <!-- ====================================================================== -->
 <!-- 1️⃣ MS365 OAuth Login Configuration                                     -->
@@ -402,7 +453,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php if ($ms365OAuthAllSet === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($ms365OAuthInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
@@ -513,7 +564,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php if ($ms365GraphAllSet === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($ms365GraphInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
@@ -734,7 +785,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php if ($googleAllSet === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($googleOAuthInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">
@@ -776,7 +827,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php if ($googleMailAllSet === true && $keyFileExists === true): ?>
             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Configured</span>
         <?php else: ?>
-            <span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span>
+            <?php if ($googleMailInUse === true) { ?><span class="badge bg-danger"><i class="fa-solid fa-circle-xmark me-1" aria-hidden="true"></i>Incomplete</span><?php } else { echo $notSetUpBadge; } ?>
         <?php endif; ?>
     </div>
     <div class="card-body">

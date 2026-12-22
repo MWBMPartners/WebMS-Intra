@@ -33,7 +33,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'small-groups',
     'name'        => 'Small Groups',
-    'description' => 'Groups & classes register — leaders, member assignment, join requests, meeting rolls tied to attendance service types.',
+    'description' => 'Groups and classes: join one and see its meetings.',
     'icon'        => 'fa-solid fa-people-group',
     'color'       => '#0f766e',
     'category'    => 'community',

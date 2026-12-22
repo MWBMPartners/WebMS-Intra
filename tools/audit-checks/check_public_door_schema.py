@@ -207,7 +207,7 @@ GOOD_POSTER = {
     "title": "Toddler group", "kicker": None, "category": "Children", "when": {"type": "weekly", "weekday": 2},
     "time": "10:00", "location": "Hall", "link": None,
     "media": {"type": "image", "url": "https://events.example.org/media/" + "a" * 32 + ".png"},
-    "thumbUrl": None, "canvaUrl": None,
+    "thumbUrl": None, "canvaUrl": None, "videoUrl": None, "embedUrl": None,
 }
 
 
@@ -236,6 +236,9 @@ MUST_PASS = [
     ("posters", "an ordinary poster", posters_doc([GOOD_POSTER])),
     ("posters", "a Canva poster with no media",
      posters_doc([with_change(GOOD_POSTER, media=None, canvaUrl="https://www.canva.com/design/x/view")])),
+    ("posters", "a video poster",
+     posters_doc([with_change(GOOD_POSTER, media=None, videoUrl="https://www.youtube.com/watch?v=abcdefghijk",
+                              embedUrl="https://www.youtube-nocookie.com/embed/abcdefghijk")])),
 ]
 MUST_FAIL = [
     ("events", "a database number leaking out", events_doc([with_change(GOOD_EVENT, eventID=42)])),
@@ -265,6 +268,8 @@ MUST_FAIL = [
     ("posters", "a plain-http link", posters_doc([with_change(GOOD_POSTER, link="http://example.org")])),
     ("posters", "a javascript: picture", posters_doc([with_change(GOOD_POSTER, media={"type": "image", "url": "javascript:alert(1)"})])),
     ("posters", "a Canva address elsewhere", posters_doc([with_change(GOOD_POSTER, canvaUrl="https://evil.example/www.canva.com/")])),
+    ("posters", "a video address elsewhere", posters_doc([with_change(GOOD_POSTER, media=None, videoUrl="https://evil.example/www.youtube.com/watch?v=x")])),
+    ("posters", "a video player address elsewhere", posters_doc([with_change(GOOD_POSTER, media=None, embedUrl="https://evil.example/www.youtube-nocookie.com/embed/x")])),
     ("posters", "a weekday of 7", posters_doc([with_change(GOOD_POSTER, when={"type": "weekly", "weekday": 7})])),
 ]
 

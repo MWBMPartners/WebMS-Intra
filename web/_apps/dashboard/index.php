@@ -41,6 +41,7 @@ use Portal\Core\Events;
 use Portal\Core\EventVisibility;
 use Portal\Core\I18n;
 use Portal\Core\ImportNotifier;
+use Portal\Core\NoticeboardComingUp;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -374,6 +375,9 @@ foreach ($SETTINGS as $key => $arr) {
         'icon'  => $arr['displayIcon'] ?? ($appRegistryEntries[$key]['icon'] ?? 'fa-solid fa-cube'),
         'color' => $arr['brandColor']  ?? ($appRegistryEntries[$key]['color'] ?? '#0d6efd'),
         'url'   => Router::url($appRoute),
+        // 📝 One plain sentence about what the app is for, from the registry (#1263 F14).
+        //    Shown under the name so a new member can tell the tiles apart.
+        'description' => trim((string) ($appRegistryEntries[$key]['description'] ?? '')),
     ];
 }
 
@@ -526,6 +530,14 @@ if (AppRegistry::isEnabled('noticeboard') === true && AppRegistry::mayOpen('noti
     $noticeLink = ['url' => Site::url('announcements'), 'label' => 'All announcements'];
 }
 
+// 📌 Coming up on the noticeboard (#1257): the next three dated notices this member may see. The class asks
+//    the boards' own "who may see" and the one live rule; nothing is worked out here. Shown only where the
+//    Noticeboard app is on for this member.
+$noticesSoon = [];
+if (AppRegistry::isEnabled('noticeboard') === true && AppRegistry::mayOpen('noticeboard', 'noticeboard') === true) {
+    $noticesSoon = NoticeboardComingUp::forMember($mysqli, $userId, $siteId);
+}
+
 // 💬 What the last form said (an RSVP from this page comes back here).
 $flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
 $flashType = (string) ($_SESSION['flash_type'] ?? 'info');
@@ -537,13 +549,13 @@ if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === fal
 // 🌅 Build greeting for the hero. UK-style "Good morning/afternoon/evening".
 $hour = (int) date('G');
 if ($hour < 12) {
-    $greeting = 'Good morning';
+    $greeting = t('dashboard.greeting_morning');
 } elseif ($hour < 17) {
-    $greeting = 'Good afternoon';
+    $greeting = t('dashboard.greeting_afternoon');
 } elseif ($hour < 22) {
-    $greeting = 'Good evening';
+    $greeting = t('dashboard.greeting_evening');
 } else {
-    $greeting = 'Hello';
+    $greeting = t('dashboard.greeting_hello');
 }
 $userFirstName = $_SESSION['user_name'] ?? 'there';
 // First word of the full name — friendlier than "Alex Example" in a greeting
@@ -564,7 +576,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php echo htmlspecialchars($greeting . ', ' . $userFirstName, ENT_QUOTES, 'UTF-8'); ?>
     </h1>
     <p class="portal-dashboard-hero-subtitle">
-        Welcome to <?php echo htmlspecialchars($heroSiteName, ENT_QUOTES, 'UTF-8'); ?>.
+        <?php echo htmlspecialchars(t('dashboard.welcome_to', ['site' => $heroSiteName]), ENT_QUOTES, 'UTF-8'); ?>
     </p>
 </section>
 
@@ -697,6 +709,27 @@ if ($showFirstRun === true) {
 // 🎯 While the checklist is on screen the welcome tour does not start by
 //    itself (tours/api/active.php reads this), and the checklist offers it
 //    as a button instead, to somebody who has not taken it yet.
+// 👋 The welcome card (#1263 F14): for a member in their first 30 days in THIS organisation, and
+//    never in the same place as the administrator's set-up panel. It stores nothing: "Hide this"
+//    is remembered by the browser alone (like the theme), so there is no record for an erasure
+//    to reach. A failed read means no card.
+$showWelcome = false;
+if ($showFirstRun === false && $userId > 0) {
+    try {
+        $welcomeStmt = $mysqli->prepare(
+            'SELECT 1 FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 1 '
+            . 'AND `joinedAt` >= (UTC_TIMESTAMP() - INTERVAL 30 DAY) LIMIT 1'
+        );
+        $welcomeStmt->bind_param('ii', $userId, $siteId);
+        $welcomeStmt->execute();
+        $showWelcome = $welcomeStmt->get_result()->fetch_assoc() !== null;
+        $welcomeStmt->close();
+    } catch (\Throwable $e) {
+        $showWelcome = false;
+    }
+}
+$supportEmail = trim((string) ($SETTINGS['portal']['support']['email'] ?? ''));
+
 $offerTour = false;
 if ($showFirstRun === true) {
     $_SESSION['first_run_showing'] = $siteId;
@@ -738,10 +771,12 @@ if ($showFirstRun === true) {
             <?php foreach ($firstRunSteps as $step): ?>
                 <li class="py-1">
                     <?php if ($step['done']): ?>
-                        <i class="fa-solid fa-check-circle text-success me-1"></i>
+                        <i class="fa-solid fa-check-circle text-success me-1" aria-hidden="true"></i>
+                        <span class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.step_done'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <s class="text-muted"><?php echo htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8'); ?></s>
                     <?php else: ?>
-                        <i class="fa-regular fa-circle text-muted me-1"></i>
+                        <i class="fa-regular fa-circle text-muted me-1" aria-hidden="true"></i>
+                        <span class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.step_todo'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <a href="<?php echo htmlspecialchars($step['href'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($step['label'], ENT_QUOTES, 'UTF-8'); ?></a>
                     <?php endif; ?>
                 </li>
@@ -867,7 +902,62 @@ if ($showFirstRun === true) {
 </section>
 <?php endif; ?>
 
+<?php if (count($noticesSoon) > 0): ?>
+<!-- 📌 Coming up on the noticeboard (#1257) -->
+<section class="mb-4" aria-labelledby="portal-noticeboard-soon-heading" data-noticeboard-coming-up>
+    <h2 class="h5 mb-2" id="portal-noticeboard-soon-heading"><i class="fa-solid fa-thumbtack me-2" aria-hidden="true"></i>Coming up on the noticeboard</h2>
+    <ul class="list-group">
+    <?php foreach ($noticesSoon as $soon): ?>
+        <li class="list-group-item d-flex flex-wrap justify-content-between gap-2">
+            <a class="text-break" href="<?php echo htmlspecialchars(Site::url('noticeboard') . '?board=' . (int) $soon['boardID'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($soon['title'], ENT_QUOTES, 'UTF-8'); ?></a>
+            <span class="text-muted small"><?php echo htmlspecialchars($soon['when'], ENT_QUOTES, 'UTF-8'); ?></span>
+        </li>
+    <?php endforeach; ?>
+    </ul>
+</section>
+<?php endif; ?>
+
+<?php if ($showWelcome === true): ?>
+<?php // 👋 Welcome card (#1263 F14). Hidden by portal.js when this browser has already hidden it. ?>
+<section class="card border-info mb-4" data-portal-welcome aria-labelledby="portalWelcomeHeading">
+    <div class="card-body d-flex flex-wrap gap-3 justify-content-between align-items-start">
+        <div>
+            <h2 class="h5" id="portalWelcomeHeading"><?php echo htmlspecialchars(t('dashboard.welcome_title'), ENT_QUOTES, 'UTF-8'); ?></h2>
+            <p class="mb-2"><?php echo htmlspecialchars(t('dashboard.welcome_text'), ENT_QUOTES, 'UTF-8'); ?></p>
+            <ul class="mb-0">
+                <li><a href="<?php echo htmlspecialchars(Site::url('help/getting-started'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('dashboard.welcome_getting_started'), ENT_QUOTES, 'UTF-8'); ?></a></li>
+                <li><a href="<?php echo htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('nav.my_account'), ENT_QUOTES, 'UTF-8'); ?></a></li>
+                <li><a href="<?php echo htmlspecialchars(Site::url('account/notifications'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(t('nav.notification_preferences'), ENT_QUOTES, 'UTF-8'); ?></a></li>
+            </ul>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-portal-welcome-hide><?php echo htmlspecialchars(t('dashboard.welcome_hide'), ENT_QUOTES, 'UTF-8'); ?></button>
+    </div>
+</section>
+<?php endif; ?>
+
+<?php if (count($apps) === 0): ?>
+<?php // 📭 Nothing switched on for this person (#1263 F15): say so and say who to ask, not a blank page. ?>
+<div class="card mb-4" data-portal-no-apps>
+    <div class="card-body">
+        <h2 class="h5"><?php echo htmlspecialchars(t('dashboard.no_apps_title'), ENT_QUOTES, 'UTF-8'); ?></h2>
+        <p class="mb-2">
+            <?php echo htmlspecialchars(t('dashboard.no_apps_text'), ENT_QUOTES, 'UTF-8'); ?>
+            <?php // Only an address that is really one becomes a link, as the footer does. ?>
+            <?php if ($supportEmail !== '' && filter_var($supportEmail, FILTER_VALIDATE_EMAIL) !== false): ?>
+                <?php echo htmlspecialchars(t('dashboard.no_apps_ask'), ENT_QUOTES, 'UTF-8'); ?>
+                <a href="mailto:<?php echo htmlspecialchars($supportEmail, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($supportEmail, ENT_QUOTES, 'UTF-8'); ?></a>.
+            <?php else: ?>
+                <?php echo htmlspecialchars(t('dashboard.no_apps_ask_admin'), ENT_QUOTES, 'UTF-8'); ?>
+            <?php endif; ?>
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary"><?php echo htmlspecialchars(t('nav.help_centre'), ENT_QUOTES, 'UTF-8'); ?></a>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- 🎴 App Cards Grid -->
+<?php // 📑 A heading for the grid, hidden from sight but there for a screen reader's heading list (#1263 F7). ?>
+<h2 class="visually-hidden"><?php echo htmlspecialchars(t('dashboard.your_apps'), ENT_QUOTES, 'UTF-8'); ?></h2>
 <div class="row g-4">
     <?php foreach ($apps as $app): ?>
         <div class="col-6 col-sm-6 col-md-4 col-lg-3">
@@ -915,7 +1005,10 @@ if ($showFirstRun === true) {
                                 <i class="<?php echo htmlspecialchars($iconLooksFile === true ? 'fa-solid fa-cube' : $iconName, ENT_QUOTES, 'UTF-8'); ?> fa-2x" aria-hidden="true"></i>
                             </div>
                         <?php endif; ?>
-                        <h5 class="card-title mb-0"><?php echo htmlspecialchars($app['name'], ENT_QUOTES, 'UTF-8'); ?></h5>
+                        <h3 class="h5 card-title mb-0"><?php echo htmlspecialchars($app['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                        <?php if ($app['description'] !== ''): ?>
+                        <p class="small text-secondary mt-2 mb-0" data-app-description><?php echo htmlspecialchars($app['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+                        <?php endif; ?>
                     </div>
                 </div>
             </a>

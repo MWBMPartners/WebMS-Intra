@@ -513,7 +513,7 @@ function glb_metaToken(string $jar, string $path = '/'): string
 /** The words of the first coloured message box on a page, as plain text, or ''. */
 function glb_flash(string $html): string
 {
-    if (glb_find('/<div class="alert alert-(\w+)">(.*?)<\/div>/s', $html, $found) !== 1) {
+    if (glb_find('/<div class="alert alert-(\w+)"(?: data-portal-flash)?(?: role="\w+")?>(.*?)<\/div>/s', $html, $found) !== 1) {
         return '';
     }
     return trim((string) glb_replace('/\s+/', ' ', html_entity_decode(strip_tags($found[2]), ENT_QUOTES, 'UTF-8')));
@@ -1760,7 +1760,7 @@ $glbSaidAfter = static function () use (&$jar): string {
     //    stripping the nonce: there is nothing else in it to drift, so the
     //    comparison cannot be blinded by widening a pattern.
     $page = glb_request($jar['admin1'], 'GET', '/admin/calendar/coordinators?eventID=' . (string) GLB_EVENT);
-    if (glb_find('/<div class="alert alert-[a-z]+" role="alert" data-portal-flash>(.*?)<\/div>/s', (string) $page['body'], $found) !== 1) {
+    if (glb_find('/<div class="alert alert-[a-z]+" data-portal-flash role="\w+">(.*?)<\/div>/s', (string) $page['body'], $found) !== 1) {
         return '';
     }
     return trim((string) glb_replace('/\s+/', ' ', html_entity_decode(strip_tags($found[1]), ENT_QUOTES, 'UTF-8')));

@@ -24,6 +24,7 @@ use Portal\Core\Capabilities;
 use Portal\Core\DocumentLinks;
 use Portal\Core\I18n;
 use Portal\Core\LinkedFiles;
+use Portal\Core\ListSearch;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -38,7 +39,13 @@ $pageSection = 'documents';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Documents' => ''];
 
 $siteId    = Site::id();
-$filterCat = isset($_GET['cat']) ? (int) $_GET['cat'] : null;
+$filterCat = isset($_GET['cat']) && is_string($_GET['cat']) === true ? (int) $_GET['cat'] : null;
+// 🔎 A search word (M17): ANDed onto the page's own published-and-not-deleted
+//    rule below, never instead of it. Its % and _ are escaped, so they match
+//    only themselves.
+$q         = ListSearch::termFrom($_GET['q'] ?? null);
+$qSql      = $q === '' ? '' : "AND (d.title LIKE ? ESCAPE '\\\\' OR d.description LIKE ? ESCAPE '\\\\') ";
+$qLike     = ListSearch::likePattern($q);
 
 // 📋 Fetch categories
 $categories = [];
@@ -63,11 +70,15 @@ if ($filterCat !== null) {
         . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
         . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
         . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
-        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 AND d.categoryID = ? '
+        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 AND d.categoryID = ? ' . $qSql
         . 'ORDER BY d.title'
     );
     if ($docStmt !== false) {
-        $docStmt->bind_param('ii', $siteId, $filterCat);
+        if ($q === '') {
+            $docStmt->bind_param('ii', $siteId, $filterCat);
+        } else {
+            $docStmt->bind_param('iiss', $siteId, $filterCat, $qLike, $qLike);
+        }
         $docStmt->execute();
         $docResult = $docStmt->get_result();
         while ($row = $docResult->fetch_assoc()) {
@@ -81,11 +92,15 @@ if ($filterCat !== null) {
         . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '
         . 'LEFT JOIN tblDocCategories c ON c.categoryID = d.categoryID '
         . 'LEFT JOIN tblUsers u ON u.userID = d.uploadedByID '
-        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 '
+        . 'WHERE d.siteID = ? AND d.isPublished = 1 AND d.isDeleted = 0 ' . $qSql
         . 'ORDER BY c.sortOrder, c.categoryName, d.title'
     );
     if ($docStmt !== false) {
-        $docStmt->bind_param('i', $siteId);
+        if ($q === '') {
+            $docStmt->bind_param('i', $siteId);
+        } else {
+            $docStmt->bind_param('iss', $siteId, $qLike, $qLike);
+        }
         $docStmt->execute();
         $docResult = $docStmt->get_result();
         while ($row = $docResult->fetch_assoc()) {
@@ -133,6 +148,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 </div>
 
+<!-- 🔎 Search -->
+<form method="get" action="<?php echo htmlspecialchars(Site::url('documents'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-3" role="search">
+    <?php if ($filterCat !== null): ?><input type="hidden" name="cat" value="<?php echo (int) $filterCat; ?>"><?php endif; ?>
+    <div class="col-auto"><label for="doc-q" class="visually-hidden">Search documents</label><input id="doc-q" type="search" name="q" maxlength="<?php echo (int) ListSearch::MAX_LENGTH; ?>" class="form-control form-control-sm" placeholder="Search titles and descriptions" value="<?php echo htmlspecialchars($q, ENT_QUOTES, 'UTF-8'); ?>"></div>
+    <div class="col-auto"><button type="submit" class="btn btn-outline-secondary btn-sm">Search</button></div>
+    <?php if ($q !== ''): ?><div class="col-auto"><a class="btn btn-link btn-sm" href="<?php echo htmlspecialchars(Site::url('documents'), ENT_QUOTES, 'UTF-8'); ?><?php echo $filterCat !== null ? '?cat=' . (int) $filterCat : ''; ?>">Clear search</a></div><?php endif; ?>
+</form>
+
 <!-- 🏷️ Category filter -->
 <?php if (count($categories) > 0): ?>
     <div class="mb-4">
@@ -152,7 +175,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <?php if (count($documents) === 0): ?>
     <div class="alert alert-info">
-        <i class="fa-solid fa-info-circle me-2"></i>No documents available.
+        <i class="fa-solid fa-info-circle me-2"></i><?php echo $q !== '' ? 'No documents match that search.' : 'No documents available.'; ?>
     </div>
 <?php else: ?>
     <?php foreach ($grouped as $catName => $docs): ?>
@@ -224,38 +247,38 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                    class="btn btn-sm btn-outline-primary"
                                    title="Open in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?>"
                                    aria-label="Open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?> in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?> (opens in a new tab)">
-                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                    <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
                                 </a>
                             <?php endif; ?>
                         <?php else: ?>
-                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>"<?php echo $isAccountLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
-                            <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>"></i>
+                        <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>" aria-label="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>: <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isAccountLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
+                            <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>" aria-hidden="true"></i>
                         </a>
                         <?php endif; ?>
                         <?php if ($isAccountLink === true && (App::isAdmin() === true || App::can(Capabilities::DOCUMENTS_LINK) === true)): ?>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/link/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Check again who can open it"><i class="fa-solid fa-shield-halved"></i></button>
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Check again who can open it" aria-label="Check again who can open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></button>
                             </form>
                         <?php endif; ?>
                         <?php if (App::isAdmin() === true): ?>
                             <!-- ✏️ Edit metadata (#gap-fix D6) — opens the shared #docEditModal below,
                                  populated from these data-* attributes; index.php previously exposed
                                  only Download/Delete even though api/update.php already supported it. -->
-                            <button type="button" class="btn btn-sm btn-outline-secondary portal-doc-edit-btn" title="Edit"
+                            <button type="button" class="btn btn-sm btn-outline-secondary portal-doc-edit-btn" title="Edit" aria-label="Edit <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"
                                     data-doc-id="<?php echo (int) $doc['documentID']; ?>"
                                     data-doc-title="<?php echo htmlspecialchars($doc['title'], ENT_QUOTES, 'UTF-8'); ?>"
                                     data-doc-description="<?php echo htmlspecialchars((string) ($doc['description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
                                     data-doc-category-id="<?php echo $doc['categoryID'] !== null ? (int) $doc['categoryID'] : ''; ?>"
                                     data-doc-published="<?php echo ((int) $doc['isPublished'] === 1) ? '1' : '0'; ?>">
-                                <i class="fa-solid fa-pen"></i>
+                                <i class="fa-solid fa-pen" aria-hidden="true"></i>
                             </button>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline" data-confirm="Delete this document?" data-confirm-destructive="true">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">
-                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
-                                    <i class="fa-solid fa-trash"></i>
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                 </button>
                             </form>
                         <?php endif; ?>

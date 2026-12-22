@@ -239,9 +239,6 @@ if ($mayViewAnon === true) {
 //    redirected back to it. The "add to session" handler does, so a message set
 //    there has to be shown here or it would be silently dropped and the
 //    administrator would have no idea whether the button worked.
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'Attendance — ' . (string) $event['eventName'];
 $pageSection = 'calendar';
@@ -256,12 +253,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         Click a cell to toggle. <strong><?php echo count($participants); ?></strong> participants
         across <strong><?php echo count($days); ?></strong> day<?php echo count($days) === 1 ? '' : 's'; ?>.
     </p>
-
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-            <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        </div>
-    <?php endif; ?>
 
     <?php if ($mayViewAnon === true && $anon !== null): ?>
         <!-- 🚪 Anonymous check-ins (#525). Built with portal-data-list, not a

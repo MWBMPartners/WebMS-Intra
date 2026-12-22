@@ -89,9 +89,20 @@ foreach (['curl_init', 'proc_open'] as $needed) {
         refuse("PHP here has no {$needed}(), which this test cannot work without");
     }
 }
-$edge = '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
-if (is_file($edge) === false) {
-    refuse("Microsoft Edge is not at {$edge}. This audit drives Edge headless; "
+// 🌐 A Chromium-family browser: BROWSER_PATH, else the first usual one that exists (Edge, Chrome, Chromium; the
+//    harness chooses in the same order and takes the same variable).
+$edge = (string) (getenv('BROWSER_PATH') !== false && getenv('BROWSER_PATH') !== '' ? getenv('BROWSER_PATH') : '');
+if ($edge === '') {
+    foreach (['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'] as $candidate) {
+        if (is_file($candidate) === true) {
+            $edge = $candidate;
+            break;
+        }
+    }
+}
+if ($edge === '' || is_file($edge) === false) {
+    refuse("No Chromium-family browser was found (set BROWSER_PATH to one). This audit drives it headless; "
         . 'it does not fall back to anything, because a visual audit that silently '
         . 'checks nothing is worse than one that refuses');
 }
@@ -647,6 +658,12 @@ $cmd = sprintf(
     // being one argument.
     $cookie !== null ? ' --cookie=' . escapeshellarg($cookie) : ''
 );
+// 📱 VISUAL_AUDIT_WIDTHS="360,390" looks at the phone widths only (#1263 M26). Digits and commas only.
+$widthsAsked = (string) (getenv('VISUAL_AUDIT_WIDTHS') !== false ? getenv('VISUAL_AUDIT_WIDTHS') : '');
+if ($widthsAsked !== '' && preg_match('/^\d{3,4}(,\d{3,4})*$/', $widthsAsked) === 1) {
+    $cmd .= ' --widths=' . escapeshellarg($widthsAsked);
+    echo "⚠️  Widths limited to {$widthsAsked} (VISUAL_AUDIT_WIDTHS).\n";
+}
 
 // ⏱️ A DEADLINE THAT SCALES WITH THE WORK, because a fixed one stopped being
 //    honest the moment the page list grew. `layout-audit.mjs` defaults to 600
@@ -662,6 +679,25 @@ $lines = [];
 $code  = 0;
 exec($cmd, $lines, $code);
 echo implode("\n", $lines) . "\n";
+
+// ♿ VISUAL_AUDIT_A11Y=1 also runs the accessibility audit (axe plus a keyboard-only walk, #1263 F23) on the same
+//    stood-up portal and the same sign-in, as the one place that has both. Its answer decides the exit code too.
+//    It needs the one pinned copy of axe under tools/vendor/, or AXE_PATH, and refuses without it.
+if (getenv('VISUAL_AUDIT_A11Y') === '1') {
+    $a11y = sprintf(
+        'node %s --base=%s%s%s --deadline=300000 2>&1',
+        escapeshellarg($repo . $sep . 'tools' . $sep . 'a11y-audit.mjs'),
+        escapeshellarg('http://127.0.0.1:' . $port),
+        $cookie !== null ? ' --cookie=' . escapeshellarg($cookie) : '',
+        ' --port=' . (9550 + (getmypid() % 100))
+    );
+    $a11yLines = [];
+    $a11yCode  = 0;
+    echo "\n♿ Accessibility audit\n" . str_repeat('-', 72) . "\n";
+    exec($a11y, $a11yLines, $a11yCode);
+    echo implode("\n", $a11yLines) . "\n";
+    $code = $code === 0 ? $a11yCode : $code;
+}
 
 echo str_repeat('-', 72) . "\n";
 if (count($skipped) > 0) {

@@ -27,9 +27,6 @@ while ($r = $result->fetch_assoc()) { $children[] = $r; }
 $stmt->close();
 
 // 💬 Flash message from profiles-save.php (add / edit / deactivate results).
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? 'info');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle = 'My Children';
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
@@ -38,13 +35,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="container py-3" style="max-width:720px;">
     <h1 class="h4 mb-2"><i class="fa-solid fa-child me-2 text-primary"></i>My Children</h1>
     <p class="text-muted small">Register your children here so the kids' team can check them in safely.</p>
-
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-            <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div>
-    <?php endif; ?>
 
     <?php if (count($children) === 0): ?>
         <div class="alert alert-info small">No children registered yet. Use the form below.</div>

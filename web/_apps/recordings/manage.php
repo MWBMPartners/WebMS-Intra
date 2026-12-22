@@ -37,9 +37,6 @@ if ($id > 0) {
     }
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $recordings = [];
 $stmt = $db->prepare(
@@ -64,10 +61,6 @@ $pageSection = 'recordings';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Recordings' => Site::url('recordings'), 'Manage' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-gear me-2"></i>Manage recordings</h1>
@@ -167,7 +160,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('recordings/delete'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="recordingID" value="<?php echo (int) $r['recordingID']; ?>">
-                                <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Delete this recording and its file?">
+                                <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Delete this recording and its file?" data-confirm-destructive="true">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
                             </form>

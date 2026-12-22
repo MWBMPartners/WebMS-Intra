@@ -80,6 +80,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $userId > 0 ? $userId : null);
         $finish($had === true ? 'A new link was made. The old one no longer works: open the new one on the foyer screen.' : 'The foyer screen link was made.', 'success');
     }
+    if ($action === 'screen') {
+        // 🎞️ #1257 (B1): how the screen plays. Seconds is refused with the reason when it is not 6 to 30, never shortened.
+        if (NoticeboardFoyer::tokenFor($mysqli, $siteId) === null) {
+            $finish('Make the screen\'s link first. Nothing was changed.', 'danger');
+        }
+        $judged = NoticeboardFoyer::judgeSeconds($_POST['seconds'] ?? null);
+        if (isset($judged['error']) === true) {
+            Logger::activity('NoticeboardFoyerPlayRefused', 'The foyer screen\'s seconds per slide for organisation ' . $siteId . ' were refused.', $userId > 0 ? $userId : null);
+            $finish($judged['error'], 'danger');
+        }
+        $qr = ($_POST['showQr'] ?? '') === '1';
+        NoticeboardFoyer::saveScreenSettings($mysqli, $siteId, null, $judged['seconds'], $qr);
+        Logger::activity('NoticeboardFoyerPlaySaved', 'The foyer screen of organisation ' . $siteId . ' now shows each slide for ' . $judged['seconds'] . ' seconds, '
+            . ($qr === true ? 'with' : 'without') . ' a corner QR code.', $userId > 0 ? $userId : null);
+        $finish('Saved: each slide shows for ' . $judged['seconds'] . ' seconds, ' . ($qr === true ? 'with' : 'without') . ' a corner QR code.', 'success');
+    }
     if ($action === 'organisation') {
         $out = NoticeboardFoyer::saveForOrganisation($mysqli, $siteId, $value, App::isSiteRootAdmin());
     } elseif ($action === 'installation') {
@@ -97,6 +113,8 @@ $token     = NoticeboardFoyer::tokenFor($mysqli, $siteId);
 $link      = $token === null ? '' : PortalAddress::forPage('noticeboard/foyer?token=' . $token, $siteId);
 $permitted = NoticeboardFoyer::permitted($mysqli);
 $shows     = NoticeboardFoyer::showsFor($mysqli, $siteId);
+$play      = $token === null ? ['seconds' => NoticeboardFoyer::SLIDE_DEFAULT, 'qr' => false] : NoticeboardFoyer::screenSettings($mysqli, $token);
+$nonce     = App::cspNonce();
 
 $pageTitle   = 'Noticeboard: foyer screen';
 $pageSection = 'noticeboard';
@@ -124,6 +142,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <p>There is no foyer screen link yet.</p>
             <?php else: ?>
                 <p class="mb-2"><code id="foyer-link" class="text-break"><?php echo $esc($link); ?></code></p>
+                <p class="mb-2">
+                    <a class="btn btn-outline-secondary btn-sm" href="<?php echo $esc($link); ?>" target="_blank" rel="noopener noreferrer" id="foyer-preview">Preview the screen <span class="visually-hidden">(opens in a new tab)</span></a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="foyer-copy">Copy link</button>
+                    <span class="small text-muted" id="foyer-copy-said" role="status" aria-live="polite"></span>
+                </p>
                 <img src="<?php echo $esc(Qr::dataUri($link)); ?>" alt="QR code for the foyer screen link" width="180" height="180" class="mb-2">
             <?php endif; ?>
             <?php if ($token !== null && ($_GET['confirm'] ?? '') !== 'new-link'): ?>
@@ -145,6 +168,28 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php endif; ?>
         </div>
     </div>
+
+    <?php if ($token !== null): ?>
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">How the screen plays</h2>
+            <form method="post" action="<?php echo $esc($self); ?>" id="foyer-play">
+                <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
+                <input type="hidden" name="action" value="screen">
+                <div class="mb-2">
+                    <label class="form-label" for="foyer-seconds">Seconds on each slide</label>
+                    <input class="form-control" style="max-width:8rem" type="number" min="<?php echo (int) NoticeboardFoyer::SLIDE_MIN; ?>" max="<?php echo (int) NoticeboardFoyer::SLIDE_MAX; ?>" step="1" name="seconds" id="foyer-seconds" value="<?php echo (int) $play['seconds']; ?>" required>
+                    <div class="form-text">From <?php echo (int) NoticeboardFoyer::SLIDE_MIN; ?> to <?php echo (int) NoticeboardFoyer::SLIDE_MAX; ?>. A video slide always plays to its end first.</div>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="showQr" value="1" id="foyer-qr"<?php echo $play['qr'] === true ? ' checked' : ''; ?>>
+                    <label class="form-check-label" for="foyer-qr">Show a small QR code in the corner for notices that are already on the public website, so people can open them on their phone. Members-only notices never get one.</label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            </form>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <div class="card mb-3">
         <div class="card-body">
@@ -180,4 +225,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     </div>
 </div>
+<?php if ($token !== null): ?>
+<script nonce="<?php echo $esc($nonce); ?>">
+(function () {
+    // Copy the screen's link (only the page's own text is copied; nothing is sent anywhere).
+    var button = document.getElementById('foyer-copy');
+    var said = document.getElementById('foyer-copy-said');
+    var link = document.getElementById('foyer-link');
+    if (!button || !link) { return; }
+    button.addEventListener('click', function () {
+        var text = link.textContent || '';
+        var done = function (ok) { if (said) { said.textContent = ok ? 'Link copied.' : 'Could not copy: select the link and copy it.'; } };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+        } else { done(false); }
+    });
+})();
+</script>
+<?php endif; ?>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

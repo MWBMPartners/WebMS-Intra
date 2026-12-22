@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'resources',
     'name'        => 'Resource Booking',
-    'description' => 'Bookable resources (rooms, equipment, vehicles) with conflict detection + approval workflow.',
+    'description' => 'Book a room, equipment or a vehicle.',
     'icon'        => 'fa-solid fa-building',
     'color'       => '#7c3aed',
     'category'    => 'operations',

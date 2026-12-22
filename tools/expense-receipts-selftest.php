@@ -914,7 +914,7 @@ $submit = static function (string $title, array $files, ?callable $during = null
     $after   = $http('GET', '/expenses/submit');
     $message = '';
     $alert   = '';
-    if (preg_match('#<div class="alert alert-([a-z]+) alert-dismissible fade show">\s*(.*?)\s*<button#s', $after['body'], $m) === 1) {
+    if (preg_match('#<div class="alert alert-([a-z]+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*(?:<button|</div>)#s', $after['body'], $m) === 1) {
         $alert   = $m[1];
         $message = html_entity_decode($m[2], ENT_QUOTES, 'UTF-8');
     }

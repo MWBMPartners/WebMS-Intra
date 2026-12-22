@@ -75,9 +75,6 @@ $breadcrumbs = ['Dashboard' => Router::url(''), 'Expense Claims' => ''];
 
 // 📋 The one-off message another page left for this person, read and cleared
 //    exactly as the approvals page does (approve/index.php).
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $siteId = Site::id();
 
@@ -237,13 +234,6 @@ if (count($ownClaims) > 0) {
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
-
 <h1 class="mb-4">Expense Claims</h1>
 
 <p class="mb-4"><a class="btn btn-primary" id="new-claim-jump" href="#submit-a-claim"><i class="fa-solid fa-plus me-1"></i>Submit a new claim</a></p>
@@ -324,8 +314,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php endif; ?>
 
     <div class="mb-3">
-        <label class="form-label">Claim Title</label>
-        <input type="text" class="form-control" name="claimTitle" value="<?php echo htmlspecialchars($draftTitle, ENT_QUOTES, 'UTF-8'); ?>" required>
+        <label for="f-claimTitle" class="form-label">Claim Title</label>
+        <input id="f-claimTitle" type="text" class="form-control" name="claimTitle" value="<?php echo htmlspecialchars($draftTitle, ENT_QUOTES, 'UTF-8'); ?>" required>
     </div>
 
     <div class="mb-3">

@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'projects',
     'name'        => 'Projects',
-    'description' => 'Project fundraising pages with pledge thermometer, updates feed, and public sharing.',
+    'description' => 'Fundraising projects, with a progress bar and updates.',
     'icon'        => 'fa-solid fa-bullseye',
     'color'       => '#0ea5e9',
     'category'    => 'fundraising',

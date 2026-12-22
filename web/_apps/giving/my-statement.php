@@ -18,8 +18,11 @@ Auth::requireLogin();
 
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
-$year   = (int) ($_GET['year'] ?? date('Y'));
-if ($year < 2000 || $year > 2100) {
+// 📅 The year is a whole number from a request, so a non-text value (?year[]=1)
+//    is treated as "no year given", and a year that has not started yet is refused.
+$yearAsked = $_GET['year'] ?? null;
+$year      = is_string($yearAsked) === true && ctype_digit($yearAsked) === true ? (int) $yearAsked : (int) date('Y');
+if ($year < 2000 || $year > (int) date('Y')) {
     $year = (int) date('Y');
 }
 

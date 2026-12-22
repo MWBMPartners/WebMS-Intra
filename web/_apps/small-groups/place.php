@@ -83,9 +83,6 @@ $hostName = $hostId > 0 ? SmallGroups::personName($hostId) : '';
 $agreed   = $place !== null && (int) ($place['placeMapAgreed'] ?? 0) === 1;
 $notAHome = $place !== null && (int) ($place['notAHome'] ?? 0) === 1;
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = ($isNew === true ? 'Add a host\'s home' : 'Edit a host\'s home') . ' — ' . $group['groupName'];
 $pageSection = 'small-groups';
@@ -101,13 +98,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $esc    = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $values = $place ?? [];
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?> alert-dismissible fade show">
-        <?php echo $esc($flashMsg); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0"><i class="fa-solid fa-house me-2"></i><?php echo $esc($isNew === true ? 'Add a host\'s home' : 'Edit a host\'s home'); ?></h1>

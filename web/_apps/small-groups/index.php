@@ -31,6 +31,7 @@ use Portal\Core\Capabilities;
 // ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and
 //    the line only fails when it RUNS — `php -l` is happy without it (#536).
 use Portal\Core\I18n;
+use Portal\Core\ListSearch;
 use Portal\Core\Router;
 use Portal\Core\Settings;
 use Portal\Core\Site;
@@ -68,6 +69,19 @@ $openEnrolmentOn   = $openEnrolmentSite === '1' || $openEnrolmentSite === 'true'
 
 $groups = SmallGroups::listGroups($siteId, $isManageAll === false);
 
+// 🔎 A search word (M17). It only NARROWS the list above, which already holds
+//    just what this viewer may see (active groups for the general membership),
+//    so a hidden group can never be reached by searching. Matched literally,
+//    so % and _ match only themselves.
+$q = ListSearch::termFrom($_GET['q'] ?? null);
+if ($q !== '') {
+    $groups = array_values(array_filter($groups, static function (array $g) use ($q): bool {
+        return ListSearch::contains((string) ($g['groupName'] ?? ''), $q)
+            || ListSearch::contains((string) ($g['groupType'] ?? ''), $q)
+            || ListSearch::contains((string) ($g['leaderNames'] ?? ''), $q);
+    }));
+}
+
 // 📋 Which groups is the current user already active/pending in? — for the
 // Join button state.
 $myGroupIds     = [];
@@ -79,9 +93,6 @@ foreach (SmallGroups::groupsFor($siteId, $userId, 'pending') as $g) {
     $myPendingIds[(int) $g['groupID']] = true;
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'Small Groups';
 $pageSection = 'small-groups';
@@ -93,13 +104,6 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
 
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $esc($flashType); ?> alert-dismissible fade show">
-        <?php echo $esc($flashMsg); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
     <div>
@@ -114,7 +118,15 @@ $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'S
     </div>
 </div>
 
-<?php if (count($groups) === 0): ?>
+<form method="get" action="<?php echo htmlspecialchars(Site::url('small-groups'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-2 mb-3" role="search">
+    <div class="col-auto"><label for="grp-q" class="visually-hidden">Search groups</label><input id="grp-q" type="search" name="q" maxlength="<?php echo (int) ListSearch::MAX_LENGTH; ?>" class="form-control form-control-sm" placeholder="Search by name, type or leader" value="<?php echo $esc($q); ?>"></div>
+    <div class="col-auto"><button type="submit" class="btn btn-outline-secondary btn-sm">Search</button></div>
+    <?php if ($q !== ''): ?><div class="col-auto"><a class="btn btn-link btn-sm" href="<?php echo $esc(Site::url('small-groups')); ?>">Clear search</a></div><?php endif; ?>
+</form>
+
+<?php if (count($groups) === 0 && $q !== ''): ?>
+    <div class="alert alert-info"><i class="fa-solid fa-circle-info me-1"></i>No groups match that search.</div>
+<?php elseif (count($groups) === 0): ?>
     <div class="alert alert-info">
         <i class="fa-solid fa-circle-info me-1"></i>
         No groups yet.
@@ -188,8 +200,8 @@ $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'S
                             <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
                             <input type="hidden" name="action" value="join">
                             <input type="hidden" name="groupID" value="<?php echo $gid; ?>">
-                            <button type="submit" class="btn btn-sm btn-outline-success" title="Request to join">
-                                <i class="fa-solid fa-user-plus"></i> Join
+                            <button type="submit" class="btn btn-sm btn-outline-success" title="Request to join" aria-label="Request to join <?php echo $esc((string) ($g['groupName'] ?? 'this group')); ?>">
+                                <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Join
                             </button>
                         </form>
                     <?php elseif ($isPendingHere === true): ?>

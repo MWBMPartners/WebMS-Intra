@@ -390,20 +390,35 @@ final class PublicWebsite
      * The public door (P4) and the foyer slideshow when it shows public posters
      * only (P2b) decide WHICH POSTERS by this rule and nothing else. ⚠️ It does
      * not govern a poster's uploaded image or video: `/noticeboard/media`
-     * serves those to anybody holding the file's token (#363, so a QR scan
-     * works signed out), ticked or not.
+     * serves those by the board's audience, a notice's share link or the
+     * foyer screen's secret (D-285, `NoticeboardMedia::mayServe()`), ticked
+     * or not. A QR scan works signed out because it opens the public door's
+     * own page, whose media address is the door's.
+     *
+     * @param bool $liveRuleDecidesDay True when the caller applies `NoticeboardSchedule::liveRows()` next: the one-off day test then looks one day back.
+     * @param bool $boardOnDoor True ONLY when `NoticeboardBoards::ready()` says the boards exist (#1257, P5): a notice then also needs its
+     *                          OWN board to be on the public door (not archived, switched on for the door, open to every member).
+     *                          Passed false before migration 496, because the board tables are not there to ask and the door
+     *                          would otherwise answer "not found" for every organisation until "Run migrations" is pressed.
      *
      * @return array{sql:string, types:string, params:list<string>}
      */
-    public static function posterWhere(string $alias, string $today): array
+    public static function posterWhere(string $alias, string $today, bool $liveRuleDecidesDay = false, bool $boardOnDoor = false): array
     {
-        if (preg_match('/^[a-z][a-z0-9_]{0,15}$/', $alias) !== 1) {
+        if (preg_match('/^[a-z][a-z0-9_]{0,15}$/', $alias) !== 1 || $alias === 'nbd') {
             throw new \InvalidArgumentException('PublicWebsite::posterWhere(): the alias must be a short lower-case name.');
         }
         if (self::dateFrom($today) === false || self::dateFrom($today) === null) {
             throw new \InvalidArgumentException('PublicWebsite::posterWhere(): today must be a real date written YYYY-MM-DD.');
         }
         $a = $alias;
+        // A caller that goes on to apply NoticeboardSchedule::liveRows() lets the day stay in the SQL a
+        // day longer: an overnight one-off (22:00 to 02:00) is still on until the next morning, and
+        // liveRows() then drops exactly what has ended (#1257).
+        $dayFrom = $today;
+        if ($liveRuleDecidesDay === true) {
+            $dayFrom = (new \DateTimeImmutable($today . ' 00:00:00', new \DateTimeZone('UTC')))->modify('-1 day')->format('Y-m-d');
+        }
         return [
             'sql'    => " AND {$a}.isDeleted = 0 AND {$a}.showOnWebsite = 1"
                 . " AND ({$a}.websiteFrom IS NULL OR {$a}.websiteFrom <= ?)"
@@ -412,9 +427,17 @@ final class PublicWebsite
                 // public, ticked or not (D-078). It stays on for the whole of
                 // its day, on the organisation's calendar. A weekly notice, and
                 // a one-off with no date, have no such day.
-                . " AND ({$a}.scheduleType <> 'once' OR {$a}.eventDate IS NULL OR {$a}.eventDate >= ?)",
+                . " AND ({$a}.scheduleType <> 'once' OR {$a}.eventDate IS NULL OR {$a}.eventDate >= ?)"
+                // 📌 #1257 (P5): the notice's OWN board must be on the door. A notice with no board number
+                //    belongs to the organisation's default board (the one place that is read is
+                //    NoticeboardBoards::boardWhere(); this is its twin for a subquery).
+                . ($boardOnDoor === true
+                    ? " AND EXISTS (SELECT 1 FROM `tblNoticeboards` nbd WHERE nbd.`siteID` = {$a}.`siteID` AND nbd.`kind` = 'board' "
+                        . "AND nbd.`isArchived` = 0 AND nbd.`onPublicDoor` = 1 AND nbd.`audience` = 'members' "
+                        . "AND (nbd.`boardID` = {$a}.`boardID` OR ({$a}.`boardID` IS NULL AND nbd.`isDefault` = 1)))"
+                    : ''),
             'types'  => 'sss',
-            'params' => [$today, $today, $today],
+            'params' => [$today, $today, $dayFrom],
         ];
     }
 

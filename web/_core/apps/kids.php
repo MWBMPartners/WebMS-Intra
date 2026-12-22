@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'kids',
     'name'        => "Children's Ministry",
-    'description' => "Children's ministry check-in / check-out with 6-digit safeguarding badge codes.",
+    'description' => 'Check children in and out safely, with a code on each badge.',
     'icon'        => 'fa-solid fa-child-reaching',
     'color'       => '#f59e0b',
     'category'    => 'community',

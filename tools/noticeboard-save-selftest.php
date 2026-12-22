@@ -398,7 +398,7 @@ echo "C. The served page's host script follows the rule (its text)\n";
 $html = $http('GET', '/noticeboard')['body'];
 check('C1 the host reads the live token at post time', str_contains($html, 'window.Portal.csrf()'), true);
 check('C2 the host hands every answer to Portal.rememberCsrf', str_contains($html, 'window.Portal.rememberCsrf(answer)'), true);
-check('C3 the host sends one write at a time (a queue, uploads included)', substr_count($html, 'return host.enqueue(async function ()'), 3);
+check('C3 the host sends one write at a time (a queue: save, remove, upload and Undo)', substr_count($html, 'return host.enqueue(async function ()'), 4);
 check('C4 the host says so when a load fails', str_contains($html, 'could not be loaded just now'), true);
 check('C5 the post uses the live token, not the load-time copy', str_contains($html, "'X-CSRF-Token': host.liveToken()"), true);
 $token = $tokenOn($html);
@@ -413,7 +413,15 @@ check('D1 an add answers with the real id p<number>', preg_match('/^p\d{1,9}$/',
 check('D2 the answer gives back the browser\'s temporary id as clientId', $add['json']['data']['clientId'] ?? null, 'new1234');
 check('D3 a new notice is at revision 1', $poster['revision'] ?? null, 1);
 $list = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
-check('D4 the list gives the same notice, in the same shape, with its revision', $list['data'] ?? null, [$poster]);
+// The list adds the notice's share address (#1257), which a save's answer does not carry.
+$listed = array_map(static function (array $one): array { unset($one['share']); return $one; }, is_array($list['data'] ?? null) ? $list['data'] : []);
+check('D4 the list gives the same notice, in the same shape, with its revision', $listed, [$poster]);
+// 🎬 A YouTube link (#1257, D-271) saved through the real handler comes back as a player with a picture.
+$yv = $save(['poster' => ['id' => 'new5555', 'title' => 'Film ' . $tag, 'image' => 'https://youtu.be/wFhlwVMb9wY?si=a', 'mediaType' => 'image']]);
+$yp = $yv['json']['data']['poster'] ?? [];
+check('D4a a YouTube link is stored and sent back as a player with YouTube\'s picture', [$yp['mediaType'] ?? null, $yp['canva'] ?? null, $yp['thumb'] ?? null, $yp['videoSite'] ?? null],
+    ['canva', 'https://www.youtube-nocookie.com/embed/wFhlwVMb9wY?rel=0&playsinline=1', 'https://i.ytimg.com/vi/wFhlwVMb9wY/hqdefault.jpg', 'YouTube']);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `posterID` = " . (int) substr((string) ($yp['id'] ?? 'p0'), 1));
 $stale = $save(['poster' => ['id' => 'p99999999', 'revision' => 1, 'title' => 'No such notice']]);
 check('D5 a number that is on no board is 404', [$stale['status'], $stale['json']['message'] ?? null], [404, 'That notice is not on this board.']);
 $chg = $save(['poster' => ['id' => $id, 'revision' => 1, 'title' => 'Harvest supper ' . $tag, 'link' => 'https://example.org/h']]);
@@ -555,6 +563,162 @@ check('K2 removed 31 days ago: the file is gone', is_file($dir . $sep . $f31), f
 check('K3 removed before anybody recorded when: the file is kept', is_file($dir . $sep . $fOld), true);
 check('K4 unclaimed for 23 hours: the file is kept', is_file($dir . $sep . $fNew), true);
 check('K5 unclaimed for 25 hours: the file is gone', is_file($dir . $sep . $fDay), false);
+
+echo "L. Boards (#1257): the board number is carried through\n";
+$bdef = (int) ($db->query("SELECT `boardID` FROM `tblNoticeboards` WHERE `siteID` = {$siteId} AND `isDefault` = 1")->fetch_assoc()['boardID'] ?? 0);
+$db->query("INSERT INTO `tblNoticeboards` (`siteID`, `name`) VALUES ({$siteId}, 'Youth {$tag}')");
+$byouth = (int) $db->insert_id;
+$lp = $save(['board' => (string) $byouth, 'poster' => ['title' => 'Youth notice ' . $tag]]);
+check('L1 a save naming a board is accepted', $lp['status'], 200);
+check('L2 the notice is stored on that board', (int) ($db->query("SELECT `boardID` FROM `tblNoticeboardPosters` WHERE `siteID` = {$siteId} AND `title` = 'Youth notice {$tag}'")->fetch_assoc()['boardID'] ?? -1), $byouth);
+$ld = $save(['poster' => ['title' => 'Default notice ' . $tag]]);
+check('L3 a save naming no board is stored on the default board', (int) ($db->query("SELECT `boardID` FROM `tblNoticeboardPosters` WHERE `siteID` = {$siteId} AND `title` = 'Default notice {$tag}'")->fetch_assoc()['boardID'] ?? -1), $bdef);
+$ly = json_decode($http('GET', '/api/noticeboard/list?board=' . $byouth)['body'], true);
+check('L4 the list for that board holds only its own notice', array_column($ly['data'] ?? [], 'title'), ['Youth notice ' . $tag]);
+$lall = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+check('L5 the list with no board is the default board and does not show the youth notice', in_array('Youth notice ' . $tag, array_column($lall['data'] ?? [], 'title'), true), false);
+check('L6 a board that does not exist is 404 on the list', $http('GET', '/api/noticeboard/list?board=999999999')['status'], 404);
+check('L7 and 404 on a save', $save(['board' => '999999999', 'poster' => ['title' => 'Nowhere ' . $tag]])['status'], 404);
+$lyid = (string) ($lp['json']['data']['poster']['id'] ?? '');
+$lyrev = (int) ($lp['json']['data']['poster']['revision'] ?? 0);
+$cross = $save(['remove' => $lyid, 'revision' => $lyrev]);
+check('L8 removing the youth notice through the DEFAULT board finds nothing (board isolation)', $cross['status'], 404);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
+$db->query("DELETE FROM `tblNoticeboardPosters` WHERE `boardID` = {$byouth}");
+$db->query("DELETE FROM `tblNoticeboards` WHERE `boardID` = {$byouth}");
+
+echo "M. Link length after the https upgrade, picture description, details and the save's notes (#1257 B1)\n";
+$pad = static fn (string $head, int $total): string => $head . str_repeat('a', $total - strlen($head));
+// 1023 characters as typed with http:// are 1024 once upgraded: they fit the column, and the manager is told.
+$m1 = $save(['poster' => ['title' => 'Long link ' . $tag, 'link' => $pad('http://example.org/', 1023)]]);
+check('M1 an http:// link that is 1024 long once upgraded is stored', [$m1['status'], strlen((string) ($m1['json']['data']['poster']['link'] ?? ''))], [200, 1024]);
+check('M2 the answer names the change in plain words, as a list', [count($m1['json']['data']['notes'] ?? []), str_contains((string) ($m1['json']['data']['notes'][0] ?? ''), 'changed to https://')], [1, true]);
+$before = $everyRow();
+// 1024 typed with http:// become 1025: refused with the reason (never a database error), nothing written.
+$m3 = $save(['poster' => ['title' => 'Too long link ' . $tag, 'link' => $pad('http://example.org/', 1024)]]);
+check('M3 an http:// link that is 1025 long once upgraded is refused with 422 and the reason', [$m3['status'], $m3['json']['message'] ?? null], [422, 'The link is too long: at most 1024 characters.']);
+check('M4 and nothing was written', $everyRow(), $before);
+$m5 = $save(['poster' => ['title' => 'Plain ' . $tag, 'link' => 'https://example.org/ok']]);
+check('M5 a link needing no change comes back with an empty list of notes', [$m5['status'], $m5['json']['data']['notes'] ?? null], [200, []]);
+
+$mid  = (string) ($m5['json']['data']['poster']['id'] ?? '');
+$text = "Line one <b>bold</b> & \"quoted\"\nLine two";
+$m6 = $save(['poster' => ['id' => $mid, 'revision' => 1, 'title' => 'Plain ' . $tag, 'altText' => 'Two children <i>planting</i> bulbs', 'details' => $text]]);
+$mp = $m6['json']['data']['poster'] ?? [];
+check('M6 the description and details are stored and handed back exactly as typed (text, never HTML)', [$m6['status'], $mp['altText'] ?? null, $mp['details'] ?? null], [200, 'Two children <i>planting</i> bulbs', $text]);
+$stored = $db->query('SELECT `altText`, `details` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($mid, 1))->fetch_assoc();
+check('M7 the same two values are in the database', [$stored['altText'], $stored['details']], ['Two children <i>planting</i> bulbs', $text]);
+$ml = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+$listedOne = array_values(array_filter($ml['data'] ?? [], static fn (array $o): bool => ($o['id'] ?? '') === $mid))[0] ?? [];
+check('M8 the list carries them too', [$listedOne['altText'] ?? null, $listedOne['details'] ?? null], ['Two children <i>planting</i> bulbs', $text]);
+$m9 = $save(['poster' => ['id' => $mid, 'revision' => 2, 'title' => 'Plain renamed ' . $tag]]);
+check('M9 a save from a form that does not send them leaves them alone', [$m9['json']['data']['poster']['altText'] ?? null, $m9['json']['data']['poster']['details'] ?? null], ['Two children <i>planting</i> bulbs', $text]);
+$before = $everyRow();
+$m10 = $save(['poster' => ['id' => $mid, 'revision' => 3, 'title' => 'x', 'altText' => str_repeat('a', 256)]]);
+check('M10 a description of 256 characters is refused with 422 and nothing written', [$m10['status'], $everyRow()], [422, $before]);
+$m11 = $save(['poster' => ['id' => $mid, 'revision' => 3, 'title' => 'x', 'details' => str_repeat('a', 2001)]]);
+check('M11 details of 2001 characters are refused with 422 and nothing written', [$m11['status'], $everyRow()], [422, $before]);
+$m12 = $save(['poster' => ['id' => $mid, 'revision' => 3, 'title' => 'Plain renamed ' . $tag, 'altText' => str_repeat('é', 255), 'details' => str_repeat('d', 2000)]]);
+check('M12 the longest allowed values are stored (255 and 2000 characters)', [$m12['status'], mb_strlen((string) ($m12['json']['data']['poster']['altText'] ?? '')), mb_strlen((string) ($m12['json']['data']['poster']['details'] ?? ''))], [200, 255, 2000]);
+$m13 = $save(['poster' => ['id' => $mid, 'revision' => 4, 'title' => 'Plain renamed ' . $tag, 'altText' => '', 'details' => '']]);
+$empty = $db->query('SELECT `altText`, `details` IS NULL AS `n` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($mid, 1))->fetch_assoc();
+check('M13 empty values clear them (the details to none)', [$m13['status'], $empty['altText'], (int) $empty['n']], [200, '', 1]);
+$m14 = $save(['poster' => ['title' => 'Fresh with words ' . $tag, 'altText' => 'A hall', 'details' => 'Bring a dish']]);
+check('M14 a NEW notice can carry them too', [$m14['status'], $m14['json']['data']['poster']['altText'] ?? null, $m14['json']['data']['poster']['details'] ?? null], [200, 'A hall', 'Bring a dish']);
+$m15 = $save(['poster' => ['title' => 'Bad text ' . $tag, 'altText' => ['a']]]);
+check('M15 a description that is not text is refused with 422', $m15['status'], 422);
+
+echo "N. Drafts and the activity record (#1257 B2)\n";
+$db->query("UPDATE `tblApiKeys` SET `scopes` = 'noticeboard:write,noticeboard:read' WHERE `keyPrefix` = '{$pre}'");
+$logCount = static function (string $type) use ($db, $siteId): int {
+    return (int) ($db->query("SELECT COUNT(*) AS c FROM `tblActivityLogs` WHERE `siteID` = {$siteId} AND `activityType` = '" . $db->real_escape_string($type) . "'")->fetch_assoc()['c'] ?? 0);
+};
+$n0 = ['add' => $logCount('NoticeboardNoticeAdded'), 'chg' => $logCount('NoticeboardNoticeChanged'), 'rem' => $logCount('NoticeboardNoticeRemoved'), 'drf' => $logCount('NoticeboardNoticeDrafted')];
+$n1 = $save(['poster' => ['title' => 'Secret draft ' . $tag, 'details' => 'PRIVATE-DETAILS-' . $tag, 'location' => 'PRIVATE-PLACE-' . $tag, 'link' => 'https://example.org/private-' . $tag, 'draft' => true]]);
+$nid = (string) ($n1['json']['data']['poster']['id'] ?? '');
+check('N1 a notice saved as a draft is stored as one and the answer says so', [$n1['status'], $n1['json']['data']['poster']['draft'] ?? null], [200, true]);
+check('N2 the column says draft', (int) ($db->query('SELECT `isDraft` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($nid, 1))->fetch_assoc()['isDraft'] ?? -1), 1);
+$mine = json_decode($http('GET', '/api/noticeboard/list')['body'], true);
+check('N3 the manager sees the draft, marked', array_values(array_filter($mine['data'] ?? [], static fn (array $o): bool => ($o['id'] ?? '') === $nid))[0]['draft'] ?? null, true);
+$asReader = json_decode($http('GET', '/api/noticeboard/list', [], ['Authorization: Bearer ' . $plain], false)['body'], true);
+check('N4 a reader (an API key, not a signed-in manager) is never shown the draft', in_array($nid, array_column($asReader['data'] ?? [], 'id'), true), false);
+check('N4b premise: that reader request really worked and saw the other notices', is_array($asReader['data'] ?? null), true);
+$n5 = $save(['poster' => ['id' => $nid, 'revision' => (int) $n1['json']['data']['poster']['revision'], 'title' => 'Secret draft ' . $tag, 'draft' => false]]);
+$asReader = json_decode($http('GET', '/api/noticeboard/list', [], ['Authorization: Bearer ' . $plain], false)['body'], true);
+check('N5 publishing the draft makes it visible to a reader', [$n5['status'], in_array($nid, array_column($asReader['data'] ?? [], 'id'), true)], [200, true]);
+$n6 = $save(['poster' => ['id' => $nid, 'revision' => (int) $n5['json']['data']['poster']['revision'], 'title' => 'Secret draft ' . $tag]]);
+check('N6 a save that does not mention draft leaves it as it was (published)', $n6['json']['data']['poster']['draft'] ?? null, false);
+$n7 = $save(['poster' => ['id' => $nid, 'revision' => (int) $n6['json']['data']['poster']['revision'], 'title' => 'Secret draft ' . $tag, 'draft' => true]]);
+$asReader = json_decode($http('GET', '/api/noticeboard/list', [], ['Authorization: Bearer ' . $plain], false)['body'], true);
+check('N7 putting it back to a draft hides it from readers again', [$n7['status'], in_array($nid, array_column($asReader['data'] ?? [], 'id'), true)], [200, false]);
+$n8 = $save(['remove' => $nid, 'revision' => (int) $n7['json']['data']['poster']['revision']]);
+check('N8 a draft can be removed', $n8['status'], 200);
+$n9 = ['add' => $logCount('NoticeboardNoticeAdded'), 'chg' => $logCount('NoticeboardNoticeChanged'), 'rem' => $logCount('NoticeboardNoticeRemoved'), 'drf' => $logCount('NoticeboardNoticeDrafted')];
+check('N9 each kind of change left one record: drafted twice (new draft, back to draft), changed once (publish), removed once',
+    [$n9['drf'] - $n0['drf'], $n9['chg'] - $n0['chg'], $n9['rem'] - $n0['rem']], [2, 2, 1]);
+$logTexts = [];
+$lr = $db->query("SELECT `activityDescription` FROM `tblActivityLogs` WHERE `siteID` = {$siteId} AND `activityType` LIKE 'NoticeboardNotice%' ORDER BY `logID` DESC LIMIT 12");
+while ($lr !== false && ($lrow = $lr->fetch_assoc()) !== null) { $logTexts[] = (string) $lrow['activityDescription']; }
+check('N10 the records carry the notice number and nothing from the details, place or link',
+    [$logTexts !== [], preg_grep('/PRIVATE-/', $logTexts) === [], preg_grep('/#' . (int) substr($nid, 1) . '\b/', $logTexts) !== []], [true, true, true]);
+$n11 = $save(['poster' => ['title' => 'Notes check ' . $tag, 'link' => 'http://example.org/x', 'draft' => true]]);
+check('N11 the answer still carries the plain-words notes next to a draft', [$n11['status'], count($n11['json']['data']['notes'] ?? [])], [200, 1]);
+$n12 = $save(['poster' => ['title' => 'Bad draft ' . $tag, 'draft' => 'yes']]);
+check('N12 a draft flag that is not true or false is refused', $n12['status'], 422);
+
+
+echo "O. Put a removed notice back (#1257, B3, item 18)\n";
+$oState = static function (string $pid) use ($db): array {
+    $r = $db->query('SELECT `isDeleted`, `deletedAt`, `showOnWebsite`, `isDraft`, `revision` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($pid, 1))->fetch_assoc();
+    return [(int) $r['isDeleted'], $r['deletedAt'] === null, (int) $r['showOnWebsite'], (int) $r['isDraft'], (int) $r['revision']];
+};
+$o1 = $save(['poster' => ['title' => 'Undo me ' . $tag]]);
+$oid = (string) ($o1['json']['data']['poster']['id'] ?? '');
+$db->query('UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = ' . (int) substr($oid, 1));
+$oRev = (int) $db->query('SELECT `revision` FROM `tblNoticeboardPosters` WHERE `posterID` = ' . (int) substr($oid, 1))->fetch_assoc()['revision'];
+$o2 = $save(['remove' => $oid, 'revision' => $oRev]);
+check('O1 a removal answers with the version it left, for Undo to name', [$o2['status'], $o2['json']['data']['revision'] ?? null], [200, $oRev + 1]);
+check('O1b premise: it is removed, off the website, with a removal moment', $oState($oid), [1, false, 0, 0, $oRev + 1]);
+$logBefore = $logCount('NoticeboardNoticeRestored');
+$o3 = $save(['restore' => $oid, 'revision' => $oRev]);
+check('O2 an Undo naming an OLD version is refused (409) and changes nothing', [$o3['status'], $oState($oid)], [409, [1, false, 0, 0, $oRev + 1]]);
+$o4 = $save(['restore' => $oid]);
+check('O3 an Undo with no version is refused (422)', $o4['status'], 422);
+$o5 = $save(['restore' => 'new1234', 'revision' => 1]);
+check('O4 an Undo naming something that is not a notice number is refused (422)', $o5['status'], 422);
+$o6 = $send('/api/v1/noticeboard', '', ['restore' => $oid, 'revision' => $oRev + 1], ['Content-Type: application/json', 'Authorization: Bearer ' . $plain]);
+check('O5 an API key cannot put a notice back (403) and nothing changes', [$o6['status'], $oState($oid)], [403, [1, false, 0, 0, $oRev + 1]]);
+// A person who is signed in but manages nothing.
+$db->query("UPDATE `tblUsers` SET `isAdmin` = 0, `isRootAdmin` = 0 WHERE `userID` = {$userId}");
+$db->query("UPDATE `tblUserSites` SET `isSiteAdmin` = 0, `isSiteRootAdmin` = 0 WHERE `userID` = {$userId}");
+$o7 = $save(['restore' => $oid, 'revision' => $oRev + 1]);
+check('O6 a signed-in person who manages nothing is refused and nothing changes', [in_array($o7['status'], [403, 404], true), $oState($oid)], [true, [1, false, 0, 0, $oRev + 1]]);
+$db->query("UPDATE `tblUsers` SET `isAdmin` = 1, `isRootAdmin` = 1 WHERE `userID` = {$userId}");
+$db->query("UPDATE `tblUserSites` SET `isSiteAdmin` = 1, `isSiteRootAdmin` = 1 WHERE `userID` = {$userId}");
+// A removed row that somehow still carries the website tick (an old row, a restore from a backup): putting it back must still not put it on the website.
+$db->query('UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = ' . (int) substr($oid, 1));
+$token = $freshToken('/noticeboard');
+$o8 = $save(['restore' => $oid, 'revision' => $oRev + 1]);
+check('O7 the manager\'s Undo puts it back: live, no removal moment, OFF the website, one version on', [$o8['status'], $oState($oid)], [200, [0, true, 0, 0, $oRev + 2]]);
+check('O8 the answer carries the notice and says what happened', [$o8['json']['data']['poster']['id'] ?? null, ($o8['json']['data']['restored'] ?? null)], [$oid, $oid]);
+check('O9 it left one activity record', $logCount('NoticeboardNoticeRestored') - $logBefore, 1);
+$o9 = $save(['restore' => $oid, 'revision' => $oRev + 2]);
+check('O10 putting back a notice that is already back is refused', [$o9['status'], $oState($oid)], [409, [0, true, 0, 0, $oRev + 2]]);
+// A draft comes back a draft.
+$d1 = $save(['poster' => ['title' => 'Draft undo ' . $tag, 'draft' => true]]);
+$did = (string) ($d1['json']['data']['poster']['id'] ?? '');
+$d2 = $save(['remove' => $did, 'revision' => 1]);
+$d3 = $save(['restore' => $did, 'revision' => 2]);
+check('O11 a draft that was removed comes back as a draft', [$d3['status'], $oState($did)], [200, [0, true, 0, 1, 3]]);
+// Too old: the 30 days.
+$db->query('UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `deletedAt` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 31 DAY), `revision` = 9 WHERE `posterID` = ' . (int) substr($did, 1));
+$d4 = $save(['restore' => $did, 'revision' => 9]);
+check('O12 a notice removed more than 30 days ago is not put back', [$d4['status'], str_contains((string) ($d4['json']['message'] ?? ''), '30 days'), $oState($did)[0]], [409, true, 1]);
+// Another organisation's notice.
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `deletedAt` = UTC_TIMESTAMP() WHERE `posterID` = " . (int) substr($theirs, 1));
+$before = $everyRow();
+$x3 = $save(['restore' => $theirs, 'revision' => 1]);
+check('O13 another organisation\'s removed notice cannot be put back (404) and is untouched', [$x3['status'], $everyRow()], [404, $before]);
 
 $db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `siteID` = {$siteId}");
 echo "\n{$passed} passed, {$failed} failed.\n";

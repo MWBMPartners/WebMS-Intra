@@ -170,6 +170,8 @@ if ($action === 'publish') {
             'Published event #' . $publishId,
             isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null
         );
+        // 📅 #1257 PE: a notice built from this event follows it. Never throws.
+        \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $publishSite, $publishId);
         // 💬 Chat alerts: fixed words and a link only, no event name. Never throws; sends after the page ends.
         \Portal\Core\ChatAlerts::notify('event.published', [], $publishSite);
         $_SESSION['flash_msg']  = 'Event "' . (string) $publishRow['eventName'] . '" is published.';
@@ -2048,6 +2050,8 @@ if ($action === 'update') {
     }
 
     Logger::activity('EventUpdated', 'Updated event #' . $eventID . ': ' . $eventName, $userId);
+    // 📅 #1257 PE: a notice built from this event follows it. Never throws.
+    \Portal\Core\NoticeboardEvents::refreshEvent($mysqli, $siteId, (int) $eventID);
     // 💬 Chat alerts: worked out from what the row held BEFORE this save (read under the
     //    lock above) and what it holds now. Fixed words and a link only; never throws.
     $wasStatus = (string) ($lockedRow['status'] ?? '');

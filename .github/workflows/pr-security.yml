@@ -1200,6 +1200,11 @@ jobs:
         if: always()
         run: python3 tools/audit-checks/check_settings_typed.py
 
+      - name: 'Settings shipped values are current (hard gate, A19, #1263)'
+        id: settings_defaults_current
+        if: always()
+        run: python3 tools/audit-checks/check_settings_defaults_current.py
+
       - name: 'Settings writers check what they store (hard gate, #1240)'
         id: settings_writers_validated
         if: always()
@@ -1418,6 +1423,24 @@ jobs:
         id: no_outside_qr_service
         if: always()
         run: python3 tools/audit-checks/check_no_outside_qr_service.py
+
+      # #1257: the board script asks the page for a notice's share address and
+      # the page supplies it; lose either half and the board quietly shares the
+      # members-only address again. Its own --self-test plants the faults.
+      - name: 'The noticeboard share hooks are live on both sides (hard gate, #1257)'
+        id: noticeboard_bundle_hooks
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_noticeboard_bundle_hooks.py
+          python3 tools/audit-checks/check_noticeboard_bundle_hooks.py --self-test
+
+      # #1257 (B3, D-279): the view totals hold no person, address or cookie.
+      - name: 'Noticeboard view counts stay anonymous (hard gate, #1257)'
+        id: noticeboard_counts_anonymous
+        if: always()
+        run: |
+          python3 tools/audit-checks/check_noticeboard_counts_anonymous.py
+          python3 tools/audit-checks/check_noticeboard_counts_anonymous.py --self-test
 
       # #778 (D-058, D-072): nothing under web/ names a member-identifying
       # outside host (Gravatar, Google's photo hosts, OpenStreetMap's tiles on
@@ -1712,6 +1735,11 @@ jobs:
         id: csrf_carriers_browser
         if: always()
         run: node tools/csrf-carriers-selftest.mjs
+
+      - name: 'Saved drafts and the leave-page warning work, in a browser (#1263)'
+        id: form_keep_browser
+        if: always()
+        run: node tools/form-keep-browser-selftest.mjs
 
       - name: 'The Display menu works and its labels follow each setting, in a browser (#1238)'
         id: display_menu_browser
@@ -2246,6 +2274,26 @@ jobs:
         id: no_deprecated_php_functions
         if: always()
         run: python3 -I tools/audit-checks/check_no_deprecated_php_functions.py
+
+      - name: "Shared message box is the only one (hard gate, #1263)"
+        id: shared_flash
+        if: always()
+        run: python3 tools/audit-checks/check_shared_flash.py
+
+      - name: "Shared message box check's own test (hard gate, #1263)"
+        id: shared_flash_selftest
+        if: always()
+        run: python3 tools/audit-checks/check_shared_flash.py --self-test
+
+      - name: "Event writers refresh their noticeboard notice (hard gate, #1257)"
+        id: event_writers_refresh
+        if: always()
+        run: python3 tools/audit-checks/check_event_writers_refresh_notice.py
+
+      - name: "Event writers check's own test (hard gate, #1257)"
+        id: event_writers_refresh_selftest
+        if: always()
+        run: python3 tools/audit-checks/check_event_writers_refresh_notice.py --self-test
 
       # 🔮 PHP 8.6 deprecations that no other check can see (a name PHP reserves,
       #    `return` in `finally`, setAccessible() ...) and the two lines that

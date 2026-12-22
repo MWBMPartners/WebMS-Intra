@@ -68,7 +68,7 @@ $recipients     = $check['recipients'];
 $state          = $check['state'];
 $message        = $check['message'];
 
-$pageTitle   = 'Backup Freshness Check';
+$pageTitle   = 'Backup freshness check';
 $pageSection = 'admin';
 // 'Maintenance' has no page of its own, so it is shown without a link (#612). It used to link to
 // 'admin/maintenance', which is not an address anyone answers.

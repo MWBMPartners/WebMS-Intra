@@ -49,9 +49,6 @@ $hasGSec  = $get('fileLinks.google.clientSecret') !== '';
 //    installation's own web address setting, never from the request's host name.
 $returnAddress = PortalAddress::absolute('account/integrations/files/callback');
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
@@ -60,10 +57,6 @@ $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Linking files' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $h($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-link me-2"></i>Linking files from Microsoft and Google</h1>
 <p class="text-secondary">

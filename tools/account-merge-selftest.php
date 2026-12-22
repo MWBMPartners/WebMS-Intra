@@ -237,12 +237,12 @@ $movedActorShaped = array_values(array_filter(M::BY_TREATMENT[M::MOVE],
     static fn (string $n): bool => preg_match('/By(?:User)?ID$/', explode('.', $n)[1]) === 1));
 $ownership = ['tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
     'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblResourceBooking.bookedByID',
-    'tblRotaSwapRequest.requestedByID', 'tblTasks.createdByID'];
+    'tblRotaSwapRequest.requestedByID', 'tblTasks.createdByID', 'tblNoticeboardPosters.suggestedByID'];
 sort($ownership);
 sort($movedActorShaped);
 $namedByTheCheck = ['tblWorkflowActions.actedByID', 'tblExpenseClaimApprovals.userID', 'tblExternalEventApprovals.decidedByID',
     'tblAssetValueHistory.recordedByID', 'tblSmsMessage.recipientUserID'];
-check('A10 D-199 applied consistently: no "who did it" column moves except the eight that mean ownership of a live record, '
+check('A10 D-199 applied consistently: no "who did it" column moves except the nine that mean ownership of a live record, '
     . 'and the five the check named stay as written',
     $movedActorShaped === $ownership && array_diff($namedByTheCheck, M::BY_TREATMENT[M::KEEP]) === [],
     json_encode(array_values(array_diff($movedActorShaped, $ownership))) . ' ' . json_encode(array_values(array_diff($namedByTheCheck, M::BY_TREATMENT[M::KEEP]))));
@@ -1863,7 +1863,9 @@ $signIn = static function (string $username) use ($http, $tokenOn, &$pass): bool
 
     return $in['status'] === 302 || $in['status'] === 303;
 };
-$plain = static fn (string $body): string => (string) preg_replace(['/nonce="[^"]*"/', '/value="\d*"/', '/name="csrf_token" value="[^"]*"/', '/content="[0-9a-f]{64}"/'], ['nonce=""', 'value=""', '', ''], $body);
+// The language menu repeats the address, query included (798410e), so it is taken out first: it names the
+// accounts asked about and would make three honest refusals look different.
+$plain = static fn (string $body): string => (string) preg_replace(['#<ul class="dropdown-menu dropdown-menu-end">.*?</ul>#s', '/nonce="[^"]*"/', '/value="\d*"/', '/name="csrf_token" value="[^"]*"/', '/content="[0-9a-f]{64}"/'], ['', 'nonce=""', 'value=""', '', ''], $body);
 $mergeUrl = static fn (int $k, int $d): string => '/admin/users/merge?keep=' . $k . '&duplicate=' . $d;
 
 foreach (['several organisations' => 'true', 'one organisation' => 'false'] as $mode => $flag) {

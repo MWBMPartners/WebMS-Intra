@@ -663,7 +663,11 @@ for name, entries, expect_asked in (
             fail(where + ": `standard` is not a list of quoted role keys.")
         else:
             handed_out = key.startswith("settings.topic.")
-            if handed_out is True and len(shipped) > 0:
+            # 📌 #1257 (D-268): `noticeboard.manage` also ships with no role, for the
+            # same reason (no gate existed, so nothing changes on upgrade), but it is
+            # NOT given to a named person, so it is exempt from the first rule only.
+            ships_empty = handed_out is True or key in ("noticeboard.manage", "noticeboard.suggest")
+            if ships_empty is True and len(shipped) > 0:
                 fail(
                     where
                     + ": a settings topic must ship with `standard => []`, so that nobody can "
@@ -675,7 +679,7 @@ for name, entries, expect_asked in (
                     + ": `userGrantable` must be true for a `settings.topic.*` capability and false "
                     "for every other. A true elsewhere lets a door be opened by naming a person."
                 )
-            if len(shipped) == 0 and handed_out is False:
+            if len(shipped) == 0 and ships_empty is False:
                 fail(
                     where
                     + ": `standard` is empty, so this capability ships opened by nobody. An "

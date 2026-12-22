@@ -600,15 +600,23 @@
           },
           "image": {
             "type": "string",
-            "description": "Media URL, for mediaType image|video."
+            "description": "Media URL, for mediaType image|video. Empty for a YouTube or Vimeo notice (see `canva`)."
           },
           "canva": {
             "type": "string",
-            "description": "Canva embed URL, for mediaType canva."
+            "description": "Canva embed URL, for mediaType canva. A notice that links to a YouTube or Vimeo video is also reported as mediaType canva, with this holding the video company's player address (https://www.youtube-nocookie.com/embed/... or https://player.vimeo.com/video/...), the picture in `thumb`, and `videoSite` and `videoUrl` set."
           },
           "thumb": {
             "type": "string",
-            "description": "Optional board thumbnail override for Canva posters."
+            "description": "Optional board thumbnail override for Canva posters. For a YouTube or Vimeo notice it is the video's picture (YouTube's, or the one Vimeo gave when the notice was saved); every person who sees the board loads it from that company."
+          },
+          "videoSite": {
+            "type": "string",
+            "description": "\"YouTube\" or \"Vimeo\" for a notice that links to a video on one of them, otherwise an empty string."
+          },
+          "videoUrl": {
+            "type": "string",
+            "description": "The video's own page (https://www.youtube.com/watch?v=... or https://vimeo.com/...) for such a notice, otherwise an empty string."
           },
           "colorIndex": {
             "type": "integer",
@@ -628,10 +636,91 @@
             "type": "boolean",
             "description": "true = the title and details are printed over the poster's picture."
           },
+          "altText": {
+            "type": "string",
+            "example": "Children in bright coats planting bulbs by the church wall",
+            "description": "A short plain-text description of the notice's picture, for people who cannot see it. An empty string when there is none. Present once the noticeboard upgrade has been run. It is text, never HTML: show it as text."
+          },
+          "details": {
+            "type": "string",
+            "description": "Longer plain-text details about the notice (at most 2000 characters), with line breaks kept. An empty string when there are none. Present once the noticeboard upgrade has been run. It is text, never HTML: show it as text."
+          },
           "revision": {
             "type": "integer",
             "example": 3,
             "description": "Which version of the notice this is. It goes up by one on every change and on removal. Send it back with a change or a removal: if somebody else has changed the notice since, the save is refused with 409 and nothing is written."
+          },
+          "whenLabel": {
+            "type": "string",
+            "example": "Tue 14 Apr · 19:00 to 20:30 · Every 2nd Tuesday of the month",
+            "description": "The notice's schedule already in words, worked out by the server on the organisation's own clock, with times in the organisation's own time style (its `display.timeFormat` setting: 24-hour such as 19:00, or 12-hour such as 7:00pm): the next date (or \"Today\") with its times, then the pattern for a repeat or a run of days. A repeating notice is ONE notice in the list, never one per date. Present once the noticeboard upgrade has been run."
+          },
+          "nextAt": {
+            "type": "string",
+            "example": "2026-04-14 19:00",
+            "description": "The start of the notice's next occurrence as a reading on the organisation's own clock (`YYYY-MM-DD HH:MM`, no time zone attached; the day with 00:00 for an all-day notice). Empty when the notice has no date to work out. The board sorts by it."
+          },
+          "ended": {
+            "type": "boolean",
+            "description": "true once the notice's last date has passed. An ended notice is left out of the list for everybody except a board manager who asks for it with `?ended=1`; it is also off the public website. It is never deleted."
+          },
+          "fallback": {
+            "type": "boolean",
+            "description": "true for a filler notice. Fillers are listed to readers only while the board has no live ordinary notice; a board's managers always see them."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "true for a draft: only the board's managers see it."
+          },
+          "eventLinked": {
+            "type": "boolean",
+            "description": "true when this notice was sent from a calendar event. Such a notice takes its title, day, times, place and picture from the event and follows it (changed details, \"Cancelled\", ending when the event ends), so a change to those fields through POST /api/noticeboard/save is refused with 422; change the event instead. Present once the noticeboard upgrade has been run."
+          },
+          "eventCard": {
+            "type": "boolean",
+            "description": "true when the notice's picture is a plain card the portal makes from the event's own details (name, day, time and place), because the event has no picture or video of its own. Only ever true on a notice with `eventLinked` true. Present once the noticeboard upgrade has been run."
+          },
+          "endTime": {
+            "type": "string",
+            "example": "20:30",
+            "description": "When each occurrence ends, `HH:MM` on the organisation's clock, or an empty string."
+          },
+          "allDay": {
+            "type": "boolean",
+            "description": "true when the notice is for the whole day, so it has no start or end time."
+          },
+          "pattern": {
+            "type": "string",
+            "example": "Every 2nd Tuesday of the month",
+            "description": "The repeat or run of days in plain English without the times, or an empty string for a one-off."
+          },
+          "share": {
+            "type": "object",
+            "description": "Where to share this notice, worked out by the server. Only the list answer carries it (a saved notice's answer does not). `isPublic` is true when the notice is on the organisation's public website today and the public door is on: `url` is then its public address, which anybody can open. Otherwise `url` is the portal's own address for it (the signed-in noticeboard with ?notice=), which only signed-in members can open.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "example": "https://example.org/notice/42",
+                "description": "The whole address to share or turn into a QR picture."
+              },
+              "isPublic": {
+                "type": "boolean",
+                "description": "true = anybody may open `url`; false = only signed-in members can, and anyone else is asked to sign in."
+              }
+            }
+          },
+          "dayWord": {
+            "type": "string",
+            "enum": [
+              "today",
+              "week",
+              ""
+            ],
+            "description": "Where the notice's next date falls on the ORGANISATION's own calendar day: `today`, `week` (within the next six days) or empty. The board's \"Today\" and \"This week\" chips and badges use it."
+          },
+          "pictureGone": {
+            "type": "boolean",
+            "description": "Only on the list, and only when true: the notice's own uploaded picture has been cleared away (30 days after a removal), so the board shows a note instead of a broken picture."
           }
         }
       },
@@ -674,10 +763,12 @@
             "type": "string",
             "enum": [
               "once",
-              "weekly"
+              "weekly",
+              "rule",
+              "range"
             ],
             "default": "once",
-            "description": "Whether this poster is one dated occasion (`once`, read with `date`) or something that happens every week (`weekly`, read with `weekday`). Any other value is refused with 422."
+            "description": "Whether this poster is one dated occasion (`once`, read with `date`) or something that happens every week (`weekly`, read with `weekday`). The values `rule` (a repeat) and `range` (a run of days in a row) are also accepted, but only on a change to a notice that already has such a schedule: the stored schedule is then left exactly as it is, because a repeat is set on the notice's schedule page (/noticeboard/schedule), not through this call. Any other value is refused with 422."
           },
           "date": {
             "type": "string",
@@ -701,7 +792,7 @@
           },
           "link": {
             "type": "string",
-            "description": "http(s):// absolute or a root-relative (\"/…\") path only — any other scheme (e.g. javascript:) is silently stripped to empty."
+            "description": "The notice's web address, at most 1024 characters. A bare domain such as example.org has https:// added; an http:// address is changed to https:// and the answer's `notes` says so; anything else that is not a web address is refused with 422. The length is checked after those changes."
           },
           "mediaType": {
             "type": "string",
@@ -713,7 +804,7 @@
           },
           "image": {
             "type": "string",
-            "description": "Media URL for image/video posters. data: URIs are rejected with 422 — upload via the media library and pass its URL instead."
+            "description": "Media URL for image/video posters. data: URIs are rejected with 422 — upload via the media library and pass its URL instead. A YouTube or Vimeo link (watch, short, share or embed forms, https only) is recognised: the notice is stored as a video notice with one canonical address, the picture is worked out for it (Vimeo's is fetched once, now), and it comes back in the Canva shape with `videoSite` and `videoUrl`. If Vimeo gives no picture the notice is still saved and the answer carries a plain-words `notice`."
           },
           "canva": {
             "type": "string",
@@ -737,6 +828,18 @@
             "type": "boolean",
             "default": false,
             "description": "Which title font the poster uses: true for the editorial serif face, false for bold sans-serif. **Read loosely — any truthy value counts as true, so the text `\"false\"` would switch it ON.**"
+          },
+          "altText": {
+            "type": "string",
+            "description": "A short description of the notice's picture, for people who cannot see it. Plain text, at most 255 characters (longer is refused with 422). Leave the key out to keep what is stored; send an empty string to clear it. Needs the noticeboard upgrade to have been run; before that it is ignored."
+          },
+          "details": {
+            "type": "string",
+            "description": "Longer plain-text details about the notice, at most 2000 characters (longer is refused with 422); line breaks are kept. Leave the key out to keep what is stored; send an empty string to clear it. Needs the noticeboard upgrade to have been run; before that it is ignored."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "true = keep the notice as a draft: managers see it, with a \"Draft\" mark, and nobody else does (readers, the public page and the foyer screen never list a draft). false = publish it. Leave the key out to keep it as it was. Anything but true or false is refused with 422. Needs the noticeboard upgrade to have been run; before that it is ignored."
           }
         }
       },
@@ -2535,7 +2638,7 @@
           "Legacy Alias"
         ],
         "summary": "List active posters on the current site's noticeboard",
-        "description": "Any authenticated user may read. Returns every non-deleted poster for the current site, ordered by manual sort order then event date.",
+        "description": "Any authenticated user may read. Returns every non-deleted poster for the current site, ordered by manual sort order then event date. A notice whose last date has passed is left out (it stays in the manage section as ended), and filler notices appear only while the board has no live ordinary notice.",
         "responses": {
           "200": {
             "description": "OK",
@@ -2613,7 +2716,32 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "board",
+            "in": "query",
+            "required": false,
+            "description": "Which noticeboard. Leave it out for the organisation's default board, so existing callers see no change. A board that is not this organisation's, is archived or does not exist is refused with 404 (the same answer for all three). A signed-in person who may not see the board is also refused with 404; one who manages it also sees its drafts and notices outside their showing dates.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,9}$",
+              "example": "3"
+            }
+          },
+          {
+            "name": "ended",
+            "in": "query",
+            "required": false,
+            "description": "Send 1 to ALSO list the notices whose last date has passed, each with `ended: true`. Only a person who manages the board gets them (the manage section asks); for anybody else, and for an API key, the parameter changes nothing and ended notices are left out.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/noticeboard/qr": {
@@ -2684,6 +2812,94 @@
         }
       }
     },
+    "/api/noticeboard/count": {
+      "post": {
+        "tags": [
+          "Noticeboard"
+        ],
+        "summary": "Count one look at a noticeboard notice (signed-in members)",
+        "description": "Adds one to the day's total for a notice and kind, on the organisation's own calendar day. Nothing about who is looking is read or kept. Only for a notice the signed-in person can see on that board right now: a removed notice, a draft, a waiting suggestion, another organisation's notice or a board they may not open all give the one answer 404 `That notice is not here.`. An API key counts nothing (404). The public page, QR scans and calendar/PDF downloads are counted by the portal itself, never by this address. CSRF-protected via the X-CSRF-TOKEN header.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "poster",
+                  "kind"
+                ],
+                "properties": {
+                  "board": {
+                    "type": "string",
+                    "example": "3",
+                    "description": "Which noticeboard. Leave it out for the organisation's default board."
+                  },
+                  "poster": {
+                    "type": "string",
+                    "example": "p42",
+                    "description": "The \"p<posterID>\" of the notice that was looked at."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "link",
+                      "ics"
+                    ],
+                    "description": "What was done: `open` (opened on the board), `link` (the event page link was followed) or `ics` (a calendar file was added or downloaded from the board). Anything else is refused with 422."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Counted (or, when the look could not be written, `counted` is false and nothing is shown to the reader)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok",
+                      "description": "The envelope's fixed success marker."
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "counted": {
+                          "type": "boolean",
+                          "description": "Whether the look was added to the day's total."
+                        }
+                      },
+                      "description": "The payload for this call."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CSRF token"
+          },
+          "401": {
+            "description": "Auth required"
+          },
+          "403": {
+            "description": "Endpoint disabled"
+          },
+          "404": {
+            "description": "That notice is not here (also for an API key)"
+          },
+          "422": {
+            "description": "kind is not open, link or ics"
+          }
+        }
+      }
+    },
     "/api/noticeboard/save": {
       "post": {
         "tags": [
@@ -2710,7 +2926,17 @@
                   },
                   "revision": {
                     "type": "integer",
-                    "description": "Required with `remove`: the notice's current `revision`."
+                    "description": "Required with `remove` and with `restore`: for `remove`, the notice's current `revision`; for `restore`, the version the removal left (the removal's own answer gives it as `revision`)."
+                  },
+                  "board": {
+                    "type": "string",
+                    "example": "3",
+                    "description": "Which noticeboard. Leave it out for the organisation's default board, so existing callers see no change. A board that is not this organisation's, is archived or does not exist is refused with 404 (the same answer for all three). A signed-in person must manage that board (an administrator, a holder of `noticeboard.manage`, or a manager named for it) or the answer is 403; a combined board takes no notices of its own (422). A bearer key is judged by its scope."
+                  },
+                  "restore": {
+                    "type": "string",
+                    "example": "p42",
+                    "description": "Instead of `poster` or `remove`: put a notice removed in the last 30 days back (the board's \"Removed. Undo\"). Only a signed-in person who manages the board may; an API key gets 403. The notice comes back OFF the public website, and as a draft only if it was one. Needs `revision`. Refused with 404 (not on this board), 409 (already back, changed since, or removed more than 30 days ago) or 422 (not a notice number)."
                   }
                 }
               }
@@ -2741,10 +2967,30 @@
                           "nullable": true,
                           "description": "The `id` the request sent with the poster, if any, so a client can match its temporary id to the stored notice."
                         },
+                        "notes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Plain-words sentences about anything the save changed or tidied (for example a link written as http:// was changed to https://), to show the person who saved. An empty list when nothing was changed. Only on a save of a notice, not on a removal."
+                        },
                         "removed": {
                           "type": "string",
                           "example": "p42",
-                          "description": "Only on a removal: the notice that was removed. `poster` and `clientId` are then absent."
+                          "description": "Only on a removal: the notice that was removed. `poster`, `clientId` and `notes` are then absent."
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "description": "Only on a removal: the version the removal left, which an Undo (`restore`) must name."
+                        },
+                        "restored": {
+                          "type": "string",
+                          "example": "p42",
+                          "description": "Only on a `restore`: the notice that was put back. `poster` is then its new state, and `message` says in words what happened."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "Only on a `restore`: a sentence saying the notice was put back and that it is not on the public website."
                         }
                       },
                       "description": "The payload for this call. The fields below sit inside it, alongside the envelope's own `status` and `meta`."
@@ -12360,6 +12606,11 @@
                     "type": "string",
                     "format": "binary",
                     "description": "The picture or video. Its real type is sniffed from the contents; the filename and declared type are ignored."
+                  },
+                  "board": {
+                    "type": "string",
+                    "example": "3",
+                    "description": "Which noticeboard the file is for; the same rule as `board` on save. Leave it out for the default board."
                   }
                 },
                 "required": [

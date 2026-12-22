@@ -208,6 +208,9 @@ asset-identifier|tools/asset-identifier-selftest.php|-|
 event-recurrence|tools/event-recurrence-selftest.php|-|
 series-repattern|tools/series-repattern-selftest.php|-|
 teams-meetings|tools/teams-meetings-selftest.php|-|
+noticeboard-video|tools/noticeboard-video-selftest.php|-|
+image-clean|tools/image-clean-selftest.php|-|
+noticeboard-colours|tools/noticeboard-colours-selftest.php|-|
 chat-alerts|tools/chat-alerts-selftest.php|-|
 admin-help|tools/admin-help-selftest.php|-|
 sso-group-roles|tools/sso-group-roles-selftest.php|-|
@@ -237,6 +240,15 @@ restore-order|tools/restore-order-selftest.php|-|
 backup-archive|tools/backup-archive-selftest.php|-|
 app-switch|tools/app-switch-selftest.php|selftest_appswitch|
 expense-rules|tools/expense-rules-selftest.php|selftest_expenserules|
+member-ux|tools/member-ux-selftest.php|selftest_memberux|
+admin-lists|tools/admin-lists-selftest.php|selftest_adminlists|
+find-things|tools/find-things-selftest.php|selftest_findthings|
+rota-feed|tools/rota-feed-selftest.php|selftest_rotafeed|
+member-shell|tools/member-shell-selftest.php|selftest_membershell|
+form-keep|tools/form-keep-selftest.php|selftest_formkeep|
+form-keep-org|tools/form-keep-org-selftest.php|selftest_formkeeporg|
+admin-ux-a|tools/admin-ux-a-selftest.php|selftest_adminuxa|
+lists-paging|tools/lists-paging-selftest.php|selftest_listspaging|
 expense-withdraw|tools/expense-withdraw-selftest.php|selftest_expensewithdraw|
 expense-payment-race|tools/expense-payment-race-selftest.php|selftest_expensepayrace|
 expense-edit|tools/expense-edit-selftest.php|selftest_expenseedit|
@@ -273,6 +285,24 @@ geo-token|tools/geo-token-selftest.php|selftest_geotoken|SELFTEST_WEB_PORT=9664
 privacy-page|tools/privacy-page-selftest.php|selftest_privpage|SELFTEST_WEB_PORT=9165
 erasure-notice|tools/erasure-notice-selftest.php|selftest_erasurenotice|SELFTEST_WEB_PORT=9166
 noticeboard-save|tools/noticeboard-save-selftest.php|selftest_nbsave|SELFTEST_WEB_PORT=9167
+noticeboard-boards|tools/noticeboard-boards-selftest.php|selftest_nbboards|
+noticeboard-schedule|tools/noticeboard-schedule-selftest.php||
+noticeboard-schedule-pages|tools/noticeboard-schedule-pages-selftest.php|selftest_nbsched|
+noticeboard-manage-pages|tools/noticeboard-manage-pages-selftest.php|selftest_nbmanage|
+noticeboard-coming-up|tools/noticeboard-coming-up-selftest.php|selftest_nbsoon|
+noticeboard-originals|tools/noticeboard-originals-selftest.php|selftest_nboriginals|
+noticeboard-p5p7-fixes|tools/noticeboard-p5p7-fixes-selftest.php|selftest_nbfix|
+noticeboard-event-send|tools/noticeboard-event-send-selftest.php|selftest_nbevsend|
+noticeboard-suggest|tools/noticeboard-suggest-selftest.php|selftest_nbsuggest|
+noticeboard-alerts|tools/noticeboard-alerts-selftest.php|selftest_nbalerts|
+noticeboard-b4-fixes|tools/noticeboard-b4-fixes-selftest.php|selftest_nbb4fix|
+noticeboard-media-access|tools/noticeboard-media-access-selftest.php|selftest_nbmedia|
+noticeboard-b4-alerts-fixes|tools/noticeboard-b4-alerts-fixes-selftest.php|selftest_nbb4alerts|
+video-metadata|tools/video-metadata-selftest.php||
+noticeboard-b6|tools/noticeboard-b6-selftest.php|selftest_b6|
+noticeboard-counts|tools/noticeboard-counts-selftest.php|selftest_nbcounts|
+noticeboard-words|tools/noticeboard-words-selftest.php||
+noticeboard-ics-pdf|tools/noticeboard-ics-pdf-selftest.php|selftest_nbicspdf|
 visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WEB_PORT=9171
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
@@ -377,6 +407,8 @@ installer-country-script|node tools/installer-country-script-selftest.mjs
 public-door-script|node tools/public-door-script-selftest.mjs
 brand-colour-browser|node tools/brand-colour-selftest.mjs
 noticeboard-babel-browser|node tools/noticeboard-babel-browser-selftest.mjs
+a11y-audit|node tools/a11y-audit-selftest.mjs
+form-keep-browser|node tools/form-keep-browser-selftest.mjs
 noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs

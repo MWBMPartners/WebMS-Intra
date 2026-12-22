@@ -603,7 +603,7 @@ function pressSave(int $userId, string $password, string $phone = '01000 000000'
     // this page draws for it (admin/users/index.php). A looser pattern would
     // also match the #533 "accounts with no organisation" warning below it, so
     // the test would read somebody else's sentence and judge that.
-    if (preg_match('#<div class="alert alert-([a-z]+) alert-dismissible fade show">(.*?)<button#s', $after['body'], $m) === 1) {
+    if (preg_match('#<div class="alert alert-([a-z]+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>(.*?)(?:<button|</div>)#s', $after['body'], $m) === 1) {
         $type  = $m[1];
         $flash = trim(html_entity_decode(strip_tags($m[2]), ENT_QUOTES, 'UTF-8'));
     }
@@ -882,7 +882,7 @@ $pressAdd = static function (string $name, string $email, string $username, stri
     $after = req($adminJar, 'GET', '/admin/users');
     $flash = '';
     $type  = '';
-    if (preg_match('#<div class="alert alert-([a-z]+) alert-dismissible fade show">(.*?)<button#s', $after['body'], $m) === 1) {
+    if (preg_match('#<div class="alert alert-([a-z]+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>(.*?)(?:<button|</div>)#s', $after['body'], $m) === 1) {
         $type  = $m[1];
         $flash = trim(html_entity_decode(strip_tags($m[2]), ENT_QUOTES, 'UTF-8'));
     }

@@ -33,9 +33,6 @@ require __DIR__ . DIRECTORY_SEPARATOR . '_gate.php';
 $h      = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $db     = App::db();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 if (LinkedFiles::providerReady(LinkedFiles::MICROSOFT) === false
     || LinkedFiles::connection($db, Site::id(), $userId, LinkedFiles::MICROSOFT) === null) {
@@ -57,10 +54,6 @@ $pageSection = 'documents';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Documents' => Site::url('documents'), 'Link a file' => Site::url('documents/link'), 'OneDrive' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo $h($flashType !== '' ? $flashType : 'info'); ?>"><?php echo $h($flashMsg); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-brands fa-microsoft me-2"></i>Choose a file from OneDrive</h1>
 

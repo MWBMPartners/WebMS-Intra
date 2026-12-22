@@ -111,7 +111,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 
 /** How many checks a run without a database makes, and how many more with one. */
-const EXPECTED_WITHOUT_DB = 86;
+const EXPECTED_WITHOUT_DB = 88;
 const EXPECTED_DB_ONLY    = 10;
 
 $failures = 0;
@@ -589,6 +589,7 @@ $expectedOutside = [
     'calendar.ics'          => 'calendar',
     'account/calendar-feed' => 'calendar',
     'recordings.rss'        => 'recordings',
+    'rota.ics'              => 'rota',
     'visit'                 => 'visitors',
     // A member's own Microsoft Teams connection (the Teams session; see AppRegistry).
     'account/integrations/teams'            => 'teams',

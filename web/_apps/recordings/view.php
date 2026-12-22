@@ -111,9 +111,6 @@ $tShowCard = $tReadable === true
 //    `recordings/transcribe` redirected back here with a message and it was
 //    swallowed every time — the button would have looked as though it did
 //    nothing at all, whether it worked or was refused.
-$flashMsg  = (string) ($_SESSION['flash_msg'] ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $presenter = (string) ($rec['presenterName'] ?? '') !== ''
     ? (string) $rec['presenterName']
@@ -126,12 +123,6 @@ $pageSection = 'recordings';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Recordings' => Site::url('recordings'), (string) $rec['title'] => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-2"><?php echo htmlspecialchars((string) $rec['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
 <p class="text-secondary mb-4">

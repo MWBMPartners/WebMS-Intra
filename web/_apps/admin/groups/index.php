@@ -69,9 +69,6 @@ foreach ($groups as $group) {
 }
 
 // 📋 Flash message from the save handler
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? 'info';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf    = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $saveUrl = htmlspecialchars(Site::url('admin/groups/save'), ENT_QUOTES, 'UTF-8');
@@ -95,13 +92,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <a href="<?php echo htmlspecialchars(Site::url('small-groups'), ENT_QUOTES, 'UTF-8'); ?>">Small Groups</a> app.
     A retired group keeps its history but counts for nothing until it is reinstated.
 </p>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-<?php endif; ?>
 
 <?php if (count($groups) === 0): ?>
     <div class="alert alert-info">
@@ -173,7 +163,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="groupID" value="<?php echo $gid; ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the group &quot;<?php echo $nameEsc; ?>&quot;? This cannot be undone.">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Delete the group &quot;<?php echo $nameEsc; ?>&quot;? This cannot be undone." data-confirm-destructive="true">
                             <i class="fa-solid fa-trash me-1"></i>Delete
                         </button>
                     </form>

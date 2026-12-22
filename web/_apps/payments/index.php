@@ -73,15 +73,30 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+$pageRaw = $_GET['page'] ?? null;
+$page    = (is_string($pageRaw) === true && ctype_digit($pageRaw) === true) ? min(1000000, max(1, (int) $pageRaw)) : 1;
+$perPage = 25;
+$totalRows = 0;
+$cStmt = $db->prepare('SELECT COUNT(*) AS cnt FROM tblPayment p WHERE p.siteID = ?');
+if ($cStmt !== false) {
+    $cStmt->bind_param('i', $siteId);
+    $cStmt->execute();
+    $totalRows = (int) ($cStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $cStmt->close();
+}
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
+
 $recent = [];
 $stmt = $db->prepare(
     'SELECT p.paymentID, p.provider, p.providerRef, p.amountPence, p.currency, p.status, '
     . '       p.purpose, p.createdAt, u.fullName '
     . 'FROM tblPayment p LEFT JOIN tblUsers u ON u.userID = p.userID '
-    . 'WHERE p.siteID = ? ORDER BY p.createdAt DESC LIMIT 50'
+    . 'WHERE p.siteID = ? ORDER BY p.createdAt DESC, p.paymentID DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {
-    $stmt->bind_param('i', $siteId);
+    $stmt->bind_param('iii', $siteId, $perPage, $offset);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
@@ -90,9 +105,6 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $sym = \Portal\Core\Currency::prefix($currency);
@@ -102,10 +114,6 @@ $pageSection = 'payments';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Payments' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-credit-card me-2"></i>Payments
     <?php if ($testMode === true): ?><span class="badge bg-warning ms-2">TEST MODE</span><?php endif; ?>
@@ -284,6 +292,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     </div>
                 <?php endforeach; ?>
             </div>
+<?php
+$paginationPage       = $page;
+$paginationTotalPages = $totalPages;
+$paginationLabel      = 'Payments';
+require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+?>
         <?php endif; ?>
     </div>
 </div>

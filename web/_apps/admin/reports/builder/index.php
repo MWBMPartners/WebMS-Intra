@@ -51,9 +51,6 @@ if (AppRegistry::isEnabled('reports') === false) {
 $siteId = Site::id();
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $reports = ReportBuilder::listForSite($siteId, $userId);
 
@@ -63,7 +60,7 @@ foreach (ReportRegistry::availableSources() as $key => $meta) {
     $sourceLabels[$key] = (string) $meta['label'];
 }
 
-$pageTitle   = 'Report Builder';
+$pageTitle   = 'Report builder';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Reports' => Site::url('admin/reports'), 'Builder' => ''];
 
@@ -73,7 +70,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 📊 Reports Builder -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-table-list me-2"></i>Report Builder</h1>
+        <h1 class="mb-1"><i class="fa-solid fa-table-list me-2"></i>Report builder</h1>
         <p class="text-secondary mb-0">Custom reports built from a whitelist of safe data sources — never free-form SQL.</p>
     </div>
     <div class="d-flex gap-2">
@@ -85,12 +82,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </a>
     </div>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <?php if (count($reports) === 0): ?>
     <div class="alert alert-info">

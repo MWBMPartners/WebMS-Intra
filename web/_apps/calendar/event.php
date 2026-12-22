@@ -45,6 +45,7 @@ use Portal\Core\App;
 use Portal\Core\AssetRegister;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\NoticeboardEvents;
 use Portal\Core\EventVisibility;
 use Portal\Core\OutsideServices;
 use Portal\Core\PublicWebsite;
@@ -911,6 +912,15 @@ endif;
             <?php if (Auth::check() === true && Auth::isEventTeamMember((int) $event['eventID']) === true): ?>
                 <a href="<?php echo htmlspecialchars(Site::url('calendar/event/hub'), ENT_QUOTES, 'UTF-8'); ?>?eventID=<?php echo (int) $event['eventID']; ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="fa-solid fa-people-roof me-1"></i>Team Hub
+                </a>
+            <?php endif; ?>
+            <?php
+            // 📅 #1257 PE: "Send to noticeboard" for somebody who may change the event (every rule starts there) and who
+            //    has at least one board the organisation's rule lets them use. Never on an imported event.
+            if ($viewerId > 0 && $isImported === false && NoticeboardEvents::mayEditEvent($mysqli, $viewerId, (int) $event['siteID'], (int) $event['eventID']) === true
+                && NoticeboardEvents::boardsToChooseFrom($mysqli, $viewerId, (int) $event['siteID'], NoticeboardEvents::readEvent($mysqli, (int) $event['siteID'], (int) $event['eventID']) ?? []) !== []): ?>
+                <a href="<?php echo htmlspecialchars(Site::url('noticeboard/send-event'), ENT_QUOTES, 'UTF-8'); ?>?event=<?php echo (int) $event['eventID']; ?>" class="btn btn-outline-secondary btn-sm">
+                    <i class="fa-solid fa-thumbtack me-1"></i>Send to noticeboard
                 </a>
             <?php endif; ?>
             <?php if (App::isAdmin() === true): ?>

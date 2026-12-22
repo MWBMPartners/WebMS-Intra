@@ -275,6 +275,41 @@ try {
     error_log('Mail queue job: the Mailercloud step stopped: ' . get_class($problem));
 }
 
+// 📅 THE NOTICEBOARD EVENTS STEP (#1257, PE). Brings every notice built from a calendar event back in step
+//    with its event (changed details, "Cancelled", ended, deleted) and makes the notices boards set to
+//    carry events by category are missing. It catches its own faults; the try is for what it cannot (a
+//    missing class file). Numbers only; it never changes the answers of the steps above.
+try {
+    $boardEvents = \Portal\Core\NoticeboardEvents::sweep(App::db());
+    if ($boardEvents['refreshed'] + $boardEvents['removed'] + $boardEvents['added'] + $boardEvents['failed'] > 0) {
+        Logger::activity(
+            'NoticeboardEventsSwept',
+            'Noticeboard events: ' . $boardEvents['added'] . ' added, ' . $boardEvents['refreshed'] . ' updated, '
+            . $boardEvents['removed'] . ' taken down, ' . $boardEvents['failed'] . ' not done'
+        );
+    }
+} catch (\Throwable $problem) {
+    error_log('Mail queue job: the noticeboard events step stopped: ' . get_class($problem));
+}
+
+// 🔔 THE NOTICEBOARD ALERTS STEP (#1257, B4; D-275, D-281). Tells members who ASKED to be told (a row of their own in
+//    tblNoticeboardAlerts; nobody else) about notices going live: a push message, held overnight in two of the three
+//    modes, and the weekly round-up e-mail. It catches its own faults; the try is for what it cannot. Numbers only; it
+//    never changes the answers of the steps above, and it runs under this job's own record (ScheduledJobs), so a portal
+//    whose alerts stop can be seen to have stopped.
+try {
+    $boardAlerts = \Portal\Core\NoticeboardAlerts::sweep(App::db());
+    if ($boardAlerts['pushed'] + $boardAlerts['emails'] + $boardAlerts['failed'] > 0) {
+        Logger::activity(
+            'NoticeboardAlertsSent',
+            'Noticeboard alerts: ' . $boardAlerts['pushed'] . ' notices pushed, ' . $boardAlerts['emails'] . ' round-up e-mails, '
+            . $boardAlerts['failed'] . ' not done'
+        );
+    }
+} catch (\Throwable $problem) {
+    error_log('Mail queue job: the noticeboard alerts step stopped: ' . get_class($problem));
+}
+
 // 🔢 The texts step's numbers, each under its own name ("sent" becomes
 //    "textsSent"), so that they sit beside the mail step's numbers without
 //    being taken for them: see WHAT IT PRINTS in the file header.

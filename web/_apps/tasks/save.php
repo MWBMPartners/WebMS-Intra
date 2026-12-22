@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\FormKeep;
 use Portal\Core\I18n;
 use Portal\Core\Logger;
 use Portal\Core\Site;
@@ -31,9 +32,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 Auth::requireLogin();
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
+    // ✍️ Keep what was typed and go back to the same form, so an expired page
+    //    costs a second press of Save and not the person's words (#1263 M13).
+    FormKeep::keepNow('task', $_POST, Site::id());
     $_SESSION['flash_msg']  = 'Invalid or expired form token.';
     $_SESSION['flash_type'] = 'danger';
-    header('Location: ' . Site::url('tasks'));
+    $backId = is_string($_POST['taskID'] ?? null) === true ? (int) $_POST['taskID'] : 0;
+    header('Location: ' . Site::url('tasks') . '?edit=' . $backId);
     exit();
 }
 
@@ -53,6 +58,7 @@ $recurrenceInterval = max(1, (int) ($_POST['recurrenceInterval'] ?? 1));
 $recurrenceEndDate = trim($_POST['recurrenceEndDate'] ?? '') !== '' ? $_POST['recurrenceEndDate'] : null;
 
 if ($title === '') {
+    FormKeep::keepNow('task', $_POST, $siteId);
     $_SESSION['flash_msg']  = 'Title is required.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('tasks') . '?edit=' . $taskId);
@@ -72,6 +78,7 @@ if ($title === '') {
 if ($reminderDate !== null) {
     $reminderReading = I18n::wallClockFromInput((string) $reminderDate);
     if ($reminderReading === null) {
+        FormKeep::keepNow('task', $_POST, $siteId);
         $_SESSION['flash_msg']  = 'The reminder must be a real date and time.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('tasks') . '?edit=' . $taskId);
@@ -166,6 +173,8 @@ if ($taskId > 0) {
     $_SESSION['flash_msg']  = 'Task created.';
 }
 
+// ✍️ Saved: nothing kept from an earlier refusal may come back.
+FormKeep::forgetNow('task');
 $_SESSION['flash_type'] = 'success';
 header('Location: ' . Site::url('tasks'));
 exit();

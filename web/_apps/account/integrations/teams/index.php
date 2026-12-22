@@ -55,9 +55,6 @@ if ($account !== null) {
     }
 }
 
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Microsoft Teams — My Account';
@@ -65,10 +62,6 @@ $pageSection = 'account';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'My Account' => Site::url('account'), 'Microsoft Teams' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-brands fa-microsoft me-2"></i>Microsoft Teams</h1>
 <p class="text-secondary">

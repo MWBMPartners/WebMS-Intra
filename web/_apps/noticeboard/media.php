@@ -4,14 +4,18 @@
  * -----------------------------------------------------------------------------
  * Noticeboard — Public Media Handler 🖼️ (#363)
  * -----------------------------------------------------------------------------
- * GET /noticeboard/media?f=<storedName>
+ * GET /noticeboard/media?f=<storedName>[&token=<48 hex>]
  *
- * Streams an uploaded poster image/video back out by its server-generated
- * random token. Deliberately PUBLIC (tblRoutes.isProtected=0, no auth check
- * below) — posters are shareable via QR, so the media itself must render for
- * an anonymous scanner even though the board's editor page (/noticeboard)
- * stays login-gated. This handler serves BYTES ONLY; it never reveals
- * anything about the owning poster (title, site, schedule, etc.).
+ * Streams an uploaded notice picture or video back out by its server-generated
+ * random name. NOT public (D-285): the route is unprotected only because a
+ * signed-out foyer screen and a share link must be able to ask, and
+ * `NoticeboardMedia::mayServe()` decides every fetch — the board's audience
+ * for a signed-in person, or a notice's share link, or the foyer screen's link
+ * (the `token` parameter, named so the logs blank it). A refusal is the same
+ * 404 an unknown file gets, and nothing is cached: every answer is judged
+ * again at each fetch, so a switched-off link or a person who has left stops
+ * working at once. This handler serves BYTES ONLY; it never reveals anything
+ * about the owning notice.
  *
  * 🛡️ Path-traversal / arbitrary-file-read hardening (defence in depth):
  *   1. `f` is validated against a strict `^[a-f0-9]{32}\.ext$` pattern BEFORE
@@ -37,7 +41,11 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\Auth;
 use Portal\Core\ByteRange;
+use Portal\Core\NoticeboardBoards;
+use Portal\Core\NoticeboardMedia;
+use Portal\Core\Site;
 use Portal\Core\Router;
 
 // 🛡️ Strict token format — 32 lowercase hex chars (bin2hex(random_bytes(16)))
@@ -51,8 +59,8 @@ if (preg_match('/^[a-f0-9]{32}\.(png|jpg|jpeg|gif|webp|mp4|webm)$/', $requested)
 
 $db = App::db();
 
-// 🔍 Resolve the token against the ledger. A filename that merely LOOKS
-//    right but was never recorded (or was already cleaned up) 404s here.
+// 🔍 Resolve the name against the ledger. A filename that merely LOOKS right but was never recorded
+//    (or was already cleaned up) 404s here.
 $stmt = $db->prepare(
     'SELECT storedName, mimeType FROM tblNoticeboardUploads WHERE storedName = ? LIMIT 1'
 );
@@ -74,6 +82,17 @@ if ($upload === null) {
 //    apply basename() again as a last-resort belt — the physical path never
 //    incorporates anything the client supplied directly.
 $storedName = basename((string) $upload['storedName']);
+
+// 🔒 D-285: who may fetch it is decided in ONE place. It covers the organisation, a suggestion's private file
+//    (#1257 B4: only the member who sent it and the board's managers), a share link, the foyer screen's link and
+//    the board's audience. The same 404 for "unknown" and "not allowed".
+Auth::ensureSession();
+$tokenParam = $_GET['token'] ?? null;
+$token      = is_string($tokenParam) === true ? $tokenParam : null;
+if (NoticeboardMedia::mayServe($db, Site::id(), $storedName, NoticeboardBoards::sessionViewerId(), $token) === false) {
+    Router::renderError(404);
+    return;
+}
 $filePath   = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR
             . 'noticeboard' . DIRECTORY_SEPARATOR . $storedName;
 
@@ -82,8 +101,9 @@ if (is_readable($filePath) === false) {
     return;
 }
 
-// 📤 Serve — long-lived public cache is safe: the filename is random and
-//    content-addressed in practice (a new upload always mints a new token).
+// 📤 Serve — never cached by anybody but the person's own browser, and not even there (D-285): the answer
+//    depends on who asks and on whether a link is still switched on, so every fetch is judged again. A
+//    referrer is withheld so a link's token is not passed on to another site.
 //
 //    🎞️ The bytes go out through `ByteRange::send()` (#880), the ONE place a
 //    `Range:` request is answered. A poster can be a VIDEO, and Safari will
@@ -96,7 +116,8 @@ if (is_readable($filePath) === false) {
 //    there — still comes first: nothing is sent until they have all passed.
 $mimeType = (string) ($upload['mimeType'] ?? 'application/octet-stream');
 header('Content-Type: ' . $mimeType);
-header('Cache-Control: public, max-age=31536000, immutable');
+header('Cache-Control: private, no-store');
+header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 if (ByteRange::send($filePath) === false) {
     // The file could not be opened after all. `send()` sent nothing, so the
@@ -104,6 +125,7 @@ if (ByteRange::send($filePath) === false) {
     // set above for a file that is not coming.
     header_remove('Content-Type');
     header_remove('Cache-Control');
+    header_remove('Referrer-Policy');
     Router::renderError(404);
     return;
 }

@@ -973,7 +973,7 @@ return [
     ],
     'tblNoticeboardUploads' => [
         'decision' => 'unlink',
-        'reason'   => 'Posters and media on the notice board. The organisation\'s material.',
+        'reason'   => 'Posters and media on the notice board. The organisation\'s material. The cleaned picture that is shown stays; the private ORIGINAL kept beside it (it may still hold where the photo was taken) is deleted when the person who uploaded it is erased (a dedicated step, before the account number is emptied here).',
         'columns'  => ['createdByID', 'storedName'],
             'notEmptiedHere' => [
             'storedName' => 'The name a noticeboard file is stored under. It is NEVER derived from what the '
@@ -1008,10 +1008,41 @@ return [
         'reason'   => 'A public message the organisation wrote for a WhatsApp community or channel, and the account numbers of whoever wrote and whoever approved it. The message is the organisation\'s own words meant for the public, so the row stays; the two account numbers are cleared on an erasure.',
         'columns'  => ['requestedByID', 'decidedByID'],
     ],
+    // #1257 - noticeboards (D-268). Boards, who manages them, their words and who may see them.
+    'tblNoticeboards' => [
+        'decision' => 'unlink',
+        'reason'   => 'One row per noticeboard: its name, colours and who may see it. The board belongs to the organisation, so the row stays; the two account numbers saying who made and who last changed it are cleared when that person is erased.',
+        'columns'  => ['createdByID', 'updatedByID'],
+    ],
+    'tblNoticeboardManagers' => [
+        'decision' => 'erase',
+        'reason'   => 'Which boards somebody was named to look after, by name - that is about them, so it goes. The table also carries grantedByID, saying who named them; that is a separate instruction and only removes the name.',
+        'columns'  => ['userID'],
+    ],
+    'tblNoticeboardCategories' => [
+        'decision' => 'not-personal',
+        'reason'   => 'The words a board offers to sort its notices (Events, Rota and so on), chosen by the board\'s managers. A word is the organisation\'s own and names nobody.',
+        'columns'  => [],
+    ],
+    'tblNoticeboardAudienceRoles' => [
+        'decision' => 'not-personal',
+        'reason'   => 'Which role keys may see one board. A role is a job, not a person; who holds one is kept in the roles table, which has its own entry.',
+        'columns'  => [],
+    ],
+    'tblNoticeboardAggregateSources' => [
+        'decision' => 'not-personal',
+        'reason'   => 'Which boards a combined board gathers notices from: two board numbers and the organisation. Nothing on it is about a person.',
+        'columns'  => [],
+    ],
     'tblNoticeboardFoyer' => [
         'decision' => 'not-personal',
         'reason'   => 'The foyer slideshow\'s secret link, one per organisation (#493 P2b): an organisation, a random '
                     . 'token and the time it was made. Who made or replaced it is recorded in the activity log, not here.',
+        'columns'  => [],
+    ],
+    'tblNoticeboardCounts' => [
+        'decision' => 'not-personal',
+        'reason'   => 'A daily total per notice and kind of look (opened, public page, QR scan, link followed, calendar file) (#1257, D-279): the organisation, the notice, the day, the kind and a number. There is no column for a person, address, device, cookie or referrer, so nothing on it is about anybody; totals older than 13 months are deleted by the retention sweep.',
         'columns'  => [],
     ],
     'tblPublicHosts' => [
@@ -1738,6 +1769,16 @@ return [
         'columns'  => ['userID', 'teamsAccountEmail'],
     ],
 
+    // 🔑 #1263 M19 (D-272): a member's secret link to a calendar of their own
+    //    duties. Only a fingerprint of the link is stored, so the row says
+    //    "this person has a link" and nothing that works as one. Deleted with the
+    //    person; the database also removes it with the account or the organisation.
+    'tblRotaFeedToken' => [
+        'decision' => 'erase',
+        'reason'   => 'The fingerprint of the person\'s own secret calendar link for their rota duties. Deleted, so the link stops working.',
+        'columns'  => ['userID'],
+    ],
+
     // =========================================================================
     // UNLINK - keep what was made, remove who made it
     // =========================================================================
@@ -2160,7 +2201,12 @@ return [
                     . ' row would destroy the organisation\'s own work because a'
                     . ' departed volunteer typed it in. The content stays; the name'
                     . ' goes',
-        'columns'  => ['createdByID', 'updatedByID'],
+        'columns'  => ['createdByID', 'updatedByID', 'suggestedByID'],
+    ],
+    'tblNoticeboardAlerts' => [
+        'decision' => 'erase',
+        'reason'   => 'Which noticeboards a member asked to be alerted about, by account - that is about them, so it goes (the rows also go with the account through the database links).',
+        'columns'  => ['userID'],
     ],
     'tblPathways' => [
         'decision' => 'unlink',

@@ -96,7 +96,7 @@ if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === fal
     $flashType = 'info';
 }
 
-$pageTitle   = 'Moderate Calendar Submissions';
+$pageTitle   = 'Moderate calendar submissions';
 $pageSection = 'admin';
 $csrf        = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
@@ -106,7 +106,7 @@ $portalLeaveSharedFlash = true;
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-4">
-    <h1 class="h3 mb-3"><i class="fa-solid fa-calendar-check me-2 text-primary"></i>Moderate Calendar Submissions</h1>
+    <h1 class="h3 mb-3"><i class="fa-solid fa-calendar-check me-2 text-primary"></i>Moderate calendar submissions</h1>
     <p class="text-muted">Public event submissions from <a href="<?php echo htmlspecialchars(Site::url('calendar/submit'), ENT_QUOTES, 'UTF-8'); ?>">/calendar/submit</a> wait here until an admin approves them. Approving does not make an event public: a suggestion arrives members-only and stays so, unless <strong>Public</strong> is ticked on the event in Manage Events. Approving also e-mails the person who suggested it to say so, at the address they gave when they were not signed in (a member who was signed in gives none and is not e-mailed); rejecting sends nothing.</p>
 
     <?php if (Captcha::activeProvider() === ''): ?>

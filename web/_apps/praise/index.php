@@ -24,16 +24,31 @@ Auth::requireLogin();
 $db     = App::db();
 $siteId = Site::id();
 
+$pageRaw = $_GET['page'] ?? null;
+$page    = (is_string($pageRaw) === true && ctype_digit($pageRaw) === true) ? min(1000000, max(1, (int) $pageRaw)) : 1;
+$perPage = 24;
+$totalRows = 0;
+$cStmt = $db->prepare('SELECT COUNT(*) AS cnt FROM tblPrayerRequests p WHERE p.siteID = ? AND p.kind = \'praise\' AND p.status IN (\'active\',\'answered\')');
+if ($cStmt !== false) {
+    $cStmt->bind_param('i', $siteId);
+    $cStmt->execute();
+    $totalRows = (int) ($cStmt->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $cStmt->close();
+}
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page       = min($page, $totalPages);
+$offset     = ($page - 1) * $perPage;
+
 $rows = [];
 $stmt = $db->prepare(
     "SELECT p.requestID, p.subject, p.body, p.isAnonymous, p.createdAt, u.fullName AS submitterName "
     . "FROM tblPrayerRequests p "
     . "LEFT JOIN tblUsers u ON u.userID = p.submitterID "
     . "WHERE p.siteID = ? AND p.kind = 'praise' AND p.status IN ('active','answered') "
-    . "ORDER BY p.createdAt DESC LIMIT 50"
+    . "ORDER BY p.createdAt DESC, p.requestID DESC LIMIT ? OFFSET ?"
 );
 if ($stmt !== false) {
-    $stmt->bind_param('i', $siteId);
+    $stmt->bind_param('iii', $siteId, $perPage, $offset);
     $stmt->execute();
     $rs = $stmt->get_result();
     while ($r = $rs->fetch_assoc()) {
@@ -87,6 +102,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         <?php endforeach; ?>
     </div>
+<?php
+$paginationPage       = $page;
+$paginationTotalPages = $totalPages;
+$paginationLabel      = 'Praise reports';
+require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'pagination.php';
+?>
 <?php endif; ?>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

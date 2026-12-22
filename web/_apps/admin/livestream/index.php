@@ -363,21 +363,12 @@ $orgZone  = Site::timezone($siteId);
 $pushConfigured = WebPush::isConfigured();
 $currentlyLive  = Livestream::currentlyLive($siteId);
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $pageTitle   = 'Livestream';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Livestream' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
@@ -452,7 +443,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <input type="hidden" name="channelID" value="<?php echo (int) $c['channelID']; ?>">
                 <button type="submit"
                         class="btn btn-outline-danger btn-sm"
-                        data-confirm="Delete this channel and all its schedules?"
+                        data-confirm="Delete this channel and all its schedules?" data-confirm-destructive="true"
                         title="Delete channel" aria-label="Delete channel">
                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
                 </button>
@@ -500,7 +491,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                     <input type="hidden" name="scheduleID" value="<?php echo (int) $s['scheduleID']; ?>">
                                     <button type="submit"
                                             class="btn btn-outline-danger btn-sm"
-                                            data-confirm="Delete this schedule slot?"
+                                            data-confirm="Delete this schedule slot?" data-confirm-destructive="true"
                                             title="Delete schedule" aria-label="Delete schedule">
                                         <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                     </button>

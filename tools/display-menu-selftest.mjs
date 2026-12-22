@@ -62,7 +62,32 @@ const BROWSERS = [
       direction, but the message blamed a missing file. */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'web', 'public_html', 'assets');
-const NAV = readFileSync(path.join(ROOT, 'web', '_core', 'templates', 'nav.php'), 'utf8');
+/* nav.php prints the menu's words through t() since #1263 (so they follow the
+   page's language). This test needs the English page a browser would be sent, so
+   each `<?php echo htmlspecialchars(t('key') . ': ' . t('key2'), ...); ?>` is
+   replaced with the English words from web/_lang/en.php. ONLY that exact shape is
+   replaced: any other PHP left in the menu still fails check A1, as before. */
+const EN_WORDS = (() => {
+    const text = readFileSync(path.join(ROOT, 'web', '_lang', 'en.php'), 'utf8');
+    const map = new Map();
+    for (const m of text.matchAll(/^\s*'([a-z_.]+)'\s*=>\s*'((?:[^'\\]|\\.)*)'\s*,/gm)) {
+        map.set(m[1], m[2].replace(/\\(.)/g, '$1'));
+    }
+    return map;
+})();
+const escapeAttr = (x) => x.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#039;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const NAV = readFileSync(path.join(ROOT, 'web', '_core', 'templates', 'nav.php'), 'utf8')
+    .replace(/<\?php echo htmlspecialchars\(((?:t\('[a-z_.]+'\)|' \. |\. ': ' \. )+(?:\s*\.\s*)?[^;]*?), ENT_QUOTES, 'UTF-8'\); \?>/g, (whole, expr) => {
+        const parts = [];
+        for (const piece of expr.split(' . ')) {
+            const key = /^t\('([a-z_.]+)'\)$/.exec(piece.trim());
+            if (key !== null) { if (!EN_WORDS.has(key[1])) { return whole; } parts.push(EN_WORDS.get(key[1])); continue; }
+            const lit = /^'(.*)'$/.exec(piece.trim());
+            if (lit === null) { return whole; }
+            parts.push(lit[1]);
+        }
+        return escapeAttr(parts.join(''));
+    });
 const ASSET_PHP = readFileSync(path.join(ROOT, 'web', '_core', 'Asset.php'), 'utf8');
 const BOOTSTRAP_VERSION = (/BOOTSTRAP_VERSION\s*=\s*'([0-9.]+)'/.exec(ASSET_PHP) ?? [null, ''])[1];
 const CDN = `https://cdn.jsdelivr.net/npm/bootstrap@${BOOTSTRAP_VERSION}/dist`;

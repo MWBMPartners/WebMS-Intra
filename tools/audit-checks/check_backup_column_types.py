@@ -157,6 +157,11 @@ ADD_PRIMARY_RE = re.compile(r'ADD\s+(?:CONSTRAINT\s+(?:`?[A-Za-z_][A-Za-z0-9_]*`
 HARMLESS_ALTER_RE = re.compile(
     r'(?:ADD\s+(?:CONSTRAINT\s+(?:`?[A-Za-z_][A-Za-z0-9_]*`?\s+)?)?(?:UNIQUE|FULLTEXT|SPATIAL|INDEX|KEY|CHECK)\b'
     r'|DROP\s+(?:INDEX|KEY|FOREIGN\s+KEY|CONSTRAINT|CHECK)\b'
+    # Dropping a primary key changes no column's type (its replacement is read
+    # as ADD PRIMARY KEY / ADD COLUMN beside it); a MODIFY of an ENUM to another
+    # ENUM stays text for the backup (#1257: the poster schedule type gained 'rule').
+    r'|DROP\s+PRIMARY\s+KEY\b'
+    r'|MODIFY\s+(?:COLUMN\s+)?`?[A-Za-z_][A-Za-z0-9_]*`?\s+ENUM\s*\('
     r'|(?:ENGINE|AUTO_INCREMENT|COMMENT|ROW_FORMAT)\b)',
     re.IGNORECASE)
 

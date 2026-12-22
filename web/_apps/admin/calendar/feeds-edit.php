@@ -286,12 +286,6 @@ foreach ($categories as $c) {
 $options = ExternalAudience::options($mysqli, $siteId);
 
 // 💬 A message left by a redirect back to this page (a stale form token).
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
-if (in_array($flashType, ['success', 'info', 'warning', 'danger'], true) === false) {
-    $flashType = 'info';
-}
 
 $esc       = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $pageTitle = ($isNew === true) ? 'Add an outside calendar' : 'Settings: ' . (string) $calendar['name'];
@@ -315,9 +309,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="container py-3" style="max-width:880px;">
     <h1 class="h4 mb-3 text-break"><i class="fa-solid fa-rss me-2 text-primary" aria-hidden="true"></i><?php echo $esc($pageTitle); ?></h1>
 
-    <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo $esc($flashType); ?>" role="alert"><?php echo $esc($flashMsg); ?></div>
-    <?php endif; ?>
     <?php if ($refusal !== ''): ?>
         <div class="alert alert-danger" role="alert"><?php echo $esc($refusal); ?></div>
     <?php endif; ?>

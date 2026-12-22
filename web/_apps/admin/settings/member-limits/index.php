@@ -81,25 +81,16 @@ $words = static function (int $value, bool $money, string $currency): string {
     return $money === true ? Currency::format($value, $currency) : (string) $value;
 };
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $save = htmlspecialchars(Site::url('admin/settings/member-limits/save'), ENT_QUOTES, 'UTF-8');
 
-$pageTitle       = 'Member Limits';
+$pageTitle       = 'Member limits';
 $pageDescription = 'How many rota swap requests a member may make, and the largest gift the online giving form takes.';
 $pageSection     = 'admin';
 $breadcrumbs     = ['Dashboard' => Site::url(''), 'Member limits' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-gauge me-2"></i>Member limits</h1>
 

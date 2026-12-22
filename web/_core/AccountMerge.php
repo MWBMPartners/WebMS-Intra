@@ -165,6 +165,8 @@ final class AccountMerge
             // every page that asks, and a page that forgot would quietly lose the person's right.
             'tblAssetLoans.requestedByID', 'tblAttendanceSessions.createdByID', 'tblPhoto.uploadedByUserID',
             'tblRecordingNote.createdByID', 'tblReportDefinitions.createdByID', 'tblTasks.createdByID',
+            // a member's own notice suggestion: they see it, change it and withdraw it by this number (#1257 B4)
+            'tblNoticeboardPosters.suggestedByID',
         ],
 
         // 🤝 The two copies say the same thing (the same group, role, meeting,
@@ -175,7 +177,7 @@ final class AccountMerge
         self::KEEP_KEPT_ON_CLASH => [
             'tblExternalApprovalNotices.userID', 'tblSmallGroupMeetingAttendance.userID',
             'tblUserGroups.userID', 'tblUserRoles.userID', 'tblUserTours.userID', 'tblSsoGroupRoleGrant.userID', 'tblDirectorySyncPerson.userID',
-            'tblCapabilityUserGrant.userID',
+            'tblCapabilityUserGrant.userID', 'tblNoticeboardManagers.userID', 'tblNoticeboardAlerts.userID',
         ],
 
         // 🔕 A person's own choice; the stricter one survives (see CLASH_RULES).
@@ -235,7 +237,8 @@ final class AccountMerge
             'tblAssetStocktakes.closedByID', 'tblAssetStocktakes.startedByID', 'tblAssetValueHistory.recordedByID',
             'tblAssets.createdByID', 'tblAttendanceSessions.updatedByID', 'tblAuditTrail.userID',
             'tblBankImports.importedByID', 'tblBankTxns.matchedByID', 'tblCapabilityMap.decidedByID',
-            'tblCapabilityUserGrant.grantedByID',
+            'tblCapabilityUserGrant.grantedByID', 'tblNoticeboardManagers.grantedByID',
+            'tblNoticeboards.createdByID', 'tblNoticeboards.updatedByID',
             'tblCareAccessLog.viewerID', 'tblCareCase.openedByID', 'tblCareVisit.visitedByID',
             'tblCcliUsage.operatorID', 'tblConsentLog.userID', 'tblCountSessions.closedByID',
             'tblCountSessions.counter1ID', 'tblCountSessions.counter2ID', 'tblCountSessions.createdByID',
@@ -291,6 +294,10 @@ final class AccountMerge
         self::SIGN_IN_DROPPED => [
             'tblAssetKioskPins.userID', 'tblLocalAccounts.userID', 'tblPasswordResets.userID',
             'tblTotpBackupCodes.userID', 'tblTrustedDevices.userID',
+            // A secret calendar link is the duplicate's own: never handed to the account that stays
+            // (it would let whoever holds it read the kept account's duties) and the kept account
+            // keeps its own link, if any (#1263 M19).
+            'tblRotaFeedToken.userID',
         ],
 
         // ⛔ See REFUSE_WHEN.
@@ -394,7 +401,7 @@ final class AccountMerge
         self::SIGN_IN_IF_TICKED => ['Microsoft or Google sign-ins and passkeys',
             'These move only if the person ticks the box when they confirm. Otherwise they are deleted with the duplicate.'],
         self::SIGN_IN_DROPPED => ['Other ways of signing in, which are never moved',
-            'The duplicate\'s password, two-step codes, remembered devices, password-reset links and kiosk PIN are deleted. The account that stays keeps its own.'],
+            'The duplicate\'s password, two-step codes, remembered devices, password-reset links, kiosk PIN and private rota calendar link are deleted. The account that stays keeps its own.'],
         self::REFUSE_IF_ANY => ['Records that stop a merge',
             'An open erasure request, an offboarding that has not been undone, records a restore is still holding back, or a made-up Demo Data person.'],
     ];

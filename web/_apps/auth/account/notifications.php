@@ -172,7 +172,24 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 //    choice this page did not draw is left exactly as stored. Drawing the
 //    marker HERE, inside the one helper that draws a switch, is what keeps the
 //    two from drifting apart — there is no separate list to forget.
-$switchRow = static function (string $key, string $label, string $helpText) use ($prefs): string {
+//
+// 📬 The fourth argument says HOW the member is told (#1263 F9): 'email' or
+//    'device'. Each choice was checked against the code that really sends it:
+//    eventReminders (cron/event-reminders.php), taskReminders and
+//    rotaReminders (cron/user-reminders.php), rotaSwaps (RotaSwaps),
+//    givingStatements (Giving) and approvalRequests (Workflow and
+//    ImportNotifier) all send an e-mail; pushLivestream,
+//    pushServiceReminders and pushApprovals are browser push messages to the
+//    device the member has allowed. Nothing here is both. A word the sender
+//    does not match would be a label that lies, so add a switch with its
+//    channel, never the other way round.
+$switchRow = static function (string $key, string $label, string $helpText, string $channel = '') use ($prefs): string {
+    $badge = '';
+    if ($channel === 'email') {
+        $badge = ' <span class="badge text-bg-light border ms-1 fw-normal">' . htmlspecialchars(t('notify.by_email'), ENT_QUOTES, 'UTF-8') . '</span>';
+    } elseif ($channel === 'device') {
+        $badge = ' <span class="badge text-bg-light border ms-1 fw-normal">' . htmlspecialchars(t('notify.on_device'), ENT_QUOTES, 'UTF-8') . '</span>';
+    }
     $checked = (bool) ($prefs[$key] ?? false) === true ? 'checked' : '';
     $id = 'np-' . htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
     return '<div class="form-check form-switch py-2 border-bottom">'
@@ -181,7 +198,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
          . 'name="prefs[' . htmlspecialchars($key, ENT_QUOTES, 'UTF-8') . ']" value="1" '
          . 'id="' . $id . '" ' . $checked . '>'
          . '<label class="form-check-label" for="' . $id . '">'
-         . '<strong>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</strong>'
+         . '<strong>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</strong>' . $badge
          . '<div class="small text-muted">' . htmlspecialchars($helpText, ENT_QUOTES, 'UTF-8') . '</div>'
          . '</label></div>';
 };
@@ -233,7 +250,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     <div class="card shadow-sm mb-3">
         <div class="card-header"><h2 class="h6 mb-0">Events &amp; Calendar</h2></div>
         <div class="card-body">
-            <?php echo $switchRow('eventReminders',        'Event reminders',                'Get notified ahead of events you have RSVP\'d to.'); ?>
+            <?php echo $switchRow('eventReminders',        'Event reminders',                'Get notified ahead of events you have RSVP\'d to.', 'email'); ?>
             <?php
             // ✅ THIS SWITCH NOW STOPS THE REMINDER E-MAILS (#666, 1 November
             //    2026) — the day-before and one-hour ones. The day-of summary
@@ -264,15 +281,15 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     <div class="card shadow-sm mb-3">
         <div class="card-header"><h2 class="h6 mb-0">Giving</h2></div>
         <div class="card-body">
-            <?php echo $switchRow('givingStatements', 'Year-end giving statements', 'An annual statement of your recorded giving, emailed to you as a PDF.'); ?>
+            <?php echo $switchRow('givingStatements', 'Year-end giving statements', 'An annual statement of your recorded giving, emailed to you as a PDF.', 'email'); ?>
         </div>
     </div>
 
     <div class="card shadow-sm mb-3">
         <div class="card-header"><h2 class="h6 mb-0">Tasks &amp; Rota</h2></div>
         <div class="card-body">
-            <?php echo $switchRow('taskReminders', 'Task reminders', 'Get notified when a task you\'re assigned to reaches its reminder time.'); ?>
-            <?php echo $switchRow('rotaReminders', 'Rota reminders', 'Get notified ahead of duties you\'re rostered on for.'); ?>
+            <?php echo $switchRow('taskReminders', 'Task reminders', 'Get notified when a task you\'re assigned to reaches its reminder time.', 'email'); ?>
+            <?php echo $switchRow('rotaReminders', 'Rota reminders', 'Get notified ahead of duties you\'re rostered on for.', 'email'); ?>
             <?php
             // 🔁 #657. Read by Portal\Core\RotaSwaps::whyNotTold() at the moment
             //    each e-mail would go, through WebPush::notifyPrefAllows() (a
@@ -282,7 +299,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
             //    attempted to every member with this switch on), and an answer
             //    to a swap you asked for. A withdrawal e-mails nobody.
             ?>
-            <?php echo $switchRow('rotaSwaps', 'Rota swap requests', 'An e-mail when somebody asks you to take one of their duties, when somebody posts an open request for anyone to cover a duty, and when somebody accepts or declines a swap you asked for.'); ?>
+            <?php echo $switchRow('rotaSwaps', 'Rota swap requests', 'An e-mail when somebody asks you to take one of their duties, when somebody posts an open request for anyone to cover a duty, and when somebody accepts or declines a swap you asked for.', 'email'); ?>
         </div>
     </div>
 
@@ -316,9 +333,9 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
                 //    behaviour.
                 ?>
             <?php else: ?>
-                <?php echo $switchRow('pushLivestream', 'We\'re live now', 'Notify me when a livestream starts (if I\'ve enabled notifications on this device below).'); ?>
-                <?php echo $switchRow('pushServiceReminders', 'Service reminders', 'Notify me shortly before a service I\'ve RSVP\'d to starts.'); ?>
-                <?php echo $switchRow('pushApprovals', 'Imported events waiting for approval', 'For administrators: notify me when an event copied in from an outside calendar starts waiting for approval (if I\'ve enabled notifications on this device below). The notification gives a number only, never an event\'s title.'); ?>
+                <?php echo $switchRow('pushLivestream', 'We\'re live now', 'Notify me when a livestream starts (if I\'ve enabled notifications on this device below).', 'device'); ?>
+                <?php echo $switchRow('pushServiceReminders', 'Service reminders', 'Notify me shortly before a service I\'ve RSVP\'d to starts.', 'device'); ?>
+                <?php echo $switchRow('pushApprovals', 'Imported events waiting for approval', 'For administrators: notify me when an event copied in from an outside calendar starts waiting for approval (if I\'ve enabled notifications on this device below). The notification gives a number only, never an event\'s title.', 'device'); ?>
                 <div class="pt-3">
                     <p class="small text-muted mb-2">
                         These preferences control WHAT you're notified about. Whether THIS device
@@ -336,7 +353,7 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
     <div class="card shadow-sm mb-3">
         <div class="card-header"><h2 class="h6 mb-0">Approvals</h2></div>
         <div class="card-body">
-            <?php echo $switchRow('approvalRequests', 'Approval requests', 'Get notified when a workflow step is waiting on you, or when a request you submitted is approved/rejected. For administrators it also covers one e-mail a day, on a day when events copied in from an outside calendar are waiting for approval.'); ?>
+            <?php echo $switchRow('approvalRequests', 'Approval requests', 'Get notified when a workflow step is waiting on you, or when a request you submitted is approved/rejected. For administrators it also covers one e-mail a day, on a day when events copied in from an outside calendar are waiting for approval.', 'email'); ?>
         </div>
     </div>
 
@@ -452,6 +469,20 @@ $switchRow = static function (string $key, string $label, string $helpText) use 
             </div>
         </div>
     </div>
+    <?php endif; ?>
+
+    <?php
+    // 🔔 #1257 B4: the opt-in noticeboard alerts, one block per board this person may see.
+    $nbChoices = \Portal\Core\NoticeboardAlerts::choicesFor($mysqli, $userId, $siteId);
+    if ($nbChoices !== []):
+        $nbMode = \Portal\Core\NoticeboardAlerts::effectiveMode($mysqli, $siteId); ?>
+    <div class="card mb-3"><div class="card-header">Noticeboard alerts</div><div class="card-body">
+        <p class="text-muted small"><?php echo htmlspecialchars(\Portal\Core\NoticeboardAlerts::modeWords($nbMode), ENT_QUOTES, 'UTF-8'); ?></p>
+        <?php foreach ($nbChoices as $nbChoice): ?>
+            <h3 class="h6 mt-2"><?php echo htmlspecialchars($nbChoice['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+            <?php echo \Portal\Core\NoticeboardAlerts::formFields($nbChoice, $nbMode, 'np-'); ?>
+        <?php endforeach; ?>
+    </div></div>
     <?php endif; ?>
 
     <button type="submit" class="btn btn-success">

@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'expenses',
     'name'        => 'Expenses',
-    'description' => 'Submit, approve, treasury, withdraw, multi-approver, PDF + CSV.',
+    'description' => 'Claim back money you have spent, and follow the claim to payment.',
     'icon'        => 'fa-solid fa-receipt',
     'color'       => '#ef4444',
     'category'    => 'finance',

@@ -76,9 +76,6 @@ $items = AssetRegister::stocktakeItems($stocktakeId, $siteId, $filterValue);
 // listLocations() call edit.php's own location select reuses.
 $locations = $isOpen === true ? AssetRegister::listLocations($siteId, true) : [];
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 // 🎨 verifyStatus → {label, badge colour, icon} — colour-blind-safe: every
@@ -130,12 +127,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('assets/stocktakes'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Stocktakes</a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <!-- 📊 Variance summary — colour-blind-safe badges (colour + text + icon
      together, never colour alone — see $verifyMeta above). -->

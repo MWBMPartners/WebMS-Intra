@@ -223,7 +223,7 @@ $remainingSeconds = $identified === true ? max(0, (int) ($_SESSION['kiosk_expire
     </div>
 
     <?php if ($flashMsg !== ''): ?>
-        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>">
+        <div class="alert alert-<?php echo htmlspecialchars($flashType, ENT_QUOTES, 'UTF-8'); ?>" role="<?php echo $flashType === 'danger' ? 'alert' : 'status'; ?>">
             <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
         </div>
     <?php endif; ?>

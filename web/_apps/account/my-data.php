@@ -52,9 +52,6 @@ if (isset($_GET['download']) === true) {
     exit();
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'My data';
@@ -62,10 +59,6 @@ $pageSection = 'account';
 $breadcrumbs = ['Dashboard' => Router::url(''), 'My Account' => Router::url('account'), 'My data' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-database me-2"></i>My data</h1>
 <p class="text-secondary">Under UK GDPR Article 15 you have the right to a copy of personal data we hold about you, and under Article 17 you can request its deletion.</p>
@@ -147,7 +140,8 @@ if ($asWorker['records'] !== [] || $asWorker['notListed'] > 0 || $asWorker['coul
 </div>
 <?php endif; ?>
 
-<div class="d-flex gap-2">
+<div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars(Router::url('account/data-export'), ENT_QUOTES, 'UTF-8'); ?>?format=print" data-printable-copy><i class="fa-solid fa-print me-1"></i>Printable copy</a>
     <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars(Router::url('account/my-data'), ENT_QUOTES, 'UTF-8'); ?>?download=1"><i class="fa-solid fa-download me-1"></i>Download as JSON</a>
     <a class="btn btn-outline-danger" href="<?php echo htmlspecialchars(Router::url('account/erasure-request'), ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-trash me-1"></i>Request erasure</a>
 </div>

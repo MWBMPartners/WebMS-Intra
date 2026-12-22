@@ -50,7 +50,7 @@ class Ical
      * @param array<int, array{
      *     uid:string, summary:string, description?:string, location?:string,
      *     startsAt:string, endsAt?:string, allDay?:bool, timezone?:string,
-     *     sequence?:int, lastModified?:string, url?:string, rrule?:string,
+     *     sequence?:int, lastModified?:string, url?:string, rrule?:string, exdates?:list<string>,
      *     geo?:array{lat:float|string, lng:float|string}, status?:string
      * }> $events
      *
@@ -154,6 +154,20 @@ class Ical
             //     patterns: FREQ + (INTERVAL) + (BYDAY) + (UNTIL|COUNT).
             if (isset($e['rrule']) === true && $e['rrule'] !== null && $e['rrule'] !== '') {
                 $lines[] = 'RRULE:' . (string) $e['rrule'];
+            }
+            // 🚫 EXDATE (#1257, B1): the days a repeat skips, one line each, as the same kind of value as DTSTART
+            //     (a date for an all-day entry; the start's own clock reading on the entry's zone otherwise). Added for a
+            //     notice's calendar file; an entry that names none is written exactly as before.
+            if (isset($e['exdates']) === true && is_array($e['exdates']) === true) {
+                foreach ($e['exdates'] as $skipped) {
+                    $day = (string) $skipped;
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $day) !== 1) {
+                        continue;
+                    }
+                    $lines[] = $allDay === true
+                        ? 'EXDATE;VALUE=DATE:' . self::clockText($day, 'Ymd')
+                        : 'EXDATE;TZID=' . self::escapeText($eventTz) . ':' . self::clockText($day, 'Ymd') . 'T' . self::clockText($startsAt, 'His');
+                }
             }
             $lines[] = 'SEQUENCE:' . (int) ($e['sequence'] ?? 0);
             if (isset($e['lastModified']) === true && $e['lastModified'] !== null) {

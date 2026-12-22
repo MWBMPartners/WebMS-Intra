@@ -422,13 +422,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $incoming    = backup_import_incoming($incomingRoot);
 $uploadLimit = backup_import_upload_limit();
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
-$pageTitle       = 'Import a Backup';
+$pageTitle       = 'Import a backup';
 $pageDescription = 'Bring a downloaded backup file back into the portal.';
 $pageSection     = 'admin';
 $breadcrumbs     = [
@@ -438,12 +435,6 @@ $breadcrumbs     = [
 ];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0"><i class="fa-solid fa-file-import me-2"></i>Import a backup</h1>

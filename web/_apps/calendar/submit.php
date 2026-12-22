@@ -25,6 +25,7 @@ use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\EventDateRange;
 use Portal\Core\EventSuggestions;
+use Portal\Core\FormKeep;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -121,6 +122,13 @@ $errorText   = $errorCodes[$errorCode] ?? '';
 //    2026). calendar/submit-save asks the same question before it saves.
 $mayUseForm = EventSuggestions::mayUseForm($mysqli, $siteId, $isLoggedIn === true ? (int) $_SESSION['user_id'] : 0, $requireCap);
 
+// 💾 What this person typed last time, if that attempt was sent back (#1263 M13).
+//    Handed back ONCE, to the same person (a visitor is account 0), in this
+//    organisation, within fifteen minutes. Read BEFORE the header so it is gone
+//    even if the page is not drawn.
+$kept = FormKeep::takeNow('suggest-event', $siteId) ?? [];
+$keptText = static fn (string $name): string => htmlspecialchars((string) ($kept[$name] ?? ''), ENT_QUOTES, 'UTF-8');
+
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 
 // 📦 The anti-robot provider's own script. Missing entirely until now, so
@@ -174,22 +182,24 @@ if ($captchaOn === true) {
         <?php endif; ?>
         <a href="<?php echo htmlspecialchars(Site::url('calendar'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Back to calendar</a>
     <?php else: ?>
-        <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/submit-save'), ENT_QUOTES, 'UTF-8'); ?>" autocomplete="off">
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('calendar/submit-save'), ENT_QUOTES, 'UTF-8'); ?>" autocomplete="off" data-portal-warn-unsaved>
+<p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
+
             <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
 
             <div class="row g-3">
                 <div class="col-md-12">
-                    <label for="eventName" class="form-label">Event title <span class="text-danger">*</span></label>
-                    <input type="text" id="eventName" name="eventName" required maxlength="255" class="form-control">
+                    <label for="eventName" class="form-label">Event title <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input type="text" id="eventName" name="eventName" required maxlength="255" class="form-control" value="<?php echo $keptText('eventName'); ?>">
                 </div>
 
                 <div class="col-md-6">
-                    <label for="startDateTime" class="form-label">Starts <span class="text-danger">*</span></label>
-                    <input type="datetime-local" id="startDateTime" name="startDateTime" required class="form-control">
+                    <label for="startDateTime" class="form-label">Starts <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                    <input type="datetime-local" id="startDateTime" name="startDateTime" required class="form-control" value="<?php echo $keptText('startDateTime'); ?>">
                 </div>
                 <div class="col-md-6">
                     <label for="endDateTime" class="form-label">Ends</label>
-                    <input type="datetime-local" id="endDateTime" name="endDateTime" class="form-control">
+                    <input type="datetime-local" id="endDateTime" name="endDateTime" class="form-control" value="<?php echo $keptText('endDateTime'); ?>">
                 </div>
 
                 <div class="col-md-6">
@@ -197,28 +207,28 @@ if ($captchaOn === true) {
                     <select id="categoryID" name="categoryID" class="form-select">
                         <option value="">— pick a category —</option>
                         <?php foreach ($categories as $c): ?>
-                            <option value="<?php echo (int) $c['categoryID']; ?>"><?php echo htmlspecialchars((string) $c['categoryName'], ENT_QUOTES, 'UTF-8'); ?></option>
+                            <option value="<?php echo (int) $c['categoryID']; ?>"<?php echo $keptText('categoryID') === (string) (int) $c['categoryID'] ? ' selected' : ''; ?>><?php echo htmlspecialchars((string) $c['categoryName'], ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="col-md-6">
                     <label for="locationName" class="form-label">Location</label>
-                    <input type="text" id="locationName" name="locationName" maxlength="255" class="form-control" placeholder="e.g. Church Hall">
+                    <input type="text" id="locationName" name="locationName" maxlength="255" class="form-control" placeholder="e.g. Church Hall" value="<?php echo $keptText('locationName'); ?>">
                 </div>
 
                 <div class="col-12">
                     <label for="description" class="form-label">Description</label>
-                    <textarea id="description" name="description" rows="6" class="form-control" placeholder="What's happening? Who's it for? Anything attendees should bring?"></textarea>
+                    <textarea id="description" name="description" rows="6" class="form-control" placeholder="What's happening? Who's it for? Anything attendees should bring?"><?php echo $keptText('description'); ?></textarea>
                 </div>
 
                 <?php if ($isLoggedIn === false): ?>
                     <div class="col-md-6">
-                        <label for="submitterName" class="form-label">Your name <span class="text-danger">*</span></label>
-                        <input type="text" id="submitterName" name="submitterName" required maxlength="120" class="form-control">
+                        <label for="submitterName" class="form-label">Your name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                        <input type="text" id="submitterName" name="submitterName" required maxlength="120" class="form-control" value="<?php echo $keptText('submitterName'); ?>">
                     </div>
                     <div class="col-md-6">
-                        <label for="submitterEmail" class="form-label">Your email <span class="text-danger">*</span></label>
-                        <input type="email" id="submitterEmail" name="submitterEmail" required maxlength="255" class="form-control">
+                        <label for="submitterEmail" class="form-label">Your email <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
+                        <input type="email" id="submitterEmail" name="submitterEmail" required maxlength="255" class="form-control" value="<?php echo $keptText('submitterEmail'); ?>">
                         <div class="form-text">We'll email you at this address once, if your event is approved, and not otherwise.</div>
                     </div>
 

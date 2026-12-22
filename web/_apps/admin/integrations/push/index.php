@@ -105,25 +105,16 @@ if ($stmt !== false) {
     }
 }
 
-$flashMsg  = $_SESSION['flash_msg']  ?? '';
-$flashType = $_SESSION['flash_type'] ?? '';
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
-$pageTitle   = 'Web Push Integration';
+$pageTitle   = 'Web push integration';
 $pageSection = 'admin';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Admin' => Site::url('admin'), 'Integrations' => Site::url('admin/integrations'), 'Web Push' => ''];
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
-
-<h1 class="mb-3"><i class="fa-solid fa-bell me-2"></i>Web Push Integration</h1>
+<h1 class="mb-3"><i class="fa-solid fa-bell me-2"></i>Web push integration</h1>
 <p class="text-secondary">
     Sends "we're live now" and service-reminder browser notifications (#322) — VAPID (RFC 8292)
     signed, end-to-end encrypted per RFC 8291. No third-party service account is required; the
@@ -174,7 +165,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                     <input type="hidden" name="action" value="generate">
                     <button type="submit" class="btn btn-primary"
-                            data-confirm="Generate a NEW VAPID key pair? Any existing subscriber (if there are any) will need to re-subscribe — this is a fresh start, not a rotation.">
+                            data-confirm="Generate a NEW VAPID key pair? Any existing subscriber (if there are any) will need to re-subscribe — this is a fresh start, not a rotation." data-confirm-destructive="true">
                         <i class="fa-solid fa-key me-1"></i>Generate new key pair
                     </button>
                 </form>

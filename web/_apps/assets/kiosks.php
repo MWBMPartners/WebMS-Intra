@@ -68,9 +68,6 @@ $newToken      = (string) ($_SESSION['kiosk_new_token'] ?? '');
 $newTokenLabel = (string) ($_SESSION['kiosk_new_token_label'] ?? '');
 unset($_SESSION['kiosk_new_token'], $_SESSION['kiosk_new_token_label']);
 
-$flashMsg  = (string) ($_SESSION['flash_msg']  ?? '');
-$flashType = (string) ($_SESSION['flash_type'] ?? '');
-unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 
 $csrf = Auth::csrfToken();
 
@@ -95,12 +92,6 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('assets'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Asset Tracker</a>
 </div>
-
-<?php if ($flashMsg !== ''): ?>
-    <div class="alert alert-<?php echo htmlspecialchars($flashType !== '' ? $flashType : 'info', ENT_QUOTES, 'UTF-8'); ?>">
-        <?php echo htmlspecialchars($flashMsg, ENT_QUOTES, 'UTF-8'); ?>
-    </div>
-<?php endif; ?>
 
 <?php if ($newToken !== ''): ?>
     <!-- 🎁 One-shot token reveal — see file header. Never rendered again

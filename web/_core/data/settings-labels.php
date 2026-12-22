@@ -200,7 +200,7 @@ $apiAreas = [
     'leadership'      => ['leadership roles', ['assign' => 'give people', 'list' => 'read the list of', 'unassign' => 'remove people from']],
     'livechat'        => ['livestream chat', ['list' => 'read messages in', 'moderate' => 'moderate', 'prompt-publish' => 'publish prompts in', 'prompts' => 'read prompts in', 'send' => 'send messages to']],
     'livestream'      => ['the livestream', ['ping' => 'count viewers of']],
-    'noticeboard'     => ['the noticeboard', ['list' => 'read posters on', 'qr' => 'get QR codes for', 'save' => 'save changes to', 'upload' => 'upload posters to']],
+    'noticeboard'     => ['the noticeboard', ['list' => 'read posters on', 'qr' => 'get QR codes for', 'save' => 'save changes to', 'count' => 'count looks at notices on', 'upload' => 'upload posters to']],
     'prayer-requests' => ['prayer requests', ['create' => 'submit', 'list' => 'read the list of', 'moderate' => 'moderate']],
     'push'            => ['push notifications', ['subscribe' => 'sign a device up for', 'unsubscribe' => 'sign a device out of']],
     'service-plans'   => ['service plans', ['hymn-search' => 'search for hymns for']],
@@ -480,6 +480,14 @@ $s += [
     'newsletter.trackOpens'        => ['Count newsletter opens', 'Whether the portal tries to count how many people open a newsletter (1 is on, 0 is off).'],
 
     'noticeboard.foyer.permitted' => ['Foyer screen: what organisations may show', 'The widest choice of posters an organisation may put on its foyer screen; "public" means public posters only.'],
+    'noticeboard.alertMode' => ['Noticeboard: when new-notice alerts go out', '"A" holds the pop-up between 9 pm and 8 am and sends the weekly e-mail on Monday at 7 am; "B" sends the pop-up at once and the weekly e-mail on Friday afternoon; "C" is like A but each member chooses their e-mail day. Members only get alerts they switched on themselves.'],
+    'noticeboard.alertModeLocked' => ['Noticeboard: installation chooses the alert timing', '1 means this installation\'s alert timing is used and an organisation cannot choose its own; 0 lets each organisation choose.'],
+    'noticeboard.suggestRule' => ['Noticeboard: who may suggest a notice', '"nobody" (the default), "permission" (only people holding the suggest permission, and administrators) or "members" (every member who can see the board). Managers approve or send back each suggestion. The stricter of this and the installation\'s limit applies.'],
+    'noticeboard.suggestRuleLimit' => ['Noticeboard: loosest suggestion rule an organisation may choose', 'The loosest rule an organisation may choose for who may suggest notices; "members" lets organisations choose any of the three.'],
+    'noticeboard.autoEventsAllowed' => ['Noticeboard: automatic event notices allowed', 'Whether a board may be set to carry upcoming calendar events by itself. 1 allows it, 0 does not. An organisation may only choose the same or stricter.'],
+    'noticeboard.eventCardMode' => ['Noticeboard: events without a poster', '"generated" makes a plain card (name, date, time, place) for an event that has no poster or video; "needs-poster" only sends events that have one.'],
+    'noticeboard.sendEventRuleLimit' => ['Noticeboard: loosest rule an organisation may choose for sending events', '"event-editor" (the default) lets organisations choose any of the three rules; "manager-of-both" or "administrator" stops them choosing anything looser. The stricter of this and the organisation\'s own choice applies.'],
+    'noticeboard.sendEventRule' => ['Noticeboard: who may send an event to a board', '"manager-of-both" (the default) needs a manager of the event and of the board, "event-editor" lets anybody who can edit the event, "administrator" is administrators only. The stricter of the installation and the organisation applies.'],
     'noticeboard.foyer.shows'     => ['Foyer screen: what it shows', 'Which posters appear on the foyer screen; "public" means public posters only.'],
     'noticeboard.upload.maxBytes' => ['Largest poster', 'The largest poster file that may be uploaded, in bytes (15728640 is 15 MB).'],
 
@@ -626,6 +634,8 @@ $s += [
     'reports.builder.pageSize' => ['Report rows per page', 'How many rows of a report are shown on one page.'],
 
     'resources.default_buffer' => ['Gap between bookings', 'The number of minutes suggested between one booking and the next when a new room or resource is set up.'],
+    'resources.dayList.mode' => ['Booking form: widest day list', 'What the room-booking form may show about a day\'s bookings: "times" (the default), "title" (times and what each is for) or "who" (times and who booked). It is only a ceiling: the widest any organisation may choose. An organisation that has chosen nothing still shows times only. Set it on Resources, Manage.'],
+    'resources.dayList.orgMode' => ['Booking form: this organisation\'s own day list', 'An organisation may choose the same as the installation\'s widest setting or narrower, never wider. Empty means taken times only: the installation\'s setting is a ceiling, not a default.'],
     'resources.lookahead_days' => ['Show bookings this far ahead', 'How many days of future bookings are shown for a room or resource.'],
 
     'rota.allow_open_swap'          => ['Open swap requests', 'Whether somebody may offer a duty to anybody, and not only to one named person (1 is yes).'],

@@ -107,7 +107,10 @@
         }
         target.classList.add('portal-tour-highlight');
         state.highlightEl = target;
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // F13 (#1263): no smooth scrolling for somebody whose device asks for less movement.
+        var reduceMotion = typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches === true;
+        target.scrollIntoView({ behavior: reduceMotion === true ? 'auto' : 'smooth', block: 'center' });
     }
 
     function render() {

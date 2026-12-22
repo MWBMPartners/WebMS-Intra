@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const PDS_EXPECTED_CHECKS = 387; // #880 adds C14b-C14f and P23b to the 381 below; #882 (D-129) and #898 add N01-N21, H06, PN1-PN18 to the 341 below; #895 (D-121) adds Q01-Q15 and PQ1-PQ17 to the 309 below; 170 in P4a; #493 P4b adds J01-J11, W01-W04, T10 and PJ1-PJ11; P4c adds V01-V19, VP01-VP16, T11, PV01-PV14, (round 1) T12 and PV15-PV18, and (round 2) PV19-PV20; P4d adds U01-U25 and PU01-PU18, and (round 1) U16b, U19b, U21b, U24b and PU19-PU23, U20 replaced; (round 2) U26 and U27, every sentence from doorReachWords(); (round 3) U28; (round 4) U28 with seven states
+const PDS_EXPECTED_CHECKS = 399; // #1257 adds NT01-NT12 to the 387 below; #880 adds C14b-C14f and P23b to the 381 below; #882 (D-129) and #898 add N01-N21, H06, PN1-PN18 to the 341 below; #895 (D-121) adds Q01-Q15 and PQ1-PQ17 to the 309 below; 170 in P4a; #493 P4b adds J01-J11, W01-W04, T10 and PJ1-PJ11; P4c adds V01-V19, VP01-VP16, T11, PV01-PV14, (round 1) T12 and PV15-PV18, and (round 2) PV19-PV20; P4d adds U01-U25 and PU01-PU18, and (round 1) U16b, U19b, U21b, U24b and PU19-PU23, U20 replaced; (round 2) U26 and U27, every sentence from doorReachWords(); (round 3) U28; (round 4) U28 with seven states
 
 $sep  = DIRECTORY_SEPARATOR;
 $repo = dirname(__DIR__);
@@ -1697,13 +1697,24 @@ $scnQLogs = static function () use ($db, $siteA, $siteB, $siteC, $hostC, $nameTe
     $refused = $cardAs('instroot', 'public_host_approve', ['site' => (string) $siteB, 'host' => $third]);
     $db->query("UPDATE `tblPublicHosts` SET `hostName` = '{$hostC}', `approvedAtUtc` = UTC_TIMESTAMP() WHERE `siteID` = {$siteC}");
     $qPutBack();
-    /** What an ordinary administrator's EXPORT of their own activity log holds (the link on the page carries its token). */
+    /**
+     * What an ordinary administrator's EXPORT of their own activity log holds. Since d9bd24a the export is a POST form
+     * (data-activity-export) whose hidden fields carry the filters and the form token, so the fields are read from the page.
+     */
     $export = static function (string $role) use ($http, $people): string {
         $page = $http('GET', '/admin/activity', ['jar' => $people[$role]['jar']])['body'];
-        if (preg_match('#activity/export\?csrf_token=([0-9A-Za-z]+)#', $page, $m) !== 1) {
-            return 'no export link';
+        if (preg_match('#<form[^>]*data-activity-export.*?</form>#s', $page, $f) !== 1) {
+            return 'no export form';
         }
-        $r = $http('GET', '/admin/activity/export?csrf_token=' . $m[1], ['jar' => $people[$role]['jar']]);
+        preg_match_all('#<input type="hidden" name="([^"]*)" value="([^"]*)">#', $f[0], $m, PREG_SET_ORDER);
+        $fields = [];
+        foreach ($m as $one) {
+            $fields[$one[1]] = html_entity_decode($one[2], ENT_QUOTES, 'UTF-8');
+        }
+        if (isset($fields['csrf_token']) === false) {
+            return 'no export token';
+        }
+        $r = $http('POST', '/admin/activity/export', ['jar' => $people[$role]['jar'], 'post' => $fields]);
         return $r['status'] === 200 ? $r['body'] : 'export answered ' . $r['status'];
     };
     $aLog    = $http('GET', '/admin/activity', ['jar' => $people['tester']['jar']])['body'];
@@ -2030,6 +2041,197 @@ check('C16 the moment its poster is unticked, the media stops answering and the 
     [$refusals['media the moment its poster is unticked']['status'], in_array('PDS poster shown', $titles($feedA('posters.json'), 'posters') ?? [], true)], [404, false]);
 $db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = {$pShown}");
 check('C17 ticked again, it answers again', $feedA('media/' . $upA)['status'], 200);
+
+// ── NT. One notice's own page (#1257): what a shared public link opens ───────
+$noticePage = static fn (string $n, array $opt = []) => $http('GET', '/w/' . (string) $doorName($siteA) . '/notice/' . $n, $opt);
+$nt  = $noticePage((string) $pShown);
+$ntDom = static function (string $html): array {
+    preg_match_all('/<meta (?:property|name)="([^"]+)" content="([^"]*)">/', $html, $m, PREG_SET_ORDER);
+    $out = [];
+    foreach ($m as $one) {
+        $out[$one[1]] = html_entity_decode($one[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+    return $out;
+};
+$ntMeta = $ntDom($nt['body']);
+check('NT01 a ticked, in-date notice answers 200 HTML with its title and the organisation in <title>',
+    [$nt['status'], str_contains($nt['headers']['content-type'] ?? '', 'text/html'),
+     str_contains($nt['body'], '<title>PDS poster shown')], [200, true, true]);
+check('NT02 it carries og:type article, og:title, og:description with the day in words, and a description tag',
+    [$ntMeta['og:type'] ?? null, $ntMeta['og:title'] ?? null, str_contains($ntMeta['og:description'] ?? '', 'Every Tuesday'),
+     ($ntMeta['description'] ?? '') === ($ntMeta['og:description'] ?? 'x')],
+    ['article', 'PDS poster shown', true, true]);
+$ntImage = $ntMeta['og:image'] ?? '';
+check('NT03 og:image is the door\'s own media address for this notice\'s picture, never an outside picture',
+    $ntImage, 'https://' . $hostA . '/media/' . $upA);
+$ntOutside = $noticePage((string) $pOutside);
+check('NT04 a notice whose picture is on an outside host has NO og:image (the preview service would be told that host)',
+    [$ntOutside['status'], array_key_exists('og:image', $ntDom($ntOutside['body']))], [200, false]);
+$ntCanonical = preg_match('/<link rel="canonical" href="([^"]*)">/', $nt['body'], $cm) === 1 ? html_entity_decode($cm[1]) : '';
+check('NT05 og:url and the canonical address are the door\'s own public address for THIS notice (built from the stored address, never the host the request named)',
+    [$ntCanonical, $ntMeta['og:url'] ?? ''], ['https://' . $hostA . '/notice/' . $pShown, 'https://' . $hostA . '/notice/' . $pShown]);
+$ntCsp = (string) ($nt['headers']['content-security-policy'] ?? '');
+preg_match('#<style>(.*?)</style>#s', $nt['body'], $sm);
+check('NT06 the content rule allows the page\'s style by the hash of the stylesheet really sent, forbids every frame, and the page is never framed',
+    [str_contains($ntCsp, "style-src 'sha256-" . base64_encode(hash('sha256', $sm[1] ?? '', true)) . "'"),
+     str_contains($ntCsp, "frame-ancestors 'none'"), $nt['headers']['x-frame-options'] ?? '', str_contains($nt['body'], '<iframe')],
+    [true, true, 'DENY', false]);
+$ntFramed = $feedA('page.html?show=posters');
+preg_match('#<style>(.*?)</style>#s', $ntFramed['body'], $fm);
+check('NT07 the notice page\'s stylesheet is the door\'s own page stylesheet plus its own rules (the framed page\'s text is its start), and is not empty',
+    [($fm[1] ?? '') !== '' && str_starts_with($sm[1] ?? '', $fm[1] ?? '-'), strlen($sm[1] ?? '') > strlen($fm[1] ?? '')], [true, true]);
+// ── NT-B1. A public notice's calendar file, its PDF link, its feed fields and its order (#1257, batch B1; D-279, D-280) ──
+$icsOf = static fn (string $n) => $feedA('notice/' . $n . '/calendar.ics');
+$pdfOf = static fn (string $n) => $feedA('notice/' . $n . '/' . 'notice.pdf');
+$ib1 = $icsOf((string) $pShown);
+check('NTB01 a public repeating notice gives a calendar file as an attachment, with its weekly rule on Tuesday',
+    [$ib1['status'], str_contains($ib1['headers']['content-type'] ?? '', 'text/calendar'), str_contains($ib1['headers']['content-disposition'] ?? '', 'attachment'),
+     str_contains($ib1['body'], 'RRULE:FREQ=WEEKLY'), str_contains($ib1['body'], 'BYDAY=TU')], [200, true, true, true, true]);
+$ib2 = $icsOf((string) $pOutside);
+check('NTB02 a one-off public notice gives a file with its date and no repeat rule', [$ib2['status'], str_contains($ib2['body'], 'DTSTART'), str_contains($ib2['body'], 'RRULE')], [200, true, false]);
+$ntbWant = $signature($icsOf('999999999'));
+$ntbShapes = ['unticked' => $pUnticked, 'deleted' => $pDeleted, 'outside its dates' => $pUntil, "another organisation's" => $pB, 'zero' => '0', 'letters' => $pShown . 'x'];
+$ntbGot = [];
+foreach ($ntbShapes as $why => $n) {
+    $ntbGot[$why] = $signature($icsOf((string) $n)) === $ntbWant;
+}
+check('NTB03 the calendar file of a notice that is not public here (unticked, deleted, outside its dates, another organisation\'s, malformed) is the door\'s one identical 404',
+    array_values(array_unique($ntbGot)), [true]);
+$ntbPdfWant = $signature($pdfOf('999999999'));
+$ntbPdfGot = [];
+foreach ($ntbShapes as $why => $n) {
+    $ntbPdfGot[$why] = $signature($pdfOf((string) $n)) === $ntbPdfWant;
+}
+check('NTB04 the same for the PDF address (the PDF itself needs dompdf, which this test does not carry; tools/noticeboard-ics-pdf-selftest.php makes real PDFs)',
+    [array_values(array_unique($ntbPdfGot)), $pdfOf('999999999')['status']], [[true], 404]);
+check('NTB05 a file name after another notice\'s number, or an unknown file name, is that same 404',
+    [$signature($feedA('notice/' . $pShown . '/other.ics')) === $ntbWant, $signature($feedA('notice/' . $pShown . '/calendar.ics/x')) === $ntbWant], [true, true]);
+$ntbPage = $noticePage((string) $pShown);
+check('NTB06 the notice page offers the calendar file, opens downloads in a new tab (the page is sandboxed), and its print rules are in the stylesheet the content rule hashes',
+    [str_contains($ntbPage['body'], '/calendar.ics'), str_contains($ntbPage['body'], 'target="_blank"'), str_contains($sm[1] ?? '', '@media print'), str_contains($sm[1] ?? '', 'size:A4 portrait')],
+    [true, true, true, true]);
+// The page says how to print (a visible sentence, hidden when printed) and offers no PDF link where dompdf is not uploaded
+// (this test's copy of the portal has none: the link would answer 404).
+check('NTB06a the notice page tells a visitor how to print, in a sentence the print rules hide',
+    [str_contains($ntbPage['body'], 'class="door__printhint"'), str_contains($ntbPage['body'], 'Ctrl+P'), str_contains($ntbPage['body'], 'Cmd+P'),
+     preg_match('/@media print\{[^}]*\}.*\.door__printhint\{display:none;\}/s', (string) ($sm[1] ?? '')) === 1],
+    [true, true, true, true]);
+check('NTB06b where dompdf is not uploaded the page offers no PDF link (it would only answer 404), and still offers the calendar file',
+    [str_contains($ntbPage['body'], 'notice.pdf'), str_contains($ntbPage['body'], 'Download as a PDF'), str_contains($ntbPage['body'], '/calendar.ics')], [false, false, true]);
+// ── NT-B3. Looks at a public notice are counted as daily totals and nothing else (#1257, batch B3; D-279) ──
+$ntcTotal = static function (int $poster, string $kind) use ($db): int {
+    return (int) ($db->query("SELECT COALESCE(SUM(`total`), 0) AS n FROM `tblNoticeboardCounts` WHERE `posterID` = {$poster} AND `kind` = '" . $db->real_escape_string($kind) . "'")->fetch_assoc()['n'] ?? 0);
+};
+$ntcBefore = ['page' => $ntcTotal((int) $pShown, 'page'), 'scan' => $ntcTotal((int) $pShown, 'scan'), 'ics' => $ntcTotal((int) $pShown, 'ics')];
+$noticePage((string) $pShown);
+check('NTC01 opening a public notice page counts one page view, not a scan', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [1, 0]);
+$noticePage((string) $pShown . '?via=qr');
+check('NTC02 the same page opened with the QR mark counts one scan, not a page view', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [1, 1]);
+$noticePage((string) $pShown . '?via=other');
+check('NTC03 any other value of the mark is an ordinary page view', $ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], 2);
+$icsOf((string) $pShown);
+check('NTC04 downloading its calendar file counts one calendar download', $ntcTotal((int) $pShown, 'ics') - $ntcBefore['ics'], 1);
+$http('HEAD', '/w/' . (string) $doorName($siteA) . '/notice/' . (string) $pShown);
+check('NTC05 a HEAD request (a link checker, a chat preview) counts nothing', [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], $ntcTotal((int) $pShown, 'scan') - $ntcBefore['scan']], [2, 1]);
+// A page address asked with an array for the mark (`?via[]=x`) is an ordinary page view and writes nothing to the error log.
+$ntcLogBefore = is_file($child . $sep . 'php-errors.log') === true ? (string) file_get_contents($child . $sep . 'php-errors.log') : '';
+$noticePage((string) $pShown . '?via[]=x');
+$ntcLogAfter = is_file($child . $sep . 'php-errors.log') === true ? (string) file_get_contents($child . $sep . 'php-errors.log') : '';
+check('NTC05b an array for the mark is an ordinary page view and logs no PHP warning (the mark is read only when it is a string)',
+    [$ntcTotal((int) $pShown, 'page') - $ntcBefore['page'], substr($ntcLogAfter, strlen($ntcLogBefore)) === '' || preg_match('/Array to string|Warning|Notice/', substr($ntcLogAfter, strlen($ntcLogBefore))) !== 1], [3, true]);
+$ntcOther = $ntcTotal((int) $pUnticked, 'page') + $ntcTotal((int) $pDeleted, 'page') + $ntcTotal((int) $pB, 'page');
+$noticePage((string) $pUnticked); $noticePage((string) $pDeleted); $noticePage((string) $pB);
+check('NTC06 a notice that is not public here (unticked, removed, another organisation\'s) counts nothing', $ntcTotal((int) $pUnticked, 'page') + $ntcTotal((int) $pDeleted, 'page') + $ntcTotal((int) $pB, 'page'), $ntcOther);
+$ntcWho = $db->query("SELECT COUNT(*) AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblNoticeboardCounts' AND COLUMN_NAME NOT IN ('siteID','posterID','day','kind','total')")->fetch_assoc();
+check('NTC07 the counts table still holds no column besides the organisation, notice, day, kind and total', (int) $ntcWho['c'], 0);
+// A TEST COPY's door must not add to the live totals (a tester's looks are not the congregation's): on alpha, with a signed-in tester
+// (the only way in), the page, a scan and the calendar file leave every total exactly as it was.
+$channel = 'alpha';
+$startServer();
+$waitForServer();
+$ntcJarT = $signIn('tester');
+$ntcCookie = ['cookie' => $cookieOf($ntcJarT)];
+$ntcMark = ['page' => $ntcTotal((int) $pShown, 'page'), 'scan' => $ntcTotal((int) $pShown, 'scan'), 'ics' => $ntcTotal((int) $pShown, 'ics')];
+$ntcT1 = $noticePage((string) $pShown, $ntcCookie);
+$ntcT2 = $noticePage((string) $pShown . '?via=qr', $ntcCookie);
+$ntcT3 = $feedA('notice/' . (string) $pShown . '/calendar.ics', $ntcCookie);
+check('NTC08 on a test copy a tester IS served the notice page and the calendar file (so the next check is not vacuous)', [$ntcT1['status'], $ntcT2['status'], $ntcT3['status']], [200, 200, 200]);
+check('NTC09 ...and none of those looks changed any live total (page, scan or calendar download)',
+    [$ntcTotal((int) $pShown, 'page') - $ntcMark['page'], $ntcTotal((int) $pShown, 'scan') - $ntcMark['scan'], $ntcTotal((int) $pShown, 'ics') - $ntcMark['ics']], [0, 0, 0]);
+$channel = 'prod';
+$startServer();
+$waitForServer();
+$noticePage((string) $pShown);
+check('NTC10 back on the live channel the same page counts again (the test copy rule, not a broken counter, held it back)', $ntcTotal((int) $pShown, 'page') - $ntcMark['page'], 1);
+// One visitor address may ask for only so many PDFs: the portal's own limiter, refused before the notice is looked up so the
+// answer says nothing about which notices exist. Six that reach a notice number were asked above (NTB04); the calendar file is not limited.
+$ntbStatuses = [];
+$ntbLast = null;
+for ($i = 0; $i < 20; $i++) {
+    $ntbLast = $pdfOf($i % 2 === 0 ? (string) $pShown : '999999999');
+    $ntbStatuses[] = $ntbLast['status'];
+}
+$ntbFirst429 = array_search(429, $ntbStatuses, true);
+check('NTB04a after about twenty PDF requests from one address the door answers 429 with a wait, and before that the usual 404',
+    [$ntbFirst429 !== false && $ntbFirst429 >= 12 && $ntbFirst429 <= 16, array_unique(array_slice($ntbStatuses, 0, (int) $ntbFirst429)), (int) ($ntbLast['headers']['retry-after'] ?? 0) >= 1],
+    [true, [404], true]);
+$ntbA = $pdfOf((string) $pShown);
+$ntbB = $pdfOf('999999999');
+check('NTB04b the refusal is the same for a notice that exists and one that does not, and the calendar file is still served',
+    [$ntbA['status'], $ntbB['status'], $ntbA['body'] === $ntbB['body'] && $ntbA['body'] === "Too many requests. Please wait a few minutes and try again.\n", $icsOf((string) $pShown)['status']], [429, 429, true, 200]);
+$ntbFeed = json_decode($feedA('posters.json')['body'], true)['posters'] ?? [];
+$ntbShown = null;
+foreach ($ntbFeed as $one) {
+    if (($one['title'] ?? '') === 'PDS poster shown') { $ntbShown = $one; }
+}
+check('NTB07 each poster in the feed names its notice page, and carries altText and details keys (empty here)',
+    [is_string($ntbShown['page'] ?? null) && str_ends_with((string) $ntbShown['page'], '/notice/' . $pShown), array_key_exists('altText', $ntbShown ?? []), array_key_exists('details', $ntbShown ?? []), is_string($ntbShown['whenLabel'] ?? null)],
+    [true, true, true, true]);
+// The soonest date comes first, AFTER the live rule and before the limit.
+$ntbLate  = $makePoster('PDS order late', $siteA, ['scheduleType' => 'once', 'eventDate' => (new DateTimeImmutable('today', new DateTimeZone('UTC')))->modify('+20 days')->format('Y-m-d'), 'eventTime' => '09:00:00']);
+$ntbSoon  = $makePoster('PDS order soon', $siteA, ['scheduleType' => 'once', 'eventDate' => (new DateTimeImmutable('today', new DateTimeZone('UTC')))->modify('+2 days')->format('Y-m-d'), 'eventTime' => '09:00:00']);
+$ntbTitles = array_values(array_filter(array_map(static fn ($o) => (string) ($o['title'] ?? ''), json_decode($feedA('posters.json')['body'], true)['posters'] ?? []), static fn ($t) => str_starts_with($t, 'PDS order ')));
+check('NTB08 two notices made in the wrong order come out soonest-first in the feed', $ntbTitles, ['PDS order soon', 'PDS order late']);
+$ntbOne = array_map(static fn ($o) => (string) ($o['title'] ?? ''), json_decode($feedA('posters.json?limit=1')['body'], true)['posters'] ?? []);
+check('NTB09 with limit=1 the notice kept is the one soonest by date, not the first one stored', [count($ntbOne), in_array('PDS order late', $ntbOne, true)], [1, false]);
+$db->query("UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1 WHERE `posterID` IN ({$ntbLate}, {$ntbSoon})");
+
+// Every way of not being a public notice of THIS organisation is the SAME answer.
+$ntRefusalWant = $signature($noticePage('999999999'));
+$ntShapes = [
+    'no such number'        => '999999999',
+    'unticked'              => (string) $pUnticked,
+    'deleted'               => (string) $pDeleted,
+    'outside its dates'     => (string) $pUntil,
+    'another organisation\'s' => (string) $pB,
+    'zero'                  => '0',
+    'leading zero'          => '0' . $pShown,
+    'ten digits'            => '1234567890',
+    'letters after'         => $pShown . 'x',
+    'empty'                 => '',
+    'a path after'          => $pShown . '/x',
+    'a minus'               => '-' . $pShown,
+];
+$ntGot = [];
+foreach ($ntShapes as $why => $n) {
+    $r = $noticePage($n);
+    $ntGot[$why] = [$r['status'], $signature($r) === $ntRefusalWant];
+}
+check('NT08 no number, an unticked, deleted, out-of-date or another organisation\'s notice, and every malformed number: the identical 404, byte for byte',
+    $ntGot, array_map(static fn (string $n): array => [404, true], $ntShapes));
+$db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 0 WHERE `posterID` = {$pShown}");
+$ntUnticked = $noticePage((string) $pShown);
+$db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = {$pShown}");
+check('NT09 the moment a notice is unticked its page is the same 404 (and ticked again it answers again)',
+    [$signature($ntUnticked) === $ntRefusalWant, $noticePage((string) $pShown)['status']], [true, 200]);
+check('NT10 B\'s name never shows A\'s notice, and A\'s name never shows B\'s',
+    [$signature($http('GET', '/w/' . $nameB . '/notice/' . $pShown)) === $ntRefusalWant,
+     $http('GET', '/w/' . $nameB . '/notice/' . $pB)['status']], [true, 200]);
+check('NT11 a wrong method is the same 404',
+    $signature($http('POST', '/w/' . (string) $doorName($siteA) . '/notice/' . $pShown)) === $ntRefusalWant, true);
+$ntBody = $nt['body'];
+check('NT12 the page writes nothing but the notice and the organisation: no number of a person, no member link, no script',
+    [str_contains($ntBody, '<script'), str_contains($ntBody, 'noticeboard?notice='), str_contains($ntBody, 'userID')], [false, false, false]);
 $allDayShown = static function () use ($setEv, $eAllDayToday, $eAllDayPast, $titles, $feedA): array {
     $setEv($eAllDayToday, ['showOnWebsite' => '1']);
     $setEv($eAllDayPast, ['showOnWebsite' => '1']);
@@ -2051,6 +2253,105 @@ check('C19 markup and quotes inside a value are written as \\u escapes: no live 
             return null;
         })()],
     [false, false, false, false, '<b>"Tom & Jerry\'s"</b></script>']);
+
+// =============================================================================
+echo "PB. One door, one board at a time (#1257, P5 and P6)\n";
+// =============================================================================
+$pbDefault = (int) ($db->query("SELECT `boardID` FROM `tblNoticeboards` WHERE `siteID` = {$siteA} AND `isDefault` = 1")->fetch_assoc()['boardID'] ?? 0);
+$pbMake = static function (string $name, string $audience, int $onDoor, int $archived = 0, string $kind = 'board') use ($db, $siteA): int {
+    $db->query("INSERT INTO `tblNoticeboards` (`siteID`, `name`, `kind`, `audience`, `onPublicDoor`, `isArchived`) VALUES ({$siteA}, '" . $db->real_escape_string($name) . "', '{$kind}', '{$audience}', {$onDoor}, {$archived})");
+    return (int) $db->insert_id;
+};
+$pbOn      = $pbMake('PDS on the door', 'members', 1);
+$pbOff     = $pbMake('PDS off the door', 'members', 0);
+$pbPrivate = $pbMake('PDS private', 'managers', 1);
+$pbGone    = $pbMake('PDS gone', 'members', 1, 1);
+$pbCombined = $pbMake('PDS combined', 'members', 0, 0, 'aggregate');
+$pbPoster = static function (string $title, int $board, array $set = []) use ($makePoster, $db): int {
+    $id = $makePoster($title, 1, $set);
+    $db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = {$board} WHERE `posterID` = {$id}");
+    return $id;
+};
+$pbA = $pbPoster('PDS pb on door', $pbOn);
+$pbB = $pbPoster('PDS pb off door', $pbOff);
+$pbC = $pbPoster('PDS pb private', $pbPrivate);
+$pbD = $pbPoster('PDS pb archived', $pbGone);
+$pbE = $pbPoster('PDS pb shared on door', $pbOn);
+$db->query("UPDATE `tblNoticeboardPosters` SET `sharedOut` = 1 WHERE `posterID` IN ({$pbA}, {$pbE})");
+$pbTitles = static fn (array $r): array => array_values(array_filter($titles($r, 'posters') ?? [], static fn (string $x): bool => str_starts_with($x, 'PDS pb ')));
+$noBoard = $feedA('posters.json');
+check('PB01 the feed for "no board" is the DEFAULT board\'s (so pasted snippets keep working), and shows nothing of the other boards',
+    $pbTitles($noBoard), []);
+$one = $feedA('posters.json?board=' . $pbOn);
+check('PB02 ?board=N gives only that board\'s public notices', $pbTitles($one), ['PDS pb on door', 'PDS pb shared on door']);
+$capture('posters', 'a-board', $one);
+$oj = json_decode($one['body'], true);
+$pbAccent = static fn (array $r): mixed => (json_decode($r['body'], true)['board'] ?? ['accent' => 'no board object'])['accent'];
+check('PB03 the answer names its board and (none chosen) no accent; the format version is unchanged',
+    [$oj['board'] ?? null, $oj['version'] ?? null], [['name' => 'PDS on the door', 'accent' => null], json_decode($noBoard['body'], true)['version'] ?? null]);
+$refusals = [];
+foreach (['off the door' => (string) $pbOff, 'private' => (string) $pbPrivate, 'archived' => (string) $pbGone, 'another organisation' => '999999999',
+          'not a number' => 'abc', 'a combined board' => (string) $pbCombined, 'a list' => '1,2'] as $label => $raw) {
+    $r = $feedA('posters.json?board=' . rawurlencode($raw));
+    $refusals[$label] = [$r['status'], md5($r['body']), $r['headers']['content-type'] ?? ''];
+}
+check('PB04 every way of naming a board the door will not show answers the SAME 404, byte for byte', [count(array_unique(array_map('json_encode', $refusals))), array_values(array_unique(array_column($refusals, 0)))], [1, [404]]);
+$pg = $feedA('page.html?show=posters&board=' . $pbOff);
+check('PB05 the framed page for such a board is the same 404 as the feed\'s', [$pg['status'], md5($pg['body'])], [$refusals['off the door'][0], $refusals['off the door'][1]]);
+$pgOk = $feedA('page.html?show=posters&board=' . $pbOn);
+check('PB06 the framed page for a door board answers 200 and holds only that board\'s notices', [$pgOk['status'], str_contains($pgOk['body'], 'PDS pb on door'), str_contains($pgOk['body'], 'PDS pb off door')], [200, true, false]);
+// A notice of a board that is off the door has no public page and no public picture.
+check('PB07 the notice page of a notice on a board that is off the door is a 404', $feedA('notice/' . $pbB)['status'], 404);
+check('PB08 and so is that of a private-board or archived-board notice', [$feedA('notice/' . $pbC)['status'], $feedA('notice/' . $pbD)['status']], [404, 404]);
+check('PB09 a notice on a door board has a page', $feedA('notice/' . $pbA)['status'], 200);
+// Colours: the accent is used only when it reads on both a light and a dark page; the content rule hashes the CSS really sent.
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = '#2f7fd0' WHERE `boardID` = {$pbOn}");
+$ac = $feedA('posters.json?board=' . $pbOn);
+check('PB10 a readable accent is offered in the feed', $pbAccent($ac), '#2f7fd0');
+$acPage = $feedA('page.html?show=posters&board=' . $pbOn);
+preg_match('#<style>(.*?)</style>#s', $acPage['body'], $sm2);
+check('PB11 the page\'s content rule allows the style by the hash of the CSS really sent, accent and all', [str_contains($sm2[1] ?? '', '--door-accent:#2f7fd0'), str_contains((string) ($acPage['headers']['content-security-policy'] ?? ''), "style-src 'sha256-" . base64_encode(hash('sha256', $sm2[1] ?? '', true)) . "'")], [true, true]);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = '#f5f5f5' WHERE `boardID` = {$pbOn}");
+check('PB12 an accent too light for a white page is not offered', $pbAccent($feedA('posters.json?board=' . $pbOn)), null);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = 'red' WHERE `boardID` = {$pbOn}");
+$hostile = $feedA('page.html?show=posters&board=' . $pbOn);
+check('PB13 a hostile stored value reaches neither the feed nor the page', [$pbAccent($feedA('posters.json?board=' . $pbOn)), str_contains($hostile['body'], '--door-accent:red')], [null, false]);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = NULL WHERE `boardID` = {$pbOn}");
+// The notice's own page wears its own board's accent.
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = '#2f7fd0' WHERE `boardID` = {$pbOn}");
+$np = $feedA('notice/' . $pbA);
+preg_match('#<style>(.*?)</style>#s', $np['body'], $sm3);
+check('PB14 a notice page is in its own board\'s accent and its content rule matches its CSS', [str_contains($sm3[1] ?? '', '--door-accent:#2f7fd0'), str_contains((string) ($np['headers']['content-security-policy'] ?? ''), "style-src 'sha256-" . base64_encode(hash('sha256', $sm3[1] ?? '', true)) . "'")], [true, true]);
+$db->query("UPDATE `tblNoticeboards` SET `colourAccent` = NULL WHERE `boardID` = {$pbOn}");
+// A combined board is not a door board, but a notice shared INTO one is shown only if its own board is on the door.
+$db->query("UPDATE `tblNoticeboardPosters` SET `sharedOut` = 1 WHERE `posterID` IN ({$pbB}, {$pbC}, {$pbD})");
+check('PB15 a combined board that is OFF the door is refused like any other', $feedA('posters.json?board=' . $pbCombined)['status'], 404);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 1 WHERE `boardID` = {$pbCombined}");
+check('PB16 a combined board that is on the door shows a shared notice only if its OWN board is on the door too (not off-door, private or archived ones)',
+    $pbTitles($feedA('posters.json?board=' . $pbCombined)), ['PDS pb on door', 'PDS pb shared on door']);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = {$pbCombined}");
+// show=both with NO board named, while the default board is off the door: the events still show, with an empty notices part.
+$pbDefaultWas = (int) ($db->query("SELECT `onPublicDoor` FROM `tblNoticeboards` WHERE `boardID` = {$pbDefault}")->fetch_assoc()['onPublicDoor'] ?? 0);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = 0 WHERE `boardID` = {$pbDefault}");
+$bothDefault = $feedA('page.html?show=both');
+check('PB16b show=both with no board named and the default board off the door still answers 200, events shown, notices part empty',
+    [$bothDefault['status'], str_contains($bothDefault['body'], 'data-door-part="events"'), str_contains($bothDefault['body'], 'Nothing on the noticeboard just now.')], [200, true, true]);
+check('PB16c ...but an explicitly named bad board, or show=posters, is still the door\'s 404',
+    [$feedA('page.html?show=both&board=' . $pbOff)['status'], $feedA('page.html?show=posters')['status']], [404, 404]);
+$db->query("UPDATE `tblNoticeboards` SET `onPublicDoor` = {$pbDefaultWas} WHERE `boardID` = {$pbDefault}");
+// The picture of a notice: served only while the notice's OWN board is on the door.
+$pbUp = $upload($siteA);
+$pbOnPic  = $pbPoster('PDS pb picture on door', $pbOn, ['mediaType' => 'image', 'mediaUrl' => '/noticeboard/media?f=' . $pbUp]);
+check('PB17 the picture of a notice on a door board is served', $feedA('media/' . $pbUp)['status'], 200);
+$db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = {$pbOff} WHERE `posterID` = {$pbOnPic}");
+check('PB18 the same picture is a 404 the moment its notice\'s board is off the door', $feedA('media/' . $pbUp)['status'], 404);
+$db->query("DELETE FROM `tblNoticeboardPosters` WHERE `posterID` = {$pbOnPic}");
+// Before migration 496 has run the door is as it was.
+$db->query("UPDATE `tblNoticeboardPosters` SET `boardID` = NULL WHERE `posterID` IN ({$pbA}, {$pbB}, {$pbC}, {$pbD}, {$pbE})");
+foreach ([$pbA, $pbB, $pbC, $pbD, $pbE] as $gone) {
+    $db->query("DELETE FROM `tblNoticeboardPosters` WHERE `posterID` = {$gone}");
+}
+$db->query("DELETE FROM `tblNoticeboards` WHERE `boardID` IN ({$pbOn}, {$pbOff}, {$pbPrivate}, {$pbGone}, {$pbCombined})");
 
 // =============================================================================
 echo "N. An event with no end time (#882, D-129), and the real order (#898)\n";
@@ -2201,7 +2502,7 @@ check('N02 its listedUntil is midnight at the end of its own day, on its own clo
 // The card (D-129: the organisation chooses; D-085: whoever may open the page).
 $nRefusedBefore = $logged('PublicWebsiteSetupRefused', $people['root']['id']);
 $nFlash = static function (string $page): string {
-    if (preg_match('#<div class="alert alert-[a-z]+" role="alert">(.*?)</div>#s', $page, $m) !== 1) {
+    if (preg_match('#<div class="alert alert-[a-z]+"(?: data-portal-flash)?(?: role="\w+")?>(.*?)</div>#s', $page, $m) !== 1) {
         return '';
     }
     return trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
@@ -2943,10 +3244,10 @@ $vpFixture = [
     'posters' => ['organisation' => ['name' => 'VP </title><img src=x onerror=1> org', 'timezone' => 'Europe/London'], 'posters' => [
         ['title' => 'VP <img src=x onerror=3>poster', 'kicker' => 'VP <i>kicker</i>', 'category' => null, 'when' => ['type' => 'weekly', 'weekday' => 2],
             'time' => 'VP <b>10:30</b>', 'location' => 'VP <s>where</s>', 'link' => 'http://plain.example.invalid/',
-            'media' => ['type' => 'image', 'url' => 'http://pictures.example.invalid/a.png'], 'thumbUrl' => null, 'canvaUrl' => null],
+            'media' => ['type' => 'image', 'url' => 'http://pictures.example.invalid/a.png'], 'thumbUrl' => null, 'canvaUrl' => null, 'videoUrl' => null, 'embedUrl' => null],
         ['title' => 'VP poster two', 'kicker' => null, 'category' => null, 'when' => ['type' => 'once', 'date' => '2030-07-04'], 'time' => null,
             'location' => null, 'link' => 'https://more.example.invalid/x?a=1&lt;b', 'media' => null,
-            'thumbUrl' => 'https://pictures.example.invalid/t.png?a=1&lt;b', 'canvaUrl' => null],
+            'thumbUrl' => 'https://pictures.example.invalid/t.png?a=1&lt;b', 'canvaUrl' => null, 'videoUrl' => null, 'embedUrl' => null],
     ]],
 ];
 file_put_contents($child . $sep . 'vp-fixture.json', json_encode($vpFixture));
@@ -3512,7 +3813,7 @@ $uOwnRow = static function (int $site, string $key) use ($db): ?string {
 };
 /** The flash message the page shows after a press (the first alert in the page). */
 $uFlash = static function (string $page): string {
-    if (preg_match('#<div class="alert alert-[a-z]+" role="alert">(.*?)</div>#s', $page, $m) !== 1) {
+    if (preg_match('#<div class="alert alert-[a-z]+"(?: data-portal-flash)?(?: role="\w+")?>(.*?)</div>#s', $page, $m) !== 1) {
         return '';
     }
     return trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
@@ -4402,7 +4703,7 @@ foreach ($uSlots as $label => [$from, $to, $where]) {
         'wEvents' => $wOk === true ? $base . '/w/' . $name . '/events.json' : '', 'wPosters' => $wOk === true ? $base . '/w/' . $name . '/posters.json' : '',
         'calendar' => true, 'noticeboard' => true, 'choice' => $to];
     $words  = ($uWords([$after]))[0];
-    $colour = preg_match('#<div class="alert alert-([a-z]+)" role="alert">#', $page, $m) === 1 ? $m[1] : '';
+    $colour = preg_match('#<div class="alert alert-([a-z]+)"(?: data-portal-flash)?(?: role="\w+")?>#', $page, $m) === 1 ? $m[1] : '';
     $uTransitions[$label] = [$uFlash($page) === $words['savedChoice'], $colour, $words['savedChoiceType'], $uOwnRow($siteA, 'public.door.testCopies.open')];
 }
 $db->query("UPDATE `tblPublicHosts` SET `approvedAtUtc` = UTC_TIMESTAMP() WHERE `siteID` = {$siteA}");
@@ -5483,7 +5784,7 @@ $p = $plant('_core/PublicWebsiteSetup.php', ". ' public address approval. ' . (\
     ". ' public address approval. ' . (Site::id() === \$siteId ? (\$logged ?? \$shown) : \$shown),", $scnQLogs);
 check('PQ15 (round 2\'s M2) with the refusal recorded in the words SHOWN whenever it is about another organisation, A\'s log and export name C, the third organisation holding the address (Q14 catches it; with only two organisations nothing could)',
     [$p['applied'], $p['result']['A after a refusal about B while C holds it: page'][0] ?? null, $p['result']['A after a refusal about B while C holds it: export'][0] ?? null], [true, true, true]);
-$p = $plant('_apps/admin/activity/export.php', 'WHERE (l.siteID = ? OR l.siteID IS NULL)', 'WHERE (l.siteID = ? OR 1 = 1)', $scnQLogs);
+$p = $plant('_apps/admin/_list-rules.php', "if (\$isUmbrella === false) {\n            \$conditions[] = 'a.siteID = ?';", "if (false) {\n            \$conditions[] = 'a.siteID = ?';", $scnQLogs);
 check('PQ16 (round 2\'s M4) with the activity export left unfiltered, A\'s ordinary administrator downloads B\'s records, with B\'s number and the address (Q14 catches it)',
     [$p['applied'], array_slice($p['result']['A\'s export: B\'s name, number, the shared address'] ?? [], 1, 2)], [true, [true, true]]);
 $p = $plant('_core/PublicWebsiteSetup.php', "                \$others = self::otherRequestsFor(\$db, \$siteId, \$host);\n                if (\$others === null) {",

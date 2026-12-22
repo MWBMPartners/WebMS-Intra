@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'worship',
     'name'        => 'Worship',
-    'description' => 'Live presentation layer for Service Plans — operator console, public projector display, song library + CCLI usage log.',
+    'description' => 'The live screen for the service.',
     'icon'        => 'fa-solid fa-music',
     'color'       => '#7c3aed',
     'category'    => 'operations',

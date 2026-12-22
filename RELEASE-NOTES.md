@@ -8,6 +8,38 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Settings, Advanced: a setting that no longer holds the value it shipped with now shows a "Changed" mark and the value it shipped with, and a global administrator can put it back with one press ("Go back"). An organisation's own changed value can be removed the same way. Secrets are never shown or compared.
+- Long lists no longer stop quietly. Announcements, prayer requests, praise, projects, recordings, service plans, payments and tasks now have page links, and the links keep your search and filters. Tasks can be filtered by status, priority, whose they are and a word in the title or description, and sorted by due date, priority or newest. If a task cannot be saved (no title, a reminder that is not a real date, an expired page), the words you typed are still there when you are sent back.
+- The prayer request form for visitors now shows only fixed wording for its error messages. Welsh added for the new welcome, help-search and error-page words (to be checked by a Welsh speaker).
+- Admin: backup dates show on your organisation's clock; icon-only buttons are named for screen readers; irreversible actions use the red confirmation; the Migrations page says it takes no backup first; the Apps page links to each app and uses plain category names; the Integrations page shows a grey "Not set up" for cards nobody has started; the Organisations list has search and paging; page titles use sentence case.
+- An unsent prayer, announcement or event typed in one organisation is no longer offered back in another organisation's form.
+- Noticeboard: the portal can now hold several boards per organisation, each with its own managers and audience (the pages to use them follow). Existing notices stay on the organisation's main board.
+- Rota calendar links now follow the Rota switch of the organisation they belong to, and are named after that organisation.
+- If the prayer request form, or the event suggestion form, sends you back with a message, what you typed is now still there. Signed-in members also get a saved draft on the announcement editor, the prayer request form and Manage Events: it is kept (locked) in your browser, offered back after an accidental close, and erased when you sign out. Forms that hold unsaved changes now ask before you leave the page.
+- Anybody whose device asks for less movement now gets no smooth scrolling or animation, including in the guided tour.
+- Dashboard tiles say in one plain line what each app is for; new members (first 30 days) get a welcome card they can hide in their browser; a member with no apps is told so and who to ask.
+- The "page not found" and "access denied" pages now offer Go back, the Help centre and "Finding things".
+- The sign-in page has "Trouble signing in?"; the Help centre can be searched; the account menu names whose menu it is and links Notification preferences; the account page has an "On this page" list.
+- Pop-up messages announce good news politely and only problems urgently.
+- Duty Roster: choose how many weeks to show, and get your own duties in Google, Apple or Outlook Calendar through a private link you can replace or stop. "My data" now has a printable copy that matches the downloadable one.
+- Room booking: the booking form shows that day's existing bookings (times only by default; an administrator can choose to also show the title or the person, and an installation can cap that). Documents and small groups have a search box. Photos have previous and next buttons, can be uploaded several at a time, and members see their own photos waiting for approval.
+- History (Admin): filter by day range, words and person; the CSV download follows the filters, holds at most 5,000 rows and says so. The error log has a date range, "Mark ticked as resolved", and one organisation's administrator can no longer mark another organisation's error resolved. Users: role and sign-in-method filters and links to a person's activity. Integrations lists every integration page; the admin home page has a "Jump to" box; Roles has a filter and shows what each role opens.
+- The "forgot password" page now says why it came back blank: the robot check failed, or the form had expired. The wording never says whether an address has an account.
+- The forgot-password and reset-password pages now show your organisation's logo, are translated (English and Welsh), and follow the system's dark mode like the sign-in page.
+- The sign-in page now has the language menu, and changing language keeps the rest of the address (for example where you were heading after signing in). Passkey progress messages are translated and announced by screen readers.
+- A "show password" button on the sign-in, reset-password, change-password and add-password boxes.
+- Account page: a proper page heading and section headings. Dashboard: a hidden "Your apps" heading for screen readers, and the setup checklist says "Done:" or "To do:" for each step in words, not only by icon.
+- Notification preferences: each switch now says whether you are told "By e-mail" or "On this device".
+- Footer on every page: Help, Privacy and (when the organisation has set a support address) Contact. The version number is now shown to administrators only.
+- "Skip to main content", the Display menu words, "Switch organisation" and the dashboard greeting are now translated.
+- Noticeboard: uploading a picture over a video or Canva notice now replaces it (it was silently ignored). The editing form of a YouTube or Vimeo notice says "Video link" and shows the video's own address. The privacy pages say the video picture also loads on the public website's poster list.
+- Prayer requests: a request sent to a leader for review now shows a thank-you on the list. Saving a request while signed in no longer fails with an error (a database column was being given the wrong kind of value).
+- Prayer requests: error messages on the form are fixed wording chosen by the portal, never text taken from the address.
+- The prayer-request list says "the anonymous request page" with a Copy link button instead of a raw path.
+- Member directory: e-mail addresses and telephone numbers are links; a list cut at 200 members says so.
+- My giving: statements for this year and last year; lists cut short say how many are shown.
+- My pledges lists only pledges to the organisation you have open.
+- Money boxes bring up the number keypad on phones. Required boxes carry one marker (red star, read out as "required") with a one-line key. Icon-only buttons are named for screen readers. Clearer empty states on Tasks and Photos. Sentence-case labels on the task form.
     per change, starting "- "; a long one carries on with an indented line.
   - Say what somebody using or running the portal will notice. No file names,
     table names or code.
@@ -22,6 +54,57 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: a notice's picture or video is now shown only to people the notice's board is shown to, checked every time it is fetched, and is never kept by browsers or caches. A manager can also switch on a share link for one notice's picture or video (anybody holding the link can see it, and switching it off or removing the notice stops it at once). Any web address copied straight from a members-only board stops working for people outside its audience; the foyer screen and the public website are not affected.
+- The noticeboard no longer translates a notice's or organisation's own words when they happen to match a word the board uses (for example a notice called "Close").
+- A board manager looking at a suggested video that holds a filming place sees a "View this place on a map" link beside its hidden details. Nothing is loaded from the map company (OpenStreetMap) when the page is drawn; it hears from the manager's browser only if they click, and then only the latitude and longitude. The link is left out where maps are not allowed for that manager (installation, organisation or their own choice). The privacy pages name this use.
+- Noticeboard: the whole board can be used from the keyboard. Cards are one stop for Tab and the arrow keys move between them; Enter or Space opens a notice; the opened notice, the sign-in, the editor and the "Discard this notice?" question take focus in, keep Tab inside while open, close with Escape and give focus back to what opened them. Chips and colour choices say whether they are chosen, and removals, results and the number of notices a search finds are read out by screen readers.
+- Noticeboard: the board's own words (buttons, labels, messages) now follow the reader's language, with a first Welsh translation. The Welsh has not yet been read by a Welsh speaker. Words a manager types, dates and the server's own error messages stay as they are.
+- Noticeboard: a calendar file or PDF taken from a notice is now counted once, not twice; repeating the same look within a minute from one sign-in is not counted again; looks at a test copy of the portal are not added to the live totals.
+- Noticeboard: a manager must now also tick before approving a member's video when the portal could not fully read it (it may hold a filming location), and the portal now reads the 3GPP place atom as well.
+- Noticeboard: every dated notice has an "Add to calendar" button that gives the portal's own calendar file; opened notices show a details strip (when, where, calendar, and Edit/Remove for managers); there is a search box and "Today" / "This week" chips with day badges.
+- Noticeboard: removing a notice now offers "Removed. Undo", and the manage page has a "Recently removed" list with "Put back" (30 days). A notice put back is never on the public website until ticked again.
+- Noticeboard: the portal keeps daily totals of how often each notice is looked at (opened, public page, QR scan, event link, calendar file or PDF). No one is recorded; managers see rough figures; totals older than 13 months are deleted. Described on the privacy page.
+- Managers deciding on a member's suggested notice that carries an uploaded video now see a "Hidden details in this video" box: where it was filmed (as latitude and longitude; a map link is described in the line above), when, the phone's make and model, and its length. When a place is found, a warning says approving makes it public, and the manager must tick "I understand the filming location will be public" before the portal will approve it.
+- Noticeboard: a member's suggested notice can carry a picture, a video file or a YouTube/Vimeo link. Suggestions no longer show on the "public website" page to people who may not manage that board, and removed suggestions appear in the member's data copy.
+- Noticeboard: a manager can no longer publish a member's suggestion except through its Approve button; the board's activity log lines name a notice by number only.
+- The noticeboard shows the board's own name as its subtitle when it is not the organisation's name.
+- Videos on the noticeboard no longer start by themselves on the wall: a card shows the first picture with a play mark, and the video plays when the notice is opened (not when "reduce motion" is on).
+- Noticeboard managers can save a notice as a draft (only managers see it), see a live preview of the card while editing, and add a "Describe the picture" text and longer "Details" to a notice.
+- Closing the noticeboard form with unsaved changes now asks "Discard this notice?" in the page; leaving the page also warns.
+- The noticeboard form says which pictures and videos it accepts and how big they may be, shows a preview, and takes dropped or pasted pictures.
+- The noticeboard's editor lists every notice, including ended ones and drafts, with a mark.
+- Links that open another page from the noticeboard open in a new tab with no link back to the portal, and the event page button says it opens in a new tab.
+- On phones the noticeboard page scrolls normally and its columns never get wider than the screen.
+- The board title colour chosen for a board is used again (a stray comment in the page had made it black).
+- Adding, changing, drafting or removing a notice is written to the activity log (number and title only).
+- After saving, the noticeboard shows the plain-words notes the portal made (for example "http changed to https").
+- Notices now show times the way your organisation's time setting says (24-hour by default), on the noticeboard, public website and foyer screen.
+- Public website and foyer screen list notices soonest date first (after deciding which are live).
+- A notice can be added to a calendar (.ics) or downloaded as a one-page PDF from its public page; notice pages print on one A4 page.
+- Foyer screen: set seconds per slide (6-30), videos play to their end, optional corner QR code for notices already public, no fade for people who ask for less motion.
+- A notice link starting http:// is changed to https:// when saved.
+- The website script accepts data-category to show one category.
+- Noticeboard: members can suggest a notice (if the organisation allows it); managers of that board approve it or send it back with a note. A picture sent with a suggestion stays private until approved.
+- Noticeboard: members can opt in to a pop-up message for each new notice and a weekly e-mail round-up, per board. Administrators choose the timing (three options) under Manage, Suggestions and alerts.
+- Every page now shows the message left by a save or a refusal in one standard box, once, announced to screen readers (as a status for good news, as an alert for a refusal), instead of each page drawing its own.
+- Noticeboards: an event can now be sent to a noticeboard ("Send to noticeboard" on the event and in Manage Events). The notice follows the event (changed details, "Cancelled", ending with the event) and cannot be edited on the board. Who may send is a setting (an event manager who also manages the board, anyone who can edit the event, or administrators only), and the installation's administrator can limit which of those an organisation may choose. A board can also carry events of chosen categories by itself.
+- Noticeboard, Manage: "Save these" on a notice row now changes only what you changed, so a page left open can no longer undo a colleague's change (a notice they made a draft, or its dates).
+- Noticeboard: the Up and Down buttons now count only the notices listed under "Pinned"; a pinned notice that has ended or is a fallback offers just "Unpin".
+- Noticeboard pictures: very large photos are stored as sent (with the reason) instead of risking the server running out of memory; when someone who uploaded a picture is erased, their private original (which may hold where the photo was taken) is deleted and the cleaned poster stays; an original that cannot be deleted is no longer forgotten.
+- Colour-blind mode: warning text on light pages is now clearly different from error text.
+- Noticeboards: each board can now be put on its own website or foyer screen (a "Put this board on a website or screen" button gives the lines to paste and the board's own foyer link), a board can have its own colours (checked for readability), and administrators can make a combined board that shows the notices other boards have chosen to share.
+- The keyboard focus ring is now one clear 3px ring everywhere (buttons and tick boxes had none, or a faint one); the top bar keeps its own.
+- Accessibility fixes found by the new checker: the language button's name now ends with the language it shows ("Change language: English"); the "Powered by" words, green buttons, grey help text and warning-coloured text are darker so they are easier to read; on phones the top bar's name and menu button and the breadcrumb links are 44px tall.
+- Pictures uploaded to a noticeboard now have their hidden details (where the photo was taken, the phone) removed and are shrunk to 2000 pixels on the long side. The picture exactly as sent is kept privately and never shown. A GIF or video is stored as sent, and so is any picture this server cannot clean (the editor is told why).
+- The Dashboard shows "Coming up on the noticeboard": the next three dated notices from boards the member may open.
+- Noticeboard managers get a "Manage noticeboards" area: pin and reorder notices, set show-from and show-until days, mark notices as shared out, fallback or draft, remove a notice (after a confirm page), edit a board's categories, and (for administrators) make, rename, archive and restore boards and choose their managers.
+- The public website's picture list and "notices on the website today" count now use the same "still live" day rule as the website itself.
+- Noticeboard: a notice can now repeat (daily, weekly, fortnightly, monthly or yearly), run over several days with some days left out, have an end time or be all-day, and a repeating notice shows once. A full schedule page is linked from the notice editor.
+- Noticeboard: a notice whose day has passed now drops off the board and the public website by itself; it stays in the manage list marked as ended.
+- Noticeboard: an administrator can mark a notice as a fallback poster, shown only while a board has nothing else live, so a board is never left empty.
+- Noticeboard: a notice can now be a link to a YouTube or Vimeo video: the card shows the video's picture and the video plays when the notice is opened (the picture comes from the video company, which the privacy pages now name).
+- Noticeboard: closing an opened notice no longer flashes the screen as it shrinks back to the board.
+- Noticeboard: sharing a public notice now gives a public link (and QR code) that anyone can open, with a proper preview when pasted into a chat or e-mail. A notice that is not on the public website still shares the signed-in link, and the board now says that only signed-in members can open it.
 - Linked files: a global administrator can now choose how far people may reach (their own files and named libraries, pasted web addresses only, or a wider read permission with a clear warning); an organisation may choose the same or narrower, never wider.
 - Backups: your organisations' uploaded logos are now inside every backup and come back when it is restored (older backups have none, and restoring one leaves your logos alone).
 - A global administrator can now change the portal's encryption key from Admin, Maintenance, Encryption key. It takes a database backup first, asks for a fresh sign-in and a typed phrase, keeps the old key in a protected file and re-seals every stored secret. Keep a fresh copy of both key files afterwards.

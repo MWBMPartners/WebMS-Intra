@@ -4,7 +4,7 @@ declare(strict_types=1);
 return [
     'slug'        => 'leadership',
     'name'        => 'Leadership',
-    'description' => 'Roles, assignments, history, CSV export.',
+    'description' => 'Who leads what, and for how long.',
     'icon'        => 'fa-solid fa-people-group',
     'color'       => '#a855f7',
     'category'    => 'community',

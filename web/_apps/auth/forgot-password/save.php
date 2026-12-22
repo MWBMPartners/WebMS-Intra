@@ -94,13 +94,16 @@ $text = static fn (mixed $value): string => is_string($value) === true ? $value 
 
 if (Auth::verifyCsrf($text($_POST['csrf_token'] ?? '')) === false) {
     Logger::activity('PasswordResetFailed', 'Invalid CSRF token on forgot-password');
-    header('Location: ' . Site::url('forgot-password'), true, 302);
+    // 💬 A fixed code (never free text) so the page can say the form went
+    //    stale instead of silently showing a blank form again (#1263 F1).
+    //    It says nothing about any address, so it cannot reveal accounts.
+    header('Location: ' . Site::url('forgot-password') . '?err=expired', true, 302);
     exit();
 }
 
 if (Captcha::verify($_POST, Captcha::FOR_PASSWORD_RESET) === false) {
     Logger::activity('PasswordResetFailed', 'Captcha failed on forgot-password');
-    header('Location: ' . Site::url('forgot-password'), true, 302);
+    header('Location: ' . Site::url('forgot-password') . '?err=captcha', true, 302);
     exit();
 }
 
