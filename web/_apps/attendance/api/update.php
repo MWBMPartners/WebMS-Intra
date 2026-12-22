@@ -28,6 +28,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
 use Portal\Core\Logger;
 use Portal\Core\Site;
@@ -176,8 +177,14 @@ if ($hasCounts === true) {
         if (is_array($countRow) === false) {
             ApiResponse::error('Each counts entry must be an object', 400);
         }
-        $groupLabel = trim((string) ($countRow['groupLabel'] ?? ''));
-        if ($groupLabel === '' || mb_strlen($groupLabel) > 100) {
+        // 🏫 A line may name a class (`classTypeID`) and/or a kind of person (`who`),
+        //    D-295. Such a line needs no `groupLabel`: the portal writes the words
+        //    itself, so every reader and export shows the same. Whether the class is
+        //    allowed is judged below by AttendanceClasses::resolveLines().
+        $isClassLine = (isset($countRow['classTypeID']) === true && $countRow['classTypeID'] !== null && $countRow['classTypeID'] !== '')
+            || (isset($countRow['who']) === true && $countRow['who'] !== null && $countRow['who'] !== '');
+        $groupLabel = is_string($countRow['groupLabel'] ?? '') === true ? trim((string) ($countRow['groupLabel'] ?? '')) : '';
+        if ($isClassLine === false && ($groupLabel === '' || mb_strlen($groupLabel) > 100)) {
             ApiResponse::error('counts[' . $idx . '].groupLabel is required and must be ≤100 characters', 400);
         }
         $headcount = (int) ($countRow['headcount'] ?? -1);
@@ -186,11 +193,49 @@ if ($hasCounts === true) {
         }
         $sortOrder = isset($countRow['sortOrder']) === true ? (int) $countRow['sortOrder'] : (int) $idx;
         $counts[] = [
-            'groupLabel' => $groupLabel,
-            'headcount'  => $headcount,
-            'sortOrder'  => $sortOrder,
+            'groupLabel'  => $groupLabel,
+            'headcount'   => $headcount,
+            'sortOrder'   => $sortOrder,
+            'classTypeID' => $countRow['classTypeID'] ?? null,
+            'who'         => $countRow['who'] ?? null,
         ];
     }
+}
+
+// 🏫 Classes and "who" (D-295), judged exactly as the record form does.
+//    An edit deletes and writes again every line, so the lines the record holds
+//    now are read FIRST: the ones the request names keep their words, and an
+//    older client that sends only plain lines cannot wipe the classes by
+//    accident (409 unless it says `replaceClassLines: true`).
+$existingLines = AttendanceClasses::existingLines($db, $siteId, $sessionId);
+if ($existingLines === null) {
+    ApiResponse::error('Attendance session not found', 404);
+}
+if (array_key_exists('serviceTypeID', $body) === true && $hasCounts === false) {
+    $whyType = AttendanceClasses::whyTypeChangeRefused($db, $siteId, (int) $new['serviceTypeID'], $existingLines);
+    if ($whyType !== null) {
+        ApiResponse::error($whyType, 409);
+    }
+}
+if ($hasCounts === true) {
+    $resolved = AttendanceClasses::resolveLines($db, $siteId, (int) $new['serviceTypeID'], $counts, $existingLines);
+    if ($resolved['ok'] === false) {
+        ApiResponse::error(implode(' ', $resolved['errors']), 422);
+    }
+    $namesClass = false;
+    foreach ($resolved['rows'] as $row) {
+        if ($row['classTypeID'] !== null || $row['who'] !== null) {
+            $namesClass = true;
+        }
+    }
+    if (count($existingLines['lines']) > 0 && $namesClass === false && ($body['replaceClassLines'] ?? false) !== true) {
+        ApiResponse::error(
+            'This session holds counts for classes, and the counts you sent name none, so saving them would remove every class count. '
+            . 'Send the classes again (classTypeID and who on each line), or send "replaceClassLines": true to replace them on purpose.',
+            409
+        );
+    }
+    $counts = $resolved['rows'];
 }
 
 if (count($set) === 0 && $hasCounts === false) {
@@ -239,16 +284,16 @@ try {
 
         if (count($counts) > 0) {
             $countStmt = $db->prepare(
-                'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder) '
-                . 'VALUES (?, ?, ?, ?)'
+                'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder, classTypeID, who) '
+                . 'VALUES (?, ?, ?, ?, ?, ?)'
             );
             if ($countStmt === false) {
                 throw new \RuntimeException('Failed to prepare count insert: ' . $db->error);
             }
             foreach ($counts as $c) {
                 $countStmt->bind_param(
-                    'isii',
-                    $sessionId, $c['groupLabel'], $c['headcount'], $c['sortOrder']
+                    'isiiis',
+                    $sessionId, $c['groupLabel'], $c['headcount'], $c['sortOrder'], $c['classTypeID'], $c['who']
                 );
                 if ($countStmt->execute() === false) {
                     throw new \RuntimeException('Failed to insert count row: ' . $countStmt->error);

@@ -1,0 +1,774 @@
+<?php
+/**
+ * -----------------------------------------------------------------------------
+ * Path: tools/attendance-classes-recording-selftest.php
+ *
+ * Recording attendance BY CLASS (D-295), over real HTTP on a real database:
+ * the record form, its save handler and the attendance API, all asking the one
+ * rule set in Portal\Core\AttendanceClasses.
+ *
+ * WHAT IT PROVES
+ *   - a one-session service takes a count for each class (and each "who"), and
+ *     the total adds up with different numbers in every box;
+ *   - an EDIT keeps every class and who (the fault the independent check found:
+ *     delete-and-rewrite that forgot the two columns), on the page AND the API;
+ *   - a class of another organisation, a class of another service, a class
+ *     twice, a who where the split is off, and too-long words are refused;
+ *   - "Copy from last" copies typed groups only; an empty box stores nothing,
+ *     a typed 0 is stored; a switched-off class already on a record stays;
+ *   - an old-style plain payload still works, and cannot wipe the classes
+ *     from the API without saying so (409);
+ *   - then planted faults, each proved to turn the matching check red and
+ *     restored byte for byte.
+ *
+ * WHAT IT CANNOT DO: one worker, so two presses at the very same instant are
+ * not tested; the page's script is checked by its own browser test
+ * (tools/attendance-label-browser-selftest.mjs), not here.
+ *
+ * Usage: SELFTEST_DB_NAME=selftest_attclassrec SELFTEST_DB_PASS=... SELFTEST_DB_PORT=... \
+ *        php tools/attendance-classes-recording-selftest.php
+ * Optional SELFTEST_WEB_PORT (default 9197). The database must already hold
+ * web/_sql/full_schema.sql. Refuses rather than skipping when anything is missing.
+ *
+ * @package   Portal\Tools
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @version   1.0.0
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+$sep  = DIRECTORY_SEPARATOR;
+$repo = dirname(__DIR__);
+
+$passed = 0;
+$failed = 0;
+$state  = ['proc' => null, 'child' => null];
+
+function refuse(string $why): never
+{
+    echo "REFUSED: {$why}.\n";
+    echo "Nothing was checked, and this run fails. A skipped test reads exactly\n";
+    echo "like a passing one, which is why this refuses rather than skipping.\n";
+    exit(2);
+}
+
+function check(string $name, $got, $want): void
+{
+    global $passed, $failed;
+    if ($got === $want) {
+        $passed += 1;
+        echo "  ✓ {$name}\n";
+        return;
+    }
+    $failed += 1;
+    echo "  ✗ {$name}\n";
+    echo '      wanted: ' . var_export($want, true) . "\n";
+    echo '      got:    ' . var_export($got, true) . "\n";
+}
+
+// ── What it needs ────────────────────────────────────────────────────────────
+$dbName = (string) getenv('SELFTEST_DB_NAME');
+if (preg_match('/^selftest_[A-Za-z0-9_]+$/', $dbName) !== 1) {
+    refuse("set SELFTEST_DB_NAME to a database whose name starts with selftest_ (got '{$dbName}'). This test writes rows");
+}
+foreach (['curl_init', 'proc_open'] as $needed) {
+    if (function_exists($needed) === false) {
+        refuse("this test needs {$needed}(), which this PHP does not have");
+    }
+}
+$dbHost = getenv('SELFTEST_DB_HOST') !== false ? (string) getenv('SELFTEST_DB_HOST') : '127.0.0.1';
+$dbUser = getenv('SELFTEST_DB_USER') !== false ? (string) getenv('SELFTEST_DB_USER') : 'root';
+$dbPass = getenv('SELFTEST_DB_PASS') !== false ? (string) getenv('SELFTEST_DB_PASS') : '';
+$dbPort = getenv('SELFTEST_DB_PORT') !== false ? (int) getenv('SELFTEST_DB_PORT') : 3306;
+
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+try {
+    $db = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
+} catch (Throwable $e) {
+    refuse("could not reach {$dbName} on {$dbHost}:{$dbPort}");
+}
+$tables = (int) ($db->query(
+    'SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()'
+)->fetch_assoc()['n'] ?? 0);
+if ($tables < 100) {
+    refuse("the database holds only {$tables} tables — load web/_sql/full_schema.sql first");
+}
+
+// ── A copy of web/, so a planted fault never touches the repository ─────────
+$child = sys_get_temp_dir() . $sep . 'attendance-classes-rec-' . bin2hex(random_bytes(6));
+$state['child'] = $child;
+register_shutdown_function(static function () use (&$state): void {
+    if (is_resource($state['proc']) === true) {
+        proc_terminate($state['proc']);
+        proc_close($state['proc']);
+    }
+    if ($state['child'] !== null && is_dir($state['child']) === true) {
+        // A folder THIS run made, under the system temp folder, random name.
+        $it = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($state['child'], FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $entry) {
+            $entry->isDir() === true ? @rmdir($entry->getPathname()) : @unlink($entry->getPathname());
+        }
+        @rmdir($state['child']);
+    }
+});
+mkdir($child, 0700, true);
+$copied = 0;
+$walk = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($repo . $sep . 'web', FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::SELF_FIRST
+);
+foreach ($walk as $entry) {
+    $rel = substr($entry->getPathname(), strlen($repo . $sep . 'web'));
+    // Nobody's real uploads come along: the copy starts with none.
+    if (str_starts_with($rel, $sep . '_uploads') === true) {
+        continue;
+    }
+    $to = $child . $sep . 'web' . $rel;
+    if ($entry->isDir() === true) {
+        mkdir($to, 0700, true);
+        continue;
+    }
+    copy($entry->getPathname(), $to);
+    $copied++;
+}
+if ($copied < 100) {
+    refuse("the copy of web/ holds only {$copied} files");
+}
+@mkdir($child . $sep . 'web' . $sep . '_auth_keys', 0700);
+mkdir($child . $sep . 'sessions', 0700);
+file_put_contents(
+    $child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'auth_creds.php',
+    "<?php\n// Written by tools/attendance-classes-recording-selftest.php for ONE run.\nreturn "
+    . var_export(['db_host' => $dbHost, 'db_user' => $dbUser, 'db_pass' => $dbPass, 'db_name' => $dbName, 'db_port' => $dbPort], true)
+    . ";\n"
+);
+file_put_contents($child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'enc.key', bin2hex(random_bytes(32)));
+
+// The router imitates web/public_html/.htaccess, as the other page tests do.
+$router = <<<'ROUTER'
+<?php
+// Written by tools/attendance-classes-recording-selftest.php for ONE run. Test only.
+declare(strict_types=1);
+$root = (string) realpath(__DIR__ . '/web/public_html');
+$uri  = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+if (preg_match('#(^|/)\.(?!well-known)#', $uri) === 1) { http_response_code(403); exit('403'); }
+if (preg_match('#\.(php\d?|phtml|phar)$#i', $uri) === 1 && in_array($uri, ['/index.php', '/api-docs/index.php', '/error.php'], true) === false) { http_response_code(404); exit('404'); }
+$target = $root . '/index.php';
+$real   = ($uri === '/' || preg_match('#^/assets/?$#', $uri) === 1) ? false : realpath($root . $uri);
+if ($real !== false && str_starts_with($real, $root . DIRECTORY_SEPARATOR) === true && is_file($real) === true) {
+    if (strtolower(pathinfo($real, PATHINFO_EXTENSION)) === 'php') { $target = $real; } else { readfile($real); return true; }
+}
+$_SERVER['SCRIPT_NAME']     = substr($target, strlen($root));
+$_SERVER['PHP_SELF']        = $_SERVER['SCRIPT_NAME'];
+$_SERVER['SCRIPT_FILENAME'] = $target;
+chdir(dirname($target));
+require $target;
+return true;
+ROUTER;
+file_put_contents($child . $sep . 'router.php', $router);
+
+$port     = getenv('SELFTEST_WEB_PORT') !== false ? (int) getenv('SELFTEST_WEB_PORT') : 9197;
+$jar      = $child . $sep . 'cookies-member.txt';
+$state['jar'] = $jar;
+$phpLog   = $child . $sep . 'php-errors.log';
+
+/** Start (or restart) the server against the child tree. */
+$startServer = static function () use (&$state, $child, $sep, $port, $phpLog): void {
+    if (is_resource($state['proc']) === true) {
+        proc_terminate($state['proc']);
+        proc_close($state['proc']);
+        $state['proc'] = null;
+        usleep(400000);
+    }
+    $env = getenv();
+    unset($env['PHP_CLI_SERVER_WORKERS']);
+    $env['PORTAL_ENV'] = 'prod';
+    $state['proc'] = proc_open(
+        [
+            PHP_BINARY,
+            // E_ALL, said on the command line as well as by the portal's own
+            // start-up, so a deprecation cannot be hidden by either.
+            '-d', 'error_reporting=' . E_ALL,
+            '-d', 'session.save_path=' . $child . DIRECTORY_SEPARATOR . 'sessions',
+            '-d', 'error_log=' . $phpLog,
+            '-d', 'log_errors=1', '-d', 'display_errors=0',
+            '-d', 'upload_max_filesize=20M', '-d', 'post_max_size=24M',
+            '-d', 'max_execution_time=120',
+            '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0',
+            '-S', '127.0.0.1:' . $port,
+            '-t', $child . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . 'public_html',
+            $child . DIRECTORY_SEPARATOR . 'router.php',
+        ],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', $child . $sep . 'server.log', 'a'], 2 => ['file', $child . $sep . 'server.log', 'a']],
+        $pipes,
+        $child,
+        $env
+    );
+    if (is_resource($state['proc']) === false) {
+        refuse('could not start PHP\'s web server');
+    }
+};
+
+/**
+ * One request. `$post` is either form fields (an array of strings) or, when
+ * it holds a CURLFile, a multipart upload. Returns status, lower-cased
+ * headers, the Location and the body.
+ */
+$http = static function (string $method, string $path, array $post = [], array $headers = [], bool $useJar = true) use ($port, &$state): array {
+    $jar = $state['jar'];
+    $handle = curl_init('http://127.0.0.1:' . $port . $path);
+    $opts = [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
+        CURLOPT_HTTPHEADER => $headers, CURLOPT_CUSTOMREQUEST => $method,
+    ];
+    if ($useJar === true) {
+        $opts[CURLOPT_COOKIEJAR]  = $jar;
+        $opts[CURLOPT_COOKIEFILE] = $jar;
+    }
+    if ($method === 'POST') {
+        $multipart = false;
+        foreach ($post as $v) {
+            if ($v instanceof CURLFile) {
+                $multipart = true;
+            }
+        }
+        $opts[CURLOPT_POST]       = true;
+        $opts[CURLOPT_POSTFIELDS] = $multipart === true ? $post : http_build_query($post);
+    }
+    curl_setopt_array($handle, $opts);
+    $raw = curl_exec($handle);
+    if ($raw === false) {
+        return ['status' => 0, 'headers' => [], 'location' => '', 'body' => 'no answer: ' . curl_error($handle)];
+    }
+    $size  = (int) curl_getinfo($handle, CURLINFO_HEADER_SIZE);
+    $named = [];
+    foreach (preg_split('/\r?\n/', trim(substr((string) $raw, 0, $size))) ?: [] as $i => $line) {
+        if ($i === 0 || str_contains($line, ':') === false) {
+            continue;
+        }
+        [$k, $v] = explode(':', $line, 2);
+        $named[strtolower(trim($k))] = trim($v);
+    }
+    return [
+        'status'   => (int) curl_getinfo($handle, CURLINFO_HTTP_CODE),
+        'headers'  => $named,
+        'location' => $named['location'] ?? '',
+        'body'     => substr((string) $raw, $size),
+    ];
+};
+
+$tokenOn = static function (string $html): string {
+    if (preg_match('/<meta\s+name="csrf-token"\s+content="([^"]+)"/i', $html, $m) === 1) {
+        return $m[1];
+    }
+    if (preg_match('/name="csrf_token"\s+value="([^"]+)"/', $html, $m) === 1) {
+        return $m[1];
+    }
+    return '';
+};
+
+$waitForServer = static function () use ($http): void {
+    for ($i = 0; $i < 80; $i++) {
+        if ($http('GET', '/login', [], [], false)['status'] > 0) {
+            return;
+        }
+        usleep(250000);
+    }
+    refuse('the test server never answered');
+};
+
+$startServer();
+$waitForServer();
+
+// ── The world ────────────────────────────────────────────────────────────────
+// One administrator (edits need one) and a full tree of types:
+//
+//   Sabbath School   (one session, a count for each class)
+//     ├ Children     (a group; its classes are the boxes)
+//     │   ├ Primary
+//     │   └ Kindergarten   (counted by who)
+//     ├ Youth
+//     ├ Adult
+//     └ Old class    (switched off)
+//   Other Service    (one session) with Other Class under it
+//   Separate Parent  (a session per class) with Own Class under it, counted by who
+//   Plain Service    (nothing special: exactly the old way)
+//   and one class of ANOTHER organisation.
+$siteId = (int) ($db->query('SELECT MIN(siteID) AS s FROM tblSites')->fetch_assoc()['s'] ?? 0);
+if ($siteId <= 0) {
+    refuse('the database has no organisation');
+}
+$tag = 'cr' . bin2hex(random_bytes(4));
+$password = 'Cr' . bin2hex(random_bytes(8)) . '!9x';
+$hash = password_hash($password, PASSWORD_DEFAULT);
+
+$ins = $db->prepare('INSERT INTO tblUsers (fullName, emailAddress, isActive, isAdmin, isRootAdmin, createdAt) VALUES (?, ?, 1, 1, 0, NOW())');
+$adminName = 'Admin ' . $tag;
+$adminMail = $tag . 'admin@selftest.invalid';
+$ins->bind_param('ss', $adminName, $adminMail);
+$ins->execute();
+$adminId = (int) $db->insert_id;
+$ins->close();
+$db->query("INSERT IGNORE INTO tblUserSites (siteID, userID, isActive) VALUES ({$siteId}, {$adminId}, 1)");
+$signInName = 'selftest-' . $tag;
+$acc = $db->prepare('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VALUES (?, ?, ?, 1)');
+$acc->bind_param('iss', $adminId, $signInName, $hash);
+$acc->execute();
+$acc->close();
+$admin = ['id' => $adminId, 'signIn' => $signInName, 'jar' => sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cr-' . $tag . '.txt'];
+
+$db->query("INSERT INTO tblSites (siteName, siteKey) VALUES ('Other org {$tag}', 'other-{$tag}')");
+$otherSite = (int) $db->insert_id;
+
+$typeIds = [];
+$mkType = static function (string $key, ?string $parent, array $f = []) use ($db, $siteId, $tag, &$typeIds): int {
+    $name = $f['name'] ?? $key;
+    $slug = strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', $key)) . '-' . $tag;
+    $site = (int) ($f['site'] ?? $siteId);
+    $pid  = $parent === null ? null : $typeIds[$parent];
+    $mode = (string) ($f['mode'] ?? 'per-class');
+    $age  = $f['age'] ?? null;
+    $split = (int) ($f['split'] ?? 0);
+    $active = (int) ($f['active'] ?? 1);
+    $stmt = $db->prepare('INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug, recordingMode, ageGroup, splitWho, isActive, sortOrder) VALUES (?,?,?,?,?,?,?,?,?)');
+    static $sort = 0;
+    $sort++;
+    $stmt->bind_param('iissssiii', $site, $pid, $name, $slug, $mode, $age, $split, $active, $sort);
+    $stmt->execute();
+    $typeIds[$key] = (int) $db->insert_id;
+    $stmt->close();
+    return $typeIds[$key];
+};
+$mkType('ss', null, ['name' => 'Sabbath School ' . $tag, 'mode' => 'one-session']);
+$mkType('children', 'ss', ['name' => 'Children ' . $tag, 'age' => 'children']);
+$mkType('primary', 'children', ['name' => 'Primary ' . $tag, 'age' => 'children']);
+$mkType('kinder', 'children', ['name' => 'Kindergarten ' . $tag, 'age' => 'children', 'split' => 1]);
+$mkType('youth', 'ss', ['name' => 'Youth ' . $tag, 'age' => 'youth']);
+$mkType('adult', 'ss', ['name' => 'Adult ' . $tag, 'age' => 'adult']);
+$mkType('old', 'ss', ['name' => 'Old class ' . $tag, 'age' => 'adult', 'active' => 0]);
+$mkType('late', 'ss', ['name' => 'Late class ' . $tag, 'age' => 'adult']);
+$mkType('otherSvc', null, ['name' => 'Other Service ' . $tag, 'mode' => 'one-session']);
+$mkType('otherCls', 'otherSvc', ['name' => 'Other Class ' . $tag]);
+$mkType('sepParent', null, ['name' => 'Separate Parent ' . $tag]);
+$mkType('ownCls', 'sepParent', ['name' => 'Own Class ' . $tag, 'age' => 'children', 'split' => 1]);
+$mkType('plain', null, ['name' => 'Plain Service ' . $tag]);
+$mkType('foreignSvc', null, ['name' => 'Foreign ' . $tag, 'site' => $otherSite, 'mode' => 'one-session']);
+$mkType('foreignCls', 'foreignSvc', ['name' => 'Foreign class ' . $tag, 'site' => $otherSite]);
+$T = $typeIds;
+
+register_shutdown_function(static function () use ($db, $admin, $typeIds, $otherSite): void {
+    $ids = implode(',', array_map('intval', $typeIds));
+    $db->query("DELETE c FROM tblAttendanceCounts c JOIN tblAttendanceSessions s ON s.sessionID = c.sessionID WHERE s.serviceTypeID IN ({$ids})");
+    $db->query("DELETE FROM tblAttendanceSessions WHERE serviceTypeID IN ({$ids})");
+    $db->query("UPDATE tblAttendanceServiceTypes SET parentID = NULL WHERE serviceTypeID IN ({$ids})");
+    $db->query("DELETE FROM tblAttendanceServiceTypes WHERE serviceTypeID IN ({$ids})");
+    @unlink($admin['jar']);
+    $db->query("DELETE FROM tblActivityLogs WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblLocalAccounts WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblUserSites WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblUsers WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblSites WHERE siteID = {$otherSite}");
+});
+
+$state['jar'] = $admin['jar'];
+@unlink($admin['jar']);
+$page  = $http('GET', '/login');
+$token = $tokenOn($page['body']);
+if ($token === '') {
+    refuse('the sign-in page carried no form token');
+}
+$in = $http('POST', '/login', ['csrf_token' => $token, 'username' => $admin['signIn'], 'password' => $password]);
+if ($in['status'] !== 302 && $in['status'] !== 303) {
+    refuse('signing the administrator in did not redirect (status ' . $in['status'] . ')');
+}
+
+$post = static function (array $fields) use ($http, $tokenOn): array {
+    $t = $tokenOn($http('GET', '/')['body']);
+    if ($t === '') {
+        refuse('no form token on the dashboard');
+    }
+    return $http('POST', '/attendance/record/save', $fields + ['csrf_token' => $t]);
+};
+$sessionsOf = static function (string $key) use ($db, $T): int {
+    return (int) $db->query("SELECT COUNT(*) FROM tblAttendanceSessions WHERE serviceTypeID = {$T[$key]}")->fetch_row()[0];
+};
+$allSessions = static function () use ($db, $typeIds): int {
+    $ids = implode(',', $typeIds);
+    return (int) $db->query("SELECT COUNT(*) FROM tblAttendanceSessions WHERE serviceTypeID IN ({$ids})")->fetch_row()[0];
+};
+$lastSession = static function (string $key) use ($db, $T): int {
+    return (int) ($db->query("SELECT MAX(sessionID) FROM tblAttendanceSessions WHERE serviceTypeID = {$T[$key]}")->fetch_row()[0] ?? 0);
+};
+/** A session's lines as "classKey|who" => [label, count], class by KEY name ('' = none). */
+$lines = static function (int $sessionId) use ($db, $typeIds): array {
+    $flip = array_flip($typeIds);
+    $out  = [];
+    $res  = $db->query("SELECT groupLabel, headcount, classTypeID, who FROM tblAttendanceCounts WHERE sessionID = {$sessionId} ORDER BY sortOrder, countID");
+    while ($r = $res->fetch_assoc()) {
+        $k = ($r['classTypeID'] === null ? '' : $flip[(int) $r['classTypeID']]) . '|' . ($r['who'] ?? '');
+        $out[$k] = [$r['groupLabel'], (int) $r['headcount']];
+    }
+    return $out;
+};
+$counts = static function (int $sessionId) use ($lines): array {
+    return array_map(static fn (array $l): int => $l[1], $lines($sessionId));
+};
+$editPage = static function (int $sessionId) use ($http): string {
+    return $http('GET', '/attendance/record?edit=' . $sessionId)['body'];
+};
+$flash = static function () use ($http): string {
+    return html_entity_decode(strip_tags($http('GET', '/attendance/record')['body']), ENT_QUOTES, 'UTF-8');
+};
+$whoWords = (require $repo . $sep . 'web' . $sep . '_core' . $sep . 'data' . $sep . 'attendance-class-defaults.php')['who'];
+
+$base = static fn (string $date) => [
+    'action' => 'create', 'serviceTypeID' => (string) $T['ss'], 'sessionDate' => $date, 'sessionTime' => '10:00', 'notes' => '',
+    'groups' => ['Visitors'], 'counts' => ['7'],
+    'classCount' => [(string) $T['primary'] => '11', (string) $T['youth'] => '22', (string) $T['adult'] => '33'],
+    'classWho'   => [(string) $T['kinder'] => ['members' => '4', 'leaders' => '5', 'helpers' => '6']],
+];
+
+echo "A. One session for Sabbath School, a count for each class\n";
+$form = $http('GET', '/attendance/record')['body'];
+check('A the form draws a box for a class', str_contains($form, 'name="classCount[' . $T['primary'] . ']"'), true);
+check('A ...three boxes for a class counted by who', [
+    str_contains($form, 'name="classWho[' . $T['kinder'] . '][members]"'),
+    str_contains($form, 'name="classWho[' . $T['kinder'] . '][leaders]"'),
+    str_contains($form, 'name="classWho[' . $T['kinder'] . '][helpers]"'),
+], [true, true, true]);
+check('A ...no box for a switched-off class or for the group "Children"', [
+    str_contains($form, '[' . $T['old'] . ']'),
+    str_contains($form, 'classCount[' . $T['children'] . ']'),
+], [false, false]);
+check('A a class of ANOTHER organisation is not on the form', str_contains($form, '[' . $T['foreignCls'] . ']'), false);
+check('A a class of a one-session service is not offered as a service for a NEW record', str_contains($form, '<option value="' . $T['primary'] . '"'), false);
+check('A the starter rows are marked so the page can hide them', str_contains($form, 'data-default-row="1"'), true);
+
+$r = $post($base('2026-11-07'));
+$ss1 = $lastSession('ss');
+check('A saved', [$r['status'], $sessionsOf('ss')], [302, 1]);
+$expect = [
+    'primary|' => 11, 'youth|' => 22, 'adult|' => 33,
+    'kinder|members' => 4, 'kinder|leaders' => 5, 'kinder|helpers' => 6, '|' => 7,
+];
+check('A every class and who is stored with its own number', $counts($ss1), $expect);
+check('A the total adds every box (11+22+33+4+5+6+7)', (int) $db->query("SELECT SUM(headcount) FROM tblAttendanceCounts WHERE sessionID = {$ss1}")->fetch_row()[0], 88);
+$l1 = $lines($ss1);
+check('A the words kept in the line are the class name, then the kind of person', [
+    $l1['primary|'][0],
+    $l1['kinder|members'][0],
+    $l1['kinder|leaders'][0],
+], [
+    'Primary ' . $tag,
+    'Kindergarten ' . $tag . ' - ' . $whoWords['members']['childrenLabel'],
+    'Kindergarten ' . $tag . ' - ' . $whoWords['leaders']['label'],
+]);
+check('A a typed group beside the classes is a plain line', $l1['|'], ['Visitors', 7]);
+
+echo "B. Editing keeps every class and who\n";
+$page = $editPage($ss1);
+check('B the edit form shows each saved number in its own box', [
+    preg_match('/name="classCount\[' . $T['primary'] . '\]"\s+value="11"/', $page),
+    preg_match('/name="classCount\[' . $T['adult'] . '\]"\s+value="33"/', $page),
+    preg_match('/name="classWho\[' . $T['kinder'] . '\]\[leaders\]"\s+value="5"/', $page),
+], [1, 1, 1]);
+check('B ...and the typed group is a typed row', str_contains($page, 'value="Visitors"'), true);
+$same = $base('2026-11-07');
+$same['action'] = 'update';
+$same['sessionID'] = (string) $ss1;
+$same['notes'] = 'Only the note changed';
+$post($same);
+check('B changing only the note leaves every class and who exactly as they were', [$counts($ss1), $lines($ss1)], [$expect, $l1]);
+$same['classCount'][(string) $T['youth']] = '25';
+$post($same);
+$after = $counts($ss1);
+check('B changing one number changes only that one', $after, array_merge($expect, ['youth|' => 25]));
+unset($same['classCount'][(string) $T['adult']]);
+$same['classWho'][(string) $T['kinder']]['leaders'] = '';
+$post($same);
+$after = $counts($ss1);
+check('B an emptied box stores no line (not counted)', [isset($after['adult|']), isset($after['kinder|leaders'])], [false, false]);
+check('B ...and the others are still there', [$after['primary|'], $after['kinder|members'], $after['kinder|helpers']], [11, 4, 6]);
+$same['classCount'][(string) $T['adult']] = '0';
+$post($same);
+check('B a typed 0 IS stored as 0', $counts($ss1)['adult|'] ?? null, 0);
+
+echo "C. Refusals: nothing is saved, and the words say why\n";
+$n = $allSessions();
+$tryWith = static function (string $label, callable $change, string $words) use ($post, $base, $allSessions, &$n, $flash): void {
+    $f = $base('2026-10-' . sprintf('%02d', 1 + (int) (crc32($label) % 25)));
+    $f = $change($f);
+    $post($f);
+    check("C {$label}: nothing stored", $allSessions(), $n);
+    check("C {$label}: said why", str_contains($flash(), $words), true);
+};
+$tryWith('a class of another organisation', function (array $f) use ($T) { $f['classCount'][(string) $T['foreignCls']] = '3'; return $f; }, 'that class is not one of yours');
+$tryWith('a class of another service', function (array $f) use ($T) { $f['classCount'][(string) $T['otherCls']] = '3'; return $f; }, 'is not a class of this service type');
+$tryWith('the service itself as a class', function (array $f) use ($T) { $f['classCount'][(string) $T['ss']] = '3'; return $f; }, 'is not a class of this service type');
+$tryWith('a switched-off class', function (array $f) use ($T) { $f['classCount'][(string) $T['old']] = '3'; return $f; }, 'is switched off');
+$tryWith('a class that is not a number', function (array $f) { $f['classCount']['abc'] = '3'; return $f; }, 'that is not a class');
+$tryWith('a who where the split is off', function (array $f) use ($T) { $f['classWho'] = [(string) $T['primary'] => ['members' => '3']]; return $f; }, 'is not counted by who');
+$tryWith('a kind of person that does not exist', function (array $f) use ($T) { $f['classWho'][(string) $T['kinder']]['bogus'] = '3'; return $f; }, 'not a kind of person counted');
+$tryWith('one number AND by who on one class', function (array $f) use ($T) { $f['classCount'][(string) $T['kinder']] = '3'; return $f; }, 'both as one number and by who');
+$tryWith('a count that is words', function (array $f) use ($T) { $f['classCount'][(string) $T['primary']] = 'lots'; return $f; }, 'must be a whole number');
+$tryWith('a negative class count', function (array $f) use ($T) { $f['classCount'][(string) $T['primary']] = '-2'; return $f; }, 'must be a whole number');
+$tryWith('a group name that is too long', function (array $f) { $f['groups'] = [str_repeat('x', 101)]; return $f; }, 'is longer than 100 letters');
+$tryWith('a who with no class on a plain service', function (array $f) use ($T) { $f['serviceTypeID'] = (string) $T['plain']; $f['classCount'] = []; $f['classWho'] = []; $f['ownWho'] = ['members' => '3']; return $f; }, 'a count by who needs a class');
+$f = $base('2026-10-31');
+$f['classCount'] = [];
+$f['classWho'] = [];
+$f['groups'] = [''];
+$f['counts'] = [''];
+$post($f);
+check('C a save with nothing counted anywhere is refused', [$allSessions(), str_contains($flash(), 'At least one headcount group is required')], [$n, true]);
+foreach (['classCount' => ['x' => ['nested']], 'classWho' => ['x' => 'flat'], 'ownWho' => ['members' => ['n']]] as $field => $bad) {
+    $r = $post(array_merge($base('2026-10-30'), [$field => $bad]));
+    check("C {$field} sent as the wrong kind of thing answers 400", [$r['status'], $allSessions()], [400, $n]);
+}
+// The refused form keeps what was typed in the class boxes.
+$f = $base('2026-10-29');
+$f['classCount'][(string) $T['old']] = '3';
+$f['classCount'][(string) $T['primary']] = '17';
+$post($f);
+check('C a refused form keeps the class numbers typed', preg_match('/name="classCount\[' . $T['primary'] . '\]"\s+value="17"/', $http('GET', '/attendance/record')['body']), 1);
+
+echo "D. A class switched off or renamed since keeps its record\n";
+$f = $base('2026-09-05');
+$f['classCount'][(string) $T['late']] = '9';
+$post($f);
+$ss2 = $lastSession('ss');
+$labelBefore = $lines($ss2)['late|'][0];
+$db->query("UPDATE tblAttendanceServiceTypes SET isActive = 0, typeName = 'Renamed {$tag}' WHERE serviceTypeID = {$T['late']}");
+$page = $editPage($ss2);
+check('D the edit form still shows the switched-off class, marked', [preg_match('/name="classCount\[' . $T['late'] . '\]"\s+value="9"/', $page), str_contains($page, '(switched off)')], [1, true]);
+$f['action'] = 'update';
+$f['sessionID'] = (string) $ss2;
+$f['notes'] = 'again';
+$post($f);
+check('D saving it again keeps that class line', $counts($ss2)['late|'] ?? null, 9);
+check('D ...with the words of the day it was recorded (a rename does not rewrite history)', $lines($ss2)['late|'][0], $labelBefore);
+$f2 = $f;
+$f2['sessionID'] = (string) $ss2;
+$f2['classCount'][(string) $T['old']] = '1';
+$post($f2);
+check('D a different switched-off class is still refused on that record', isset($counts($ss2)['old|']), false);
+
+echo "E. Copy from last copies typed groups, not class lines\n";
+$page = $http('GET', '/attendance/record?copyFrom=last&serviceTypeID=' . $T['ss'])['body'];
+preg_match_all('/name="groups\[\]"[^>]*?value="([^"]*)"/s', $page, $m);
+check('E only the typed group is copied, with no class word in it', $m[1], ['Visitors']);
+check('E the class boxes are there, empty', preg_match('/name="classCount\[' . $T['primary'] . '\]"\s+value=""/', $page), 1);
+
+echo "F. A session per class, the class counted by who\n";
+$f = [
+    'action' => 'create', 'serviceTypeID' => (string) $T['ownCls'], 'sessionDate' => '2026-08-08', 'sessionTime' => '',
+    'notes' => '', 'groups' => ['Visitors'], 'counts' => ['2'], 'ownWho' => ['members' => '3', 'leaders' => '4', 'helpers' => '5'],
+];
+$page = $http('GET', '/attendance/record')['body'];
+check('F the form draws the three boxes for that class', str_contains($page, 'name="ownWho[members]"'), true);
+$post($f);
+$own1 = $lastSession('ownCls');
+check('F stored: no class on the line, the who on it', $counts($own1), ['|members' => 3, '|leaders' => 4, '|helpers' => 5, '|' => 2]);
+$g = $f;
+$g['action'] = 'update';
+$g['sessionID'] = (string) $own1;
+$g['notes'] = 'edited';
+$post($g);
+check('F an edit keeps them', $counts($own1), ['|members' => 3, '|leaders' => 4, '|helpers' => 5, '|' => 2]);
+
+echo "G. A service with nothing special works exactly as before\n";
+$page = $http('GET', '/attendance/record')['body'];
+check('G its starter rows are on the form', preg_match_all('/data-default-row="1"/', $page), 3);
+$f = ['action' => 'create', 'serviceTypeID' => (string) $T['plain'], 'sessionDate' => '2026-07-04', 'notes' => '', 'groups' => ['Adults', 'Children'], 'counts' => ['40', '9']];
+$post($f);
+$pl = $lastSession('plain');
+check('G stored as plain lines, no class, no who', [$counts($pl), (int) $db->query("SELECT COUNT(*) FROM tblAttendanceCounts WHERE sessionID = {$pl} AND (classTypeID IS NOT NULL OR who IS NOT NULL)")->fetch_row()[0]], [['|' => 9], 0]);
+// (labels differ, so the counts array above collapses to the last plain line: look at both labels.)
+check('G both typed groups are there', array_column($db->query("SELECT groupLabel FROM tblAttendanceCounts WHERE sessionID = {$pl} ORDER BY sortOrder, countID")->fetch_all(MYSQLI_ASSOC), 'groupLabel'), ['Adults', 'Children']);
+
+echo "H. Counted twice? A class session and its service on one date warn first\n";
+$n = $allSessions();
+$f = ['action' => 'create', 'serviceTypeID' => (string) $T['adult'], 'sessionDate' => '2026-11-07', 'notes' => '', 'groups' => ['Adults'], 'counts' => ['30']];
+$post($f);
+check('H the first press stops', [$allSessions(), str_contains($flash(), 'may count the same people')], [$n, true]);
+$f['confirmDuplicate'] = '1';
+$f['duplicateOf'] = 'both|' . $T['adult'] . '|2026-11-07';
+$post($f);
+check('H "Record anyway" stores it (the portal adds, never deducts)', $allSessions(), $n + 1);
+$childSession = $lastSession('adult');
+
+echo "I. Changing a record's service type may not strand its classes\n";
+$g = $base('2026-11-07');
+$g['action'] = 'update';
+$g['sessionID'] = (string) $ss1;
+$g['serviceTypeID'] = (string) $T['otherSvc'];
+$g['classCount'] = [];
+$g['classWho'] = [];
+$post($g);
+check('I refused, and the record is untouched', [(int) $db->query("SELECT serviceTypeID FROM tblAttendanceSessions WHERE sessionID = {$ss1}")->fetch_row()[0], count($counts($ss1))], [$T['ss'], 6]);
+check('I said why', str_contains($flash(), 'not classes of the one you chose'), true);
+
+echo "J. The API, same rules\n";
+$apiToken = $tokenOn($http('GET', '/')['body']);
+$api = static function (string $path, array $body) use (&$apiToken, $state, $port): array {
+    $h = curl_init('http://127.0.0.1:' . $port . $path);
+    curl_setopt_array($h, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_POST => true,
+        CURLOPT_COOKIEJAR => $state['jar'], CURLOPT_COOKIEFILE => $state['jar'],
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CSRF-Token: ' . $apiToken],
+        CURLOPT_POSTFIELDS => json_encode($body),
+    ]);
+    $raw  = (string) curl_exec($h);
+    $code = (int) curl_getinfo($h, CURLINFO_HTTP_CODE);
+    $j = json_decode($raw, true);
+    $next = $j['meta']['csrfToken'] ?? null;
+    if (is_string($next) === true) {
+        $apiToken = $next;
+    }
+    return ['status' => $code, 'json' => is_array($j) ? $j : [], 'next' => $next, 'raw' => $raw];
+};
+$n = $allSessions();
+$r = $api('/api/attendance/create', [
+    'serviceTypeID' => $T['ss'], 'sessionDate' => '2026-06-06',
+    'counts' => [
+        ['classTypeID' => $T['primary'], 'headcount' => 5],
+        ['classTypeID' => (string) $T['kinder'], 'who' => 'leaders', 'headcount' => 2],
+        ['groupLabel' => 'Visitors', 'headcount' => 3],
+    ],
+]);
+check('J create with classes answers 201', $r['status'], 201);
+$ap = $lastSession('ss');
+check('J ...each line stored with its class and who', $counts($ap), ['primary|' => 5, 'kinder|leaders' => 2, '|' => 3]);
+check('J ...the portal wrote the words for the class lines', $lines($ap)['kinder|leaders'][0], 'Kindergarten ' . $tag . ' - ' . $whoWords['leaders']['label']);
+foreach ([
+    'a class of another organisation' => [['classTypeID' => $T['foreignCls'], 'headcount' => 1]],
+    'a class of another service'     => [['classTypeID' => $T['otherCls'], 'headcount' => 1]],
+    'the same class twice'           => [['classTypeID' => $T['primary'], 'headcount' => 1], ['classTypeID' => $T['primary'], 'headcount' => 2]],
+    'a who where the split is off'   => [['classTypeID' => $T['primary'], 'who' => 'members', 'headcount' => 1]],
+    'a who that is not one'          => [['classTypeID' => $T['kinder'], 'who' => 'everyone', 'headcount' => 1]],
+    'a switched-off class'           => [['classTypeID' => $T['old'], 'headcount' => 1]],
+] as $label => $countsBody) {
+    $r = $api('/api/attendance/create', ['serviceTypeID' => $T['ss'], 'sessionDate' => '2026-06-13', 'counts' => $countsBody]);
+    check("J {$label}: 422 and nothing stored", [$r['status'], $allSessions()], [422, $n + 1]);
+    check("J {$label}: the next form token comes back", is_string($r['next']) && $r['next'] !== '', true);
+}
+$r = $api('/api/attendance/create', ['serviceTypeID' => $T['plain'], 'sessionDate' => '2026-06-20', 'counts' => [['groupLabel' => 'Adults', 'headcount' => 12]]]);
+check('J an old-style payload still works', [$r['status'], $counts($lastSession('plain'))], [201, ['|' => 12]]);
+$r = $api('/api/attendance/create', ['serviceTypeID' => $T['plain'], 'sessionDate' => '2026-06-27', 'counts' => [['headcount' => 12]]]);
+check('J a plain line with no group name is still 400', $r['status'], 400);
+
+// Update
+$r = $api('/api/attendance/update?id=' . $ap, ['counts' => [['groupLabel' => 'Adults', 'headcount' => 99]]]);
+check('J plain lines over a session that holds classes: 409, nothing changed', [$r['status'], $counts($ap)], [409, ['primary|' => 5, 'kinder|leaders' => 2, '|' => 3]]);
+$r = $api('/api/attendance/update?id=' . $ap, ['serviceTypeID' => $T['otherSvc']]);
+check('J changing the type away from the classes: 409', $r['status'], 409);
+$r = $api('/api/attendance/update?id=' . $ap, ['notes' => 'just a note']);
+check('J a change with no counts leaves every line', [$r['status'], $counts($ap)], [200, ['primary|' => 5, 'kinder|leaders' => 2, '|' => 3]]);
+$r = $api('/api/attendance/update?id=' . $ap, ['counts' => [
+    ['classTypeID' => $T['primary'], 'headcount' => 6],
+    ['classTypeID' => $T['kinder'], 'who' => 'leaders', 'headcount' => 2],
+    ['groupLabel' => 'Visitors', 'headcount' => 3],
+]]);
+check('J counts that carry the classes replace them and keep class and who', [$r['status'], $counts($ap)], [200, ['primary|' => 6, 'kinder|leaders' => 2, '|' => 3]]);
+$r = $api('/api/attendance/update?id=' . $ap, ['counts' => [['classTypeID' => $T['foreignCls'], 'headcount' => 1]]]);
+check('J an update naming another organisation\'s class: 422, unchanged', [$r['status'], $counts($ap)], [422, ['primary|' => 6, 'kinder|leaders' => 2, '|' => 3]]);
+$r = $api('/api/attendance/update?id=' . $ap, ['replaceClassLines' => true, 'counts' => [['groupLabel' => 'Adults', 'headcount' => 99]]]);
+check('J replaceClassLines true replaces them on purpose', [$r['status'], $counts($ap)], [200, ['|' => 99]]);
+$r = $api('/api/attendance/update?id=' . $pl, ['counts' => [['groupLabel' => 'Adults', 'headcount' => 41]]]);
+check('J a plain session is replaced by plain lines as always', [$r['status'], $counts($pl)], [200, ['|' => 41]]);
+$r2 = $http('GET', '/api/attendance/list?limit=100');
+$list = json_decode($r2['body'], true)['data']['sessions'] ?? [];
+$mine = array_values(array_filter($list, static fn (array $s): bool => (int) $s['sessionID'] === $childSession));
+check('J the list names the parent of a class session', [$mine[0]['parentTypeID'] ?? null, $mine[0]['parentTypeName'] ?? null], [$T['ss'], 'Sabbath School ' . $tag]);
+$mine = array_values(array_filter($list, static fn (array $s): bool => (int) $s['sessionID'] === $pl));
+check('J ...and null for a top-level type, with no headcount anywhere', [count($mine), array_key_exists('parentTypeID', $mine[0] ?? []) ? $mine[0]['parentTypeID'] : 'missing', array_key_exists('headcount', $mine[0] ?? [])], [1, null, false]);
+
+echo "K. Planted faults: each must turn its check red, then be put back byte for byte\n";
+$plants = [
+    // name => [file under web/, find, replace, the check that must go red (a label prefix)]
+    'P1 the edit forgets class and who' => ['_apps/attendance/record/save.php', "\$stmtCount->bind_param('isiiis', \$sessionID, \$g['label'], \$g['count'], \$g['sort'], \$g['class'], \$g['who']);", "\$g['class'] = null; \$g['who'] = null; \$stmtCount->bind_param('isiiis', \$sessionID, \$g['label'], \$g['count'], \$g['sort'], \$g['class'], \$g['who']);", 'B'],
+    'P2 the organisation test on a class is gone' => ['_core/AttendanceClasses.php', "if (isset(\$map[\$classId]) === false) {\n                \$errors[] = \"{\$where}: that class is not one of yours.\";", "if (false) {\n                \$errors[] = \"{\$where}: that class is not one of yours.\";", 'C'],
+    'P3 the API 409 is gone' => ['_apps/attendance/api/update.php', "(\$body['replaceClassLines'] ?? false) !== true", 'false', 'J'],
+    'P4 copy from last copies class lines too' => ['_apps/attendance/record.php', ' AND classTypeID IS NULL AND who IS NULL ORDER BY sortOrder, countID', ' ORDER BY sortOrder, countID', 'E'],
+    'P5 an empty box is stored as 0' => ['_apps/attendance/record/save.php', "if (\$raw === '') {\n        return null;", "if (\$raw === '') {\n        return 0;", 'B'],
+    'P6 a class of another service is accepted' => ['_core/AttendanceClasses.php', "if (\$classId === \$sessionTypeId || self::isBelow(\$map, \$classId, \$sessionTypeId) === false) {", "if (\$classId === \$sessionTypeId) {", 'C'],
+];
+$targetOf = static fn (string $rel): string => $GLOBALS['child'] . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+$plantNo = 0;
+foreach ($plants as $name => [$rel, $find, $replace, $mustBeRed]) {
+    $plantNo++;
+    $file = $targetOf($rel);
+    $orig = (string) file_get_contents($file);
+    if (substr_count($orig, $find) !== 1) {
+        refuse("plant {$name}: the text to change is not there exactly once (" . substr_count($orig, $find) . ')');
+    }
+    file_put_contents($file, str_replace($find, $replace, $orig));
+    $startServer();
+    $waitForServer();
+    // Re-sign in after the restart (the session files survive, the cookie jar too).
+    $before = $failed;
+    ob_start();
+    $planted = [];
+    // Run the checks again quietly: only the ones named by the plant are looked at.
+    $rerun = static function () use ($plantNo, $post, $base, $T, $counts, $lastSession, $allSessions, $db, $http, $tokenOn, $flash, $editPage, $lines, $tag): array {
+        $got = [];
+        // B: edit keeps; and an empty box stores nothing
+        $f = $base('2025-0' . $plantNo . '-01');
+        $post($f);
+        $s = $lastSession('ss');
+        $f['action'] = 'update';
+        $f['sessionID'] = (string) $s;
+        $f['notes'] = 'x';
+        $f['classCount'][(string) $T['adult']] = '';
+        $post($f);
+        $c = $counts($s);
+        $got['B'] = ($c['primary|'] ?? null) === 11 && ($c['kinder|members'] ?? null) === 4 && isset($c['adult|']) === false;
+        // C: another organisation's / another service's class refused
+        $before = $allSessions();
+        $g = $base('2025-0' . $plantNo . '-02');
+        $g['classCount'][(string) $T['foreignCls']] = '3';
+        $post($g);
+        $refusedOrg = str_contains($flash(), 'that class is not one of yours');
+        $g2 = $base('2025-0' . $plantNo . '-03');
+        $g2['classCount'][(string) $T['otherCls']] = '3';
+        $post($g2);
+        $got['C'] = $allSessions() === $before && $refusedOrg === true && str_contains($flash(), 'is not a class of this service type');
+        // E: copy from last
+        $page = $http('GET', '/attendance/record?copyFrom=last&serviceTypeID=' . $T['ss'])['body'];
+        preg_match_all('/name="groups\[\]"[^>]*?value="([^"]*)"/s', $page, $m);
+        $got['E'] = $m[1] === ['Visitors'];
+        $got['Edump'] = json_encode($m[1]);
+        return $got;
+    };
+    $got = $rerun();
+    ob_end_clean();
+    $failed = $before;
+    // J needs the API; checked directly for P3.
+    $red = ($mustBeRed === 'J') ? false : ($got[$mustBeRed] === false);
+    if ($mustBeRed === 'J') {
+        $apiToken = $tokenOn($http('GET', '/')['body']);
+        $s = $lastSession('ss');
+        $rr = $api('/api/attendance/create', ['serviceTypeID' => $T['ss'], 'sessionDate' => '2025-0' . $plantNo . '-04', 'counts' => [['classTypeID' => $T['primary'], 'headcount' => 5]]]);
+        $s = $lastSession('ss');
+        $rr = $api('/api/attendance/update?id=' . $s, ['counts' => [['groupLabel' => 'Adults', 'headcount' => 99]]]);
+        $red = $rr['status'] !== 409;
+    }
+    check("{$name}: turns check {$mustBeRed} red", $red, true);
+    if ($red === false && $mustBeRed === 'E') { echo '      copied: ' . ($got['Edump'] ?? '?') . "\n"; }
+    file_put_contents($file, $orig);
+    check("{$name}: put back byte for byte", md5_file($file), md5_file($GLOBALS['repo'] . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel)));
+}
+$startServer();
+$waitForServer();
+$r = $post($base('2025-05-05'));
+check('K restored: the same save works again', [$r['status'], count($counts($lastSession('ss')))], [302, 7]);
+
+echo "\n{$passed} passed, {$failed} failed.\n";
+exit($failed === 0 ? 0 : 1);

@@ -933,7 +933,6 @@
       "AttendanceCountItem": {
         "type": "object",
         "required": [
-          "groupLabel",
           "headcount"
         ],
         "properties": {
@@ -941,7 +940,23 @@
             "type": "string",
             "maxLength": 100,
             "example": "Adults",
-            "description": "The name of the group being counted — an age band or category such as \"Adults\", \"Children\" or \"Visitors\". Free text chosen by whoever records the count, not a fixed list. **Going over the length shown is REFUSED with 400**, not shortened."
+            "description": "The name of the group being counted — an age band or category such as \"Adults\", \"Children\" or \"Visitors\". Free text chosen by whoever records the count, not a fixed list. **Required (400 otherwise) on a plain line, that is one with neither `classTypeID` nor `who`.** On a line that names a class or a kind of person the portal writes the words itself (the class's name, then the kind of person) and anything sent here is ignored. **Going over the length shown is REFUSED with 400**, not shortened."
+          },
+          "classTypeID": {
+            "type": "integer",
+            "nullable": true,
+            "example": 12,
+            "description": "Which class this count is for: the number of a service type that sits somewhere BELOW the session's own service type (a class such as Primary under Sabbath School, at any depth). Leave it out, or send null, for a plain line, exactly as before. **Refused with 422** when the class is not one of your organisation's, is not below the session's service type, is switched off (unless the session already holds a count for it), is listed twice for the same kind of person, or is counted both as one number and by who on the same session."
+          },
+          "who": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "members",
+              "leaders",
+              "helpers"
+            ],
+            "description": "Which kind of person this count is for, where the class is counted by who: `members` (shown as \"Children\" in a children's class, otherwise \"Class members\"), `leaders` (teachers or leaders) or `helpers` (parents or helpers). A class's total is all of its lines. **Allowed only on a class that has the split switched on** (422 otherwise). On a session recorded for the class itself (one session per class) send `who` with no `classTypeID`."
           },
           "headcount": {
             "type": "integer",
@@ -993,7 +1008,7 @@
             "items": {
               "$ref": "#/components/schemas/AttendanceCountItem"
             },
-            "description": "The breakdown of the headcount by group — one entry per group. May be left out or empty, which records a session with no breakdown. **Anything that is not a list is ignored in silence**, while a list containing something that is not an object refuses the whole request with 400."
+            "description": "The breakdown of the headcount by group — one entry per group. May be left out or empty, which records a session with no breakdown. Each entry may name a class and a kind of person (`classTypeID`, `who`); a service type recorded as one session with a count for each class takes its class counts this way. **Anything that is not a list is ignored in silence**, while a list containing something that is not an object refuses the whole request with 400."
           }
         }
       },
@@ -1030,7 +1045,12 @@
             "items": {
               "$ref": "#/components/schemas/AttendanceCountItem"
             },
-            "description": "The breakdown by group. **This REPLACES the lot:** when the field is present every existing breakdown row for the session is deleted and these are put in its place, so sending an empty list wipes the breakdown entirely. Leave the field out to keep what is stored. **A value that is not a list is ignored in silence** rather than refused, so a malformed request can look as though it succeeded while changing nothing."
+            "description": "The breakdown by group. **This REPLACES the lot:** when the field is present every existing breakdown row for the session is deleted and these are put in its place, so sending an empty list wipes the breakdown entirely. Leave the field out to keep what is stored. **If the session holds counts for classes, and the list you send names no class or kind of person, the request is refused with 409** (it would remove every class count) unless `replaceClassLines` is true. Lines that do carry `classTypeID` and `who` are saved with them, and a class count already on the session keeps the words it was saved with. **A value that is not a list is ignored in silence** rather than refused, so a malformed request can look as though it succeeded while changing nothing."
+          },
+          "replaceClassLines": {
+            "type": "boolean",
+            "example": false,
+            "description": "Send true to replace a session's class counts with plain lines on purpose. Without it, `counts` that name no class are refused with 409 while the session holds class counts, so an older integration that only knows plain lines cannot wipe them by accident. Only `true` counts; anything else is treated as absent. No session has class counts until somebody records one."
           }
         }
       },
@@ -6223,7 +6243,7 @@
           "Attendance"
         ],
         "summary": "List attendance sessions for the current site (v1)",
-        "description": "Requires scope `attendance:read` (bearer) or an authenticated session. A signed-in caller who is not an administrator and does not hold the permission \"See the attendance totals\" is given only sessions that are not deleted, without `notes`, without `updatedByID` (#529, D-109) and without `updatedAt`, the moment a session was last changed (#930, D-162). No headcount is returned to anybody here. **Legacy alias:** `GET /api/attendance/list`.",
+        "description": "Requires scope `attendance:read` (bearer) or an authenticated session. A signed-in caller who is not an administrator and does not hold the permission \"See the attendance totals\" is given only sessions that are not deleted, without `notes`, without `updatedByID` (#529, D-109) and without `updatedAt`, the moment a session was last changed (#930, D-162). No headcount is returned to anybody here. Each session also carries `parentTypeID` and `parentTypeName`, the service type its own type sits under (for a class under Sabbath School), or null for a top-level type; they are names, never counts. **Legacy alias:** `GET /api/attendance/list`.",
         "security": [
           {
             "bearerAuth": []
@@ -6374,7 +6394,7 @@
             }
           },
           "422": {
-            "description": "The service type is the built-in \"Other\" type and `notes` is empty or only spaces: \"Please say what this was in the Notes box.\"",
+            "description": "Either the service type is the built-in \"Other\" type and `notes` is empty or only spaces (\"Please say what this was in the Notes box.\"), or a `counts` line names a class or kind of person that is not allowed (see `classTypeID` and `who`); the sentence says which line and why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6502,8 +6522,18 @@
               }
             }
           },
+          "409": {
+            "description": "The session holds counts for classes and the request would remove them without saying so: its `counts` name no class or kind of person and `replaceClassLines` is not true, or it changes the service type to one the held classes are not part of. Nothing is changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "The session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces: \"Please say what this was in the Notes box.\"",
+            "description": "Either the session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces (\"Please say what this was in the Notes box.\"), or a `counts` line names a class or kind of person that is not allowed (see `classTypeID` and `who`); the sentence says which line and why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6746,8 +6776,18 @@
               }
             }
           },
+          "409": {
+            "description": "The session holds counts for classes and the request would remove them without saying so: its `counts` name no class or kind of person and `replaceClassLines` is not true, or it changes the service type to one the held classes are not part of. Nothing is changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "The session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces: \"Please say what this was in the Notes box.\"",
+            "description": "Either the session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces (\"Please say what this was in the Notes box.\"), or a `counts` line names a class or kind of person that is not allowed (see `classTypeID` and `who`); the sentence says which line and why.",
             "content": {
               "application/json": {
                 "schema": {

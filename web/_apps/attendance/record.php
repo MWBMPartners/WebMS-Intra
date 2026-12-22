@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\AttendanceAccess;
+use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
 use Portal\Core\Auth;
 use Portal\Core\EventVisibility;
@@ -98,7 +99,7 @@ if ($editId > 0) {
     if ($editSession !== null) {
         // 📋 Fetch existing count rows
         $stmt = $mysqli->prepare(
-            'SELECT countID, groupLabel, headcount, sortOrder '
+            'SELECT countID, groupLabel, headcount, sortOrder, classTypeID, who '
             . 'FROM tblAttendanceCounts WHERE sessionID = ? ORDER BY sortOrder, countID'
         );
         if ($stmt !== false) {
@@ -140,8 +141,11 @@ if ($editSession === null && $copyFrom === 'last' && $copyServiceType > 0) {
             // 📋 Fetch the group labels from the last session (headcounts set to 0)
             $lastSessionId = (int) $lastRow['sessionID'];
             $stmtCopy = $mysqli->prepare(
+                // Only typed groups are copied. A class box or a "who" box is
+                // drawn from the service type's own classes, so it needs no copying
+                // (and a class line copied as typed text would be counted twice).
                 'SELECT groupLabel, sortOrder '
-                . 'FROM tblAttendanceCounts WHERE sessionID = ? ORDER BY sortOrder, countID'
+                . 'FROM tblAttendanceCounts WHERE sessionID = ? AND classTypeID IS NULL AND who IS NULL ORDER BY sortOrder, countID'
             );
             if ($stmtCopy !== false) {
                 $stmtCopy->bind_param('i', $lastSessionId);
@@ -205,6 +209,74 @@ if ($stmtTypes !== false) {
         $allServiceTypes[] = $r;
     }
     $stmtTypes->close();
+}
+
+// 🏫 Classes (D-295). Which types are drawn as a list of class boxes, and which
+//    values those boxes start with. AttendanceClasses decides every rule; this
+//    page only draws what it says.
+$typeMap = AttendanceClasses::typeMap($mysqli, $siteId);
+$hiddenForNew = [];   // a class of a "one session" service is not offered for a NEW record
+if ($editSession === null) {
+    foreach ($allServiceTypes as $t) {
+        if (($typeMap[(int) $t['serviceTypeID']]['recordingMode'] ?? 'per-class') === 'one-session') {
+            foreach (AttendanceClasses::descendantIds($typeMap, (int) $t['serviceTypeID']) as $d) {
+                $hiddenForNew[$d] = true;
+            }
+        }
+    }
+}
+$offeredTypes = array_values(array_filter($allServiceTypes, static fn (array $t): bool => isset($hiddenForNew[(int) $t['serviceTypeID']]) === false));
+
+$prefill = ['class' => [], 'who' => [], 'own' => []];
+$editFree = [];
+if ($old !== null) {
+    $prefill = ['class' => (array) ($old['classCount'] ?? []), 'who' => (array) ($old['classWho'] ?? []), 'own' => (array) ($old['ownWho'] ?? [])];
+} elseif ($editSession !== null) {
+    foreach ($editCounts as $ec) {
+        if ($ec['classTypeID'] !== null && $ec['who'] === null) {
+            $prefill['class'][(int) $ec['classTypeID']] = (string) (int) $ec['headcount'];
+        } elseif ($ec['classTypeID'] !== null) {
+            $prefill['who'][(int) $ec['classTypeID']][(string) $ec['who']] = (string) (int) $ec['headcount'];
+        } elseif ($ec['who'] !== null) {
+            $prefill['own'][(string) $ec['who']] = (string) (int) $ec['headcount'];
+        } else {
+            $editFree[] = $ec;
+        }
+    }
+}
+$onRecordClasses = [];
+foreach ($editCounts as $ec) {
+    if ($ec['classTypeID'] !== null) {
+        $onRecordClasses[(int) $ec['classTypeID']] = true;
+    }
+}
+
+// One panel of boxes for each type that needs one. Only the chosen type's panel
+// is shown and sent; the script switches panels when the type changes.
+$classPanels = [];
+foreach ($offeredTypes as $t) {
+    $tid   = (int) $t['serviceTypeID'];
+    $facts = AttendanceClasses::formFacts($typeMap, $tid);
+    $isEdited = $editSession !== null && (int) $editSession['serviceTypeID'] === $tid;
+    $show = [];
+    if ($facts['mode'] === 'one-session' || ($isEdited === true && count($onRecordClasses) > 0)) {
+        foreach ($facts['classes'] as $c) {
+            $hasActiveChild = false;
+            foreach ($facts['classes'] as $other) {
+                if ($other['active'] === true && ($typeMap[$other['id']]['parentID'] ?? null) === $c['id']) {
+                    $hasActiveChild = true;
+                    break;
+                }
+            }
+            $onThis = $isEdited === true && isset($onRecordClasses[$c['id']]);
+            if ($onThis === true || ($c['active'] === true && $hasActiveChild === false)) {
+                $show[] = $c;
+            }
+        }
+    }
+    if (count($show) > 0 || $facts['own'] !== null) {
+        $classPanels[$tid] = ['classes' => $show, 'own' => $facts['own'], 'ownName' => (string) $t['typeName']];
+    }
 }
 
 // 📅 Recent events for linking (optional — last 30 days + next 30 days)
@@ -299,7 +371,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             Pre-fill group labels from a previous session of the same service type:
         </p>
         <div class="d-flex flex-wrap gap-2">
-            <?php foreach ($allServiceTypes as $st): ?>
+            <?php foreach ($offeredTypes as $st): ?>
                 <a href="<?php echo htmlspecialchars(Site::url('attendance/record'), ENT_QUOTES, 'UTF-8'); ?>?copyFrom=last&amp;serviceTypeID=<?php echo (int) $st['serviceTypeID']; ?>"
                    class="btn btn-sm btn-outline-primary<?php echo ($copyServiceType === (int) $st['serviceTypeID']) ? ' active' : ''; ?>">
                     <i class="fa-solid fa-copy me-1"></i>
@@ -327,27 +399,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <select name="serviceTypeID" id="serviceTypeID" class="form-select" required>
                         <option value="">— Select service type —</option>
                         <?php
-                        // 📋 Build hierarchical options
-                        $topLevel = array_filter($allServiceTypes, function ($t) {
-                            return $t['parentID'] === null;
-                        });
-                        foreach ($topLevel as $parent) {
-                            $selected = $selectedType === (int) $parent['serviceTypeID'] ? 'selected' : '';
-                            $needsAttr = AttendanceRules::typeNeedsNote((string) $parent['typeSlug']) ? ' data-needs-note="1"' : '';
-                            echo '<option value="' . (int) $parent['serviceTypeID'] . '" ' . $selected . $needsAttr . '>'
-                               . htmlspecialchars($parent['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
-
-                            // 📋 Child types
-                            $children = array_filter($allServiceTypes, function ($c) use ($parent) {
-                                return $c['parentID'] !== null && (int) $c['parentID'] === (int) $parent['serviceTypeID'];
-                            });
-                            foreach ($children as $child) {
-                                $childSelected = $selectedType === (int) $child['serviceTypeID'] ? 'selected' : '';
-                                $childNeeds = AttendanceRules::typeNeedsNote((string) $child['typeSlug']) ? ' data-needs-note="1"' : '';
-                                echo '<option value="' . (int) $child['serviceTypeID'] . '" ' . $childSelected . $childNeeds . '>'
-                                   . '&nbsp;&nbsp;&nbsp;&mdash; ' . htmlspecialchars($child['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
+                        // 📋 Build hierarchical options: types nest to any depth (D-296),
+                        //    each level drawn one step further in.
+                        $drawOptions = static function (?int $parentId, int $depth) use (&$drawOptions, $offeredTypes, $selectedType): void {
+                            foreach ($offeredTypes as $t) {
+                                $tParent = $t['parentID'] === null ? null : (int) $t['parentID'];
+                                if ($tParent !== $parentId) {
+                                    continue;
+                                }
+                                $sel   = $selectedType === (int) $t['serviceTypeID'] ? 'selected' : '';
+                                $needs = AttendanceRules::typeNeedsNote((string) $t['typeSlug']) ? ' data-needs-note="1"' : '';
+                                $pad   = $depth > 0 ? str_repeat('&nbsp;&nbsp;&nbsp;', $depth) . '&mdash; ' : '';
+                                echo '<option value="' . (int) $t['serviceTypeID'] . '" ' . $sel . $needs . '>'
+                                   . $pad . htmlspecialchars((string) $t['typeName'], ENT_QUOTES, 'UTF-8') . '</option>';
+                                $drawOptions((int) $t['serviceTypeID'], $depth + 1);
                             }
-                        }
+                        };
+                        $drawOptions(null, 0);
                         ?>
                     </select>
                 </div>
@@ -397,6 +465,77 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     </div>
 
+    <?php
+    // 🏫 One panel of boxes for each type that has classes or a "who" split (D-295).
+    //    An empty box means "not counted" and stores nothing; a typed 0 is stored.
+    //    Inputs of every panel except the chosen type's are DISABLED, so a browser
+    //    sends only the chosen one (a disabled box is not submitted).
+    foreach ($classPanels as $panelType => $panel):
+        $active = $selectedType === $panelType;
+        $age    = ['children' => 'Children', 'youth' => 'Youth', 'adult' => 'Adults'];
+        $byAge  = [];
+        foreach ($panel['classes'] as $c) {
+            $byAge[$c['ageGroup'] ?? ''][] = $c;
+        }
+        $dis = $active === true ? '' : ' disabled';
+        ?>
+    <div class="card mb-4 class-panel<?php echo $active === true ? '' : ' d-none'; ?>" data-class-panel="<?php echo (int) $panelType; ?>">
+        <div class="card-header"><h5 class="mb-0">Counts by class</h5></div>
+        <div class="card-body">
+            <p class="text-muted small mb-3">
+                Leave a box empty if that class was not counted. A typed 0 is saved as 0.
+                Use "Add Group" below for anyone else, such as visitors.
+            </p>
+            <?php if ($panel['own'] !== null): ?>
+                <div class="row g-2 mb-2 align-items-center">
+                    <?php foreach (AttendanceClasses::WHO as $who): ?>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label small mb-1" for="ownWho_<?php echo (int) $panelType; ?>_<?php echo $who; ?>"><?php echo htmlspecialchars(AttendanceClasses::whoLabel($who, $panel['own']['ageGroup']), ENT_QUOTES, 'UTF-8'); ?></label>
+                            <input type="number" min="0" class="form-control form-control-sm count-input" id="ownWho_<?php echo (int) $panelType; ?>_<?php echo $who; ?>"
+                                   name="ownWho[<?php echo $who; ?>]" value="<?php echo htmlspecialchars((string) ($active === true ? ($prefill['own'][$who] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+            <?php foreach (['children', 'youth', 'adult', ''] as $ageKey): ?>
+                <?php if (isset($byAge[$ageKey]) === false) { continue; } ?>
+                <?php if (count($byAge) > 1 || $ageKey !== ''): ?>
+                    <h6 class="mt-3"><?php echo htmlspecialchars($ageKey === '' ? 'Other classes' : $age[$ageKey], ENT_QUOTES, 'UTF-8'); ?></h6>
+                <?php endif; ?>
+                <?php foreach ($byAge[$ageKey] as $c): ?>
+                    <?php
+                    $cid    = (int) $c['id'];
+                    $title  = $c['path'] . ($c['active'] === false ? ' (switched off)' : '');
+                    $fieldId = 'cls_' . (int) $panelType . '_' . $cid;
+                    ?>
+                    <div class="row g-2 mb-2 align-items-end class-row" data-class-id="<?php echo $cid; ?>">
+                        <?php if ($c['split'] === true): ?>
+                            <div class="col-12"><strong><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></strong></div>
+                            <?php foreach (AttendanceClasses::WHO as $who): ?>
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label small mb-1" for="<?php echo $fieldId . '_' . $who; ?>"><?php echo htmlspecialchars(AttendanceClasses::whoLabel($who, $c['ageGroup']), ENT_QUOTES, 'UTF-8'); ?></label>
+                                    <input type="number" min="0" class="form-control form-control-sm count-input" id="<?php echo $fieldId . '_' . $who; ?>"
+                                           name="classWho[<?php echo $cid; ?>][<?php echo $who; ?>]"
+                                           value="<?php echo htmlspecialchars((string) ($active === true ? ($prefill['who'][$cid][$who] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
+                                </div>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <div class="col-8 col-md-6">
+                                <label class="form-label mb-1" for="<?php echo $fieldId; ?>"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></label>
+                            </div>
+                            <div class="col-4 col-md-3">
+                                <input type="number" min="0" class="form-control form-control-sm count-input" id="<?php echo $fieldId; ?>"
+                                       name="classCount[<?php echo $cid; ?>]"
+                                       value="<?php echo htmlspecialchars((string) ($active === true ? ($prefill['class'][$cid] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endforeach; ?>
+
     <!-- 🔢 Headcount Breakdown -->
     <div class="card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
@@ -435,8 +574,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </div>
                     <?php endforeach; ?>
                 <?php elseif ($editSession !== null && count($editCounts) > 0): ?>
-                    <!-- ✏️ Populate with existing counts -->
-                    <?php foreach ($editCounts as $idx => $cnt): ?>
+                    <!-- ✏️ Populate with existing typed counts (class boxes are drawn above) -->
+                    <?php foreach ($editFree as $idx => $cnt): ?>
                         <div class="row g-2 mb-2 count-row">
                             <div class="col-6 col-md-5">
                                 <input type="text" name="groups[]" class="form-control form-control-sm"
@@ -482,7 +621,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php else: ?>
                     <!-- ➕ Default groups for new session -->
                     <?php foreach ($defaultGroups as $idx => $group): ?>
-                        <div class="row g-2 mb-2 count-row">
+                        <div class="row g-2 mb-2 count-row" data-default-row="1">
                             <div class="col-6 col-md-5">
                                 <input type="text" name="groups[]" class="form-control form-control-sm"
                                        placeholder="Group label (e.g. Adults)"
@@ -557,7 +696,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // 🔢 Update running total
     function updateTotal() {
-        var inputs = countRows.querySelectorAll('.count-input');
+        // Typed groups AND class boxes; a disabled box (another type's panel, or a
+        // hidden default row) is not part of what will be saved, so not counted.
+        var inputs = countRows.closest('form').querySelectorAll('.count-input:not(:disabled)');
         var total  = 0;
         for (var i = 0; i < inputs.length; i++) {
             var val = parseInt(inputs[i].value, 10);
@@ -639,8 +780,45 @@ document.addEventListener('DOMContentLoaded', function () {
         countInputs[j].addEventListener('input', updateTotal);
     }
 
+    // 🏫 Show the boxes of the chosen type only (D-295). Another type's boxes are
+    // disabled, so the browser does not send them. When a type has class boxes the
+    // three starter rows (Adults, Children, Visitors) are not wanted: they are hidden
+    // and disabled, and come back if a type without boxes is chosen.
+    var panels = document.querySelectorAll('.class-panel');
+    function setDisabled(box, off) {
+        var fields = box.querySelectorAll('input');
+        for (var f = 0; f < fields.length; f++) {
+            fields[f].disabled = off;
+        }
+    }
+    function applyPanel() {
+        var chosen = typeSelect.value;
+        var any = false;
+        for (var p = 0; p < panels.length; p++) {
+            var on = panels[p].getAttribute('data-class-panel') === chosen;
+            panels[p].classList.toggle('d-none', on === false);
+            setDisabled(panels[p], on === false);
+            if (on === true) {
+                any = true;
+            }
+        }
+        var starters = countRows.querySelectorAll('[data-default-row]');
+        for (var d = 0; d < starters.length; d++) {
+            starters[d].classList.toggle('d-none', any);
+            setDisabled(starters[d], any);
+        }
+        updateTotal();
+    }
+    typeSelect.addEventListener('change', applyPanel);
+    for (var q = 0; q < panels.length; q++) {
+        var panelInputs = panels[q].querySelectorAll('.count-input');
+        for (var w = 0; w < panelInputs.length; w++) {
+            panelInputs[w].addEventListener('input', updateTotal);
+        }
+    }
+
     // 🔢 Calculate initial total
-    updateTotal();
+    applyPanel();
     syncFirstLabel();
 });
 </script>

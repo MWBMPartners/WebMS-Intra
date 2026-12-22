@@ -35,6 +35,7 @@ declare(strict_types=1);
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
+use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
 use Portal\Core\Logger;
 use Portal\Core\Site;
@@ -140,8 +141,14 @@ if (isset($body['counts']) === true && is_array($body['counts']) === true) {
         if (is_array($countRow) === false) {
             ApiResponse::error('Each counts entry must be an object', 400);
         }
-        $groupLabel = trim((string) ($countRow['groupLabel'] ?? ''));
-        if ($groupLabel === '' || mb_strlen($groupLabel) > 100) {
+        // 🏫 A line may name a class (`classTypeID`) and/or a kind of person (`who`),
+        //    D-295. Such a line needs no `groupLabel`: the portal writes the words
+        //    itself, so every reader and export shows the same. Whether the class is
+        //    allowed is judged below by AttendanceClasses::resolveLines().
+        $isClassLine = (isset($countRow['classTypeID']) === true && $countRow['classTypeID'] !== null && $countRow['classTypeID'] !== '')
+            || (isset($countRow['who']) === true && $countRow['who'] !== null && $countRow['who'] !== '');
+        $groupLabel = is_string($countRow['groupLabel'] ?? '') === true ? trim((string) ($countRow['groupLabel'] ?? '')) : '';
+        if ($isClassLine === false && ($groupLabel === '' || mb_strlen($groupLabel) > 100)) {
             ApiResponse::error('counts[' . $idx . '].groupLabel is required and must be ≤100 characters', 400);
         }
         $headcount = (int) ($countRow['headcount'] ?? -1);
@@ -150,9 +157,11 @@ if (isset($body['counts']) === true && is_array($body['counts']) === true) {
         }
         $sortOrder = isset($countRow['sortOrder']) === true ? (int) $countRow['sortOrder'] : (int) $idx;
         $counts[] = [
-            'groupLabel' => $groupLabel,
-            'headcount'  => $headcount,
-            'sortOrder'  => $sortOrder,
+            'groupLabel'  => $groupLabel,
+            'headcount'   => $headcount,
+            'sortOrder'   => $sortOrder,
+            'classTypeID' => $countRow['classTypeID'] ?? null,
+            'who'         => $countRow['who'] ?? null,
         ];
     }
 }
@@ -161,6 +170,18 @@ if (isset($body['counts']) === true && is_array($body['counts']) === true) {
 if (AttendanceRules::typeIdNeedsNote($db, $serviceTypeId, $siteId) === true
     && AttendanceRules::noteIsMissing($notes) === true) {
     ApiResponse::error(AttendanceRules::NOTE_REQUIRED_MESSAGE, 422);
+}
+
+// 🏫 Judge the classes and "who" of every line with the SAME rules as the
+//    record form (D-295): this organisation's classes, below this service type,
+//    switched on, each once, a "who" only where the class is counted by who.
+//    Lines naming neither are unchanged from before, so an older client works.
+if (count($counts) > 0) {
+    $resolved = AttendanceClasses::resolveLines($db, $siteId, $serviceTypeId, $counts, null);
+    if ($resolved['ok'] === false) {
+        ApiResponse::error(implode(' ', $resolved['errors']), 422);
+    }
+    $counts = $resolved['rows'];
 }
 
 $creatorId = ApiAuth::actorUserId();
@@ -190,16 +211,16 @@ try {
 
     if (count($counts) > 0) {
         $countStmt = $db->prepare(
-            'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder) '
-            . 'VALUES (?, ?, ?, ?)'
+            'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder, classTypeID, who) '
+            . 'VALUES (?, ?, ?, ?, ?, ?)'
         );
         if ($countStmt === false) {
             throw new \RuntimeException('Failed to prepare count insert: ' . $db->error);
         }
         foreach ($counts as $c) {
             $countStmt->bind_param(
-                'isii',
-                $sessionId, $c['groupLabel'], $c['headcount'], $c['sortOrder']
+                'isiiis',
+                $sessionId, $c['groupLabel'], $c['headcount'], $c['sortOrder'], $c['classTypeID'], $c['who']
             );
             if ($countStmt->execute() === false) {
                 throw new \RuntimeException('Failed to insert count row: ' . $countStmt->error);

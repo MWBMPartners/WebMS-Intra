@@ -2340,6 +2340,17 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attclasses < web/_sql/full_schema.sql > /dev/null
           php tools/attendance-classes-selftest.php
 
+      - name: "Attendance recording by class: form, save and API (D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attclassrec
+          SELFTEST_WEB_PORT: '9197'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attclassrec"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attclassrec < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-classes-recording-selftest.php
+
       - name: "Attendance list filter on the nested tree (B-4)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:

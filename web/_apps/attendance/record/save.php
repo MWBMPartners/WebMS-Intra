@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\AttendanceAccess;
+use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
@@ -77,6 +78,34 @@ foreach (['groups', 'counts'] as $field) {
     }
 }
 
+// 🏫 The class boxes (D-295): `classCount[<class id>]` is one number for a class,
+//    `classWho[<class id>][members|leaders|helpers]` the split, and
+//    `ownWho[...]` the split of a class's OWN session. Same rule as the rest:
+//    wrong kind of thing is a bad request, never a 500.
+foreach (['classCount', 'ownWho'] as $field) {
+    if (isset($_POST[$field]) === false) {
+        continue;
+    }
+    if (is_array($_POST[$field]) === false
+        || count(array_filter($_POST[$field], static fn ($v): bool => is_string($v) === false)) > 0) {
+        Router::renderError(400);
+        return;
+    }
+}
+if (isset($_POST['classWho']) === true) {
+    if (is_array($_POST['classWho']) === false) {
+        Router::renderError(400);
+        return;
+    }
+    foreach ($_POST['classWho'] as $perClass) {
+        if (is_array($perClass) === false
+            || count(array_filter($perClass, static fn ($v): bool => is_string($v) === false)) > 0) {
+            Router::renderError(400);
+            return;
+        }
+    }
+}
+
 // 📝 A refusal keeps what was typed, once, so a steward on a phone does not
 //    re-type every count. record.php reads this and removes it. A refused
 //    EDIT goes back to that session's edit form; it used to go to the empty
@@ -92,6 +121,9 @@ $refuse = static function (string $message, string $duplicateKey = '', string $t
         'notes'         => (string) ($_POST['notes'] ?? ''),
         'groups'        => array_slice(array_values($_POST['groups'] ?? []), 0, 100),
         'counts'        => array_slice(array_values($_POST['counts'] ?? []), 0, 100),
+        'classCount'    => array_slice($_POST['classCount'] ?? [], 0, 200, true),
+        'classWho'      => array_slice($_POST['classWho'] ?? [], 0, 200, true),
+        'ownWho'        => array_slice($_POST['ownWho'] ?? [], 0, 3, true),
         'duplicateKey'  => $duplicateKey,
     ];
     $_SESSION['flash_msg']  = $message;
@@ -185,7 +217,9 @@ if ($sessionTime !== null && preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/'
 // 🔍 Validate count rows. A count that is not a whole number of 0 or more
 //    refuses the WHOLE save: it used to be dropped, or read as 0, while the
 //    other groups were saved, so the total was wrong and nobody was told.
-$validGroups = [];
+//    Typed groups first, then the class boxes (D-295). A class box left EMPTY
+//    means "not counted" and stores no line; a typed 0 is stored as 0.
+$postedLines = [];   // every line to judge and store, in order
 if (is_array($groups) === true && is_array($counts) === true) {
     $groups = array_values($groups);
     $counts = array_values($counts);
@@ -199,15 +233,77 @@ if (is_array($groups) === true && is_array($counts) === true) {
         if ($label === '') {
             $refuse('One of the counts has no group name beside it. Nothing was saved.');
         }
+        if (mb_strlen($label) > AttendanceClasses::LABEL_MAX) {
+            $refuse('The group name "' . mb_substr($label, 0, 40) . '..." is longer than ' . AttendanceClasses::LABEL_MAX . ' letters. Nothing was saved.');
+        }
         if (preg_match('/^\d{1,7}$/', $raw) !== 1) {
             $refuse('The count for "' . mb_substr($label, 0, 100) . '" must be a whole number, 0 or more. Nothing was saved.');
         }
-        $validGroups[] = ['label' => $label, 'count' => (int) $raw, 'sort' => $i];
+        $postedLines[] = ['classTypeID' => null, 'who' => null, 'groupLabel' => $label, 'headcount' => (int) $raw, 'sortOrder' => 0];
     }
 }
+// 🏫 Class boxes. Whether a class or a "who" is ALLOWED is not decided here:
+//    AttendanceClasses::resolveLines() judges it for the page and the API alike.
+$classLines = [];
+$boxNumber = static function (string $raw, string $what) use ($refuse): ?int {
+    $raw = trim($raw);
+    if ($raw === '') {
+        return null;
+    }
+    if (preg_match('/^\d{1,7}$/', $raw) !== 1) {
+        $refuse('The count for ' . $what . ' must be a whole number, 0 or more. Nothing was saved.');
+    }
+    return (int) $raw;
+};
+foreach (($_POST['classCount'] ?? []) as $classKey => $raw) {
+    $n = $boxNumber((string) $raw, 'a class');
+    if ($n !== null) {
+        $classLines[] = ['classTypeID' => (string) $classKey, 'who' => null, 'groupLabel' => '', 'headcount' => $n, 'sortOrder' => 0];
+    }
+}
+foreach (($_POST['classWho'] ?? []) as $classKey => $perClass) {
+    foreach ($perClass as $who => $raw) {
+        $n = $boxNumber((string) $raw, 'a class');
+        if ($n !== null) {
+            $classLines[] = ['classTypeID' => (string) $classKey, 'who' => (string) $who, 'groupLabel' => '', 'headcount' => $n, 'sortOrder' => 0];
+        }
+    }
+}
+foreach (($_POST['ownWho'] ?? []) as $who => $raw) {
+    $n = $boxNumber((string) $raw, 'a group of people');
+    if ($n !== null) {
+        $classLines[] = ['classTypeID' => null, 'who' => (string) $who, 'groupLabel' => '', 'headcount' => $n, 'sortOrder' => 0];
+    }
+}
+$postedLines = array_merge($classLines, $postedLines);
+foreach ($postedLines as $i => $l) {
+    $postedLines[$i]['sortOrder'] = $i;
+}
 
-if (count($validGroups) === 0) {
+if (count($postedLines) === 0) {
     $refuse('At least one headcount group is required.');
+}
+
+// 🏫 What an edit already holds, read BEFORE anything is deleted, so the class
+//    and who of every line survive the rewrite (and a switched-off class that
+//    is already on the record stays allowed).
+$existing = null;
+if ($action === 'update') {
+    $existing = AttendanceClasses::existingLines($mysqli, $siteId, (int) ($_POST['sessionID'] ?? 0));
+    if ($existing !== null) {
+        $whyType = AttendanceClasses::whyTypeChangeRefused($mysqli, $siteId, $serviceTypeID, $existing);
+        if ($whyType !== null) {
+            $refuse($whyType . ' Nothing was saved.');
+        }
+    }
+}
+$resolved = AttendanceClasses::resolveLines($mysqli, $siteId, $serviceTypeID, $postedLines, $existing);
+if ($resolved['ok'] === false) {
+    $refuse(implode(' ', $resolved['errors']) . ' Nothing was saved.');
+}
+$validGroups = [];
+foreach ($resolved['rows'] as $row) {
+    $validGroups[] = ['label' => $row['groupLabel'], 'count' => $row['headcount'], 'sort' => $row['sortOrder'], 'class' => $row['classTypeID'], 'who' => $row['who']];
 }
 
 // -----------------------------------------------------------------------------
@@ -247,6 +343,35 @@ if ($action === 'create') {
         }
     }
 
+    // 🏫 Counted twice? A session for a class and a session for the service it
+    //    belongs to, on the same day, may be the same people. The portal cannot
+    //    know, so it ADDS what is recorded and says so first (D-295); it never
+    //    takes one away. The confirmation is good only for this type and date.
+    $bothKey = 'both|' . $serviceTypeID . '|' . $sessionDate;
+    if (($_POST['confirmDuplicate'] ?? '') !== '1' || ($_POST['duplicateOf'] ?? '') !== $bothKey) {
+        $typeMap = AttendanceClasses::typeMap($mysqli, $siteId);
+        $related = array_merge(AttendanceClasses::ancestorIds($typeMap, $serviceTypeID), AttendanceClasses::descendantIds($typeMap, $serviceTypeID));
+        if (count($related) > 0) {
+            $marks = implode(',', array_fill(0, count($related), '?'));
+            $bothStmt = $mysqli->prepare(
+                "SELECT COUNT(*) FROM `tblAttendanceSessions` WHERE `siteID` = ? AND `sessionDate` = ? AND `isDeleted` = 0 AND `serviceTypeID` IN ({$marks})"
+            );
+            $bothStmt->bind_param('is' . str_repeat('i', count($related)), $siteId, $sessionDate, ...$related);
+            $bothStmt->execute();
+            $bothN = (int) ($bothStmt->get_result()->fetch_row()[0] ?? 0);
+            $bothStmt->close();
+            if ($bothN > 0) {
+                $refuse(
+                    'A session for a class of this service, or for the service this is a class of, is already recorded on this date. '
+                    . 'They may count the same people, and the totals will add both. Nothing has been saved yet. '
+                    . 'If they are different people, press "Record anyway".',
+                    $bothKey,
+                    'warning'
+                );
+            }
+        }
+    }
+
     $mysqli->begin_transaction();
 
     $stmt = $mysqli->prepare(
@@ -269,11 +394,11 @@ if ($action === 'create') {
 
     // 🔢 Insert count rows
     $stmtCount = $mysqli->prepare(
-        'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder) VALUES (?, ?, ?, ?)'
+        'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder, classTypeID, who) VALUES (?, ?, ?, ?, ?, ?)'
     );
     if ($stmtCount !== false) {
         foreach ($validGroups as $g) {
-            $stmtCount->bind_param('isii', $newSessionId, $g['label'], $g['count'], $g['sort']);
+            $stmtCount->bind_param('isiiis', $newSessionId, $g['label'], $g['count'], $g['sort'], $g['class'], $g['who']);
             $stmtCount->execute();
         }
         $stmtCount->close();
@@ -369,11 +494,11 @@ if ($action === 'update') {
 
     // 🔢 Insert new count rows
     $stmtCount = $mysqli->prepare(
-        'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder) VALUES (?, ?, ?, ?)'
+        'INSERT INTO tblAttendanceCounts (sessionID, groupLabel, headcount, sortOrder, classTypeID, who) VALUES (?, ?, ?, ?, ?, ?)'
     );
     if ($stmtCount !== false) {
         foreach ($validGroups as $g) {
-            $stmtCount->bind_param('isii', $sessionID, $g['label'], $g['count'], $g['sort']);
+            $stmtCount->bind_param('isiiis', $sessionID, $g['label'], $g['count'], $g['sort'], $g['class'], $g['who']);
             $stmtCount->execute();
         }
         $stmtCount->close();

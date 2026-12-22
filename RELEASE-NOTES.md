@@ -56,6 +56,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Attendance, Record: a service recorded as one session with a count for each class now shows a box for every class (and three boxes - children, teachers or leaders, parents or helpers - for a class counted by who), adds them up as you type, and keeps every class count when a record is edited. Saving, and the attendance API, check classes with the same rules; the API can send and read classes, and refuses to wipe a record's class counts by accident.
 - Attendance list: the Service Type filter now shows every type and class as an indented tree. Choosing a type shows its own sessions and those of every class under it; choosing a class shows only that class, including sessions that recorded a figure for it.
 - Attendance, Manage Types: service types now show as a tree nested as deep as you need, and you can rename, re-order, move and switch off a type or class at any level, set its short code, age group, whether counts are split by who, and (for a type with classes) whether it is recorded as one session or a session per class. Attendance already recorded is never changed.
 

@@ -320,7 +320,25 @@ final class AttendanceClasses
             // A plain line: no class, no who. Nothing to judge here.
             if (($rawClass === null || $rawClass === '' || $rawClass === 0 || $rawClass === '0')) {
                 if ($rawWho !== null && $rawWho !== '') {
-                    $errors[] = "{$where}: a count by who needs a class.";
+                    // The one case where a "who" has no class on the line: the
+                    // session is the CLASS'S OWN (a session per class) and that
+                    // class has the split. The session already says which class,
+                    // so `classTypeID` stays empty (plan, B4).
+                    $own = $map[$sessionTypeId];
+                    if ($own['parentID'] === null || $own['splitWho'] === false) {
+                        $errors[] = "{$where}: a count by who needs a class.";
+                        continue;
+                    }
+                    if (is_string($rawWho) === false || in_array($rawWho, self::WHO, true) === false) {
+                        $errors[] = "{$where}: that is not a kind of person counted.";
+                        continue;
+                    }
+                    if (isset($seen['0|' . $rawWho]) === true) {
+                        $errors[] = "{$where}: {$own['typeName']} is listed twice.";
+                        continue;
+                    }
+                    $seen['0|' . $rawWho] = true;
+                    $clean[] = ['classTypeID' => null, 'who' => $rawWho];
                     continue;
                 }
                 $clean[] = ['classTypeID' => null, 'who' => null];
@@ -381,6 +399,170 @@ final class AttendanceClasses
         }
 
         return ['ok' => count($errors) === 0, 'errors' => $errors, 'lines' => $clean];
+    }
+
+    // ── 💾 turning posted lines into rows to store (page AND API) ────────────
+
+    /**
+     * The count lines a session holds NOW that are about a class or a "who"
+     * (plain typed lines are left out). Read BEFORE an edit deletes and
+     * re-writes every line, so the edit can carry them through (D-295: an edit
+     * that forgot these two columns would silently turn every class line into
+     * "no class, everybody"). Only a session of THIS organisation is read.
+     *
+     * @return array{typeId: int, lines: list<array{classTypeID: ?int, who: ?string, groupLabel: string}>}|null
+     *         null when the session is not this organisation's or not live.
+     */
+    public static function existingLines(\mysqli $db, int $siteId, int $sessionId): ?array
+    {
+        $stmt = $db->prepare(
+            'SELECT `serviceTypeID` FROM `tblAttendanceSessions` WHERE `sessionID` = ? AND `siteID` = ? AND `isDeleted` = 0'
+        );
+        if ($stmt === false) {
+            return null;
+        }
+        $stmt->bind_param('ii', $sessionId, $siteId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($row === null) {
+            return null;
+        }
+        $out  = ['typeId' => (int) $row['serviceTypeID'], 'lines' => []];
+        $stmt = $db->prepare(
+            'SELECT `classTypeID`, `who`, `groupLabel` FROM `tblAttendanceCounts` WHERE `sessionID` = ? '
+            . 'AND (`classTypeID` IS NOT NULL OR `who` IS NOT NULL) ORDER BY `sortOrder`, `countID`'
+        );
+        if ($stmt === false) {
+            return null;
+        }
+        $stmt->bind_param('i', $sessionId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($r = $res->fetch_assoc()) {
+            $out['lines'][] = [
+                'classTypeID' => $r['classTypeID'] === null ? null : (int) $r['classTypeID'],
+                'who'         => $r['who'] === null ? null : (string) $r['who'],
+                'groupLabel'  => (string) $r['groupLabel'],
+            ];
+        }
+        $stmt->close();
+
+        return $out;
+    }
+
+    /**
+     * Changing the service type of a record that holds class lines is refused
+     * unless every one of those classes sits below the NEW type (otherwise the
+     * class counts would vanish or land under a type they are not part of).
+     * Returns the reason, or null when the change is fine.
+     *
+     * @param array{typeId: int, lines: list<array{classTypeID: ?int}>} $existing
+     */
+    public static function whyTypeChangeRefused(\mysqli $db, int $siteId, int $newTypeId, array $existing): ?string
+    {
+        if ($existing['typeId'] === $newTypeId) {
+            return null;
+        }
+        $map = self::typeMap($db, $siteId);
+        foreach ($existing['lines'] as $line) {
+            if ($line['classTypeID'] !== null && self::isBelow($map, $line['classTypeID'], $newTypeId) === false) {
+                return 'This record holds counts for classes of its present service type, which are not classes of the one you chose. Change the counts first, or record this service as a new one.';
+            }
+            if ($line['classTypeID'] === null && ($line['who'] ?? null) !== null) {
+                return 'This record holds counts by who for its own class, so its service type cannot be changed. Record the other one as a new session.';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Judges a whole posted list and gives back the rows to store. THE one
+     * place both the record form and the API turn posted lines into rows.
+     *
+     * Each posted line is {classTypeID, who, groupLabel, headcount, sortOrder}.
+     * A plain line (no class, no who) keeps the typed label; a class or who
+     * line gets its label from lineLabel(), EXCEPT that a line already on the
+     * record keeps the words it was saved with (the name of the day: renaming
+     * a class later does not rewrite what an old record says).
+     *
+     * @param list<array<string, mixed>> $lines
+     * @param array{typeId: int, lines: list<array{classTypeID: ?int, who: ?string, groupLabel: string}>}|null $existing
+     * @return array{ok: bool, errors: list<string>, rows: list<array{groupLabel: string, headcount: int, sortOrder: int, classTypeID: ?int, who: ?string}>}
+     */
+    public static function resolveLines(\mysqli $db, int $siteId, int $sessionTypeId, array $lines, ?array $existing = null): array
+    {
+        $onRecord = [];
+        $labels   = [];
+        foreach (($existing['lines'] ?? []) as $e) {
+            if ($e['classTypeID'] !== null) {
+                $onRecord[] = $e['classTypeID'];
+            }
+            $labels[(int) $e['classTypeID'] . '|' . (string) $e['who']] = $e['groupLabel'];
+        }
+        $judged = self::judgeLines($db, $siteId, $sessionTypeId, $lines, $onRecord);
+        if ($judged['ok'] === false) {
+            return ['ok' => false, 'errors' => $judged['errors'], 'rows' => []];
+        }
+        $map  = self::typeMap($db, $siteId);
+        $rows = [];
+        foreach ($judged['lines'] as $n => $j) {
+            $line  = $lines[$n];
+            $class = $j['classTypeID'];
+            $who   = $j['who'];
+            if ($class === null && $who === null) {
+                $label = trim((string) ($line['groupLabel'] ?? ''));
+            } else {
+                $key = (int) $class . '|' . (string) $who;
+                if (isset($labels[$key]) === true) {
+                    $label = $labels[$key];
+                } else {
+                    $facts = $map[$class ?? $sessionTypeId];
+                    $label = self::lineLabel($facts['typeName'], $who, $facts['ageGroup']);
+                }
+            }
+            $rows[] = [
+                'groupLabel'  => $label,
+                'headcount'   => (int) $line['headcount'],
+                'sortOrder'   => (int) $line['sortOrder'],
+                'classTypeID' => $class,
+                'who'         => $who,
+            ];
+        }
+
+        return ['ok' => true, 'errors' => [], 'rows' => $rows];
+    }
+
+    /**
+     * The facts the record form needs about one type: its classes (any depth),
+     * in tree order, each with the words to show. Only this organisation's.
+     *
+     * @return array{mode: string, own: ?array{split: bool, ageGroup: ?string}, classes: list<array{id: int, name: string, path: string, depth: int, ageGroup: ?string, split: bool, active: bool}>}
+     */
+    public static function formFacts(array $map, int $typeId): array
+    {
+        $classes = [];
+        $walk = static function (int $parent, int $depth, string $path) use (&$walk, &$classes, $map): void {
+            if ($depth > self::TREE_DEPTH) {
+                return;
+            }
+            foreach ($map as $id => $row) {
+                if ($row['parentID'] === $parent) {
+                    $here      = $path === '' ? $row['typeName'] : $path . ' › ' . $row['typeName'];
+                    $classes[] = ['id' => $id, 'name' => $row['typeName'], 'path' => $here, 'depth' => $depth, 'ageGroup' => $row['ageGroup'], 'split' => $row['splitWho'], 'active' => $row['isActive']];
+                    $walk($id, $depth + 1, $here);
+                }
+            }
+        };
+        $walk($typeId, 1, '');
+        $me = $map[$typeId] ?? null;
+
+        return [
+            'mode'    => $me['recordingMode'] ?? 'per-class',
+            'own'     => ($me !== null && $me['parentID'] !== null && $me['splitWho'] === true) ? ['split' => true, 'ageGroup' => $me['ageGroup']] : null,
+            'classes' => $classes,
+        ];
     }
 
     // ── ⚖️ judging a posted type ─────────────────────────────────────────────
