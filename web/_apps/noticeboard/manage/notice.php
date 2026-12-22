@@ -32,6 +32,7 @@ use Portal\Core\Auth;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardEvents;
 use Portal\Core\NoticeboardManage;
+use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
 use Portal\Core\NoticeboardVideo;
@@ -160,6 +161,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+// 🔗 D-285: the share-link card is drawn only for a saved notice with a picture or video uploaded to this portal, and
+//    only once the database upgrade that adds the column has run. The link shown is the stored one; the switch is `act.php`'s.
+$shareOffered = $stored !== null
+    && in_array((string) $stored['row']['mediaType'], ['image', 'video'], true) === true
+    && NoticeboardMedia::extractStoredName((string) $stored['row']['mediaUrl']) !== null
+    && NoticeboardMedia::hasShareColumn($mysqli) === true;
+$shareLink = '';
+if ($shareOffered === true) {
+    $shareToken = NoticeboardMedia::shareTokenOf($mysqli, $siteId, $posterId);
+    $shareFile  = NoticeboardMedia::extractStoredName((string) $stored['row']['mediaUrl']);
+    if ($shareToken !== null && $shareFile !== null) {
+        $shareLink = NoticeboardMedia::shareAddress($siteId, $shareFile, $shareToken);
+    }
+}
+$shareAct = Site::url('noticeboard/manage/act');
 $weekdays = ['0' => 'Sunday', '1' => 'Monday', '2' => 'Tuesday', '3' => 'Wednesday', '4' => 'Thursday', '5' => 'Friday', '6' => 'Saturday'];
 $pageTitle   = $posterId > 0 ? 'Change a notice' : 'Add a notice';
 $pageSection = 'noticeboard';
@@ -261,5 +277,51 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a class="btn btn-link" href="<?php echo $esc($back); ?>">Back to the list</a>
         </div>
     </form>
+
+    <?php if ($shareOffered === true): ?>
+    <section class="card mt-4" id="share-media">
+        <div class="card-body">
+            <h2 class="h5">Share this notice's picture or video</h2>
+            <p class="small text-muted mb-2">Anyone who holds the link can see this notice's picture or video, even if they are not in the board's audience, and even without signing in. Switching the link off, or removing the notice, stops it working at once. Switching it on again makes a new link and the old one stays dead.</p>
+            <?php if ($shareLink !== ''): ?>
+                <div class="input-group mb-2">
+                    <input class="form-control" type="text" readonly value="<?php echo $esc($shareLink); ?>" id="share-link" aria-label="Share link">
+                    <button type="button" class="btn btn-outline-secondary" data-copy-share>Copy</button>
+                </div>
+                <form method="post" action="<?php echo $esc($shareAct); ?>">
+                    <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
+                    <input type="hidden" name="board" value="<?php echo $boardId; ?>">
+                    <input type="hidden" name="notice" value="<?php echo $posterId; ?>">
+                    <input type="hidden" name="do" value="mediashareoff">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Switch the link off</button>
+                </form>
+            <?php else: ?>
+                <p class="small mb-2">The share link is off.</p>
+                <form method="post" action="<?php echo $esc($shareAct); ?>">
+                    <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
+                    <input type="hidden" name="board" value="<?php echo $boardId; ?>">
+                    <input type="hidden" name="notice" value="<?php echo $posterId; ?>">
+                    <input type="hidden" name="do" value="mediashareon">
+                    <button type="submit" class="btn btn-outline-primary btn-sm">Switch the link on</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php if ($shareLink !== ''): ?>
+    <script nonce="<?php echo $esc(\Portal\Core\App::cspNonce()); ?>">
+    (function () {
+        var b = document.querySelector('[data-copy-share]');
+        var f = document.getElementById('share-link');
+        if (!b || !f) { return; }
+        b.addEventListener('click', function () {
+            f.select();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(f.value).then(function () { b.textContent = 'Copied'; }, function () { document.execCommand('copy'); });
+            } else { document.execCommand('copy'); b.textContent = 'Copied'; }
+        });
+    })();
+    </script>
+    <?php endif; ?>
+    <?php endif; ?>
 </div>
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>

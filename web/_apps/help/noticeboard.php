@@ -192,7 +192,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         Anybody who has the link can see the screen, so keep it to the screens it is for. If it reaches somebody it
         should not, press <strong>Make a new link</strong> and confirm: the old one stops working, and a screen still showing it
         stops within half an hour. (Restoring a backup taken before that brings the old link back, so make a new link
-        again after such a restore.) Switching the Noticeboard off for your organisation stops the screen too. A
+        again after such a restore. A whole restore likewise brings back any notice share links that were switched off after the backup was taken, so check them too.) Switching the Noticeboard off for your organisation stops the screen too. A
         stopped screen shows &ldquo;Not found&rdquo; and does not start again by itself: open the link on it again
         when it should. Unless you choose otherwise, the screen shows only
         posters on the public website. Your installation may let your organisation's global administrator choose to

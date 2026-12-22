@@ -390,8 +390,10 @@ final class PublicWebsite
      * The public door (P4) and the foyer slideshow when it shows public posters
      * only (P2b) decide WHICH POSTERS by this rule and nothing else. ⚠️ It does
      * not govern a poster's uploaded image or video: `/noticeboard/media`
-     * serves those to anybody holding the file's token (#363, so a QR scan
-     * works signed out), ticked or not.
+     * serves those by the board's audience, a notice's share link or the
+     * foyer screen's secret (D-285, `NoticeboardMedia::mayServe()`), ticked
+     * or not. A QR scan works signed out because it opens the public door's
+     * own page, whose media address is the door's.
      *
      * @param bool $liveRuleDecidesDay True when the caller applies `NoticeboardSchedule::liveRows()` next: the one-off day test then looks one day back.
      * @param bool $boardOnDoor True ONLY when `NoticeboardBoards::ready()` says the boards exist (#1257, P5): a notice then also needs its

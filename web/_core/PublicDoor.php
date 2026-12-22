@@ -133,9 +133,11 @@
  *   - It cannot stop a browser or a cache in between keeping a live answer for
  *     the minute `max-age=60` allows, so a change can take that long to reach
  *     a website — an unticked poster's picture included.
- *   - `/noticeboard/media` itself is unchanged and still serves any upload to
- *     whoever holds its token (#363). Only the DOOR's media address follows
- *     the website tick.
+ *   - `/noticeboard/media` is NOT the door's address and does not follow the
+ *     website tick: since D-285 it serves a file only to a signed-in viewer
+ *     of its board's audience, to a notice's own share link, or to the
+ *     foyer screen's secret (`NoticeboardMedia::mayServe()`). Only the
+ *     DOOR's own media address follows the website tick.
  *   - Event pictures are not sent in this version.
  *
  * @package   Portal\Core

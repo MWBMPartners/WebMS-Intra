@@ -29,11 +29,11 @@
  * STORAGE + SERVING DESIGN (A — chosen over a web-served uploads dir):
  *   Files land under PORTAL_ROOT/_uploads/noticeboard/, OUTSIDE the webroot —
  *   identical precedent to documents/api/create.php's _uploads/documents/.
- *   The sibling PUBLIC route GET /noticeboard/media?f=<storedName> (see
- *   media.php) streams the bytes back out with no login gate — posters are
- *   shareable via QR, so the media itself must render for an anonymous
- *   scanner even though the board's editor page (/noticeboard) stays
- *   login-gated. Funnelling every read through media.php (rather than a
+ *   The sibling route GET /noticeboard/media?f=<storedName> (see media.php)
+ *   streams the bytes back out, but only where `NoticeboardMedia::mayServe()`
+ *   says yes (D-285): a signed-in viewer of the board's audience, a
+ *   notice's own share link (`&token=`), or the foyer screen's secret. The
+ *   public website has its own media address and is unaffected. Funnelling every read through media.php (rather than a
  *   web-served dir) lets that ONE handler enforce the strict
  *   `[a-f0-9]{32}\.ext` token allowlist + a DB-row existence check, instead of
  *   relying on webroot/Apache listing hygiene to keep arbitrary files out of

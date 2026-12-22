@@ -11,6 +11,8 @@
  * lock, whether this person may still do it (#647). A request that is not a
  * post goes back to the manage index; a refused one says why and changes nothing.
  *
+ * A notice's picture or video share link is switched on or off here too (`mediashareon`, `mediashareoff`; D-285).
+ *
  * "Save these" applies the ticks the form says it DREW (`drawn`, `websiteDrawn`):
  * an unticked box is sent as nothing, so the marker is what tells "switched off"
  * from "was not on the form" (#677). The website tick is applied only when the
@@ -63,6 +65,11 @@ if ($do === 'stopsharing') {
     $results[] = NoticeboardManage::restore($mysqli, $userId, $siteId, $boardId, $posterId);
 } elseif ($do === 'up' || $do === 'down') {
     $results[] = NoticeboardManage::move($mysqli, $userId, $siteId, $boardId, $posterId, $do);
+} elseif ($do === 'mediashareon' || $do === 'mediashareoff') {
+    // 🔗 D-285: switch a notice's picture/video share link on or off. Rights are asked again under the board's lock.
+    // The link itself is shown on the notice's own page, so the person is sent back there, not to the board list.
+    $results[] = NoticeboardManage::setMediaShare($mysqli, $userId, $siteId, $boardId, $posterId, $do === 'mediashareon');
+    $back      = Site::url('noticeboard/manage/notice') . '?board=' . $boardId . '&notice=' . $posterId;
 } elseif ($do === 'save') {
     // Switch OFF first, so two marks that must not be on together can never block each other.
     // The row form also sends what the page SHOWED (`was[...]`): only what the person changed is written, and a

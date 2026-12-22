@@ -73,6 +73,7 @@ use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\NoticeboardColours;
 use Portal\Core\NoticeboardFoyer;
+use Portal\Core\NoticeboardMedia;
 use Portal\Core\NoticeboardPosters;
 use Portal\Core\NoticeboardSchedule;
 use Portal\Core\NoticeboardVideo;
@@ -121,6 +122,17 @@ $esc      = static fn (?string $v): string => htmlspecialchars((string) $v, ENT_
 // Only addresses a poster's own save already accepted (http(s) absolute or
 // root-relative) are drawn; anything else is left out rather than trusted.
 $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) === 1 ? $u : '';
+// 🔑 D-285: the portal's own picture and video files are given only to a signed-in viewer of the board's audience, a share
+//    link, or THIS screen's own secret. A screen has no sign-in, so an own-upload address carries the screen's secret in
+//    the same `token` parameter (the one the logs blank). Only an address `extractStoredName()` recognises as the portal's
+//    own upload gets it: an outside picture's address is never given the secret.
+$screenToken = NoticeboardMedia::isTokenShape($_GET['token'] ?? null) === true ? (string) $_GET['token'] : '';
+$withScreenToken = static function (string $u) use ($screenToken): string {
+    if ($u === '' || $screenToken === '' || NoticeboardMedia::extractStoredName($u) === null) {
+        return $u;
+    }
+    return $u . (str_contains($u, '?') === true ? '&' : '?') . 'token=' . rawurlencode($screenToken);
+};
 ?>
 <!doctype html>
 <html lang="en">
@@ -165,11 +177,11 @@ $safe = static fn (string $u): string => preg_match('#^(https?://|/)#i', $u) ===
         // happens to, so it gets the same words in a bar underneath.
         $caption = implode('  ·  ', array_filter([(string) $p['title'], $when, (string) ($p['location'] ?? '')],
             static fn (string $s): bool => $s !== ''));
-        $media = $safe((string) ($p['mediaUrl'] ?? ''));
+        $media = $withScreenToken($safe((string) ($p['mediaUrl'] ?? '')));
         // 🎬 A YouTube or Vimeo notice is shown as its picture and words, never played: nobody at the
         //    screen can press anything, and a player would need the video company's frame allowed here (D-271).
         $video    = ($p['mediaType'] ?? '') === 'video' ? NoticeboardVideo::parse((string) ($p['mediaUrl'] ?? '')) : null;
-        $videoPic = $video !== null ? $safe((string) ($p['thumbUrl'] ?? '')) : '';
+        $videoPic = $video !== null ? $withScreenToken($safe((string) ($p['thumbUrl'] ?? ''))) : '';
         $canva = preg_match('#^https://www\.canva\.com/#i', (string) ($p['canvaUrl'] ?? '')) === 1 ? (string) $p['canvaUrl'] : '';
         ?>
         <?php
