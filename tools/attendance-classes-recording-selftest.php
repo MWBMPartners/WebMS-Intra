@@ -697,7 +697,7 @@ check('J ...and null for a top-level type, with no headcount anywhere', [count($
 // the page DREW and did not disable, plus a changed note. That is what makes
 // these checks real: the fault was in what the page drew, and a hand-made post
 // would have hidden it.
-$serialiseForm = static function (string $html): array {
+$serialiseForm = static function (string $html, ?int $chooseType = null): array {
     $dom = new DOMDocument();
     libxml_use_internal_errors(true);
     $dom->loadHTML('<?xml encoding="utf-8"?>' . $html);
@@ -711,7 +711,21 @@ $serialiseForm = static function (string $html): array {
     foreach ($xp->query('.//input|.//select|.//textarea', $form) as $el) {
         /** @var DOMElement $el */
         $name = $el->getAttribute('name');
-        if ($name === '' || $el->hasAttribute('disabled') === true) {
+        // A browser's script enables the boxes of the CHOSEN type and disables the
+        // rest. $chooseType says "the person chose this type in the list": its boxes
+        // count as enabled whatever the page was drawn with, the others do not.
+        $inPanel = null;
+        for ($up = $el->parentNode; $up instanceof DOMElement; $up = $up->parentNode) {
+            if ($up->hasAttribute('data-class-panel') === true) {
+                $inPanel = (int) $up->getAttribute('data-class-panel');
+                break;
+            }
+        }
+        $off = $el->hasAttribute('disabled') === true;
+        if ($chooseType !== null && $inPanel !== null) {
+            $off = $inPanel !== $chooseType;
+        }
+        if ($name === '' || $off === true) {
             continue;
         }
         $type = strtolower($el->getAttribute('type'));
@@ -736,6 +750,9 @@ $serialiseForm = static function (string $html): array {
             $value = $el->textContent;
         } else {
             $value = $el->getAttribute('value');
+        }
+        if ($chooseType !== null && $name === 'serviceTypeID') {
+            $value = (string) $chooseType;
         }
         $pairs[] = urlencode($name) . '=' . urlencode($value);
     }
@@ -938,6 +955,299 @@ check('O1 and no false "no previous session" is shown', str_contains(html_entity
 $db->query("DELETE FROM tblAttendanceCounts WHERE sessionID = {$onlyClasses}");
 $db->query("DELETE FROM tblAttendanceSessions WHERE sessionID = {$onlyClasses}");
 
+$targetOf = static fn (string $rel): string => $GLOBALS['child'] . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+
+// ── Round 3 check, findings 1 to 7 (22 December 2026) ────────────────────────
+// Every scenario below reads the REAL edit page and sends back what it drew, as
+// a browser would, and returns plain true/false answers so the planted faults
+// at the end can run the same scenarios again and must turn the right ones red.
+$qRaw = static function (int $sessionId) use ($db): array {
+    $out = [];
+    $res = $db->query("SELECT classTypeID, who, headcount FROM tblAttendanceCounts WHERE sessionID = {$sessionId} ORDER BY countID");
+    while ($r = $res->fetch_assoc()) {
+        $out[($r['classTypeID'] ?? '') . '|' . ($r['who'] ?? '')] = (int) $r['headcount'];
+    }
+    ksort($out);
+    return $out;
+};
+$qTotal = static fn (int $sessionId): int => (int) $db->query("SELECT COALESCE(SUM(headcount),0) FROM tblAttendanceCounts WHERE sessionID = {$sessionId}")->fetch_row()[0];
+$qType = static function (string $name, ?int $parent, string $age = 'adult') use ($db, $siteId, $tag): int {
+    static $made = 0;
+    $made++;
+    $slug = strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', $name)) . '-' . $tag . '-' . $made;
+    $full = $name . ' ' . $tag . ' ' . $made;
+    $db->query("INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug, recordingMode, ageGroup, splitWho, isActive, sortOrder) VALUES ({$siteId}, " . ($parent === null ? 'NULL' : (string) $parent) . ", '{$full}', '{$slug}', 'per-class', '{$age}', 0, 1, 900)");
+    return (int) $db->insert_id;
+};
+$qMade = [];   // type ids made here, removed at the end and on any exit
+register_shutdown_function(static function () use ($db, &$qMade): void {
+    if (count($qMade) > 0) {
+        $ids = implode(',', array_map('intval', $qMade));
+        $db->query("DELETE c FROM tblAttendanceCounts c JOIN tblAttendanceSessions s ON s.sessionID = c.sessionID WHERE s.serviceTypeID IN ({$ids})");
+        $db->query("DELETE FROM tblAttendanceCounts WHERE classTypeID IN ({$ids})");
+        $db->query("DELETE FROM tblAttendanceSessions WHERE serviceTypeID IN ({$ids})");
+        $db->query("UPDATE tblAttendanceServiceTypes SET parentID = NULL WHERE serviceTypeID IN ({$ids})");
+        $db->query("DELETE FROM tblAttendanceServiceTypes WHERE serviceTypeID IN ({$ids})");
+    }
+});
+$qRun = 0;
+$qD = static fn (string $md): string => (2040 + $GLOBALS['qRun']) . '-' . $md;
+$qText = static fn (string $html): string => html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8');
+$freshToken = static fn (): string => $tokenOn($http('GET', '/')['body']);
+
+/** Finding 1: refused edit after a type change, then change the type back and save. */
+$qScenarioBackAgain = static function () use ($qD, $base, $post, $lastSession, $counts, $editPage, $serialiseForm, $http, $T, $qText): array {
+    $post($base($qD('04-03')));
+    $s = $lastSession('ss');
+    $want = $counts($s);
+    $fields = $serialiseForm($editPage($s), $T['otherSvc']);
+    $fields['notes'] = 'moved';
+    $r1 = $http('POST', '/attendance/record/save', $fields);
+    $page = $editPage($s);                       // the redrawn form, read once
+    $said = str_contains($qText($page), 'not classes of the one you chose');
+    $back = $serialiseForm($page, $T['ss']);
+    $back['notes'] = 'moved and back';
+    $http('POST', '/attendance/record/save', $back);
+    return [
+        'refused first, nothing changed' => $r1['status'] === 302 && $said === true,
+        'type changed back and saved: every count is still there' => $counts($s) === $want && count($want) === 7,
+    ];
+};
+
+/** Finding 2: somebody else adds a class; this page is older. Three ways to be refused, one second press each. */
+$qScenarioRefusedOnce = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $db, $T, $qType, &$qMade, $qRaw, $qTotal, $qText, $freshToken): array {
+    $out = [];
+    foreach (['stale' => 'Somebody else changed this record', 'noversion' => 'did not send back', 'token' => 'Invalid or expired'] as $way => $words) {
+        $post($base($qD('04-1' . count($out))));
+        $s = $lastSession('ss');
+        $aPage = $serialiseForm($editPage($s));          // A opens the record
+        $extra = $qType('Added ' . $way, $T['ss']);       // then a class is added...
+        $qMade[] = $extra;
+        $bFields = $serialiseForm($editPage($s));         // ...B opens it fresh
+        $bFields['classCount'][(string) $extra] = '15';
+        $http('POST', '/attendance/record/save', $bFields);
+        $b15 = ($qRaw($s)[$extra . '|'] ?? null) === 15;
+        $aPage['notes'] = 'from the older page';
+        $aPage['csrf_token'] = $way === 'token' ? 'not-a-real-token' : $freshToken();
+        if ($way === 'noversion') {
+            unset($aPage['loadedVersion']);
+        }
+        $http('POST', '/attendance/record/save', $aPage);
+        $same = ($qRaw($s)[$extra . '|'] ?? null) === 15;
+        $page = $editPage($s);                            // the redrawn form
+        $says = str_contains($qText($page), $words);
+        $boxDrawn = preg_match('/name="classCount\[' . $extra . '\]"\s+value="15"/', $page) === 1;
+        $second = $serialiseForm($page);                  // press Save again, as drawn
+        $second['notes'] = 'second press';
+        $http('POST', '/attendance/record/save', $second);
+        $out["{$way}: B saved 15"] = $b15;
+        $out["{$way}: refused, 15 still stored, and the page says why"] = $same === true && $says === true;
+        $out["{$way}: the box the message names is redrawn holding 15"] = $boxDrawn;
+        $out["{$way}: pressing Save again keeps the 15"] = ($qRaw($s)[$extra . '|'] ?? null) === 15;
+    }
+    return $out;
+};
+
+/** Finding 3: a signed-in member who may not see totals gets the SAME answer for a real and a made-up session. */
+$qScenarioMember = static function () use ($qD, $db, $siteId, $tag, $http, $tokenOn, &$state, $admin, $base, $post, $lastSession, $qText, $T): array {
+    static $member = null;
+    if ($member === null) {
+        $pw = 'Mm' . bin2hex(random_bytes(8)) . '!9x';
+        $name = 'Member ' . $tag;
+        $mail = $tag . 'member@selftest.invalid';
+        $st = $db->prepare('INSERT INTO tblUsers (fullName, emailAddress, isActive, isAdmin, isRootAdmin, createdAt) VALUES (?, ?, 1, 0, 0, NOW())');
+        $st->bind_param('ss', $name, $mail);
+        $st->execute();
+        $uid = (int) $db->insert_id;
+        $st->close();
+        $db->query("INSERT IGNORE INTO tblUserSites (siteID, userID, isActive) VALUES ({$siteId}, {$uid}, 1)");
+        $login = 'selftest-m-' . $tag;
+        $h = password_hash($pw, PASSWORD_DEFAULT);
+        $st = $db->prepare('INSERT INTO tblLocalAccounts (userID, username, passwordHash, isVerified) VALUES (?, ?, ?, 1)');
+        $st->bind_param('iss', $uid, $login, $h);
+        $st->execute();
+        $st->close();
+        $member = ['id' => $uid, 'login' => $login, 'pw' => $pw, 'jar' => sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cr-m-' . $tag . '.txt'];
+        register_shutdown_function(static function () use ($db, $member): void {
+            @unlink($member['jar']);
+            $db->query("DELETE FROM tblActivityLogs WHERE userID = {$member['id']}");
+            $db->query("DELETE FROM tblLocalAccounts WHERE userID = {$member['id']}");
+            $db->query("DELETE FROM tblUserSites WHERE userID = {$member['id']}");
+            $db->query("DELETE FROM tblUsers WHERE userID = {$member['id']}");
+        });
+    }
+    $post($base($qD('04-20')));
+    $real = $lastSession('ss');
+    $fake = $real + 7000;
+    $adminJar = $state['jar'];
+    $state['jar'] = $member['jar'];
+    @unlink($member['jar']);
+    $tok = $tokenOn($http('GET', '/login')['body']);
+    $http('POST', '/login', ['csrf_token' => $tok, 'username' => $member['login'], 'password' => $member['pw']]);
+    $answers = [];
+    foreach (['real' => $real, 'made-up' => $fake] as $label => $id) {
+        $t = $tokenOn($http('GET', '/')['body']);
+        // a post that leaves out a count the real record holds, on the same type
+        $r = $http('POST', '/attendance/record/save', [
+            'csrf_token' => $t, 'action' => 'update', 'sessionID' => (string) $id, 'serviceTypeID' => (string) $T['ss'],
+            'sessionDate' => $qD('04-20'), 'sessionTime' => '10:00', 'notes' => '', 'groups' => ['Visitors'], 'counts' => ['7'],
+            'classCount' => [(string) $T['youth'] => '22'],
+        ]);
+        $follow = $r['location'] !== '' ? $http('GET', preg_replace('~^https?://[^/]+~', '', $r['location']))['body'] : '';
+        $answers[$label] = [$r['status'], $r['location'], str_contains($qText($follow), 'holds a count')];
+    }
+    $state['jar'] = $adminJar;
+    return [
+        'a member without totals: a real and a made-up session get the identical answer' => $answers['real'] === $answers['made-up'],
+        'and neither says the record holds a count' => $answers['real'][2] === false && $answers['made-up'][2] === false,
+    ];
+};
+
+/** Finding 4: three levels, the middle one a one-session service; moving the record up keeps every count. */
+$qScenarioMoveUp = static function () use ($qD, $post, $editPage, $serialiseForm, $http, $db, $siteId, $T, $qType, &$qMade, $qRaw, $qTotal, $qText, $tag): array {
+    static $tree = null;
+    if ($tree === null) {
+        $top = $qType('Move top', null, 'adult');
+        $db->query("UPDATE tblAttendanceServiceTypes SET recordingMode = 'one-session', parentID = NULL WHERE serviceTypeID = {$top}");
+        $mid = $qType('Move middle', $top, 'children');
+        $db->query("UPDATE tblAttendanceServiceTypes SET recordingMode = 'one-session' WHERE serviceTypeID = {$mid}");
+        $c1 = $qType('Move one', $mid, 'children');
+        $c2 = $qType('Move two', $mid, 'children');
+        $tree = [$top, $mid, $c1, $c2];
+        array_push($qMade, ...$tree);
+    }
+    [$top, $mid, $c1, $c2] = $tree;
+    $post([
+        'action' => 'create', 'serviceTypeID' => (string) $mid, 'sessionDate' => $qD('05-01'), 'sessionTime' => '09:00', 'notes' => '',
+        'groups' => ['Visitors'], 'counts' => ['2'], 'classCount' => [(string) $c1 => '11', (string) $c2 => '4'],
+    ]);
+    $s = (int) $db->query("SELECT MAX(sessionID) FROM tblAttendanceSessions WHERE serviceTypeID = {$mid}")->fetch_row()[0];
+    $before = $qRaw($s);
+    // a post made by hand that names the new type and none of the held counts
+    $t = $http('GET', '/')['body'];
+    $hand = $serialiseForm($editPage($s));
+    unset($hand['classCount']);
+    $hand['serviceTypeID'] = (string) $top;
+    $r = $http('POST', '/attendance/record/save', $hand);
+    $page = $editPage($s);
+    $refused = str_contains($qText($page), 'has no box for') && (int) $db->query("SELECT serviceTypeID FROM tblAttendanceSessions WHERE sessionID = {$s}")->fetch_row()[0] === $mid;
+    // the real page, the type chosen in the list
+    $moved = $serialiseForm($page, $top);
+    $http('POST', '/attendance/record/save', $moved);
+    $type = (int) $db->query("SELECT serviceTypeID FROM tblAttendanceSessions WHERE sessionID = {$s}")->fetch_row()[0];
+    return [
+        'a post naming the new type but none of the held counts is refused with a sentence' => $refused,
+        'moved up with the page as drawn: the type changed' => $type === $top,
+        'moved up with the page as drawn: 11 + 4 + 2 are all still there' => $qTotal($s) === 17 && $qRaw($s) === $before,
+    ];
+};
+
+/** Finding 5: split switched off since; only the kinds the record holds are drawn, and saving what is drawn works. */
+$qScenarioKinds = static function () use ($qD, $post, $lastSession, $editPage, $serialiseForm, $http, $counts, $setSplit, $T): array {
+    $post([
+        'action' => 'create', 'serviceTypeID' => (string) $T['ss'], 'sessionDate' => $qD('05-08'), 'sessionTime' => '10:00', 'notes' => '',
+        'groups' => [], 'counts' => [], 'classWho' => [(string) $T['kinder'] => ['members' => '4', 'leaders' => '5']],
+    ]);
+    $s = $lastSession('ss');
+    $setSplit('kinder', 0);
+    $page = $editPage($s);
+    $drawn = [
+        str_contains($page, 'name="classWho[' . $T['kinder'] . '][members]"'),
+        str_contains($page, 'name="classWho[' . $T['kinder'] . '][leaders]"'),
+        str_contains($page, 'name="classWho[' . $T['kinder'] . '][helpers]"'),
+    ];
+    $fields = $serialiseForm($page);
+    $fields['notes'] = 'kinds';
+    $r = $http('POST', '/attendance/record/save', $fields);
+    $kept = $counts($s) === ['kinder|members' => 4, 'kinder|leaders' => 5];
+    $setSplit('kinder', 1);
+    return [
+        'only the two kinds the record holds are drawn' => $drawn === [true, true, false],
+        'saving the page as drawn is accepted and keeps both' => $r['status'] === 302 && $kept === true,
+    ];
+};
+
+/** Finding 6: the API cannot move a by-who count to a class that does not count by who. */
+$qScenarioApiMove = static function () use ($qD, $post, $http, $db, $tokenOn, $api, &$apiToken, $setSplit, $T, $qRaw): array {
+    $post([
+        'action' => 'create', 'serviceTypeID' => (string) $T['ownCls'], 'sessionDate' => $qD('05-15'), 'sessionTime' => '',
+        'notes' => '', 'groups' => [], 'counts' => [], 'ownWho' => ['members' => '3'],
+    ]);
+    $s = (int) $db->query("SELECT MAX(sessionID) FROM tblAttendanceSessions WHERE serviceTypeID = {$T['ownCls']}")->fetch_row()[0];
+    $setSplit('ownCls', 0);
+    $apiToken = $tokenOn($http('GET', '/')['body']);
+    $r = $api('/api/attendance/update?id=' . $s, ['serviceTypeID' => $T['youth'], 'counts' => [['who' => 'members', 'headcount' => 3]]]);
+    $row = $db->query("SELECT serviceTypeID FROM tblAttendanceSessions WHERE sessionID = {$s}")->fetch_row();
+    $label = (string) ($db->query("SELECT groupLabel FROM tblAttendanceCounts WHERE sessionID = {$s} LIMIT 1")->fetch_row()[0] ?? '');
+    $setSplit('ownCls', 1);
+    return [
+        'moving a by-who count to a class that does not count by who is refused (422)' => $r['status'] === 422,
+        'the session keeps its type and its own words' => (int) $row[0] === $T['ownCls'] && str_contains($label, 'Own Class'),
+    ];
+};
+
+$qScenarios = [
+    'back' => $qScenarioBackAgain, 'refused' => $qScenarioRefusedOnce, 'member' => $qScenarioMember,
+    'up' => $qScenarioMoveUp, 'kinds' => $qScenarioKinds, 'api' => $qScenarioApiMove,
+];
+echo "Q. Round 3 findings: a refused form never drops a count, and the answers match D-109\n";
+$qGood = [];
+foreach ($qScenarios as $key => $fn) {
+    $qRun++;
+    foreach ($fn() as $label => $ok) {
+        $qGood[$key][$label] = $ok;
+        check("Q {$key}: {$label}", $ok, true);
+    }
+}
+
+// Planted faults for Q: each is put in the copy of web/, the server restarted, the
+// same scenarios run again, and the named one must turn red; then byte-identical.
+$qPlants = [
+    'Q-P1 a box is drawn empty unless its type is the chosen one' => ['_apps/attendance/record.php',
+        "value=\"<?php echo htmlspecialchars((string) (\$prefill['class'][\$cid] ?? ''), ENT_QUOTES, 'UTF-8'); ?>\"",
+        "value=\"<?php echo htmlspecialchars((string) (\$active === true ? (\$prefill['class'][\$cid] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>\"", 'back'],
+    'Q-P2 a refused edit is redrawn from the old post alone' => ['_apps/attendance/record.php',
+        "if (\$editSession !== null) {\n    foreach (\$editCounts as \$ec) {", "if (\$editSession !== null && \$old === null) {\n    foreach (\$editCounts as \$ec) {", 'refused'],
+    'Q-P3 a type change skips the "was it sent" test' => ['_apps/attendance/record/save.php',
+        "if (\$existing !== null) {\n    \$typeChanged", "if (\$existing !== null && \$existing['typeId'] === \$serviceTypeID) {\n    \$typeChanged", 'up'],
+    'Q-P4 the "changed since you opened it" test never fires' => ['_apps/attendance/record/save.php',
+        "hash_equals(\$seenVersion, (string) \$_POST['loadedVersion']) === false", 'false', 'refused'],
+    'Q-P5 the permission test no longer runs first' => ['_apps/attendance/record/save.php',
+        "\$siteId, App::isAdmin(), App::isRootAdmin()) === false) {\n        \$_SESSION['flash_msg']  = 'Attendance session not found.';",
+        "\$siteId, App::isAdmin(), App::isRootAdmin()) === false && false) {\n        \$_SESSION['flash_msg']  = 'Attendance session not found.';", 'member'],
+    'Q-P6 every kind of person is drawn again' => ['_apps/attendance/record.php',
+        "if (\$drawSplit === true && \$c['split'] === false) {", "if (false) {", 'kinds'],
+    'Q-P7 a stored by-who line licenses another type' => ['_core/AttendanceClasses.php',
+        "\$sameType = \$existing !== null && (int) \$existing['typeId'] === \$sessionTypeId;", "\$sameType = \$existing !== null;", 'api'],
+];
+foreach ($qPlants as $name => [$rel, $find, $replace, $key]) {
+    $file = $targetOf($rel);
+    $orig = (string) file_get_contents($file);
+    if (substr_count($orig, $find) !== 1) {
+        refuse("plant {$name}: the text to change is not there exactly once (" . substr_count($orig, $find) . ')');
+    }
+    file_put_contents($file, str_replace($find, $replace, $orig));
+    $startServer();
+    $waitForServer();
+    $keep = [$passed, $failed];
+    ob_start();
+    $qRun++;
+    $res = $qScenarios[$key]();
+    ob_end_clean();
+    [$passed, $failed] = $keep;
+    check("{$name}: turns scenario \"{$key}\" red", in_array(false, $res, true), true);
+    file_put_contents($file, $orig);
+    check("{$name}: put back byte for byte", md5_file($file), md5_file($repo . $sep . 'web' . $sep . str_replace('/', $sep, $rel)));
+}
+$startServer();
+$waitForServer();
+$again = [];
+foreach ($qScenarios as $key => $fn) {
+    $qRun++;
+    $again[$key] = in_array(false, $fn(), true) === false;
+}
+check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true]);
+
 echo "K. Planted faults: each must turn its check red, then be put back byte for byte\n";
 $plants = [
     // name => [file under web/, find, replace, the check that must go red (a label prefix)]
@@ -948,7 +1258,6 @@ $plants = [
     'P5 an empty box is stored as 0' => ['_apps/attendance/record/save.php', "if (\$raw === '') {\n        return null;", "if (\$raw === '') {\n        return 0;", 'B'],
     'P6 a class of another service is accepted' => ['_core/AttendanceClasses.php', "if (\$classId === \$sessionTypeId || self::isBelow(\$map, \$classId, \$sessionTypeId) === false) {", "if (\$classId === \$sessionTypeId) {", 'C'],
 ];
-$targetOf = static fn (string $rel): string => $GLOBALS['child'] . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
 $plantNo = 0;
 foreach ($plants as $name => [$rel, $find, $replace, $mustBeRed]) {
     $plantNo++;

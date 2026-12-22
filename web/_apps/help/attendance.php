@@ -129,7 +129,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <strong>Counted twice?</strong> If you record a class and a session for its service (or the same service twice) on
         the same date, the page first warns that people may be counted twice and nothing is refused; if they really are
         different people, press &ldquo;Record anyway&rdquo;. Editing a record keeps every class and kind of person on it. You
-        cannot change a record that holds class counts to a service type those classes do not belong to.
+        cannot change a record that holds class counts to a service type those classes do not belong to. If somebody else
+        saved the same record after you opened it, your save is refused: the page shows what is saved now, keeps your date,
+        time and notes, and you enter your counts again, so nobody&rsquo;s numbers are replaced without anyone seeing.
     </p>
 </div>
 

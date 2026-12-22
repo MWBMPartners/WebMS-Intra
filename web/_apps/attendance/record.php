@@ -232,9 +232,12 @@ $offeredTypes = array_values(array_filter($allServiceTypes, static fn (array $t)
 
 $prefill = ['class' => [], 'who' => [], 'own' => []];
 $editFree = [];
-if ($old !== null) {
-    $prefill = ['class' => (array) ($old['classCount'] ?? []), 'who' => (array) ($old['classWho'] ?? []), 'own' => (array) ($old['ownWho'] ?? [])];
-} elseif ($editSession !== null) {
+// What the boxes start with is what is STORED, whether or not Save was just
+// refused. Redrawing a refusal from the old post alone drew every box the post
+// did not carry EMPTY, and an empty box is a decision (not counted): the next
+// press of Save deleted the count (88 people became 7, and a count another
+// person had just added was lost the same way).
+if ($editSession !== null) {
     foreach ($editCounts as $ec) {
         if ($ec['classTypeID'] !== null && $ec['who'] === null) {
             $prefill['class'][(int) $ec['classTypeID']] = (string) (int) $ec['headcount'];
@@ -247,17 +250,38 @@ if ($old !== null) {
         }
     }
 }
+// What was typed is laid over the stored numbers, field by field, only for the
+// fields the refused post really carried. After a "somebody else changed this"
+// refusal nothing typed is laid over: the stored numbers are the newer ones.
+$refusedAsStale = $old !== null && ($old['stale'] ?? false) === true;
+if ($old !== null && $refusedAsStale === false) {
+    foreach ((array) ($old['classCount'] ?? []) as $k => $v) {
+        $prefill['class'][(int) $k] = (string) $v;
+    }
+    foreach ((array) ($old['classWho'] ?? []) as $k => $perClass) {
+        foreach ((array) $perClass as $who => $v) {
+            $prefill['who'][(int) $k][(string) $who] = (string) $v;
+        }
+    }
+    foreach ((array) ($old['ownWho'] ?? []) as $who => $v) {
+        $prefill['own'][(string) $who] = (string) $v;
+    }
+}
 $onRecordClasses = [];
 $recordedByWho  = [];     // class id => true when the record holds that class by WHO
+$recordedKinds  = [];     // class id => [kind of person => true] the record holds
 $ownRecordedWho = false;  // true when the record holds its own class's count by who
+$ownRecordedKinds = [];   // kind of person => true, for the record's own count
 foreach ($editCounts as $ec) {
     if ($ec['classTypeID'] !== null) {
         $onRecordClasses[(int) $ec['classTypeID']] = true;
         if ($ec['who'] !== null) {
             $recordedByWho[(int) $ec['classTypeID']] = true;
+            $recordedKinds[(int) $ec['classTypeID']][(string) $ec['who']] = true;
         }
     } elseif ($ec['who'] !== null) {
         $ownRecordedWho = true;
+        $ownRecordedKinds[(string) $ec['who']] = true;
     }
 }
 
@@ -289,11 +313,15 @@ foreach ($offeredTypes as $t) {
     // who, so an edit sends every number back (switching the split never
     // changes counts already recorded).
     $own = $facts['own'];
+    $ownKinds = AttendanceClasses::WHO;
     if ($own === null && $isEdited === true && $ownRecordedWho === true) {
         $own = ['split' => true, 'ageGroup' => $typeMap[$tid]['ageGroup'] ?? null];
+        // Split switched off since: draw only the kinds the record holds, the
+        // only ones the save accepts (a box drawn and then refused is a dead end).
+        $ownKinds = array_values(array_filter(AttendanceClasses::WHO, static fn (string $w): bool => isset($ownRecordedKinds[$w])));
     }
     if (count($show) > 0 || $own !== null) {
-        $classPanels[$tid] = ['classes' => $show, 'own' => $own, 'ownName' => (string) $t['typeName']];
+        $classPanels[$tid] = ['classes' => $show, 'own' => $own, 'ownName' => (string) $t['typeName'], 'ownKinds' => $ownKinds];
     }
 }
 
@@ -405,6 +433,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <input type="hidden" name="action" value="<?php echo $editSession !== null ? 'update' : 'create'; ?>">
     <?php if ($editSession !== null): ?>
         <input type="hidden" name="sessionID" value="<?php echo (int) $editSession['sessionID']; ?>">
+        <?php // What the record held when this page was drawn; the save refuses if it has changed since (two people editing one record). ?>
+        <input type="hidden" name="loadedVersion" value="<?php echo htmlspecialchars((string) AttendanceClasses::versionOf($mysqli, $siteId, (int) $editSession['sessionID']), ENT_QUOTES, 'UTF-8'); ?>">
     <?php endif; ?>
 
     <div class="card mb-4">
@@ -507,11 +537,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
             <?php if ($panel['own'] !== null): ?>
                 <div class="row g-2 mb-2 align-items-center">
-                    <?php foreach (AttendanceClasses::WHO as $who): ?>
+                    <?php foreach ($panel['ownKinds'] as $who): ?>
                         <div class="col-12 col-md-4">
                             <label class="form-label small mb-1" for="ownWho_<?php echo (int) $panelType; ?>_<?php echo $who; ?>"><?php echo htmlspecialchars(AttendanceClasses::whoLabel($who, $panel['own']['ageGroup']), ENT_QUOTES, 'UTF-8'); ?></label>
                             <input type="number" min="0" class="form-control form-control-sm count-input" id="ownWho_<?php echo (int) $panelType; ?>_<?php echo $who; ?>"
-                                   name="ownWho[<?php echo $who; ?>]" value="<?php echo htmlspecialchars((string) ($active === true ? ($prefill['own'][$who] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
+                                   name="ownWho[<?php echo $who; ?>]" value="<?php echo htmlspecialchars((string) ($prefill['own'][$who] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -528,18 +558,24 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     $drawSplit = ($panelEdited === true && isset($onRecordClasses[$cid]))
                         ? isset($recordedByWho[$cid])
                         : $c['split'] === true;
+                    // Split switched off since the record was made: only the kinds of
+                    // person it holds are drawn, the only ones the save accepts.
+                    $drawKinds = AttendanceClasses::WHO;
+                    if ($drawSplit === true && $c['split'] === false) {
+                        $drawKinds = array_values(array_filter(AttendanceClasses::WHO, static fn (string $w): bool => isset($recordedKinds[$cid][$w])));
+                    }
                     $title  = $c['path'] . ($c['active'] === false ? ' (switched off)' : '');
                     $fieldId = 'cls_' . (int) $panelType . '_' . $cid;
                     ?>
                     <div class="row g-2 mb-2 align-items-end class-row" data-class-id="<?php echo $cid; ?>">
                         <?php if ($drawSplit === true): ?>
                             <div class="col-12"><strong><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></strong></div>
-                            <?php foreach (AttendanceClasses::WHO as $who): ?>
+                            <?php foreach ($drawKinds as $who): ?>
                                 <div class="col-12 col-md-4">
                                     <label class="form-label small mb-1" for="<?php echo $fieldId . '_' . $who; ?>"><?php echo htmlspecialchars(AttendanceClasses::whoLabel($who, $c['ageGroup']), ENT_QUOTES, 'UTF-8'); ?></label>
                                     <input type="number" min="0" class="form-control form-control-sm count-input" id="<?php echo $fieldId . '_' . $who; ?>"
                                            name="classWho[<?php echo $cid; ?>][<?php echo $who; ?>]"
-                                           value="<?php echo htmlspecialchars((string) ($active === true ? ($prefill['who'][$cid][$who] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
+                                           value="<?php echo htmlspecialchars((string) ($prefill['who'][$cid][$who] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
                                 </div>
                             <?php endforeach; ?>
                         <?php else: ?>
@@ -549,7 +585,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <div class="col-4 col-md-3">
                                 <input type="number" min="0" class="form-control form-control-sm count-input" id="<?php echo $fieldId; ?>"
                                        name="classCount[<?php echo $cid; ?>]"
-                                       value="<?php echo htmlspecialchars((string) ($active === true ? ($prefill['class'][$cid] ?? '') : ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
+                                       value="<?php echo htmlspecialchars((string) ($prefill['class'][$cid] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $dis; ?>>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -573,7 +609,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </p>
 
             <div id="countRows">
-                <?php if ($old !== null && count($old['groups']) > 0): ?>
+                <?php if ($old !== null && $refusedAsStale === false && count($old['groups']) > 0): ?>
                     <!-- 📝 What was typed before Save was refused -->
                     <?php foreach ($old['groups'] as $idx => $oldLabel): ?>
                         <div class="row g-2 mb-2 count-row">

@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // 🛡️ A request chooses the TYPE of what it sends as well as the value (#509):
 //    `sessionDate[]=x` made trim() throw and the answer was a 500. The form
 //    sends text for every one of these, so anything else is a bad request.
-foreach (['csrf_token', 'action', 'sessionID', 'serviceTypeID', 'sessionDate', 'sessionTime', 'eventID', 'notes', 'confirmDuplicate', 'duplicateOf'] as $field) {
+foreach (['csrf_token', 'action', 'sessionID', 'loadedVersion', 'serviceTypeID', 'sessionDate', 'sessionTime', 'eventID', 'notes', 'confirmDuplicate', 'duplicateOf'] as $field) {
     if (isset($_POST[$field]) === true && is_string($_POST[$field]) === false) {
         Router::renderError(400);
         return;
@@ -111,7 +111,7 @@ if (isset($_POST['classWho']) === true) {
 //    EDIT goes back to that session's edit form; it used to go to the empty
 //    create form, where pressing Save again would have made a second session.
 $postedSessionId = ($_POST['action'] ?? '') === 'update' ? (int) ($_POST['sessionID'] ?? 0) : 0;
-$refuse = static function (string $message, string $duplicateKey = '', string $type = 'danger') use ($postedSessionId): never {
+$refuse = static function (string $message, string $duplicateKey = '', string $type = 'danger', bool $stale = false) use ($postedSessionId): never {
     $_SESSION['attendance_old'] = [
         'sessionID'     => $postedSessionId,
         'serviceTypeID' => (int) ($_POST['serviceTypeID'] ?? 0),
@@ -125,6 +125,9 @@ $refuse = static function (string $message, string $duplicateKey = '', string $t
         'classWho'      => array_slice($_POST['classWho'] ?? [], 0, 200, true),
         'ownWho'        => array_slice($_POST['ownWho'] ?? [], 0, 3, true),
         'duplicateKey'  => $duplicateKey,
+        // After a "somebody else changed this" refusal the page shows the saved
+        // numbers and lays nothing typed over them.
+        'stale'         => $stale,
     ];
     $_SESSION['flash_msg']  = $message;
     $_SESSION['flash_type'] = $type;
@@ -284,6 +287,47 @@ if (count($postedLines) === 0) {
     $refuse('At least one headcount group is required.');
 }
 
+$staleWords = 'Somebody else changed this record after you opened it. The page now shows what is saved. '
+    . 'Your date, time and notes are kept, but the counts are the saved ones, so please check them and enter yours again. Nothing was saved.';
+
+// 🔒 Who may change an EXISTING session is decided BEFORE anything about it is read
+//    or said (D-109, #917): overwriting a session's counts is for the people who
+//    may see them (AttendanceAccess::mayViewTotals(), the same rule as the edit
+//    form), and the session must be this organisation's. Anybody else is answered
+//    exactly as for a session that does not exist, so no refusal below (which names
+//    a class a record holds) can tell them the session is there.
+if ($action === 'update') {
+    if (AttendanceAccess::mayViewTotals($mysqli, (int) ($_SESSION['user_id'] ?? 0), $siteId, App::isAdmin(), App::isRootAdmin()) === false) {
+        $_SESSION['flash_msg']  = 'Attendance session not found.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('attendance'));
+        exit();
+    }
+    if ((int) ($_POST['sessionID'] ?? 0) <= 0) {
+        $_SESSION['flash_msg']  = 'Invalid session ID.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('attendance'));
+        exit();
+    }
+    // 🛡️ The session belongs to this site, BEFORE touching tblAttendanceCounts
+    //     (which has no siteID column of its own and is keyed only by sessionID).
+    $ownStmt = $mysqli->prepare('SELECT 1 FROM tblAttendanceSessions WHERE sessionID = ? AND isDeleted = 0 AND siteID = ?');
+    $ownsSession = false;
+    if ($ownStmt !== false) {
+        $ownSessionId = (int) $_POST['sessionID'];
+        $ownStmt->bind_param('ii', $ownSessionId, $siteId);
+        $ownStmt->execute();
+        $ownsSession = ($ownStmt->get_result()->fetch_row() !== null);
+        $ownStmt->close();
+    }
+    if ($ownsSession === false) {
+        $_SESSION['flash_msg']  = 'Attendance session not found.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('attendance'));
+        exit();
+    }
+}
+
 // 🏫 What an edit already holds, read BEFORE anything is deleted, so the class
 //    and who of every line survive the rewrite (and a switched-off class that
 //    is already on the record stays allowed).
@@ -297,11 +341,24 @@ if ($action === 'update') {
         }
     }
 }
+// 🔒 Two people editing one record: a page older than somebody else's save is told
+//    so first, in plain words, before any narrower refusal below can speak (the
+//    saved numbers are the ones to start from). Checked again under the row lock
+//    in the transaction that writes.
+if ($existing !== null && isset($_POST['loadedVersion']) === true && $_POST['loadedVersion'] !== '') {
+    $seenVersion = AttendanceClasses::versionOf($mysqli, $siteId, (int) ($_POST['sessionID'] ?? 0));
+    if ($seenVersion === null || hash_equals($seenVersion, (string) $_POST['loadedVersion']) === false) {
+        $refuse($staleWords, '', 'warning', true);
+    }
+}
 // 🛡️ A class or who line this record already holds must come back in the posted
 //    FIELDS. An empty box is a choice (not counted), but a box that was never
 //    sent at all means the form was drawn without it, and saving would delete
-//    that count without anybody deciding to.
-if ($existing !== null && $existing['typeId'] === $serviceTypeID) {
+//    that count without anybody deciding to. This holds when the service type
+//    is CHANGED too: the new type's boxes must carry every count the record
+//    holds (the edit page draws them filled), or the move would drop them.
+if ($existing !== null) {
+    $typeChanged = $existing['typeId'] !== $serviceTypeID;
     foreach ($existing['lines'] as $held) {
         $heldClass = $held['classTypeID'];
         $heldWho   = $held['who'];
@@ -313,6 +370,9 @@ if ($existing !== null && $existing['typeId'] === $serviceTypeID) {
             $sent = isset($_POST['ownWho']) === true && array_key_exists((string) $heldWho, $_POST['ownWho']);
         }
         if ($sent === false) {
+            if ($typeChanged === true) {
+                $refuse('This record holds a count (' . $held['groupLabel'] . ') that the form for the service type you chose has no box for, so moving it would delete that count. Nothing was saved. Please open the record again and re-check the counts.');
+            }
             $refuse('This record holds a count (' . $held['groupLabel'] . ') that the form did not send back, so saving would delete it. Nothing was saved. Please open the record again and re-check the counts.');
         }
     }
@@ -459,40 +519,19 @@ if ($action === 'update') {
         exit();
     }
 
-    // 🔒 D-109 (#917): overwriting an EXISTING session's counts is for the
-    //    people who may see them — AttendanceAccess::mayViewTotals(), the same
-    //    rule as the edit form in record.php. Anybody else is answered exactly
-    //    as for a session that does not exist, so the refusal says nothing a
-    //    made-up number would not.
-    if (AttendanceAccess::mayViewTotals($mysqli, (int) ($_SESSION['user_id'] ?? 0), $siteId, App::isAdmin(), App::isRootAdmin()) === false) {
-        $_SESSION['flash_msg']  = 'Attendance session not found.';
-        $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('attendance'));
-        exit();
-    }
-
-    // 🛡️ Ownership check — confirm the session belongs to this site BEFORE
-    //     touching tblAttendanceCounts (which has no siteID column of its
-    //     own and is keyed only by sessionID). Mirrors the fetch-first
-    //     pattern in attendance/api/update.php:44-59.
-    $ownsSession = false;
-    $ownStmt = $mysqli->prepare(
-        'SELECT 1 FROM tblAttendanceSessions WHERE sessionID = ? AND isDeleted = 0 AND siteID = ?'
-    );
-    if ($ownStmt !== false) {
-        $ownStmt->bind_param('ii', $sessionID, $siteId);
-        $ownStmt->execute();
-        $ownsSession = ($ownStmt->get_result()->fetch_row() !== null);
-        $ownStmt->close();
-    }
-    if ($ownsSession === false) {
-        $_SESSION['flash_msg']  = 'Attendance session not found.';
-        $_SESSION['flash_type'] = 'danger';
-        header('Location: ' . Site::url('attendance'));
-        exit();
-    }
-
     $mysqli->begin_transaction();
+
+    // 🔒 Two people editing one record: if the record changed after this page was
+    //    drawn, the save is refused, never allowed to win silently. Compared under
+    //    the session's row lock. A post carrying no version (an old page) is not
+    //    checked: the forms always carry it.
+    if (isset($_POST['loadedVersion']) === true && $_POST['loadedVersion'] !== '') {
+        $nowVersion = AttendanceClasses::versionOf($mysqli, $siteId, $sessionID, true);
+        if ($nowVersion === null || hash_equals($nowVersion, (string) $_POST['loadedVersion']) === false) {
+            $mysqli->rollback();
+            $refuse($staleWords, '', 'warning', true);
+        }
+    }
 
     // 📋 Update session record
     $stmt = $mysqli->prepare(

@@ -463,6 +463,45 @@ final class AttendanceClasses
     }
 
     /**
+     * A fingerprint of everything an edit of one session can change: its own
+     * fields and every count line. The edit form carries it, and the save checks
+     * it under the session's row lock, so a save made from a page that is older
+     * than somebody else's save is refused instead of silently winning (D-109
+     * is untouched: the value is never shown, only compared). No stored column
+     * is needed: the timestamp alone would not move when only counts change.
+     * Returns null when the session is not this organisation's or not live.
+     */
+    public static function versionOf(\mysqli $db, int $siteId, int $sessionId, bool $lock = false): ?string
+    {
+        $stmt = $db->prepare(
+            'SELECT `serviceTypeID`, `eventID`, `sessionDate`, `sessionTime`, `notes`, `updatedAt`, `updatedByID` '
+            . 'FROM `tblAttendanceSessions` WHERE `sessionID` = ? AND `siteID` = ? AND `isDeleted` = 0' . ($lock === true ? ' FOR UPDATE' : '')
+        );
+        if ($stmt === false) {
+            return null;
+        }
+        $stmt->bind_param('ii', $sessionId, $siteId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($row === null) {
+            return null;
+        }
+        $stmt = $db->prepare(
+            'SELECT `groupLabel`, `headcount`, `sortOrder`, `classTypeID`, `who` FROM `tblAttendanceCounts` WHERE `sessionID` = ? ORDER BY `countID`'
+        );
+        if ($stmt === false) {
+            return null;
+        }
+        $stmt->bind_param('i', $sessionId);
+        $stmt->execute();
+        $lines = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        return hash('sha256', json_encode([$row, $lines], JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR));
+    }
+
+    /**
      * Changing the service type of a record that holds class lines is refused
      * unless every one of those classes sits below the NEW type (otherwise the
      * class counts would vanish or land under a type they are not part of).
@@ -510,9 +549,18 @@ final class AttendanceClasses
             if ($e['classTypeID'] !== null) {
                 $onRecord[] = $e['classTypeID'];
             }
-            $labels[(int) $e['classTypeID'] . '|' . (string) $e['who']] = $e['groupLabel'];
+            // The words of the day are kept for a class line always, and for the
+            // session's own who lines only while the session is still the same type.
+            if ($e['classTypeID'] !== null || (int) ($existing['typeId'] ?? 0) === $sessionTypeId) {
+                $labels[(int) $e['classTypeID'] . '|' . (string) $e['who']] = $e['groupLabel'];
+            }
         }
-        $judged = self::judgeLines($db, $siteId, $sessionTypeId, $lines, $onRecord, $existing['lines'] ?? []);
+        // A record keeps the SHAPE it was made in only while it stays the same
+        // service type. Moved to another type, its stored "who" lines are not a
+        // licence for the new type (nor may their words be reused: a count by who
+        // of one class's own session would come out still labelled with that class).
+        $sameType = $existing !== null && (int) $existing['typeId'] === $sessionTypeId;
+        $judged = self::judgeLines($db, $siteId, $sessionTypeId, $lines, $onRecord, $sameType === true ? ($existing['lines'] ?? []) : []);
         if ($judged['ok'] === false) {
             return ['ok' => false, 'errors' => $judged['errors'], 'rows' => []];
         }
