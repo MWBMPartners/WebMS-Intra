@@ -938,7 +938,7 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 
 **Features:**
 - Poster cards (image / video / Canva embed / text-only) with colour, aspect, and serif toggles
-- Scheduling: one-off event (date) OR weekly recurrence (weekday + time)
+- Scheduling: see Schedules below (the original one-off and weekly choices remain)
 - Notices are shown in date order; there is no control for arranging them by hand
 - Each notice is added, changed or removed on its own: a change somebody else made first is never overwritten (the save is refused and says so), and removing asks first
 - QR share panel — links to poster's deep-link URL, server-encoded via `Portal\Core\Qr` and pinned to the current host
@@ -946,9 +946,23 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 - Posters on the public website (#493 P2a): a per-poster "Show on the public website" switch with optional first/last day, set on `/noticeboard/website` by whoever holds `website.publish` (D-077). Every poster starts off (migration 260); the board's own editor never puts one on, and deleting a poster takes it off. One rule, `PublicWebsite::posterWhere()`, decides which posters are on the website
 - Posters on the public website are also given to the organisation's own website through the public door's `posters.json` (#493 P4a), once the organisation has turned its door on (Admin → Public website)
 - Foyer screen (#493 P2b, D-086): `/noticeboard/foyer?token=<secret>` plays the posters full-screen with no sign-in; the link (one per organisation, `tblNoticeboardFoyer`, migration 261) is made, replaced and shown with its QR code on `/noticeboard/foyer/setup`. Public posters only, unless the installation permits a choice (`noticeboard.foyer.permitted`) and the organisation's global administrator chose every poster (`noticeboard.foyer.shows`). `NoticeboardFoyer` is the one place for all of it
+- **Separate manage section and several boards (#1257).** `/noticeboard/manage` (capability `noticeboard.manage`, shipped with no role, plus the board's own managers): pin and reorder, show-from and show-until days, shared out, fallback, draft, remove after a confirm page, categories, and for administrators make, rename, archive and restore boards and choose managers. An organisation has a default board; others may be members-only, for chosen roles, or on the public door. A combined board shows notices other boards chose to share.
+- **Colours per board** (heading, text, accent), refused under 3:1 contrast and needing a tick between 3:1 and 4.5:1.
+- **Share link and QR**: a public notice shares a public link and QR (a public notice page on the door, `notice/{n}`); a members-only notice shares its members' link. A board can be put on its own website or foyer screen (a share page gives the lines to paste and the board's own foyer link).
+- **Schedules**: once, repeating (daily, weekly, fortnightly, monthly, yearly) or a run of days, with end time and all-day; a one-off whose day has passed ends by itself (kept in the manage list); fallback notices show only while a board has nothing else live; times follow the organisation's time setting; soonest date first. Full-schedule page `/noticeboard/schedule`.
+- **Video links**: YouTube and Vimeo links (picture on the wall, privacy-enhanced or Vimeo player when opened, no autoplay; foyer and door show the picture only), alongside uploaded pictures and videos.
+- **Send an event to a noticeboard** (D-278): the notice follows the event and cannot be edited on the board; who may send is a setting capped by the installation; a board can carry events of chosen categories by itself.
+- **Members suggest notices** where the organisation allows it; managers approve or send back with a note; a picture stays private until approved. **Opt-in alerts**: a pop-up for each new notice and a weekly e-mail round-up, per board.
+- **Counts**: daily totals of how often each notice is looked at (opened, public page, QR scan, event link, calendar file, PDF); no person is recorded; managers see rough figures; deleted after 13 months.
+- **Undo, search and calendar**: "Removed. Undo" and a 30-day "Recently removed" list; search box and Today / This week chips with day badges; a details strip on the opened notice; "Add to calendar" (portal's own calendar file) and a one-page PDF for dated notices; notice pages print on one A4 page.
+- **Draft, preview, picture description, details**: save as draft (managers only), live preview, "Describe the picture", longer details; "Discard this notice?" question; accepted types and sizes shown, with drop and paste.
+- **Pictures cleaned**: uploaded pictures lose hidden details and are shrunk to 2000 pixels; the original is kept privately and deleted if the uploader is erased.
+- **Keyboard and screen reader**: cards are one Tab stop with arrow keys; layers trap focus and give it back; states and results are announced. **Welsh** for the board's own words (first translation, not yet read by a Welsh speaker); a notice's own words, dates and the server's messages stay as written.
+- **Video details for managers** (D-283, D-284): before approving a suggested video file, a manager sees where and when it was filmed, the phone and its length; a located (or unreadable) video needs a tick; a "View this place on a map" link (OpenStreetMap) loads nothing until clicked and is left out where maps are not allowed.
+- **On the Dashboard**: "Coming up on the noticeboard" shows the next three dated notices.
 - Real media upload pipeline (#363) — finfo-sniffed, size-capped (`noticeboard.upload.maxBytes`, default 15 MB), server-generated filename; served back publicly (no login) via `/noticeboard/media?f=<token>` so posters keep rendering for an anonymous QR scanner. Uploads never attached to a notice are cleared after 24 hours, and a removed notice's uploads after 30 days.
 
-**Tables:** `tblNoticeboardPosters`, `tblNoticeboardUploads`, `tblNoticeboardFoyer`
+**Tables:** `tblNoticeboardPosters`, `tblNoticeboardUploads`, `tblNoticeboardFoyer`, `tblNoticeboards`, `tblNoticeboardManagers`, `tblNoticeboardCategories`, `tblNoticeboardAudienceRoles`, `tblNoticeboardAggregateSources`, `tblNoticeboardAlerts`, `tblNoticeboardCounts`
 
 **Routes / API:**
 - `GET  /noticeboard`             — board page (authed)
@@ -958,6 +972,8 @@ Visual poster wall — pinboard of event posters. Distinct from the text-based A
 - `POST /api/noticeboard/save`    — add, change or remove one notice (site-admin, CSRF, organisation-scoped, refused with 409 if it changed meanwhile)
 - `POST /api/noticeboard/upload`  — media upload (site-admin, CSRF, finfo MIME allowlist — #363)
 - `GET  /api/noticeboard/qr`      — QR PNG/SVG (authed, host-pinned)
+- `GET  /noticeboard/manage`, `/noticeboard/schedule`, `/noticeboard/ics`, `/noticeboard/pdf` — manage section, full-schedule page, a notice's calendar file and PDF (authed); the door serves `notice/{n}`, `notice/{n}/calendar.ics` and `notice.pdf`
+- `POST /api/noticeboard/count`   — anonymous daily view totals
 
 **Phase 1 limitations:**
 - Whole-set replace on save — last-writer-wins if two admins edit simultaneously

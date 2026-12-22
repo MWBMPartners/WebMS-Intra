@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- The noticeboard no longer translates a notice's or organisation's own words when they happen to match a word the board uses (for example a notice called "Close").
 - A board manager looking at a suggested video that holds a filming place now sees a "View this place on a map" link beside the figures. Nothing is loaded from the map company (OpenStreetMap) when the page is drawn; it hears from the manager's browser only if they click, and then only the latitude and longitude. The link is left out where maps are not allowed for that manager (installation, organisation or their own choice). The privacy pages name this use.
 - Noticeboard: the whole board can be used from the keyboard. Cards are one stop for Tab and the arrow keys move between them; Enter or Space opens a notice; the opened notice, the sign-in, the editor and the "Discard this notice?" question take focus in, keep Tab inside while open, close with Escape and give focus back to what opened them. Chips and colour choices say whether they are chosen, and removals, results and the number of notices a search finds are read out by screen readers.
 - Noticeboard: the board's own words (buttons, labels, messages) now follow the reader's language, with a first Welsh translation. The Welsh has not yet been read by a Welsh speaker. Words a manager types, dates and the server's own error messages stay as they are.
