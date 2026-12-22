@@ -146,25 +146,7 @@ ok('S02 the made-up administrator signs in through the real sign-in page', $admi
 $member = hh_signIn($memberName);
 ok('S01 the made-up member signs in through the real sign-in page', $member['in'] === true, said($member['answer']));
 if ($member['in'] !== true) {
-    
-/** A plant judged on the save-page checks only. @param list<string> $mustBeRed */
-function hdPlantSave(string $name, string $relative, string $find, string $replace, array $mustBeRed): void
-{
-    $original = hh_plant($relative, $find, $replace);
-    $got      = hdSaveChecks();
-    $red      = array_keys(array_filter($got, static fn (array $v): bool => $v[0] === false));
-    $back     = hh_unplant($relative, $original);
-    $redOk    = true;
-    foreach ($mustBeRed as $prefix) {
-        $redOk = $redOk && array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix)) !== [];
-    }
-    ok('F ' . $name . ': the named checks went red (' . implode(', ', $mustBeRed) . '); red: ' . implode(' ', array_map(static fn (string $l): string => substr($l, 0, 4), $red)), $redOk);
-    ok('F ' . $name . ': the file was put back byte for byte', $back === true);
-}
-hdPlantSave('P6 the save page forgets its administrator check', '_apps/admin/calendar/holidays-save.php', 'if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === false) {', 'if (false) {', ['G02']);
-hdPlantSave('P7 the save page forgets its form token check', '_apps/admin/calendar/holidays-save.php', "if (Auth::verifyCsrf(is_string(\$_POST['csrf_token'] ?? null) === true ? (string) \$_POST['csrf_token'] : '') === false) {", 'if (false) {', ['G04']);
-hdPlantSave('P8 the page goes back to promising the dates are checked now', '_core/HolidayCalendar.php', "return ['ok' => true, 'message' => 'Saved.'];", "return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];", ['G06']);
-hh_finish();
+    hh_finish();
 }
 
 /** Every check, as label => passed, so the plants can ask which went red. @return array<string,array{0:bool,1:string}> */
@@ -285,6 +267,13 @@ function hdSaveChecks(): array
     $due = (int) q('SELECT (`nextFetchAt` <= UTC_TIMESTAMP()) AS d FROM `tblExternalFeeds` WHERE `feedID` = ?', 'i', [$feedHoliday])[0]['d'];
     $on('G08 ...and that is true: the calendar is left due at once', $due === 1);
 
+    // F6 and F9: what the page says next to the choice of source.
+    $text = trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($getAdmin['body']), ENT_QUOTES, 'UTF-8')));
+    $on('G09 the page warns that a source must list whole years, and says what a partial year costs (past dates removed)',
+        str_contains($getAdmin['body'], 'data-holiday-whole-years') === true && str_contains($text, 'whole years') === true && str_contains($text, 'including dates that have already gone by') === true, substr($text, 0, 120));
+    $on('G10 the general list\'s licence is stated only as not confirmed yet (no licence named as fact)',
+        str_contains($text, 'have not been confirmed yet') === true && stripos($text, 'Open Database Licence') === false && stripos($text, 'ODbL') === false);
+
     return $r;
 }
 
@@ -402,4 +391,23 @@ hdPlant(
     ['A06', 'B04'],
     ['A01', 'A07', 'A08', 'B05']
 );
+/** A plant judged on the save-page checks only. @param list<string> $mustBeRed */
+function hdPlantSave(string $name, string $relative, string $find, string $replace, array $mustBeRed): void
+{
+    $original = hh_plant($relative, $find, $replace);
+    $got      = hdSaveChecks();
+    $red      = array_keys(array_filter($got, static fn (array $v): bool => $v[0] === false));
+    $back     = hh_unplant($relative, $original);
+    $redOk    = true;
+    foreach ($mustBeRed as $prefix) {
+        $redOk = $redOk && array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix)) !== [];
+    }
+    ok('F ' . $name . ': the named checks went red (' . implode(', ', $mustBeRed) . '); red: ' . implode(' ', array_map(static fn (string $l): string => substr($l, 0, 4), $red)), $redOk);
+    ok('F ' . $name . ': the file was put back byte for byte', $back === true);
+}
+hdPlantSave('P6 the save page forgets its administrator check', '_apps/admin/calendar/holidays-save.php', 'if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === false) {', 'if (false) {', ['G02']);
+hdPlantSave('P7 the save page forgets its form token check', '_apps/admin/calendar/holidays-save.php', "if (Auth::verifyCsrf(is_string(\$_POST['csrf_token'] ?? null) === true ? (string) \$_POST['csrf_token'] : '') === false) {", 'if (false) {', ['G04']);
+hdPlantSave('P8 the page goes back to promising the dates are checked now', '_core/HolidayCalendar.php', "return ['ok' => true, 'message' => 'Saved.'];", "return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];", ['G06']);
+hdPlantSave('P9 the page loses its whole-years warning', '_apps/admin/calendar/holidays.php', 'including dates that have already gone by.', 'and so on.', ['G09']);
+hdPlantSave('P10 the page states the licence as fact again', '_apps/admin/calendar/holidays.php', 'The terms under which its data may be used have not been confirmed yet, so check them with its publisher before relying on it.', 'Its data is published under the Open Database Licence (credit: OpenHolidays).', ['G10']);
 hh_finish();
