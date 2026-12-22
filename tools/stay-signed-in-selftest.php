@@ -1782,7 +1782,18 @@ if ($chrome === '' || is_file($chrome) === false) {
                 break;
             }
         }
-        proc_terminate($dp);
+        // Let the driver EXIT on its own: after printing RESULT it still closes its browser, waits for it to end and
+        // only then deletes its /tmp/ssi-driver-* profile. Terminating it here (as this used to) skipped all of that
+        // and left a Chrome running and a profile folder behind on every run (second check, finding D). Only when it
+        // has not finished in 20 seconds is it stopped, and that is said.
+        $waitUntil = microtime(true) + 20;
+        while (microtime(true) < $waitUntil && (proc_get_status($dp)['running'] ?? false) === true) {
+            usleep(100000);
+        }
+        if ((proc_get_status($dp)['running'] ?? false) === true) {
+            fwrite(STDOUT, "  NOTE  the browser driver did not finish within 20 seconds and was stopped\n");
+            proc_terminate($dp);
+        }
         proc_close($dp);
     }
     $last = (string) @file_get_contents($child . $sep . 'headers.log');
