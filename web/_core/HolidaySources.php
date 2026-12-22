@@ -390,7 +390,7 @@ final class HolidaySources
      *
      * @return array{complete:bool, entries:list<array{date:string,title:string,notes:string}>, message:string}
      */
-    public static function parseDescribed(string $json, array $mapping): array
+    public static function parseDescribed(string $json, array $mapping, ?\DateTimeZone $zone = null): array
     {
         $why = self::whyMappingUnusable($mapping);
         if ($why !== null) {
@@ -408,10 +408,11 @@ final class HolidaySources
         foreach ($list as $item) {
             $date  = is_array($item) === true ? self::walk($item, (string) $mapping['datePath']) : null;
             $title = is_array($item) === true ? self::walk($item, (string) $mapping['titlePath']) : null;
-            if (is_string($date) === false || preg_match('/^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/s', $date, $m) !== 1
-                || self::isRealDay($m[1]) === false || is_string($title) === false || trim($title) === '') {
+            $day = is_string($date) === true ? self::dayOf($date, $zone) : null;
+            if ($day === null || is_string($title) === false || trim($title) === '') {
                 return self::notComplete('One entry had no real date or no name where they were described, so none of it was used.');
             }
+            $m = [1 => $day];
             $notes = '';
             if ((string) ($mapping['notesPath'] ?? '') !== '' && is_array($item) === true) {
                 $found = self::walk($item, (string) $mapping['notesPath']);
@@ -421,6 +422,41 @@ final class HolidaySources
         }
 
         return ['complete' => true, 'entries' => $entries, 'message' => ''];
+    }
+
+    /**
+     * The calendar day a described service's date text names, or null.
+     *
+     * Three kinds of text are understood, and nothing else (rubbish after the
+     * date is refused, never ignored):
+     *   * a plain date, `2026-12-25`: that day, never moved;
+     *   * a date with a time and NO zone, `2026-12-25T00:00:00`: the day written,
+     *     because the service is describing the organisation's own clock;
+     *   * a MOMENT, a time with `Z` or an offset (`2026-12-24T23:00:00Z`): the
+     *     instant is turned into the organisation's own calendar day. Cutting the
+     *     first ten characters off that text gave 24 December for what is
+     *     25 December in Paris.
+     */
+    private static function dayOf(string $text, ?\DateTimeZone $zone): ?string
+    {
+        $text = trim($text);
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})$/', $text, $m) === 1) {
+            return self::isRealDay($m[1]) === true ? $m[1] : null;
+        }
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d{1,6})?)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/', $text, $m) !== 1
+            || self::isRealDay($m[1]) === false) {
+            return null;
+        }
+        if (isset($m[5]) === false || $m[5] === '') {
+            return $m[1];
+        }
+        try {
+            $moment = new \DateTimeImmutable($text);
+        } catch (\Throwable $unreadable) {
+            return null;
+        }
+
+        return $moment->setTimezone($zone ?? new \DateTimeZone('UTC'))->format('Y-m-d');
     }
 
     /** Why a description of a data service cannot be used, or null. @param array<string,mixed> $mapping */

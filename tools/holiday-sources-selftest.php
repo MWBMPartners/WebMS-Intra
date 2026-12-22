@@ -43,6 +43,7 @@ use Portal\Core\FeedImporter;
 use Portal\Core\HolidayCalendar;
 use Portal\Core\HolidayPlace;
 use Portal\Core\HolidaySources;
+use Portal\Core\IcsReader;
 use Portal\Core\SafeFetch;
 
 $core = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR;
@@ -68,6 +69,11 @@ function hs_ok(string $label, bool $passed, string $detail = ''): void
     }
     $fail++;
     echo 'FAIL — ' . $label . ($detail === '' ? '' : "\n        " . $detail) . "\n";
+}
+/** Text for a failure line, never failing itself (an occurrence holds raw bytes). */
+function hs_j(mixed $v): string
+{
+    return (string) json_encode($v, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 function hs_head(string $t): void
 {
@@ -216,6 +222,97 @@ hs_ok('A7h the general list for Germany needs the tick', HolidayCalendar::valida
 hs_ok('A7i the built-in official list is refused for a country without one', HolidayCalendar::validate(['country' => 'DE'] + $ok)['ok'] === false);
 hs_ok('A7j an address must be https', HolidayCalendar::validate(['kind' => 'address', 'url' => 'http://example.org/h.ics'] + $ok)['ok'] === false);
 hs_ok('A7k a data service needs its description', HolidayCalendar::validate(['kind' => 'data', 'url' => 'https://example.org/h.json'] + $ok)['ok'] === false);
+
+hs_head('A8. An official calendar file with TIMES is read on the organisation\'s clock (F1)');
+$icsOf = static function (string $events): string {
+    return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//hand-made//EN\r\n" . $events . "END:VCALENDAR\r\n";
+};
+$vevent = static function (string $uid, string $start, string $end, string $extra = ''): string {
+    return "BEGIN:VEVENT\r\nUID:" . $uid . "@example.invalid\r\nDTSTAMP:20260101T000000Z\r\n" . $start . "\r\n" . $end . "\r\n" . $extra . "SUMMARY:Timed " . $uid . "\r\nEND:VEVENT\r\n";
+};
+$feedIcs = ['holidaySource' => 'official-address'];
+$ordinaryRead = static function (string $body, string $zoneName): array {
+    // The ORDINARY importer's own call, for comparison: organisation's zone as both zones.
+    $z = new DateTimeZone($zoneName);
+    $p = IcsReader::parse($body, microtime(true) + 15);
+
+    return array_values(IcsReader::expand($p, $z, $z, new DateTimeImmutable('2026-01-01 00:00:00', $z), new DateTimeImmutable('2027-12-31 23:59:59', $z), microtime(true) + 15, null)['occurrences']);
+};
+// A zone AHEAD of UTC: Christmas begins at 00:00 on the clock in Auckland.
+$akl = $icsOf($vevent('xmas', 'DTSTART;TZID=Pacific/Auckland:20261225T000000', 'DTEND;TZID=Pacific/Auckland:20261226T000000'));
+$r   = HolidayCalendar::read($feedIcs, $akl, 2026, 2027, new DateTimeZone('Pacific/Auckland'));
+hs_ok('A8 a timed holiday in a zone AHEAD of UTC is stored at its own midnight, not the day before at 11:00',
+    $r['complete'] === true && ($r['occurrences'][0]['start'] ?? '') === '2026-12-25 00:00:00' && ($r['occurrences'][0]['end'] ?? '') === '2026-12-26 00:00:00',
+    hs_j($r['occurrences'][0] ?? null));
+hs_ok('A8b ...and it is the very same reading the ordinary calendar path gives', ($r['occurrences'][0]['start'] ?? '') === ($ordinaryRead($akl, 'Pacific/Auckland')[0]['start'] ?? 'x'));
+// A zone BEHIND UTC.
+$ny = $icsOf($vevent('xmas', 'DTSTART;TZID=America/New_York:20261225T000000', 'DTEND;TZID=America/New_York:20261226T000000'));
+$r  = HolidayCalendar::read($feedIcs, $ny, 2026, 2027, new DateTimeZone('America/New_York'));
+hs_ok('A8c a timed holiday in a zone BEHIND UTC is stored at its own midnight, not 05:00',
+    $r['complete'] === true && ($r['occurrences'][0]['start'] ?? '') === '2026-12-25 00:00:00', hs_j($r['occurrences'][0] ?? null));
+// A time the file states in another zone is shown on the organisation's clock; a time with no zone is read on it.
+$other = $icsOf($vevent('a', 'DTSTART;TZID=America/New_York:20260704T090000', 'DTEND;TZID=America/New_York:20260704T170000')
+    . $vevent('b', 'DTSTART:20260705T090000', 'DTEND:20260705T170000')
+    . $vevent('c', 'DTSTART:20260706T000000Z', 'DTEND:20260707T000000Z'));
+$r = HolidayCalendar::read($feedIcs, $other, 2026, 2027, new DateTimeZone('Europe/London'));
+$byTitle = [];
+foreach ($r['occurrences'] as $o) {
+    $byTitle[(string) $o['title']] = $o['start'];
+}
+hs_ok('A8d a stated zone is converted to the organisation\'s clock (09:00 New York is 14:00 London in July)', ($byTitle['Timed a'] ?? '') === '2026-07-04 14:00:00', hs_j($byTitle));
+hs_ok('A8e a time with no zone is read on the organisation\'s clock', ($byTitle['Timed b'] ?? '') === '2026-07-05 09:00:00', hs_j($byTitle));
+hs_ok('A8f a time in UTC is shown on the organisation\'s clock (00:00 UTC is 01:00 in London in July)', ($byTitle['Timed c'] ?? '') === '2026-07-06 01:00:00', hs_j($byTitle));
+// Whole-day entries stay dates in every zone.
+$dates = $icsOf($vevent('d', 'DTSTART;VALUE=DATE:20261225', 'DTEND;VALUE=DATE:20261226'));
+foreach (['Pacific/Auckland', 'America/New_York', 'Europe/London'] as $zn) {
+    $r = HolidayCalendar::read($feedIcs, $dates, 2026, 2027, new DateTimeZone($zn));
+    hs_ok('A8g a whole-day entry stays 25 December in ' . $zn, $r['complete'] === true && substr((string) ($r['occurrences'][0]['start'] ?? ''), 0, 10) === '2026-12-25'
+        && ($r['occurrences'][0]['isAllDay'] ?? false) === true, hs_j($r['occurrences'][0] ?? null));
+}
+// The read years follow the stored reading: 1 January 00:00 in Auckland is still 1 January, so last year is not "held" by it.
+$ny1 = $icsOf($vevent('j', 'DTSTART;TZID=Pacific/Auckland:20270101T000000', 'DTEND;TZID=Pacific/Auckland:20270101T060000'));
+$r = HolidayCalendar::read($feedIcs, $ny1, 2026, 2027, new DateTimeZone('Pacific/Auckland'));
+hs_ok('A8h 1 January at 00:00 in Auckland does not make last year count as "held"', $r['complete'] === true && $r['years'] === [2027], hs_j($r['years']));
+
+hs_head('A9. A calendar file cut off inside an event removes nothing (F3, #645)');
+$cut = substr($akl, 0, (int) strpos($akl, 'SUMMARY')) . 'SUMMARY:Timed xm';   // ends inside the event, no END:VEVENT
+$r = HolidayCalendar::read($feedIcs, $cut, 2026, 2027, new DateTimeZone('UTC'));
+hs_ok('A9 an .ics cut inside an event is refused whole, with a plain sentence', $r['complete'] === false && $r['occurrences'] === [] && str_contains($r['message'], 'incomplete'), hs_j($r));
+$r = HolidayCalendar::read($feedIcs, substr($akl, 0, (int) strpos($akl, 'END:VCALENDAR')), 2026, 2027, new DateTimeZone('UTC'));
+hs_ok('A9b an .ics that never closes the calendar is refused whole too', $r['complete'] === false);
+hs_ok('A9c the whole file still reads', HolidayCalendar::read($feedIcs, $akl, 2026, 2027, new DateTimeZone('UTC'))['complete'] === true);
+
+hs_head('A10. The per-calendar limit holds for holidays (F5)');
+$many = [];
+for ($i = 0; $i < 60; $i++) {
+    $many[] = ['date' => '2026-' . sprintf('%02d', 1 + intdiv($i, 28)) . '-' . sprintf('%02d', 1 + ($i % 28)), 'title' => 'Day ' . $i];
+}
+$bigService = (string) hs_j(['items' => $many]);
+$descMap    = ['holidaySource' => 'data-service', 'holidayMapping' => hs_j(['listPath' => 'items', 'datePath' => 'date', 'titlePath' => 'title'])];
+$r = HolidayCalendar::read($descMap, $bigService, 2026, 2026, new DateTimeZone('UTC'), 50);
+hs_ok('A10 a described service answering more dates than the limit is refused whole, plainly', $r['complete'] === false && $r['occurrences'] === [] && str_contains($r['message'], 'more dates than'), hs_j($r['message']));
+$r = HolidayCalendar::read($descMap, $bigService, 2026, 2026, new DateTimeZone('UTC'), 60);
+hs_ok('A10b at exactly the limit it is read', $r['complete'] === true && count($r['occurrences']) === 60);
+$r = HolidayCalendar::read($descMap, $bigService, 2026, 2026, new DateTimeZone('UTC'), null);
+hs_ok('A10c with no limit set the built-in one applies (and 60 is well under it)', $r['complete'] === true);
+$r = HolidayCalendar::read($feedIcs, $icsOf(implode('', array_map(static fn (int $i): string => $vevent('n' . $i, 'DTSTART;VALUE=DATE:2026' . sprintf('%02d', 1 + intdiv($i, 28)) . sprintf('%02d', 1 + ($i % 28)), 'DTEND;VALUE=DATE:2026' . sprintf('%02d', 1 + intdiv($i, 28)) . sprintf('%02d', 2 + ($i % 28))), range(0, 59)))), 2026, 2026, new DateTimeZone('UTC'), 50);
+hs_ok('A10d an official calendar file with more dates than the limit is refused whole too', $r['complete'] === false && $r['occurrences'] === []);
+
+hs_head('A11. A described service giving moments: the day is the organisation\'s day (F7)');
+$mapSvc = ['listPath' => 'items', 'datePath' => 'at', 'titlePath' => 'name'];
+$moment = (string) hs_j(['items' => [['at' => '2026-12-24T23:00:00Z', 'name' => 'Christmas']]]);
+$p = HolidaySources::parseDescribed($moment, $mapSvc, new DateTimeZone('Europe/Paris'));
+hs_ok('A11 23:00 UTC on 24 December is 25 December in Paris', $p['complete'] === true && ($p['entries'][0]['date'] ?? '') === '2026-12-25', hs_j($p));
+$p = HolidaySources::parseDescribed($moment, $mapSvc, new DateTimeZone('America/New_York'));
+hs_ok('A11b ...and 24 December in New York', $p['complete'] === true && ($p['entries'][0]['date'] ?? '') === '2026-12-24', hs_j($p));
+$p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => '2026-12-25T00:00:00+13:00', 'name' => 'Christmas']]]), $mapSvc, new DateTimeZone('Pacific/Auckland'));
+hs_ok('A11c a moment with its own offset is placed by that offset first (00:00 +13:00 is 25 December in Auckland)', ($p['entries'][0]['date'] ?? '') === '2026-12-25', hs_j($p));
+$p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => '2026-12-25T00:00:00', 'name' => 'Christmas']]]), $mapSvc, new DateTimeZone('Pacific/Auckland'));
+hs_ok('A11d a time with no zone at all is read on the organisation\'s own clock (so it keeps its day)', ($p['entries'][0]['date'] ?? '') === '2026-12-25', hs_j($p));
+$p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => '2026-12-25Tgarbage', 'name' => 'X']]]), $mapSvc, new DateTimeZone('UTC'));
+hs_ok('A11e rubbish after the date is refused whole', $p['complete'] === false, hs_j($p));
+$p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => '2026-12-25', 'name' => 'Plain']]]), $mapSvc, new DateTimeZone('Pacific/Auckland'));
+hs_ok('A11f a plain date is never moved by the zone', ($p['entries'][0]['date'] ?? '') === '2026-12-25', hs_j($p));
 
 // =============================================================================
 // PART B — the real importer
@@ -594,6 +691,45 @@ $mysqli->query('UPDATE tblExternalFeeds SET refreshLeaseUntil = NULL, nextFetchA
 $r = FeedImporter::refresh($mysqli, $feedA, 'schedule', null);
 hs_ok('B8d a described data service is read where it was described', $r['outcome'] === 'ok'
     && (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0 AND eventName = ?', 'is', [$feedA, 'Founders Day'])[0]['n'] === 1, $r['message']);
+
+// F1 end to end: a calendar file whose dates carry TIMES, through the real importer. The organisation (Europe/London) is an hour
+// ahead of UTC in July, so reading the file in UTC and labelling it London stored 09:00 New York as 13:00 instead of 14:00.
+$timedIcs = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//hand-made//EN\r\n"
+    . "BEGIN:VEVENT\r\nUID:t1@example.invalid\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=America/New_York:" . $year . "0704T090000\r\nDTEND;TZID=America/New_York:" . $year . "0704T170000\r\nSUMMARY:Timed holiday\r\nEND:VEVENT\r\n"
+    . "BEGIN:VEVENT\r\nUID:t2@example.invalid\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;VALUE=DATE:" . $year . "1225\r\nDTEND;VALUE=DATE:" . $year . "1226\r\nSUMMARY:Whole-day holiday\r\nEND:VEVENT\r\n"
+    . "END:VCALENDAR\r\n";
+hs_serve('ics', $timedIcs);
+$ch = HolidayCalendar::change($mysqli, SITE_A, ADMIN_A, ['source' => 'official-address', 'region' => null, 'url' => 'https://official.example.org/h.ics'] + $choiceScot);
+$mysqli->query('UPDATE tblExternalFeeds SET refreshLeaseUntil = NULL, nextFetchAt = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, consecutiveFailures = 0 WHERE feedID = ' . $feedA);
+$r = FeedImporter::refresh($mysqli, $feedA, 'schedule', null);
+$timed = hs_q('SELECT startDateTime, endDateTime FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0 AND eventName = ?', 'is', [$feedA, 'Timed holiday']);
+hs_ok('B8g a timed holiday through the real importer is stored on the organisation\'s clock (09:00 New York is 14:00-22:00 London in July)',
+    $r['outcome'] === 'ok' && count($timed) === 1 && $timed[0]['startDateTime'] === $year . '-07-04 14:00:00' && $timed[0]['endDateTime'] === $year . '-07-04 22:00:00',
+    $r['message'] . ' ' . hs_j($timed));
+$whole = hs_q('SELECT startDateTime FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0 AND eventName = ?', 'is', [$feedA, 'Whole-day holiday']);
+hs_ok('B8h ...and a whole-day one is still its own date', count($whole) === 1 && $whole[0]['startDateTime'] === $year . '-12-25 00:00:00', hs_j($whole));
+
+// F3 end to end (#645): the same calendar cut off inside an event removes nothing and is a recorded failure.
+$liveWholeBefore = $live();
+hs_serve('ics', substr($timedIcs, 0, (int) strpos($timedIcs, 'SUMMARY:Whole') + 8));
+$mysqli->query('UPDATE tblExternalFeeds SET lastContentHash = NULL, refreshLeaseUntil = NULL, nextFetchAt = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, consecutiveFailures = 0 WHERE feedID = ' . $feedA);
+sleep(1);
+$r = FeedImporter::refresh($mysqli, $feedA, 'schedule', null);
+hs_ok('B8i a calendar file cut off inside an event is a recorded failure and removes nothing', $r['outcome'] === 'failed' && $live() === $liveWholeBefore && $liveWholeBefore >= 2, $r['message'] . ' live=' . $live() . ' before=' . $liveWholeBefore);
+
+// F5 end to end: a calendar over the limit writes nothing. (The limit is the organisation's own setting.)
+$mysqli->query("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (" . SITE_A . ", 'feeds.maxEventsPerFeed', '3')");
+$bigIcs = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//hand-made//EN\r\n";
+for ($i = 1; $i <= 8; $i++) {
+    $bigIcs .= "BEGIN:VEVENT\r\nUID:b" . $i . "@example.invalid\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;VALUE=DATE:" . $year . "030" . $i . "\r\nDTEND;VALUE=DATE:" . $year . "030" . ($i + 1) . "\r\nSUMMARY:Big " . $i . "\r\nEND:VEVENT\r\n";
+}
+hs_serve('ics', $bigIcs . "END:VCALENDAR\r\n");
+$mysqli->query('UPDATE tblExternalFeeds SET lastContentHash = NULL, refreshLeaseUntil = NULL, nextFetchAt = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, consecutiveFailures = 0 WHERE feedID = ' . $feedA);
+sleep(1);
+$r = FeedImporter::refresh($mysqli, $feedA, 'schedule', null);
+hs_ok('B8j a holiday calendar over feeds.maxEventsPerFeed is refused whole: nothing written, nothing removed', $r['outcome'] === 'failed' && $live() === $liveWholeBefore
+    && (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND eventName LIKE ?', 'is', [$feedA, 'Big %'])[0]['n'] === 0, $r['message']);
+$mysqli->query("DELETE FROM tblSettings WHERE siteID = " . SITE_A . " AND settingKey = 'feeds.maxEventsPerFeed'");
 
 // General list: refused for a country with a built-in source even if the row says so (a row changed by hand).
 $mysqli->query("UPDATE tblExternalFeeds SET holidaySource = 'general-list', holidayCountry = 'GB', holidayRegion = NULL, holidayMapping = NULL, "

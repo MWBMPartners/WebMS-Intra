@@ -247,12 +247,13 @@ final class HolidayCalendar
             'holidayMapping' => $choice['mapping'],
             'url'            => $choice['url'],
         ];
-        $firstYear = (int) (new DateTimeImmutable('now', FeedResolver::organisationZone($siteId)))->format('Y') - 1;
+        $zone      = FeedResolver::organisationZone($siteId);
+        $firstYear = (int) (new DateTimeImmutable('now', $zone))->format('Y') - 1;
         $got = HolidaySources::fetchFor($db, $feed, microtime(true) + 20, $firstYear + 1);
         if ($got['ok'] !== true) {
             return ['ok' => false, 'message' => 'The list could not be fetched: ' . $got['message'], 'years' => [], 'sample' => []];
         }
-        $read = self::read($feed, $got['body'], $firstYear + 1, $firstYear + 3);
+        $read = self::read($feed, $got['body'], $firstYear + 1, $firstYear + 3, $zone, FeedImporter::perFeedLimit($siteId));
         if ($read['complete'] !== true) {
             return ['ok' => false, 'message' => $read['message'], 'years' => [], 'sample' => []];
         }
@@ -274,15 +275,27 @@ final class HolidayCalendar
      * Read an answer the way the importer will: the same code, so a preview
      * and a real check can never disagree.
      *
+     * `$zone` is the organisation's (or the calendar's own) zone, the one the
+     * importer labels every stored time with. A calendar file's dates that carry
+     * a TIME are therefore read in the zone the file states for them (or this
+     * zone where it states none) and come out as readings on THIS zone's clock,
+     * exactly as an ordinary calendar's do; reading them in UTC and labelling
+     * them with this zone later stored Christmas 00:00 in Auckland as 24
+     * December 11:00. Whole-day entries stay plain dates in every zone.
+     *
+     * `$limit` is `feeds.maxEventsPerFeed` (the caller asks `perFeedLimit()`); a
+     * list holding more dates than that is refused whole, as an ordinary
+     * calendar's is, rather than writing thousands of events.
+     *
      * @param array<string,mixed> $feed
      *
      * @return array{complete:bool, occurrences:list<array<string,mixed>>, years:list<int>, message:string}
      */
-    public static function read(array $feed, string $body, int $firstYear, int $lastYear): array
+    public static function read(array $feed, string $body, int $firstYear, int $lastYear, ?DateTimeZone $zone = null, ?int $limit = null): array
     {
         $source = (string) ($feed['holidaySource'] ?? '');
+        $zone   = $zone ?? new DateTimeZone('UTC');
         if ($source === 'official-address') {
-            $zone = new DateTimeZone('UTC');
             try {
                 $parsed = IcsReader::parse($body, microtime(true) + 15);
                 if ($parsed['complete'] !== true) {
@@ -292,7 +305,7 @@ final class HolidayCalendar
                     $parsed, $zone, $zone,
                     new DateTimeImmutable(sprintf('%04d-01-01 00:00:00', $firstYear), $zone),
                     new DateTimeImmutable(sprintf('%04d-12-31 23:59:59', $lastYear), $zone),
-                    microtime(true) + 15, null
+                    microtime(true) + 15, $limit
                 );
             } catch (\RuntimeException $tooLong) {
                 return ['complete' => false, 'occurrences' => [], 'years' => [], 'message' => 'The calendar file could not be read, so nothing was changed.'];
@@ -321,7 +334,7 @@ final class HolidayCalendar
             $parsed = HolidaySources::parseGeneral($body, $region === '' ? null : $region);
         } elseif ($source === 'data-service') {
             $map    = json_decode((string) ($feed['holidayMapping'] ?? ''), true);
-            $parsed = HolidaySources::parseDescribed($body, is_array($map) === true ? $map : []);
+            $parsed = HolidaySources::parseDescribed($body, is_array($map) === true ? $map : [], $zone);
         } else {
             return ['complete' => false, 'occurrences' => [], 'years' => [], 'message' => 'This calendar is not a public-holiday source.'];
         }
@@ -331,6 +344,14 @@ final class HolidayCalendar
         $built = HolidaySources::occurrencesFor($parsed['entries'], $firstYear, $lastYear);
         if ($built['occurrences'] === []) {
             return ['complete' => false, 'occurrences' => [], 'years' => [], 'message' => 'The list held no dates in the years kept, so nothing was changed.'];
+        }
+
+        // 🧢 The same per-calendar limit an ordinary calendar has. A described
+        //    service has no limit of its own, so one answer could otherwise write
+        //    thousands of events. Refused whole, like every other bad answer.
+        $cap = ($limit !== null && $limit >= 1 && $limit <= IcsReader::MAX_EVENTS_PER_FEED_CEILING) ? $limit : IcsReader::MAX_EVENTS_PER_FEED;
+        if (count($built['occurrences']) > $cap) {
+            return ['complete' => false, 'occurrences' => [], 'years' => [], 'message' => 'The list held more dates than are taken from one calendar (' . $cap . '), so nothing was changed.'];
         }
 
         return ['complete' => true, 'occurrences' => $built['occurrences'], 'years' => $built['years'], 'message' => ''];

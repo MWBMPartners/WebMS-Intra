@@ -753,7 +753,7 @@ final class FeedImporter
         $bytes       = $got['bytes'];
         $contentHash = hash('sha256', $got['body']);
 
-        $read = HolidayCalendar::read($feed, $got['body'], $firstYear, $lastYear);
+        $read = HolidayCalendar::read($feed, $got['body'], $firstYear, $lastYear, $zone, self::perFeedLimit($siteId));
         if ($read['complete'] !== true) {
             return self::recordFailure($db, $feed, $runStart, $read['message'], $httpStatus, $bytes, $trigger, $byUserId);
         }
@@ -1512,7 +1512,7 @@ final class FeedImporter
      * a second time here — two places deciding what a bad number means is how
      * they come to disagree.
      */
-    private static function perFeedLimit(int $siteId): ?int
+    public static function perFeedLimit(int $siteId): ?int
     {
         $raw = App::settingForSite('feeds.maxEventsPerFeed', $siteId);
         if ($raw === null || trim($raw) === '') {
