@@ -39,6 +39,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\FeedAdmin;
 use Portal\Core\FeedImporter;
 use Portal\Core\HolidayCalendar;
 use Portal\Core\HolidayPlace;
@@ -50,7 +51,7 @@ $core = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . '
 foreach ([
     'WindowsTimeZones.php', 'IcsReader.php', 'App.php', 'Settings.php', 'Site.php', 'ErrorMonitor.php', 'Logger.php',
     'SafeFetch.php', 'EventVisibility.php', 'FeedResolver.php', 'PublicWebsite.php', 'TimeLimit.php', 'EventDateRange.php',
-    'Countries.php', 'HolidaySources.php', 'HolidayPlace.php', 'HolidayCalendar.php', 'FeedImporter.php',
+    'Countries.php', 'HolidaySources.php', 'HolidayPlace.php', 'HolidayCalendar.php', 'FeedImporter.php', 'ExternalAudience.php', 'I18n.php', 'FeedAdmin.php',
 ] as $file) {
     require_once $core . $file;
 }
@@ -519,6 +520,26 @@ $mysqli->query("INSERT INTO tblEvents (siteID, externalFeedID, externalUidHash, 
     . "(" . SITE_A . ", " . $ordFeed . ", UNHEX('" . hash('sha256', 'ordinary-xmas') . "'), '', 'ord-xmas', 'Their Christmas', '" . $year . "-12-25 00:00:00', '" . $year . "-12-25 23:59:59', 'Europe/London', 0, '2000-01-01 00:00:00')");
 $ordId = (int) $mysqli->insert_id;
 
+// F10: the ORDINARY calendar form must refuse to edit a holiday row (it would change the address or kind and leave the
+// importer's own record of the place out of step), and must still save an ordinary calendar.
+$post = static fn (int $id, array $changes = []): array => $changes + (static function () use ($id): array {
+    $row = hs_q('SELECT name, url, fetchEveryMins, timezone, categoryID, audienceLevel, websiteOptIn, apiOptOut FROM tblExternalFeeds WHERE feedID = ?', 'i', [$id])[0];
+
+    return ['name' => (string) $row['name'], 'url' => (string) $row['url'], 'fetchEveryMins' => (int) $row['fetchEveryMins'], 'timezone' => (string) ($row['timezone'] ?? ''),
+        'categoryID' => $row['categoryID'] === null ? '' : (string) $row['categoryID'], 'audienceLevel' => (string) $row['audienceLevel'],
+        'websiteOptIn' => (string) $row['websiteOptIn'], 'apiOptOut' => (string) $row['apiOptOut']];
+})();
+$urlBefore = hs_q('SELECT url FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedA])[0]['url'];
+$viaForm = FeedAdmin::saveCalendar($mysqli, $feedA, SITE_A, ADMIN_A, $post($feedA, ['url' => 'https://elsewhere.example.org/other.ics']));
+hs_ok('B1i the ordinary calendar form REFUSES to edit a holiday row, says where to go, and changes nothing',
+    $viaForm['ok'] === false && str_contains((string) $viaForm['message'], 'Public holidays page') === true
+    && hs_q('SELECT url FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedA])[0]['url'] === $urlBefore, hs_j($viaForm));
+$o1 = (int) hs_q("SELECT feedID FROM tblExternalFeeds WHERE name = 'o1'")[0]['feedID'];
+$ordinaryRename = FeedAdmin::saveCalendar($mysqli, $o1, SITE_A, ADMIN_A, $post($o1, ['name' => 'o1 renamed']));
+hs_ok('B1j ...while the same form still saves an ordinary calendar (so the refusal is not a refuse-everything)',
+    $ordinaryRename['ok'] === true && hs_q('SELECT name FROM tblExternalFeeds WHERE feedID = ?', 'i', [$o1])[0]['name'] === 'o1 renamed', hs_j($ordinaryRename));
+$mysqli->query("UPDATE tblExternalFeeds SET name = 'o1' WHERE feedID = " . $o1);
+
 hs_head('B2. The first check: Scotland\'s days, whole-day, in the category');
 hs_serve('uk', hs_ukBody($year - 1, $year + 1)); // the source has not published the year after next yet
 $mysqli->query('UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE feedID = ' . $feedA);
@@ -664,6 +685,25 @@ hs_ok('B7 the change was saved while the check was downloading', $raceChange['ok
 hs_ok('B7b the check wrote NOTHING of the old place and said so', is_array($raceAnswer) && $raceAnswer['outcome'] === 'skipped'
     && $live() === $liveEngWales, (string) $raceOut);
 hs_ok('B7c the calendar is left due at once', (int) hs_q('SELECT (nextFetchAt <= UTC_TIMESTAMP()) AS d FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedA])[0]['d'] === 1);
+
+// B7d: the same race when ONLY THE ADDRESS of an official calendar changes (source, country and region all the same).
+$mysqli->query('UPDATE tblExternalFeeds SET refreshLeaseUntil = NULL WHERE feedID = ' . $feedA);
+$icsRace = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//hand-made//EN\r\nBEGIN:VEVENT\r\nUID:r1@example.invalid\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;VALUE=DATE:" . $year . "0501\r\nDTEND;VALUE=DATE:" . $year . "0502\r\nSUMMARY:Race holiday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+hs_serve('ics', $icsRace, 200, 3);
+HolidayCalendar::change($mysqli, SITE_A, ADMIN_A, ['source' => 'official-address', 'region' => null, 'url' => 'https://official.example.org/one.ics'] + $choiceScot);
+$mysqli->query('UPDATE tblExternalFeeds SET lastContentHash = NULL, nextFetchAt = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, refreshLeaseUntil = NULL, consecutiveFailures = 0 WHERE feedID = ' . $feedA);
+$liveBeforeAddr = $live();
+$race2 = proc_open([PHP_BINARY, $runner], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $racePipes2);
+usleep(1200000);
+$addrChange = HolidayCalendar::change($mysqli, SITE_A, ADMIN_A, ['source' => 'official-address', 'region' => null, 'url' => 'https://official.example.org/two.ics'] + $choiceScot);
+$raceOut2 = stream_get_contents($racePipes2[1]);
+fclose($racePipes2[1]);
+fclose($racePipes2[2]);
+proc_close($race2);
+$raceAnswer2 = json_decode((string) $raceOut2, true);
+hs_ok('B7d the address alone changed while a check was downloading: the check wrote nothing of the old address and said so',
+    $addrChange['ok'] === true && is_array($raceAnswer2) && $raceAnswer2['outcome'] === 'skipped' && $live() === $liveBeforeAddr
+    && (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND eventName = ?', 'is', [$feedA, 'Race holiday'])[0]['n'] === 0, (string) $raceOut2);
 
 hs_head('B8. The other kinds: an official calendar file, a described service, the general list');
 $bad = static function (callable $f): void { $f(); };
