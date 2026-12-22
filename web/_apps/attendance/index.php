@@ -21,6 +21,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\AttendanceAccess;
+use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
 // ⚠️ A class used by its SHORT name needs its `use` line in THIS file, and
 //    the line only fails when it RUNS — `php -l` is happy without it (#536).
@@ -38,9 +39,11 @@ Auth::ensureSession();
 // -----------------------------------------------------------------------------
 // 🔍 Filter parameters
 // -----------------------------------------------------------------------------
-$filterType  = trim($_GET['type'] ?? '');
-$filterFrom  = trim($_GET['from'] ?? '');
-$filterTo    = trim($_GET['to'] ?? '');
+// A request can send `type[]=1`; trim() of an array is a fatal error, so anything
+// that is not plain text counts as "not given".
+$filterType  = is_string($_GET['type'] ?? null) ? trim($_GET['type']) : '';
+$filterFrom  = is_string($_GET['from'] ?? null) ? trim($_GET['from']) : '';
+$filterTo    = is_string($_GET['to'] ?? null) ? trim($_GET['to']) : '';
 $page        = max(1, (int) ($_GET['page'] ?? 1));
 $perPage     = 25;
 $offset      = ($page - 1) * $perPage;
@@ -70,10 +73,35 @@ $conditions = ['s.isDeleted = 0', 's.siteID = ?'];
 $params     = [$siteId];
 $types      = 'i';
 
+// 🌳 The Service Type filter walks the NESTED tree (B-4, D-296/D-297). Choosing a
+//    type shows its own sessions AND those of everything below it, at any depth;
+//    choosing a class shows only that class. A session is "in" a type when it was
+//    recorded for it (the old shape) OR carries a count line for it
+//    (`tblAttendanceCounts.classTypeID`, migration 509: a parent's session that
+//    split its figures by class). It used to match the top-level type exactly, so
+//    choosing "Sabbath School" hid every class record and a class could not be
+//    chosen at all.
+//    The tree is read for THIS organisation only, so another organisation's type
+//    number matches nothing (and says nothing about whether it exists). The walk
+//    is AttendanceClasses::descendantIds(): cycle-safe and depth-limited.
+$classMap = AttendanceClasses::typeMap($mysqli, $siteId);
 if ($filterType !== '') {
-    $conditions[] = 's.serviceTypeID = ?';
-    $params[]     = (int) $filterType;
-    $types       .= 'i';
+    $chosenId = (preg_match('/^[0-9]{1,10}$/', $filterType) === 1) ? (int) $filterType : 0;
+    if ($chosenId > 0 && isset($classMap[$chosenId]) === true) {
+        $inTree       = array_merge([$chosenId], AttendanceClasses::descendantIds($classMap, $chosenId));
+        $marks        = implode(',', array_fill(0, count($inTree), '?'));
+        $conditions[] = '(s.serviceTypeID IN (' . $marks . ') OR EXISTS ('
+            . 'SELECT 1 FROM tblAttendanceCounts cc WHERE cc.sessionID = s.sessionID AND cc.classTypeID IN (' . $marks . ')))';
+        foreach ([1, 2] as $_unused) {
+            foreach ($inTree as $oneId) {
+                $params[] = $oneId;
+                $types   .= 'i';
+            }
+        }
+    } else {
+        // Not one of this organisation's types: nothing, quietly.
+        $conditions[] = '1 = 0';
+    }
 }
 if ($filterFrom !== '') {
     $conditions[] = 's.sessionDate >= ?';
@@ -148,21 +176,49 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-// 📊 Fetch service types for filter dropdown (top-level only)
-$serviceTypes = [];
-$stmtTypes = $mysqli->prepare(
-    'SELECT serviceTypeID, typeName FROM tblAttendanceServiceTypes '
-    . 'WHERE isActive = 1 AND parentID IS NULL AND siteID = ? ORDER BY sortOrder, typeName'
-);
+// 📊 The filter's choices: this organisation's whole tree, parents first, each
+//    level indented, labelled the D-296 way ("SS: Youth / Young Adult"). Order is
+//    each type's chain of (sort order, name) from the top down, compared in turn,
+//    so a class always sits under its parent. Inactive types are listed too (marked)
+//    because their old sessions still exist and must be reachable.
+$sortOf = [];
+$stmtTypes = $mysqli->prepare('SELECT serviceTypeID, sortOrder FROM tblAttendanceServiceTypes WHERE siteID = ?');
 if ($stmtTypes !== false) {
     $stmtTypes->bind_param('i', $siteId);
     $stmtTypes->execute();
     $resultTypes = $stmtTypes->get_result();
     while ($r = $resultTypes->fetch_assoc()) {
-        $serviceTypes[] = $r;
+        $sortOf[(int) $r['serviceTypeID']] = (int) $r['sortOrder'];
     }
     $stmtTypes->close();
 }
+$serviceTypes = [];
+foreach ($classMap as $tid => $facts) {
+    $chain = array_reverse(AttendanceClasses::ancestorIds($classMap, (int) $tid));
+    $chain[] = (int) $tid;
+    $key = [];
+    foreach ($chain as $linkId) {
+        $key[] = [$sortOf[$linkId] ?? 0, mb_strtolower($classMap[$linkId]['typeName']), $linkId];
+    }
+    $serviceTypes[] = [
+        'serviceTypeID' => (int) $tid,
+        'depth'         => count($chain) - 1,
+        'key'           => $key,
+        'inactive'      => $facts['isActive'] === false,
+    ];
+}
+usort($serviceTypes, static function (array $a, array $b): int {
+    // Element by element: PHP's `<=>` on two arrays puts the SHORTER one first
+    // whatever it holds, which would list every class after every top-level type.
+    $shared = min(count($a['key']), count($b['key']));
+    for ($i = 0; $i < $shared; $i++) {
+        $cmp = $a['key'][$i] <=> $b['key'][$i];
+        if ($cmp !== 0) {
+            return $cmp;
+        }
+    }
+    return count($a['key']) <=> count($b['key']);
+});
 
 // 📊 Quick stats — total sessions this month and overall headcount this month
 $statsMonth = date('Y-m');
@@ -295,9 +351,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <select name="type" class="form-select form-select-sm">
             <option value="">All Service Types</option>
             <?php foreach ($serviceTypes as $st): ?>
+                <?php
+                $optLabel = AttendanceRules::typeLabel($typeMap, (int) $st['serviceTypeID']);
+                if ($optLabel === '') {
+                    $optLabel = $classMap[(int) $st['serviceTypeID']]['typeName'];
+                }
+                $optPath = AttendanceRules::typeFullPath($typeMap, (int) $st['serviceTypeID']);
+                ?>
                 <option value="<?php echo (int) $st['serviceTypeID']; ?>"
+                    title="<?php echo htmlspecialchars($optPath, ENT_QUOTES, 'UTF-8'); ?>"
                     <?php echo ($filterType === (string) $st['serviceTypeID']) ? 'selected' : ''; ?>>
-                    <?php echo htmlspecialchars($st['typeName'], ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo str_repeat('&nbsp;&nbsp;&nbsp;', (int) $st['depth']); ?><?php echo htmlspecialchars($optLabel, ENT_QUOTES, 'UTF-8'); ?><?php echo $st['inactive'] === true ? ' (inactive)' : ''; ?>
                 </option>
             <?php endforeach; ?>
         </select>

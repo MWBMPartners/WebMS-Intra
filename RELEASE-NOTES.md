@@ -56,6 +56,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Attendance list: the Service Type filter now shows every type and class as an indented tree. Choosing a type shows its own sessions and those of every class under it; choosing a class shows only that class, including sessions that recorded a figure for it.
 - Attendance, Manage Types: service types now show as a tree nested as deep as you need, and you can rename, re-order, move and switch off a type or class at any level, set its short code, age group, whether counts are split by who, and (for a type with classes) whether it is recorded as one session or a session per class. Attendance already recorded is never changed.
 
 - Attendance list: the Service Type filter now shows every type and class as an indented tree. Choosing a type shows its own sessions and those of every class under it; choosing a class shows only that class, including sessions that recorded a figure for it.
