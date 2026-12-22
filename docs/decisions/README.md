@@ -344,7 +344,9 @@ appended with its real date and a note that it was added later.
 | [D-286](286-stay-signed-in-for-a-rolling-30-days.md) | 2026-12-22 | D-286 · A member may stay signed in for a rolling 30 days, if an administrator allows it | in force |
 | [D-287](287-pilot-update-1-6-0-and-its-tag-name.md) | 2026-12-22 | D-287 · The next pilot update is 1.6.0 and carries stay-signed-in | in force |
 | [D-288](288-public-holidays-from-official-sources.md) | 2026-12-22 | D-288 · Public holidays are imported from official sources, topped up every year | in force |
+| [D-289](289-stay-signed-in-details.md) | 2026-12-22 | D-289 · Stay signed in: no group-role sign-ins, and sensitive pages ask everybody to sign in again | in force |
+| [D-290](290-public-holidays-choices.md) | 2026-12-22 | D-290 · Public holidays: the fall-back list, data services, and the Ordnance Survey key | in force |
 
-*288 decisions. This index is checked against the folder by
+*290 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
