@@ -9,7 +9,8 @@
  * visibility and history. This class holds the part that is about HOLIDAYS:
  * which lists exist, what each one's answer looks like, and how an answer
  * becomes the dates the importer writes. It talks to no database (except to
- * ask whether the database is a self-test one, see fetchFor()) and builds no
+ * ask whether the database is a self-test one, and, for the UK list, whether the
+ * organisation's Bank Holidays service is on, see fetchFor()) and builds no
  * moment: a holiday is a DAY, stored as text `<date> 00:00:00` to
  * `<date> 23:59:59` (#777).
  *
@@ -67,6 +68,8 @@
 declare(strict_types=1);
 
 namespace Portal\Core;
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'UkGovServices.php';
 
 final class HolidaySources
 {
@@ -214,6 +217,21 @@ final class HolidaySources
             return self::refusal($source === 'general-list'
                 ? 'This public-holiday source has no country chosen.'
                 : 'This calendar is not a public-holiday source.');
+        }
+
+        // 🇬🇧 The UK list is the Bank Holidays service on the UK government services page
+        //    (D-291). It is asked only when that service is on for this organisation and
+        //    not withheld, whoever asks (a preview, a refresh, a check by hand). With no
+        //    organisation or no connection named, nothing is asked: the rule cannot be applied.
+        if ($source === 'uk-official') {
+            $siteId = (int) ($feed['siteID'] ?? 0);
+            if ($db === null || $siteId < 1) {
+                return self::refusal('The Bank Holidays service could not be checked, so the UK list was not asked.');
+            }
+            $refused = UkGovServices::bankHolidaysRefusal($db, $siteId);
+            if ($refused !== null) {
+                return self::refusal($refused);
+            }
         }
 
         if ($db !== null && self::isSelfTestDatabase($db) === true) {

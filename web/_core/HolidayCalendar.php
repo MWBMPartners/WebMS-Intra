@@ -249,6 +249,7 @@ final class HolidayCalendar
             'holidayRegion'  => $choice['region'],
             'holidayMapping' => $choice['mapping'],
             'url'            => $choice['url'],
+            'siteID'         => $siteId,
         ];
         $zone      = FeedResolver::organisationZone($siteId);
         $firstYear = (int) (new DateTimeImmutable('now', $zone))->format('Y') - 1;
@@ -381,6 +382,10 @@ final class HolidayCalendar
         if (self::columnsExist($db) === false) {
             return ['ok' => false, 'message' => self::NEEDS_UPGRADE];
         }
+        $uk = self::readyUkService($db, $siteId, (string) $choice['source']);
+        if ($uk['ok'] !== true) {
+            return ['ok' => false, 'message' => $uk['message']];
+        }
 
         $db->begin_transaction();
         try {
@@ -447,7 +452,7 @@ final class HolidayCalendar
                 $db->commit();
                 Logger::activity('PublicHolidaysSwitchedOn', 'Calendar #' . $orphanId . ' (taken back after a restore), ' . $country . ($region !== null ? ' ' . $region : '') . ', ' . $source, $userId);
 
-                return ['ok' => true, 'message' => 'Public holidays are switched on. The earlier holiday calendar was found and taken back, so no date is listed twice.', 'feedId' => $orphanId];
+                return ['ok' => true, 'message' => 'Public holidays are switched on. The earlier holiday calendar was found and taken back, so no date is listed twice.' . $uk['note'], 'feedId' => $orphanId];
             }
 
             $stmt = $db->prepare(
@@ -489,7 +494,7 @@ final class HolidayCalendar
             $userId
         );
 
-        return ['ok' => true, 'message' => 'Public holidays are switched on.', 'feedId' => $feedId];
+        return ['ok' => true, 'message' => 'Public holidays are switched on.' . $uk['note'], 'feedId' => $feedId];
     }
 
     /**
@@ -550,6 +555,10 @@ final class HolidayCalendar
         if (self::columnsExist($db) === false) {
             return ['ok' => false, 'message' => self::NEEDS_UPGRADE];
         }
+        $uk = self::readyUkService($db, $siteId, (string) $choice['source']);
+        if ($uk['ok'] !== true) {
+            return ['ok' => false, 'message' => $uk['message']];
+        }
 
         $db->begin_transaction();
         try {
@@ -601,7 +610,7 @@ final class HolidayCalendar
             $userId
         );
 
-        return ['ok' => true, 'message' => 'Saved.'];
+        return ['ok' => true, 'message' => 'Saved.' . $uk['note']];
     }
 
     /**
@@ -642,6 +651,35 @@ final class HolidayCalendar
             default:
                 return ['message' => $saved . ' The dates could not be checked just now. ' . $said, 'type' => 'warning'];
         }
+    }
+
+    /**
+     * 🇬🇧 The UK list is the Bank Holidays service on the UK government services page
+     * (D-291; plan 3.4: ONE press, not two). Choosing it here switches that service on
+     * for this organisation too, and the answer says so. Where the installation
+     * withholds it, or the settings cannot be read, the choice is refused, because the
+     * list could never be asked for. Any other source needs nothing.
+     *
+     * @return array{ok:bool, note:string, message:string} `note` is added to the saved message
+     */
+    private static function readyUkService(\mysqli $db, int $siteId, string $source): array
+    {
+        if ($source !== 'uk-official') {
+            return ['ok' => true, 'note' => '', 'message' => ''];
+        }
+        $why = UkGovServices::whyNotAllowed($db, $siteId, 'bankHolidays');
+        if ($why === null) {
+            return ['ok' => true, 'note' => '', 'message' => ''];
+        }
+        if ($why !== ConnectionSwitch::WHY_OFF) {
+            return ['ok' => false, 'note' => '', 'message' => (string) UkGovServices::bankHolidaysRefusal($db, $siteId)];
+        }
+        if (UkGovServices::setEnabled($db, $siteId, 'bankHolidays', true) !== 'saved') {
+            return ['ok' => false, 'note' => '', 'message' => 'The Bank Holidays service could not be switched on, so nothing was changed. Try again, or switch it on at Admin, Integrations, UK government services.'];
+        }
+        Logger::activity('UkServiceSwitched', 'bankHolidays is now on (switched on with Public holidays)');
+
+        return ['ok' => true, 'note' => ' The Bank Holidays service was switched on for this organisation too (Admin, Integrations, UK government services).', 'message' => ''];
     }
 
     /**
@@ -716,6 +754,10 @@ final class HolidayCalendar
         $held->close();
 
         $row['years'] = $years;
+        // 🇬🇧 When the UK list cannot be asked because the Bank Holidays service is off or
+        //    withheld, the page says so beside the dates (they stay as they were).
+        $row['ukServiceNote'] = ((string) $row['holidaySource'] === 'uk-official')
+            ? UkGovServices::bankHolidaysRefusal($db, $siteId) : null;
         // 🔔 A country that was on the general list and has since been given a
         //    built-in official source is NOT switched silently (D-288): the
         //    page says so and asks the administrator to confirm.

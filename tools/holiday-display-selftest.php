@@ -409,7 +409,7 @@ function hdPlantSave(string $name, string $relative, string $find, string $repla
 }
 hdPlantSave('P6 the save page forgets its administrator check', '_apps/admin/calendar/holidays-save.php', 'if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === false) {', 'if (false) {', ['G02']);
 hdPlantSave('P7 the save page forgets its form token check', '_apps/admin/calendar/holidays-save.php', "if (Auth::verifyCsrf(is_string(\$_POST['csrf_token'] ?? null) === true ? (string) \$_POST['csrf_token'] : '') === false) {", 'if (false) {', ['G04']);
-hdPlantSave('P8 the page goes back to promising the dates are checked now', '_core/HolidayCalendar.php', "return ['ok' => true, 'message' => 'Saved.'];", "return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];", ['G06']);
+hdPlantSave('P8 the page goes back to promising the dates are checked now', '_core/HolidayCalendar.php', "return ['ok' => true, 'message' => 'Saved.' . \$uk['note']];", "return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];", ['G06']);
 hdPlantSave('P9 the page loses its whole-years warning', '_apps/admin/calendar/holidays.php', 'including dates that have already gone by.', 'and so on.', ['G09']);
 hdPlantSave('P10 the page states the licence as fact again', '_apps/admin/calendar/holidays.php', 'The terms under which its data may be used have not been confirmed yet, so check them with its publisher before relying on it.', 'Its data is published under the Open Database Licence (credit: OpenHolidays).', ['G10']);
 hh_finish();

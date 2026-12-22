@@ -90,9 +90,10 @@ function hpRemoveWorld(): void
         q('DELETE FROM `tblEvents` WHERE `siteID` = ? AND (`eventName` LIKE \'Selftest HP %\' OR `externalFeedID` IN (SELECT `feedID` FROM `tblExternalFeeds` WHERE `siteID` = ? AND (`holidaySource` IS NOT NULL OR `name` LIKE \'Selftest HP %\')))', 'ii', [$site, $site]);
         q('DELETE FROM `tblExternalFeeds` WHERE `siteID` = ? AND (`holidaySource` IS NOT NULL OR `name` LIKE \'Selftest HP %\')', 'i', [$site]);
         q('DELETE FROM `tblEventCategories` WHERE `siteID` = ? AND `categorySlug` = \'public-holidays\'', 'i', [$site]);
-        q('DELETE FROM `tblSettings` WHERE `siteID` = ? AND `settingKey` IN (\'org.address.countryCode\', \'org.address.postcode\', \'org.address.region\', \'ukgov.os.apiKey\')', 'i', [$site]);
+        q('DELETE FROM `tblSettings` WHERE `siteID` = ? AND `settingKey` IN (\'org.address.countryCode\', \'org.address.postcode\', \'org.address.region\', \'ukgov.os.apiKey\', \'ukgov.bankHolidays.enabled\')', 'i', [$site]);
     }
     q('DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = \'ukgov.os.apiKey\'');
+    q('UPDATE `tblSettings` SET `settingValue` = \'0\' WHERE `siteID` IS NULL AND `settingKey` = \'ukgov.bankHolidays.withheld\'');
     q('DELETE FROM `tblActivityLogs` WHERE `activityDescription` LIKE \'%' . 'EH1 1YZ%\'');
     hh_removePeople(HP_FROM, HP_TO);
     if ($two !== []) {
@@ -260,6 +261,7 @@ $ordXmas = (int) q('SELECT LAST_INSERT_ID() AS i')[0]['i'];
 // Organisation two: its own holiday calendar (Northern Ireland), already holding two days, not yet due.
 q('INSERT INTO `tblExternalFeeds` (`siteID`, `name`, `url`, `audienceLevel`, `isActive`, `holidaySource`, `holidayCountry`, `holidayRegion`, `fetchEveryMins`, `nextFetchAt`) VALUES (?, \'Selftest HP Two Holidays\', ?, \'members\', 1, \'uk-official\', \'GB\', \'northern-ireland\', 1440, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 DAY))', 'is', [$siteTwo, 'https://www.gov.uk/bank-holidays.json']);
 $twoFeed = (int) q('SELECT LAST_INSERT_ID() AS i')[0]['i'];
+hpService($siteTwo, 'ukgov.bankHolidays.enabled', '1');
 $twoEvents = [];
 foreach ([[$year . '-12-25', 'Christmas Day'], [$year . '-03-17', 'St Patrick\'s Day']] as [$d, $t]) {
     $slug = 'selftest-hp-two-' . bin2hex(random_bytes(4));
@@ -323,6 +325,17 @@ function hpPress(string $label, array $fields, ?string $token = null, bool $aged
     $tok  = $token ?? hh_token($page['body']);
 
     return req($who[$label]['jar'], 'POST', SAVE, ['csrf_token' => $tok] + $fields);
+}
+
+/** Switch the Bank Holidays service on or off for one organisation, or withhold it for the installation (D-291). */
+function hpService(?int $site, string $key, string $value): void
+{
+    if ($site === null) {
+        q('UPDATE `tblSettings` SET `settingValue` = ? WHERE `siteID` IS NULL AND `settingKey` = ?', 'ss', [$value, $key]);
+
+        return;
+    }
+    q('INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`, `updatedAt`) VALUES (?, ?, 0, ?, NOW()) ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)', 'ssi', [$key, $value, $site]);
 }
 
 /** The words on the page the admin sees next (the flash message and the cards), tags removed. */
@@ -417,6 +430,17 @@ $noConfirm = hpPress('admin', ['action' => 'preview'] + array_diff_key(hpScot(),
 ok('C01 a preview without the confirm tick is refused and asks nobody', count(hpAsked($mark)) === 0 && str_contains(hpWords(), 'confirm the place') === true, said($noConfirm));
 $general = hpPress('admin', ['action' => 'preview', 'country' => 'GB', 'confirmPlace' => '1', 'kind' => 'general', 'noOfficial' => '1']);
 ok('C02 a preview of the general list for the United Kingdom is refused before any request', hpAsked($mark) === [] && str_contains(hpWords(), 'general list is not used there') === true, said($general));
+// 🇬🇧 The UK list is the Bank Holidays service (D-291): off for this organisation, or withheld, nothing is asked.
+$mark2 = count(hpLog());
+hpPress('admin', ['action' => 'preview'] + hpScot());
+$wOff = hpWords(); // the flash shows once: read it once
+ok('C02a a preview of the UK list while the Bank Holidays service is switched off asks nobody and says why', hpAsked($mark2) === [] && str_contains($wOff, 'Bank Holidays service is switched off') === true && str_contains($wOff, 'Admin, Integrations, UK government services') === true, substr($wOff, 0, 300));
+hpService(1, 'ukgov.bankHolidays.enabled', '1');
+hpService(null, 'ukgov.bankHolidays.withheld', '1');
+hpPress('admin', ['action' => 'preview'] + hpScot());
+$wHeld = hpWords();
+ok('C02b withheld by the installation beats an organisation that switched it on: nobody is asked and the words say withheld', hpAsked($mark2) === [] && str_contains($wHeld, 'withheld by whoever runs this installation') === true, substr($wHeld, 0, 300));
+hpService(null, 'ukgov.bankHolidays.withheld', '0');
 $prev = hpPress('admin', ['action' => 'preview'] + hpScot());
 $words = hpWords();
 ok('C03 a good preview goes back to the page', $prev['status'] === 302, said($prev));
@@ -440,7 +464,11 @@ ok('C06 a preview wrote no calendar and no event', hpFeed() === null && hpUntouc
 head('D. Switch on, and who sees the dates');
 // =============================================================================
 $mark = count(hpLog());
+// One press, not two (plan 3.4): the service is OFF for organisation one here, and Switch on turns it on and says so.
+q('DELETE FROM `tblSettings` WHERE `siteID` = 1 AND `settingKey` = \'ukgov.bankHolidays.enabled\'');
 $on = hpPress('admin', ['action' => 'switch-on'] + hpScot('scotland', 'members'));
+$onWords = hpWords();
+ok('D00 Switch on also switched the Bank Holidays service on for this organisation, and said so', (string) (q('SELECT `settingValue` AS v FROM `tblSettings` WHERE `siteID` = 1 AND `settingKey` = \'ukgov.bankHolidays.enabled\'')[0]['v'] ?? '') === '1' && str_contains($onWords, 'Bank Holidays service was switched on for this organisation too') === true, substr($onWords, 0, 300));
 $feed = hpFeed();
 ok('D01 switching on makes ONE holiday calendar for organisation one', $feed !== null && $on['status'] === 302, said($on));
 if ($feed === null) {
@@ -589,6 +617,35 @@ ok('G07 and not one of organisation two\'s days was written into organisation on
 $onTwo = (int) q('SELECT COUNT(*) AS n FROM `tblEvents` WHERE `siteID` = ? AND `externalFeedID` IS NOT NULL', 'i', [$siteTwo])[0]['n'];
 $two1 = hpPress('admin2', ['action' => 'check-now']);
 ok('G08 organisation one\'s administrator\'s Check now never reaches organisation two\'s calendar (it ran only for one)', (int) q('SELECT COUNT(*) AS n FROM `tblEvents` WHERE `siteID` = ? AND `externalFeedID` IS NOT NULL', 'i', [$siteTwo])[0]['n'] === $onTwo, said($two1));
+
+// =============================================================================
+head('G2. The Bank Holidays service governs the UK list (D-291, check round 1 F1)');
+// =============================================================================
+$datesBefore = count(hpDates());
+$failuresBefore = (int) hpFeed()['consecutiveFailures'];
+hpService(1, 'ukgov.bankHolidays.enabled', '0');
+q('UPDATE `tblExternalFeeds` SET `nextFetchAt` = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE `feedID` = ?', 'i', [$feedId]);
+$mark = count(hpLog());
+$off = hpPress('admin', ['action' => 'check-now']);
+ok('G10 Check now with the service switched off asks nobody, keeps every date and counts no failure', hpAsked($mark) === [] && count(hpDates()) === $datesBefore && (int) hpFeed()['consecutiveFailures'] === $failuresBefore, said($off));
+$offPage = req($who['admin']['jar'], 'GET', PAGE)['body'];
+ok('G11 the page says the list is paused and why, and that the dates stay', str_contains($offPage, 'data-uk-service-off') === true && str_contains(hpText($offPage), 'Bank Holidays service is switched off') === true && str_contains(hpText($offPage), 'stay as they are') === true);
+q('UPDATE `tblExternalFeeds` SET `nextFetchAt` = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE `feedID` IN (?, ?)', 'ii', [$feedId, $twoFeed]);
+$mark = count(hpLog());
+$jobOff = req('', 'GET', '/cron/import-feeds?key=hp-selftest-job-key');
+ok('G12 the job asks the UK list only for the organisation that has the service on', $jobOff['status'] === 200 && hpAsked($mark) === ['uk'], json_encode(hpAsked($mark)));
+hpService(1, 'ukgov.bankHolidays.enabled', '1');
+hpService(null, 'ukgov.bankHolidays.withheld', '1');
+q('UPDATE `tblExternalFeeds` SET `nextFetchAt` = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE `feedID` IN (?, ?)', 'ii', [$feedId, $twoFeed]);
+$mark = count(hpLog());
+req('', 'GET', '/cron/import-feeds?key=hp-selftest-job-key');
+$wPress = hpPress('admin', ['action' => 'check-now']);
+ok('G13 withheld by the installation: the job and Check now ask nobody for either organisation, and the page says withheld', hpAsked($mark) === [] && str_contains(hpWords(), 'withheld by whoever runs this installation') === true, said($wPress));
+hpService(null, 'ukgov.bankHolidays.withheld', '0');
+q('UPDATE `tblExternalFeeds` SET `nextFetchAt` = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE `feedID` = ?', 'i', [$feedId]);
+$mark = count(hpLog());
+hpPress('admin', ['action' => 'check-now']);
+ok('G14 released and switched on again, the list is asked once more', hpAsked($mark) === ['uk'], json_encode(hpAsked($mark)));
 
 // =============================================================================
 head('H. Hand-made events and other calendars are never touched');
@@ -785,6 +842,33 @@ hpPlant('the suggestion is pre-selected for the administrator', '_apps/admin/cal
 
         return preg_match('/<option[^>]*selected/i', substr($body, (int) strpos($body, 'id="holidays-form"'))) !== 1;
     }, $restoreChoice);
+
+hpPlant('the Bank Holidays service is no longer asked before the UK list is fetched', '_core/HolidaySources.php',
+    '$refused = UkGovServices::bankHolidaysRefusal($db, $siteId);', '$refused = null;',
+    static function (): bool {
+        hpService(1, 'ukgov.bankHolidays.enabled', '0');
+        hpPress('admin', ['action' => 'preview'] + hpScot());
+        $mark = count(hpLog());
+        hpPress('admin', ['action' => 'preview'] + hpScot());
+        $asked = hpAsked($mark) === [];
+        hpService(1, 'ukgov.bankHolidays.enabled', '1');
+
+        return $asked;
+    });
+
+hpPlant('the importer no longer pauses the UK list while the service is off', '_core/FeedImporter.php',
+    '$paused = UkGovServices::bankHolidaysRefusal($db, $siteId);', '$paused = null;',
+    static function () use ($feedId): bool {
+        hpService(1, 'ukgov.bankHolidays.enabled', '0');
+        // The fetch gate would also refuse, but it would COUNT a failure: only the pause keeps the count at nothing.
+        $before = (int) hpFeed()['consecutiveFailures'];
+        q('UPDATE `tblExternalFeeds` SET `nextFetchAt` = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE `feedID` = ?', 'i', [$feedId]);
+        hpPress('admin', ['action' => 'check-now']);
+        $same = (int) hpFeed()['consecutiveFailures'] === $before;
+        hpService(1, 'ukgov.bankHolidays.enabled', '1');
+
+        return $same;
+    });
 
 hpPlant('the postcode is written into the activity log', '_apps/admin/calendar/holidays-save.php',
     '\'Calendar #\' . $ids[0], $userId);', '\'Calendar #\' . $ids[0] . \' ' . HP_PCODE . '\', $userId);',

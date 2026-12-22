@@ -724,6 +724,25 @@ final class FeedImporter
         $source = (string) $feed['holidaySource'];
         $country = (string) ($feed['holidayCountry'] ?? '');
 
+        // 🇬🇧 THE UK LIST NEEDS THE BANK HOLIDAYS SERVICE (D-291). While it is switched off or
+        //    withheld nothing is asked and nothing is removed: this is a PAUSE, not a failure, so
+        //    no failure is counted and there is no back-off (switching the service on again is
+        //    picked up at the next check). The dates already held stay as they were.
+        if ($source === 'uk-official') {
+            $paused = UkGovServices::bankHolidaysRefusal($db, $siteId);
+            if ($paused !== null) {
+                $wait = $db->prepare(
+                    'UPDATE tblExternalFeeds SET refreshLeaseUntil = NULL, nextFetchAt = UTC_TIMESTAMP() + INTERVAL ? MINUTE WHERE feedID = ?'
+                );
+                $every = max(self::MIN_FETCH_MINUTES, (int) ($feed['fetchEveryMins'] ?? self::MIN_FETCH_MINUTES));
+                $wait->bind_param('ii', $every, $feedId);
+                $wait->execute();
+                $wait->close();
+
+                return self::answer('skipped', $paused);
+            }
+        }
+
         // 🔔 A country that has gained a built-in official source since the
         //    general list was chosen is NOT switched silently, and the general
         //    list is not asked again: what is there is kept.

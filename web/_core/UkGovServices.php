@@ -57,6 +57,10 @@ declare(strict_types=1);
 namespace Portal\Core;
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ukgov' . DIRECTORY_SEPARATOR . 'autoload.php';
+// Its own helpers, named here so a script that loads classes by hand (the holidays tests) has them too.
+foreach (['ConnectionSwitch.php', 'UkGovFetcher.php', 'OsKey.php', 'SecretSettings.php', 'RateLimiter.php'] as $helper) {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . $helper;
+}
 
 use MWBM\Connections\Outcome;
 use MWBM\UkServices\BankHolidays;
@@ -256,6 +260,29 @@ final class UkGovServices
         return (new BankHolidays(self::fetcher($db)))->fetch();
     }
 
+    /**
+     * Why the holidays feature may not ask GOV.UK for the bank-holiday list, in
+     * plain words for a page, or null when it may (D-291, check round 1, F1).
+     * The holidays feature fetches that list itself, so it asks THIS, and the
+     * switch on the UK government services page really governs it.
+     */
+    public static function bankHolidaysRefusal(\mysqli $db, int $siteId): ?string
+    {
+        $why = self::whyNotAllowed($db, $siteId, 'bankHolidays');
+        if ($why === null) {
+            return null;
+        }
+        $kept = ' The holidays already listed stay as they are.';
+        if ($why === ConnectionSwitch::WHY_WITHHELD) {
+            return 'The Bank Holidays service is withheld by whoever runs this installation, so the UK list was not asked.' . $kept;
+        }
+        if ($why === ConnectionSwitch::WHY_OFF) {
+            return 'The Bank Holidays service is switched off, so the UK list was not asked. Switch it on at Admin, Integrations, UK government services.' . $kept;
+        }
+
+        return 'The settings for the Bank Holidays service could not be read, so the UK list was not asked.' . $kept;
+    }
+
     /** Search GOV.UK for the words typed, or null when not allowed. */
     public static function govUkSearch(\mysqli $db, int $siteId, string $words, int $howMany = 10): ?Outcome
     {
@@ -303,10 +330,9 @@ final class UkGovServices
             if ($key === null) {
                 return $result ?? Outcome::failed(Outcome::NO_KEY);
             }
-            if (self::placesLimitReached($siteId) === true) {
+            if (self::takePlacesLook($db, $siteId) !== true) {
                 return $result ?? Outcome::failed(Outcome::TOO_MANY);
             }
-            self::countPlacesLook($siteId);
 
             return (new OsPlaces(self::fetcher($db)))->nationOf($postcode, $key);
         }
@@ -320,9 +346,9 @@ final class UkGovServices
 
     /**
      * Try one service for real, with fixed public example data (never the
-     * organisation's postcode), and say what happened in a sentence. It works while
-     * the service is off (the administrator pressed it) and is refused while the
-     * installation withholds it. For OS Places it counts towards today's limit.
+     * organisation's postcode), and say what happened in a sentence. It is refused
+     * while the service is off for this organisation or withheld by the installation
+     * (nothing is sent to an outside company unless the service is on). For OS Places it counts towards today's limit.
      *
      * @return array{ok:bool, word:string, sentence:string}  `word` is an Outcome word, or a refusal word
      */
@@ -331,12 +357,17 @@ final class UkGovServices
         if (self::isSwitchable($service) !== true) {
             return ['ok' => false, 'word' => 'not-built', 'sentence' => 'That service is not available, so nothing was tried.'];
         }
-        $withheld = ConnectionSwitch::isWithheld($db, self::FAMILY, $service);
-        if ($withheld !== false) {
-            return ['ok' => false, 'word' => $withheld === true ? 'withheld' : 'unreadable',
-                'sentence' => $withheld === true
-                    ? 'Whoever runs this installation has withheld this service, so nothing was tried.'
-                    : 'The settings could not be read, so nothing was tried.'];
+        // 🚫 Refused while the service is switched off, withheld or unreadable: "Try it"
+        //    sends the organisation's key and an example postcode to an outside
+        //    company, and the page promises nothing goes there unless the service
+        //    is on (check round 1, F3).
+        $why = self::whyNotAllowed($db, $siteId, $service);
+        if ($why !== null) {
+            return ['ok' => false, 'word' => $why, 'sentence' => match ($why) {
+                ConnectionSwitch::WHY_WITHHELD => 'Whoever runs this installation has withheld this service, so nothing was tried.',
+                ConnectionSwitch::WHY_OFF      => 'This service is switched off for this organisation, so nothing was tried. Switch it on first, then try it.',
+                default                        => 'The settings could not be read, so nothing was tried.',
+            }];
         }
         $fetcher = self::fetcher($db);
         $key = null;
@@ -351,10 +382,9 @@ final class UkGovServices
             }
         }
         if ($service === 'osPlaces') {
-            if (self::placesLimitReached($siteId) === true) {
-                return ['ok' => false, 'word' => 'limit', 'sentence' => 'This organisation has made its ' . self::OS_PLACES_PER_DAY . ' Ordnance Survey Places look-ups for today, so nothing was tried.'];
+            if (self::takePlacesLook($db, $siteId) !== true) {
+                return ['ok' => false, 'word' => 'limit', 'sentence' => 'This organisation has made its ' . self::OS_PLACES_PER_DAY . ' Ordnance Survey Places look-ups for today (or the count could not be read), so nothing was tried.'];
             }
-            self::countPlacesLook($siteId);
         }
         $outcome = match ($service) {
             'bankHolidays' => (new BankHolidays($fetcher))->test(),
@@ -384,10 +414,55 @@ final class UkGovServices
         return RateLimiter::tooMany(self::placesBucket($siteId), self::OS_PLACES_PER_DAY, 86400);
     }
 
-    /** Record one OS Places look-up, before it is made. */
-    private static function countPlacesLook(int $siteId): void
+    /**
+     * Take one OS Places look-up for today, BEFORE it is made, and say whether one
+     * was left. The organisation's own row is locked while the count is read and
+     * the look-up recorded, inside one transaction, so two presses at the same
+     * moment cannot both take the last one (check round 1, F7). Any fault answers
+     * false: nothing is asked when the count cannot be trusted.
+     */
+    private static function takePlacesLook(\mysqli $db, int $siteId): bool
     {
-        RateLimiter::recordHit(self::placesBucket($siteId), 86400, 'ukgov:osplaces:');
+        $bucket = self::placesBucket($siteId);
+        $max    = self::OS_PLACES_PER_DAY;
+        try {
+            $db->begin_transaction();
+            $lock = $db->prepare('SELECT `siteID` FROM `tblSites` WHERE `siteID` = ? FOR UPDATE');
+            $lock->bind_param('i', $siteId);
+            $lock->execute();
+            $found = $lock->get_result()->fetch_assoc();
+            $lock->close();
+            if ($found === null) {
+                $db->rollback();
+
+                return false;
+            }
+            $count = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblApiRateLimits` WHERE `bucket` = ? AND `hitAt` > UTC_TIMESTAMP() - INTERVAL 86400 SECOND');
+            $count->bind_param('s', $bucket);
+            $count->execute();
+            $used = (int) ($count->get_result()->fetch_assoc()['n'] ?? $max);
+            $count->close();
+            if ($used >= $max) {
+                $db->rollback();
+
+                return false;
+            }
+            $hit = $db->prepare('INSERT INTO `tblApiRateLimits` (`bucket`, `hitAt`) VALUES (?, UTC_TIMESTAMP())');
+            $hit->bind_param('s', $bucket);
+            $hit->execute();
+            $hit->close();
+            $db->commit();
+
+            return true;
+        } catch (\Throwable) {
+            try {
+                $db->rollback();
+            } catch (\Throwable) {
+                // The refusal is what matters.
+            }
+
+            return false;
+        }
     }
 
     private static function placesBucket(int $siteId): string

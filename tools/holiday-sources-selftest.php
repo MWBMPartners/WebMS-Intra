@@ -523,6 +523,22 @@ hs_ok('B1g the organisation got a "Public holidays" category, set on the calenda
     && (int) hs_q('SELECT categoryID AS c FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedA])[0]['c'] === (int) $cat[0]['categoryID']);
 hs_ok('B1h it starts for members only', hs_q('SELECT audienceLevel FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedA])[0]['audienceLevel'] === 'members');
 
+// 🇬🇧 The UK list is the Bank Holidays service (D-291, check round 1 F1).
+hs_ok('B1i choosing the UK list switched the Bank Holidays service on for that organisation (one press, not two)',
+    hs_q("SELECT settingValue AS v FROM tblSettings WHERE settingKey = 'ukgov.bankHolidays.enabled' AND siteID = ?", 'i', [SITE_A])[0]['v'] === '1');
+$ukFeed = ['holidaySource' => 'uk-official', 'holidayCountry' => 'GB', 'holidayRegion' => 'scotland', 'url' => 'https://x.example/', 'siteID' => SITE_A];
+hs_ok('B1j with the service on, nothing refuses the UK list', \Portal\Core\UkGovServices::bankHolidaysRefusal($mysqli, SITE_A) === null);
+$mysqli->query("UPDATE tblSettings SET settingValue = '0' WHERE settingKey = 'ukgov.bankHolidays.enabled' AND siteID = " . SITE_A);
+$offAnswer = HolidaySources::fetchFor($mysqli, $ukFeed, microtime(true) + 5, $year);
+hs_ok('B1k switched off: refused in plain words, nothing asked', $offAnswer['ok'] === false && $offAnswer['status'] === 0 && str_contains($offAnswer['message'], 'Bank Holidays service is switched off') === true && str_contains($offAnswer['message'], 'Admin, Integrations, UK government services') === true, $offAnswer['message']);
+$mysqli->query("UPDATE tblSettings SET settingValue = '1' WHERE settingKey = 'ukgov.bankHolidays.enabled' AND siteID = " . SITE_A);
+$mysqli->query("UPDATE tblSettings SET settingValue = '1' WHERE settingKey = 'ukgov.bankHolidays.withheld' AND siteID IS NULL");
+$heldAnswer = HolidaySources::fetchFor($mysqli, $ukFeed, microtime(true) + 5, $year);
+$mysqli->query("UPDATE tblSettings SET settingValue = '0' WHERE settingKey = 'ukgov.bankHolidays.withheld' AND siteID IS NULL");
+hs_ok('B1l withheld by the installation beats the organisation: refused as withheld', $heldAnswer['ok'] === false && str_contains($heldAnswer['message'], 'withheld by whoever runs this installation') === true, $heldAnswer['message']);
+$noSite = HolidaySources::fetchFor($mysqli, ['siteID' => 0] + $ukFeed, microtime(true) + 5, $year);
+hs_ok('B1m with no organisation named, nothing is asked', $noSite['ok'] === false && $noSite['status'] === 0);
+
 // A hand-made event, and an ordinary calendar's event with its own 25 December.
 $mysqli->query("INSERT INTO tblEvents (siteID, eventSlug, eventName, startDateTime, endDateTime, timezone, isDeleted) VALUES "
     . "(" . SITE_A . ", 'hand-xmas', 'Our own Christmas Day', '" . $year . "-12-25 00:00:00', '" . $year . "-12-25 23:59:59', 'Europe/London', 0)");

@@ -159,6 +159,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         </dd>
                     <?php endif; ?>
                 </dl>
+                <?php if (($status['ukServiceNote'] ?? null) !== null): ?>
+                    <div class="alert alert-warning small" data-uk-service-off="1">
+                        <?php echo $esc((string) $status['ukServiceNote']); ?>
+                    </div>
+                <?php endif; ?>
                 <?php if ($status['officialNowAvailable'] === true): ?>
                     <div class="alert alert-warning small" data-official-now="1">
                         An official list is now available for this country. The general list is no longer asked; what is

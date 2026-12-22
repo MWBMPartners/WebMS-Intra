@@ -6,8 +6,9 @@
  * -----------------------------------------------------------------------------
  * Calls the real library once, with a FIXED public example (an example postcode,
  * a fixed search), never this organisation's details, and flashes one sentence.
- * It is for an administrator of this organisation, works while the service is
- * off (they pressed it), and is refused while the installation withholds it.
+ * It is for an administrator of this organisation and is refused while the
+ * service is switched off for it or withheld by the installation (nothing is
+ * sent to an outside company unless the service is on).
  * The result is a sentence: no answer, key, postcode or address is shown, kept
  * or logged. If a real call fails, the sentence says so plainly.
  *
