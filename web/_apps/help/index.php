@@ -111,6 +111,7 @@ $helpGroups = [
         ['approvals', 'Approvals', 'fa-check-double', 'warning', 'For approvers: reviewing claims, making decisions, and leaving comments.', ['approvals', 'expenses']],
         ['treasury', 'Treasury', 'fa-money-bill-wave', 'info', 'For treasury staff: recording reimbursements, payment references, and generating PDFs.', ['expenses']],
         ['reports', 'Reports', 'fa-chart-bar', 'info', 'The ready-made dashboards, and building your own report.', ['reports']],
+        ['attendance', 'Attendance Reports', 'fa-chart-column', 'info', 'Charts, dates and comparisons, the spreadsheet of totals and the PDF report.', ['attendance']],
     ],
     'Answers and support' => [
         ['faq', 'FAQ', 'fa-comments', 'secondary', 'Frequently asked questions covering login issues, expenses, permissions, and more.', []],

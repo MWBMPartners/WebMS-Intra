@@ -812,6 +812,12 @@ or the member who recorded it. Anybody else gets the same "page not found" as an
 
 Service-type-aware headcount tracker.
 
+- **Attendance reports (D-296, D-297).** Any dates, grouped by month, week or service type, broken down by
+  class or age group, with a second period to compare; hoverable charts you can switch between (bar, line,
+  area, stacked, pie, doughnut); service types as a tree with subtotals and short codes; a spreadsheet of
+  totals; a PDF report with charts drawn by the server; and ready-made and own report formats designed by
+  administrators. Notes typed with a session are never included. Help: `/help/attendance`.
+
 - **One row per person per event per day is now actually enforced (29 October 2026, migration 224).** It was not
   before: the rule covered `(eventID, userID, walkinName, dayDate)` and no row ever fills in both the member number
   and the walk-in name, so an empty value made the rule stand aside and it refused nothing. The "mark present"

@@ -3,6 +3,16 @@
 
 ## [Unreleased] (alpha)
 
+### Attendance reports: charts, PDF, report formats, service-type tree (22 December 2026; D-296, D-297; packages R-1 to R-6)
+
+- **Figures and storage (R-1, `fdac920`):** `AttendanceReport` works out the headcounts for any dates, grouped by month, week or service type, broken down by type, class or age group, with a second period to compare; a session is counted once however many classes it holds, and a parent's total includes everything below it. `AttendanceReportFormats` keeps the ready-made and own report formats (migration 510).
+- **Chart.js 4.6.3 is the portal's own copy (R-2, `47dc94f`):** no outside website is asked for it.
+- **The page, the spreadsheet of totals and the chart script (R-3, `acb9848`, `dd5709a`):** `attendance/report`, `attendance/report/csv`, `assets/js/attendance-report.js`.
+- **The PDF report (R-4, `f78e2c3`):** `AttendanceCharts` draws the charts as shapes the PDF tool can print; `AttendanceReportPdf` builds the document; `attendance/report/pdf`. No PDF tool means a page to print instead.
+- **The report format designer (R-5, `52ed02f`):** `attendance/report/formats` (administrators only).
+- **Words (R-6):** the permission "See the attendance totals" now says it opens the charts, the PDF report and the spreadsheet of totals; new help page `help/attendance`, with links from the Calendar and Reports guides and the Help Centre list.
+- **Found, not changed:** the page's PDF button always makes the Monthly summary for last month (the format's own dates win over the page's), and nothing on the page chooses another format; the formats page has no "Try it". Not run: the five-engine migration harness, a real browser on the finished page together with a real database, PHP 8.5. Codex has not reviewed this.
+
 ### Stay signed in: tests, one-place guard, help and privacy page (22 December 2026; D-286, D-289; package P4)
 
 - **`tools/stay-signed-in-selftest.php`** drives the finished pages over real HTTP with a real database (203 checks): the tick drawn only while the period is above 0 and held to the installation's figure; a restore at a deep address with a new session and cookie; rolling dates; two-factor asked at the ticking sign-in and not later; every line of the copied-cookie table (60-second allowance, replay alarm, a lost answer, eight simultaneous requests); every way it ends (password change, "sign out everywhere else", account switched off and on, sign-in number moved, must-choose-a-new-password, membership ended, sign-out ends only that browser); the sensitive pages refusing a restored AND an ordinary ten-minute-old session, each beside a twin that is let through straight after a real sign-in; other people on the same browser; a closed portal, a missing table, a browser that keeps no session cookie; bad cookies and requests that must never restore; the data copy; and one real headless Chrome run (it sends `Sec-Fetch-Dest: document` and the restore works). Eleven faults are planted in a scratch copy, each proved applied and each required to turn a named check red.

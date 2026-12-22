@@ -493,7 +493,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
          /admin/settings/attendance; migration 271 deleted it. -->
     <p>
         Your organisation's attendance figures &mdash; the attendance reports page (headcounts by month,
-        by service type and by headcount group), each recorded session's own headcount and the
+        week or service type and by headcount group, with charts, comparisons, a PDF report and a
+        spreadsheet of totals; see the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/attendance'), ENT_QUOTES, 'UTF-8'); ?>">Attendance reports guide</a>), each recorded session's own headcount and the
         &ldquo;Total Headcount This Month&rdquo; figure on the attendance page, the form for correcting a
         session already recorded, and the attendance spreadsheet download
         (<code>/attendance/export</code>) &mdash; can be seen by:
