@@ -102,8 +102,6 @@ class Browser {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 // The tag exactly as the portal writes it.
 function portalTag() {
     const r = spawnSync('php', ['-r', 'require $argv[1]; echo Portal\\Core\\Asset::chartJs();', path.join(ROOT, 'web', '_core', 'Asset.php')], { encoding: 'utf8' });
