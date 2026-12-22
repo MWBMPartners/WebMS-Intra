@@ -352,7 +352,8 @@ appended with its real date and a note that it was added later.
 | [D-294](294-denominations-under-church-type-and-one-update.md) | 2026-12-22 | D-294 · A denomination choice under the Church type; planned fully first; one 1.6.0 update | in force |
 | [D-295](295-sabbath-school-classes-in-attendance.md) | 2026-12-22 | D-295 · Sabbath School classes in Attendance: both ways of recording, optional who-split, editable names | in force |
 | [D-296](296-attendance-service-type-short-codes.md) | 2026-12-22 | D-296 · Attendance: a class shows its parent's short code, and every service type may have a short code | in force |
+| [D-297](297-attendance-reports-graphs-pdf-and-nested-types.md) | 2026-12-22 | D-297 · Attendance reports: interactive graphs, PDF reports with graphs, and nested service types | in force |
 
-*296 decisions. This index is checked against the folder by
+*297 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
