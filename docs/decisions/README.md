@@ -341,7 +341,9 @@ appended with its real date and a note that it was added later.
 | [D-283](283-suggestion-video-files-allowed.md) | 2026-12-21 | D-283 · Members may send a video file with a suggested notice | in force |
 | [D-284](284-video-location-map-link.md) | 2026-12-22 | D-284 · A manager may open a video's filming place on a map | in force |
 | [D-285](285-notice-media-follows-audience-and-share-link.md) | 2026-12-22 | D-285 · A notice's picture or video follows who the board is shown to, plus an optional share link | in force |
+| [D-286](286-stay-signed-in-for-a-rolling-30-days.md) | 2026-12-22 | D-286 · A member may stay signed in for a rolling 30 days, if an administrator allows it | in force |
+| [D-287](287-pilot-update-1-6-0-and-its-tag-name.md) | 2026-12-22 | D-287 · The next pilot update is 1.6.0 and carries stay-signed-in | in force |
 
-*285 decisions. This index is checked against the folder by
+*287 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
