@@ -269,6 +269,9 @@ function hh_start(): void
 // Written by tools/holiday-harness.php for ONE run (deleted with its folder). Test only.
 declare(strict_types=1);
 header('X-Hh-Selftest: __TOKEN__');
+// A test that must set a test-only static asks for `prepend` (see hh_start). PHP's own auto_prepend_file is NOT
+// applied when the server is started with a router script, so the router includes it itself.
+if (is_file(__DIR__ . '/prepend.php') === true) { require_once __DIR__ . '/prepend.php'; }
 $root = (string) realpath((string) $_SERVER['DOCUMENT_ROOT']);
 $uri  = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 if (preg_match('#(^|/)\.(?!well-known)#', $uri) === 1) { http_response_code(403); exit('403'); }
@@ -289,9 +292,17 @@ ROUTER;
 
     $env = getenv();
     unset($env['PHP_CLI_SERVER_WORKERS'], $env['PORTAL_ENV']);
+    // 🧪 Optional: PHP run before every page of THIS run's server (for a test that must set a test-only
+    //    static, such as the holiday list addresses). `__WEB__` becomes the scratch copy's web folder.
+    $prependArgs = [];
+    if (is_string($HH['config']['prepend'] ?? null) === true && $HH['config']['prepend'] !== '') {
+        $prependFile = $child . $sep . 'prepend.php';
+        file_put_contents($prependFile, str_replace('__WEB__', $child . $sep . 'web', (string) $HH['config']['prepend']));
+        $prependArgs = [];
+    }
     $HH['proc'] = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $child . $sep . 'sessions', '-d', 'error_log=' . $child . $sep . 'php-errors.log', '-d', 'log_errors=1',
-            '-d', 'display_errors=1', '-d', 'html_errors=0', '-d', 'opcache.enable=0', '-S', '127.0.0.1:' . $port, '-t', $child . $sep . 'web' . $sep . 'public_html', $child . $sep . 'router.php'],
+        array_merge([PHP_BINARY, '-d', 'session.save_path=' . $child . $sep . 'sessions'], $prependArgs, [ '-d', 'error_log=' . $child . $sep . 'php-errors.log', '-d', 'log_errors=1',
+            '-d', 'display_errors=1', '-d', 'html_errors=0', '-d', 'opcache.enable=0', '-S', '127.0.0.1:' . $port, '-t', $child . $sep . 'web' . $sep . 'public_html', $child . $sep . 'router.php']),
         [0 => ['file', '/dev/null', 'r'], 1 => ['file', $child . $sep . 'server-output.log', 'a'], 2 => ['file', $child . $sep . 'server-output.log', 'a']],
         $pipes,
         $child,

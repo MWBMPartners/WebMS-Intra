@@ -492,6 +492,8 @@ final class HolidayCalendar
      */
     private static function lostHolidayFeed(\mysqli $db, int $siteId): ?int
     {
+        // Only COUNTS imported rows of one calendar; it shows no event to any viewer, so
+        // EventVisibility::where() does not apply (the check's wording: an imported-event refusal is in the statement).
         $stmt = $db->prepare(
             'SELECT f.`feedID`, f.`url`, '
             . '(SELECT COUNT(*) FROM `tblEvents` e WHERE e.`externalFeedID` = f.`feedID` AND e.`siteID` = f.`siteID` '

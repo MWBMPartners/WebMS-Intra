@@ -26095,6 +26095,28 @@ It does not copy the script into a fixture (the older label test does): a copy c
 - **Test traps:** the small-group type box's `datalist` already contains `<option value="sabbath-school">`, so match `list="groupTypeOptions" value="..."`, not a bare value. Service plans and small groups ship switched OFF (`service_plans.enabled`, `small-groups.enabled`): a test must switch them on or every check measures the refusal page. `tblSmallGroups.groupSlug` has no default.
 - Tests: `tools/denominations-selftest.php` (the page and its offers) and `tools/denominations-offers-selftest.php` (the places that listen). Not built: the planner's "connection" offers and A-4, the Catholic calendar.
 
+
+## Public holidays (D-288, D-290; packages P1 to P5)
+
+A holiday source is one more row in `tblExternalFeeds` (`holidaySource`, `holidayCountry`, `holidayRegion`, `holidayMapping`, `holidayImportedFor`, and the worked-out `holidaySlot`, whose unique key `(siteID, holidaySlot)` allows one source per organisation and lets any number of ordinary calendars through, because an empty part never clashes, #487). So `FeedImporter` stays the ONE writer of imported events, with its own locking, visibility and history; `HolidayCalendar::switchOn()` and `change()` are the ONE writers of the choice; `HolidaySources` reads and fetches; `HolidayPlace` suggests the place from the organisation's OWN address rows (never the merged settings).
+
+**Traps, each measured or read from the code, not assumed:**
+- **The UK list has no `divisions` wrapper** in the saved shape the reader was written from (three lists at the top level). A wrapped copy is also read, because one search result suggested it; neither was seen from the real service.
+- **The UK list reaches only about 2021 to 2029** (published a year or two ahead). The page prints how far it reaches; "top-up" means the daily check picks up a year when the publisher adds it.
+- **An official source wins over the general list**, and the refusal is in the handler (`generalListAllowedFor()`), not only in the form: posted for a country with a built-in source it is refused, whatever else is ticked. If a later release adds an official source for a country using the general list, the next check stops asking the general list and says so; it never switches silently.
+- **The uid is `public-holiday:<date>:<n>` with no source in it**, so a renamed holiday keeps its event number and changing the nation keeps the shared days.
+- **Removal is only for years the source really published** (#645): an empty, broken, cut or one-year answer removes nothing outside the years it held; a change of place also drops the old place's days from 1 January of this year on.
+- **A manual check is refused within a minute of the last** (`FeedImporter::MANUAL_MIN_SECONDS`); a test that presses several buttons ages the run rows first, and the page's message after a quick change says the check was skipped. A run's "last seen" moments have ONE-SECOND resolution, so a test must wait a second between two checks that should remove something.
+- **A removed date needs an EARLIER second** (same reason): the self-test sleeps.
+- **The fixtures in `tools/fixtures/holidays/` are hand-made**, not saved answers. The real GOV.UK and OpenHolidays services were never called. Gate 0 of the plan (someone with access saves one real answer per source and reads the terms) is still open.
+- **The 20-second slow-answer path is not exercised**; a delay that long is not waited for in a test.
+- **A test server started with a router script does NOT run PHP's `auto_prepend_file`** (measured, PHP 8.3). `tools/holiday-harness.php` therefore includes a `prepend.php` itself from its router.
+- **`SafeFetch` ignores a proxy on purpose**, so `tools/https-standin.php` cannot stand in for these lists. The self-test uses a plain-http stub (`tools/holiday-source-stub.php`) and the two test-only hooks, so the certificate check and the https-only rule are NOT driven by it.
+- **Ordnance Survey:** the key is stored (`OsKey`, setting `ukgov.os.apiKey`, own row or the installation's) and read by nothing; the "check with Ordnance Survey" aid in the plan was not built, so no host `api.os.uk` is named anywhere and the privacy page does not list it.
+- **Found, not changed:** the ordinary calendar's address can be changed while its refresh is downloading (the holiday path re-reads its choice under the lock; ordinary calendars do not).
+- Tests: `tools/holiday-sources-selftest.php` (readers, postcode rules, importer path, race), `tools/holiday-display-selftest.php` (event page, RSVP), `tools/integrations-os-key-selftest.php` (the key box), `tools/public-holidays-selftest.php` (the pages, the job and the isolation, over HTTP). Count the checks from the files.
+
+
 ### Public holidays: the checker's fixes, and one release-blocking to-do (22 December 2026)
 
 - **RELEASE-BLOCKING TO-DO: nobody has read the OpenHolidays terms of use.** D-290 says they must be read before release, and this machine has no network. Until somebody reads them, the Public holidays page states the general list's licence only as "not confirmed yet" and the figure "about 36 countries" is second-hand. Still to confirm: the licence and any credit it needs, whether asking for three calendar years (one a leap year) in one request is within their limit, and the real country count. If the three-year request is refused, the general list fails safely and brings nothing.

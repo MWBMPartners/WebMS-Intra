@@ -186,6 +186,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </li>
     </ul>
     <p>The category colour is also picked up by the auto-generated legend at the top of the year planner.</p>
+    <p>Public holidays brought in from the official list get their own category, "Public holidays", in text-only style, and an event page for one shows a badge and takes no answers. An administrator sets this up at Outside calendars, Public holidays.</p>
 </section>
 
 <!-- 6️⃣ Admin: Month themes -->

@@ -114,6 +114,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         organisation's calendar, where they show only to the people you choose.
     </p>
     <p>
+        For public holidays there is a page of its own, <a href="<?php echo $esc(\Portal\Core\Site::url('admin/calendar/holidays')); ?>">Public holidays</a>.
+        It chooses the nation or country, uses the UK government's list where there is one built in, and checks
+        once a day so new years are added. A general list is offered only for a country with no official source, and
+        it covers only the countries it names. These lists were written from
+        their published descriptions and tested on made-up examples; if one changes shape, nothing is imported and
+        the page says so.
+    </p>
+    <p>
         To add one, open <a href="<?php echo $esc($feedsUrl); ?>">Outside calendars</a> and choose
         <strong>Add an outside calendar</strong>. Paste the calendar's published address. An address that starts
         <code>webcal://</code> (the way calendar apps write one) works too: the portal reads it as a secure

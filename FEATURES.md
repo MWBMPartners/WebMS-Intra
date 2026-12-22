@@ -2480,6 +2480,13 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Footer links: Help, Privacy, Contact (support address); version for administrators only.
 - Notification preferences label each choice's channel.
 
+## Public holidays (D-288, D-290)
+- Admin, Calendar, Outside calendars, Public holidays: an administrator chooses the place (the portal suggests one from the organisation's country and postcode and chooses nothing for them), the source, and who sees the dates (members only, or everyone). "Show me the dates" reads the list and saves nothing; "Switch on" makes one holiday calendar for the organisation and checks at once; the daily outside-calendar job keeps it up to date. Check now, Change, Pause and Switch off and delete are on the page.
+- Sources: the UK government's bank holidays list (England and Wales, Scotland or Northern Ireland) is built in and always chosen first for the UK; an official calendar (.ics) address or a data service an administrator describes; a general list (OpenHolidays, only the countries it names) only where no official source is built in and the administrator ticks "I know of none".
+- A bad, cut, empty or failed answer removes nothing; a year the source does not hold keeps what it had. The event page of a holiday shows a "Public holiday" badge and takes no answers.
+- Admin, Integrations, Geocoding keeps an optional Ordnance Survey key (own, or the installation's), sealed and never shown again. **Nothing uses it yet.**
+- Tested on hand-made examples of each list's published shape; the real services were never called when this was built.
+
 ## Whole-portal review features (#1263)
 - Forms keep what was typed after a refusal (prayer, task, event suggestion); locked browser drafts on three forms; "unsaved changes" question.
 - Page links, task filters and search on long lists; search on documents and groups; previous and next photo and multi-photo upload.

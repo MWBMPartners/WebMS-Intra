@@ -262,7 +262,7 @@ jobs:
             sleep 1
           done
           docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e 'SELECT VERSION(), @@collation_server'
-          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_holidays selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts selftest_hdisp; do
+          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_holidays selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts selftest_hdisp selftest_hpub; do
             docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE ${db}"
             docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
@@ -535,3 +535,21 @@ jobs:
           SELFTEST_DB_NAME: selftest_hdisp
           SELFTEST_WEB_PORT: '9421'
         run: php tools/holiday-display-selftest.php
+
+      # 🎉 D-288, D-290, package P5. Public holidays driven over real HTTP: the
+      #    administrator page (who may press what, nothing pre-chosen, preview,
+      #    switch on, who sees the dates, an official source beating the general
+      #    list, change of place, bad answers that remove nothing, the
+      #    scheduled job, another organisation kept apart, the Ordnance Survey
+      #    key box never filled in, the key and postcode found nowhere else),
+      #    against tools/holiday-source-stub.php, a plain-http stand-in for the
+      #    lists reached through two test-only hooks. NOT driven, and said so in
+      #    the test: the real GOV.UK and OpenHolidays answers, the certificate
+      #    check, the 20-second slow answer. Six planted faults, proved red.
+      #    ⚠️ Like every step here, not yet a live gate (#754).
+      - name: 'Public holidays over HTTP self-test (D-288, P5)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_hpub
+          SELFTEST_WEB_PORT: '9441'
+        run: php tools/public-holidays-selftest.php

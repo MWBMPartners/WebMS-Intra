@@ -192,6 +192,14 @@ $show = [
             <span class="badge text-bg-primary rounded-pill mt-1">11</span>
             <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/captcha'), ENT_QUOTES, 'UTF-8'); ?>">Robot check (captcha)</a></strong><p class="mb-0 small text-secondary">The checks that stop automatic form-filling by robots.</p></div>
         </div>
+        <div class="list-group-item d-flex gap-3 align-items-start">
+            <span class="badge text-bg-primary rounded-pill mt-1">12</span>
+            <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/calendar/holidays'), ENT_QUOTES, 'UTF-8'); ?>">Public holidays</a></strong><p class="mb-0 small text-secondary">Which nation's or country's public holidays appear in the calendar, where the list comes from, and who sees the days. The portal checks the source once a day. Reached from Outside calendars.</p></div>
+        </div>
+        <div class="list-group-item d-flex gap-3 align-items-start">
+            <span class="badge text-bg-primary rounded-pill mt-1">13</span>
+            <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/geocoding'), ENT_QUOTES, 'UTF-8'); ?>">Geocoding, and the Ordnance Survey key</a></strong><p class="mb-0 small text-secondary">Where address look-ups go, and a place to keep an Ordnance Survey key (your own, or the installation's). A key is never shown again once saved. Public holidays do not use the key yet; it is kept for a place look-up that is not built.</p></div>
+        </div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">

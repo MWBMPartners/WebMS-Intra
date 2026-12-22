@@ -505,6 +505,22 @@ or by typing its address.
 
 The installer has locked itself. It cannot be run again by anybody who only has the portal's address.
 
+### Public holidays: the web addresses your server must be able to reach
+
+Only if an administrator switches public holidays on (Admin, Calendar, Public holidays). Your hosting must then
+allow the portal to ask these hosts, over https, from the server (not from anybody's browser):
+
+- `www.gov.uk` — the UK government's bank holidays list, for the built-in UK source.
+- `openholidaysapi.org` — a general list, used only for a country with no official source that an administrator
+  chose to use it for.
+- Any official calendar (`.ics`) address or data service an administrator types in: that host too.
+
+Nothing about a person is sent: only the request for the published list (for the general list it names the country
+and years). The portal's own Privacy page names these hosts and says the same. The Ordnance Survey key kept on
+Admin, Integrations, Geocoding is not used by public holidays yet, so `api.os.uk` is **not** contacted by anything in
+this release. The daily check runs from the existing "import outside calendars" scheduled job; no new scheduled job
+or key is needed.
+
 ## What the installer leaves on the hosting account
 
 | In `portal/` | What it is |
