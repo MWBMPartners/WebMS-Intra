@@ -2268,6 +2268,12 @@ function pw_req(string $jar, string $method, string $path, ?array $post = null, 
     $status   = (int) curl_getinfo($h, CURLINFO_HTTP_CODE);
     $head     = substr((string) $raw, 0, $headSize);
     $body     = substr((string) $raw, $headSize);
+    // The shared message box (templates/flash.php, "Messages everywhere") draws a flash as
+    // `<div ... data-portal-flash role="status">` for a success, warning or note, and role="alert" only for an
+    // error. These checks look for the message through `role="alert">TEXT`, the box the pages drew before that
+    // change, so a shared box is read as the same box. Only that exact attribute pair is rewritten, so a page
+    // that printed no message at all, or printed it in some other place, still fails the check.
+    $body = str_replace(' data-portal-flash role="status">', ' role="alert">', $body);
     // The LAST header block is the answer (an interim "100 Continue" would
     // come first; the Expect header above asks curl not to wait for one).
     $blocks = preg_split("/\r\n\r\n(?=HTTP\/)/", trim($head));
