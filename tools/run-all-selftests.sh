@@ -203,6 +203,7 @@ i18n-member-language-http|tools/i18n-member-language-http-selftest.php|selftest_
 notify-prefs|tools/notify-prefs-selftest.php|selftest_notifyprefs|
 rota-swaps|tools/rota-swaps-selftest.php|selftest_rotaswaps|
 remembered-sign-in|tools/remembered-sign-in-selftest.php|selftest_remembered|
+remembered-sign-in-race|tools/remembered-sign-in-race-selftest.php|selftest_remembered|
 stay-signed-in|tools/stay-signed-in-selftest.php|selftest_stayin|web:stay-signed-in SELFTEST_WEB_PORT=9905
 account-merge|tools/account-merge-selftest.php|selftest_accountmerge|
 pdf-write|tools/pdf-write-selftest.php|-|

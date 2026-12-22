@@ -472,7 +472,11 @@ final class RememberedSignIn
             $user = $account->get_result()->fetch_assoc();
             $account->close();
 
-            $token = $db->prepare('SELECT * FROM `tblRememberedSignIn` WHERE `selector` = ? FOR UPDATE');
+            // The two ages are worked out in THIS statement, which reads the row as it is NOW (a locking read). A
+            // separate plain SELECT would answer from the transaction's older view, so a tab that waited for the
+            // lock would see yesterday's "replaced at" time, miss the 60-second allowance and replace the secret
+            // again (D-286 check, finding 2).
+            $token = $db->prepare('SELECT *, TIMESTAMPDIFF(SECOND, `lastUsedAtUtc`, UTC_TIMESTAMP()) AS `idleSecondsNow`, TIMESTAMPDIFF(SECOND, `rotatedAtUtc`, UTC_TIMESTAMP()) AS `rotatedSecondsNow` FROM `tblRememberedSignIn` WHERE `selector` = ? FOR UPDATE');
             $token->bind_param('s', $parts['selector']);
             $token->execute();
             $row = $token->get_result()->fetch_assoc();
@@ -504,7 +508,7 @@ final class RememberedSignIn
                 || (int) $user['signInVersion'] !== (int) $row['signInVersion']) {
                 return $refuse();
             }
-            $idleSeconds = (int) self::scalar($db, 'SELECT TIMESTAMPDIFF(SECOND, `lastUsedAtUtc`, UTC_TIMESTAMP()) AS `v` FROM `tblRememberedSignIn` WHERE `rememberedID` = ' . $rowId);
+            $idleSeconds = (int) $row['idleSecondsNow'];
             $days        = self::daysFor($db, $userId);
             if ($days <= 0 || $idleSeconds > $days * 86400) {
                 return $refuse();
@@ -528,8 +532,7 @@ final class RememberedSignIn
             } elseif ($isPrevious === true) {
                 $match = 'previous';
             }
-            $rotatedAgo = $row['rotatedAtUtc'] === null ? null
-                : (int) self::scalar($db, 'SELECT TIMESTAMPDIFF(SECOND, `rotatedAtUtc`, UTC_TIMESTAMP()) AS `v` FROM `tblRememberedSignIn` WHERE `rememberedID` = ' . $rowId);
+            $rotatedAgo = $row['rotatedAtUtc'] === null ? null : (int) $row['rotatedSecondsNow'];
             $verdict = self::verdict([
                 'match'             => $match,
                 'rotatedAgoSeconds' => $rotatedAgo,

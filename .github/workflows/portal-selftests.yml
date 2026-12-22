@@ -1663,6 +1663,14 @@ jobs:
           SELFTEST_DB_NAME: selftest_remembered
         run: php tools/remembered-sign-in-selftest.php
 
+      #    Several tabs reopened together, in separate processes held on the
+      #    member's row lock, must give out ONE new cookie and no theft alarm.
+      - name: "Staying signed in: tabs reopened together (D-286)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_remembered
+        run: php tools/remembered-sign-in-race-selftest.php
+
       # 📎 #649. Submits REAL expense claims with REAL files through the real
       #    handler and reads the message, the database and the disk: a file
       #    that is not attached is named to the claimant with its reason, the
