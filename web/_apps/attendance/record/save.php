@@ -297,6 +297,26 @@ if ($action === 'update') {
         }
     }
 }
+// 🛡️ A class or who line this record already holds must come back in the posted
+//    FIELDS. An empty box is a choice (not counted), but a box that was never
+//    sent at all means the form was drawn without it, and saving would delete
+//    that count without anybody deciding to.
+if ($existing !== null && $existing['typeId'] === $serviceTypeID) {
+    foreach ($existing['lines'] as $held) {
+        $heldClass = $held['classTypeID'];
+        $heldWho   = $held['who'];
+        if ($heldClass !== null && $heldWho === null) {
+            $sent = isset($_POST['classCount']) === true && array_key_exists((string) $heldClass, $_POST['classCount']);
+        } elseif ($heldClass !== null) {
+            $sent = isset($_POST['classWho'][(string) $heldClass]) === true && array_key_exists((string) $heldWho, $_POST['classWho'][(string) $heldClass]);
+        } else {
+            $sent = isset($_POST['ownWho']) === true && array_key_exists((string) $heldWho, $_POST['ownWho']);
+        }
+        if ($sent === false) {
+            $refuse('This record holds a count (' . $held['groupLabel'] . ') that the form did not send back, so saving would delete it. Nothing was saved. Please open the record again and re-check the counts.');
+        }
+    }
+}
 $resolved = AttendanceClasses::resolveLines($mysqli, $siteId, $serviceTypeID, $postedLines, $existing);
 if ($resolved['ok'] === false) {
     $refuse(implode(' ', $resolved['errors']) . ' Nothing was saved.');
@@ -319,7 +339,15 @@ if ($action === 'create') {
     //    given about, so changing the date and pressing it asks again.
     //    Two presses at the very same moment can both pass this look-up.
     $duplicateKey = $serviceTypeID . '|' . $sessionDate . '|' . substr((string) $sessionTime, 0, 5);
-    $confirmed = ($_POST['confirmDuplicate'] ?? '') === '1' && ($_POST['duplicateOf'] ?? '') === $duplicateKey;
+    // Both warnings below can apply to one save (a class and its service on one
+    // date, and a second session of that class at the same time). The hidden
+    // field therefore carries EVERY confirmation given so far, joined by ";",
+    // so confirming one never un-confirms the other (that used to loop for ever).
+    $confirmedKeys = [];
+    if (($_POST['confirmDuplicate'] ?? '') === '1') {
+        $confirmedKeys = array_values(array_filter(explode(';', (string) ($_POST['duplicateOf'] ?? '')), static fn (string $k): bool => $k !== ''));
+    }
+    $confirmed = in_array($duplicateKey, $confirmedKeys, true);
     if ($confirmed === false) {
         $dup = $mysqli->prepare(
             'SELECT `u`.`fullName` FROM `tblAttendanceSessions` `s` '
@@ -337,7 +365,7 @@ if ($action === 'create') {
                 'This service is already recorded' . ($by !== '' ? ' by ' . $by : '') . '. Nothing has been saved yet. '
                 . 'If it is a second count of the same service, there is no need to record it. '
                 . 'If it really is another session, press "Record anyway".',
-                $duplicateKey,
+                implode(';', array_merge($confirmedKeys, [$duplicateKey])),
                 'warning'
             );
         }
@@ -348,7 +376,7 @@ if ($action === 'create') {
     //    know, so it ADDS what is recorded and says so first (D-295); it never
     //    takes one away. The confirmation is good only for this type and date.
     $bothKey = 'both|' . $serviceTypeID . '|' . $sessionDate;
-    if (($_POST['confirmDuplicate'] ?? '') !== '1' || ($_POST['duplicateOf'] ?? '') !== $bothKey) {
+    if (in_array($bothKey, $confirmedKeys, true) === false) {
         $typeMap = AttendanceClasses::typeMap($mysqli, $siteId);
         $related = array_merge(AttendanceClasses::ancestorIds($typeMap, $serviceTypeID), AttendanceClasses::descendantIds($typeMap, $serviceTypeID));
         if (count($related) > 0) {
@@ -365,7 +393,7 @@ if ($action === 'create') {
                     'A session for a class of this service, or for the service this is a class of, is already recorded on this date. '
                     . 'They may count the same people, and the totals will add both. Nothing has been saved yet. '
                     . 'If they are different people, press "Record anyway".',
-                    $bothKey,
+                    implode(';', array_merge($confirmedKeys, [$bothKey])),
                     'warning'
                 );
             }

@@ -298,12 +298,23 @@ final class AttendanceClasses
      * @param int       $sessionTypeId The service type the session is for.
      * @param list<int> $alreadyOnRecord Classes already on this record, which
      *                  stay allowed even if switched off since.
+     * @param list<array{classTypeID: ?int, who: ?string}> $linesOnRecord The class
+     *                  and who lines this record already holds. A line in that
+     *                  SHAPE stays allowed even if the class's "Count by who"
+     *                  switch was changed since (a record keeps the shape it was
+     *                  made in; switching the split never rewrites old counts).
      * @return array{ok: bool, errors: list<string>, lines: list<array{classTypeID: ?int, who: ?string}>}
      */
-    public static function judgeLines(\mysqli $db, int $siteId, int $sessionTypeId, array $lines, array $alreadyOnRecord = []): array
+    public static function judgeLines(\mysqli $db, int $siteId, int $sessionTypeId, array $lines, array $alreadyOnRecord = [], array $linesOnRecord = []): array
     {
         $errors = [];
         $clean  = [];
+        $shapeOnRecord = [];   // "class|who" shapes the record already holds
+        foreach ($linesOnRecord as $held) {
+            if (($held['who'] ?? null) !== null) {
+                $shapeOnRecord[(int) ($held['classTypeID'] ?? 0) . '|' . (string) $held['who']] = true;
+            }
+        }
         $map    = self::typeMap($db, $siteId);
         if (isset($map[$sessionTypeId]) === false) {
             return ['ok' => false, 'errors' => ['That service type is not one of yours.'], 'lines' => []];
@@ -325,7 +336,7 @@ final class AttendanceClasses
                     // class has the split. The session already says which class,
                     // so `classTypeID` stays empty (plan, B4).
                     $own = $map[$sessionTypeId];
-                    if ($own['parentID'] === null || $own['splitWho'] === false) {
+                    if ($own['parentID'] === null || ($own['splitWho'] === false && isset($shapeOnRecord['0|' . (is_string($rawWho) ? $rawWho : '')]) === false)) {
                         $errors[] = "{$where}: a count by who needs a class.";
                         continue;
                     }
@@ -371,7 +382,7 @@ final class AttendanceClasses
                     $errors[] = "{$where}: that is not a kind of person counted.";
                     continue;
                 }
-                if ($map[$classId]['splitWho'] === false) {
+                if ($map[$classId]['splitWho'] === false && isset($shapeOnRecord[$classId . '|' . $rawWho]) === false) {
                     $errors[] = "{$where}: {$map[$classId]['typeName']} is not counted by who.";
                     continue;
                 }
@@ -501,7 +512,7 @@ final class AttendanceClasses
             }
             $labels[(int) $e['classTypeID'] . '|' . (string) $e['who']] = $e['groupLabel'];
         }
-        $judged = self::judgeLines($db, $siteId, $sessionTypeId, $lines, $onRecord);
+        $judged = self::judgeLines($db, $siteId, $sessionTypeId, $lines, $onRecord, $existing['lines'] ?? []);
         if ($judged['ok'] === false) {
             return ['ok' => false, 'errors' => $judged['errors'], 'rows' => []];
         }
@@ -513,6 +524,15 @@ final class AttendanceClasses
             $who   = $j['who'];
             if ($class === null && $who === null) {
                 $label = trim((string) ($line['groupLabel'] ?? ''));
+                // A plain line must carry its own name. `classTypeID: 0` reads as
+                // "no class", so it used to store an empty name (or, over the
+                // column's width, throw): refused here, for the page and the API.
+                if ($label === '') {
+                    return ['ok' => false, 'errors' => ['Line ' . ((int) $n + 1) . ': a group name is needed.'], 'rows' => []];
+                }
+                if (mb_strlen($label) > self::LABEL_MAX) {
+                    return ['ok' => false, 'errors' => ['Line ' . ((int) $n + 1) . ': the group name is longer than ' . self::LABEL_MAX . ' letters.'], 'rows' => []];
+                }
             } else {
                 $key = (int) $class . '|' . (string) $who;
                 if (isset($labels[$key]) === true) {

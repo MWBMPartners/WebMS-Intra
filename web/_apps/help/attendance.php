@@ -157,7 +157,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             with the split switched on. On a session recorded for the class itself, send <code>who</code> with no
             <code>classTypeID</code>.</li>
         <li><code>replaceClassLines</code> &mdash; on update, the list you send replaces the lot. If the session holds class
-            counts and your list names none, the request is refused (409) unless you send <code>replaceClassLines: true</code>.</li>
+            counts and your list names none, the request is refused (409) unless you send <code>replaceClassLines: true</code>.
+            <strong>A list that names only some of the classes is not refused: it removes the others.</strong> Always send
+            back every class line you want to keep. A count by who that the session already holds is accepted back even if the
+            class has since stopped counting by who.</li>
         <li>A class or kind of person that is not allowed is refused (422) with a sentence saying which line and why.</li>
         <li>The list of sessions also tells you each service type's parent.</li>
     </ul>

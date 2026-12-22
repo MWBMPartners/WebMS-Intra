@@ -129,6 +129,9 @@ if ($editSession === null && $copyFrom === 'last' && $copyServiceType > 0) {
     $stmtLast = $mysqli->prepare(
         'SELECT s.sessionID FROM tblAttendanceSessions s '
         . 'WHERE s.serviceTypeID = ? AND s.isDeleted = 0 AND s.siteID = ? '
+        // The latest session that has typed groups to copy: one that held only
+        // class counts has none, and must not hide an earlier one that does.
+        . 'AND EXISTS (SELECT 1 FROM tblAttendanceCounts tc WHERE tc.sessionID = s.sessionID AND tc.classTypeID IS NULL AND tc.who IS NULL) '
         . 'ORDER BY s.sessionDate DESC, s.sessionID DESC LIMIT 1'
     );
     if ($stmtLast !== false) {
@@ -160,7 +163,7 @@ if ($editSession === null && $copyFrom === 'last' && $copyServiceType > 0) {
 
         // ⚠️ No previous session found — set flash message
         if (count($copiedGroups) === 0) {
-            $_SESSION['flash_msg']  = 'No previous session found to copy from.';
+            $_SESSION['flash_msg']  = 'No earlier session of this service type has typed groups to copy. Class boxes are drawn from the type\'s own classes.';
             $_SESSION['flash_type'] = 'warning';
         }
     }
@@ -245,9 +248,16 @@ if ($old !== null) {
     }
 }
 $onRecordClasses = [];
+$recordedByWho  = [];     // class id => true when the record holds that class by WHO
+$ownRecordedWho = false;  // true when the record holds its own class's count by who
 foreach ($editCounts as $ec) {
     if ($ec['classTypeID'] !== null) {
         $onRecordClasses[(int) $ec['classTypeID']] = true;
+        if ($ec['who'] !== null) {
+            $recordedByWho[(int) $ec['classTypeID']] = true;
+        }
+    } elseif ($ec['who'] !== null) {
+        $ownRecordedWho = true;
     }
 }
 
@@ -274,8 +284,16 @@ foreach ($offeredTypes as $t) {
             }
         }
     }
-    if (count($show) > 0 || $facts['own'] !== null) {
-        $classPanels[$tid] = ['classes' => $show, 'own' => $facts['own'], 'ownName' => (string) $t['typeName']];
+    // A record keeps the shape it was made in: if its own count was recorded by
+    // who, the boxes are drawn even when the class has since stopped counting by
+    // who, so an edit sends every number back (switching the split never
+    // changes counts already recorded).
+    $own = $facts['own'];
+    if ($own === null && $isEdited === true && $ownRecordedWho === true) {
+        $own = ['split' => true, 'ageGroup' => $typeMap[$tid]['ageGroup'] ?? null];
+    }
+    if (count($show) > 0 || $own !== null) {
+        $classPanels[$tid] = ['classes' => $show, 'own' => $own, 'ownName' => (string) $t['typeName']];
     }
 }
 
@@ -478,6 +496,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             $byAge[$c['ageGroup'] ?? ''][] = $c;
         }
         $dis = $active === true ? '' : ' disabled';
+        $panelEdited = $editSession !== null && (int) $editSession['serviceTypeID'] === (int) $panelType;
         ?>
     <div class="card mb-4 class-panel<?php echo $active === true ? '' : ' d-none'; ?>" data-class-panel="<?php echo (int) $panelType; ?>">
         <div class="card-header"><h5 class="mb-0">Counts by class</h5></div>
@@ -505,11 +524,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php foreach ($byAge[$ageKey] as $c): ?>
                     <?php
                     $cid    = (int) $c['id'];
+                    // The shape a class was RECORDED in wins over today's switch.
+                    $drawSplit = ($panelEdited === true && isset($onRecordClasses[$cid]))
+                        ? isset($recordedByWho[$cid])
+                        : $c['split'] === true;
                     $title  = $c['path'] . ($c['active'] === false ? ' (switched off)' : '');
                     $fieldId = 'cls_' . (int) $panelType . '_' . $cid;
                     ?>
                     <div class="row g-2 mb-2 align-items-end class-row" data-class-id="<?php echo $cid; ?>">
-                        <?php if ($c['split'] === true): ?>
+                        <?php if ($drawSplit === true): ?>
                             <div class="col-12"><strong><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></strong></div>
                             <?php foreach (AttendanceClasses::WHO as $who): ?>
                                 <div class="col-12 col-md-4">

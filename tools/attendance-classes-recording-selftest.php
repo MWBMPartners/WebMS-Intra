@@ -490,7 +490,9 @@ $same['classCount'][(string) $T['youth']] = '25';
 $post($same);
 $after = $counts($ss1);
 check('B changing one number changes only that one', $after, array_merge($expect, ['youth|' => 25]));
-unset($same['classCount'][(string) $T['adult']]);
+// A browser sends an EMPTIED box as an empty value. A box never sent at all is
+// refused instead (section L), so this case says it the way a browser does.
+$same['classCount'][(string) $T['adult']] = '';
 $same['classWho'][(string) $T['kinder']]['leaders'] = '';
 $post($same);
 $after = $counts($ss1);
@@ -689,6 +691,252 @@ $mine = array_values(array_filter($list, static fn (array $s): bool => (int) $s[
 check('J the list names the parent of a class session', [$mine[0]['parentTypeID'] ?? null, $mine[0]['parentTypeName'] ?? null], [$T['ss'], 'Sabbath School ' . $tag]);
 $mine = array_values(array_filter($list, static fn (array $s): bool => (int) $s['sessionID'] === $pl));
 check('J ...and null for a top-level type, with no headcount anywhere', [count($mine), array_key_exists('parentTypeID', $mine[0] ?? []) ? $mine[0]['parentTypeID'] : 'missing', array_key_exists('headcount', $mine[0] ?? [])], [1, null, false]);
+
+// ── Round 2 check, findings 1, 2, 3 and 7 (22 December 2026) ─────────────────
+// The edit page is read and sent back exactly as a browser would: every field
+// the page DREW and did not disable, plus a changed note. That is what makes
+// these checks real: the fault was in what the page drew, and a hand-made post
+// would have hidden it.
+$serialiseForm = static function (string $html): array {
+    $dom = new DOMDocument();
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8"?>' . $html);
+    libxml_clear_errors();
+    $xp   = new DOMXPath($dom);
+    $form = $xp->query('//form[@id="attendanceForm"]')->item(0);
+    $pairs = [];
+    if ($form === null) {
+        return $pairs;
+    }
+    foreach ($xp->query('.//input|.//select|.//textarea', $form) as $el) {
+        /** @var DOMElement $el */
+        $name = $el->getAttribute('name');
+        if ($name === '' || $el->hasAttribute('disabled') === true) {
+            continue;
+        }
+        $type = strtolower($el->getAttribute('type'));
+        if (in_array($type, ['submit', 'button', 'checkbox', 'radio', 'file'], true) === true) {
+            continue;
+        }
+        if ($el->nodeName === 'select') {
+            $value = '';
+            $first = true;
+            foreach ($xp->query('.//option', $el) as $o) {
+                /** @var DOMElement $o */
+                if ($first === true) {
+                    $value = $o->getAttribute('value');
+                    $first = false;
+                }
+                if ($o->hasAttribute('selected') === true) {
+                    $value = $o->getAttribute('value');
+                    break;
+                }
+            }
+        } elseif ($el->nodeName === 'textarea') {
+            $value = $el->textContent;
+        } else {
+            $value = $el->getAttribute('value');
+        }
+        $pairs[] = urlencode($name) . '=' . urlencode($value);
+    }
+    parse_str(implode('&', $pairs), $fields);
+    return $fields;
+};
+/** Open a session's edit page, change the note, press Save. */
+$sendBack = static function (int $sessionId, string $note) use ($http, $serialiseForm): array {
+    $fields = $serialiseForm($http('GET', '/attendance/record?edit=' . $sessionId)['body']);
+    $fields['notes'] = $note;
+    return $http('POST', '/attendance/record/save', $fields);
+};
+$setSplit = static function (string $key, int $on) use ($db, $T): void {
+    $db->query("UPDATE tblAttendanceServiceTypes SET splitWho = {$on} WHERE serviceTypeID = {$T[$key]}");
+};
+
+echo "L. Switching \"Count by who\" never changes counts already recorded (finding 1)\n";
+$f = $base('2027-01-02');
+$post($f);
+$rt1 = $lastSession('ss');
+$want1 = ['primary|' => 11, 'youth|' => 22, 'adult|' => 33, 'kinder|members' => 4, 'kinder|leaders' => 5, 'kinder|helpers' => 6, '|' => 7];
+check('L0 the world: a fresh record holds every line', $counts($rt1), $want1);
+$labels1 = $lines($rt1);
+// 1. Primary recorded as one number, the split then switched ON.
+$setSplit('primary', 1);
+$edit = $editPage($rt1);
+check('L1 Primary (recorded as 11, split now on) is drawn as ONE box holding 11', [
+    preg_match('/name="classCount\[' . $T['primary'] . '\]"\s+value="11"/', $edit),
+    str_contains($edit, 'classWho[' . $T['primary'] . ']'),
+], [1, false]);
+$r = $sendBack($rt1, 'a changed note');
+check('L1 saved, and every count is exactly as it was', [$r['status'], $counts($rt1), $lines($rt1)], [302, $want1, $labels1]);
+$setSplit('primary', 0);
+// 2. Kindergarten recorded 4/5/6, the split then switched OFF.
+$setSplit('kinder', 0);
+$edit = $editPage($rt1);
+check('L2 Kindergarten (recorded by who, split now off) is still drawn as three boxes', [
+    str_contains($edit, 'name="classWho[' . $T['kinder'] . '][members]"'),
+    str_contains($edit, 'classCount[' . $T['kinder'] . ']'),
+], [true, false]);
+$r = $sendBack($rt1, 'another note');
+check('L2 saved, and all three lines are still there with their words', [$r['status'], $counts($rt1), $lines($rt1)], [302, $want1, $labels1]);
+$setSplit('kinder', 1);
+// 3. Both ways at once is also steady: a class on the record in the OTHER shape.
+$setSplit('primary', 1);
+$setSplit('kinder', 0);
+$r = $sendBack($rt1, 'both switched');
+check('L3 both switches flipped: nothing lost', [$r['status'], $counts($rt1)], [302, $want1]);
+$setSplit('primary', 0);
+$setSplit('kinder', 1);
+// A record made AFTER the split changed is still drawn by today's split.
+$setSplit('kinder', 0);
+$edit = $http('GET', '/attendance/record')['body'];
+check('L4 a NEW record follows today\'s setting (Kindergarten now one box)', [
+    str_contains($edit, 'name="classCount[' . $T['kinder'] . ']"'),
+    str_contains($edit, 'classWho[' . $T['kinder'] . ']'),
+], [true, false]);
+$setSplit('kinder', 1);
+// 5. A class's own session: 3 / 4 / 5 plus Visitors 2, then the split off.
+$f = [
+    'action' => 'create', 'serviceTypeID' => (string) $T['ownCls'], 'sessionDate' => '2027-01-09', 'sessionTime' => '',
+    'notes' => '', 'groups' => ['Visitors'], 'counts' => ['2'], 'ownWho' => ['members' => '3', 'leaders' => '4', 'helpers' => '5'],
+];
+$post($f);
+$rtOwn = $lastSession('ownCls');
+$setSplit('ownCls', 0);
+$edit = $editPage($rtOwn);
+check('L5 the class\'s own session still draws its three boxes after the split goes off', [
+    str_contains($edit, 'name="ownWho[members]"'), str_contains($edit, 'name="ownWho[helpers]"'),
+], [true, true]);
+$r = $sendBack($rtOwn, 'own note');
+check('L5 saved, and 3 / 4 / 5 plus Visitors 2 are all still there', [$r['status'], $counts($rtOwn)], [302, ['|members' => 3, '|leaders' => 4, '|helpers' => 5, '|' => 2]]);
+// ...and one made while the split is off draws no such boxes.
+$other = $http('GET', '/attendance/record')['body'];
+check('L5 a NEW record for that class has no by-who boxes while the split is off', str_contains($other, 'name="ownWho[members]"'), false);
+$setSplit('ownCls', 1);
+// 6. Primary recorded as 11 with split on, Kindergarten 4/5/6 with split off: a record made in
+//    the other shape from the start (the API makes one: it accepts what the class allows today).
+$setSplit('kinder', 0);
+$r = $post($f = [
+    'action' => 'create', 'serviceTypeID' => (string) $T['ss'], 'sessionDate' => '2027-01-16', 'sessionTime' => '10:00', 'notes' => '',
+    'groups' => [], 'counts' => [], 'classCount' => [(string) $T['kinder'] => '15'],
+]);
+$rtK = $lastSession('ss');
+$setSplit('kinder', 1);
+$r = $sendBack($rtK, 'plain then split on');
+check('L6 Kindergarten recorded as 15, split now on: 15 is kept', [$r['status'], $counts($rtK)], [302, ['kinder|' => 15]]);
+
+echo "L7. A save that never sent a count the record holds is refused, not applied\n";
+$fields = $serialiseForm($editPage($rt1));
+unset($fields['classCount'][(string) $T['youth']]);
+$fields['notes'] = 'should not be saved';
+$r = $http('POST', '/attendance/record/save', $fields);
+check('L7 refused, and nothing changed', [$r['status'], $counts($rt1)], [302, $want1]);
+check('L7 a plain sentence says why, and what was typed is kept', [
+    str_contains($flash(), 'did not send back'),
+    (string) ($db->query("SELECT notes FROM tblAttendanceSessions WHERE sessionID = {$rt1}")->fetch_row()[0] ?? ''),
+], [true, 'both switched']);
+// An EMPTY box is a choice and is still allowed (it removes that one line).
+$fields = $serialiseForm($editPage($rt1));
+$fields['classCount'][(string) $T['youth']] = '';
+$r = $http('POST', '/attendance/record/save', $fields);
+$afterEmpty = $counts($rt1);
+check('L7 an emptied box still removes only that class', [isset($afterEmpty['youth|']), count($afterEmpty)], [false, 6]);
+
+echo "L8. The API accepts a session's own stored lines after the split went off\n";
+$setSplit('kinder', 1);
+$apiToken = $tokenOn($http('GET', '/')['body']);
+$r = $api('/api/attendance/create', ['serviceTypeID' => $T['ss'], 'sessionDate' => '2027-01-23', 'counts' => [
+    ['classTypeID' => $T['kinder'], 'who' => 'members', 'headcount' => 4],
+    ['classTypeID' => $T['kinder'], 'who' => 'leaders', 'headcount' => 5],
+    ['classTypeID' => $T['primary'], 'headcount' => 8],
+]]);
+$apiRt = $lastSession('ss');
+check('L8 made while the split was on', [$r['status'], $counts($apiRt)], [201, ['kinder|members' => 4, 'kinder|leaders' => 5, 'primary|' => 8]]);
+$setSplit('kinder', 0);
+$r = $api('/api/attendance/update?id=' . $apiRt, ['notes' => 'n', 'counts' => [
+    ['classTypeID' => $T['kinder'], 'who' => 'members', 'headcount' => 4],
+    ['classTypeID' => $T['kinder'], 'who' => 'leaders', 'headcount' => 6],
+    ['classTypeID' => $T['primary'], 'headcount' => 8],
+]]);
+check('L8 sending its own lines back after the split went off is accepted (not 422), and a changed number lands', [$r['status'], $counts($apiRt)], [200, ['kinder|members' => 4, 'kinder|leaders' => 6, 'primary|' => 8]]);
+$r = $api('/api/attendance/update?id=' . $apiRt, ['counts' => [
+    ['classTypeID' => $T['kinder'], 'who' => 'helpers', 'headcount' => 1],
+]]);
+check('L8 ...but a NEW by-who line for that class is still refused while the split is off', [$r['status'], $counts($apiRt)], [422, ['kinder|members' => 4, 'kinder|leaders' => 6, 'primary|' => 8]]);
+$r = $api('/api/attendance/create', ['serviceTypeID' => $T['ss'], 'sessionDate' => '2027-01-30', 'counts' => [['classTypeID' => $T['kinder'], 'who' => 'members', 'headcount' => 1]]]);
+check('L8 ...and a new session cannot start by who either', $r['status'], 422);
+$setSplit('kinder', 1);
+
+echo "M. \"Record anyway\" always gets there, even when both warnings apply (finding 2)\n";
+$post($base('2027-02-06'));                         // the service itself
+$f = ['action' => 'create', 'serviceTypeID' => (string) $T['adult'], 'sessionDate' => '2027-02-06', 'sessionTime' => '', 'notes' => '', 'groups' => ['Adults'], 'counts' => ['30']];
+$n = $allSessions();
+$presses = 0;
+$post($f);                                          // first warning (class and its service)
+for ($i = 0; $i < 5; $i++) {
+    $pg = $http('GET', '/attendance/record')['body'];
+    if (preg_match('/name="duplicateOf" value="([^"]*)"/', $pg, $mm) !== 1) {
+        break;
+    }
+    $f['confirmDuplicate'] = '1';
+    $f['duplicateOf'] = html_entity_decode($mm[1], ENT_QUOTES, 'UTF-8');
+    $post($f);
+    $presses++;
+}
+check('M1 a class session with its service on the date: saved after confirming', [$allSessions(), $presses], [$n + 1, 1]);
+// Now a SECOND session of that class with the same (no) time: both warnings apply.
+unset($f['confirmDuplicate'], $f['duplicateOf']);
+$f['counts'] = ['31'];
+$n = $allSessions();
+$post($f);
+$presses = 0;
+for ($i = 0; $i < 6; $i++) {
+    $pg = $http('GET', '/attendance/record')['body'];
+    if (preg_match('/name="duplicateOf" value="([^"]*)"/', $pg, $mm) !== 1) {
+        break;
+    }
+    $f['confirmDuplicate'] = '1';
+    $f['duplicateOf'] = html_entity_decode($mm[1], ENT_QUOTES, 'UTF-8');
+    $post($f);
+    $presses++;
+}
+check('M2 both warnings apply: it is saved within two presses of "Record anyway"', [$allSessions(), $presses <= 2], [$n + 1, true]);
+// A confirmation given for ANOTHER date does not carry over.
+$post($base('2027-02-13'));                         // the service on ANOTHER date
+$g = $f;
+$g['sessionDate'] = '2027-02-13';
+$n = $allSessions();
+$post($g);
+check('M3 a confirmation given for one date is not good for another (it still asks)', [$allSessions(), str_contains($flash(), 'Nothing has been saved yet')], [$n, true]);
+
+echo "N. A plain line with no class needs its own name, on the page and the API alike (finding 3)\n";
+$apiToken = $tokenOn($http('GET', '/')['body']);
+$n = $allSessions();
+foreach ([
+    'classTypeID 0 with no name' => ['classTypeID' => 0, 'headcount' => 5],
+    'classTypeID "0" with no name' => ['classTypeID' => '0', 'headcount' => 5],
+    'classTypeID 0 with a 150-letter name' => ['classTypeID' => 0, 'groupLabel' => str_repeat('a', 150), 'headcount' => 5],
+] as $what => $line) {
+    $r = $api('/api/attendance/create', ['serviceTypeID' => $T['plain'], 'sessionDate' => '2027-03-06', 'counts' => [$line]]);
+    check("N create, {$what}: 422 and nothing stored", [$r['status'], $allSessions()], [422, $n]);
+}
+$r = $api('/api/attendance/update?id=' . $pl, ['counts' => [['classTypeID' => 0, 'headcount' => 5]]]);
+check('N update with classTypeID 0 and no name: 422, the session is untouched', [$r['status'], $counts($pl)], [422, ['|' => 41]]);
+$r = $api('/api/attendance/update?id=' . $pl, ['counts' => [['classTypeID' => 0, 'groupLabel' => str_repeat('b', 150), 'headcount' => 5]]]);
+check('N update with classTypeID 0 and a 150-letter name: 422, not 500', [$r['status'], $counts($pl)], [422, ['|' => 41]]);
+
+echo "O. \"Copy from last\" uses the latest session that HAS typed groups (finding 7)\n";
+$post([
+    'action' => 'create', 'serviceTypeID' => (string) $T['ss'], 'sessionDate' => '2030-01-05', 'sessionTime' => '10:00', 'notes' => '',
+    'groups' => [], 'counts' => [], 'classCount' => [(string) $T['youth'] => '9'],
+]);
+$onlyClasses = $lastSession('ss');
+check('O0 the latest session of the service holds class counts only', array_keys($counts($onlyClasses)), ['youth|']);
+$page = $http('GET', '/attendance/record?copyFrom=last&serviceTypeID=' . $T['ss'])['body'];
+preg_match_all('/name="groups\[\]"[^>]*?value="([^"]*)"/s', $page, $m);
+check('O1 the typed groups of the latest session that has some are copied', $m[1], ['Visitors']);
+check('O1 and no false "no previous session" is shown', str_contains(html_entity_decode(strip_tags($page), ENT_QUOTES, 'UTF-8'), 'No previous session'), false);
+$db->query("DELETE FROM tblAttendanceCounts WHERE sessionID = {$onlyClasses}");
+$db->query("DELETE FROM tblAttendanceSessions WHERE sessionID = {$onlyClasses}");
 
 echo "K. Planted faults: each must turn its check red, then be put back byte for byte\n";
 $plants = [

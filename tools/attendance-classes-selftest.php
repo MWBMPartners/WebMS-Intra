@@ -515,7 +515,7 @@ if ($isPlantRun === false) {
         ['the loop guard on ancestors', 'isset($seen[$next]) === false && count($chain)', 'count($chain)', 'H01'],
         ['matching by exact name', "'/[^\\p{L}\\p{N}]+/u'", "'/[^\\p{L}\\p{N} \\-]+/u'", 'C01'],
         ['ignoring switched-off defaults', "\$map[\$id]['typeSlug']) === true) {", "\$map[\$id]['typeSlug']) === true && \$map[\$id]['isActive'] === true) {", 'J12'],
-        ['the who-needs-a-split rule', "if (\$map[\$classId]['splitWho'] === false) {", 'if (false) {', 'E10'],
+        ['the who-needs-a-split rule', "if (\$map[\$classId]['splitWho'] === false && isset(\$shapeOnRecord[\$classId . '|' . \$rawWho]) === false) {", 'if (false) {', 'E10'],
         ['the moved-type rule', 'self::isUsed($db, $siteId, $typeId, $map) === true', 'false', 'F14'],
         ['rolling up by the session type only', 'COALESCE(`{$c}`.`classTypeID`, ', 'COALESCE(NULL, ', 'G02'],
         ['the depth limit', "if (\$above + \$height > self::TREE_DEPTH) {", 'if (false) {', 'F11'],
