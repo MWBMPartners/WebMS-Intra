@@ -501,7 +501,17 @@ check('M4 another member gets the same 404 an unknown file gets', [$asWho($other
 check('M5 the manager of ANOTHER board gets 404', $asWho($mgrB, $pending), 404);
 check('M6 a signed-out visitor gets 404', $asWho(null, $pending), 404);
 check('M7 a member of another organisation does not get it', $asWho($foreign, $pending) === 200, false);
-check('M8 an approved (not pending) picture is open to a signed-out visitor', $asWho(null, $approved), 200);
+// D-285: approved is no longer "open to anybody who has the name". A signed-out visitor now gets the same 404; the file's
+// own notice's SHARE LINK (a token in the address) opens it again. (Who may fetch what is tested in full by
+// tools/noticeboard-media-access-selftest.php.)
+check('M8 an approved (not pending) picture is NOT open to a signed-out visitor any more (404)', $asWho(null, $approved), 404);
+$shareTok = bin2hex(random_bytes(24));
+$q("UPDATE tblNoticeboardPosters SET mediaShareToken = '{$shareTok}', mediaType = 'image', mediaUrl = '/noticeboard/media?f={$approved}' WHERE posterID = {$sugM}");
+@unlink($jar);
+check('M8b ...but with that notice\'s share link it is open to a signed-out visitor', $http('GET', '/noticeboard/media?f=' . $approved . '&token=' . $shareTok)['status'], 200);
+$q("UPDATE tblNoticeboardPosters SET mediaUrl = '/noticeboard/media?f={$pending}' WHERE posterID = {$sugM}");
+check('M8c ...and a link on a notice that names a PENDING file does not open that file', $http('GET', '/noticeboard/media?f=' . $pending . '&token=' . $shareTok)['status'], 404);
+$q("UPDATE tblNoticeboardPosters SET mediaShareToken = NULL WHERE posterID = {$sugM}");
 
 // ===== P. The four pages =====
 echo "P. The pages and their rules\n";

@@ -296,6 +296,7 @@ noticeboard-event-send|tools/noticeboard-event-send-selftest.php|selftest_nbevse
 noticeboard-suggest|tools/noticeboard-suggest-selftest.php|selftest_nbsuggest|
 noticeboard-alerts|tools/noticeboard-alerts-selftest.php|selftest_nbalerts|
 noticeboard-b4-fixes|tools/noticeboard-b4-fixes-selftest.php|selftest_nbb4fix|
+noticeboard-media-access|tools/noticeboard-media-access-selftest.php|selftest_nbmedia|
 noticeboard-b4-alerts-fixes|tools/noticeboard-b4-alerts-fixes-selftest.php|selftest_nbb4alerts|
 video-metadata|tools/video-metadata-selftest.php||
 noticeboard-b6|tools/noticeboard-b6-selftest.php|selftest_b6|
