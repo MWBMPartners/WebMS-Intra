@@ -207,6 +207,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             $lockedKey = $lookup->get_result()->fetch_assoc();
             $lookup->close();
         }
+        // 🔐 D-289: removing a backup setting changes the schedule or the off-site destination too, so it asks for the
+        //    same recent sign-in as the backup pages (SelfServicePassword::isBackupSettingKey()).
+        if ($lockedKey !== null
+            && \Portal\Core\SelfServicePassword::isBackupSettingKey((string) $lockedKey['settingKey']) === true
+            && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+        ) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a backup setting and needs a recent sign-in',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been deleted.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
         // 🔑 #836: asked of GivingRetention::lockedInGeneralEditor(), the same
         //    method the save handler asks, rather than a copy of its prefix
         //    test kept here. `false` for "the installation's row" on purpose:
@@ -287,6 +303,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
                 $_SESSION['user_id'] ?? null
             );
             $_SESSION['flash_msg']  = \Portal\Core\Currency::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
+        // ⛪ The denomination and day of worship (D-294): deleting the row here
+        //    would skip the page that explains nothing already added is removed.
+        if ($lockedKey !== null && \Portal\Core\Denominations::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is changed only at Admin, Settings, Denomination',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\Denominations::LOCKED_MESSAGE;
             $_SESSION['flash_type'] = 'danger';
             header('Location: ' . Site::url('settings'));
             exit();
@@ -1147,6 +1176,8 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     $countryLocked    = \Portal\Core\Countries::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the exchange-rate switch (#993), changed on its own page.
                                     $exchangeRatesLocked = \Portal\Core\ExchangeRates::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🔒 And the denomination and day of worship (D-294), changed on their own page.
+                                    $denominationLocked = \Portal\Core\Denominations::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the two sign-in group settings, changed on the Sign-in groups page.
                                     $ssoGroupsLocked = \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: ONE answer each to "is Edit offered" and "is Delete
@@ -1181,7 +1212,7 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
                                         || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
-                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
+                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $denominationLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
                                     <?php if ($editLocked === true): ?>
@@ -1255,6 +1286,8 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     <?php elseif ($exchangeRatesLocked === true): ?>
                                         <?php /* #993: the switch is the installation's, a global administrator's, set on the rates page. */ ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Exchange rates</a>
+                                    <?php elseif ($denominationLocked === true): ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/settings/denomination'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Settings, Denomination</a>
                                     <?php elseif ($ssoGroupsLocked === true): ?>
                                         <?php /* Each organisation's own choice, set on the Sign-in groups page. */ ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Sign-in groups</a>

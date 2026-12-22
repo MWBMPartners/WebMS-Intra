@@ -13778,3 +13778,12 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('510_attendance_report_formats.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 511_denomination_page.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/denomination',      'admin/settings/denomination/index.php', 1),
+    ('admin/settings/denomination/save', 'admin/settings/denomination/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('511_denomination_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

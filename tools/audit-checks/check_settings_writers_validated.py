@@ -27,6 +27,7 @@ NOT_TYPED = 'records a value the portal works out itself; nobody types it'
 EXEMPT = {
     '_core/NoticeboardEvents.php': 'its four settings are each checked against a fixed list inside the class before they are written (#1257, PE)',
     '_core/NoticeboardSuggestions.php': 'its two settings are each checked against a fixed list of words inside the class before they are written (#1257, B4)',
+    '_core/Denominations.php': 'its two settings (the denomination word and the day of worship) are each checked against a fixed list inside the class before they are written (D-294); never seeded, never typed',
     '_core/NoticeboardAlerts.php': 'its two settings are each checked against a fixed list inside the class before they are written (#1257, B4)',
     '_apps/admin/ai-assist/save.php': OWN_FORM,
     '_apps/admin/apps/index.php': 'only switches apps on and off, in each app\'s own spelling',

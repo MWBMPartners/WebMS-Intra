@@ -320,6 +320,7 @@ attendance-report-figures|tools/attendance-report-figures-selftest.php|selftest_
 attendance-report-page|tools/attendance-report-selftest.php|selftest_attrpage|SELFTEST_WEB_PORT=9693
 attendance-report-pdf|tools/attendance-report-pdf-selftest.php|selftest_attpdf|SELFTEST_WEB_PORT=9151
 attendance-report-formats|tools/attendance-report-formats-selftest.php|selftest_attformats|SELFTEST_WEB_PORT=9186
+denominations|tools/denominations-selftest.php|selftest_denominations|SELFTEST_WEB_PORT=9201
 offboarding-return|tools/offboarding-return-selftest.php|selftest_obreturn|SELFTEST_WEB_PORT=9172
 event-place-map|tools/event-place-map-selftest.php|selftest_eventplace|
 invite-roles|tools/invite-roles-selftest.php|selftest_inviteroles|SELFTEST_WEB_PORT=9164
