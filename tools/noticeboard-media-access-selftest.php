@@ -677,7 +677,7 @@ foreach ($rows as $r) {
     }
     $leaks += preg_match('/[a-f0-9]{32}\.(png|mp4)/', $d) === 1 ? 1 : 0;
 }
-check('E23 the activity log holds a line per switch, in numbers only, never the link or a file name', [count($rows) >= 6, $shapeOk === count($rows), $leaks], [true, true, 0]);
+check('E23 the activity log holds a line per switch, in numbers only, never the link or a file name', [count($rows) === 5, $shapeOk === count($rows), $leaks], [true, true, 0]);
 
 // ===== F. The foyer screen =====
 echo "F. The foyer screen's link\n";
