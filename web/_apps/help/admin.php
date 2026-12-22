@@ -81,6 +81,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     'admin-branding' => 'Name, colours and logos',
     'admin-sign-in' => 'Signing in and accounts',
     'admin-integrations' => 'E-mail, Teams, Zoom and document links',
+    'uk-services' => 'UK government services: bank holidays, GOV.UK and Ordnance Survey',
     'admin-api-and-alerts' => 'API, webhooks, push and texts',
     'admin-safety' => 'Health, backups, upgrades and emergency shutdown',
     'admin-privacy' => 'Privacy, retention and erasure',

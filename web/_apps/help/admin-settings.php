@@ -198,7 +198,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">13</span>
-            <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/geocoding'), ENT_QUOTES, 'UTF-8'); ?>">Geocoding, and the Ordnance Survey key</a></strong><p class="mb-0 small text-secondary">Where address look-ups go, and a place to keep an Ordnance Survey key (your own, or the installation's). A key is never shown again once saved. Public holidays do not use the key yet; it is kept for a place look-up that is not built.</p></div>
+            <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/geocoding'), ENT_QUOTES, 'UTF-8'); ?>">Geocoding, and the Ordnance Survey key</a></strong><p class="mb-0 small text-secondary">Where address look-ups go, and a place to keep an Ordnance Survey key (your own, or the installation's). A key is never shown again once saved. The UK government services page uses it for the Ordnance Survey postcode look-ups (see the UK Government Services guide).</p></div>
         </div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>

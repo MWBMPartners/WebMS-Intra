@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### UK government services: the help guide and the words (22 December 2026; D-291, D-292; package U4)
+
+- **New guide `help/uk-services`** (migration 516, protected route, in `full_schema.sql` too): what the three families do, that everything is off until chosen, the Ordnance Survey key and the paid look-up with its 20-a-day limit, how an installation withholds a service, the GOV.UK page in Documents, what is sent to whom, and that none of it has been tried against the real services. Listed in the Help index and the longer admin guide; linked from Connecting Other Services.
+- **Sentences corrected:** the Ordnance Survey key is no longer "used by nothing" (RELEASE-NOTES, FEATURES, the Settings help, `docs/INSTALL.md`). `docs/INSTALL.md` names the two hosts the server must reach, `www.gov.uk` and `api.os.uk`.
+- DEV_NOTES.md has the technical record. Codex has not reviewed this.
+
 ### Public holidays: tests over HTTP, wiring, words (22 December 2026; D-288, D-290; package P5)
 
 - **`tools/public-holidays-selftest.php`** drives the real administrator pages, the real importer and the real job page on a fresh database (who may press what, nothing pre-chosen, "Show me the dates" writes nothing, switch on, members only then everyone, an official source beating the general list, change of place, Check now with a renamed and a withdrawn date, bad answers that remove nothing, an answer holding one year, the scheduled job with its key, another organisation kept apart, hand-made events untouched, the ordinary edit form refused for a holiday calendar, the Ordnance Survey key box never filled in, the key and postcode found in no other table, the words claim only what was tested, emptied columns as after an old restore). Six planted faults are proved red and put back byte for byte.

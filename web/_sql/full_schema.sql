@@ -13915,3 +13915,11 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VAL
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('515_govuk_documents.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 516_help_uk_services.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/uk-services', 'help/uk-services.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('516_help_uk_services.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

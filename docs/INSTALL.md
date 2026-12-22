@@ -516,10 +516,23 @@ allow the portal to ask these hosts, over https, from the server (not from anybo
 - Any official calendar (`.ics`) address or data service an administrator types in: that host too.
 
 Nothing about a person is sent: only the request for the published list (for the general list it names the country
-and years). The portal's own Privacy page names these hosts and says the same. The Ordnance Survey key kept on
-Admin, Integrations, Geocoding is not used by public holidays yet, so `api.os.uk` is **not** contacted by anything in
-this release. The daily check runs from the existing "import outside calendars" scheduled job; no new scheduled job
+and years). The portal's own Privacy page names these hosts and says the same. The Ordnance Survey look-ups that suggest a nation are described in the next section. The daily check runs from the existing "import outside calendars" scheduled job; no new scheduled job
 or key is needed.
+
+### UK government services: the web addresses your server must be able to reach
+
+Only if an administrator switches a service on at Admin, Integrations, UK government services. Your hosting must then
+allow the portal to ask these hosts, over https, from the server (not from anybody's browser):
+
+- `www.gov.uk` — the bank holidays list, GOV.UK search, and the details of one public GOV.UK page.
+- `api.os.uk` — Ordnance Survey's place-name service (free) and address service (paid, about 3p a request when this was
+  written: check Ordnance Survey's own page). Both need a key from Ordnance Survey, entered at Admin, Integrations, Geocoding.
+
+Nothing about a member is sent. `www.gov.uk` receives the request for the published list, the words an administrator
+typed in the search box, or the path of a public page; `api.os.uk` receives the organisation's postcode and the key,
+only when an administrator presses a button. Every service is off until an organisation's administrator switches it on,
+and whoever runs the installation can withhold any of them. None of this has yet been tried against the real
+services. The guide for administrators is Help, UK Government Services.
 
 ## What the installer leaves on the hosting account
 

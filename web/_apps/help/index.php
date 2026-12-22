@@ -126,6 +126,7 @@ $helpGroups = [
         ['admin-branding', 'Branding and Logos', 'fa-palette', 'danger', 'Your name, colour and logos, including dark-mode and moving logos.', []],
         ['admin-sign-in', 'Sign-in and Who Gets In', 'fa-right-to-bracket', 'danger', 'Password rules, two-step sign-in, Microsoft 365 and Google, roles from groups, directory sync.', []],
         ['admin-integrations', 'Connecting Other Services', 'fa-plug', 'danger', 'E-mail, Microsoft Teams, Zoom, chat alerts and links to SharePoint and Google Drive files.', []],
+        ['uk-services', 'UK Government Services', 'fa-landmark', 'danger', 'Bank holidays, GOV.UK pages and Ordnance Survey postcode look-ups: what each does, what it costs and what it sends.', []],
         ['admin-api-and-alerts', 'API, Webhooks and Notifications', 'fa-code', 'danger', 'API keys and documentation, webhooks, phone notifications and text messages.', []],
         ['admin-safety', 'Keeping the Portal Safe', 'fa-life-ring', 'danger', 'Backups, upgrades, scheduled jobs, health pages and the emergency shutdown button.', []],
         ['admin-privacy', 'Privacy, Keeping Data and Erasure', 'fa-user-shield', 'danger', 'How long things are kept, erasure requests, outside companies and your Privacy page.', []],

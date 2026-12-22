@@ -2484,8 +2484,14 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Admin, Calendar, Outside calendars, Public holidays: an administrator chooses the place (the portal suggests one from the organisation's country and postcode and chooses nothing for them), the source, and who sees the dates (members only, or everyone). "Show me the dates" reads the list and saves nothing; "Switch on" makes one holiday calendar for the organisation and checks at once; the daily outside-calendar job keeps it up to date. Check now, Change, Pause and Switch off and delete are on the page.
 - Sources: the UK government's bank holidays list (England and Wales, Scotland or Northern Ireland) is built in and always chosen first for the UK; an official calendar (.ics) address or a data service an administrator describes; a general list (OpenHolidays, only the countries it names) only where no official source is built in and the administrator ticks "I know of none".
 - A bad, cut, empty or failed answer removes nothing; a year the source does not hold keeps what it had. The event page of a holiday shows a "Public holiday" badge and takes no answers.
-- Admin, Integrations, Geocoding keeps an optional Ordnance Survey key (own, or the installation's), sealed and never shown again. **Nothing uses it yet.**
+- Admin, Integrations, Geocoding keeps an optional Ordnance Survey key (own, or the installation's), sealed and never shown again. It is used by the Ordnance Survey look-ups below.
 - Tested on hand-made examples of each list's published shape; the real services were never called when this was built.
+
+## UK government services (D-291, D-292)
+- Admin, Integrations, UK government services: one page for the bank holidays list, GOV.UK search, GOV.UK page details and the two Ordnance Survey postcode look-ups (place names free, addresses paid). Everything is off until an organisation's administrator switches it on; whoever runs the installation can withhold any service from every organisation (the stricter choice wins). The page lists the other services in the three families with the plain reason none is offered.
+- None is sent a member's details. The two Ordnance Survey services are sent the organisation's postcode (a home's, if the organisation is run from one) and the key, only when somebody presses a button. The paid look-up uses only the organisation's own key unless the installation shares its key, and is asked at most 20 times a day for each organisation.
+- Documents: "Add a GOV.UK page" searches GOV.UK and saves a page as a link that keeps when GOV.UK last changed it; "Check for changes" says if it changed, was withdrawn or is gone. Nothing is checked by itself.
+- Help, UK Government Services explains all of it for administrators. Tested on hand-made answers and a stand-in server; the real services were never called when this was built.
 
 ## Whole-portal review features (#1263)
 - Forms keep what was typed after a refusal (prayer, task, event suggestion); locked browser drafts on three forms; "unsaved changes" question.

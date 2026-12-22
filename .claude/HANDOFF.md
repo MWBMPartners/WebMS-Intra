@@ -2,13 +2,13 @@
 
 ## Where things are
 - Branch `feat/settings-delegation` (PR #1244 into `alpha`, version 1.5.0). Nothing from this branch has been through Codex, a real-browser run on the finished pages, or the five-engine migration harness.
-- **Attendance reports (D-296, D-297, issue #1270) are built in six packages R-1 to R-6** (figures and storage, local Chart.js, the page and spreadsheet, the PDF, the format designer, words and wiring). Record: DEV_NOTES.md, "Attendance reports: charts, PDF and report formats"; help page `/help/attendance`.
-- **Stay signed in (D-286, D-289)** is built (P1-P4). **Linked files (D-253, D-254)** is built.
+- **UK government services (D-291, D-292) are built in four packages U1 to U4** (library, class and page, a GOV.UK page in Documents, words). Guide: `/help/uk-services`; record: DEV_NOTES.md, "UK government services". **Never tried against the real services** (Gate 0 open); a check round on U1/U2 was fixing findings when U4 landed.
+- **Attendance reports (D-296, D-297, #1270)** are built (R-1 to R-6); **Stay signed in (D-286, D-289)** and **Linked files (D-253, D-254)** are built.
 
 ## Next, in this order
-1. Attendance report PDF control (format picker, chosen dates via `useDates=1`, Try it) is built; see .claude-work/notes-rep-pdfctl.md.
-2. Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow with a database on every engine before building the zip (migration 510 was only replayed on MariaDB 10.11).
-3. When every check on #1244 is green: `gh pr ready 1244`, squash-merge with `--match-head-commit`. Alpha PRs stay draft until green. Build the pilot zip as a **live**-channel package (`bash tools/package/build.sh <commit> live <empty-dir>`).
+1. Gate 0 for the UK services: somebody with network access saves one real answer per service into `tools/fixtures/ukgov/` and reads the terms.
+2. Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow on every engine before building the zip (migrations 514 to 516 were not replayed there).
+3. When every check on #1244 is green: `gh pr ready 1244`, squash-merge with `--match-head-commit`. Build the pilot zip as a **live**-channel package (`bash tools/package/build.sh <commit> live <empty-dir>`).
 4. Open from earlier work: #1241, #1243, #1245, #1246 (high), #1195, #1194, #1224, #1226, #1227, deploy alignment #1230.
 
 ## Worth knowing
