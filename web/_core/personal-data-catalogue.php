@@ -2275,6 +2275,20 @@ return [
                     . ' goes',
         'columns'  => ['createdByID'],
     ],
+    'tblAttendanceReportFormats' => [
+        'decision' => 'unlink',
+        'reason'   => 'Only records who last changed this. Deleting the row would'
+                    . ' destroy the organisation\'s own report design because a'
+                    . ' departed administrator saved it. The design stays; the name'
+                    . ' goes',
+        'columns'  => ['updatedByID'],
+    ],
+    'tblAttendanceReportFormatVersions' => [
+        'decision' => 'unlink',
+        'reason'   => 'Only records who saved this earlier version. The design stays'
+                    . ' so it can be used again; the name goes',
+        'columns'  => ['updatedByID'],
+    ],
     'tblReportDefinitions' => [
         'decision' => 'unlink',
         'reason'   => 'Only records who created or last changed this. Deleting the'

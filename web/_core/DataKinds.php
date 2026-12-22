@@ -170,6 +170,8 @@ final class DataKinds
         'tblRecording'                   => 'Recordings you uploaded or presented',
         'tblRecordingNote'               => 'Notes on recordings that you wrote',
         'tblRecordingPlay'               => 'Recordings you played',
+        'tblAttendanceReportFormats'     => 'Attendance report designs you changed',
+        'tblAttendanceReportFormatVersions' => 'Earlier versions of attendance report designs you saved',
         'tblReportDefinitions'           => 'Reports you created or changed',
         'tblResourceBooking'             => 'Room and resource bookings you made',
         'tblRestoreHeldRows'             => 'Sign-in codes and settings kept aside during a backup restore',

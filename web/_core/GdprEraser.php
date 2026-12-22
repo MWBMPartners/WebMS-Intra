@@ -942,6 +942,8 @@ class GdprEraser
             // one this replaced matched on `createdByID` and emptied
             // `updatedByID` only on those rows, so a report somebody else
             // created and this person last changed kept their number.
+            ['table' => 'tblAttendanceReportFormats', 'userCol' => 'updatedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'attendance report formats retained (the organisation\'s own design, not personal data); who last saved it is detached'],
+            ['table' => 'tblAttendanceReportFormatVersions', 'userCol' => 'updatedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'earlier versions of attendance report formats retained so one can be used again; who saved it is detached'],
             ['table' => 'tblReportDefinitions', 'userCol' => 'createdByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'saved report definitions retained (metadata, not personal data); authorship attribution detached'],
             ['table' => 'tblReportDefinitions', 'userCol' => 'updatedByID', 'action' => 'anonymise', 'nullCols' => [], 'reason' => 'saved report definitions retained (metadata, not personal data); who last changed it is detached'],
             // 👥 Small Groups (#150). The membership row is the subject's

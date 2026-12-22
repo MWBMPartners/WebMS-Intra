@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "attendance-report-format.schema.json",
+  "$comment": "The saved shape of an attendance report format (D-297). AttendanceReportFormats::validate() is what runs; tools/attendance-report-figures-selftest.php compares its lists with this file. Never put SQL or a file path in a format.",
+  "title": "Attendance report format",
+  "description": "The design of one attendance report PDF: known words and bounded numbers only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "sections"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "description": "The report's title."
+    },
+    "intro": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "A short introduction, plain text."
+    },
+    "paper": {
+      "type": "string",
+      "enum": [
+        "A4",
+        "Letter"
+      ],
+      "description": "Paper size."
+    },
+    "orientation": {
+      "type": "string",
+      "enum": [
+        "portrait",
+        "landscape"
+      ],
+      "description": "Which way up the page is."
+    },
+    "logo": {
+      "type": "boolean",
+      "description": "Whether to print the organisation's own logo."
+    },
+    "dates": {
+      "type": "string",
+      "enum": [
+        "as-asked",
+        "this-month",
+        "last-month",
+        "this-year",
+        "last-year",
+        "last-12-months"
+      ],
+      "description": "The usual dates; as-asked uses the dates the person chose."
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "description": "The sections, in order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One section of the report.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "cards",
+              "chart-time",
+              "chart-type",
+              "tree",
+              "classes",
+              "age-groups",
+              "comparison",
+              "headcount-groups",
+              "headcount-list"
+            ],
+            "description": "What the section shows."
+          },
+          "heading": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The section's heading, plain text."
+          },
+          "chart": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "line",
+              "area",
+              "stacked",
+              "pie",
+              "doughnut"
+            ],
+            "description": "The kind of chart, for sections that draw one."
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "month",
+              "week",
+              "year"
+            ],
+            "description": "What a chart over time has a bar for."
+          },
+          "split": {
+            "type": "string",
+            "enum": [
+              "none",
+              "type",
+              "class",
+              "age"
+            ],
+            "description": "What the headcount is split by."
+          },
+          "compare": {
+            "type": "string",
+            "enum": [
+              "none",
+              "previous",
+              "last-year"
+            ],
+            "description": "A second period to compare with."
+          }
+        }
+      }
+    }
+  }
+}
