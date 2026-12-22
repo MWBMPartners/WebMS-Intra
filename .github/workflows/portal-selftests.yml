@@ -178,6 +178,14 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/markdown-selftest.php
 
+      # 🇬🇧 The UK government services library (D-291): reads hand-made saved
+      #    answers through a pretend fetcher, plants faults in a copy and
+      #    demands each goes red, and runs its own stand-alone check. PHP only:
+      #    no database, no server, no outside network.
+      - name: UK government services library self-test
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/ukgov/tests/run.php
+
       - name: Newsletter block address self-test
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/newsletter-url-selftest.php

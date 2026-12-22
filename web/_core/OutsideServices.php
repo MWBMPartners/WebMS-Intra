@@ -836,6 +836,42 @@ final class OutsideServices
             'why'       => 'To fill the calendar with the days the nation or country has set as public holidays.',
             'hosts'     => ['www.gov.uk', 'openholidaysapi.org'],
         ],
+        // 🇬🇧 D-291, D-292: the UK government services (the library in
+        //    `web/_core/ukgov/`). Two entries, because they reach two different
+        //    companies and the second can carry an organisation's postcode.
+        //    None of it sends a member's details. Wording is for what an
+        //    administrator CAN switch on; nothing is contacted until one does.
+        'govUkInformation' => [
+            'name'      => 'UK government information (GOV.UK)',
+            'setUp'     => 'both',
+            'companies' => 'The UK government\'s GOV.UK website, if an administrator has switched one of these on: its published '
+                         . 'list of bank holidays, its search of GOV.UK pages, or the details it holds about one GOV.UK page.',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator has switched the service on and uses it: the bank holidays list about once a day, '
+                         . 'and a search or a page\'s details only when an administrator presses a button.',
+            'sends'     => 'Nothing about you or anybody else. The bank holidays list: only the request for the published file. '
+                         . 'A search: the words an administrator typed in the search box (the box says not to type anybody\'s name). '
+                         . 'A page\'s details: the address of a public GOV.UK page. Each request also carries this server\'s internet '
+                         . 'address and the product\'s name.',
+            'why'       => 'To fill the calendar with bank holidays, and to link a page of official guidance (such as Gift Aid) '
+                         . 'from the documents list.',
+            'hosts'     => ['www.gov.uk'],
+        ],
+        'ordnanceSurvey' => [
+            'name'      => 'Ordnance Survey postcode look-up',
+            'setUp'     => 'both',
+            'companies' => 'Ordnance Survey, the national mapping agency, if an administrator has switched on its place-name service '
+                         . '(free) or its address service (paid) and entered a key for it.',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator presses a button to suggest which nation the organisation is in, or to test the '
+                         . 'connection. Never in the background.',
+            'sends'     => 'The organisation\'s postcode and the key for the service, and nothing else. If the organisation is run from '
+                         . 'somebody\'s home, that is the postcode of that home. Never a member\'s address, a house number or a name. '
+                         . 'The test button sends a public example postcode instead. The request also carries this server\'s internet '
+                         . 'address and the product\'s name.',
+            'why'       => 'To suggest the nation an organisation is in, so that the right public holidays can be offered.',
+            'hosts'     => ['api.os.uk'],
+        ],
     ];
 
     /**

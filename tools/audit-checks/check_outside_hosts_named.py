@@ -621,9 +621,20 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/MailerGoogle.php': 1,
         '_core/OutsideServices.php': 2,
     },
+    # 🇬🇧 U1 (D-291): the UK government services library asks www.gov.uk in three
+    #    places and Ordnance Survey's api.os.uk in two. HolidaySources keeps its
+    #    own address until it is moved over to the library (a later package).
     'www.gov.uk': {
         '_core/HolidaySources.php': 1,
+        '_core/OutsideServices.php': 2,
+        '_core/ukgov/src/BankHolidays.php': 1,
+        '_core/ukgov/src/GovUkContent.php': 1,
+        '_core/ukgov/src/GovUkSearch.php': 1,
+    },
+    'api.os.uk': {
         '_core/OutsideServices.php': 1,
+        '_core/ukgov/src/OsNames.php': 1,
+        '_core/ukgov/src/OsPlaces.php': 1,
     },
     'www.gravatar.com': {
         '_core/OutsideServices.php': 2,
