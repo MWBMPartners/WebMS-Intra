@@ -533,9 +533,9 @@ if (AppRegistry::isEnabled('noticeboard') === true && AppRegistry::mayOpen('noti
 // 📌 Coming up on the noticeboard (#1257): the next three dated notices this member may see. The class asks
 //    the boards' own "who may see" and the one live rule; nothing is worked out here. Shown only where the
 //    Noticeboard app is on for this member.
-$comingUp = [];
+$noticesSoon = [];
 if (AppRegistry::isEnabled('noticeboard') === true && AppRegistry::mayOpen('noticeboard', 'noticeboard') === true) {
-    $comingUp = NoticeboardComingUp::forMember($mysqli, $userId, $siteId);
+    $noticesSoon = NoticeboardComingUp::forMember($mysqli, $userId, $siteId);
 }
 
 // 💬 What the last form said (an RSVP from this page comes back here).
@@ -902,12 +902,12 @@ if ($showFirstRun === true) {
 </section>
 <?php endif; ?>
 
-<?php if (count($comingUp) > 0): ?>
+<?php if (count($noticesSoon) > 0): ?>
 <!-- 📌 Coming up on the noticeboard (#1257) -->
 <section class="mb-4" aria-labelledby="portal-noticeboard-soon-heading" data-noticeboard-coming-up>
     <h2 class="h5 mb-2" id="portal-noticeboard-soon-heading"><i class="fa-solid fa-thumbtack me-2" aria-hidden="true"></i>Coming up on the noticeboard</h2>
     <ul class="list-group">
-    <?php foreach ($comingUp as $soon): ?>
+    <?php foreach ($noticesSoon as $soon): ?>
         <li class="list-group-item d-flex flex-wrap justify-content-between gap-2">
             <a class="text-break" href="<?php echo htmlspecialchars(Site::url('noticeboard') . '?board=' . (int) $soon['boardID'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($soon['title'], ENT_QUOTES, 'UTF-8'); ?></a>
             <span class="text-muted small"><?php echo htmlspecialchars($soon['when'], ENT_QUOTES, 'UTF-8'); ?></span>
