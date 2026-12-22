@@ -347,7 +347,9 @@ appended with its real date and a note that it was added later.
 | [D-289](289-stay-signed-in-details.md) | 2026-12-22 | D-289 · Stay signed in: no group-role sign-ins, and sensitive pages ask everybody to sign in again | in force |
 | [D-290](290-public-holidays-choices.md) | 2026-12-22 | D-290 · Public holidays: the fall-back list, data services, and the Ordnance Survey key | in force |
 | [D-291](291-uk-government-services-connection-area.md) | 2026-12-22 | D-291 · A reusable UK government services connection area, with ready-made connections | in force |
+| [D-292](292-uk-services-costs-and-public-bodies.md) | 2026-12-22 | D-292 · UK services: the free Ordnance Survey service first, and no public-body services yet | in force |
+| [D-293](293-adventist-organisation-master-list.md) | 2026-12-22 | D-293 · Seventh-day Adventist organisations: connect to the church's official organisation master list | in force |
 
-*291 decisions. This index is checked against the folder by
+*293 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
