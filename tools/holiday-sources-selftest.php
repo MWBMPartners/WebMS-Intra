@@ -315,6 +315,18 @@ hs_ok('A11e rubbish after the date is refused whole', $p['complete'] === false, 
 $p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => '2026-12-25', 'name' => 'Plain']]]), $mapSvc, new DateTimeZone('Pacific/Auckland'));
 hs_ok('A11f a plain date is never moved by the zone', ($p['entries'][0]['date'] ?? '') === '2026-12-25', hs_j($p));
 
+$midnights = [
+    ['2026-12-25T00:00:00Z', 'America/New_York'], ['2026-12-25T00:00:00.000Z', 'America/New_York'],
+    ['2026-12-25T00:00:00-03:00', 'America/Manaus'], ['2026-12-25T00:00:00+11:00', 'Australia/Perth'],
+    ['2026-12-25T00:00:00+01:00', 'Europe/London'], ['2026-12-25 00:00Z', 'America/New_York'],
+];
+foreach ($midnights as [$written, $zoneName]) {
+    $p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => $written, 'name' => 'Christmas']]]), $mapSvc, new DateTimeZone($zoneName));
+    hs_ok('A11g midnight written as ' . $written . ' keeps 25 December in ' . $zoneName . ' (R1)', ($p['entries'][0]['date'] ?? '') === '2026-12-25', hs_j($p));
+}
+$p = HolidaySources::parseDescribed((string) hs_j(['items' => [['at' => '2026-12-25T00:00:01Z', 'name' => 'Christmas']]]), $mapSvc, new DateTimeZone('America/New_York'));
+hs_ok('A11h one second past midnight is a real moment and IS moved (24 December in New York)', ($p['entries'][0]['date'] ?? '') === '2026-12-24', hs_j($p));
+
 // =============================================================================
 // PART B — the real importer
 // =============================================================================

@@ -443,11 +443,21 @@ final class HolidaySources
         if (preg_match('/^(\d{4}-\d{2}-\d{2})$/', $text, $m) === 1) {
             return self::isRealDay($m[1]) === true ? $m[1] : null;
         }
-        if (preg_match('/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d{1,6})?)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/', $text, $m) !== 1
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,6}))?)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/', $text, $m) !== 1
             || self::isRealDay($m[1]) === false) {
             return null;
         }
-        if (isset($m[5]) === false || $m[5] === '') {
+        if (isset($m[6]) === false || $m[6] === '') {
+            return $m[1];
+        }
+        // A holiday written as exactly midnight with a zone (`2026-12-25T00:00:00Z`, or
+        // midnight in the service's own offset) is a service writing a plain DATE the long
+        // way. Turning it into a moment moved it to the day before for every organisation
+        // west of that zone, so the day as WRITTEN is kept. Only other times are moved.
+        $isMidnight = ($m[2] === '00' && $m[3] === '00'
+            && in_array((string) ($m[4] ?? ''), ['', '00'], true) === true
+            && trim((string) ($m[5] ?? ''), '0') === '');
+        if ($isMidnight === true) {
             return $m[1];
         }
         try {
