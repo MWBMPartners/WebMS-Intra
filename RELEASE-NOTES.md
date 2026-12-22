@@ -54,6 +54,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Noticeboard: the whole board can be used from the keyboard. Cards are one stop for Tab and the arrow keys move between them; Enter or Space opens a notice; the opened notice, the sign-in, the editor and the "Discard this notice?" question take focus in, keep Tab inside while open, close with Escape and give focus back to what opened them. Chips and colour choices say whether they are chosen, and removals, results and the number of notices a search finds are read out by screen readers.
+- Noticeboard: the board's own words (buttons, labels, messages) now follow the reader's language, with a first Welsh translation. The Welsh has not yet been read by a Welsh speaker. Words a manager types, dates and the server's own error messages stay as they are.
 - Noticeboard: a calendar file or PDF taken from a notice is now counted once, not twice; repeating the same look within a minute from one sign-in is not counted again; looks at a test copy of the portal are not added to the live totals.
 - Noticeboard: a manager must now also tick before approving a member's video when the portal could not fully read it (it may hold a filming location), and the portal now reads the 3GPP place atom as well.
 - Noticeboard: every dated notice has an "Add to calendar" button that gives the portal's own calendar file; opened notices show a details strip (when, where, calendar, and Edit/Remove for managers); there is a search box and "Today" / "This week" chips with day badges.

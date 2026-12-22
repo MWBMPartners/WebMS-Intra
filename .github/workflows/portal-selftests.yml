@@ -2100,6 +2100,10 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nbcounts < web/_sql/full_schema.sql > /dev/null
           php tools/noticeboard-counts-selftest.php
 
+      - name: "Noticeboards: words and Welsh list (#1257)"
+        if: ${{ !cancelled() }}
+        run: php tools/noticeboard-words-selftest.php
+
       - name: "Noticeboards: calendar file and PDF of a notice (#1257, D-280)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:
