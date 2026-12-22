@@ -258,9 +258,41 @@ function ukRemoveWorld2(): void
 {
     q("DELETE FROM `tblSettings` WHERE `settingKey` LIKE 'ukgov.%' AND `siteID` IS NOT NULL");
     q("DELETE FROM `tblSettings` WHERE `settingKey` = 'ukgov.os.apiKey'");
-    q("UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingKey` LIKE 'ukgov.%' AND `siteID` IS NULL");
+    // The eleven installation rows exactly as shipped. A planted run that lets the general editor delete one
+    // (plant P8) must not leave it missing for the next run, so they are put back, not just set to 0 (check round 1, F8).
+    foreach (['bankHolidays', 'govUkSearch', 'govUkContent', 'osNames', 'osPlaces'] as $service) {
+        foreach (['withheld', 'enabled'] as $kind) {
+            q("INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`) VALUES (?, '0', 0, NULL) ON DUPLICATE KEY UPDATE `settingValue` = '0'", 's', ['ukgov.' . $service . '.' . $kind]);
+        }
+    }
+    q("INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`) VALUES ('ukgov.osPlaces.shareWithOrganisations', '0', 0, NULL) ON DUPLICATE KEY UPDATE `settingValue` = '0'");
     q("DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE 'ukgov:%'");
     q("DELETE FROM `tblActivityLogs` WHERE `activityType` LIKE 'UkService%' OR `activityType` LIKE 'OsKey%'");
+}
+
+/**
+ * Ask `UkGovServices::nationForPostcode()` for real, in a separate PHP program that uses the scratch copy's key file
+ * and points the fetcher at the stand-in. Returns "null", "ok:<nation>" or the outcome word (check round 1, F2).
+ */
+function ukNation(int $site, string $postcode): string
+{
+    global $HH, $creds, $stubPort;
+    $sep  = $HH['sep'];
+    $file = $HH['child'] . $sep . 'nation-' . bin2hex(random_bytes(3)) . '.php';
+    file_put_contents($file, "<?php\ndeclare(strict_types=1);\ndefine('PORTAL_ROOT', " . var_export($HH['child'] . $sep . 'web', true) . ");\n"
+        // SafeFetch names the portal in its User-Agent through Site::productName(); a program with no page around it has no Site, so a one-line stand-in gives it a name.
+        . "eval('namespace Portal\\\\Core; final class Site { public static function productName(): string { return \"WebMS\"; } }');\n"
+        . "require PORTAL_ROOT . '/_core/SafeFetch.php';\nrequire PORTAL_ROOT . '/_core/UkGovServices.php';\n"
+        . "mysqli_report(MYSQLI_REPORT_STRICT | MYSQLI_REPORT_ERROR);\n"
+        . '\\Portal\\Core\\SafeFetch::$testResolverOverride = ' . var_export(['ukgov.test' => ['ips' => ['127.0.0.1'], 'port' => $stubPort]], true) . ";\n"
+        . '\\Portal\\Core\\UkGovFetcher::$selfTestBases = ' . var_export(['www.gov.uk' => 'http://ukgov.test', 'api.os.uk' => 'http://ukgov.test'], true) . ";\n"
+        . '$db = new mysqli(' . var_export($creds['db_host'], true) . ', ' . var_export($creds['db_user'], true) . ', ' . var_export($creds['db_pass'], true) . ', ' . var_export($creds['db_name'], true) . ', ' . (int) $creds['db_port'] . ");\n"
+        . '$o = \\Portal\\Core\\UkGovServices::nationForPostcode($db, ' . $site . ', ' . var_export($postcode, true) . ");\n"
+        . "echo \$o === null ? 'null' : (\$o->ok === true ? 'ok:' . (string) (\$o->data['nation'] ?? '') : \$o->word);\n");
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d display_errors=1 ' . escapeshellarg($file) . ' 2>&1');
+    @unlink($file);
+
+    return trim($out);
 }
 
 /** Every check, label => [passed, detail]. Starts from a fresh state each time it runs. */
@@ -336,6 +368,10 @@ function ukChecks(bool $full = true): array
     $on('C05 the User-Agent says what it is for and names no web address', str_contains((string) ($logged['agent'] ?? ''), 'government service') === true && preg_match('#https?://|\.[a-z]{2,}/#i', (string) ($logged['agent'] ?? '')) !== 1, (string) ($logged['agent'] ?? ''));
     press('admin1', 'bankHolidays', 'disable');
     $on('C06 switching off writes 0 for that organisation', rowAt('ukgov.bankHolidays.enabled', 1) === '0' && stateOf('admin1', 'bankHolidays') === 'Off');
+    $offTry = count(svLog());
+    $offSaid = tryIt('admin1', 'bankHolidays');
+    $on('C06b Try it is refused while the service is switched off for this organisation, with the reason, and nothing is asked (the Geocoding page promises nothing goes to an outside company unless a service is on)',
+        count(svLog()) === $offTry && str_contains($offSaid, 'switched off for this organisation, so nothing was tried') === true, $offSaid);
     press('admin1', 'bankHolidays', 'enable');
     press('root', 'bankHolidays', 'withhold');
     $on('C07 the global administrator withholds it: the installation row is 1, and organisation 1 reads Withheld although its own row still says on',
@@ -544,6 +580,86 @@ function ukChecks(bool $full = true): array
     $on('G02 the editor\'s own page shows those rows with a link to this page, not an Edit button',
         str_contains(req($who['root']['jar'], 'GET', '/settings?topic=advanced')['body'], 'Changed at Admin, Integrations, UK government services') === true);
 
+
+    // ---- J. which nation is a postcode in (check round 1, F2: the method had no caller and no test) ----
+    $names = static function (string $postcode, string $country): string {
+        return (string) json_encode(['header' => ['query' => $postcode, 'format' => 'JSON', 'totalresults' => 1], 'results' => [['GAZETTEER_ENTRY' => [
+            'ID' => 'X1', 'NAME1' => $postcode, 'TYPE' => 'other', 'LOCAL_TYPE' => 'Postcode', 'COUNTRY' => $country]]]]);
+    };
+    $nat = static function (int $site, string $postcode): string {
+        return ukNation($site, $postcode);
+    };
+    $nreset = static function (): void {
+        ukRemoveWorld2(); // also puts back any installation row an earlier check's editor deleted (F8)
+        svReset();
+    };
+    $nreset();
+    svServe('search_names_v1_find', $names('SW1A 2AA', 'England'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    $on('J01 both Ordnance Survey services off: nothing answers (null), and nothing is asked', $nat(1, 'SW1A 2AA') === 'null' && svLog() === [], $nat(1, 'SW1A 2AA'));
+    q("INSERT INTO `tblSettings` (`settingKey`, `settingValue`, `isSensitive`, `siteID`) VALUES ('ukgov.osNames.enabled', '1', 0, 1), ('ukgov.osPlaces.enabled', '1', 0, 1)");
+    q("UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingKey` IN ('ukgov.osNames.withheld', 'ukgov.osPlaces.withheld') AND `siteID` IS NULL");
+    $on('J02 both switched on but both withheld by the installation: nothing answers (null), nothing asked, and the key is not even needed', $nat(1, 'SW1A 2AA') === 'null' && svLog() === []);
+    q("UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingKey` IN ('ukgov.osNames.withheld', 'ukgov.osPlaces.withheld') AND `siteID` IS NULL");
+    $on('J03 on with no key anywhere: "no-key", nothing asked', $nat(1, 'SW1A 2AA') === 'no-key' && svLog() === [], $nat(1, 'SW1A 2AA'));
+    keyAction('admin1', 'own', 'save', $KEY1);
+    q("UPDATE `tblSettings` SET `settingValue` = 'not-a-sealed-value' WHERE `settingKey` = 'ukgov.os.apiKey' AND `siteID` = 1");
+    keyAction('root', 'installation', 'save', $KEYI);
+    $on('J04 the organisation\'s own key is stored but cannot be opened: "no-key", nothing asked, and the installation\'s key is NOT used in its place', $nat(1, 'SW1A 2AA') === 'no-key' && svLog() === [], $nat(1, 'SW1A 2AA'));
+    q("DELETE FROM `tblSettings` WHERE `settingKey` = 'ukgov.os.apiKey' AND `siteID` = 1");
+    keyAction('admin1', 'own', 'save', $KEY1);
+    $on('J05 a postcode that is not a full UK postcode is "not-valid" and nothing is asked', $nat(1, 'not a postcode') === 'not-valid' && $nat(1, "SW1A 2AA&key=x") === 'not-valid' && svLog() === []);
+    $on('J06 England through Ordnance Survey Names (free): one request to Names, none to Places, one result', $nat(1, 'SW1A 2AA') === 'ok:england' && count(svLog('search_names_v1_find')) === 1 && svLog('search_places_v1_postcode') === [], $nat(1, 'SW1A 2AA'));
+    svReset();
+    svServe('search_names_v1_find', fixture('os-names-scotland'));
+    $on('J07 Scotland through Names', $nat(1, 'EH1 1YZ') === 'ok:scotland', $nat(1, 'EH1 1YZ'));
+    svServe('search_names_v1_find', $names('CF10 1AA', 'Wales'));
+    $on('J08 Wales through Names', $nat(1, 'CF10 1AA') === 'ok:wales');
+    svServe('search_names_v1_find', $names('BT1 1AA', 'Northern Ireland'));
+    $on('J09 Northern Ireland through Names', $nat(1, 'BT1 1AA') === 'ok:northern-ireland');
+    svReset();
+    svServe('search_names_v1_find', fixture('os-names-none'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    $used0 = (int) q("SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` = 'ukgov:osplaces:1'")[0]['n'];
+    $on('J10 Names knows nothing, so Places (paid) is asked once and answers England; the look-up is counted', $nat(1, 'SW1A 2AA') === 'ok:england' && count(svLog('search_places_v1_postcode')) === 1
+        && (int) q("SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` = 'ukgov:osplaces:1'")[0]['n'] === $used0 + 1, $nat(1, 'SW1A 2AA'));
+    svReset();
+    svServe('search_names_v1_find', '{"nope": 1}');
+    q("UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingKey` = 'ukgov.osPlaces.enabled' AND `siteID` = 1");
+    $on('J11 an answer it cannot read is "not-understood", never half used', $nat(1, 'SW1A 2AA') === 'not-understood');
+    svServe('search_names_v1_find', '', 401);
+    $on('J12 Ordnance Survey refusing the key gives "key-refused"', $nat(1, 'SW1A 2AA') === 'key-refused');
+    // The daily limit, with Names off so nothing else answers.
+    svReset();
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    q("UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingKey` = 'ukgov.osNames.enabled' AND `siteID` = 1");
+    q("UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingKey` = 'ukgov.osPlaces.enabled' AND `siteID` = 1");
+    q("DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE 'ukgov:%'");
+    $got = [];
+    for ($i = 0; $i < 21; $i++) {
+        $got[] = $nat(1, 'SW1A 2AA');
+    }
+    $on('J13 the twenty-first Places look-up of the day is refused ("too-many") with no request made: twenty reached the stand-in',
+        count(array_filter($got, static fn (string $g): bool => $g === 'ok:england')) === 20 && $got[20] === 'too-many' && count(svLog('search_places_v1_postcode')) === 20, implode(',', array_slice($got, 18)));
+    // Places alone, off: Names on, knows nothing → a plain answer, and Places is not asked.
+    // (The day's count is cleared first: with twenty used, nothing would reach Places and these two checks could not fail.)
+    q("DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE 'ukgov:%'");
+    svReset();
+    svServe('search_names_v1_find', fixture('os-names-none'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    q("UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingKey` = 'ukgov.osNames.enabled' AND `siteID` = 1");
+    q("UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingKey` = 'ukgov.osPlaces.enabled' AND `siteID` = 1");
+    $nat(1, 'SW1A 2AA');
+    $on('J14 with OS Places switched off, a postcode Names does not know never reaches Places', svLog('search_places_v1_postcode') === [] && count(svLog('search_names_v1_find')) === 1);
+    q("UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingKey` = 'ukgov.osPlaces.withheld' AND `siteID` IS NULL");
+    q("UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingKey` = 'ukgov.osPlaces.enabled' AND `siteID` = 1");
+    svReset();
+    svServe('search_names_v1_find', fixture('os-names-none'));
+    svServe('search_places_v1_postcode', fixture('os-places-england'));
+    $nat(1, 'SW1A 2AA');
+    $on('J15 OS Places withheld by the installation although the organisation switched it on: never asked', svLog('search_places_v1_postcode') === []);
+    $nreset();
+
     // ---- I. the words that changed ----
     $geo = req($who['admin1']['jar'], 'GET', '/admin/integrations/geocoding');
     $on('I01 the Geocoding page no longer says nothing uses a stored key; it says the UK services page does, and that only a postcode is sent when a button is pressed',
@@ -625,7 +741,7 @@ ukPlant('P3 an own key that cannot be opened falls back to the installation\'s',
 ukPlant('P4 OS Places uses the installation\'s key without being shared', '_core/UkGovServices.php',
     "if (\$service === 'osPlaces' && \$whose === OsKey::WHOSE_INSTALLATION && self::sharesKey(\$db) !== true) {", 'if (false) {', ['D07']);
 ukPlant('P5 the daily limit is dropped', '_core/UkGovServices.php',
-    'return RateLimiter::tooMany(self::placesBucket($siteId), self::OS_PLACES_PER_DAY, 86400);', 'return false;', ['D10']);
+    'if ($used >= $max) {', 'if (false) {', ['D10', 'J13']);
 ukPlant('P6 an organisation administrator may withhold', '_apps/admin/integrations/uk-services/save.php',
     "    if (App::isRootAdmin() === false) {\n        Logger::activity('UkServiceRefused', 'Refused: only a global administrator", "    if (false) {\n        Logger::activity('UkServiceRefused', 'Refused: only a global administrator", ['B06', 'B07']);
 ukPlant('P7 a redirect is followed for Ordnance Survey', '_core/UkGovFetcher.php',
@@ -637,8 +753,17 @@ ukPlant('P9 Try it tests with a service that is not built', '_core/UkGovServices
 ukPlant('P10 the key goes into the activity record', '_apps/admin/integrations/uk-services/test.php',
     "Logger::activity('UkServiceTried', \$logName . ': ' . \$result['word']);", "Logger::activity('UkServiceTried', \$logName . ': ' . \$result['word'] . ' ' . (string) (\\Portal\\Core\\OsKey::keyFor(\$mysqli, Site::id()) ?? ''));", ['F01']);
 ukPlant('P11 Try it works while the service is withheld', '_core/UkGovServices.php',
-    "if (\$withheld !== false) {", 'if ($withheld === null) {', ['C08']);
+    "if (\$why !== null) {\n            return ['ok' => false, 'word' => \$why, 'sentence' => match", "if (\$why !== null && \$why !== ConnectionSwitch::WHY_WITHHELD) {\n            return ['ok' => false, 'word' => \$why, 'sentence' => match", ['C08']);
 ukPlant('P12 the page prints the key owner\'s key', '_apps/admin/integrations/uk-services/index.php',
     "\$facts[] = ['Key', \$ownerWords[\$owner]];", "\$facts[] = ['Key', \$ownerWords[\$owner] . ' ' . (string) \\Portal\\Core\\OsKey::keyFor(\$db, \$siteId)];", ['F01']);
+
+ukPlant('P13 the daily limit is dropped from nationForPostcode() only', '_core/UkGovServices.php',
+    "if (self::takePlacesLook(\$db, \$siteId) !== true) {\n                return \$result ?? Outcome::failed(Outcome::TOO_MANY);", "if (false) {\n                return \$result ?? Outcome::failed(Outcome::TOO_MANY);", ['J13'], ['D10']);
+ukPlant('P14 nationForPostcode() ignores whether OS Places is on or withheld', '_core/UkGovServices.php',
+    "if (self::whyNotAllowed(\$db, \$siteId, 'osPlaces') === null) {", 'if (true) {', ['J14', 'J15']);
+ukPlant('P15 Try it works while the service is switched off', '_core/UkGovServices.php',
+    "if (\$why !== null) {\n            return ['ok' => false, 'word' => \$why, 'sentence' => match", "if (\$why !== null && \$why !== ConnectionSwitch::WHY_OFF) {\n            return ['ok' => false, 'word' => \$why, 'sentence' => match", ['C06b']);
+ukPlant('P16 nationForPostcode() uses the installation\'s key in place of an own key that cannot be opened', '_core/OsKey.php',
+    '$whose = self::WHOSE_PROBLEM;', '$whose = $inst === self::STORED ? self::WHOSE_INSTALLATION : self::WHOSE_PROBLEM;', ['J04']);
 
 hh_finish();

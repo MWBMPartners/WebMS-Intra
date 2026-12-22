@@ -102,7 +102,7 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
         <li>Turning on public holidays for the UK also switches the bank holidays service on, and says so. Switching that service
             off again pauses the checking of the UK list; the dates already copied stay, and both pages say why.</li>
         <li><strong>Try it</strong> on a card sends one test request and shows a sentence. It says first exactly what it will send:
-            a fixed public example postcode, never your organisation's. The result is not kept.</li>
+            a fixed public example postcode, never your organisation's. The result is not kept. It works only while that service is switched on for your organisation and not withheld, so nothing is sent to an outside company before you have chosen it.</li>
         <li>The page is for administrators. The parts that belong to whoever runs the installation (withholding, sharing a key)
             need a global administrator.</li>
     </ul>

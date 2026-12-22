@@ -219,6 +219,8 @@ function okChecks(): array
         'C05 a quote'                  => 'abc"def',
         'C06 a sign that would add to the address (&)' => 'abc&x=1',
         'C07 a slash'                  => 'abc/def',
+        'C12 a full stop (the library would never send it, so it must not be stored under "the service refused the key")' => 'abcdefgh.ijklmnop',
+        'C13 under eight characters (the library never sends one)' => 'abc1234',
     ];
     foreach ($bad as $label => $typed) {
         $p = press('admin1', 'own', 'save', $typed);
@@ -274,6 +276,26 @@ function okChecks(): array
     $on('F02 …and is NEVER replaced by the installation\'s key when the portal asks for the key to send', $kp === 'null', 'keyFor said ' . substr($kp, 0, 8));
     $rec = req($who['admin2']['jar'], 'GET', '/admin/integrations');
     $on('F03 the Integrations card says the same', str_contains($rec['body'], 'data-os-key-card="own-unreadable"') === true);
+
+    // ---- F4. what is stored is always what the library would send (check round 1, F5) ----
+    $agree = cli('require PORTAL_ROOT . "/_core/ukgov/autoload.php"; $bad = []; '
+        . 'foreach (["abc1234", "abcd1234", "ab.cd1234", "abcdefgh.", "A_b-c_d-e_f-g", str_repeat("k", 100), str_repeat("k", 101), "abcdefg\u{e9}h", "abcdefgh ", "ab-cd_ef12", "1234567", "12345678"] as $k) { '
+        . '$mine = Portal\\Core\\OsKey::whyRefused($k) === null; $theirs = MWBM\\UkServices\\OsKeyText::check($k) === null; if ($mine === true && $theirs === false) { $bad[] = $k; } } '
+        . 'echo json_encode($bad);');
+    $on('F04 every key the portal accepts to store is one the library will send (none stored and then never sent)', $agree === '[]', $agree);
+
+    // ---- F5. a failed read of the organisation's own key never falls back to the installation's (check round 1, F6) ----
+    press('root', 'installation', 'save', $KEYI);
+    q("DELETE FROM `tblSettings` WHERE `settingKey` = 'ukgov.os.apiKey' AND `siteID` IS NOT NULL");
+    $flaky = cli('$flaky = new class(' . var_export($GLOBALS['creds']['db_host'], true) . ', ' . var_export($GLOBALS['creds']['db_user'], true) . ', ' . var_export($GLOBALS['creds']['db_pass'], true) . ', ' . var_export($GLOBALS['creds']['db_name'], true) . ', ' . (int) $GLOBALS['creds']['db_port'] . ') extends mysqli { '
+        . 'public int $calls = 0; public function prepare(string $query): \\mysqli_stmt|false { $this->calls++; if ($this->calls === 1) { throw new mysqli_sql_exception("simulated"); } return parent::prepare($query); } }; '
+        . '$st = Portal\\Core\\OsKey::status($flaky, 1); echo json_encode([$st["whose"], Portal\\Core\\OsKey::keyFor($db, 1) === ' . var_export($KEYI, true) . ']);');
+    $on('F05 the portal cannot read ONE organisation\'s own key row (the first read fails, the next works): it says "problem", and the installation\'s key is not put in its place',
+        $flaky === '["own-unreadable",true]', $flaky);
+    $flaky2 = cli('$flaky = new class(' . var_export($GLOBALS['creds']['db_host'], true) . ', ' . var_export($GLOBALS['creds']['db_user'], true) . ', ' . var_export($GLOBALS['creds']['db_pass'], true) . ', ' . var_export($GLOBALS['creds']['db_name'], true) . ', ' . (int) $GLOBALS['creds']['db_port'] . ') extends mysqli { '
+        . 'public int $calls = 0; public function prepare(string $query): \\mysqli_stmt|false { $this->calls++; if ($this->calls === 1) { throw new mysqli_sql_exception("simulated"); } return parent::prepare($query); } }; '
+        . 'echo json_encode(Portal\\Core\\OsKey::keyFor($flaky, 1));');
+    $on('F06 and the key to send is nothing at all in that moment (never the installation\'s)', $flaky2 === 'null', $flaky2);
 
     // ---- G. nowhere it should not be ----
     $everything = json_encode([q('SELECT * FROM `tblActivityLogs`'), q('SELECT * FROM `tblErrors`')]) ?: '';
@@ -344,5 +366,9 @@ okPlant('P6 an unreadable own key is replaced by the installation\'s', '_core/Os
 okPlant('P8 the page goes back to claiming the stored key is the one used', '_apps/admin/integrations/geocoding/index.php', 'This organisation&rsquo;s own key is stored. It is used only by the Ordnance Survey services, and only when one is switched on for this organisation.', 'This organisation&rsquo;s own key is stored and is the one used.', ['B04b'], ['A0', 'C0']);
 okPlant('P9 the intro goes back to promising a postcode look-up', '_apps/admin/integrations/geocoding/index.php', 'Nothing is sent to Ordnance Survey unless an', 'Only the postcode is sent when an administrator presses a button for it, and, unless an', ['A05'], ['B0', 'C0']);
 okPlant('P7 the key is written into the activity record', '_apps/admin/integrations/geocoding/save.php', "Logger::activity('OsKeySaved', 'Ordnance Survey key stored for ' . \$osWhose);", "Logger::activity('OsKeySaved', 'Ordnance Survey key stored for ' . \$osWhose . ' ' . \$osTyped);", ['G01', 'G02'], ['A0', 'B0']);
+
+okPlant('P10 a failed read of the own key reads as "no key" (the installation\'s key then takes over)', '_core/OsKey.php', 'return self::UNREADABLE; // the read itself failed', 'return self::NOT_SET; // the read itself failed', ['F05', 'F06'], ['A0', 'B0']);
+okPlant('P11 the shortest key is no longer checked', '_core/OsKey.php', "if (mb_strlen(\$typed, 'UTF-8') < self::MIN_LENGTH) {", 'if (false) {', ['C13', 'F04'], ['A0', 'B0']);
+okPlant('P12 a full stop is allowed in a key again', '_core/OsKey.php', "'/^[A-Za-z0-9_\\-]+\$/D'", "'/^[A-Za-z0-9_.\\-]+\$/D'", ['C12', 'F04'], ['A0', 'B0']);
 
 hh_finish();

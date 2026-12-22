@@ -62,6 +62,9 @@ final class OsKey
     /** The longest key accepted. Real keys are 32 characters; this leaves room. */
     public const MAX_LENGTH = 100;
 
+    /** The shortest key accepted: the library never sends a shorter one. */
+    public const MIN_LENGTH = 8;
+
     /** What a level holds. */
     public const NOT_SET    = 'not-set';
     public const STORED     = 'stored';
@@ -86,8 +89,13 @@ final class OsKey
         if (preg_match('/[\x00-\x20\x7F]/', $typed) === 1) {
             return 'A key has no spaces, line breaks or other hidden characters. Nothing was saved.';
         }
-        if (preg_match('/^[A-Za-z0-9_.\-]+$/D', $typed) !== 1) {
-            return 'A key uses only letters, digits and the signs _ - and a full stop. Nothing was saved.';
+        if (preg_match('/^[A-Za-z0-9_\-]+$/D', $typed) !== 1) {
+            return 'A key uses only letters, digits and the signs _ and -. Nothing was saved.';
+        }
+        // The same rule the library applies before it sends anything (`OsKeyText::check()`):
+        // a key it would never send must not be stored under a page that says it "was refused" (check round 1, F5).
+        if (mb_strlen($typed, 'UTF-8') < self::MIN_LENGTH) {
+            return 'That key is too short to be an Ordnance Survey key (at least ' . self::MIN_LENGTH . ' characters). Nothing was saved.';
         }
 
         return null;
@@ -101,6 +109,9 @@ final class OsKey
     public static function stateAt(\mysqli $db, ?int $siteId): string
     {
         $row = self::row($db, $siteId);
+        if ($row === false) {
+            return self::UNREADABLE; // the read itself failed: not "no key" (check round 1, F6)
+        }
         if ($row === null) {
             return self::NOT_SET;
         }
@@ -222,21 +233,21 @@ final class OsKey
         return true;
     }
 
-    /** @return array{settingValue:mixed}|null the stored row at one level, or null */
-    private static function row(\mysqli $db, ?int $siteId): ?array
+    /** @return array{settingValue:mixed}|null|false the stored row at one level, null when there is none, false when the read failed */
+    private static function row(\mysqli $db, ?int $siteId): array|false|null
     {
         $key = self::SETTING;
         try {
             if ($siteId === null) {
                 $stmt = $db->prepare('SELECT settingValue FROM tblSettings WHERE settingKey = ? AND siteID IS NULL LIMIT 1');
                 if ($stmt === false) {
-                    return null;
+                    return false;
                 }
                 $stmt->bind_param('s', $key);
             } else {
                 $stmt = $db->prepare('SELECT settingValue FROM tblSettings WHERE settingKey = ? AND siteID = ? LIMIT 1');
                 if ($stmt === false) {
-                    return null;
+                    return false;
                 }
                 $stmt->bind_param('si', $key, $siteId);
             }
@@ -244,7 +255,7 @@ final class OsKey
             $row = $stmt->get_result()->fetch_assoc();
             $stmt->close();
         } catch (\Throwable) {
-            return null;
+            return false;
         }
 
         return is_array($row) === true ? $row : null;
@@ -254,7 +265,7 @@ final class OsKey
     private static function open(\mysqli $db, ?int $siteId): ?string
     {
         $row = self::row($db, $siteId);
-        if ($row === null || is_string($row['settingValue']) === false) {
+        if ($row === null || $row === false || is_string($row['settingValue']) === false) {
             return null;
         }
         $plain = SecretSettings::open($row['settingValue']);
