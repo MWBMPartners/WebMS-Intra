@@ -35,6 +35,7 @@ use Portal\Core\Auth;
 use Portal\Core\GdprEraser;
 use Portal\Core\Logger;
 use Portal\Core\Router;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -72,6 +73,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // 🔐 The only administrator is told why, and what to do first. Without this
     //    the refusal inside fileRequest() would read as "try again".
+    // 🔐 D-289: asking for erasure needs a sign-in within the last five minutes,
+    //    for everybody. Asked after the token, before anything is filed.
+    if (SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+        $_SESSION['flash_msg']  = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was sent.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Router::url('account/erasure-request'));
+        exit();
+    }
+
     $lastAdministrator = GdprEraser::whyLastAdministrator($userId, $db);
     if ($lastAdministrator !== null) {
         $_SESSION['flash_msg']  = $lastAdministrator;
@@ -120,6 +130,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <h1 class="mb-3"><i class="fa-solid fa-trash me-2"></i>Request data erasure</h1>
 
+<?php
+// 🔐 D-289: the request button needs a sign-in within the last five minutes.
+$freshSignIn = SelfServicePassword::recentlyProvedThemselves($userId);
+if ($freshSignIn === false) {
+    $signInAgainWhat = 'ask for erasure';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+}
+?>
+
 <?php // 🗣️ #703 round 7: this said "Records below will be deleted or anonymised", above rows marked
       //    "kept" that keep your name and account number on purpose (the worker records, D-016,
       //    D-110, D-111; gifts kept for tax) and an expense claim that keeps your number (D-113). ?>
@@ -158,7 +177,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <form method="post" class="card"><div class="card-body">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
     <p>You will receive a confirmation email at <strong><?php echo htmlspecialchars((string) $user['emailAddress'], ENT_QUOTES, 'UTF-8'); ?></strong>. Click the link to file the request.</p>
-    <button class="btn btn-danger" type="submit" data-confirm="Send the erasure confirmation email?">
+    <button class="btn btn-danger" type="submit" data-confirm="Send the erasure confirmation email?"<?php echo $freshSignIn === true ? '' : ' disabled'; ?>>
         <i class="fa-solid fa-envelope me-1"></i>Send confirmation email
     </button>
     <a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars(Router::url('account/my-data'), ENT_QUOTES, 'UTF-8'); ?>">Cancel</a>

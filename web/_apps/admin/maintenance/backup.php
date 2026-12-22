@@ -111,6 +111,7 @@ use Portal\Core\EmergencyFilesBackup;
 use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Maintenance;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 use Portal\Core\TimeLimit;
 
@@ -292,6 +293,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = $posted('action') ?? '';
         $name   = $posted('name');
         $table  = $posted('table');
+
+        // 🔐 D-289: putting a backup back (the whole database or one table) asks
+        //    for a sign-in within the last five minutes, for everybody. Asked
+        //    before anything is closed or copied, so a refused press changes
+        //    nothing. The proof is not spent here: a whole restore ends every
+        //    session, this one's proof included.
+        if (in_array($action, ['restore_table', 'restore_full'], true) === true
+            && SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+        ) {
+            $flash     = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was restored.';
+            $flashType = 'danger';
+            $action    = '';
+        }
 
         // 🛡️ THE NAME IS TESTED HERE, ONCE, FOR EVERY ACTION THAT TAKES ONE,
         //    before anything is closed, changed or deleted. See
@@ -1138,6 +1152,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $csrf = Auth::csrfToken();
 ?>
 
+<?php
+// 🔐 D-289: restoring, importing and downloading a backup need a sign-in within
+//    the last five minutes. This draws the notice and greys the restore buttons;
+//    the handlers (here, backup-import, backup-download) refuse on their own.
+$backupFreshSignIn = SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0));
+if ($backupFreshSignIn === false) {
+    $signInAgainWhat = 'restore, import or download a backup';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+}
+?>
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
         <h1 class="mb-1"><i class="fa-solid fa-database me-2"></i>Backup management</h1>
@@ -1488,7 +1512,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                        autocomplete="new-password" minlength="<?php echo (int) BackupArchive::MIN_PASSPHRASE; ?>" required>
             </div>
             <div class="col-12">
-                <button type="submit" class="btn btn-primary">
+                <button type="submit" class="btn btn-primary"<?php echo $backupFreshSignIn === true ? '' : ' disabled'; ?>>
                     <i class="fa-solid fa-download me-1"></i>Pack and download
                 </button>
             </div>
@@ -1531,7 +1555,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                 <label class="form-label small mb-1" for="confirmRestoreName">To go ahead, type the snapshot's name: <code><?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?></code></label>
                 <input type="text" class="form-control form-control-sm mb-2" id="confirmRestoreName" name="confirmName" autocomplete="off" required spellcheck="false">
                 <p class="text-muted small">A copy of what is there now is taken first and kept; if that copy cannot be made, nothing is restored.</p>
-                <button type="submit" class="btn btn-danger btn-sm">
+                <button type="submit" class="btn btn-danger btn-sm"<?php echo $backupFreshSignIn === true ? '' : ' disabled'; ?>>
                     <i class="fa-solid fa-rotate-left me-1"></i> Restore ALL tables
                 </button>
             </form>
@@ -1570,7 +1594,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                                 <input type="hidden" name="action" value="restore_table">
                                 <input type="hidden" name="name" value="<?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="table" value="<?php echo htmlspecialchars((string) $tableName, ENT_QUOTES, 'UTF-8'); ?>">
-                                <button type="submit" class="btn btn-outline-warning btn-sm">Restore</button>
+                                <button type="submit" class="btn btn-outline-warning btn-sm"<?php echo $backupFreshSignIn === true ? '' : ' disabled'; ?>>Restore</button>
                             </form>
                             <?php endif; ?>
                         </div>

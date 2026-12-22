@@ -69,6 +69,7 @@ use Portal\Core\Auth;
 use Portal\Core\BackupArchive;
 use Portal\Core\Logger;
 use Portal\Core\Router;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -231,6 +232,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
         $_SESSION['flash_msg']  = 'A backup holds the data of every organisation on this installation, '
             . 'not only yours, so only a global administrator can import one. Nothing was imported.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . $redirectTo);
+        return;
+    }
+
+    // 🔐 D-289: importing a backup asks for a sign-in within the last five
+    //    minutes, for everybody. Asked before the key or the file is read.
+    if (SelfServicePassword::recentlyProvedThemselves((int) $userId) === false) {
+        $_SESSION['flash_msg']  = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was imported.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . $redirectTo);
         return;
@@ -450,6 +460,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     back. That is on purpose: there is one tested way of restoring, and this is not a second one.
 </div>
 
+<?php
+// 🔐 D-289: the unpack buttons need a sign-in within the last five minutes.
+$importFreshSignIn = SelfServicePassword::recentlyProvedThemselves((int) $userId);
+if ($mayImport === true && $importFreshSignIn === false) {
+    $signInAgainWhat = 'import a backup';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+}
+?>
 <?php if ($mayImport === false): ?>
     <div class="alert alert-secondary">
         <i class="fa-solid fa-lock me-2"></i>
@@ -505,7 +523,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                                                name="passphrase">
                                     </div>
                                     <div class="col-sm-5">
-                                        <button type="submit" class="btn btn-primary">
+                                        <button type="submit" class="btn btn-primary"<?php echo $importFreshSignIn === true ? '' : ' disabled'; ?>>
                                             <i class="fa-solid fa-box-open me-1"></i>Unpack this file
                                         </button>
                                     </div>
@@ -565,7 +583,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
 
-        <button type="submit" class="btn btn-primary mt-3">
+        <button type="submit" class="btn btn-primary mt-3"<?php echo $importFreshSignIn === true ? '' : ' disabled'; ?>>
             <i class="fa-solid fa-upload me-1"></i>Upload and unpack
         </button>
     </div>

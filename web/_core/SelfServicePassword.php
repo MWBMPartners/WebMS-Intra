@@ -187,6 +187,22 @@ final class SelfServicePassword
         . 'That is how we make sure it is really you adding a second way into your account.';
 
     /**
+     * 🔐 D-289: the sentence for a SENSITIVE change that needs a fresh sign-in.
+     *
+     * Sensitive changes (a passkey, a linked sign-in account, two-factor, the
+     * e-mail address, deleting the account, the backup pages) ask EVERYBODY
+     * for a sign-in within the last five minutes, by asking
+     * `recentlyProvedThemselves()` and nothing else. The way to get one is the
+     * same for every kind of account: sign out and sign in again the way you
+     * normally do — a password, Microsoft, Google or a passkey each record the
+     * proof, so nobody is locked out of these pages for having no password.
+     * The proof is NOT spent by these changes (it stays good for its five
+     * minutes), so adding a passkey, which is two requests, still works.
+     */
+    public const MSG_SENSITIVE_NEEDS_SIGN_IN = 'For this change, please sign out and sign in again first, the way you normally do. '
+        . 'It is a quick check that it is really you, and it lasts five minutes.';
+
+    /**
      * 🔑 RECORD that somebody has just proved who they are. THE ONE PLACE.
      *
      * Called ONLY from a path that has really just re-authenticated the person:

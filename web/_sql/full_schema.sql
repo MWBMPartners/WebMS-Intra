@@ -13672,3 +13672,11 @@ ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('506_stay_signed_in.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 507_sign_out_others_route.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('account/sign-out-others', 'auth/account/sign-out-others.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('507_sign_out_others_route.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

@@ -108,6 +108,7 @@ use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Qr;
 use Portal\Core\RateLimiter;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 use Portal\Core\Totp;
 
@@ -246,6 +247,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . Site::url('account') . '?error=totp_form');
             exit();
         }
+        // 🔐 D-289: new backup codes need a sign-in within the last five minutes,
+        //    for everybody (the old set stops working, so a borrowed session
+        //    must not be able to do this). Asked after the token, before any
+        //    code is tried.
+        if (SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+            header('Location: ' . Site::url('account') . '?error=needs_sign_in');
+            exit();
+        }
         if ($twoStepOn === false) {
             header('Location: ' . Site::url('account') . '?error=totp_off');
             exit();
@@ -357,6 +366,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         }
 
+        // 🔐 D-289: switching two-factor on needs a sign-in within the last five
+        //    minutes, for everybody. Asked after the token, before anything is
+        //    written.
+        if (SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+            $_SESSION['flash_msg']  = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was changed.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('auth/2fa/setup'));
+            exit();
+        }
         // 📋 Switch it on AND store the codes, both or neither.
         //    This used to be two separate writes with nothing checked: if the
         //    codes failed to store, two-factor authentication was on with no
@@ -413,6 +431,20 @@ if ($shownCodes === []) {
     //    nothing now; it never proved anything.
     if ($twoStepOn === true) {
         header('Location: ' . Site::url('account') . '?totp_on=1');
+        exit();
+    }
+
+    // 🔐 D-289: no key is made or shown to somebody who has not signed in within
+    //    the last five minutes. They get the "sign in again" notice instead.
+    if (SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+        $pageTitle   = 'Set Up Two-Factor Authentication';
+        $pageSection = 'account';
+        $breadcrumbs = ['Dashboard' => Site::url(''), 'Account' => Site::url('account'), 'Two-Factor Authentication' => ''];
+        require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+        $signInAgainWhat = 'set up two-factor authentication';
+        require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+        echo '<p><a href="' . htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8') . '">Back to your account</a></p>';
+        require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
         exit();
     }
 
