@@ -286,11 +286,35 @@ final class AttendanceReportFormats
     {
         foreach (self::listFor($db, $siteId) as $f) {
             if ($f['key'] === $key) {
+                // A format that needs classes is not available where there are none (same answer as "not found").
+                if ($f['needsClasses'] === true && self::hasClasses($db, $siteId) === false) {
+                    return null;
+                }
+
                 return ($f['readable'] === true && $f['isActive'] === true) ? $f : null;
             }
         }
 
         return null;
+    }
+
+    /**
+     * Whether this organisation has any class: a service type with a type above it.
+     * The ONE answer for "offered only where you have classes" (the report page's
+     * list, the PDF address and the formats page all ask it). Unreadable counts as none.
+     */
+    public static function hasClasses(\mysqli $db, int $siteId): bool
+    {
+        $stmt = $db->prepare('SELECT 1 FROM `tblAttendanceServiceTypes` WHERE `siteID` = ? AND `parentID` IS NOT NULL LIMIT 1');
+        if ($stmt === false) {
+            return false;
+        }
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $found = $stmt->get_result()->num_rows > 0;
+        $stmt->close();
+
+        return $found;
     }
 
     /** One of this organisation's own formats for editing, even if switched off. Null if not found. */

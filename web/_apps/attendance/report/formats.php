@@ -96,6 +96,7 @@ if (isset($_GET['edit']) === true) {
 }
 
 $all = Formats::listFor($mysqli, $siteId);
+$orgHasClasses = Formats::hasClasses($mysqli, $siteId);
 
 // A mix of ready-made and own; the editor only ever sees an own one of THIS organisation.
 $own = null;
@@ -109,7 +110,7 @@ if ($editId !== null) {
 
 $draft = $_SESSION['attendance_format_draft'] ?? null;
 if (is_array($draft) === true && ($editId !== null || $isNew === true)) {
-    if ((int) ($draft['formatID'] ?? -1) !== ($editId ?? 0)) {
+    if ((int) ($draft['formatID'] ?? -1) !== ($editId ?? 0) || (int) ($draft['siteID'] ?? -1) !== $siteId) {
         $draft = null;
     }
 } else {
@@ -358,7 +359,7 @@ else:
             <span class="badge bg-<?php echo $f['isActive'] === true ? 'success' : 'secondary'; ?>"><?php echo $f['isActive'] === true ? 'On' : 'Off'; ?></span>
         </div>
         <div class="col-12 col-md-5 text-md-end d-flex gap-2 justify-content-md-end flex-wrap">
-            <?php if ($f['isActive'] === true): ?>
+            <?php if ($f['isActive'] === true && ($f['needsClasses'] === false || $orgHasClasses === true)): ?>
             <a class="btn btn-sm btn-outline-secondary" data-try-it href="<?php echo $e(Site::url('attendance/report/pdf') . '?' . http_build_query(['format' => $f['key']])); ?>">Try it</a>
             <?php endif; ?>
             <form method="post" action="<?php echo $e($saveUrl); ?>" class="d-inline">

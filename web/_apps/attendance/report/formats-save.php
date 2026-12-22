@@ -205,9 +205,10 @@ if ($action === 'edit') {
     ];
     $version = $num('expectedVersion');
 
-    $keep = static function (array $problems = [], bool $conflict = false) use (&$name, &$def, &$version, $id): void {
+    $keep = static function (array $problems = [], bool $conflict = false) use (&$name, &$def, &$version, $id, $siteId): void {
         $_SESSION['attendance_format_draft'] = [
-            'formatID' => $id, 'name' => $name, 'def' => $def, 'version' => $version,
+            // The organisation it was typed in: a person in two organisations never sees it in the other one.
+            'siteID' => $siteId, 'formatID' => $id, 'name' => $name, 'def' => $def, 'version' => $version,
             'problems' => $problems, 'conflict' => $conflict,
         ];
     };

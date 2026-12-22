@@ -487,6 +487,27 @@ check('D ... the form now carries the stored version, so a deliberate save can w
 $post($editFields($fid, 2, 'Typed by the slow person', 'Slow ' . $tag, $s3));
 check('D saving again on purpose makes version 3', [(int) ($rowOf($fid)['versionNo'] ?? 0), $rowOf($fid)['formatName'] ?? ''], [3, 'Typed by the slow person']);
 check('D ... and the draft is gone', str_contains($http('GET', FORMATS_PAGE . '?edit=' . $fid)['body'], 'changes you have not saved'), false);
+// An unfinished draft belongs to the organisation it was typed in: a person who administers two organisations
+// must not see one's half-typed format in the other. Make a draft (a stale save is refused and kept), then change the
+// organisation written in the session's own file and open the page again.
+$post($editFields($fid, 1, 'Half typed in A', 'Draft A ' . $tag, $s3));
+$sessionFiles = glob($child . $sep . 'sessions' . $sep . 'sess_*') ?: [];
+$touched = 0;
+foreach ($sessionFiles as $sf) {
+    $raw = (string) file_get_contents($sf);
+    if (str_contains($raw, 'attendance_format_draft') === true) {
+        $new = preg_replace('/(attendance_format_draft\|a:\d+:\{s:6:"siteID";)i:' . $siteId . ';/', '${1}i:' . ($siteId + 7777) . ';', $raw, 1, $n);
+        if ($n === 1) {
+            file_put_contents($sf, $new);
+            $touched++;
+        }
+    }
+}
+check('D2 the draft kept in the session names the organisation it was typed in', $touched, 1);
+check('D2 that draft is NOT shown once the session says it was typed in another organisation', str_contains($http('GET', FORMATS_PAGE . '?edit=' . $fid)['body'], 'Half typed in A'), false);
+$post($editFields($fid, 1, 'Half typed in A again', 'Draft A2 ' . $tag, $s3));
+check('D2 (the premise) an untouched draft of the same organisation IS shown', str_contains($http('GET', FORMATS_PAGE . '?edit=' . $fid)['body'], 'Half typed in A again'), true);
+$post(['action' => 'discard-draft', 'formatID' => (string) $fid]);
 
 // ═════════════════════════════════════════════════════════════════════════════
 echo "E. Add, move and remove a section without JavaScript\n";
@@ -749,6 +770,34 @@ $confirmHolds = static function () use ($post, $editFields, $section, $rowOf, $d
 $plant('the administrator gate on the save address', '_apps/attendance/report/formats-save.php', "if (App::isAdmin() === false) {\n    Router::renderError(404);", "if (false) {\n    Router::renderError(404);", $memberPosts);
 $plant('the administrator gate on the page', '_apps/attendance/report/formats.php', "if (App::isAdmin() === false) {\n    Router::renderError(404);", "if (false) {\n    Router::renderError(404);", $memberReads);
 $plant('the form token check', '_apps/attendance/report/formats-save.php', "if (Auth::verifyCsrf((string) (\$_POST['csrf_token'] ?? '')) === false) {", "if (false) {", $csrfHolds);
+// Another organisation's format VERSIONS: read in a separate process against the scratch copy of the class, so the
+// planted fault in the served copy is what runs. (The pages refuse another organisation's format earlier still, so
+// only this catches the organisation test inside the version queries themselves.)
+$db->query("INSERT INTO tblAttendanceReportFormatVersions (formatID, versionNo, formatName, definition, updatedByID) VALUES ({$theirs}, 1, 'Their old name', '" . $db->real_escape_string($theirDef) . "', {$admin['id']})");
+$versionsHold = static function () use ($webRoot, $sep, $dbHost, $dbUser, $dbPass, $dbName, $dbPort, $siteId, $theirs, $admin, $child): bool {
+    $script = $child . $sep . 'versions-probe.php';
+    file_put_contents($script, '<?php require ' . var_export($webRoot . $sep . '_core' . $sep . 'AttendanceReportFormats.php', true) . ';'
+        . '$db = new mysqli(' . var_export($dbHost, true) . ',' . var_export($dbUser, true) . ',' . var_export($dbPass, true) . ',' . var_export($dbName, true) . ',' . (int) $dbPort . ');'
+        . '$v = Portal\Core\AttendanceReportFormats::versions($db, ' . (int) $siteId . ', ' . (int) $theirs . ');'
+        . '$u = Portal\Core\AttendanceReportFormats::useVersionAgain($db, ' . (int) $siteId . ', ' . (int) $admin['id'] . ', ' . (int) $theirs . ', 1, 1);'
+        . 'echo json_encode([count($v), $u["ok"]]);');
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>/dev/null');
+
+    return trim($out) === '[0,false]';
+};
+$plant('the organisation test when listing format versions', '_core/AttendanceReportFormats.php', "'WHERE v.`formatID` = ? AND f.`siteID` = ? AND f.`builtInKey` IS NULL ORDER BY v.`versionNo` DESC'", "'WHERE v.`formatID` = ? AND (f.`siteID` = ? OR 1 = 1) AND f.`builtInKey` IS NULL ORDER BY v.`versionNo` DESC'", $versionsHold);
+
+// "Offered only where you have classes": a format that needs classes is refused (as not available) and not offered,
+// where the organisation has none.
+check('N the premise: this organisation has no class (no type with a parent)', F::hasClasses($db, $siteId), false);
+check('N so the class format is not found by its key, and a format that needs none still is', [F::find($db, $siteId, 'by-class-and-age-group') === null, F::find($db, $siteId, 'two-periods') !== null], [true, true]);
+$db->query("INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug, sortOrder, isActive) VALUES ({$siteId}, NULL, 'NParent {$tag}', 'nparent-{$tag}', 1, 1)");
+$nParent = (int) $db->insert_id;
+$db->query("INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug, sortOrder, isActive) VALUES ({$siteId}, {$nParent}, 'NClass {$tag}', 'nclass-{$tag}', 1, 1)");
+check('N once a class exists the class format is found', [F::hasClasses($db, $siteId), F::find($db, $siteId, 'by-class-and-age-group') !== null], [true, true]);
+$db->query("DELETE FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeSlug IN ('nparent-{$tag}', 'nclass-{$tag}')");
+check('N and refused again when it is gone', F::find($db, $siteId, 'by-class-and-age-group'), null);
+
 $plant('the organisation test when reading formats', '_core/AttendanceReportFormats.php', "'FROM `tblAttendanceReportFormats` WHERE `siteID` = ? ORDER BY", "'FROM `tblAttendanceReportFormats` WHERE (`siteID` = ? OR 1 = 1) ORDER BY", $otherOrgHolds);
 $plant('the stale-version refusal', '_core/AttendanceReportFormats.php', "if ((int) \$cur['versionNo'] !== \$expectedVersion) {", "if (false) {", $staleHolds);
 $plant('the over-long refusal', '_apps/attendance/report/formats-save.php', "if (count(\$tooLong) > 0) {", "if (false) {", $tooLongHolds);
