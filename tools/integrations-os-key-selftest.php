@@ -163,11 +163,13 @@ function okChecks(): array
     $rt = req($who['root']['jar'], 'GET', PAGE);
     $on('A04 a global administrator gets both forms', $rt['status'] === 200 && str_contains($rt['body'], 'value="own"') === true && str_contains($rt['body'], 'value="installation"') === true, said($rt));
 
-    // ---- A5+. the page says plainly that nothing uses the key yet (F2) ----
-    $on('A05 the Geocoding page says plainly that nothing in the portal uses a stored key yet, and that nothing is sent to Ordnance Survey',
-        str_contains($a1['body'], 'Nothing in the portal uses a stored key yet') === true && str_contains($a1['body'], 'nothing is sent to') === true, said($a1));
-    $on('A06 it no longer claims a stored key "is the one used" or would be sent a postcode when a button is pressed',
-        str_contains($a1['body'], 'is the one used') === false && str_contains($a1['body'], 'presses a button') === false && str_contains($a1['body'], 'would be used') === false);
+    // ---- A5+. the page says plainly WHEN the key is used (changed in package U2, D-291) ----
+    // Until U2 nothing asked for the stored key and this page said so. Since U2 the two Ordnance Survey services on the UK
+    // government services page do, and ONLY when an administrator has switched one on there; the page now says exactly that.
+    $on('A05 the Geocoding page says nothing is sent to Ordnance Survey unless a service is switched on on the UK government services page, and then only the postcode',
+        str_contains($a1['body'], 'Nothing is sent to Ordnance Survey unless an') === true && str_contains($a1['body'], 'UK government services') === true && str_contains($a1['body'], 'only the postcode') === true, said($a1));
+    $on('A06 it does not claim a stored key "is the one used" or that it "would be used", and no longer says nothing uses it',
+        str_contains($a1['body'], 'is the one used') === false && str_contains($a1['body'], 'would be used') === false && str_contains($a1['body'], 'Nothing in the portal uses a stored key yet') === false);
     $on('A07 the page offers no button that claims to check the key with Ordnance Survey (the only buttons are save and remove)',
         preg_match('/<button[^>]*>[^<]*(Check|Test)[^<]*(key|Ordnance)/i', $a1['body']) !== 1);
     $callers = [];
@@ -178,10 +180,10 @@ function okChecks(): array
             $callers[] = basename($name);
         }
     }
-    $on('A08 nothing under web/ asks for the stored key. The day something does, the sentences above stop being true: this check goes red so they are changed in the same piece of work',
-        $callers === [], implode(', ', $callers));
+    $on('A08 exactly ONE file under web/ asks for the stored key: UkGovServices.php (package U2). A second caller would be a second place deciding whose key is used and when, and the sentences above would stop being true: this check goes red so they are changed in the same piece of work',
+        $callers === ['UkGovServices.php'], implode(', ', $callers));
     $ixPage = req($who['admin1']['jar'], 'GET', '/admin/integrations');
-    $on('A09 the Integrations card says a stored key is not used yet', str_contains($ixPage['body'], 'data-os-key-card="none"') === true && str_contains($ixPage['body'], 'Ordnance Survey key: not set') === true, said($ixPage));
+    $on('A09 the Integrations card says no key is set, and does not say a stored key is "not used yet"', str_contains($ixPage['body'], 'data-os-key-card="none"') === true && str_contains($ixPage['body'], 'Ordnance Survey key: not set') === true && str_contains($ixPage['body'], 'not used yet') === false, said($ixPage));
 
     // ---- B. saving, sealing, never shown ----
     $s = press('admin1', 'own', 'save', $KEY1);
@@ -194,10 +196,10 @@ function okChecks(): array
     $a1 = req($who['admin1']['jar'], 'GET', PAGE);
     $body = $a1['body'];
     $on('B04 the page afterwards says only "a key is stored", and the key is nowhere in it', str_contains($body, 'a key is stored') === true && str_contains($body, 'data-os-key-state="own"') === true && str_contains($body, $KEY1) === false && str_contains($body, $stored) === false);
-    $on('B04b with a key stored, the page says nothing uses it yet and does not call it "the one used"', str_contains($body, 'Nothing uses it yet') === true && str_contains($body, 'is the one used') === false);
+    $on('B04b with a key stored, the page says it is used only by the Ordnance Survey services when one is switched on, and does not call it "the one used"', str_contains($body, 'It is used only by the Ordnance Survey services, and only when one is switched on') === true && str_contains($body, 'is the one used') === false);
     $on('B05 no key box is filled in (no value attribute on any key box)', preg_match('/<input[^>]*name="osKey"[^>]*\svalue=/i', $body) !== 1);
     $ix = req($who['admin1']['jar'], 'GET', '/admin/integrations');
-    $on('B06b ...and that it is not used yet', str_contains($ix['body'], 'not used yet') === true);
+    $on('B06b ...and no longer says it is not used yet', str_contains($ix['body'], 'not used yet') === false);
     $on('B06 the Integrations card says "stored (this organisation\'s own)" and shows no key', str_contains($ix['body'], 'data-os-key-card="own"') === true && str_contains($ix['body'], 'this organisation&#039;s own') === true && str_contains($ix['body'], $KEY1) === false, said($ix));
     $before = $stored;
     $e = press('admin1', 'own', 'save', '   ');
@@ -339,8 +341,8 @@ okPlant(
 okPlant('P4 an organisation writes to organisation 1 whatever it is', '_apps/admin/integrations/geocoding/save.php', "\$osSite  = \$osLevel === 'own' ? Site::id() : null;", "\$osSite  = \$osLevel === 'own' ? 1 : null;", ['E03'], ['A0', 'B0']);
 okPlant('P5 the typed key is no longer judged', '_core/OsKey.php', "if (mb_strlen(\$typed, 'UTF-8') > self::MAX_LENGTH) {", "if (true) {\n            return null;\n        }\n        if (mb_strlen(\$typed, 'UTF-8') > self::MAX_LENGTH) {", ['C01', 'C02'], ['A0', 'B0']);
 okPlant('P6 an unreadable own key is replaced by the installation\'s', '_core/OsKey.php', '$whose = self::WHOSE_PROBLEM;', '$whose = $inst === self::STORED ? self::WHOSE_INSTALLATION : self::WHOSE_PROBLEM;', ['F01', 'F02'], ['A0', 'B0']);
-okPlant('P8 the page goes back to claiming the stored key is the one used', '_apps/admin/integrations/geocoding/index.php', 'This organisation&rsquo;s own key is stored. Nothing uses it yet.', 'This organisation&rsquo;s own key is stored and is the one used.', ['B04b'], ['A0', 'C0']);
-okPlant('P9 the intro goes back to promising a postcode look-up', '_apps/admin/integrations/geocoding/index.php', 'Nothing in the portal uses a stored key yet</strong>', 'Only the postcode is sent when an administrator presses a button for it</strong>', ['A05'], ['B0', 'C0']);
+okPlant('P8 the page goes back to claiming the stored key is the one used', '_apps/admin/integrations/geocoding/index.php', 'This organisation&rsquo;s own key is stored. It is used only by the Ordnance Survey services, and only when one is switched on for this organisation.', 'This organisation&rsquo;s own key is stored and is the one used.', ['B04b'], ['A0', 'C0']);
+okPlant('P9 the intro goes back to promising a postcode look-up', '_apps/admin/integrations/geocoding/index.php', 'Nothing is sent to Ordnance Survey unless an', 'Only the postcode is sent when an administrator presses a button for it, and, unless an', ['A05'], ['B0', 'C0']);
 okPlant('P7 the key is written into the activity record', '_apps/admin/integrations/geocoding/save.php', "Logger::activity('OsKeySaved', 'Ordnance Survey key stored for ' . \$osWhose);", "Logger::activity('OsKeySaved', 'Ordnance Survey key stored for ' . \$osWhose . ' ' . \$osTyped);", ['G01', 'G02'], ['A0', 'B0']);
 
 hh_finish();

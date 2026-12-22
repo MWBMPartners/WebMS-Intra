@@ -323,6 +323,21 @@ if ($settingId > 0) {
         header('Location: ' . Site::url('settings'));
         exit();
     }
+    // 🇬🇧 The UK government services settings (D-291): on, off and withheld are set on
+    //    Admin, Integrations, UK government services, where the stricter level wins. A
+    //    row made here could be an installation-wide "on" (which is ignored) or a key
+    //    kept in the open.
+    if (\Portal\Core\UkGovServices::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a UK government services setting and can only be changed at Admin, Integrations, UK government services',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\UkGovServices::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
     // 💱 The exchange-rate switch (#993): changed only on Admin, Exchange rates,
     //    where a global administrator decides it for every organisation. A
     //    per-organisation row for it would be ignored (the fetch reads the
@@ -1097,6 +1112,21 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\Denominations::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // 🇬🇧 The UK government services settings (D-291): on, off and withheld are set on
+    //    Admin, Integrations, UK government services, where the stricter level wins. A
+    //    row made here could be an installation-wide "on" (which is ignored) or a key
+    //    kept in the open.
+    if (\Portal\Core\UkGovServices::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a UK government services setting and can only be changed at Admin, Integrations, UK government services',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\UkGovServices::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();

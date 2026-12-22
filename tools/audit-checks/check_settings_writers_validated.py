@@ -61,6 +61,7 @@ EXEMPT = {
     '_apps/payments/save.php': OWN_FORM,
     '_apps/venues/settings.php': OWN_FORM,
     '_core/ActivityLogCleaner.php': NOT_TYPED,
+    '_core/ConnectionSwitch.php': 'writes only the fixed text 0 or 1, to names it builds from a checked family and service (D-291)',
     '_core/Capabilities.php': OWN_CLASS,
     '_core/GeocodeCacheRetention.php': OWN_CLASS,
     '_core/Geocoder.php': NOT_TYPED,

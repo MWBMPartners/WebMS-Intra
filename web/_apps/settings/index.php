@@ -336,6 +336,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             header('Location: ' . Site::url('settings'));
             exit();
         }
+        // 🇬🇧 The UK government services settings (D-291): deleting one here would change
+        //    what is switched on or withheld without the page that explains it.
+        if ($lockedKey !== null && \Portal\Core\UkGovServices::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a UK government services setting and can only be changed at Admin, Integrations, UK government services',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\UkGovServices::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
         // 💱 The exchange-rate switch (#993): deleting it here would leave the
         //    fetch with no row, which reads as off. Changed only at Admin,
         //    Exchange rates.
@@ -1194,6 +1207,8 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     $exchangeRatesLocked = \Portal\Core\ExchangeRates::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the denomination and day of worship (D-294), changed on their own page.
                                     $denominationLocked = \Portal\Core\Denominations::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🔒 And the UK government services settings (D-291), changed on their own page.
+                                    $ukGovLocked = \Portal\Core\UkGovServices::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the two sign-in group settings, changed on the Sign-in groups page.
                                     $ssoGroupsLocked = \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: ONE answer each to "is Edit offered" and "is Delete
@@ -1228,7 +1243,7 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
                                         || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
-                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $denominationLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
+                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $denominationLocked === true || $ukGovLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
                                     <?php if ($editLocked === true): ?>
@@ -1304,6 +1319,8 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/exchange-rates'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Exchange rates</a>
                                     <?php elseif ($denominationLocked === true): ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/settings/denomination'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Settings, Denomination</a>
+                                    <?php elseif ($ukGovLocked === true): ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, UK government services</a>
                                     <?php elseif ($ssoGroupsLocked === true): ?>
                                         <?php /* Each organisation's own choice, set on the Sign-in groups page. */ ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Sign-in groups</a>

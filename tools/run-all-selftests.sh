@@ -372,6 +372,7 @@ geocoder|tools/geocoder-selftest.php|selftest_geocoder|SELFTEST_WEB_PORT=9871
 holiday-display|tools/holiday-display-selftest.php|selftest_hdisp|SELFTEST_WEB_PORT=9421
 public-holidays|tools/public-holidays-selftest.php|selftest_hpub|SELFTEST_WEB_PORT=9441
 integrations-os-key|tools/integrations-os-key-selftest.php|selftest_osk|SELFTEST_WEB_PORT=9431
+ukgov-services|tools/ukgov-services-selftest.php|selftest_ukgov|SELFTEST_WEB_PORT=9451
 content-translation|tools/content-translation-selftest.php|selftest_cttrans|web:content-translation SELFTEST_WEB_PORT=9671
 erasure-pages|tools/erasure-pages-selftest.php|selftest_erasurepages|web:erasure-pages SELFTEST_WEB_PORT=9071
 activity-description|tools/activity-description-selftest.php|selftest_actdesc|web:activity-description SELFTEST_WEB_PORT=9933

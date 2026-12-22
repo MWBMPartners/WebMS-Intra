@@ -553,6 +553,19 @@ $keys = [
     'translation.openai.model'     => $txt(120),
     'translation.provider'         => $enum(['anthropic' => 'Anthropic (Claude)', 'openai' => 'OpenAI', 'google' => 'Google', 'deepl' => 'DeepL', 'libre' => 'LibreTranslate']),
 
+
+    // ── UK government services (D-291) ──
+    'ukgov.bankHolidays.enabled'  => $oz,
+    'ukgov.bankHolidays.withheld' => $oz,
+    'ukgov.govUkSearch.enabled'  => $oz,
+    'ukgov.govUkSearch.withheld' => $oz,
+    'ukgov.govUkContent.enabled'  => $oz,
+    'ukgov.govUkContent.withheld' => $oz,
+    'ukgov.osNames.enabled'  => $oz,
+    'ukgov.osNames.withheld' => $oz,
+    'ukgov.osPlaces.enabled'  => $oz,
+    'ukgov.osPlaces.withheld' => $oz,
+    'ukgov.osPlaces.shareWithOrganisations' => $oz,
     'user_reminders.enabled' => $oz,
 
     // ── Venues ──

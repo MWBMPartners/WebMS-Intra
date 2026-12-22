@@ -1,0 +1,409 @@
+<?php
+// Path: _core/UkGovServices.php
+/**
+ * -----------------------------------------------------------------------------
+ * UK government services: the ONE place that decides 🇬🇧 (D-291, D-292; plan U2)
+ * -----------------------------------------------------------------------------
+ * The library in `_core/ukgov/` knows how to ASK each service and read its
+ * answer. This class decides whether an organisation MAY ask, and with which key.
+ * Nothing else may decide either, and nothing else may open the Ordnance Survey
+ * key: that is `OsKey::keyFor()`, called from here and nowhere else.
+ *
+ * THE SERVICES: bank holidays, GOV.UK search, GOV.UK pages, Ordnance Survey
+ * Names and Ordnance Survey Places (the five the catalogue marks built). None of
+ * them is sent a member's details; the two Ordnance Survey ones are sent the
+ * organisation's postcode, and only when an administrator presses a button.
+ *
+ * THE RULE (see ConnectionSwitch): `ukgov.<service>.withheld` is the
+ * installation's and beats `ukgov.<service>.enabled`, which is the
+ * organisation's own row alone. Everything is OFF until an organisation switches
+ * it on, and an installation can switch it off for everybody.
+ *
+ * WHOSE KEY.
+ *   - Ordnance Survey Names (free): the organisation's own key, else the
+ *     installation's (D-290).
+ *   - Ordnance Survey Places (PAID, about 3p a look-up): the organisation's OWN
+ *     key only, unless the installation has said `ukgov.osPlaces.shareWithOrganisations` (off
+ *     by default), because using the installation's key spends somebody else's
+ *     money. An own key that cannot be opened is a problem to report and is
+ *     NEVER quietly replaced by the installation's key.
+ *   - OS Places is asked only by a button, and at most 20 times a day for each
+ *     organisation (the owner, 22 December 2026). The count is taken before the
+ *     request and a failed request still counts, because Ordnance Survey may
+ *     still charge. It is a count, not a priced spend, so `ProviderSpend` is
+ *     not touched. The count is not exact when two presses arrive in the same
+ *     moment; a few more than 20 could then get through.
+ *
+ * WHAT IS NEVER KEPT OR SHOWN: the key, the postcode asked about, the words
+ * searched for, an address, or a full answer. The pages show a sentence from the
+ * library's fixed words, and the activity log gets the service name and one
+ * outcome word.
+ *
+ * WHAT THIS CANNOT DO: tell a real service's answer from a stand-in's. Nothing
+ * here has been tried against the real services (Gate 0 in the plan), so the page
+ * says plainly when a real call fails.
+ *
+ * @package   Portal\Core
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @version   1.6.0
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/blob/main/docs/decisions/291-uk-government-services-connection-area.md
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+namespace Portal\Core;
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'ukgov' . DIRECTORY_SEPARATOR . 'autoload.php';
+
+use MWBM\Connections\Outcome;
+use MWBM\UkServices\BankHolidays;
+use MWBM\UkServices\Catalogue;
+use MWBM\UkServices\GovUkContent;
+use MWBM\UkServices\GovUkSearch;
+use MWBM\UkServices\Nation;
+use MWBM\UkServices\OsNames;
+use MWBM\UkServices\OsPlaces;
+use MWBM\UkServices\Postcode;
+
+final class UkGovServices
+{
+    /** The first word of every setting this class owns. */
+    public const FAMILY = 'ukgov';
+
+    /** What the general settings editor says when it refuses one of these. */
+    public const LOCKED_MESSAGE = 'UK government services are set at Admin, Integrations, UK government services. Nothing was changed.';
+
+    /** The installation-only setting that lets organisations use the installation's key for OS Places. */
+    public const SHARE_KEY_SETTING = 'ukgov.osPlaces.shareWithOrganisations';
+
+    /** The most OS Places look-ups one organisation may make in a day. */
+    public const OS_PLACES_PER_DAY = 20;
+
+    /** The states a page shows for one service (words come from `stateWords()`). */
+    public const STATE_NOT_BUILT = 'not-built';
+    public const STATE_WITHHELD  = 'withheld';
+    public const STATE_OFF       = 'off';
+    public const STATE_ON        = 'on';
+    public const STATE_NO_KEY    = 'on-no-key';
+    public const STATE_UNREADABLE = 'unreadable';
+
+    // 🔒 =========================================================================
+    // The general settings editor
+    // =========================================================================
+
+    /**
+     * Is this setting one of ours, which the general editor must refuse? Every
+     * `ukgov.` name, the Ordnance Survey key included (that one is stored only
+     * through `OsKey`, sealed). Capitals are ignored, as everywhere.
+     */
+    public static function lockedInGeneralEditor(string $key): bool
+    {
+        return strncasecmp($key, 'ukgov.', 6) === 0;
+    }
+
+    // 📖 =========================================================================
+    // Who may use what
+    // =========================================================================
+
+    /** @return list<string> The services that can be switched on at all. */
+    public static function services(): array
+    {
+        return Catalogue::built();
+    }
+
+    /** Is this a service we may build a setting from (built, and a plain name)? */
+    public static function isSwitchable(string $service): bool
+    {
+        return ConnectionSwitch::isSafeName($service) === true && Catalogue::isBuilt($service) === true;
+    }
+
+    /**
+     * Why this organisation may not ask this service now: null when it may, or a
+     * `ConnectionSwitch::WHY_` word. A service not built is always refused.
+     */
+    public static function whyNotAllowed(\mysqli $db, int $siteId, string $service): ?string
+    {
+        return ConnectionSwitch::whyNotAllowed($db, $siteId, self::FAMILY, $service, Catalogue::isBuilt($service));
+    }
+
+    /**
+     * Does the installation let organisations use ITS key for the paid OS Places?
+     * Null when that cannot be read (treated as no).
+     */
+    public static function sharesKey(\mysqli $db): ?bool
+    {
+        return ConnectionSwitch::installationFlag($db, self::SHARE_KEY_SETTING);
+    }
+
+    /**
+     * Which key an Ordnance Survey service would use for this organisation, said in
+     * words and never as the key.
+     *
+     * @return string one of OsKey::WHOSE_* ('own', 'installation', 'none', 'own-unreadable'); for
+     *                OS Places an installation key that may not be shared reads 'none'
+     */
+    public static function keyOwnerFor(\mysqli $db, int $siteId, string $service): string
+    {
+        $whose = OsKey::status($db, $siteId)['whose'];
+        if ($service === 'osPlaces' && $whose === OsKey::WHOSE_INSTALLATION && self::sharesKey($db) !== true) {
+            return OsKey::WHOSE_NONE;
+        }
+
+        return $whose;
+    }
+
+    /**
+     * The key to send, or null. The ONLY caller of `OsKey::keyFor()`. Never print or log it.
+     */
+    private static function keyFor(\mysqli $db, int $siteId, string $service): ?string
+    {
+        $whose = self::keyOwnerFor($db, $siteId, $service);
+        if ($whose !== OsKey::WHOSE_OWN && $whose !== OsKey::WHOSE_INSTALLATION) {
+            return null;
+        }
+
+        return OsKey::keyFor($db, $siteId);
+    }
+
+    /**
+     * What a page says about one service for this organisation: one of the STATE_
+     * words. Services that need a key and have none read "on, but there is no key".
+     */
+    public static function state(\mysqli $db, int $siteId, string $service): string
+    {
+        if (Catalogue::isBuilt($service) !== true) {
+            return self::STATE_NOT_BUILT;
+        }
+        $why = self::whyNotAllowed($db, $siteId, $service);
+        if ($why === ConnectionSwitch::WHY_WITHHELD) {
+            return self::STATE_WITHHELD;
+        }
+        if ($why === ConnectionSwitch::WHY_UNREADABLE) {
+            return self::STATE_UNREADABLE;
+        }
+        if ($why !== null) {
+            return self::STATE_OFF;
+        }
+        if (Catalogue::usesOsKey($service) === true && self::keyFor($db, $siteId, $service) === null) {
+            return self::STATE_NO_KEY;
+        }
+
+        return self::STATE_ON;
+    }
+
+    /** The plain words for a STATE_ word. */
+    public static function stateWords(string $state): string
+    {
+        return match ($state) {
+            self::STATE_ON         => 'On',
+            self::STATE_NO_KEY     => 'On, but there is no key to use',
+            self::STATE_WITHHELD   => 'Withheld by whoever runs this installation',
+            self::STATE_UNREADABLE => 'Cannot be read, so treated as off',
+            self::STATE_NOT_BUILT  => 'Not available',
+            default                => 'Off',
+        };
+    }
+
+    /**
+     * Switch a service on or off for ONE organisation (never installation-wide).
+     *
+     * @return string 'saved', 'withheld', 'unreadable', 'not-built' or 'failed'
+     */
+    public static function setEnabled(\mysqli $db, int $siteId, string $service, bool $on): string
+    {
+        if (self::isSwitchable($service) !== true) {
+            return 'not-built';
+        }
+
+        return ConnectionSwitch::setEnabled($db, $siteId, self::FAMILY, $service, $on);
+    }
+
+    /** Withhold or release a service for the whole installation (the page asks for a global administrator). */
+    public static function setWithheld(\mysqli $db, string $service, bool $withheld): bool
+    {
+        return self::isSwitchable($service) === true && ConnectionSwitch::setWithheld($db, self::FAMILY, $service, $withheld);
+    }
+
+    /** Let organisations use the installation's key for OS Places, or stop that. */
+    public static function setSharesKey(\mysqli $db, bool $on): bool
+    {
+        return ConnectionSwitch::setInstallationFlag($db, self::SHARE_KEY_SETTING, $on);
+    }
+
+    // 🌐 =========================================================================
+    // Asking
+    // =========================================================================
+
+    /** The fetcher the library is handed. */
+    public static function fetcher(\mysqli $db): UkGovFetcher
+    {
+        return new UkGovFetcher(self::isSelfTestDatabase($db));
+    }
+
+    /**
+     * The published list of bank holidays, or null when this organisation may not
+     * use the service (ask `whyNotAllowed()`).
+     */
+    public static function bankHolidays(\mysqli $db, int $siteId): ?Outcome
+    {
+        if (self::whyNotAllowed($db, $siteId, 'bankHolidays') !== null) {
+            return null;
+        }
+
+        return (new BankHolidays(self::fetcher($db)))->fetch();
+    }
+
+    /** Search GOV.UK for the words typed, or null when not allowed. */
+    public static function govUkSearch(\mysqli $db, int $siteId, string $words, int $howMany = 10): ?Outcome
+    {
+        if (self::whyNotAllowed($db, $siteId, 'govUkSearch') !== null) {
+            return null;
+        }
+
+        return (new GovUkSearch(self::fetcher($db)))->find($words, $howMany);
+    }
+
+    /** What GOV.UK says about one page path, or null when not allowed. */
+    public static function govUkContent(\mysqli $db, int $siteId, string $path): ?Outcome
+    {
+        if (self::whyNotAllowed($db, $siteId, 'govUkContent') !== null) {
+            return null;
+        }
+
+        return (new GovUkContent(self::fetcher($db)))->about($path);
+    }
+
+    /**
+     * Which nation is a postcode in? OS Names first (free); OS Places only when it
+     * is on, has the organisation's own key (or a shared one) and is within today's
+     * limit, and Names found nothing. Null when neither service may be used.
+     * Only the postcode leaves the portal, and only a full UK postcode.
+     *
+     * @return Outcome|null on success `['nation' => <a Nation word>]` (or with a count from Places)
+     */
+    public static function nationForPostcode(\mysqli $db, int $siteId, string $postcode): ?Outcome
+    {
+        if (Postcode::normalise($postcode) === null) {
+            return Outcome::failed(Outcome::NOT_VALID);
+        }
+        $result = null;
+        if (self::whyNotAllowed($db, $siteId, 'osNames') === null) {
+            $key    = self::keyFor($db, $siteId, 'osNames');
+            $result = $key === null ? Outcome::failed(Outcome::NO_KEY) : (new OsNames(self::fetcher($db)))->nationOf($postcode, $key);
+            unset($key);
+            if ($result->ok === true && is_array($result->data) === true && ($result->data['nation'] ?? Nation::NONE) !== Nation::NONE) {
+                return $result;
+            }
+        }
+        if (self::whyNotAllowed($db, $siteId, 'osPlaces') === null) {
+            $key = self::keyFor($db, $siteId, 'osPlaces');
+            if ($key === null) {
+                return $result ?? Outcome::failed(Outcome::NO_KEY);
+            }
+            if (self::placesLimitReached($siteId) === true) {
+                return $result ?? Outcome::failed(Outcome::TOO_MANY);
+            }
+            self::countPlacesLook($siteId);
+
+            return (new OsPlaces(self::fetcher($db)))->nationOf($postcode, $key);
+        }
+
+        return $result;
+    }
+
+    // 🧪 =========================================================================
+    // Test the connection
+    // =========================================================================
+
+    /**
+     * Try one service for real, with fixed public example data (never the
+     * organisation's postcode), and say what happened in a sentence. It works while
+     * the service is off (the administrator pressed it) and is refused while the
+     * installation withholds it. For OS Places it counts towards today's limit.
+     *
+     * @return array{ok:bool, word:string, sentence:string}  `word` is an Outcome word, or a refusal word
+     */
+    public static function test(\mysqli $db, int $siteId, string $service): array
+    {
+        if (self::isSwitchable($service) !== true) {
+            return ['ok' => false, 'word' => 'not-built', 'sentence' => 'That service is not available, so nothing was tried.'];
+        }
+        $withheld = ConnectionSwitch::isWithheld($db, self::FAMILY, $service);
+        if ($withheld !== false) {
+            return ['ok' => false, 'word' => $withheld === true ? 'withheld' : 'unreadable',
+                'sentence' => $withheld === true
+                    ? 'Whoever runs this installation has withheld this service, so nothing was tried.'
+                    : 'The settings could not be read, so nothing was tried.'];
+        }
+        $fetcher = self::fetcher($db);
+        $key = null;
+        if (Catalogue::usesOsKey($service) === true) {
+            $key = self::keyFor($db, $siteId, $service);
+            if ($key === null) {
+                $owner = self::keyOwnerFor($db, $siteId, $service);
+
+                return ['ok' => false, 'word' => 'no-key', 'sentence' => $owner === OsKey::WHOSE_PROBLEM
+                    ? 'This organisation\'s own key is stored but cannot be read, so nothing was tried. It is not replaced by the installation\'s key.'
+                    : 'There is no key to use, so nothing was tried.'];
+            }
+        }
+        if ($service === 'osPlaces') {
+            if (self::placesLimitReached($siteId) === true) {
+                return ['ok' => false, 'word' => 'limit', 'sentence' => 'This organisation has made its ' . self::OS_PLACES_PER_DAY . ' Ordnance Survey Places look-ups for today, so nothing was tried.'];
+            }
+            self::countPlacesLook($siteId);
+        }
+        $outcome = match ($service) {
+            'bankHolidays' => (new BankHolidays($fetcher))->test(),
+            'govUkSearch'  => (new GovUkSearch($fetcher))->test(),
+            'govUkContent' => (new GovUkContent($fetcher))->test(),
+            'osNames'      => (new OsNames($fetcher))->test((string) $key),
+            default        => (new OsPlaces($fetcher))->test((string) $key),
+        };
+        unset($key);
+
+        return [
+            'ok'       => $outcome->ok,
+            'word'     => $outcome->word,
+            'sentence' => $outcome->ok === true
+                ? 'The connection worked. It was asked about a fixed public example, never about this organisation or anybody in it.'
+                : $outcome->sentence() . ' Nothing was kept.',
+        ];
+    }
+
+    // 🔢 =========================================================================
+    // The daily limit for the paid service
+    // =========================================================================
+
+    /** Has this organisation used up today's OS Places look-ups? (A rolling day.) */
+    public static function placesLimitReached(int $siteId): bool
+    {
+        return RateLimiter::tooMany(self::placesBucket($siteId), self::OS_PLACES_PER_DAY, 86400);
+    }
+
+    /** Record one OS Places look-up, before it is made. */
+    private static function countPlacesLook(int $siteId): void
+    {
+        RateLimiter::recordHit(self::placesBucket($siteId), 86400, 'ukgov:osplaces:');
+    }
+
+    private static function placesBucket(int $siteId): string
+    {
+        return 'ukgov:osplaces:' . $siteId;
+    }
+
+    /** Is this connection's database one a self-test made (its name starts selftest_)? */
+    private static function isSelfTestDatabase(\mysqli $db): bool
+    {
+        try {
+            $row = $db->query('SELECT DATABASE() AS `d`')->fetch_assoc();
+
+            return str_starts_with((string) ($row['d'] ?? ''), 'selftest_') === true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+}

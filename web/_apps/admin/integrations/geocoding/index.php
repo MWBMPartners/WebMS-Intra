@@ -167,18 +167,20 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-header"><strong>Ordnance Survey key</strong></div>
     <div class="card-body">
         <p class="text-secondary small">
-            Ordnance Survey (the national mapping agency) gives out keys for its services. The portal can keep
-            a key here, sealed and never shown again, for the connections to UK government services that are
-            planned. <strong>Nothing in the portal uses a stored key yet</strong>, and nothing is sent to
-            Ordnance Survey: on the Public holidays page the administrator picks the nation by hand. Storing a
-            key is optional and changes nothing today. This page does not check the key with Ordnance Survey,
-            so it cannot say that a stored key works.
+            Ordnance Survey (the national mapping agency) gives out keys for its services. The portal keeps a
+            key here, sealed and never shown again, for the two Ordnance Survey services on the
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">UK government services</a>
+            page, which find which nation a postcode is in. <strong>Nothing is sent to Ordnance Survey unless an
+            administrator has switched one of those services on there</strong>, and then only the postcode, and
+            only when somebody presses a button for it (the test button uses a fixed example postcode). Storing a
+            key is optional. This page does not check the key with Ordnance Survey, so it cannot say that a
+            stored key works.
         </p>
         <?php
         // 🧾 One sentence for what is in force here, from OsKey::status() alone.
         $osWords = [
-            OsKey::WHOSE_OWN          => 'This organisation&rsquo;s own key is stored. Nothing uses it yet.',
-            OsKey::WHOSE_INSTALLATION => 'This organisation has no key of its own; the installation&rsquo;s key is stored. Nothing uses it yet.',
+            OsKey::WHOSE_OWN          => 'This organisation&rsquo;s own key is stored. It is used only by the Ordnance Survey services, and only when one is switched on for this organisation.',
+            OsKey::WHOSE_INSTALLATION => 'This organisation has no key of its own; the installation&rsquo;s key is stored. It is used only by the Ordnance Survey services, and only when one is switched on for this organisation.',
             OsKey::WHOSE_NONE         => 'No key is set, here or for the installation.',
             OsKey::WHOSE_PROBLEM      => 'This organisation&rsquo;s own key is stored but cannot be read (the portal&rsquo;s secret-key file may have been replaced). It is not replaced by the installation&rsquo;s key. Save it again, or remove it.',
         ];
@@ -212,7 +214,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php echo $osStatus['installation'] === OsKey::STORED ? '<span class="badge bg-success">a key is stored</span>' : ($osStatus['installation'] === OsKey::UNREADABLE ? '<span class="badge bg-warning text-dark">stored, cannot be read</span>' : '<span class="badge bg-secondary">not set</span>'); ?></label>
                     <input type="password" id="osKeyInstall" name="osKey" class="form-control" autocomplete="off" maxlength="<?php echo (int) OsKey::MAX_LENGTH; ?>"
                            placeholder="<?php echo $osStatus['installation'] === OsKey::NOT_SET ? 'Optional' : 'Leave blank to keep the stored key'; ?>">
-                    <small class="text-muted">Ordnance Survey may charge whoever holds a key for what it is used for, once something uses it. Nothing does yet.</small>
+                    <small class="text-muted">Ordnance Survey may charge whoever holds a key for what it is used for. Its paid look-up service uses an organisation&rsquo;s own key only, unless you choose to share this one on the UK government services page.</small>
                 </div>
                 <div class="col-12">
                     <button class="btn btn-primary" type="submit" name="osAction" value="save">Save the installation&rsquo;s key</button>
