@@ -864,6 +864,9 @@ CREATE TABLE IF NOT EXISTS `tblAttendanceServiceTypes` (
     `shortCode`     VARCHAR(8)   DEFAULT NULL COMMENT 'Short code an administrator entered (D-296). NULL = none entered: the portal works one out from the name''s initials and never stores it.',
     `description`   VARCHAR(500) DEFAULT NULL COMMENT 'Optional description shown in UI',
     `sortOrder`     INT          NOT NULL DEFAULT 0,
+    `recordingMode` ENUM('per-class','one-session') NOT NULL DEFAULT 'per-class' COMMENT 'How a type that has classes is recorded (D-295): a session per class, or one session with a count for each class.',
+    `ageGroup`      ENUM('children','youth','adult') DEFAULT NULL COMMENT 'Age group label on a class (D-295). NULL = none.',
+    `splitWho`      TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = counts for this class may be split by who was counted (D-295).',
     `isActive`      TINYINT(1)   NOT NULL DEFAULT 1,
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -932,11 +935,16 @@ CREATE TABLE IF NOT EXISTS `tblAttendanceCounts` (
     `groupLabel`  VARCHAR(100) NOT NULL COMMENT 'Age group or category label (e.g. Adults, Children, Visitors)',
     `headcount`   INT          NOT NULL DEFAULT 0 COMMENT 'Number of people counted',
     `sortOrder`   INT          NOT NULL DEFAULT 0,
+    `classTypeID` INT          DEFAULT NULL COMMENT 'FK to tblAttendanceServiceTypes: the class this line counts. Filled only when the session is for the parent type (D-295).',
+    `who`         ENUM('members','leaders','helpers') DEFAULT NULL COMMENT 'Who was counted on a split class line (D-295). NULL = not split.',
     `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`countID`),
     KEY `idx_att_count_session` (`sessionID`),
+    KEY `idx_att_count_class` (`classTypeID`),
     CONSTRAINT `fk_att_count_session` FOREIGN KEY (`sessionID`)
-        REFERENCES `tblAttendanceSessions` (`sessionID`) ON DELETE CASCADE
+        REFERENCES `tblAttendanceSessions` (`sessionID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_att_count_class` FOREIGN KEY (`classTypeID`)
+        REFERENCES `tblAttendanceServiceTypes` (`serviceTypeID`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Headcount breakdowns per session — multiple groups per session.';
 
@@ -13701,4 +13709,25 @@ UPDATE `tblAttendanceServiceTypes`
    AND `shortCode` IS NULL;
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('508_attendance_service_type_short_code.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 509_attendance_classes.sql ──
+-- The columns, index and link are in the CREATE TABLEs above. A fresh install
+-- seeds no types, so the age-group fill has nothing to do here; it is kept so a
+-- replay over a database that does hold the seeded classes behaves the same.
+UPDATE `tblAttendanceServiceTypes`
+   SET `ageGroup` = CASE `typeSlug`
+        WHEN 'ss-babies' THEN 'children' WHEN 'ss-beginner' THEN 'children'
+        WHEN 'ss-kindergarten' THEN 'children' WHEN 'ss-primary' THEN 'children'
+        WHEN 'ss-powerpoints' THEN 'children' WHEN 'ss-realtime-faith' THEN 'children'
+        WHEN 'ss-cornerstone' THEN 'youth' WHEN 'ss-youth' THEN 'youth'
+        WHEN 'ss-adult' THEN 'adult' WHEN 'ss-baptismal' THEN 'adult'
+        ELSE `ageGroup` END
+ WHERE `parentID` IS NOT NULL
+   AND `ageGroup` IS NULL
+   AND `typeSlug` IN ('ss-babies','ss-beginner','ss-kindergarten','ss-primary','ss-powerpoints',
+                      'ss-realtime-faith','ss-cornerstone','ss-youth','ss-adult','ss-baptismal')
+   AND NOT EXISTS (SELECT 1 FROM `tblMigrations` m WHERE m.`filename` = '509_attendance_classes.sql');
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('509_attendance_classes.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

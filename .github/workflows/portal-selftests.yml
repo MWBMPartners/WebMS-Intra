@@ -746,7 +746,7 @@ jobs:
           for container in "$MYSQL_CID" "$SECOND_CID" "$LOOSE_CID"; do
             ask "$container" -e 'SELECT VERSION(), @@collation_server, @@GLOBAL.sql_mode'
           done
-          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered; do
+          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered selftest_stayin; do
             ask "$MYSQL_CID" -e "CREATE DATABASE ${db}"
             ask "$MYSQL_CID" "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
@@ -1226,6 +1226,16 @@ jobs:
       #    Its section I plants six faults in a scratch copy and requires each
       #    to turn a named check red. Wired in with the test, not later,
       #    because a test that runs in no workflow is the #646 shape.
+      - name: "Stay signed in on the real pages, self-test (D-286, D-289)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_stayin
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/stay-signed-in
+          SELFTEST_WEB_PORT: '9905'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          php -d memory_limit=512M tools/stay-signed-in-selftest.php
+
       - name: 'Add a password to your own account, self-test (#731)'
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:
@@ -2300,6 +2310,16 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attshort"
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attshort < web/_sql/full_schema.sql > /dev/null
           php tools/attendance-short-codes-selftest.php
+
+      - name: "Attendance classes: data and rules (D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attclasses
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attclasses"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attclasses < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-classes-selftest.php
 
       - name: "A returned member is never erased; offboarding ends sessions (#1152, #1155)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}

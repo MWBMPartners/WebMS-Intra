@@ -451,10 +451,12 @@ return [
         // column, a name that elsewhere means a browser session. Here it is the
         // number of an ATTENDANCE session (tblAttendanceSessions): which service
         // the count belongs to. The row is a group label and a head count.
-        'reason'   => 'Head counts only: how many adults, children or visitors were counted at one service. '
+        'reason'   => 'Head counts only: how many adults, children or visitors were counted at one service, '
+                    . 'or in one class of it and, where a class is split, by kind of person counted (members, '
+                    . 'teachers or leaders, parents or helpers: a role, never a name). '
                     . 'Its sessionID is the number of the attendance session, not of anybody\'s browser session, '
-                    . 'and nothing on the row is about a person.',
-        'columns'  => ['sessionID'],
+                    . 'its classTypeID is the number of a class (a kind of session), and nothing on the row is about a person.',
+        'columns'  => ['sessionID', 'classTypeID'],
     ],
     'tblAttendanceSessions' => [
         'decision' => 'unlink',
@@ -2802,7 +2804,7 @@ return [
     ],
     'tblAttendanceServiceTypes' => [
         'decision' => 'not-personal',
-        'reason'   => 'The kinds of service or session attendance is counted against. A classification.',
+        'reason'   => 'The kinds of service or session attendance is counted against, with the classes under them (and for a class its age group and whether its count is split by kind of person). A classification.',
         'columns'  => ['typeName', 'description'],
     ],
     'tblDocumentLinks' => [

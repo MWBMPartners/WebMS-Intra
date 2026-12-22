@@ -1451,7 +1451,7 @@ class AnonymousCheckins
         try {
             $stmt = $db->prepare(
                 'SELECT countID, headcount FROM tblAttendanceCounts '
-                . 'WHERE sessionID = ? AND groupLabel = ? LIMIT 1 FOR UPDATE'
+                . 'WHERE sessionID = ? AND groupLabel = ? AND classTypeID IS NULL AND who IS NULL LIMIT 1 FOR UPDATE'
             );
             if ($stmt === false) {
                 throw new \RuntimeException('Could not prepare the lookup');
@@ -1626,7 +1626,7 @@ class AnonymousCheckins
         $stmt = $db->prepare(
             'SELECT c.headcount FROM tblAttendanceCounts c '
             . 'INNER JOIN tblAttendanceSessions s ON s.sessionID = c.sessionID AND s.siteID = ? '
-            . 'WHERE c.sessionID = ? AND c.groupLabel = ? LIMIT 1'
+            . 'WHERE c.sessionID = ? AND c.groupLabel = ? AND c.classTypeID IS NULL AND c.who IS NULL LIMIT 1'
         );
         if ($stmt === false) {
             return null;
