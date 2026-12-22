@@ -1,0 +1,5 @@
+
+## Fix 2 (hand-edit 47) — lines for the owner's documents
+- DEV_NOTES.md: "Hand-edit 47 (#1257): everything that prints a manager's, member's or organisation's own words carries data-nb-user (board name and sub-heading, footer name, category chips other than All, category options, the opened notice's title, place, details, strip place, caption lines, the editor preview and file name, a picture's alt); an element whose NAME alone is such words (the dialog's aria-label, the Canva frame title, video labels) carries data-nb-user-attrs=\"aria-label\" (or title), honoured by translateDom's attribute pass. The check's U17 had a clause `|| true`; it is real now and U21-U23 drive each place."
+- RELEASE-NOTES.md: "The noticeboard no longer translates a notice's or organisation's own words when they happen to match a word the board uses (for example a notice called "Close")."
+- Correct in notes-noticeboard-b5.md: the sentence claiming a notice's own words are never translated was false before hand-edit 47 (only the card, page ref and drawer title were marked).
