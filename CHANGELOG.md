@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### Stay signed in: tests, one-place guard, help and privacy page (22 December 2026; D-286, D-289; package P4)
+
+- **`tools/stay-signed-in-selftest.php`** drives the finished pages over real HTTP with a real database (203 checks): the tick drawn only while the period is above 0 and held to the installation's figure; a restore at a deep address with a new session and cookie; rolling dates; two-factor asked at the ticking sign-in and not later; every line of the copied-cookie table (60-second allowance, replay alarm, a lost answer, eight simultaneous requests); every way it ends (password change, "sign out everywhere else", account switched off and on, sign-in number moved, must-choose-a-new-password, membership ended, sign-out ends only that browser); the sensitive pages refusing a restored AND an ordinary ten-minute-old session, each beside a twin that is let through straight after a real sign-in; other people on the same browser; a closed portal, a missing table, a browser that keeps no session cookie; bad cookies and requests that must never restore; the data copy; and one real headless Chrome run (it sends `Sec-Fetch-Dest: document` and the restore works). Eleven faults are planted in a scratch copy, each proved applied and each required to turn a named check red.
+- **A real fault the test found and this fixes (`Auth::noteSignedOutBecauseCookieReplayed()`):** after the replay alarm the "For safety you were signed out everywhere" words were left in the shared flash message, which the sign-in page never prints, so the person it was for was never told. It now uses the sign-in page's own once-only notice (`auth.signed_out_replayed`).
+- **`check_remembered_sign_in_one_place.py`** (hard gate, with `--self-test`): only `RememberedSignIn` writes the table or names the cookie, the start-of-request call is made once and after the session starts, the one issue call is in `Auth`, and the class never records a sign-in proof.
+- The privacy page names `portal_ss` and `portal_sr`; the help pages "Signing in", "My account", "Passwords and two-step sign-in" and "Settings" explain the tick box, the days, the shared-computer warning, the admin setting and signing in again for important changes.
+- Not run: a real Microsoft, Google or passkey sign-in, 30 real days, two organisations (strictest-of-two is covered in `remembered-sign-in-selftest.php`), the row lock under two processes, MySQL, PHP 8.5, the `Dom\HTMLDocument` checks (PHP 8.3 here). Codex has not reviewed this.
+
 ### Notice pictures and videos follow the board's audience (22 December 2026, #1257; D-285)
 
 - **A notice's picture or video is only served to people the board is shown to** (`NoticeboardMedia::mayServe()`, `b79ebd3`); holding the long file address is no longer enough. Managers also see drafts and recently removed notices; a removed notice older than 30 days answers 404 to everybody.

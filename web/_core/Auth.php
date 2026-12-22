@@ -1031,6 +1031,9 @@ class Auth
      */
     private const SIGNED_OUT_NOTICE_KEY = 'signed_out_because';
 
+    /** The reason word for a replayed remembered-browser cookie (see noteSignedOutBecauseCookieReplayed()). */
+    private const SIGNED_OUT_REPLAYED = 'replayed';
+
     /** The sign-in was no longer current: a password reset, change or set, or a database restore. */
     public const SIGNED_OUT_NOT_CURRENT = 'not_current';
 
@@ -1051,11 +1054,26 @@ class Auth
     {
         $why = $_SESSION[self::SIGNED_OUT_NOTICE_KEY] ?? null;
         unset($_SESSION[self::SIGNED_OUT_NOTICE_KEY]);
+        if ($why === self::SIGNED_OUT_REPLAYED) {
+            return I18n::t('auth.signed_out_replayed');
+        }
         if ($why !== self::SIGNED_OUT_NOT_CURRENT) {
             return '';
         }
 
         return I18n::t('auth.signed_out_not_current');
+    }
+
+    /**
+     * 🚨 A remembered browser's cookie was presented a second time after the first holder had already used the
+     * new one (D-286): everything of that member was ended. The sign-in page says so, once. Called only by
+     * RememberedSignIn. It is kept under the SAME key as the notice above, not in `flash_msg`, because the
+     * sign-in page never prints `flash_msg` (#900's concern: a message left for somebody else), so the first
+     * version of this said nothing to the person it was for (found by tools/stay-signed-in-selftest.php, E09).
+     */
+    public static function noteSignedOutBecauseCookieReplayed(): void
+    {
+        $_SESSION[self::SIGNED_OUT_NOTICE_KEY] = self::SIGNED_OUT_REPLAYED;
     }
 
     /** signInVerdict(): the session's sign-in is current; it is left alone. */

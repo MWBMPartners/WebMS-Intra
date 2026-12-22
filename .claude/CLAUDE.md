@@ -469,6 +469,7 @@ Internal portal platform (PHP 8.5, backward-compatible with 8.4, Bootstrap 5.3.3
   `AttendanceWalkins` is the ONE place that decides which walk-in a grid row is, by the database's own comparison;
   never key a walk-in by its typed name in PHP (#655, test `tools/attendance-walkins-selftest.php`).
 - **Merging two accounts (#1064; D-190, D-191, D-199, D-200, D-201).** `Portal\Core\AccountMerge` is the ONE place that
+- **Stay signed in has ONE place (D-286, D-289; package P4).** `Portal\Core\RememberedSignIn` owns the table `tblRememberedSignIn`, the cookie `portal_ss` (loop guard `portal_sr`), the restore and the replay alarm; hard gate `tools/audit-checks/check_remembered_sign_in_one_place.py`. A restored session is never "fresh": every sensitive page asks EVERYBODY for a sign-in within five minutes (`SelfServicePassword::recentlyProvedThemselves()`, D-289), and only a path that really re-authenticated somebody records a proof. Driven end to end by `tools/stay-signed-in-selftest.php`; the record and what was not run is DEV_NOTES.md, "Stay signed in: tests, the guard and what was not run". Do not write a count of its checks here.
   decides and does a merge; every account-number column is in `BY_TREATMENT` (hard gate
   `check_account_merge_columns.py`; test `tools/account-merge-selftest.php`). Only live state moves; every record of
   who did or was told something stays (records the person manages move, logged: D-201), and anything reading or erasing a person's records asks

@@ -170,7 +170,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">6</span>
-            <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/settings/member-limits'), ENT_QUOTES, 'UTF-8'); ?>">Member limits</a></strong><p class="mb-0 small text-secondary">Limits such as the largest online gift. An organisation may set a lower number than the installation allows, never a higher one.</p></div>
+            <div><strong><a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/settings/member-limits'), ENT_QUOTES, 'UTF-8'); ?>">Member limits</a></strong><p class="mb-0 small text-secondary">Limits such as the largest online gift and how many days a browser can stay signed in. An organisation may set a lower number than the installation allows, never a higher one.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">7</span>

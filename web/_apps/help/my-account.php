@@ -108,6 +108,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices you have</h3>
     <div class="portal-data-list mb-3">
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Profile picture</strong></div><div class="col-12 col-md-8">Comes from your profile. Pictures fetched from an outside company are controlled in "Outside services" below.</div></div>
+        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Browsers that stay signed in</strong></div><div class="col-12 col-md-8">Lists every browser you ticked "Stay signed in" on, with when it was last used. Press "Sign out everywhere else" to end all the others (this browser stays signed in). Nobody else, an administrator included, can see anything that would let them use one.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Linked accounts</strong></div><div class="col-12 col-md-8">If you sign in with Microsoft 365 or Google, they are listed. You can link one or unlink it, as long as another way of signing in remains.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Account information</strong></div><div class="col-12 col-md-8">Shows when your account was created, when you last signed in, and your roles. You cannot edit roles: an administrator does that.</div></div>
     </div>

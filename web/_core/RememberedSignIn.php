@@ -424,8 +424,7 @@ final class RememberedSignIn
                 break;
             case self::R_ALARM:
                 self::clearCookie();
-                $_SESSION['flash_msg']  = 'For safety you were signed out everywhere. Sign in again, and change your password if this was not you.';
-                $_SESSION['flash_type'] = 'warning';
+                Auth::noteSignedOutBecauseCookieReplayed(); // said on the sign-in page, once
                 break;
             default:
                 break; // none or unavailable: stay signed out, change nothing
