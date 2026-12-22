@@ -308,6 +308,7 @@ visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WE
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
 attendance-record|tools/attendance-record-selftest.php|selftest_attendrecord|SELFTEST_WEB_PORT=9175
+attendance-short-codes|tools/attendance-short-codes-selftest.php|selftest_attshort|SELFTEST_WEB_PORT=9185
 offboarding-return|tools/offboarding-return-selftest.php|selftest_obreturn|SELFTEST_WEB_PORT=9172
 event-place-map|tools/event-place-map-selftest.php|selftest_eventplace|
 invite-roles|tools/invite-roles-selftest.php|selftest_inviteroles|SELFTEST_WEB_PORT=9164

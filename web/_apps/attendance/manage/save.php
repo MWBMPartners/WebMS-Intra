@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\AttendanceRules;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -48,6 +49,38 @@ $userId = $_SESSION['user_id'] ?? null;
 // 🌐 Multi-site scope
 $siteId = Site::id();
 
+
+// 🏷️ Short code checks shared by create and set-code (D-296). Returns the text to store (null = none
+//    entered) or a plain-English refusal. A code may be used by only one type of this organisation.
+$checkCode = function (string $typed, int $exceptTypeId) use ($mysqli, $siteId): array {
+    $code = AttendanceRules::cleanEnteredCode($typed);
+    if ($code === null) {
+        return [null, 'A short code can use letters, numbers, dots and hyphens only, up to ' . AttendanceRules::CODE_MAX . ' characters.'];
+    }
+    if ($code === '') {
+        return [null, null];
+    }
+    $stmt = $mysqli->prepare('SELECT `typeName` FROM `tblAttendanceServiceTypes` WHERE `siteID` = ? AND `shortCode` = ? AND `serviceTypeID` <> ? LIMIT 1');
+    if ($stmt === false) {
+        return [null, 'The short code could not be checked. Please try again.'];
+    }
+    $stmt->bind_param('isi', $siteId, $code, $exceptTypeId);
+    $stmt->execute();
+    $clash = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($clash !== null) {
+        return [null, 'The short code "' . $code . '" is already used by "' . $clash['typeName'] . '". Please choose a different one.'];
+    }
+
+    return [$code, null];
+};
+$backToManage = function (string $msg, string $type) {
+    $_SESSION['flash_msg']  = $msg;
+    $_SESSION['flash_type'] = $type;
+    header('Location: ' . Site::url('attendance/manage'));
+    exit();
+};
+
 // -----------------------------------------------------------------------------
 // ➕ Create service type
 // -----------------------------------------------------------------------------
@@ -63,6 +96,27 @@ if ($action === 'create') {
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('attendance/manage'));
         exit();
+    }
+
+    // 🛡️ The parent must be one of THIS organisation's own types (a posted number could name another's)
+    if ($parentID !== null) {
+        $stmtP = $mysqli->prepare('SELECT 1 FROM `tblAttendanceServiceTypes` WHERE `serviceTypeID` = ? AND `siteID` = ? LIMIT 1');
+        $okParent = false;
+        if ($stmtP !== false) {
+            $stmtP->bind_param('ii', $parentID, $siteId);
+            $stmtP->execute();
+            $okParent = $stmtP->get_result()->fetch_row() !== null;
+            $stmtP->close();
+        }
+        if ($okParent === false) {
+            $backToManage('That parent type was not found.', 'danger');
+        }
+    }
+
+    // 🏷️ Optional short code
+    [$shortCode, $codeProblem] = $checkCode((string) ($_POST['shortCode'] ?? ''), 0);
+    if ($codeProblem !== null) {
+        $backToManage($codeProblem, 'danger');
     }
 
     // 🔤 Generate slug from type name
@@ -87,8 +141,8 @@ if ($action === 'create') {
     }
 
     $stmt = $mysqli->prepare(
-        'INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug, description, sortOrder) '
-        . 'VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug, shortCode, description, sortOrder) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
     if ($stmt === false) {
         $_SESSION['flash_msg']  = t('error.db_create_service_type');
@@ -97,7 +151,7 @@ if ($action === 'create') {
         exit();
     }
 
-    $stmt->bind_param('iisssi', $siteId, $parentID, $typeName, $slug, $description, $sortOrder);
+    $stmt->bind_param('iissssi', $siteId, $parentID, $typeName, $slug, $shortCode, $description, $sortOrder);
     $stmt->execute();
     $newId = $stmt->insert_id;
     $stmt->close();
@@ -108,6 +162,39 @@ if ($action === 'create') {
     $_SESSION['flash_type'] = 'success';
     header('Location: ' . Site::url('attendance/manage'));
     exit();
+}
+
+// -----------------------------------------------------------------------------
+// 🏷️ Set or clear a type's short code (D-296). Empty = work it out from the name.
+// -----------------------------------------------------------------------------
+if ($action === 'set-code') {
+    $serviceTypeID = (int) ($_POST['serviceTypeID'] ?? 0);
+    $stmt = $mysqli->prepare('SELECT `typeName` FROM `tblAttendanceServiceTypes` WHERE `serviceTypeID` = ? AND `siteID` = ? LIMIT 1');
+    $row  = null;
+    if ($stmt !== false) {
+        $stmt->bind_param('ii', $serviceTypeID, $siteId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+    }
+    if ($row === null) {
+        $backToManage('Service type not found.', 'danger');
+    }
+    [$shortCode, $codeProblem] = $checkCode((string) ($_POST['shortCode'] ?? ''), $serviceTypeID);
+    if ($codeProblem !== null) {
+        $backToManage($codeProblem, 'danger');
+    }
+    $stmt = $mysqli->prepare('UPDATE `tblAttendanceServiceTypes` SET `shortCode` = ? WHERE `serviceTypeID` = ? AND `siteID` = ?');
+    if ($stmt === false) {
+        $backToManage('The short code could not be saved. Please try again.', 'danger');
+    }
+    $stmt->bind_param('sii', $shortCode, $serviceTypeID, $siteId);
+    $stmt->execute();
+    $stmt->close();
+    Logger::activity('AttendanceTypeCodeSet', 'Changed the short code of service type ID:' . $serviceTypeID, $userId);
+    $backToManage($shortCode === null
+        ? 'Short code cleared for "' . $row['typeName'] . '"; it is now worked out from the name.'
+        : 'Short code for "' . $row['typeName'] . '" set to ' . $shortCode . '.', 'success');
 }
 
 // -----------------------------------------------------------------------------

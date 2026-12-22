@@ -109,9 +109,12 @@ if (count($params) > 0) {
 }
 $totalPages = max(1, (int) ceil($totalRows / $perPage));
 
+// 🏷️ This organisation's service types, for the badge labels (D-296)
+$typeMap = AttendanceRules::typeMap($mysqli, Site::id());
+
 // 📋 Fetch sessions with total headcount
 $sql = 'SELECT s.sessionID, s.sessionDate, s.sessionTime, s.notes, s.createdByID, '
-     . 'st.typeName AS serviceTypeName, st.typeSlug, '
+     . 'st.typeName AS serviceTypeName, st.typeSlug, st.serviceTypeID AS typeId, '
      . 'e.eventName, '
      . 'COALESCE(SUM(c.headcount), 0) AS totalCount, '
      . 'u.fullName AS recorderName '
@@ -368,7 +371,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 </div>
                 <div class="col-12 col-md-3">
                     <span class="d-md-none fw-semibold">Service: </span>
-                    <span class="badge bg-secondary"><?php echo htmlspecialchars($sess['serviceTypeName'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    <?php
+                    // 🏷️ A class shows its parent's short code ("SS: Youth / Young Adult"); the whole path
+                    //    is in the hover text and the accessible name (D-296).
+                    $typeLabel = AttendanceRules::typeLabel($typeMap, (int) $sess['typeId']);
+                    $typePath  = AttendanceRules::typeFullPath($typeMap, (int) $sess['typeId']);
+                    if ($typeLabel === '') {
+                        $typeLabel = (string) $sess['serviceTypeName'];
+                        $typePath  = $typeLabel;
+                    }
+                    ?>
+                    <span class="badge bg-secondary" title="<?php echo htmlspecialchars($typePath, ENT_QUOTES, 'UTF-8'); ?>"
+                          aria-label="<?php echo htmlspecialchars($typePath, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($typeLabel, ENT_QUOTES, 'UTF-8'); ?></span>
                 </div>
                 <div class="col-12 col-md-<?php echo $mayViewReports === true ? 2 : 4; ?>">
                     <span class="d-md-none fw-semibold">Event: </span>

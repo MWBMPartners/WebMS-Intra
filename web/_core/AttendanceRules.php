@@ -103,4 +103,158 @@ final class AttendanceRules
 
         return ['text' => '—', 'title' => ''];
     }
+
+    // -------------------------------------------------------------------------
+    // 🏷️ Short codes and badge labels (D-296)
+    // -------------------------------------------------------------------------
+    // A service type may carry a short code an administrator entered. When none
+    // is entered one is WORKED OUT from the name every time and never stored, so
+    // renaming a type changes it, and an entered code always wins. A class under
+    // a parent is labelled with its ancestors' codes: "SS: Youth / Young Adult".
+
+    /** Longest code that can be entered (the column is VARCHAR(8)). */
+    public const CODE_MAX = 8;
+
+    /** How many levels up the chain is followed (also stops a loop). */
+    public const CHAIN_DEPTH = 6;
+
+    /**
+     * Tidies a typed code: trims, uppercases. '' means "none entered".
+     * Returns null when the text is not allowed (letters, digits, dots and
+     * hyphens only, at most CODE_MAX characters).
+     */
+    public static function cleanEnteredCode(string $typed): ?string
+    {
+        $code = mb_strtoupper(trim($typed));
+        if ($code === '') {
+            return '';
+        }
+        if (mb_strlen($code) > self::CODE_MAX || preg_match('/^[\p{L}\p{N}.\-]+$/u', $code) !== 1) {
+            return null;
+        }
+
+        return $code;
+    }
+
+    /**
+     * The code worked out from a name: the first letter of each word, in
+     * capitals, at most 4 ("Sabbath School" gives SS). A one-word name gives
+     * its first up to 3 letters. A name with no letters gives ''.
+     */
+    public static function workedOutCode(string $name): string
+    {
+        preg_match_all('/\p{L}[\p{L}\p{N}\']*/u', $name, $m);
+        $words = $m[0];
+        if (count($words) === 0) {
+            return '';
+        }
+        if (count($words) === 1) {
+            return mb_strtoupper(mb_substr($words[0], 0, 3));
+        }
+        $code = '';
+        foreach (array_slice($words, 0, 4) as $w) {
+            $code .= mb_strtoupper(mb_substr($w, 0, 1));
+        }
+
+        return $code;
+    }
+
+    /** The code to show: the entered one if there is one, else worked out. */
+    public static function shortCodeFor(string $name, ?string $entered): string
+    {
+        $entered = $entered === null ? '' : trim($entered);
+
+        return $entered !== '' ? $entered : self::workedOutCode($name);
+    }
+
+    /**
+     * This organisation's types as id => [parentID, typeName, shortCode].
+     * Only this organisation's own rows are read.
+     *
+     * @return array<int, array{parentID: ?int, typeName: string, shortCode: ?string}>
+     */
+    public static function typeMap(\mysqli $db, int $siteId): array
+    {
+        $map  = [];
+        $stmt = $db->prepare(
+            'SELECT `serviceTypeID`, `parentID`, `typeName`, `shortCode` FROM `tblAttendanceServiceTypes` WHERE `siteID` = ?'
+        );
+        if ($stmt === false) {
+            return $map;
+        }
+        $stmt->bind_param('i', $siteId);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($r = $res->fetch_assoc()) {
+            $map[(int) $r['serviceTypeID']] = [
+                'parentID'  => $r['parentID'] === null ? null : (int) $r['parentID'],
+                'typeName'  => (string) $r['typeName'],
+                'shortCode' => $r['shortCode'] === null ? null : (string) $r['shortCode'],
+            ];
+        }
+        $stmt->close();
+
+        return $map;
+    }
+
+    /**
+     * The ancestors of a type, nearest parent LAST (grand-parent first), as
+     * type rows. Cycle-safe and depth-limited; a parent not in the map ends it.
+     *
+     * @param array<int, array{parentID: ?int, typeName: string, shortCode: ?string}> $map
+     * @return list<array{parentID: ?int, typeName: string, shortCode: ?string}>
+     */
+    private static function ancestors(array $map, int $typeId): array
+    {
+        $chain = [];
+        $seen  = [$typeId => true];
+        $next  = $map[$typeId]['parentID'] ?? null;
+        while ($next !== null && isset($map[$next]) && isset($seen[$next]) === false && count($chain) < self::CHAIN_DEPTH) {
+            $seen[$next] = true;
+            array_unshift($chain, $map[$next]);
+            $next = $map[$next]['parentID'];
+        }
+
+        return $chain;
+    }
+
+    /**
+     * The badge text: "SS: Youth / Young Adult". A top-level type shows its
+     * own name unchanged. An unknown id gives ''. Caller escapes.
+     *
+     * @param array<int, array{parentID: ?int, typeName: string, shortCode: ?string}> $map
+     */
+    public static function typeLabel(array $map, int $typeId): string
+    {
+        if (isset($map[$typeId]) === false) {
+            return '';
+        }
+        $parts = [];
+        foreach (self::ancestors($map, $typeId) as $a) {
+            $parts[] = self::shortCodeFor($a['typeName'], $a['shortCode']);
+        }
+        $parts[] = $map[$typeId]['typeName'];
+
+        return implode(': ', $parts);
+    }
+
+    /**
+     * The whole path for hover text and screen readers:
+     * "Sabbath School: Youth / Young Adult". Caller escapes.
+     *
+     * @param array<int, array{parentID: ?int, typeName: string, shortCode: ?string}> $map
+     */
+    public static function typeFullPath(array $map, int $typeId): string
+    {
+        if (isset($map[$typeId]) === false) {
+            return '';
+        }
+        $parts = [];
+        foreach (self::ancestors($map, $typeId) as $a) {
+            $parts[] = $a['typeName'];
+        }
+        $parts[] = $map[$typeId]['typeName'];
+
+        return implode(': ', $parts);
+    }
 }

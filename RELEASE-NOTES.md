@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Attendance: a class under a parent now shows the parent's short code in the list, for example "SS: Youth / Young Adult", with the full path on hover. Every service type can have a short code, set on Manage Types; if you enter none, one is worked out from the name's initials (Sabbath School becomes SS). Sabbath School ships with SS. Manage Types also now refuses a parent type that belongs to another organisation.
 - Attendance: when the service type is "Other", the Notes box is now required (it says what the gathering was), and those Notes appear as the Event in the Attendance list when no event is linked. Older "Other" sessions with empty Notes still show a dash until somebody edits them. The attendance API refuses an "Other" session without notes with a 422.
 - Account and backups: to add or remove a passkey, set up two-factor sign-in or make new backup codes, unlink a sign-in account, change your e-mail address, ask for your account to be deleted or erased, or restore, import or download a backup, you are now asked to sign in again first (within the last five minutes). Your Account page also has a new "Browsers that stay signed in" card with a "Sign out everywhere else" button.
 - Attendance: when you record a single headcount with no breakdown, the first group is now labelled "Total" instead of "Adults" (it goes back to "Adults" when you add a second group, and never changes a label you typed). The "Total Headcount" bar is also readable in dark mode.

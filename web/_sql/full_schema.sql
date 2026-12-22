@@ -861,6 +861,7 @@ CREATE TABLE IF NOT EXISTS `tblAttendanceServiceTypes` (
     `parentID`      INT          DEFAULT NULL COMMENT 'FK to self for sub-types (NULL = top-level)',
     `typeName`      VARCHAR(150) NOT NULL,
     `typeSlug`      VARCHAR(100) NOT NULL COMMENT 'URL-safe slug for routing/API',
+    `shortCode`     VARCHAR(8)   DEFAULT NULL COMMENT 'Short code an administrator entered (D-296). NULL = none entered: the portal works one out from the name''s initials and never stores it.',
     `description`   VARCHAR(500) DEFAULT NULL COMMENT 'Optional description shown in UI',
     `sortOrder`     INT          NOT NULL DEFAULT 0,
     `isActive`      TINYINT(1)   NOT NULL DEFAULT 1,
@@ -13679,4 +13680,25 @@ VALUES ('account/sign-out-others', 'auth/account/sign-out-others.php', 1)
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('507_sign_out_others_route.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 508_attendance_service_type_short_code.sql ──
+SET @sc_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceServiceTypes' AND COLUMN_NAME = 'shortCode'
+);
+SET @sc_sql := IF(@sc_has = 0,
+    'ALTER TABLE `tblAttendanceServiceTypes` ADD COLUMN `shortCode` VARCHAR(8) DEFAULT NULL COMMENT ''Short code an administrator entered (D-296). NULL = none entered: the portal works one out from the name''''s initials and never stores it.'' AFTER `typeSlug`',
+    'DO 0');
+PREPARE sc_stmt FROM @sc_sql;
+EXECUTE sc_stmt;
+DEALLOCATE PREPARE sc_stmt;
+
+UPDATE `tblAttendanceServiceTypes`
+   SET `shortCode` = 'SS'
+ WHERE `typeSlug` = 'sabbath-school'
+   AND `parentID` IS NULL
+   AND `shortCode` IS NULL;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('508_attendance_service_type_short_code.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\AttendanceRules;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -112,7 +113,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <input type="text" name="typeName" id="typeName" class="form-control"
                                placeholder="e.g. Wednesday Bible Study" required>
                     </div>
-                    <div class="col-12 col-md-3">
+                    <div class="col-12 col-md-2">
                         <label for="parentID" class="form-label">Parent Type <small class="text-muted">(optional)</small></label>
                         <select name="parentID" id="parentID" class="form-select">
                             <option value="">— Top-level type —</option>
@@ -123,10 +124,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-12 col-md-3">
+                    <div class="col-12 col-md-2">
                         <label for="description" class="form-label">Description <small class="text-muted">(optional)</small></label>
                         <input type="text" name="description" id="description" class="form-control"
                                placeholder="Short description">
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <label for="shortCode" class="form-label">Short code <small class="text-muted">(optional)</small></label>
+                        <input type="text" name="shortCode" id="shortCode" class="form-control" maxlength="8"
+                               placeholder="Worked out from the name">
                     </div>
                     <div class="col-12 col-md-2">
                         <label for="sortOrder" class="form-label">Sort Order</label>
@@ -146,8 +152,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- 📋 Service types list -->
 <div class="portal-data-list">
     <div class="portal-data-row portal-data-header d-none d-md-flex">
-        <div class="col-md-4">Type Name</div>
-        <div class="col-md-3">Description</div>
+        <div class="col-md-3">Type Name</div>
+        <div class="col-md-2">Description</div>
+        <div class="col-md-2">Short code</div>
         <div class="col-md-1 text-center">Order</div>
         <div class="col-md-1 text-center">Sessions</div>
         <div class="col-md-1 text-center">Status</div>
@@ -171,13 +178,26 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         //    as inactive).
         ?>
         <div class="portal-data-row <?php echo ($parent['isActive'] === 0 || $parent['isActive'] === '0') ? 'opacity-50' : ''; ?>">
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-3">
                 <span class="d-md-none fw-semibold">Type: </span>
                 <strong><i class="fa-solid fa-folder me-1 text-primary"></i><?php echo htmlspecialchars($parent['typeName'], ENT_QUOTES, 'UTF-8'); ?></strong>
             </div>
-            <div class="col-12 col-md-3">
+            <div class="col-12 col-md-2">
                 <span class="d-md-none fw-semibold">Description: </span>
                 <small><?php echo htmlspecialchars($parent['description'] ?? '—', ENT_QUOTES, 'UTF-8'); ?></small>
+            </div>
+            <div class="col-12 col-md-2">
+                <span class="d-md-none fw-semibold">Short code: </span>
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('attendance/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex gap-1">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" value="set-code">
+                    <input type="hidden" name="serviceTypeID" value="<?php echo (int) $parent['serviceTypeID']; ?>">
+                    <input type="text" name="shortCode" class="form-control form-control-sm" maxlength="8"
+                           aria-label="Short code for <?php echo htmlspecialchars($parent['typeName'], ENT_QUOTES, 'UTF-8'); ?>"
+                           value="<?php echo htmlspecialchars((string) ($parent['shortCode'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+                           placeholder="<?php echo htmlspecialchars(AttendanceRules::workedOutCode((string) $parent['typeName']), ENT_QUOTES, 'UTF-8'); ?>">
+                    <button type="submit" class="btn btn-sm btn-outline-primary" title="Save the short code (empty = work it out from the name)"><i class="fa-solid fa-check"></i></button>
+                </form>
             </div>
             <div class="col-12 col-md-1 text-md-center">
                 <span class="d-md-none fw-semibold">Order: </span>
@@ -216,14 +236,27 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         foreach ($children as $child):
         ?>
             <div class="portal-data-row <?php echo ($child['isActive'] === 0 || $child['isActive'] === '0') ? 'opacity-50' : ''; ?>" style="padding-left:2rem;">
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-3">
                     <span class="d-md-none fw-semibold">Type: </span>
                     <i class="fa-solid fa-turn-up fa-rotate-90 me-1 text-muted"></i>
                     <?php echo htmlspecialchars($child['typeName'], ENT_QUOTES, 'UTF-8'); ?>
                 </div>
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Description: </span>
                     <small><?php echo htmlspecialchars($child['description'] ?? '—', ENT_QUOTES, 'UTF-8'); ?></small>
+                </div>
+                <div class="col-12 col-md-2">
+                    <span class="d-md-none fw-semibold">Short code: </span>
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('attendance/manage/save'), ENT_QUOTES, 'UTF-8'); ?>" class="d-flex gap-1">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="set-code">
+                        <input type="hidden" name="serviceTypeID" value="<?php echo (int) $child['serviceTypeID']; ?>">
+                        <input type="text" name="shortCode" class="form-control form-control-sm" maxlength="8"
+                               aria-label="Short code for <?php echo htmlspecialchars($child['typeName'], ENT_QUOTES, 'UTF-8'); ?>"
+                               value="<?php echo htmlspecialchars((string) ($child['shortCode'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+                               placeholder="<?php echo htmlspecialchars(AttendanceRules::workedOutCode((string) $child['typeName']), ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="submit" class="btn btn-sm btn-outline-primary" title="Save the short code (empty = work it out from the name)"><i class="fa-solid fa-check"></i></button>
+                    </form>
                 </div>
                 <div class="col-12 col-md-1 text-md-center">
                     <span class="d-md-none fw-semibold">Order: </span>
