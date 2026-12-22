@@ -343,7 +343,8 @@ appended with its real date and a note that it was added later.
 | [D-285](285-notice-media-follows-audience-and-share-link.md) | 2026-12-22 | D-285 · A notice's picture or video follows who the board is shown to, plus an optional share link | in force |
 | [D-286](286-stay-signed-in-for-a-rolling-30-days.md) | 2026-12-22 | D-286 · A member may stay signed in for a rolling 30 days, if an administrator allows it | in force |
 | [D-287](287-pilot-update-1-6-0-and-its-tag-name.md) | 2026-12-22 | D-287 · The next pilot update is 1.6.0 and carries stay-signed-in | in force |
+| [D-288](288-public-holidays-from-official-sources.md) | 2026-12-22 | D-288 · Public holidays are imported from official sources, topped up every year | in force |
 
-*287 decisions. This index is checked against the folder by
+*288 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
