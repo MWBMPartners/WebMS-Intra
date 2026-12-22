@@ -625,8 +625,9 @@ PER_FILE: dict[str, dict[str, int]] = {
     #    places and Ordnance Survey's api.os.uk in two. HolidaySources keeps its
     #    own address until it is moved over to the library (a later package).
     'www.gov.uk': {
+        '_core/DocumentLinks.php': 1,
         '_core/HolidaySources.php': 1,
-        '_core/OutsideServices.php': 2,
+        '_core/OutsideServices.php': 3,
         '_core/ukgov/src/BankHolidays.php': 1,
         '_core/ukgov/src/GovUkContent.php': 1,
         '_core/ukgov/src/GovUkSearch.php': 1,

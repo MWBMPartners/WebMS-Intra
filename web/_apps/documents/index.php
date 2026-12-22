@@ -22,6 +22,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
 use Portal\Core\DocumentLinks;
+use Portal\Core\GovUkDocuments;
 use Portal\Core\I18n;
 use Portal\Core\LinkedFiles;
 use Portal\Core\ListSearch;
@@ -39,6 +40,9 @@ $pageSection = 'documents';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Documents' => ''];
 
 $siteId    = Site::id();
+// 🇬🇧 "Add a GOV.UK page" is offered to an administrator only while the two services behind it are usable
+//    for this organisation (the rule is asked, not copied). Nothing is contacted by asking.
+$offerGovUk = App::isAdmin() === true && GovUkDocuments::whyUnavailable(App::db(), Site::id(), true) === null;
 $filterCat = isset($_GET['cat']) && is_string($_GET['cat']) === true ? (int) $_GET['cat'] : null;
 // 🔎 A search word (M17): ANDed onto the page's own published-and-not-deleted
 //    rule below, never instead of it. Its % and _ are escaped, so they match
@@ -131,6 +135,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <i class="fa-solid fa-link me-1"></i>Link a file
                 </a>
             <?php endif; ?>
+            <?php if ($offerGovUk === true): ?>
+                <a href="<?php echo htmlspecialchars(Site::url('documents/govuk'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary order-last">
+                    <i class="fa-solid fa-landmark me-1"></i>Add a GOV.UK page
+                </a>
+            <?php endif; ?>
             <a href="<?php echo htmlspecialchars(Site::url('documents/categories'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">
                 <i class="fa-solid fa-folder me-1"></i>Categories
             </a>
@@ -169,8 +178,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 <?php endif; ?>
 
-<?php if (count($documents) > 0 && count(array_filter($documents, static fn (array $d): bool => ($d['kind'] ?? 'file') === 'link')) > 0): ?>
+<?php if (count($documents) > 0 && count(array_filter($documents, static fn (array $d): bool => ($d['kind'] ?? 'file') === 'link' && ($d['linkService'] ?? '') !== 'govuk')) > 0): ?>
     <p class="small text-muted"><i class="fa-solid fa-link me-1"></i>Documents marked with a SharePoint, OneDrive or Google Drive icon open in that service. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?></p>
+<?php endif; ?>
+<?php if (count(array_filter($documents, static fn (array $d): bool => ($d['kind'] ?? 'file') === 'link' && ($d['linkService'] ?? '') === 'govuk')) > 0): ?>
+    <p class="small text-muted"><i class="fa-solid fa-landmark me-1"></i>Documents marked GOV.UK are pages on the government's website. <?php echo htmlspecialchars(DocumentLinks::GOVUK_NOTE, ENT_QUOTES, 'UTF-8'); ?></p>
 <?php endif; ?>
 
 <?php if (count($documents) === 0): ?>
@@ -211,6 +223,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 $isPasted    = ($doc['kind'] ?? 'file') === 'link';
                 $isLink      = $isPasted === true || $isAccountLink === true;
                 $linkOpenUrl = $isPasted === true ? DocumentLinks::openAddress($doc['linkUrl'] ?? null) : null;
+                $isGovUk     = $isPasted === true && ($doc['linkService'] ?? '') === 'govuk';
+                $openNote    = $isGovUk === true ? DocumentLinks::GOVUK_NOTE : DocumentLinks::ACCESS_NOTE;
                 if ($isPasted === true) {
                     $fileIcon = DocumentLinks::icon($doc['linkService'] ?? null);
                     $sizeDisplay = DocumentLinks::serviceName($doc['linkService'] ?? null);
@@ -228,6 +242,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>
                         <?php if ($isLink === true): ?>
                             <br><span class="badge bg-info text-dark">Link</span>
+                            <?php if ($isGovUk === true): ?>
+                                <?php // 🇬🇧 What GOV.UK last said about this page. Members see the date; an administrator also sees the state of the last check. ?>
+                                <?php if (($doc['sourceChangedAtUtc'] ?? null) !== null): ?>
+                                    <br><span data-govuk-changed>Changed on GOV.UK <?php echo htmlspecialchars(I18n::formatMomentDate((string) $doc['sourceChangedAtUtc'] . ' UTC', 'short'), ENT_QUOTES, 'UTF-8'); ?></span>
+                                <?php endif; ?>
+                                <?php if (App::isAdmin() === true): ?>
+                                    <br><span class="badge <?php echo in_array((string) ($doc['sourceState'] ?? ''), ['withdrawn', 'moved', 'gone', 'changed'], true) === true ? 'bg-warning text-dark' : 'bg-light text-dark border'; ?>" data-govuk-state="<?php echo htmlspecialchars((string) ($doc['sourceState'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(GovUkDocuments::stateWords($doc['sourceState'] ?? null), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php if (($doc['sourceCheckedAtUtc'] ?? null) !== null): ?>
+                                        <br><span>Checked <?php echo htmlspecialchars(I18n::formatMomentDate((string) $doc['sourceCheckedAtUtc'] . ' UTC', 'short'), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            <?php endif; ?>
                             <?php $verdictLabel = LinkedFiles::shortLabelFor((string) $doc['linkVerdict']); ?>
                             <?php if ($verdictLabel !== ''): ?>
                                 <br><span class="badge bg-warning text-dark" title="Checked <?php echo htmlspecialchars(I18n::formatMomentDate((string) $doc['linkCheckedAt'] . ' UTC', 'short'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($verdictLabel, ENT_QUOTES, 'UTF-8'); ?></span>
@@ -245,7 +271,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php if ($linkOpenUrl !== null): ?>
                                 <a href="<?php echo htmlspecialchars($linkOpenUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"
                                    class="btn btn-sm btn-outline-primary"
-                                   title="Open in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>. <?php echo htmlspecialchars(DocumentLinks::ACCESS_NOTE, ENT_QUOTES, 'UTF-8'); ?>"
+                                   title="Open in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?>. <?php echo htmlspecialchars($openNote, ENT_QUOTES, 'UTF-8'); ?>"
                                    aria-label="Open <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?> in <?php echo htmlspecialchars($sizeDisplay, ENT_QUOTES, 'UTF-8'); ?> (opens in a new tab)">
                                     <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
                                 </a>
@@ -254,6 +280,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <a href="<?php echo htmlspecialchars(Site::url('documents/download'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $doc['documentID']; ?>" class="btn btn-sm btn-outline-primary" title="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>" aria-label="<?php echo $isAccountLink === true ? 'Open the linked file' : 'Download'; ?>: <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo $isAccountLink === true ? ' rel="noopener noreferrer"' : ''; ?>>
                             <i class="fa-solid <?php echo $isAccountLink === true ? 'fa-arrow-up-right-from-square' : 'fa-download'; ?>" aria-hidden="true"></i>
                         </a>
+                        <?php endif; ?>
+                        <?php if ($isGovUk === true && App::isAdmin() === true): ?>
+                            <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/govuk/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="documentID" value="<?php echo (int) $doc['documentID']; ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Ask GOV.UK whether this page has changed" aria-label="Check for changes: <?php echo htmlspecialchars((string) $doc['title'], ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+                            </form>
                         <?php endif; ?>
                         <?php if ($isAccountLink === true && (App::isAdmin() === true || App::can(Capabilities::DOCUMENTS_LINK) === true)): ?>
                             <form method="post" action="<?php echo htmlspecialchars(Site::url('documents/link/recheck'), ENT_QUOTES, 'UTF-8'); ?>" class="d-inline">

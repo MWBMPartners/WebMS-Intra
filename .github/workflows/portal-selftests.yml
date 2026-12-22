@@ -754,7 +754,7 @@ jobs:
           for container in "$MYSQL_CID" "$SECOND_CID" "$LOOSE_CID"; do
             ask "$container" -e 'SELECT VERSION(), @@collation_server, @@GLOBAL.sql_mode'
           done
-          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered selftest_stayin selftest_osk selftest_ukgov; do
+          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered selftest_stayin selftest_osk selftest_ukgov selftest_govukdoc; do
             ask "$MYSQL_CID" -e "CREATE DATABASE ${db}"
             ask "$MYSQL_CID" "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
@@ -1782,6 +1782,21 @@ jobs:
           SELFTEST_DB_NAME: selftest_ukgov
           SELFTEST_WEB_PORT: '9451'
         run: php tools/ukgov-services-selftest.php
+
+      # 🇬🇧 UK government services, package U3 (D-291, D-292): a GOV.UK page in
+      #    Documents. Drives the search, add and "Check for changes" screens, the
+      #    library, the pasted-link form and the documents API over real HTTP:
+      #    only the typed words leave, title and date come from GOV.UK's own answer
+      #    (UTC), a look-alike host is refused, a failed check keeps the old facts,
+      #    off or withheld refuses everywhere, and the migration runs twice.
+      #    Thirteen planted faults. The stand-in speaks plain HTTP.
+      #    ⚠️ Not yet a live gate (#754).
+      - name: "A GOV.UK page in Documents (D-291, U3)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_govukdoc
+          SELFTEST_WEB_PORT: '9452'
+        run: php tools/govuk-documents-selftest.php
 
       # 🧒 #816 (D-074): the OPTIONAL installation ceiling on how long event
       #    registrations are kept. Drives /admin/settings/registrations, its

@@ -1728,6 +1728,9 @@ CREATE TABLE IF NOT EXISTS `tblDocuments` (
     `kind`          ENUM('file','link') NOT NULL DEFAULT 'file' COMMENT 'file = an uploaded copy; link = a share address in SharePoint, OneDrive or Google Drive (migration 390)',
     `linkUrl`       VARCHAR(1000) DEFAULT NULL COMMENT 'Share address when kind = link; judged again by DocumentLinks::openAddress() every time it is shown',
     `linkService`   VARCHAR(20)  DEFAULT NULL COMMENT 'sharepoint, onedrive, googledrive or googledocs when kind = link',
+    `sourceChangedAtUtc` DATETIME DEFAULT NULL COMMENT 'GOV.UK page: when GOV.UK says it last changed it (a real moment, UTC; migration 515)',
+    `sourceCheckedAtUtc` DATETIME DEFAULT NULL COMMENT 'GOV.UK page: when this portal last asked GOV.UK about it (UTC)',
+    `sourceState`   VARCHAR(20)  DEFAULT NULL COMMENT 'GOV.UK page, as of the last check: live, changed, withdrawn, moved or gone',
     `title`         VARCHAR(255) NOT NULL,
     `description`   TEXT         DEFAULT NULL,
     `fileName`      VARCHAR(255) NOT NULL COMMENT 'Original upload filename',
@@ -13901,4 +13904,14 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('514_uk_government_services.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 515_govuk_documents.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('documents/govuk',         'documents/govuk/index.php',   1),
+    ('documents/govuk/save',    'documents/govuk/save.php',    1),
+    ('documents/govuk/recheck', 'documents/govuk/recheck.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('515_govuk_documents.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

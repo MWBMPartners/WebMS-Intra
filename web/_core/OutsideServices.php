@@ -656,18 +656,21 @@ final class OutsideServices
             'hosts'     => ['admin.googleapis.com', 'oauth2.googleapis.com'],
         ],
         'documentLinks' => [
-            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',
+            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive, and to GOV.UK pages',
             'setUp'     => 'organisation',
-            'companies' => 'Microsoft (SharePoint, OneDrive), or Google (Google Drive, Docs, Sheets, Slides)',
+            'companies' => 'Microsoft (SharePoint, OneDrive), Google (Google Drive, Docs, Sheets, Slides), or the UK government (its GOV.UK website)',
             'from'      => 'browser',
             'when'      => 'Only when somebody clicks a document in the Documents library that an administrator added as a link '
-                         . 'to a file in one of these services. The portal never contacts these companies itself for a link.',
+                         . 'to a file in one of these services, or to a page on GOV.UK. The portal never contacts these companies itself for a link '
+                         . 'to a file. (For a GOV.UK page it does ask GOV.UK when an administrator adds one or presses "Check for changes": that is '
+                         . 'described under UK government information.)',
             'sends'     => 'Nothing from the portal\'s server. The address of the link is stored in the portal and is opened by '
                          . 'the clicker\'s own browser, which then sends the company that browser\'s usual details (their internet '
                          . 'address, browser and sign-in with that company) and that the link was followed; the portal\'s own '
-                         . 'address is not sent along. Who may open the file is decided by the company, not the portal.',
-            'why'       => 'So the library can point to a file that is kept there instead of holding a copy.',
-            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com'],
+                         . 'address is not sent along. Who may open the file is decided by the company, not the portal; a GOV.UK page is public and '
+                         . 'anybody can open it.',
+            'why'       => 'So the library can point to a file or an official page that is kept there instead of holding a copy.',
+            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com', 'www.gov.uk'],
         ],
         'videoUploads' => [
             'name'      => 'Uploading a video',

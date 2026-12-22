@@ -3380,7 +3380,7 @@
                               "description": "The documents on this page.",
                               "items": {
                                 "type": "object",
-                                "description": "One document, as the portal stores it. A document that is a link to a file kept at Microsoft or Google (OneDrive, SharePoint, Google Drive) has `linkProvider` (`microsoft` or `google`) and `linkUrl` (the file's web address, which that company decides who may open); both are null for an uploaded document, whose file is held by the portal."
+                                "description": "One document, as the portal stores it. A document that is a link to a file kept at Microsoft or Google (OneDrive, SharePoint, Google Drive) has `linkProvider` (`microsoft` or `google`) and `linkUrl` (the file's web address, which that company decides who may open); both are null for an uploaded document, whose file is held by the portal. A document that links to a public page on the GOV.UK website has `kind` `link`, `linkService` `govuk` and `linkUrl` (the page's address). For it, `sourceChangedAtUtc` is when GOV.UK says the page last changed and `sourceCheckedAtUtc` is when this portal last asked, both UTC; `sourceState` is `live`, `changed`, `withdrawn`, `moved` or `gone` as of that last check. All three are null for every other document, and for a GOV.UK page not yet checked. The portal checks only when an administrator presses a button."
                               }
                             }
                           }
@@ -7385,7 +7385,7 @@
           "Documents"
         ],
         "summary": "List documents for the current site (v1)",
-        "description": "Requires scope `documents:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/documents/list`.",
+        "description": "Requires scope `documents:read` (bearer) or an authenticated session. Each item is shaped as in the legacy list: a link to a public GOV.UK page has `linkService` `govuk` and the three `source…` fields. **Legacy alias:** `GET /api/documents/list`.",
         "security": [
           {
             "bearerAuth": []
