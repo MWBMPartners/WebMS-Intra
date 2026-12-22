@@ -317,7 +317,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </p>
     <ul>
         <li><strong>Your picture or video stays private until it is approved.</strong> Only you and that board's managers can open it while it waits. Nobody else, and nobody on the public website, can reach it.</li>
-        <li><strong>Hidden details are taken out of pictures.</strong> A photo carries details your phone saved inside it, such as where it was taken. The portal removes these from every picture before it is used. <strong>A video file is different:</strong> it is stored exactly as you sent it, so where and when it was filmed stay inside it. The managers can see those details before they decide, and once approved the video is public on the board with whatever it holds. If that matters to you, send a YouTube or Vimeo link instead.</li>
+        <li><strong>Hidden details are taken out of pictures.</strong> A photo carries details your phone saved inside it, such as where it was taken. The portal removes these from the pictures it can process before they are used; a few kinds, such as animated GIFs or a file it cannot read, are kept as sent. <strong>A video file is different:</strong> it is stored exactly as you sent it, so where and when it was filmed stay inside it. The managers can see those details before they decide, and once approved the video is public on the board with whatever it holds. If that matters to you, send a YouTube or Vimeo link instead.</li>
         <li>You can withdraw a suggestion that is still waiting.</li>
     </ul>
 </section>
@@ -327,7 +327,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <h2 class="h4 mb-3"><i class="fa-solid fa-bell me-2"></i>Alerts for new notices</h2>
     <p>
         Nothing is sent to you unless you ask. Under a board you can tick a pop-up message for each new notice
-        and a weekly e-mail round-up, board by board, and save. Pop-ups are held back overnight (from 9 in the evening
+        and a weekly e-mail round-up, board by board, and save. Depending on the option your administrators have chosen, pop-ups may be held back overnight (from 9 in the evening
         to 8 in the morning on your organisation's clock) and arrive the next morning. Administrators choose when the round-up
         goes, from three options, under Manage noticeboards, Suggestions and alerts. Untick a box and save to stop.
     </p>
