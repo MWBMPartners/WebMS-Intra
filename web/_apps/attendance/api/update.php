@@ -249,6 +249,18 @@ $actorId = ApiAuth::actorUserId();
 // -----------------------------------------------------------------------------
 App::beginTransaction();
 try {
+    // 🔒 The session's row lock, taken for every update (a counts-only one too), so
+    //    two writers of one session wait for each other, exactly as the record page's
+    //    save does, and the later one writes on top of the earlier one's finished work.
+    $lockStmt = $db->prepare('SELECT sessionID FROM tblAttendanceSessions WHERE sessionID = ? AND siteID = ? AND isDeleted = 0 FOR UPDATE');
+    if ($lockStmt === false) {
+        throw new \RuntimeException('Could not lock the session.');
+    }
+    $lockStmt->bind_param('ii', $sessionId, $siteId);
+    $lockStmt->execute();
+    $lockStmt->get_result()->fetch_assoc();
+    $lockStmt->close();
+
     if (count($set) > 0) {
         $set[]    = 'updatedByID = ?';
         $types   .= 'i';
