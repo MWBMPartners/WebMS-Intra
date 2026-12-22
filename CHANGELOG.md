@@ -3,6 +3,13 @@
 
 ## [Unreleased] (alpha)
 
+### Notice pictures and videos follow the board's audience (22 December 2026, #1257; D-285)
+
+- **A notice's picture or video is only served to people the board is shown to** (`NoticeboardMedia::mayServe()`, `b79ebd3`); holding the long file address is no longer enough. Managers also see drafts and recently removed notices; a removed notice older than 30 days answers 404 to everybody.
+- **Share link (migration 505):** a manager can switch on a link for one notice's picture or video, copy it, and switch it off. Switching on again makes a new link. The link is stored as plain text so it can be copied again (`4d9fd3d`).
+- **Foyer screens** carry their own token on pictures. Every answer is now private and not cached, so boards download pictures again on each visit.
+- Technical record: DEV_NOTES.md, "Notice pictures and videos follow the board's audience (#1257, D-285)". Not run: MySQL, PHP 8.5, a real browser, the migration harness. Codex has not reviewed this.
+
 ### Whole-portal review batches (22 December 2026, #1263)
 
 - **Kept words and drafts (D-273, D-277, `5a26e8e`, `4669db5`):** the prayer, task and event-suggestion forms keep what was typed after a refusal; signed-in members get locked browser drafts on three forms; forms with unsaved changes ask before leaving.
