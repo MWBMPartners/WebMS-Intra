@@ -2462,3 +2462,12 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Sign-in pages (sign-in, forgot password, reset password): translated, logo, dark mode, show-password button, language menu (sign-in).
 - Footer links: Help, Privacy, Contact (support address); version for administrators only.
 - Notification preferences label each choice's channel.
+
+## Whole-portal review features (#1263)
+- Forms keep what was typed after a refusal (prayer, task, event suggestion); locked browser drafts on three forms; "unsaved changes" question.
+- Page links, task filters and search on long lists; search on documents and groups; previous and next photo and multi-photo upload.
+- Rota: weeks picker and a private calendar link; printable copy of "My data".
+- Room booking form lists that day's bookings (times only unless the organisation chooses more).
+- Admin: History filters and CSV export, error-log batch resolve, user filters, Jump to, role filter; backup dates on the organisation's clock; "Changed" mark and "Go back" in Settings, Advanced.
+- Admin, Maintenance: sign everybody out, make everybody choose a new password, change the encryption key.
+- Dashboard tile descriptions, welcome card, no-apps message; Help search; twenty Help guides; one shared message box on every page.

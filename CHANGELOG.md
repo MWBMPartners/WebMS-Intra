@@ -3,6 +3,18 @@
 
 ## [Unreleased] (alpha)
 
+### Whole-portal review batches (22 December 2026, #1263)
+
+- **Kept words and drafts (D-273, D-277, `5a26e8e`, `4669db5`):** the prayer, task and event-suggestion forms keep what was typed after a refusal; signed-in members get locked browser drafts on three forms; forms with unsaved changes ask before leaving.
+- **Lists (`fbaadaa`, `1703b4b`):** shared page links on eight silent cut-offs; tasks filtered and sorted; one search rule (`ListSearch`).
+- **Rota (D-272, migration 494, `3bc501c`):** weeks picker; private calendar link (`RotaFeed`) that follows the link's organisation's Rota switch; printable "My data" copy.
+- **Room booking (D-276, migration 495):** the day's bookings on the booking form; the installation's setting is a ceiling only. Photos: previous and next, up to 20 files per upload.
+- **Admin:** History filters and POST export, error-log batch resolve with the organisation rule, user filters (`d9bd24a`); backup dates on the organisation's clock, named buttons, red confirmations (`9f56b9a`); settings show "Changed" and the shipped value, with "Go back" (`b4689c4`).
+- **Security (#582):** sign everybody out; make everybody choose a new password (migration 492); change the encryption key (migration 491).
+- **Member shell, sign-in, footer, member apps (`3509649`, `798410e`, `cb7ee24`, `dac4563`):** reduced motion, tile descriptions, welcome card, error-page links, Help search, sign-in pages translated with logo and show-password, footer links; a signed-in prayer request no longer fails with a 500.
+- **Help:** twenty new guides (migrations 430, 440); the Noticeboard guide now covers suggesting, alerts, view totals, a video's hidden details, the map link and Welsh.
+- Technical record: DEV_NOTES.md, "Whole-portal review batches (#1263)". Codex has not reviewed these.
+
 ### Noticeboard: boards, schedules, event notices, suggestions, alerts, counts, keyboard and Welsh (21-22 December 2026, #1257, #1263; D-271, D-274 to D-284)
 
 **Newest first.**

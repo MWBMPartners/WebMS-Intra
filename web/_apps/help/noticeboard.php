@@ -49,6 +49,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="#viewing" class="badge text-bg-secondary text-decoration-none">Viewing &amp; QR Share</a>
             <a href="#admins" class="badge text-bg-secondary text-decoration-none">For Admins</a>
             <a href="#manage" class="badge text-bg-secondary text-decoration-none">Managing several noticeboards</a>
+            <a href="#suggest" class="badge text-bg-secondary text-decoration-none">Suggesting a notice</a>
+            <a href="#alerts" class="badge text-bg-secondary text-decoration-none">Alerts</a>
+            <a href="#counts" class="badge text-bg-secondary text-decoration-none">Looked-at totals</a>
+            <a href="#manager-video" class="badge text-bg-secondary text-decoration-none">A video's hidden details</a>
+            <a href="#welsh" class="badge text-bg-secondary text-decoration-none">Welsh</a>
         </div>
     </div>
 </div>
@@ -298,6 +303,71 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </p>
     <h3 class="h6">Categories</h3>
     <p class="mb-0">Each board has its own list of categories. Renaming one changes it on every notice that uses it. A category that a notice still uses cannot be archived.</p>
+</section>
+
+<!-- 💡 Members suggest a notice (#1257 B4; D-274, D-281, D-283) -->
+<section id="suggest" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-lightbulb me-2"></i>Suggesting a notice</h2>
+    <p>
+        Where your organisation allows it, any member can suggest a notice for a board. You will see a
+        <strong>Suggest a notice</strong> link under the board. Fill in the same details as a manager would
+        (title, when, where, and a picture, a video file or a YouTube or Vimeo link) and send it. It does not
+        appear on the board yet: the managers of that board look at it and either approve it, which puts it on the
+        board, or send it back to you with a note saying what to change.
+    </p>
+    <ul>
+        <li><strong>Your picture or video stays private until it is approved.</strong> Only you and that board's managers can open it while it waits. Nobody else, and nobody on the public website, can reach it.</li>
+        <li><strong>Hidden details are taken out of pictures.</strong> A photo carries details your phone saved inside it, such as where it was taken. The portal removes these from every picture before it is used. <strong>A video file is different:</strong> it is stored exactly as you sent it, so where and when it was filmed stay inside it. The managers can see those details before they decide, and once approved the video is public on the board with whatever it holds. If that matters to you, send a YouTube or Vimeo link instead.</li>
+        <li>You can withdraw a suggestion that is still waiting.</li>
+    </ul>
+</section>
+
+<!-- 🔔 Opt-in alerts (#1257 B4; D-275) -->
+<section id="alerts" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-bell me-2"></i>Alerts for new notices</h2>
+    <p>
+        Nothing is sent to you unless you ask. Under a board you can tick a pop-up message for each new notice
+        and a weekly e-mail round-up, board by board, and save. Pop-ups are held back overnight (from 9 in the evening
+        to 8 in the morning on your organisation's clock) and arrive the next morning. Administrators choose when the round-up
+        goes, from three options, under Manage noticeboards, Suggestions and alerts. Untick a box and save to stop.
+    </p>
+</section>
+
+<!-- 📊 Looked-at totals (#1257 B3; D-279) -->
+<section id="counts" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-chart-simple me-2"></i>Looked-at totals</h2>
+    <p>
+        The portal keeps a daily total of how often each notice is looked at: opened on the board, its public page,
+        a QR code scanned, its event link, and its calendar file or PDF. <strong>Nobody is recorded</strong> &mdash;
+        no name, address or device, only a number for the day. The same person looking again within a minute is not
+        counted twice. Managers see rough figures on the manage page; members see none. Daily totals older than
+        13 months are deleted.
+    </p>
+</section>
+
+<!-- 🎥 A video's hidden details, for managers (#1257 B6, B7; D-283, D-284) -->
+<section id="manager-video" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-film me-2"></i>A suggested video's hidden details (managers)</h2>
+    <p>
+        When you decide on a suggested notice that carries an uploaded video, a box called <strong>Hidden details in this video</strong>
+        shows what the file itself holds: where it was filmed (as latitude and longitude), when, the make and model of the
+        phone, and how long it is. Only common MP4 and MOV files can be read; for others the box says nothing was read,
+        which is not the same as nothing being there.
+    </p>
+    <ul>
+        <li>If a filming place is found, a warning says that <strong>approving makes it public</strong>, and Approve will not work until you tick <strong>I understand the filming location will be public</strong>.</li>
+        <li>Beside the figures there may be a <strong>View this place on a map</strong> link. Nothing is loaded from the map company (OpenStreetMap) when the page is drawn: your browser contacts it only if you click, and then only the latitude and longitude are sent. The link is left out where maps are not allowed for you (the installation, your organisation or your own choice).</li>
+        <li>Nothing about the video's hidden details is stored by the portal; it reads the file again when you press Approve.</li>
+    </ul>
+</section>
+
+<!-- 🌐 Welsh -->
+<section id="welsh" class="mb-5">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-language me-2"></i>Welsh</h2>
+    <p class="mb-0">
+        The board's own words (buttons, labels, messages) follow your language, and there is a first Welsh translation.
+        It has not yet been read by a Welsh speaker. Words a manager typed into a notice, dates, and some error messages from the portal itself stay as they were written.
+    </p>
 </section>
 
 <?php require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php'; ?>
