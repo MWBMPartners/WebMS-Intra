@@ -1606,6 +1606,45 @@ class Auth
         return 0;
     }
 
+    /**
+     * 🔑 D-289: should a Microsoft or Google sign-in that a SIGNED-IN member opens directly be turned away
+     * before it starts? Yes when they have not signed in within five minutes AND no sign-in of that provider
+     * is linked to their account: such a round trip could only try to LINK a new one, which the callback
+     * refuses without a recent sign-in anyway, so nothing is gained by sending them to the provider first.
+     * An account that already has that provider linked is let through, because that sign-in is how it
+     * proves itself ("Add a password" sends the member exactly there). The callback is the real gate and
+     * does not rely on this.
+     *
+     * @param string $provider 'ms365' or 'google' (the tblLinkedAccounts value).
+     */
+    private static function linkingNeedsSignInFirst(string $provider): bool
+    {
+        $who = self::linkingFor();
+        if ($who === 0 || SelfServicePassword::recentlyProvedThemselves($who) === true) {
+            return false;
+        }
+        // An administrator's "Test sign-in" (SsoSetupTest) comes here signed in, and its callback stops
+        // before anything is linked, so it must not be turned away.
+        if (isset($_SESSION[SsoSetupTest::SESSION_KEY]) === true) {
+            return false;
+        }
+        global $mysqli;
+        if ($mysqli instanceof \mysqli === false) {
+            return true;
+        }
+        try {
+            $stmt = $mysqli->prepare('SELECT 1 FROM `tblLinkedAccounts` WHERE `userID` = ? AND `provider` = ? LIMIT 1');
+            $stmt->bind_param('is', $who, $provider);
+            $stmt->execute();
+            $has = $stmt->get_result()->fetch_assoc() !== null;
+            $stmt->close();
+        } catch (\Throwable) {
+            return true; // cannot tell: the safe answer is to ask them to sign in again
+        }
+
+        return $has === false;
+    }
+
     /** The activity type written when a linking attempt is refused (D-208, #1073). */
     private const LINK_REFUSED_EVENT = 'AccountLinkRefused';
 
@@ -2609,9 +2648,17 @@ class Auth
         $redirectUri = $SETTINGS['auth']['ms365']['enduser']['redirectURI'];
         $tenantId    = $SETTINGS['auth']['ms365']['tenantID'];
 
+        self::ensureSession();
+        // 🔑 D-289: a signed-in member opening this address directly, with no recent sign-in and nothing of
+        //    this provider linked yet, can only be trying to link a new sign-in: turned away here, as the
+        //    callback would anyway.
+        if (self::linkingNeedsSignInFirst('ms365') === true) {
+            self::recordLinkingRefused('Microsoft', self::linkingFor(), 'without a recent sign-in');
+            self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Microsoft', 403);
+        }
+
         // 🔐 Generate state parameter for CSRF protection of the OAuth flow
         $state = bin2hex(random_bytes(16));
-        self::ensureSession();
         $_SESSION['oauth_state'] = $state;
         // 🔐 The wish to stay signed in (D-286), written true OR false EVERY time so an old "true"
         //    can never linger. True only when the tick was drawn here and sent as `?stay=1`.
@@ -2813,6 +2860,19 @@ class Auth
                     self::oauthError(SsoSignInProblem::EMAIL_ELSEWHERE, 'Microsoft', 403);
                 }
 
+                // 🔑 D-289: LINKING a new sign-in to the account is a sensitive change, so it asks for a
+                //    sign-in within the last five minutes — from EVERYBODY, not only a kept sign-in.
+                //    Reached only when this identity is NOT yet linked to the member (an identity already
+                //    linked to them is how they prove themselves, and passes: `$userId` would then have
+                //    come from `findUserByLink()` above and this branch is skipped). The proof was
+                //    recorded by whichever real sign-in the person last did, never by this callback
+                //    first, so a borrowed or kept session cannot attach a new way in. Refused BEFORE
+                //    the update and the link below.
+                if ($linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves($linkingFor) === false) {
+                    self::recordLinkingRefused('Microsoft', $linkingFor, 'without a recent sign-in');
+                    self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Microsoft', 403);
+                }
+
                 // ♻️ Update existing user's name and avatar
                 // 🔒 #1064 round 8: never on an account a merge has closed. The look-up
                 //    above found it switched on, but a merge committing in between
@@ -2996,9 +3056,17 @@ class Auth
         $clientId    = $SETTINGS['auth']['google']['clientID'];
         $redirectUri = $SETTINGS['auth']['google']['redirectURI'];
 
+        self::ensureSession();
+        // 🔑 D-289: a signed-in member opening this address directly, with no recent sign-in and nothing of
+        //    this provider linked yet, can only be trying to link a new sign-in: turned away here, as the
+        //    callback would anyway.
+        if (self::linkingNeedsSignInFirst('google') === true) {
+            self::recordLinkingRefused('Google', self::linkingFor(), 'without a recent sign-in');
+            self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Google', 403);
+        }
+
         // 🔐 Generate state parameter for CSRF protection of the OAuth flow
         $state = bin2hex(random_bytes(16));
-        self::ensureSession();
         $_SESSION['oauth_state'] = $state;
         // 🔐 The wish to stay signed in (D-286), written true OR false EVERY time so an old "true"
         //    can never linger. True only when the tick was drawn here and sent as `?stay=1`.
@@ -3216,6 +3284,19 @@ class Auth
                 if ($linkingFor !== 0 && $userId !== $linkingFor) {
                     self::recordLinkingRefused('Google', $linkingFor, 'carries the e-mail address of a different account');
                     self::oauthError(SsoSignInProblem::EMAIL_ELSEWHERE, 'Google', 403);
+                }
+
+                // 🔑 D-289: LINKING a new sign-in to the account is a sensitive change, so it asks for a
+                //    sign-in within the last five minutes — from EVERYBODY, not only a kept sign-in.
+                //    Reached only when this identity is NOT yet linked to the member (an identity already
+                //    linked to them is how they prove themselves, and passes: `$userId` would then have
+                //    come from `findUserByLink()` above and this branch is skipped). The proof was
+                //    recorded by whichever real sign-in the person last did, never by this callback
+                //    first, so a borrowed or kept session cannot attach a new way in. Refused BEFORE
+                //    the update and the link below.
+                if ($linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves($linkingFor) === false) {
+                    self::recordLinkingRefused('Google', $linkingFor, 'without a recent sign-in');
+                    self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Google', 403);
                 }
 
                 // ♻️ Update name/avatar from Google profile

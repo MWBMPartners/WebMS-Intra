@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 209; // two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b)
+const EXPECTED_CHECKS = 213; // two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b); four by D-289 (N11-N14)
 
 function refuse(string $why): never
 {
@@ -3310,8 +3310,22 @@ $changedIn = static function (array $before, array $after): array {
 };
 // A wrong-state failure, with Xena's account read either side of it:
 // 'changed' lists any table whose rows for her differ afterwards.
-$wrongState = static function (string $jar, int $ipLast, string $provider = 'ms365') use ($accountState, $changedIn): array {
+/**
+ * D-289: a recent sign-in written into a SIGNED-IN browser's session, the shape `SelfServicePassword::recordProof()`
+ * writes. A test-only shortcut for checks that are about something else (a failed token, a wrong state): a real
+ * person would have signed in a moment ago. `$ageSeconds` makes it old. Does nothing for a browser nobody is signed in on.
+ */
+$giveProof = static function (string $jar, int $ageSeconds = 0, int $who = 0): void {
+    $entries = sessionEntries($jar);
+    $id = $who > 0 ? $who : (int) ($entries['user_id'] ?? 0);
+    if ($id <= 0) {
+        return;
+    }
+    putInSession($jar, ['reauth_proof' => ['userID' => $id, 'method' => 'password', 'atUtc' => time() - $ageSeconds]]);
+};
+$wrongState = static function (string $jar, int $ipLast, string $provider = 'ms365') use ($accountState, $changedIn, $giveProof): array {
     $before = $accountState(PEOPLE['xena']);
+    $giveProof($jar);
     req($jar, 'GET', '/login/' . $provider, null, ip($ipLast));         // the real start, which stores a state
     $back = req($jar, 'GET', '/login/' . $provider . '/callback?' . http_build_query(['state' => str_repeat('0', 32), 'code' => 'p1042-not-a-code']), null, ip($ipLast));
 
@@ -3458,6 +3472,8 @@ $signedOutAlways = [
     // historic signed-out sentence; the class gives the fallback's, word for word.
     'linked_elsewhere' => 'Your sign-in could not be completed. Please try signing in again.',
     'email_elsewhere'  => 'Your sign-in could not be completed. Please try signing in again.',
+    // D-289: linking a NEW sign-in needs a sign-in within five minutes; raised only while signed in, so the same fallback.
+    'needs_sign_in'    => 'Your sign-in could not be completed. Please try signing in again.',
     // The sign-in group list (SsoGroupGate): Microsoft only, one sentence for "in no listed group" and "no list sent".
     'group_required'   => 'Your Microsoft account is not on the list of people allowed to sign in to this portal with Microsoft. Please ask an administrator.',
 ];
@@ -3469,7 +3485,7 @@ foreach ($signedOutAlways as $problem => $words) {
         }
     }
 }
-ok('M14 the table words exactly fifteen problems, and for somebody NOT signed in each is still the sentence the callbacks have always shown (D-185\'s for no account), word for word (the two added by #1073 are raised only while signed in and carry the fallback sentence)',
+ok('M14 the table words exactly sixteen problems, and for somebody NOT signed in each is still the sentence the callbacks have always shown (D-185\'s for no account), word for word (the two added by #1073 are raised only while signed in and carry the fallback sentence)',
     $P::problems() === array_keys($signedOutAlways) && $m14Wrong === [],
     'problems ' . implode(',', $P::problems()) . '; different: ' . implode(' | ', $m14Wrong));
 
@@ -3496,7 +3512,7 @@ foreach ($P::problems() as $problem) {
 }
 $offWords = $said($P::SWITCHED_OFF, 'Microsoft', true);
 $noneWords = $said($P::NO_ACCOUNT, 'Microsoft', true);
-ok('M15 every one of the 30 signed-in sentences names the provider, says the sign-in could not be used with the member\'s account (or was not tried), ends "You are still signed in, and nothing on your account has changed." and holds no invitation, no "deactivated", no "This account" and no jargon; and the switched-off one says the address belongs to a DIFFERENT account, which the no-account one does not',
+ok('M15 every one of the 32 signed-in sentences names the provider, says the sign-in could not be used with the member\'s account (or was not tried), ends "You are still signed in, and nothing on your account has changed." and holds no invitation, no "deactivated", no "This account" and no jargon; and the switched-off one says the address belongs to a DIFFERENT account, which the no-account one does not',
     $m15Wrong === [] && str_contains($offWords, 'belongs to a different account on this portal, which is switched off') === true
     && str_contains($noneWords, 'switched off') === false && str_contains($noneWords, 'different account') === false,
     'wrong: ' . implode(', ', $m15Wrong));
@@ -3531,8 +3547,8 @@ $m16Named = array_values(array_unique($m16Named));
 sort($m16Named);
 $m16All = $P::problems();
 sort($m16All);
-ok('M16 Auth.php calls oauthError() 28 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all fifteen',
-    $m16Calls === 28 && $m16Bad === [] && $m16Named === $m16All,
+ok('M16 Auth.php calls oauthError() 32 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all sixteen',
+    $m16Calls === 32 && $m16Bad === [] && $m16Named === $m16All,
     $m16Calls . ' call(s); not by constant: ' . implode(', ', $m16Bad) . '; named ' . implode(',', $m16Named));
 
 // The driven half. Xena is signed in by Microsoft in M12's browser; each
@@ -3546,13 +3562,17 @@ $drivenIn = ($m09Pass === true && $m11Pass === true) ? ['state'] : [];
 // right, and a failure would then rightly go back THERE; these checks are
 // about the Account page's link buttons, so the come-back is cleared first.
 putInSession($xenaSso, ['login_redirect' => null]);
-$failIn = static function (string $jar, int $ipLast, string $provider, callable $query) use ($scratchAuth, $stubbed, $authAsCopied, $accountState, $changedIn): array {
+$failIn = static function (string $jar, int $ipLast, string $provider, callable $query, ?callable $afterStart = null) use ($scratchAuth, $stubbed, $authAsCopied, $accountState, $changedIn, $giveProof): array {
     $before = $accountState(PEOPLE['xena']);   // the signed-in member every caller but M28 drives
+    $giveProof($jar);                          // D-289: she has signed in within five minutes, unless a check says otherwise
     file_put_contents($scratchAuth, $stubbed);
     clearstatcache(true, $scratchAuth);
     try {
         $start = req($jar, 'GET', '/login/' . $provider, null, ip($ipLast));
         $state = preg_match('/[?&]state=([0-9a-f]{32})(?:&|$)/', $start['location'], $m) === 1 ? $m[1] : '';
+        if ($afterStart !== null) {
+            $afterStart();
+        }
         $back  = req($jar, 'GET', '/login/' . $provider . '/callback?' . http_build_query($query($state)), null, ip($ipLast));
     } finally {
         file_put_contents($scratchAuth, $authAsCopied);
@@ -3801,6 +3821,7 @@ ok('N05 an identity not linked to anybody but carrying ANOTHER member\'s e-mail 
 // and she stays herself; then the same identity again signs straight through.
 $n06Before         = (int) one("SELECT COUNT(*) AS n FROM tblLinkedAccounts WHERE userID = ? AND provider = 'google'", 'i', [PEOPLE['xena']])['n'];
 $refBeforePositive = count($refusedLinks(PEOPLE['xena']));
+$giveProof($xenaSso);   // D-289: linking a new sign-in needs one within five minutes
 file_put_contents($scratchAuth, $stubbed);
 clearstatcache(true, $scratchAuth);
 try {
@@ -3819,6 +3840,79 @@ ok('N07 positive: the same identity again, now linked to her, signs straight thr
     $n07['back']['status'] === 302 && (int) one("SELECT COUNT(*) AS n FROM tblLinkedAccounts WHERE provider = 'google' AND providerSub = 'p900-g-xena'")['n'] === 1
     && (int) (sessionEntries($xenaSso)['user_id'] ?? 0) === PEOPLE['xena'] && count($refusedLinks(PEOPLE['xena'])) === $refBeforePositive,
     describe($n07['back']));
+
+// N11-N14 (D-289, check finding 3): linking a NEW Microsoft or Google sign-in asks for a sign-in within the last five
+// minutes, from EVERYBODY. An identity already linked to her is how she proves herself, so it is never turned away.
+// Her proof is aged an hour to make the state a kept or long-open session is in.
+$linkRows  = static fn (string $sub): int => (int) one('SELECT COUNT(*) AS n FROM tblLinkedAccounts WHERE providerSub = ?', 's', [$sub])['n'];
+$noProofWords = $said($P::NEEDS_SIGN_IN, 'Google', true);
+$giveProof($xenaSso, 3600);
+q("DELETE FROM tblLinkedAccounts WHERE userID = ? AND provider = 'google'", 'i', [PEOPLE['xena']]);
+$n11Before = count($refusedLinks(PEOPLE['xena']));
+$n11Start  = req($xenaSso, 'GET', '/login/google', null, ip(256));
+$n11Page   = $n11Start['location'] === '/account' ? req($xenaSso, 'GET', '/account', null, ip(256)) : ['status' => 0, 'body' => ''];
+ok('N11 opening /login/google directly, signed in with a sign-in an hour old and nothing from Google linked, is turned away BEFORE any trip to Google (no provider address, no state kept), the Account page says "' . $noProofWords . '", and it is recorded',
+    $n11Start['status'] === 302 && $n11Start['location'] === '/account' && str_contains($n11Start['location'], 'accounts.google.com') === false
+    && $shows($n11Page['body'], $noProofWords) === true && (sessionEntries($xenaSso)['oauth_state'] ?? null) === null
+    && count($refusedLinks(PEOPLE['xena'])) === $n11Before + 1 && (int) (sessionEntries($xenaSso)['user_id'] ?? 0) === PEOPLE['xena'],
+    describe($n11Start) . '; refusals ' . (count($refusedLinks(PEOPLE['xena'])) - $n11Before));
+
+// N12: the callback is the real gate. The trip is started while she HAS a recent sign-in, then it goes stale before the
+// provider sends her back; her own address, not linked to her, must be refused before anything is linked. Both providers.
+$n12Fine = true;
+$n12Why  = [];
+foreach (['ms365' => ['Microsoft', 257, ['sub' => 'p289-ms-xena-new', 'preferred_username' => emailOf('xena'), 'name' => 'p289 renamed']],
+          'google' => ['Google', 258, ['sub' => 'p289-g-xena-new', 'email' => emailOf('xena'), 'name' => 'p289 renamed']]] as $provider => [$words, $ipLast, $claims]) {
+    $r = $failIn($xenaSso, $ipLast, $provider, static fn (string $state): array => ['state' => $state, 'code' => STUB . json_encode($claims)], static function () use ($xenaSso, $giveProof): void {
+        $giveProof($xenaSso, 3600);
+    });
+    [$ok, $detail] = $judgeIn($r, 'needs_sign_in', $words, $ipLast);
+    $n12Fine  = $n12Fine && $ok && $linkRows((string) $claims['sub']) === 0 && $r['changed'] === [];
+    $n12Why[] = $detail . '; links ' . $linkRows((string) $claims['sub']);
+}
+ok('N12 the callback refuses her own address, not yet linked to her, when her sign-in has gone stale between starting and coming back, through BOTH providers: nothing linked, nothing on her account changed, she stays herself, and the page says the sign-in-again words once',
+    $n12Fine === true, implode('; ', $n12Why));
+
+// N13: the other half. An identity ALREADY linked to her (her Microsoft one) comes back with a stale sign-in and goes
+// straight through: it IS how she proves herself, and the proof it records makes a new link possible a moment later.
+$giveProof($xenaSso, 3600);
+$n13Before = count($refusedLinks(PEOPLE['xena']));
+file_put_contents($scratchAuth, $stubbed);
+clearstatcache(true, $scratchAuth);
+try {
+    $n13 = ssoIn($xenaSso, 'ms365', 'xena', ip(259));
+} finally {
+    file_put_contents($scratchAuth, $authAsCopied);
+    clearstatcache(true, $scratchAuth);
+}
+ok('N13 an identity already linked to her (Microsoft) signs through with a stale sign-in, nothing refused, she is herself, and it counts as a fresh sign-in again',
+    $n13['back']['status'] === 302 && (int) (sessionEntries($xenaSso)['user_id'] ?? 0) === PEOPLE['xena'] && count($refusedLinks(PEOPLE['xena'])) === $n13Before
+    && str_contains(proofIn(sessionEntries($xenaSso)), 'Microsoft') === true,
+    describe($n13['back']) . '; ' . proofIn(sessionEntries($xenaSso)));
+
+// N14 PLANT: the new gate taken out of BOTH callbacks (the condition made unable to be true). With the proof gone stale
+// the same trip then LINKS a new Microsoft and Google sign-in to her, so N12 is shown able to fail.
+$plantAuth([
+    "if (\$linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves(\$linkingFor) === false) {\n                    self::recordLinkingRefused('Microsoft'" => "if (false && \$linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves(\$linkingFor) === false) {\n                    self::recordLinkingRefused('Microsoft'",
+    "if (\$linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves(\$linkingFor) === false) {\n                    self::recordLinkingRefused('Google'" => "if (false && \$linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves(\$linkingFor) === false) {\n                    self::recordLinkingRefused('Google'",
+]);
+$n14Linked = [];
+try {
+    foreach (['ms365' => [262, 'p289-ms-plant', ['sub' => 'p289-ms-plant', 'preferred_username' => emailOf('xena'), 'name' => 'p289 plant']],
+              'google' => [263, 'p289-g-plant', ['sub' => 'p289-g-plant', 'email' => emailOf('xena'), 'name' => 'p289 plant']]] as $provider => [$ipLast, $sub, $claims]) {
+        $giveProof($xenaSso);
+        $start = req($xenaSso, 'GET', '/login/' . $provider, null, ip($ipLast));
+        $oauthState = preg_match('/[?&]state=([0-9a-f]{32})(?:&|$)/', $start['location'], $m) === 1 ? $m[1] : '';
+        $giveProof($xenaSso, 3600);
+        req($xenaSso, 'GET', '/login/' . $provider . '/callback?' . http_build_query(['state' => $oauthState, 'code' => STUB . json_encode($claims)]), null, ip($ipLast));
+        $n14Linked[$provider] = $linkRows($sub);
+    }
+} finally {
+    $unplant();
+}
+q("DELETE FROM tblLinkedAccounts WHERE providerSub IN ('p289-ms-plant', 'p289-g-plant')");
+ok('N14 PLANT, the new gate removed from both callbacks: a stale-proof trip LINKS a new Microsoft and Google sign-in, so N12 can fail',
+    $n14Linked === ['ms365' => 1, 'google' => 1], json_encode($n14Linked));
 
 // N08: over-reach guard. Somebody NOT signed in still signs in the ordinary way
 // (D-185): another member's address signs them in as that member and links it;
@@ -3872,7 +3966,7 @@ ok('N10 the scratch Auth.php is back as it was copied and the made account is go
 // above, so a problem added to the table without a driven check fails here.
 $m29Driven = array_values(array_unique($drivenIn));
 sort($m29Driven);
-ok('M29 every one of the fifteen problems was driven for a SIGNED-IN member through a real callback and read back from the page',
+ok('M29 every one of the sixteen problems was driven for a SIGNED-IN member through a real callback and read back from the page',
     $m29Driven === $m16All, 'driven: ' . implode(',', $m29Driven));
 
 

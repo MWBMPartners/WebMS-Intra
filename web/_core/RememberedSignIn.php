@@ -56,10 +56,11 @@
  * the secret 256, and counting failures would let one bad cookie lock out a
  * whole office's address.
  *
- * FRESH SIGN-IN (D-289). Sensitive pages (adding a passkey, linking an account,
- * two-factor set-up, the e-mail address, deleting the account, the backup pages)
- * ask EVERYBODY for a fresh sign-in. That is a later package and it uses
- * `SelfServicePassword::recentlyProvedThemselves()`. `wasRestored()` and
+ * FRESH SIGN-IN (D-289). Sensitive pages (adding a passkey, linking a NEW Microsoft or Google
+ * sign-in, two-factor set-up, the e-mail address, deleting the account, the backup pages)
+ * ask EVERYBODY for a fresh sign-in, through `SelfServicePassword::recentlyProvedThemselves()`.
+ * (An identity already linked to the member is how they prove themselves, so it is never
+ * turned away; the rule for a new link is in both OAuth callbacks in `Auth.php`.) `wasRestored()` and
  * `needsFreshSignIn()` here are kept apart from it on purpose: the first says HOW
  * this session began, the second what the page must do about it.
  *

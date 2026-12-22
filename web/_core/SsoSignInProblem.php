@@ -104,6 +104,13 @@ final class SsoSignInProblem
     /** While linking: the identity is not linked, and its e-mail address is a DIFFERENT account's (D-208, #1073). */
     public const EMAIL_ELSEWHERE = 'email_elsewhere';
 
+    /**
+     * While linking (D-289): the identity is not linked yet, and this browser has not signed in within the
+     * last five minutes (a kept sign-in, or an old session). Linking another sign-in is a sensitive
+     * change, so it asks everybody to sign in again first.
+     */
+    public const NEEDS_SIGN_IN = 'needs_sign_in';
+
     /** Microsoft sign-in refused: the person is not in a group on this organisation's sign-in list (`SsoGroupGate`). */
     public const GROUP_REQUIRED = 'group_required';
 
@@ -178,6 +185,11 @@ final class SsoSignInProblem
         self::EMAIL_ELSEWHERE => [
             'Your sign-in could not be completed. Please try signing in again.',
             'That {provider} account could not be used with your account, because it is not linked to your account and its e-mail address belongs to a different account on this portal. Linking never adds a sign-in to another account or signs you in as it. If both accounts are yours, an administrator can start merging them.',
+        ],
+        // Raised ONLY while somebody is signed in (linking), so the signed-out column is the fallback's.
+        self::NEEDS_SIGN_IN => [
+            'Your sign-in could not be completed. Please try signing in again.',
+            'That {provider} account could not be used with your account yet, because linking a new sign-in needs you to have signed in within the last five minutes. Please sign out and sign in again first, the way you normally do, then try linking it again.',
         ],
         // Words are the same whether the person is in no listed group or Microsoft sent no list at all,
         // so the page reveals nothing about which; the administrator's log holds the reason code.
