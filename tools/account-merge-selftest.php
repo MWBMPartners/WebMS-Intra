@@ -1863,7 +1863,9 @@ $signIn = static function (string $username) use ($http, $tokenOn, &$pass): bool
 
     return $in['status'] === 302 || $in['status'] === 303;
 };
-$plain = static fn (string $body): string => (string) preg_replace(['/nonce="[^"]*"/', '/value="\d*"/', '/name="csrf_token" value="[^"]*"/', '/content="[0-9a-f]{64}"/'], ['nonce=""', 'value=""', '', ''], $body);
+// The language menu repeats the address, query included (798410e), so it is taken out first: it names the
+// accounts asked about and would make three honest refusals look different.
+$plain = static fn (string $body): string => (string) preg_replace(['#<ul class="dropdown-menu dropdown-menu-end">.*?</ul>#s', '/nonce="[^"]*"/', '/value="\d*"/', '/name="csrf_token" value="[^"]*"/', '/content="[0-9a-f]{64}"/'], ['', 'nonce=""', 'value=""', '', ''], $body);
 $mergeUrl = static fn (int $k, int $d): string => '/admin/users/merge?keep=' . $k . '&duplicate=' . $d;
 
 foreach (['several organisations' => 'true', 'one organisation' => 'false'] as $mode => $flag) {

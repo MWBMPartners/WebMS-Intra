@@ -548,7 +548,10 @@ const AL_PAGE = '/admin/maintenance/retention';
 $page = static fn (): array => $http('GET', AL_PAGE);
 /** The flash this page prints, as type and text. */
 $flashOf = static function (string $html): array {
-    if (preg_match('#<div class="alert alert-(\w+) alert-dismissible[^"]*">\s*(.*?)\s*<button#s', $html, $m) === 1) {
+    // The shared box (templates/flash.php, which header.php prints since 97e2acd) is the normal case now;
+    // the page's own dismissible box is kept as the second shape so either reads.
+    if (preg_match('#<div class="alert alert-(\w+)" data-portal-flash role="[a-z]+">\s*(.*?)\s*</div>#s', $html, $m) === 1
+        || preg_match('#<div class="alert alert-(\w+) alert-dismissible[^"]*"[^>]*>\s*(.*?)\s*<button#s', $html, $m) === 1) {
         return ['type' => $m[1], 'text' => html_entity_decode(trim($m[2]), ENT_QUOTES, 'UTF-8')];
     }
     return ['type' => '', 'text' => ''];

@@ -485,7 +485,8 @@ $save = static function (array $fields) use ($http, $tokenOn, $page): array {
     $answer = $http('POST', '/admin/settings/registrations/save', ['csrf_token' => $token] + $fields);
     $after  = $page();
     $flash  = ['type' => '', 'text' => ''];
-    if (preg_match('#<div class="alert alert-(\w+)" role="status">\s*(.*?)\s*</div>#s', $after['body'], $m) === 1) {
+    // The shared box (templates/flash.php) carries data-portal-flash and a role of status or alert.
+    if (preg_match('#<div class="alert alert-(\w+)"(?: data-portal-flash)? role="(?:status|alert)">\s*(.*?)\s*</div>#s', $after['body'], $m) === 1) {
         $flash = ['type' => $m[1], 'text' => html_entity_decode(trim($m[2]), ENT_QUOTES, 'UTF-8')];
     }
     return ['status' => $answer['status'], 'flash' => $flash, 'page' => $after['body']];

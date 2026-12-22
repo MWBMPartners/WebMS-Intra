@@ -608,17 +608,26 @@ $uploads = [
         'accepted' => static fn (array $r): bool => $r['status'] === 201 || $r['status'] === 200,
         'refused'  => static fn (array $r): bool => $r['status'] === 400 && str_contains($r['body'], 'Unsupported or unrecognized file type'),
     ],
+    // Since 28b2cc3 the page answers EVERY post with a redirect back to /photos/upload and says what happened in
+    // the message waiting there, so both cases read that message (the shared box, templates/flash.php) and put
+    // its words and colour into the answer's body for the two checks below.
     'photos/upload' => [
         'good' => static function () use ($http, $freshToken, $fileOf): array {
             $t = $freshToken('/photos/upload');
-            return $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('pic.png', 'image/png'), 'visibility' => 'inherit']);
+            $r = $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('pic.png', 'image/png'), 'visibility' => 'inherit']);
+            $r['body'] = (string) $http('GET', '/photos/upload')['body'];
+            return $r;
         },
         'bad' => static function () use ($http, $freshToken, $fileOf): array {
             $t = $freshToken('/photos/upload');
-            return $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('fake.png', 'image/png'), 'visibility' => 'inherit']);
+            $r = $http('POST', '/photos/upload', ['csrf_token' => $t, 'photo' => $fileOf('fake.png', 'image/png'), 'visibility' => 'inherit']);
+            $r['body'] = (string) $http('GET', '/photos/upload')['body'];
+            return $r;
         },
-        'accepted' => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos'),
-        'refused'  => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos/upload'),
+        'accepted' => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos/upload')
+            && preg_match('#alert-success"[^>]*>\s*1 of 1 photo uploaded\.#', $r['body']) === 1,
+        'refused'  => static fn (array $r): bool => $r['status'] === 302 && str_ends_with($r['location'], '/photos/upload')
+            && preg_match('#alert-danger"[^>]*>\s*0 of 1 photo#', $r['body']) === 1,
     ],
     'venues/agreement-files' => [
         'good' => static function () use ($http, $freshToken, $fileOf, $agreementId): array {

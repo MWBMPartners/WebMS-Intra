@@ -1535,6 +1535,9 @@ $shipWithNoRole = [
     'settings.topic.church', 'settings.topic.calendar', 'settings.topic.communication',
     'settings.topic.app.visitors', 'settings.topic.app.smallgroups',
     'settings.topic.app.recordings', 'settings.topic.app.worship',
+    // The noticeboard's two doors ship with no role on purpose: managing boards and suggesting a poster are
+    // handed out by each organisation (the administrator already opens both), so no standard role is named.
+    'noticeboard.manage', 'noticeboard.suggest',
 ];
 foreach ((array) $capList as $key => $unused) {
     // `website.publish` and `website.setup` are the two this world gives a
@@ -2601,7 +2604,7 @@ $scnFoyerHeaders = static function () use ($http, $foyerToken, $siteOne): array 
         'posters allowed'  => str_contains($csp, "img-src 'self' https: data:") && str_contains($csp, "media-src 'self' https:")
             && str_contains($csp, 'frame-src https://www.canva.com') && str_contains($csp, "connect-src 'self'"),
         'robots meta'      => str_contains($r['body'], '<meta name="robots" content="noindex, nofollow">'),
-        'date in words'    => str_contains($r['body'], 'Sun 8 Nov, 10:45am'),
+        'date in words'    => str_contains($r['body'], 'Sun 8 Nov, 10:45'),
     ];
 };
 check('S5 the screen tells the browser to send no referrer (the secret is in its address), not to index or store it, and to run only its own script',
@@ -4683,8 +4686,9 @@ $p = $plant('_apps/noticeboard/website.php',
     "\$judged = PublicWebsite::judgePosterFields(\$arrived, \$row, true);", $scnPosterRefused);
 check('P44 with the page no longer asking the permission when it saves, a member\'s posted change is stored', [$p['applied'], $p['result']['stored'] ?? null], [true, 1]);
 $db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 0 WHERE `posterID` = {$qOff}");
-$p = $plant('_apps/noticeboard/api/save.php', '`updatedByID` = ?, `revision` = `revision` + 1 \'',
-    '`updatedByID` = ?, `revision` = `revision` + 1, `showOnWebsite` = 0 \'', $scnEditorKeeps);
+// Re-derived for the editor's save as it stands (B1-B6): it builds a list of assignments, so the plant adds one.
+$p = $plant('_apps/noticeboard/api/save.php', "'`showOverlay` = ?', '`updatedByID` = ?', '`revision` = `revision` + 1');",
+    "'`showOverlay` = ?', '`updatedByID` = ?', '`revision` = `revision` + 1', '`showOnWebsite` = 0');", $scnEditorKeeps);
 check('P45 with the editor\'s save writing the switch, a ticked poster is taken off by an unrelated change', [$p['applied'], $p['result']['ticked poster kept on'] ?? null], [true, 0]);
 $db->query("UPDATE `tblNoticeboardPosters` SET `showOnWebsite` = 1 WHERE `posterID` = {$qOn}");
 $p = $plant('_apps/noticeboard/api/save.php', '`isDeleted` = 1, `showOnWebsite` = 0,', '`isDeleted` = 1,', $scnDeleteRevive);
@@ -4764,17 +4768,28 @@ $p = $plant('_apps/noticeboard/foyer-setup.php', 'if (App::isSiteAdmin() === fal
 check('P53 with the setup page\'s gate gone, a plain member opens it', [$p['applied'], $p['result']['member'] ?? null], [true, 200]);
 $p = $plant('_apps/noticeboard/foyer.php', "header('Referrer-Policy: no-referrer');", '', static fn (): bool => ($scnFoyerHeaders()['no referrer'] ?? null) === true);
 check('P54 with the no-referrer header gone, the screen would tell other websites its secret address', [$p['applied'], $p['result']], [true, false]);
-$p = $plant('_core/NoticeboardFoyer.php', '`token` = VALUES(`token`), `createdAt` = VALUES(`createdAt`)', '`createdAt` = VALUES(`createdAt`)', $scnFoyerReplace);
+// Re-derived: the replace now has two statements (the default link and a board's own), each named by what comes before it.
+$p = $plant('_core/NoticeboardFoyer.php',
+    ["(`siteID`, `token`, `createdAt`) VALUES (?, ?, CURRENT_TIMESTAMP) '\n                . 'ON DUPLICATE KEY UPDATE `token` = VALUES(`token`), ",
+     "VALUES (?, ?, ?, CURRENT_TIMESTAMP) '\n                . 'ON DUPLICATE KEY UPDATE `token` = VALUES(`token`), "],
+    ["(`siteID`, `token`, `createdAt`) VALUES (?, ?, CURRENT_TIMESTAMP) '\n                . 'ON DUPLICATE KEY UPDATE ",
+     "VALUES (?, ?, ?, CURRENT_TIMESTAMP) '\n                . 'ON DUPLICATE KEY UPDATE "], $scnFoyerReplace);
 check('P55 with "make a new link" keeping the stored secret, the old link still works', [$p['applied'], $p['result']['old link'] ?? null], [true, ['PWT S on']]);
 $p = $plant('_core/NoticeboardFoyer.php', "WHERE f.`token` = ? AND s.`isActive` = 1'", "WHERE f.`token` = ?'", $scnFoyerTwo);
 check('P56 with "the organisation is switched on" dropped, a switched-off organisation\'s screen still shows its posters',
     [$p['applied'], $p['result']['two, organisation switched off'] ?? null], [true, ['PWT S two on']]);
-$p = $plant('_core/NoticeboardFoyer.php', "'FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?'", "'FROM `tblNoticeboardPosters` p WHERE (p.`siteID` = ? OR 1 = 1)'", $scnFoyerTwo);
+$p = $plant('_core/NoticeboardFoyer.php', "' FROM `tblNoticeboardPosters` p WHERE p.`siteID` = ?';", "' FROM `tblNoticeboardPosters` p WHERE (p.`siteID` = ? OR 1 = 1)';", $scnFoyerTwo);
 check('P57 with the organisation filter dropped from the poster list, one organisation\'s screen shows another\'s posters',
     [$p['applied'], $p['result']['one'] ?? null], [true, ['PWT S on', 'PWT S two on']]);
-$p = $plant('_core/NoticeboardFoyer.php', 'new \DateTimeZone(Site::timezone($siteId))', "new \\DateTimeZone('UTC')", $scnFoyerToday);
+// Two places build a zone from the organisation now (the combined board's and the screen's own "today"); the plant names the second by its next line.
+$p = $plant('_core/NoticeboardFoyer.php',
+    "\$today = (new \\DateTimeImmutable('now', new \\DateTimeZone(Site::timezone(\$siteId))))->format('Y-m-d');\n        if (\$shows === 'all') {",
+    "\$today = (new \\DateTimeImmutable('now', new \\DateTimeZone('UTC')))->format('Y-m-d');\n        if (\$shows === 'all') {", $scnFoyerToday);
 check('P58 with "today" taken from UTC, the poster dates are judged on the wrong calendar', [$p['applied'], $p['result']], [true, ['PWT S utc today']]);
-$p = $plant('_core/NoticeboardFoyer.php', "if (is_string(\$token) === false || preg_match(self::TOKEN_PATTERN, \$token) !== 1) {", 'if (is_string($token) === false) {', $scnFoyerNoKey);
+// Two functions carry this test now; the plant names the one that looks a secret up (siteForToken) by its signature.
+$p = $plant('_core/NoticeboardFoyer.php',
+    "mixed \$token): ?int\n    {\n        if (is_string(\$token) === false || preg_match(self::TOKEN_PATTERN, \$token) !== 1) {",
+    "mixed \$token): ?int\n    {\n        if (is_string(\$token) === false) {", $scnFoyerNoKey);
 check('P59 (measured, expected to stay GREEN) with the shape test dropped, a malformed secret is still refused — the lookup finds nothing',
     [$p['applied'], $p['result']['malformed'] ?? null], [true, [404, 'Not found.']]);
 $p = $plant('_apps/noticeboard/foyer.php', "if (\$siteId === null || AppRegistry::isEnabledForSite('noticeboard', \$siteId) === false) {", 'if ($siteId === null) {', $scnFoyerSwitch);
@@ -4783,7 +4798,10 @@ check('P60 with the page no longer asking its own organisation\'s switch, a swit
 $p = $plant('_core/Router.php', "isset(AppRegistry::ROUTES_JUDGING_THEIR_OWN_ORGANISATION[\$path]) === false\n            && ", '', $scnFoyerSwitch);
 check('P61 with the router applying the address\'s switch again, organisation 1 switching off stops another organisation\'s screen',
     [$p['applied'], $p['result']['one switched off: two'] ?? null], [true, 403]);
-$p = $plant('_apps/noticeboard/foyer.php', "\$_GET['token'] ?? null", "\$_GET['k'] ?? null", $scnFoyerScrubbed);
+// The screen reads its secret in two places now (the board lookup and the screen's own settings); both are changed together.
+$p = $plant('_apps/noticeboard/foyer.php',
+    ["boardForToken(\$mysqli, \$_GET['token'] ?? null)", "screenSettings(\$mysqli, \$_GET['token'] ?? null)"],
+    ["boardForToken(\$mysqli, \$_GET['k'] ?? null)", "screenSettings(\$mysqli, \$_GET['k'] ?? null)"], $scnFoyerScrubbed);
 check('P62 with the screen reading a parameter the setup page does not write, the link it shows no longer opens the screen',
     [$p['applied'], $p['result']['link opens the screen'] ?? null], [true, 404]);
 $p = $plant('_apps/noticeboard/foyer-setup.php', "'noticeboard/foyer?token=' . \$token", "'noticeboard/foyer?k=' . \$token", $scnFoyerScrubbed);

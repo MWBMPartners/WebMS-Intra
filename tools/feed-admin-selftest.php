@@ -1998,9 +1998,13 @@ function ps_run(): void
     }
     pa_ok(
         'S4 every message box on the outside-calendar pages (' . $alertLines . ' found) prints through $esc()',
-        // At least the eight boxes the six pages hold today (chunk P8-3), so a
-        // reading that found no pages at all cannot pass.
-        $alertBreaches === [] && $alertLines >= 8,
+        // At least the three boxes the pages still draw themselves, so a
+        // reading that found no pages at all cannot pass. It was eight until
+        // 'Messages everywhere' (97e2acd) moved the plain flash boxes to the
+        // shared templates/flash.php, which escapes the text itself; what is
+        // left here are the pages' own refusal boxes, and those still must
+        // print through $esc().
+        $alertBreaches === [] && $alertLines >= 3,
         implode(' | ', $alertBreaches) . ' (message boxes found: ' . $alertLines . ')'
     );
 }
