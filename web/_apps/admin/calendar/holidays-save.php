@@ -130,7 +130,7 @@ if ($action === 'suggest-nation') {
     }
     unset($typedPostcode);
     // Only the fixed words go to the page: never the postcode, never Ordnance Survey's own text.
-    $_SESSION['holiday_nation'] = ['ok' => $suggestion['ok'] === true, 'nation' => $suggestion['nation'], 'sentence' => $suggestion['sentence']];
+    $_SESSION['holiday_nation'] = ['ok' => $suggestion['ok'] === true, 'nation' => $suggestion['nation'], 'fromLetters' => ($suggestion['fromLetters'] ?? false) === true, 'sentence' => $suggestion['sentence']];
     Logger::activity('NationSuggestionAsked', 'A nation suggestion was asked for', $userId);
     $finish($suggestion['ok'] === true ? 'Here is a suggestion. Nothing has been chosen or saved.' : 'No suggestion was made. Nothing has been chosen or saved.', $suggestion['ok'] === true ? 'info' : 'warning', $pageUrl . '#nation-suggest');
 }

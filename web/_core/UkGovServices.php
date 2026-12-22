@@ -329,7 +329,7 @@ final class UkGovServices
         //    Great Britain only, so asking it (or the paid Places service) would send a postcode out
         //    for nothing and could cost money (check round 2, F1). Nobody is asked.
         if (Postcode::area($postcode) === 'BT') {
-            return Outcome::success(['nation' => Nation::NORTHERN_IRELAND]);
+            return Outcome::success(['nation' => Nation::NORTHERN_IRELAND, 'fromLetters' => true]);
         }
         // The free service first. `$namesAnswered` is true only when it really gave an answer
         // (including "found nothing"); a refusal, a failure or a missing key is NOT "found nothing".
@@ -440,7 +440,10 @@ final class UkGovServices
             Nation::NORTHERN_IRELAND => 'Northern Ireland',
         ];
         if (isset($words[$nation]) === true) {
-            return ['ok' => true, 'nation' => $words[$nation], 'sentence' => 'Ordnance Survey says that postcode is in ' . $words[$nation] . '.'];
+            // The BT letters answered it: nobody was asked, and the page must not say Ordnance Survey was.
+            $fromLetters = is_array($outcome->data) === true && ($outcome->data['fromLetters'] ?? false) === true;
+
+            return ['ok' => true, 'nation' => $words[$nation], 'fromLetters' => $fromLetters, 'sentence' => 'Ordnance Survey says that postcode is in ' . $words[$nation] . '.'];
         }
 
         return ['ok' => false, 'nation' => null, 'sentence' => match ($nation) {

@@ -281,8 +281,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <?php if ($nationAnswer !== null): ?>
                     <div class="alert alert-<?php echo ($nationAnswer['ok'] ?? false) === true ? 'info' : 'warning'; ?> small py-2 mb-2" data-nation-answer="<?php echo ($nationAnswer['ok'] ?? false) === true ? 'found' : 'none'; ?>">
                         <?php if (($nationAnswer['ok'] ?? false) === true): ?>
-                            Suggestion: <strong><?php echo $esc($nationAnswer['nation']); ?></strong>. This is only a suggestion from Ordnance Survey:
-                            nothing has been chosen or saved. Choose the nation in the box above yourself, then confirm it.
+                            Suggestion: <strong><?php echo $esc($nationAnswer['nation']); ?></strong>.
+                            <?php if (($nationAnswer['fromLetters'] ?? false) === true): ?>This is only a suggestion, from the BT letters of the postcode; nobody was asked:
+                            <?php else: ?>This is only a suggestion from Ordnance Survey:
+                            <?php endif; ?>nothing has been chosen or saved. Choose the nation in the box above yourself, then confirm it.
                         <?php else: ?>
                             <?php echo $esc($nationAnswer['sentence']); ?> Nothing has been chosen or saved.
                         <?php endif; ?>

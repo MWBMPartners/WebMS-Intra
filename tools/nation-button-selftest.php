@@ -458,6 +458,20 @@ function nbChecks(bool $full = true): array
         svLog() === [] && preg_match('#data-nation-answer="found".*?Suggestion: <strong>Northern Ireland</strong>#s', $bt['page']['body']) === 1
         && (int) q("SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` LIKE 'ukgov:osplaces:%'")[0]['n'] === 0, nbWords($bt['page']['body']));
 
+    $on('H01b the Northern Ireland (BT) answer says it came from the letters and that nobody was asked, and does not say Ordnance Survey suggested it',
+        str_contains(nbWords($bt['page']['body']), 'from the BT letters of the postcode; nobody was asked') === true
+        && str_contains(nbWords($bt['page']['body']), 'suggestion from Ordnance Survey') === false);
+    // The BT rule must not be too wide: BTX is not a postcode, and B1 1TT / TB1 1AA are not BT, so each is refused or ASKED about, never answered Northern Ireland from letters.
+    foreach (['BTX' => false, 'B1 1TT' => true, 'TB1 1AA' => true] as $pc => $asks) {
+        $before = count(svLog());
+        $one    = nbSuggest('admin1', $pc);
+        $asked  = count(svLog()) > $before;
+        $words  = nbWords($one['page']['body']);
+        $on('H01c ' . $pc . ' is not answered Northern Ireland from the BT letters' . ($asks === true ? ' (the free service is asked instead)' : ' (refused, nobody asked)'),
+            $asked === $asks && str_contains($words, 'BT letters of the postcode') === false
+            && ($asks === true || preg_match('#data-nation-answer="found"#', $one['page']['body']) === 0), $words);
+    }
+
     // F2: both on, today's twenty used, Names found nothing: the page says the limit is reached, not "does not know".
     nbReset();
     nbPress('admin1', 'osNames', 'enable');
@@ -590,5 +604,12 @@ nbPlant('P13 the limit sentence is lost when Names found nothing', '_core/UkGovS
 nbPlant('P14 the hidden default button is gone (Enter would suggest a nation)', '_apps/admin/calendar/holidays.php',
     '<button type="submit" name="action" value="preview" class="visually-hidden"',
     '<button type="button" name="action" value="preview" class="visually-hidden"', ['H05']);
+
+nbPlant('P15 any text starting BT (BTX) answers Northern Ireland from letters, before the postcode is judged', '_core/UkGovServices.php',
+    "        if (Postcode::normalise(\$postcode) === null) {\n            return Outcome::failed(Outcome::NOT_VALID);\n        }\n",
+    "        if (str_starts_with(strtoupper(trim(\$postcode)), 'BT')) {\n            return Outcome::success(['nation' => Nation::NORTHERN_IRELAND]);\n        }\n        if (Postcode::normalise(\$postcode) === null) {\n            return Outcome::failed(Outcome::NOT_VALID);\n        }\n", ['H01c']);
+nbPlant('P16 any area starting B answers Northern Ireland from letters', '_core/UkGovServices.php',
+    "if (Postcode::area(\$postcode) === 'BT') {",
+    "if (str_starts_with(Postcode::area(\$postcode) ?? '', 'B')) {", ['H01c']);
 
 hh_finish();
