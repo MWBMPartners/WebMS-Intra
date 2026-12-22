@@ -173,7 +173,9 @@ NOT_ABOUT_ANYBODY: dict[str, tuple[str, str]] = {
     "github.com": (LINK, "The project's own issue links in the API description and the API guide."),
     "ico.org.uk": (LINK, "The UK data protection regulator, named on the privacy page."),
     "what3words.com": (LINK, "A place's 'open in what3words' link, and the sign-up link on its admin page."),
-    "www.openstreetmap.org": (LINK, "A place's 'open in OpenStreetMap' link."),
+    # 🗺️ www.openstreetmap.org is NOT here any more (D-284): the board manager's "View this place on a map" link
+    #    for a suggested video carries where a MEMBER filmed it, so the host is named in
+    #    OutsideServices::NAMED['videoPlaceLink'] and a host is in one kind of list only.
     "dash.cloudflare.com": (LINK, "Where an administrator gets robot-check keys (admin page)."),
     "dashboard.hcaptcha.com": (LINK, "Where an administrator gets robot-check keys (admin page)."),
     "learn.microsoft.com": (LINK, "Set-up guidance on an admin page."),
@@ -616,6 +618,7 @@ PER_FILE: dict[str, dict[str, int]] = {
     },
     'www.openstreetmap.org': {
         '_core/GeoLocation.php': 1,
+        '_core/OutsideServices.php': 2,
     },
     'www.php.net': {
         '_core/PhpRuntime.php': 2,
@@ -1127,8 +1130,8 @@ def self_test() -> int:
         append("_core/Translation.php", "\n<?php $h = 'api.newtranslator.com'; ?>\n"),
         new + " api.newtranslator.com")
     run("S24 a LINK host loaded as a picture fails",
-        append("_apps/privacy/index.php", '<img src="https://www.openstreetmap.org/x.png">\n'),
-        "puts www.openstreetmap.org where a browser fetches it by itself")
+        append("_apps/privacy/index.php", '<img src="https://www.php.net/x.png">\n'),
+        "puts www.php.net where a browser fetches it by itself")
     run("S25 a SERVER-only company loaded as a script fails",
         append("_apps/privacy/index.php", '<script src="https://api.what3words.com/x.js"></script>\n'),
         "puts api.what3words.com where a browser fetches it by itself")

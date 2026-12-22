@@ -20,6 +20,7 @@ use Portal\Core\Auth;
 use Portal\Core\NoticeboardBoards;
 use Portal\Core\NoticeboardManage;
 use Portal\Core\NoticeboardSuggestions;
+use Portal\Core\OutsideServices;
 use Portal\Core\Site;
 
 $ctx    = NoticeboardManage::start($mysqli);
@@ -85,7 +86,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <ul class="mb-1 ps-3">
                             <?php if ($hid['hasLocation'] === true): ?>
                                 <li data-hidden-location><strong>Filmed at:</strong> latitude <?php echo $esc(number_format((float) $vm['latitude'], 5, '.', '')); ?>, longitude <?php echo $esc(number_format((float) $vm['longitude'], 5, '.', '')); ?>
-                                    <span class="text-muted">(these numbers can be looked up on any map; no map is drawn here, so nothing is sent to an outside company)</span></li>
+                                    <?php
+                                    // 🗺️ D-284: a plain link, shown only where the maps rule allows it for THIS manager. Nothing is
+                                    //    loaded from the map company when the page is drawn; it hears from the browser only on a click.
+                                    $placeUrl = OutsideServices::allowsVideoPlaceLink() === true
+                                        ? OutsideServices::videoPlacePageUrl((float) $vm['latitude'], (float) $vm['longitude'])
+                                        : null;
+                                    ?>
+                                    <?php if ($placeUrl !== null): ?>
+                                        <a href="<?php echo $esc($placeUrl); ?>" target="_blank" rel="noopener noreferrer" data-hidden-location-map>View this place on a map</a>
+                                        <span class="text-muted">(opens a map company's page in a new tab only if you click; nothing is sent to them until then)</span>
+                                    <?php else: ?>
+                                        <span class="text-muted">(these numbers can be looked up on any map; no map is drawn here, so nothing is sent to an outside company)</span>
+                                    <?php endif; ?></li>
                             <?php endif; ?>
                             <?php if ($vm['createdAt'] !== null): ?><li><strong>Filmed on:</strong> <?php echo $esc($vm['createdAt']); ?></li><?php endif; ?>
                             <?php if ($vm['make'] !== null || $vm['model'] !== null): ?><li><strong>Device:</strong> <?php echo $esc(trim((string) $vm['make'] . ' ' . (string) $vm['model'])); ?></li><?php endif; ?>

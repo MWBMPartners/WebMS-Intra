@@ -339,6 +339,24 @@ final class OutsideServices
             'why'       => 'To show where the place is.',
             'hosts'     => ['.tile.openstreetmap.org'],
         ],
+        // 📍 D-284: a board manager's "View this place on a map" link beside where a member's suggested video was
+        //    filmed (noticeboard/manage/suggestions.php). Nothing is loaded when the page is drawn: it is a plain
+        //    link, so OpenStreetMap hears from the manager's browser ONLY if the manager clicks it. The place is
+        //    where a member filmed, which may be their home, so the coordinates ARE somebody's details.
+        'videoPlaceLink' => [
+            'name'      => 'A link to see where a suggested video was filmed',
+            'companies' => 'OpenStreetMap',
+            'from'      => 'browser',
+            'when'      => 'Only when a manager of a noticeboard presses "View this place on a map" beside a video a '
+                         . 'member suggested that holds a filming location. Nothing is loaded from OpenStreetMap when '
+                         . 'the page is drawn, and the link is left out where maps are not allowed for that manager: '
+                         . 'the installation, the organisation and the manager\'s own choice on Account, Outside services.',
+            'sends'     => 'The latitude and longitude the video says it was filmed at, written into the address the '
+                         . 'manager\'s browser opens, together with the manager\'s internet address and browser. '
+                         . 'The member\'s name is not sent.',
+            'why'       => 'So a manager can see where a video was filmed before deciding whether to make it public.',
+            'hosts'     => ['www.openstreetmap.org'],
+        ],
         // 🔗 Files linked into Documents from OneDrive, SharePoint or Google Drive. Checked against
         //    LinkedFiles.php, documents/link/*.php, account/integrations/files-*.php and the picker script
         //    on 17 December 2026. `from` is `both`: the administrator's BROWSER goes to the company's sign-in
@@ -1388,6 +1406,56 @@ final class OutsideServices
         }
 
         return self::markedPlaceMapFrom($notAHome, false, $viewerDecision);
+    }
+
+    /**
+     * 🚦 May a board manager be shown a link to see where a suggested video was filmed? (D-284)
+     *
+     * The ONE place this is decided; `noticeboard/manage/suggestions.php` asks it and
+     * then, only on a yes, asks `videoPlacePageUrl()` for the address. The page never
+     * names the map host. Where a video was filmed may be somebody's home, so the
+     * ordinary maps rule applies to the MANAGER who would click: the installation,
+     * every organisation they belong to and their own choice (D-072). A video's
+     * maker has no choice recorded here, so only the viewer's tiers count -- the
+     * same as a place marked "not anybody's home" (`markedPlaceMapFrom()`).
+     * Nothing is sent when the page is drawn either way: the link is only a link.
+     *
+     * Any read that fails is a no, as everywhere in this class.
+     */
+    public static function allowsVideoPlaceLink(): bool
+    {
+        try {
+            $db = App::db();
+            $viewerDecision = self::decide(self::MEMBER_MAP, self::factsFor($db, self::viewerId(), Site::id()));
+        } catch (\Throwable $e) {
+            self::logOnce('whether a video place link may be shown could not be read, so none is shown: ' . $e->getMessage());
+
+            return false;
+        }
+
+        return self::markedPlaceMapFrom(true, false, $viewerDecision);
+    }
+
+    /**
+     * The address a manager's browser opens to see where a video was filmed (D-284),
+     * or null when the numbers are not a real place. The ONLY place this host is
+     * written for that use: a page calls this and never writes the host. Callers
+     * ask `allowsVideoPlaceLink()` first; this builds an address and sends nothing.
+     *
+     * Both numbers must be real, finite and in range (latitude -90 to 90, longitude
+     * -180 to 180) and are written to five decimal places (about a metre), so the
+     * address holds nothing but two plain numbers.
+     */
+    public static function videoPlacePageUrl(float $latitude, float $longitude): ?string
+    {
+        if (is_finite($latitude) === false || is_finite($longitude) === false
+            || $latitude < -90.0 || $latitude > 90.0 || $longitude < -180.0 || $longitude > 180.0) {
+            return null;
+        }
+        $lat = number_format($latitude, 5, '.', '');
+        $lon = number_format($longitude, 5, '.', '');
+
+        return 'https://www.openstreetmap.org/?mlat=' . $lat . '&mlon=' . $lon . '#map=17/' . $lat . '/' . $lon;
     }
 
     /**

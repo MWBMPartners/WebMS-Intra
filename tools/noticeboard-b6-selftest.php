@@ -500,7 +500,12 @@ check('H4 ...the plain warning above Approve', str_contains($c, 'Approving makes
 check('H5 ...and the tick-box the manager must tick', [str_contains($c, 'name="locationOk"'), str_contains($c, 'I understand the filming location will be public')], [true, true]);
 check('H5b ...the warning comes before the Approve button', strpos($c, 'data-hidden-warning') < strpos($c, 'value="approve"'), true);
 check('H6 what the file says is escaped (a make of "Acme<b>" cannot add markup)', [str_contains($c, 'Acme&lt;b&gt;'), str_contains($c, 'Acme<b>')], [true, false]);
-check('H7 numbers only: no map is built and no map company is named anywhere on the page', preg_match('/openstreetmap|maps\.google|google\.com\/maps|bing\.com\/maps|mapbox|tile\./i', $page['body']), 0);
+// 🗺️ D-284 (B7): the map host may appear in ONE place only, the href of the "View this place on a map" link, and nowhere as something
+//    the page loads by itself (no picture, script, frame, stylesheet or tile address).
+$c = $card($page['body'], $vLoc['title']);
+$withoutHref = preg_replace('/<a [^>]*data-hidden-location-map[^>]*>/', '<a>', $c);
+check('H7 no map is built and no map company is named anywhere in the page except inside that one link', preg_match('/openstreetmap|maps\.google|google\.com\/maps|bing\.com\/maps|mapbox|tile\./i', (string) $withoutHref), 0);
+check('H7b nothing in the card loads from outside by itself (no src, srcset, poster, stylesheet, frame or CSS url pointing at another host)', preg_match('#(src|srcset|poster|data)\s*=\s*["\']?https?://|<link[^>]+https?://|<iframe|url\(\s*["\']?https?://#i', (string) $c), 0);
 $c = $card($page['body'], $vNone['title']);
 check('H8 a video with no place: the box says none was READ, not that none exist', [str_contains($c, 'No hidden location found'), str_contains($c, 'does not prove there is none')], [true, true]);
 check('H9 ...and has no tick-box and no warning', [str_contains($c, 'locationOk'), str_contains($c, 'data-hidden-warning')], [false, false]);
@@ -527,6 +532,63 @@ $r = $http('GET', $S);
 check('H15 signed out: not the page, and none of the details', [$r['status'] === 200, str_contains($r['body'], '51.50740')], [false, false]);
 $signInAs($admin);
 check('H16 an administrator sees the box too', str_contains($http('GET', $S)['body'], 'data-hidden-location'), true);
+
+// ===== M. The map link (B7, D-284) =====
+echo "M. 'View this place on a map'\n";
+$signInAs($mgrA);
+$page = $http('GET', $S);
+$c    = $card($page['body'], $vLoc['title']);
+preg_match('/<a ([^>]*data-hidden-location-map[^>]*)>View this place on a map<\/a>/', $c, $mm);
+$attrs = $mm[1] ?? '';
+check('M1 a located video, maps allowed for this manager: the link is there with its words', $attrs !== '', true);
+preg_match('/href="([^"]*)"/', $attrs, $hm);
+$href = html_entity_decode($hm[1] ?? '', ENT_QUOTES, 'UTF-8');
+check('M2 ...it opens https://www.openstreetmap.org with the two numbers and nothing else of the video or member', $href, 'https://www.openstreetmap.org/?mlat=51.50740&mlon=-0.12780#map=17/51.50740/-0.12780');
+check('M3 ...in a new tab, with noopener and noreferrer', [str_contains($attrs, 'target="_blank"'), preg_match('/rel="([^"]*)"/', $attrs, $rm) === 1 && in_array('noopener', explode(' ', $rm[1]), true) && in_array('noreferrer', explode(' ', $rm[1]), true)], [true, true]);
+check('M4 ...and the host is in no other attribute or text of the card', substr_count(strtolower($c), 'openstreetmap'), 1);
+check('M4b ...no member name, title, e-mail or file name is in the address', [str_contains($href, $vLoc['stored']), str_contains($href, 'VidLoc'), str_contains($href, '@')], [false, false, false]);
+foreach ([['picture' => $vPic], ['link' => $vLink], ['video with no place' => $vNone]] as $one) {
+    $label = array_key_first($one);
+    check("M5 a {$label}: no map link", str_contains($card($page['body'], $one[$label]['title']), 'data-hidden-location-map'), false);
+}
+check('M5b a video that could not be read (WebM): no map link', str_contains($card($page['body'], $vWebm['title']), 'data-hidden-location-map'), false);
+// The rule says no: the installation switches maps off. The numbers stay, the link goes, and the page says no map company is contacted.
+$mapKey = 'privacy.outside.memberMap';
+$instOrig = (string) $scalar("SELECT settingValue FROM tblSettings WHERE siteID IS NULL AND settingKey = '{$mapKey}'");
+$setInstallation = static function (string $value) use ($db, $mapKey): void {
+    $st = $db->prepare('UPDATE tblSettings SET settingValue = ? WHERE siteID IS NULL AND settingKey = ?');
+    $st->bind_param('ss', $value, $mapKey);
+    $st->execute();
+    $st->close();
+};
+check('M5c the premise: the installation holds a maps row to switch off', $instOrig !== '', true);
+$setInstallation('no');
+$page = $http('GET', $S);
+$c    = $card($page['body'], $vLoc['title']);
+check('M6 maps switched off by the installation: no link and no host anywhere, the numbers are still shown', [str_contains($c, 'data-hidden-location-map'), preg_match('/openstreetmap/i', $c), str_contains($c, 'latitude 51.50740')], [false, 0, true]);
+$setInstallation($instOrig);
+$page = $http('GET', $S);
+check('M7 setting put back as it was: the link is back (the page asks the rule each time)', str_contains($card($page['body'], $vLoc['title']), 'data-hidden-location-map'), true);
+// The organisation switches maps off.
+$db->query("DELETE FROM tblSettings WHERE siteID = {$siteId} AND settingKey = '{$mapKey}'");
+$db->query("INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue) VALUES ({$siteId}, '{$mapKey}', 'no', 'no')");
+$page = $http('GET', $S);
+check('M8 maps switched off by the organisation: no link', str_contains($card($page['body'], $vLoc['title']), 'data-hidden-location-map'), false);
+$db->query("DELETE FROM tblSettings WHERE siteID = {$siteId} AND settingKey = '{$mapKey}'");
+// The page asks the rule: the rule planted out (in the copy) shows the link although maps are off.
+$sf = $child . $sep . 'web' . $sep . '_apps' . $sep . 'noticeboard' . $sep . 'manage' . $sep . 'suggestions.php';
+$sorig = (string) file_get_contents($sf);
+$sneedle = 'OutsideServices::allowsVideoPlaceLink() === true';
+check('M9 the premise: the page asks the rule', str_contains($sorig, $sneedle), true);
+file_put_contents($sf, str_replace($sneedle, 'true', $sorig));
+$setInstallation('no');
+$page = $http('GET', $S);
+check('M10 with the rule planted out and maps off, the link shows (the test can fail)', str_contains($card($page['body'], $vLoc['title']), 'data-hidden-location-map'), true);
+file_put_contents($sf, $sorig);
+check('M11 restored byte-for-byte', md5((string) file_get_contents($sf)), md5($sorig));
+$page = $http('GET', $S);
+check('M12 restored: maps off, no link again', str_contains($card($page['body'], $vLoc['title']), 'data-hidden-location-map'), false);
+$setInstallation($instOrig);
 
 // ===== A. Approval =====
 echo "A. Approving\n";
