@@ -309,6 +309,13 @@ try {
         $stmt->close();
     }
 
+    // 🚪 D-286: switching an account OFF ends every open session and every "stay signed in" browser
+    //    of it, inside this transaction, so switching it back on cannot revive any of them. It answers
+    //    false only on a database still waiting for migration 270, which records its own fault.
+    if ($activeChange === true && $isActive === 0) {
+        \Portal\Core\Auth::endOtherSessionsOf($db, $userId);
+    }
+
     if ($thisOrgChange === true) {
         // Only when isSiteAdmin is actually CHANGING (before this fix this
         // ran whenever the field was merely present, even unchanged).

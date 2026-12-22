@@ -1613,6 +1613,49 @@ class Auth
     }
 
     /**
+     * 🔢 The account's sign-in number now, or null when it cannot be read (D-286). A thin public
+     * wrapper so `RememberedSignIn` and the account pages never reach the private reader.
+     */
+    public static function signInVersionOf(\mysqli $db, int $userId): ?int
+    {
+        return self::accountVersion($db, $userId);
+    }
+
+    /**
+     * 🔐 Take the wish to stay signed in out of the session, once (a Microsoft or Google sign-in).
+     * Anything but a real `true` is false.
+     */
+    private static function takeStayWish(): bool
+    {
+        $wish = ($_SESSION['oauth_stay'] ?? false) === true;
+        unset($_SESSION['oauth_stay']);
+
+        return $wish;
+    }
+
+    /**
+     * 🔐 The ONE call every sign-in makes once it is COMPLETE (after any two-factor code): when
+     * the person ticked "Stay signed in", remember this browser (D-286). It spends the carried
+     * wish whether or not it is used, so none lingers. It never throws and never undoes the
+     * sign-in; a sentence from `RememberedSignIn::issue()` is shown as the next page's notice.
+     *
+     * @param bool $wish          Did they tick it, on a sign-in that may offer it (never while linking)?
+     * @param bool $twoStepPassed True when a code passed, or a trusted device excused it.
+     */
+    public static function staySignedInIfAsked(\mysqli $db, int $userId, string $via, bool $wish, bool $twoStepPassed): void
+    {
+        unset($_SESSION['stay_after_code'], $_SESSION['stay_via']);
+        if ($wish !== true || $userId <= 0) {
+            return;
+        }
+        $sentence = RememberedSignIn::issue($db, $userId, $via, $twoStepPassed);
+        if ($sentence !== '') {
+            $_SESSION['flash_msg']  = $sentence;
+            $_SESSION['flash_type'] = 'warning';
+        }
+    }
+
+    /**
      * 🔑 THE ONE PLACE A SIGN-IN DECIDES WHAT IT KEEPS OF THE SESSION BEFORE
      * IT (#900). Call it at every grant of an identity, IMMEDIATELY BEFORE
      * `$_SESSION['user_id']` is written (for the second step, before the
@@ -1736,6 +1779,21 @@ class Auth
                 $_SESSION[self::SIGN_IN_VERSION_KEY] = $version;
             }
         }
+
+        // 🔖 A fresh sign-in is never a "restored" one (D-286): the markers of a remembered
+        //    browser are removed here, and only `RememberedSignIn::startSessionFrom()` sets
+        //    them again (after this call). The same person re-proving who they are therefore
+        //    stops counting as restored.
+        unset(
+            $_SESSION[RememberedSignIn::SESSION_RESTORED],
+            $_SESSION[RememberedSignIn::SESSION_ROW],
+            $_SESSION[RememberedSignIn::SESSION_TOUCHED],
+            $_SESSION[RememberedSignIn::SESSION_CONFIRM]
+        );
+        // 🧑‍🤝‍🧑 If this browser holds a "stay signed in" cookie that belongs to a DIFFERENT
+        //    account, delete that row now: otherwise, when this person's browser is closed,
+        //    the first person would come back. The same person keeps theirs. Never throws.
+        RememberedSignIn::forgetThisBrowser(App::db(), $userId);
 
         // 🔄 A new identifier; `true` deletes the old one's stored data.
         session_regenerate_id(true);
@@ -2537,6 +2595,9 @@ class Auth
         $state = bin2hex(random_bytes(16));
         self::ensureSession();
         $_SESSION['oauth_state'] = $state;
+        // 🔐 The wish to stay signed in (D-286), written true OR false EVERY time so an old "true"
+        //    can never linger. True only when the tick was drawn here and sent as `?stay=1`.
+        $_SESSION['oauth_stay'] = (($_GET['stay'] ?? '') === '1' && RememberedSignIn::offeredHere() === true);
 
         $authUrl  = 'https://login.microsoftonline.com/' . $tenantId . '/oauth2/v2.0/authorize?';
         $authUrl .= http_build_query([
@@ -2609,6 +2670,10 @@ class Auth
 
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
+        // 🔐 The wish to stay signed in (D-286) is taken out HERE, before beginSessionFor() can empty
+        //    the session, and spent once. It is deliberately NOT on the list of entries kept for a
+        //    different person: somebody who ticked and gave up must not hand their tick to the next.
+        $stay = self::takeStayWish();
 
         // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
         //    here, after the state is proven. A test stops after the token is checked and
@@ -2862,6 +2927,11 @@ class Auth
             //    page that sent them. The ORDER above is untouched and must stay
             //    as it is — the sign-in is taken away first.
             $_SESSION['login_redirect'] = self::safeRedirectUrl($_GET['redirect'] ?? self::comeBackAfterSignIn());
+            // 🔐 The wish to stay signed in rides through the code step (D-286): written as the LAST
+            //    lines of the gate, after the sign-in was taken away and the come-back kept.
+            //    Never while linking.
+            $_SESSION['stay_after_code'] = ($stay === true && $linkingFor === 0);
+            $_SESSION['stay_via']        = 'microsoft';
             Logger::activity('LoginMS365Pending2fa', 'MS365 login pending 2FA challenge', $userId);
             header('Location: ' . Site::url('auth/2fa/verify'), true, 302);
             exit();
@@ -2870,6 +2940,10 @@ class Auth
         /* ----------------------- 8. Redirect --------------------------------- */
         // 📝 Log the successful login
         Logger::activity('LoginMS365', 'User logged in via Microsoft 365');
+
+        // 🔐 Stay signed in (D-286): only a COMPLETE sign-in gets here. `true` for the code step
+        //    means a trusted device excused it. Never while linking. A failure never undoes this.
+        self::staySignedInIfAsked($mysqli, $userId, 'microsoft', $stay === true && $linkingFor === 0, self::userRequires2fa($userId) === true);
 
         // 🔙 `comeBackAfterSignIn()` and not a bare '/' (#731). A provider
         //    sends the person to the ONE address registered with it, so
@@ -2908,6 +2982,9 @@ class Auth
         $state = bin2hex(random_bytes(16));
         self::ensureSession();
         $_SESSION['oauth_state'] = $state;
+        // 🔐 The wish to stay signed in (D-286), written true OR false EVERY time so an old "true"
+        //    can never linger. True only when the tick was drawn here and sent as `?stay=1`.
+        $_SESSION['oauth_stay'] = (($_GET['stay'] ?? '') === '1' && RememberedSignIn::offeredHere() === true);
 
         $authUrl  = 'https://accounts.google.com/o/oauth2/v2/auth?';
         $params   = [
@@ -2987,6 +3064,10 @@ class Auth
 
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
+        // 🔐 The wish to stay signed in (D-286) is taken out HERE, before beginSessionFor() can empty
+        //    the session, and spent once. It is deliberately NOT on the list of entries kept for a
+        //    different person: somebody who ticked and gave up must not hand their tick to the next.
+        $stay = self::takeStayWish();
 
         // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
         //    here, after the state is proven. A test stops after the token is checked and
@@ -3237,6 +3318,11 @@ class Auth
             //    page that sent them. The ORDER above is untouched and must stay
             //    as it is — the sign-in is taken away first.
             $_SESSION['login_redirect'] = self::safeRedirectUrl($_GET['redirect'] ?? self::comeBackAfterSignIn());
+            // 🔐 The wish to stay signed in rides through the code step (D-286): written as the LAST
+            //    lines of the gate, after the sign-in was taken away and the come-back kept.
+            //    Never while linking.
+            $_SESSION['stay_after_code'] = ($stay === true && $linkingFor === 0);
+            $_SESSION['stay_via']        = 'google';
             Logger::activity('LoginGooglePending2fa', 'Google login pending 2FA challenge', $userId);
             header('Location: ' . Site::url('auth/2fa/verify'), true, 302);
             exit();
@@ -3244,6 +3330,9 @@ class Auth
 
         /* ----------------------- 8. Redirect --------------------------------- */
         Logger::activity('LoginGoogle', 'User logged in via Google OAuth');
+
+        // 🔐 Stay signed in (D-286): see callbackMS365().
+        self::staySignedInIfAsked($mysqli, $userId, 'google', $stay === true && $linkingFor === 0, self::userRequires2fa($userId) === true);
 
         // 🔙 See the matching comment in callbackMS365() (#731).
         $target = self::safeRedirectUrl($_GET['redirect'] ?? self::comeBackAfterSignIn());
@@ -5229,6 +5318,10 @@ class Auth
         if (isset($_SESSION['user_id']) === true) {
             Logger::activity('Logout', 'User logged out');
         }
+
+        // 🔐 Sign out ends THIS browser's "stay signed in" too (D-286), also when no session is
+        //    left. Other browsers of the same person are not touched. Never throws.
+        RememberedSignIn::forgetThisBrowser(App::db());
 
         // 🧹 Clear all session data
         $_SESSION = [];

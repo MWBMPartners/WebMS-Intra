@@ -812,6 +812,15 @@ if ($action === 'update') {
         $stmt->execute();
         $stmt->close();
 
+        // 🚪 D-286: an account switched OFF keeps no sign-in at all. Moving the account's sign-in number,
+        //    inside this transaction, ends every open session AND every "stay signed in" browser at once,
+        //    so switching it on again later cannot bring any of them back. (Before this, an account
+        //    switched off and on again kept its old open sessions.) Answers false only on a database
+        //    still waiting for migration 270, which records its own fault; the save carries on.
+        if ($isActive === 0 && $storedIsActive === 1) {
+            Auth::endOtherSessionsOf($mysqli, (int) $userID);
+        }
+
         // 🚪 #934 (D-211, D-213): an account switched back ON is a person who has RETURNED.
         //    On a ONE-organisation portal the membership row decides nothing about access, so
         //    a person offboarded and later brought back with this tick still has a membership
