@@ -106,16 +106,23 @@ final class AttendanceReportPdf
      * @param array<string, string> $base The checked choices of the request (`AttendanceReport::choices()['choices']`).
      * @param array<string, mixed>  $format
      * @param array<string, mixed>  $section
+     * @param bool                  $onScreen True for the "As on screen" format: its chart section then follows the
+     *                                        page's own grouping, split and comparison, so the PDF matches the page.
      *
      * @return array{choices: array<string, string>, problems: list<string>, refused: bool}
      */
-    public static function sectionChoices(array $base, array $format, array $section, string $today): array
+    public static function sectionChoices(array $base, array $format, array $section, string $today, bool $onScreen = false): array
     {
         [$from, $to] = self::datesFor((string) ($format['dates'] ?? 'as-asked'), ['from' => $base['from'], 'to' => $base['to']], $today);
         $type    = (string) ($section['type'] ?? '');
         $group   = (string) ($section['group'] ?? 'month');
         $split   = (string) ($section['split'] ?? 'none');
         $compare = (string) ($section['compare'] ?? 'none');
+        if ($onScreen === true && $type === 'chart-time') {
+            $group   = $base['group'];
+            $split   = $base['split'];
+            $compare = $base['compare'];
+        }
         if ($type === 'chart-type' || $type === 'tree' || $type === 'headcount-groups') {
             $group = 'type';
         }
@@ -179,8 +186,8 @@ final class AttendanceReportPdf
         $cache  = [];
         $notes  = [];
         $body   = '';
-        $figFor = static function (array $sec) use ($db, $siteId, $base, $format, $today, &$cache, &$notes): ?array {
-            $sc = self::sectionChoices($base, $format, $sec, $today);
+        $figFor = static function (array $sec) use ($db, $siteId, $base, $format, $today, $context, &$cache, &$notes): ?array {
+            $sc = self::sectionChoices($base, $format, $sec, $today, ($context['onScreen'] ?? false) === true);
             if ($sc['refused'] === true || count($sc['problems']) > 0) {
                 foreach ($sc['problems'] as $p) {
                     $notes[$p] = true;
@@ -362,6 +369,15 @@ final class AttendanceReportPdf
             'cards' => 'In figures', 'chart-time' => 'Over time', 'chart-type' => 'By service type', 'tree' => 'By service type',
             'classes' => 'By class', 'age-groups' => 'By age group', 'comparison' => 'Comparison', 'headcount-groups' => 'By headcount group',
         ];
+        // 📆 A ready-made heading that names a month or a year is only true for the format's own
+        // usual dates; once the dates chosen on the page replace them it says "period" instead.
+        if (($context['datesChosen'] ?? false) === true) {
+            $heading = ['The month in figures' => 'The period in figures', 'The year in figures' => 'The period in figures', 'Against the month before' => 'Against the period before'][$heading] ?? $heading;
+        }
+        // 📈 "A line for each year" is drawn only for a few years; over that, one plain line is drawn and the heading says so.
+        if ($type === 'chart-time' && $heading === 'By month, a line for each year' && self::lineForEachYearDrawn($main, $figures, $kind) === false) {
+            $heading = 'By month';
+        }
         $out .= self::sectionOpen($heading !== '' ? $heading : ($defaults[$type] ?? 'Attendance'));
         $out .= '<div class="small">' . self::esc(self::day($main['from']) . ' to ' . self::day($main['to'])) . ($choices['who'] === 'no-helpers' ? ' · without teachers and parents' : '') . '</div>';
 
@@ -415,53 +431,96 @@ final class AttendanceReportPdf
         $series  = $main['series'];
         $parts   = $main['parts'];
         $hasComp = $figures['comparison'] !== null;
+        $byType  = ($main['group'] ?? '') === 'type';
         $note    = '';
         $labels  = array_column($series, 'label');
         $lines   = [];
         $out     = '';
 
+        // Every line carries the SAME stable key the page's legend uses (`main`, `compare`,
+        // `headcount`, a part's `type:12` / `class:5` / `age:youth`, `other`, or `slice:<name>`
+        // for a pie slice), so "hidden on the page" means the same thing here.
+        $keyed   = static fn (array $l, string $key): array => ['key' => $key] + $l;
+        $isHidden = static fn (array $l): bool => in_array((string) ($l['key'] ?? ''), $hide, true) === true;
+
         // What this chart can be, by what it shows. A kind that cannot be drawn becomes bars, and the page says so.
         $wanted = $kind;
+        $why    = '';
         if ($hasComp === true) {
-            $kind = in_array($kind, ['bar', 'line'], true) === true ? $kind : 'bar';
+            $kind = in_array($kind, ['bar', 'line'], true) === true && ($byType === false || $kind === 'bar') ? $kind : 'bar';
+            $why  = $byType === true ? 'service types are shown, which are not points in time' : 'a comparison is shown';
+        } elseif ($byType === true) {
+            $kind = in_array($kind, ['bar', 'pie', 'doughnut'], true) === true ? $kind : 'bar';
+            $why  = 'the figures are grouped by service type, which are not points in time';
         } elseif ($parts === [] && in_array($kind, ['stacked', 'pie', 'doughnut'], true) === true) {
             $kind = 'bar';
+            $why  = 'the figures are not split into parts';
         }
         if ($wanted !== $kind) {
-            $note = '<div class="small">Shown as bars because ' . ($hasComp === true ? 'a comparison is shown' : 'the figures are not split into parts') . '; a ' . self::esc($wanted) . ' chart needs them.</div>';
+            $note = '<div class="small">Shown as bars because ' . $why . ', so a ' . self::esc($wanted) . ' chart is not offered.</div>';
         }
 
-        if ($hasComp === true) {
+        if ($hasComp === true && $byType === true) {
+            $top    = array_values(array_filter($figures['comparison']['tree'], static fn (array $r): bool => (int) $r['level'] === 0));
+            $labels = array_column($top, 'label');
+            $lines  = [
+                $keyed(['name' => self::day($main['from']) . ' to ' . self::day($main['to']), 'values' => array_map('intval', array_column($top, 'headcount'))], 'main'),
+                $keyed(['name' => self::day($figures['compare']['from']) . ' to ' . self::day($figures['compare']['to']), 'values' => array_map('intval', array_column($top, 'compareHeadcount'))], 'compare'),
+            ];
+        } elseif ($hasComp === true) {
             $bars   = $figures['comparison']['bars'];
             $labels = [];
             foreach ($bars as $b) {
                 $labels[] = $b['mainLabel'] !== '' ? $b['mainLabel'] : $b['compareLabel'];
             }
             $lines = [
-                ['name' => self::day($main['from']) . ' to ' . self::day($main['to']), 'values' => array_map('intval', array_column($bars, 'headcount'))],
-                ['name' => self::day($figures['compare']['from']) . ' to ' . self::day($figures['compare']['to']), 'values' => array_map('intval', array_column($bars, 'compareHeadcount'))],
+                $keyed(['name' => self::day($main['from']) . ' to ' . self::day($main['to']), 'values' => array_map('intval', array_column($bars, 'headcount'))], 'main'),
+                $keyed(['name' => self::day($figures['compare']['from']) . ' to ' . self::day($figures['compare']['to']), 'values' => array_map('intval', array_column($bars, 'compareHeadcount'))], 'compare'),
             ];
+        } elseif ($byType === true) {
+            $top = array_values(array_filter($main['tree'], static fn (array $r): bool => $r['kind'] === 'type' && (int) $r['level'] === 0));
+            if (in_array($kind, ['pie', 'doughnut'], true) === true) {
+                // One slice for each top service type; a slice switched off on the page is left out.
+                $slices = [];
+                foreach ($top as $r) {
+                    $slices[] = ['key' => 'slice:' . $r['label'], 'name' => (string) $r['label'], 'values' => [(int) $r['total']['headcount']]];
+                }
+                $slices = array_values(array_filter($slices, static fn (array $l): bool => $isHidden($l) === false));
+                $labels = array_column($slices, 'name');
+                $lines  = [['key' => 'headcount', 'name' => 'Headcount', 'values' => array_map(static fn (array $l): int => $l['values'][0], $slices)]];
+                $hide   = [];
+            } else {
+                $labels = array_column($top, 'label');
+                $lines  = [$keyed(['name' => 'Headcount', 'values' => array_map(static fn (array $r): int => (int) $r['total']['headcount'], $top)], 'headcount')];
+            }
         } elseif (in_array($kind, ['stacked', 'pie', 'doughnut'], true) === true) {
             $lines = [];
             foreach ($parts as $p) {
-                $lines[] = ['name' => $p['label'], 'values' => array_map(static fn (array $b): int => (int) ($b['parts'][$p['key']] ?? 0), $series)];
+                $lines[] = $keyed(['name' => $p['label'], 'values' => array_map(static fn (array $b): int => (int) ($b['parts'][$p['key']] ?? 0), $series)], (string) $p['key']);
             }
-            $lines = AttendanceCharts::foldTail($lines);
+            $lines = array_map(static fn (array $l): array => isset($l['key']) === true ? $l : ['key' => 'other'] + $l, AttendanceCharts::foldTail($lines));
             if ($kind !== 'stacked') {
+                // A pie slice is hidden by its part's key or by `slice:<name>`, whichever the page sent.
+                $lines  = array_values(array_filter($lines, static fn (array $l): bool => $isHidden($l) === false && in_array('slice:' . $l['name'], $hide, true) === false));
                 $labels = array_column($lines, 'name');
-                $lines  = [['name' => 'Headcount', 'values' => array_map(static fn (array $l): int => (int) array_sum($l['values']), $lines)]];
+                $lines  = [['key' => 'headcount', 'name' => 'Headcount', 'values' => array_map(static fn (array $l): int => (int) array_sum($l['values']), $lines)]];
+                $hide   = [];
             }
-        } elseif (self::spansYears($main) === true && $kind !== 'stacked' && count(self::yearsOf($main)) <= count(AttendanceCharts::PALETTE) && $main['group'] === 'month') {
+        } elseif (self::lineForEachYearDrawn($main, $figures, $kind) === true) {
             [$labels, $lines] = self::lineForEachYear($main);
+            $lines = array_map(static fn (array $l): array => ['key' => 'year:' . $l['name']] + $l, $lines);
             $note .= '<div class="small">One line for each year, January to December.</div>';
         } else {
-            $lines = [['name' => 'Headcount', 'values' => array_map('intval', array_column($series, 'headcount'))]];
+            $lines = [$keyed(['name' => 'Headcount', 'values' => array_map('intval', array_column($series, 'headcount'))], 'headcount')];
         }
-        $lines = array_values(array_filter($lines, static fn (array $l): bool => in_array($l['name'], $hide, true) === false));
+        $lines = array_values(array_filter($lines, static fn (array $l): bool => $isHidden($l) === false));
 
         $out .= $note . self::chartOf($charts, $kind, $labels, $lines, $chartW, 250);
 
         // the table beneath
+        if ($byType === true) {
+            return $out . ($hasComp === true ? self::comparisonTreeTable($figures['comparison']) : self::treeTable($main));
+        }
         if ($hasComp === true) {
             $rows = '';
             foreach ($figures['comparison']['bars'] as $b) {
@@ -502,6 +561,17 @@ final class AttendanceReportPdf
         }
 
         return $out;
+    }
+
+    /**
+     * Whether a month chart is drawn as one line for each year (twelve months
+     * across, a colour for each year): only for a plain month chart over more
+     * than one year, and only while every year can have its own colour.
+     */
+    private static function lineForEachYearDrawn(array $main, array $figures, string $kind): bool
+    {
+        return $figures['comparison'] === null && ($main['group'] ?? '') === 'month' && self::spansYears($main) === true && $kind !== 'stacked'
+            && in_array($kind, ['pie', 'doughnut'], true) === false && count(self::yearsOf($main)) <= count(AttendanceCharts::PALETTE);
     }
 
     private static function spansYears(array $main): bool
@@ -622,12 +692,19 @@ final class AttendanceReportPdf
         if ($c['lengthNote'] !== '') {
             $out .= '<div class="note">' . self::esc($c['lengthNote']) . '</div>';
         }
+
+        return $out . self::comparisonTreeTable($c);
+    }
+
+    /** Every service type of either period, with its headcount in each. */
+    private static function comparisonTreeTable(array $c): string
+    {
         $rows = '';
         foreach ($c['tree'] as $r) {
             $rows .= self::tr([['indent' => (int) $r['level'], 'text' => $r['label']], I18n::formatNumber((int) $r['headcount']), I18n::formatNumber((int) $r['compareHeadcount']), self::changeWords($r)], [0, 1, 1, 1]);
         }
 
-        return $out . ($rows === '' ? '' : self::table(['Service type', 'Headcount', 'Headcount before', 'Change'], $rows, [0, 1, 1, 1]));
+        return $rows === '' ? '' : self::table(['Service type', 'Headcount', 'Headcount before', 'Change'], $rows, [0, 1, 1, 1]);
     }
 
     private static function groupsTable(array $main): string

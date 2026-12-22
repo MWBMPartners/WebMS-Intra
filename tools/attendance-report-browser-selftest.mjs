@@ -285,10 +285,12 @@ async function main() {
         const tableBefore = await b.evaluate('return document.getElementById("attendance-report-table").textContent;');
         await b.evaluate('document.querySelector("#attendance-report-legend button").click(); return 1;'); await sleep(200);
         check('B2 turning a part off hides it in the chart only', await b.evaluate(`${CHART} return [c.isDatasetVisible(0), c.isDatasetVisible(1), document.querySelector("#attendance-report-legend button").getAttribute("aria-pressed")];`), [false, true, 'false']);
+        check('B2b the PDF form and link carry the part just switched off AT ONCE (not only after the chart is next redrawn), by its key', await b.evaluate('var f = new FormData(document.getElementById("pdfform")); return [f.getAll("hide[]"), new URL(document.getElementById("pdf").href).searchParams.getAll("hide[]"), document.querySelector("#attendance-report-legend button").getAttribute("data-legend-key")];'), [['type:1'], ['type:1'], 'type:1']);
         check('B3 the table is exactly as it was', await b.evaluate('return document.getElementById("attendance-report-table").textContent;'), tableBefore);
         check('B4 the change is announced, and says the table is unchanged', (await b.evaluate('return document.getElementById("attendance-report-status").textContent;')).includes('The table is unchanged'), true);
         await b.evaluate('document.querySelector("#attendance-report-legend button").click(); return 1;'); await sleep(200);
         check('B5 turning it back on shows it again', await b.evaluate(`${CHART} return c.isDatasetVisible(0);`), true);
+        check('B5b ... and the PDF form no longer carries it', await b.evaluate("return document.querySelectorAll('#pdfform input[name=\"hide[]\"]').length;"), 0);
         await b.evaluate(click('stacked')); await sleep(300);
         let s = await b.evaluate(state);
         check('B6 with a split, stacked is offered and stacks', [s.type, s.stacked], ['bar', true]);

@@ -153,8 +153,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </p>
     <p>
         On the report page, pick a format beside <strong>Download PDF</strong>. Tick
-        <em>Use the dates chosen above</em> (it is ticked to begin with) and the PDF covers the dates, grouping and
-        comparison you have on the page, whichever format you pick. Untick it and a format with usual dates, such as
+        <em>Use the dates chosen above</em> (it is ticked to begin with) and the PDF covers the dates you have on the page,
+        whichever format you pick (the grouping, split and comparison are the format's own, except for
+        <em>As on screen</em>, which also follows the page's). Untick it and a format with usual dates, such as
         <em>Monthly summary</em> (last month) or <em>Year at a glance</em> (this year), uses those instead. The
         formats an administrator has switched off are not in the list, and <em>As on screen</em> appears only once
         an administrator switches it on. Administrators can try each format on the Report formats page with
@@ -181,8 +182,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <li><strong>Ready-made formats</strong> &mdash; Monthly summary, Year at a glance, Several years, By
             service type, By class and age group (only where you have classes), Two periods side by side and
             Headcount list. Each can be switched off for your organisation, and each can be copied.</li>
-        <li><strong>As on screen</strong> &mdash; makes a PDF of the chart type and hidden series you have
-            chosen on the page. It is off until an administrator switches it on.</li>
+        <li><strong>As on screen</strong> &mdash; makes a PDF of what the page shows: its dates, grouping, split and comparison, the
+            chart type you chose, and without the parts you switched off in the chart (the table keeps every figure). It is off until an administrator switches it on.</li>
         <li><strong>Your own formats</strong> &mdash; copy one or start your own, then add, move and remove
             sections (cards, charts over time or by type, the tree, classes, age groups, a comparison, headcount
             groups, or a list of every record). Nothing is saved until you press Save. If somebody else saved

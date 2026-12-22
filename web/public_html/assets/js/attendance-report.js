@@ -227,6 +227,7 @@
                 hidden[entry.key] = hidden[entry.key] !== true;
                 b.setAttribute('aria-pressed', hidden[entry.key] === true ? 'false' : 'true');
                 applyHidden();
+                markType();   // the "as on screen" PDF button and form carry what is switched off, so update them now
                 say(entry.label + (hidden[entry.key] === true ? ' hidden in the chart. The table is unchanged.' : ' shown in the chart.'));
             });
             legendEl.appendChild(b);

@@ -342,6 +342,8 @@ addSession(1, $other, '2019-04-18', [['Adults', 15, null]], NOTE_O . ' something
 addSession(1, $ss, '2019-05-02', [['Adults', 60, null]], NOTE_A . ' a private remark');
 addSession(1, $worship, '2019-03-20', [['Adults', 999, null]], null, null, 1);               // deleted: must not count
 addSession($site2, $foreign, '2019-03-07', [['Adults', 77777, null]]);                        // another organisation's
+$retired = addType(1, null, 'Retired Evening', 'retired');
+addSession(1, $retired, '2019-01-10', [['Adults', 500, null]]);                               // ONLY the earlier period has people at this type
 // Relative to the real clock, for the ready-made formats whose dates are "last month" and "this year".
 $lastMonth = (new DateTimeImmutable('first day of last month', new DateTimeZone('UTC')))->format('Y-m-10');
 addSession(1, $worship, $lastMonth, [['Adults', 33, null]]);
@@ -711,9 +713,92 @@ ok('C switched on, it makes a PDF', $isPdf($a) === true, said($a));
 $a = req($adm, 'GET', $B . '?format=as-screen&chart=pie&' . $range);
 $t = $isPdf($a) === true ? pdfText($a['body']) : '';
 ok('C a pie asked for where the figures are not split is drawn as bars, and the page says so', str_contains($t, 'Shown as bars because the figures are not split'), substr($t, 0, 300));
-$a = req($adm, 'GET', $B . '?format=as-screen&hide[]=Headcount&' . $range);
+
+// What the report PAGE really sends: the form's own hidden fields, and the keys the legend would switch off.
+/** @return array{fields: array<string,string>, keys: list<string>} */
+function pageSends(string $jar, string $query): array
+{
+    $r    = req($jar, 'GET', '/attendance/report?' . $query);
+    $form = preg_match('#<form[^>]*data-testid="report-pdf-form".*?</form>#s', $r['body'], $fm) === 1 ? $fm[0] : '';
+    $f    = [];
+    if (preg_match_all('#<input type="hidden" name="([^"]+)" value="([^"]*)"#', $form, $mm, PREG_SET_ORDER) > 0) {
+        foreach ($mm as $x) {
+            $f[html_entity_decode($x[1])] = html_entity_decode($x[2]);
+        }
+    }
+    $keys = [];
+    if (preg_match('#<script type="application/json" id="attendance-report-data"[^>]*>(.*?)</script>#s', $r['body'], $d) === 1) {
+        $j = json_decode($d[1], true);
+        foreach ($j['datasets'] ?? [] as $ds) {
+            $keys[] = (string) $ds['key'];
+        }
+    }
+
+    return ['fields' => $f, 'keys' => $keys];
+}
+
+head('C. "As on screen" matches the page (grouping, split, comparison, hidden series)');
+$q1  = 'from=2019-03-01&to=2019-05-31&group=week&split=type&compare=last-year';
+$ps  = pageSends($adm, $q1);
+ok('C the page form carries the page\'s grouping, split and comparison', ($ps['fields']['group'] ?? '') === 'week' && ($ps['fields']['split'] ?? '') === 'type' && ($ps['fields']['compare'] ?? '') === 'last-year', json_encode($ps['fields']));
+$a  = req($adm, 'GET', $B . '?' . http_build_query($ps['fields'] + ['format' => 'as-screen', 'chart' => 'bar', 'useDates' => '1']));
+$t  = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C the "as on screen" PDF of a weekly, compared page is by WEEK and compares', str_contains($t, 'Week of') && str_contains($t, 'Compared with') && str_contains($t, '1 March 2018 to 31 May 2018'), substr($t, 0, 400));
+ok('C ... and does not say the figures are unsplit or cannot be compared', str_contains($t, 'not split into parts') === false, substr($t, 0, 300));
+$q2  = 'from=2019-03-01&to=2019-05-31&group=month&split=type';
+$ps2 = pageSends($adm, $q2);
+$a   = req($adm, 'GET', $B . '?' . http_build_query($ps2['fields'] + ['format' => 'as-screen', 'chart' => 'stacked']));
+$t0  = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C split by type and stacked: a stacked chart with a column for each type, and no "bars because" note', str_contains($t0, 'Sabbath School') && str_contains($t0, 'Shown as bars') === false, substr($t0, 0, 300));
+$ssKey = '';
+foreach ($ps2['keys'] as $k) {
+    if (preg_match('/^type:\d+$/', $k) === 1 && $ssKey === '') {
+        $ssKey = $k;
+    }
+}
+ok('C the page\'s own legend keys look like type:<number>', $ssKey !== '', json_encode($ps2['keys']));
+// The first part is the first type in the tree order of the page; read its name from the page's own data.
+$r2 = req($adm, 'GET', '/attendance/report?' . $q2);
+preg_match('#id="attendance-report-data"[^>]*>(.*?)</script>#s', $r2['body'], $dd);
+$dj = json_decode($dd[1], true);
+$hideName = '';
+foreach ($dj['datasets'] as $ds) {
+    if ($ds['key'] === $ssKey) {
+        $hideName = (string) $ds['label'];
+    }
+}
+$a  = req($adm, 'GET', $B . '?' . http_build_query($ps2['fields'] + ['format' => 'as-screen', 'chart' => 'stacked', 'hide' => [$ssKey]]));
+$t1 = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C a series switched off with the KEY the page sends (' . $ssKey . ' = ' . $hideName . ') is left out of the chart (one fewer mention) but the table keeps every figure', $hideName !== '' && substr_count($t1, $hideName) === substr_count($t0, $hideName) - 1 && str_contains($t1, 'Whole period'), $hideName . ' ' . substr_count($t1, $hideName) . ' vs ' . substr_count($t0, $hideName));
+
+head('C. Comparing two periods lists a type only the earlier period had');
+$q3  = 'from=2019-03-01&to=2019-05-31&group=month&compare=previous';
+$ps3 = pageSends($adm, $q3);
+$a   = req($adm, 'GET', $B . '?' . http_build_query($ps3['fields'] + ['format' => 'two-periods']));
+$t   = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C PDF comparison names the type that stopped, with its 500 earlier', preg_match('/Retired Evening 0 500/', $t) === 1, substr($t, 0, 900));
+$pg = req($adm, 'GET', '/attendance/report?' . $q3);
+ok('C the page\'s by-service-type table lists it too', preg_match('/data-node="\d+" data-kind="type" data-level="0" data-label="Retired Evening"/', $pg['body']) === 1 && str_contains($pg['body'], 'Earlier 500'), '');
+$csv = req($adm, 'GET', '/attendance/report/csv?' . $q3);
+$sumEarlier = 0;
+foreach (preg_split('/\r?\n/', trim($csv['body'])) as $i => $line) {
+    $cells = str_getcsv($line, ',', '"', '');
+    if ($i > 0 && ($cells[0] ?? '') === '1' && ($cells[3] ?? '') === 'total with everything under it') {
+        $sumEarlier += (int) ($cells[7] ?? 0);
+    }
+}
+ok('C the spreadsheet lists it and its top rows\' earlier column adds up to the earlier total (500)', str_contains($csv['body'], 'Retired Evening') && $sumEarlier === 500, 'sum ' . $sumEarlier . ' ' . substr($csv['body'], 0, 300));
+
+head('C. Headings are true for any range, and years beyond the palette');
+$a = req($adm, 'GET', $B . '?format=monthly-summary&useDates=1&' . $range);
 $t = $isPdf($a) === true ? pdfText($a['body']) : '';
-ok('C a series the page had switched off is left out of the chart but the table keeps every figure', str_contains($t, 'There is nothing to chart') && str_contains($t, 'Whole period'), substr($t, 0, 300));
+ok('C monthly summary over three months does not say "The month in figures" or "the month before"', str_contains($t, 'The month in figures') === false && str_contains($t, 'the month before') === false && str_contains($t, 'The period in figures'), substr($t, 0, 300));
+$a = req($adm, 'GET', $B . '?format=several-years&from=2010-01-01&to=2019-12-31');
+$t = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C several years over ten years does not claim "a line for each year" it did not draw', str_contains($t, 'a line for each year') === false && str_contains($t, 'By month') && str_contains($t, 'One line for each year') === false, substr($t, 0, 400));
+$a = req($adm, 'GET', $B . '?format=several-years&from=2017-01-01&to=2019-12-31');
+$t = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C several years over three years still draws a line for each year, under its heading', str_contains($t, 'By month, a line for each year') && str_contains($t, 'One line for each year'), substr($t, 0, 400));
 F::setBuiltInActive($db, 1, U_ORGADM, 'as-screen', false);
 ok('C switched off again, it is refused again', req($adm, 'GET', $B . '?format=as-screen&' . $range)['status'] === 404);
 

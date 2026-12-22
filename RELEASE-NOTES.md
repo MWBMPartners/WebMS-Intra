@@ -8,6 +8,8 @@ what appears on each GitHub release and is carried inside every package.
 HOW TO WRITE IT
   - Add a line under "## Unreleased" with every change under web/. One line
 
+- Attendance reports: the "As on screen" PDF now matches the page (grouping, split, comparison and the parts you switched off), comparing two periods now lists a service type that only the earlier period had (on the page, in the PDF and in the spreadsheet), ready-made PDF headings no longer say "month" over a longer range, and formats that need classes are offered only where you have classes.
+
 - Settings, Advanced: a setting that no longer holds the value it shipped with now shows a "Changed" mark and the value it shipped with, and a global administrator can put it back with one press ("Go back"). An organisation's own changed value can be removed the same way. Secrets are never shown or compared.
 - Long lists no longer stop quietly. Announcements, prayer requests, praise, projects, recordings, service plans, payments and tasks now have page links, and the links keep your search and filters. Tasks can be filtered by status, priority, whose they are and a word in the title or description, and sorted by due date, priority or newest. If a task cannot be saved (no title, a reminder that is not a real date, an expired page), the words you typed are still there when you are sent back.
 - The prayer request form for visitors now shows only fixed wording for its error messages. Welsh added for the new welcome, help-search and error-page words (to be checked by a Welsh speaker).

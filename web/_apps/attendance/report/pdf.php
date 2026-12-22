@@ -23,8 +23,8 @@
  * word or its number, and only while it is switched on. "As on screen" starts
  * switched off, so asking for it then is refused in words, the same answer as
  * a format that does not exist (another organisation's number too). Only that
- * one format also reads `chart` (a kind of chart) and `hide[]` (the names of
- * series the page's legend had switched off).
+ * one format also reads `chart` (a kind of chart) and `hide[]` (the keys of
+ * series the page's legend had switched off, such as `type:12`).
  *
  * If the PDF tool (dompdf) is not installed or fails, the same report comes
  * back as a page to print, and says why. If only the charts cannot be drawn,
@@ -124,6 +124,8 @@ $context = [
     'today'        => $today,
     'logo'         => ($format['definition']['logo'] ?? false) === true ? AttendanceReportPdf::logoDataUri() : '',
     'onScreen'     => $key === AttendanceReportFormats::AS_ON_SCREEN,
+    // ready-made headings that name a month or a year stop being true once the page's dates replace the usual ones
+    'datesChosen'  => ($_GET['useDates'] ?? '') === '1' && $format['kind'] !== 'own',
 ];
 if ($context['onScreen'] === true) {
     $chart = $_GET['chart'] ?? '';
@@ -132,7 +134,7 @@ if ($context['onScreen'] === true) {
     }
     $hide = [];
     if (is_array($_GET['hide'] ?? null) === true) {
-        foreach (array_slice($_GET['hide'], 0, 12) as $name) {
+        foreach (array_slice($_GET['hide'], 0, 40) as $name) {
             if (is_string($name) === true && $name !== '' && mb_strlen($name) <= 150) {
                 $hide[] = $name;
             }
