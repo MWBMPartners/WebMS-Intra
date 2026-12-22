@@ -189,7 +189,27 @@ B5_NEEDLES = (
     ("46 labels are translated", "['aria-label', 'title', 'placeholder', 'alt']"),
     ("46 the removal question is translated", "this.tr('Remove “{x}” from the board?"),
     ("46 the drawer heading is translated", "this.tr('On the board ({n})'"),
+    # 47: the skip's WHOLE condition, and where it is asked. Replacing it with `const u = null` (so nothing is ever skipped) must fail.
+    ("47 the skip asks for a data-nb-user ancestor, and lets chrome inside it through", "const skip = (el) => { const u = el.closest('[data-nb-user]'); if (!u) return false; const c = el.closest('[data-nb-chrome]'); return !(c && u.contains(c)); };"),
+    ("47 text nodes inside a notice's own words are skipped", "if (!pe || pe.closest('script,style,textarea') || skip(pe)) continue;"),
+    ("47 labels inside a notice's own words are skipped", "if (skip(el)) return;"),
+    ("47 an element whose NAME alone is somebody's words keeps that attribute", "const own = ' ' + (el.getAttribute('data-nb-user-attrs') || '') + ' ';"),
+    ("47 ...and the pass honours it", "if (own.indexOf(' ' + a + ' ') >= 0) return;"),
+    ("47 the opened notice's dialog name is the notice's own words", 'aria-label=\\"{{ sel.title }}\\" data-nb-user-attrs=\\"aria-label\\"'),
+    ("47 the notice's details are marked", "<div data-notice-details data-nb-user "),
+    ("47 the place in the strip is marked", "<span data-strip-where data-nb-user>"),
+    ("47 the board name in the footer is marked", "<span data-nb-user>{{ boardTitle }}</span>"),
+    ("47 the board heading is marked", "<div data-nb-user style=\\\"font-family:'Bricolage Grotesque'"),
+    ("47 the sub-heading is marked", "<div data-nb-user style=\\\"font-family:'IBM Plex Mono', monospace; color:{{ textColour }}"),
+    ("47 only category chips (not All) are marked", '<sc-if value=\\"{{ c.isCat }}\\" hint-placeholder-val=\\"{{ false }}\\"><span data-nb-user>{{ c.label }}</span></sc-if>'),
+    ("47 the category chip knows which it is", "isAll: c === 'All', isCat: c !== 'All',"),
+    ("47 category options are marked", "<option data-nb-user value="),
+    ("47 the picture's alt is marked", "{ src: p.image, 'data-nb-user': '', alt:"),
+    ("47 the file name in the editor is marked", "<span data-nb-user>{{ f_mediaLabel }}</span>"),
 )
+
+# 47: wherever the opened notice or the editor's preview prints a notice's own words in a block of its own, that block carries data-nb-user.
+OWN_WORDS_BLOCK = re.compile(r"<div((?: [^>]*?)?)>\{\{ ((?:sel|pv)\.(?:kicker|title|dateLabel|location)) \}\}</div>")
 
 
 def b5_problems(code: str, raw: str) -> list[str]:
@@ -198,6 +218,10 @@ def b5_problems(code: str, raw: str) -> list[str]:
         hay = raw if "\\\"" in needle else code
         if needle not in hay:
             problems.append("bundle: " + what + " (`" + needle + "` is gone)")
+    # 47: no block printing the opened notice's or the preview's own words is left unmarked.
+    for m in OWN_WORDS_BLOCK.finditer(raw):
+        if "data-nb-user" not in m.group(1):
+            problems.append("bundle: `{{ " + m.group(2) + " }}` is printed without data-nb-user (a notice's own words would be translated)")
     # The pass runs after every draw and at the start, and not behind a condition that cannot be true.
     for method, where in (("componentDidMount", "start"), ("componentDidUpdate", "every draw")):
         # The runtime above the board has methods of the same name: the board's own is the one that runs the pass.
@@ -494,6 +518,17 @@ def self_test() -> int:
     for what, needle in B5_NEEDLES:
         assert needle in good_b, "self-test: a B5 needle is not in the bundle: " + needle
         cases.append(("bundle: " + what + " removed", bundle_problems(good_b.replace(needle, "XGONEX")), True))
+    cases.append(("bundle: the skip is switched off (const u = null)", bundle_problems(good_b.replace("const skip = (el) => { const u = el.closest('[data-nb-user]');", "const skip = (el) => { const u = null;")), True))
+    cases.append(("bundle: the skip no longer lets chrome through changed", bundle_problems(good_b.replace("return !(c && u.contains(c)); };", "return false; };")), True))
+    cases.append(("bundle: text nodes no longer skipped", bundle_problems(good_b.replace("|| skip(pe)) continue;", ") continue;")), True))
+    cases.append(("bundle: labels no longer skipped", bundle_problems(good_b.replace("      if (skip(el)) return;\n      const own", "      const own")), True))
+    cases.append(("bundle: own-name attribute no longer honoured", bundle_problems(good_b.replace("if (own.indexOf(' ' + a + ' ') >= 0) return; ", "")), True))
+    cases.append(("bundle: opened notice's details unmarked", bundle_problems(good_b.replace("<div data-notice-details data-nb-user ", "<div data-notice-details ")), True))
+    cases.append(("bundle: a title block unmarked", bundle_problems(good_b.replace("<div data-nb-user>{{ sel.location }}</div>", "<div>{{ sel.location }}</div>")), True))
+    cases.append(("bundle: preview title unmarked", bundle_problems(re.sub(r"<div data-nb-user( [^>]*)>\{\{ pv\.title \}\}", r"<div\1>{{ pv.title }}", good_b, count=1)), True))
+    cases.append(("bundle: board heading unmarked", bundle_problems(good_b.replace("<div data-nb-user style=\\\"font-family:'Bricolage Grotesque'", "<div style=\\\"font-family:'Bricolage Grotesque'")), True))
+    cases.append(("bundle: the dialog's name is translated again", bundle_problems(good_b.replace(' data-nb-user-attrs=\\"aria-label\\" tabindex', ' tabindex')), True))
+    cases.append(("bundle: category options unmarked", bundle_problems(good_b.replace("<option data-nb-user value=", "<option value=")), True))
     cases.append(("bundle: the pass no longer runs after a draw", bundle_problems(good_b.replace("/* WebMS hand-edit (#1257): 45, 46. After every draw: the board's words in the reader's language, then names, tab stops, focus and live announcements. */ try { this.nbPass(); } catch(e) {}", "")), True))
     cases.append(("bundle: the pass behind && false", bundle_problems(good_b.replace("try { this.nbPass(); } catch(e) {}\n  }\n\n  palette()", "if (false) try { this.nbPass(); } catch(e) {}\n  }\n\n  palette()")), True))
     cases.append(("bundle: the pass at the start removed", bundle_problems(good_b.replace("this.nbBind(); try { this.nbPass(); } catch(e) {}", "this.nbBind();")), True))

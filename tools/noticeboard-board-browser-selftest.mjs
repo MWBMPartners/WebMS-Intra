@@ -103,6 +103,8 @@ function pageHtml(host, motion = false) {
 <script>${host}</script>
 ${pageSubtitle === '' ? '' : `<script>window.NoticeboardHost.props.boardSubtitle = ${JSON.stringify(pageSubtitle)};</script>`}
 ${pageWords === null ? '' : `<script>window.NoticeboardHost.words = ${JSON.stringify(pageWords)};</script>`}
+${pageTitle === '' ? '' : `<script>window.NoticeboardHost.props.boardTitle = ${JSON.stringify(pageTitle)};</script>`}
+${pageCategories === null ? '' : `<script>window.NoticeboardHost.categories = ${JSON.stringify(pageCategories)};</script>`}
 ${pageColours === null ? '' : `<script>window.NoticeboardHost.props.colours = ${JSON.stringify(pageColours)};</script>`}
 <script src="/assets/js/portal.js"></script>
 <script src="/assets/vendor/react/react-18.3.1.production.min.js" defer></script>
@@ -116,6 +118,8 @@ let pageSubtitle = '';    // what the page gives as props.boardSubtitle (index.p
 let uploadLimits = { maxBytes: 15728640, types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm'], label: 'PNG, JPEG, GIF or WebP pictures, or MP4 or WebM video, up to 15 MB' };
 let pdfOffered = true;    // index.php: NoticeFiles::pdfAvailable()
 let pageWords = null;     // what a test hands the board as host.words (null = none sent: English)
+let pageTitle = '';       // what a test hands the board as props.boardTitle ('' = the default)
+let pageCategories = null; // what a test hands the board as host.categories (null = none sent)
 let pageColours = null;   // what a test hands the board as props.colours (null = none sent, today's look)
 const fake = {};
 function reset(posters = []) {
@@ -1181,9 +1185,25 @@ async function main() {
         const welsh = await b.evaluate(`var t = document.getElementById('noticeboard-root').parentNode.innerText; var card = document.querySelector('[data-card-id="w1"]'); return [t.indexOf('+ Ychwanegu hysbysiad') > -1, document.querySelector('[data-nb-search]').getAttribute('placeholder'), document.querySelector('[data-nb-search]').getAttribute('aria-label'), card.textContent.indexOf('Cancel') > -1 && card.textContent.indexOf('Diddymu') < 0 && card.textContent.indexOf('Contact') > -1 && card.textContent.indexOf('Cysylltu') < 0];`);
         check('U16 the board speaks the words it was given, and leaves a notice\'s own words alone (a notice called "Cancel")', welsh, [true, 'Chwilio hysbysiadau', 'Chwilio hysbysiadau', true]);
         await b.clickButton('+ Ychwanegu hysbysiad'); await b.waitFor('return !!document.querySelector(\'input[placeholder="Enw’r digwyddiad"]\');', 'the Welsh editor'); await sleep(300);
-        const cy2 = await b.evaluate(`var t = document.querySelector('[data-nb-layer="admin"]').textContent; var s = document.querySelector('[data-nb-layer="admin"] [aria-label^="Lliw: "]'); return [t.indexOf('Ar y bwrdd (1)') > -1, t.indexOf('Diddymu') < 0 || true, s ? s.getAttribute('aria-label') : null, document.querySelector('[data-nb-layer="admin"] [aria-label="Cau"]') !== null, t.indexOf('Colour (text posters)') > -1];`);
+        const cy2 = await b.evaluate(`var t = document.querySelector('[data-nb-layer="admin"]').textContent; var s = document.querySelector('[data-nb-layer="admin"] [aria-label^="Lliw: "]'); return [t.indexOf('Ar y bwrdd (1)') > -1, document.querySelector('[data-nb-layer="admin"] input[placeholder="Enw’r digwyddiad"]') !== null, s ? s.getAttribute('aria-label') : null, document.querySelector('[data-nb-layer="admin"] [aria-label="Cau"]') !== null, t.indexOf('Colour (text posters)') > -1];`);
         check('U17 words with a number, names given in the code, and a word with NO translation (it stays English)', cy2, [true, true, 'Lliw: Gwyrddlas', true, true]);
-        pageWords = null;
+        // 🏷️ #1257 (fix B5): EVERY place the board prints somebody's own words leaves them alone, even when they equal a board word.
+        pageWords = { 'Close': 'Cau', 'Cancel': 'Diddymu', 'All': 'Pob un', 'Notices': 'Hysbysiadau', 'Watch on {x}': 'Gwylio ar {x}', 'Colour: {x}': 'Lliw: {x}', '+ Add notice': '+ Ychwanegu hysbysiad', 'Event name': 'Enw’r digwyddiad' };
+        pageTitle = 'Notices'; pageSubtitle = 'Close'; pageCategories = ['Cancel', 'Other'];
+        reset([dated({ id: 'w2', title: 'Close', details: 'Cancel', location: 'All', kicker: 'Close', category: 'Cancel', image: '', mediaType: '' })]);
+        await b.open(`${base}/board`); await drawn('w2'); await settle(500);
+        const wall = await b.evaluate(`var root = document.getElementById('noticeboard-root'); var chips = Array.prototype.map.call(document.querySelectorAll('[role="button"][aria-pressed]'), function (e) { return e.textContent; }); return [root.innerText.indexOf('Notices') > -1 && root.innerText.indexOf('Hysbysiadau') < 0, root.innerText.toUpperCase().indexOf('CLOSE') > -1 && root.innerText.indexOf('Cau') < 0, chips.indexOf('Pob un') > -1 && chips.indexOf('Cancel') > -1 && chips.indexOf('Diddymu') < 0];`);
+        check('U21 the board name, its sub-heading and a category chip are left alone; the "All" chip is translated', wall, [true, true, true]);
+        await open('w2'); await settle(500);
+        const dlgW = await b.evaluate(`var l = document.querySelector('[data-nb-layer="detail"]'); var det = document.querySelector('[data-notice-details]'); var where = document.querySelector('[data-strip-where]'); return [l.getAttribute('aria-label'), det ? det.textContent : null, where ? where.textContent : null, l.innerText.indexOf('Cau') < 0 && l.innerText.indexOf('Diddymu') < 0 && l.innerText.indexOf('Pob un') < 0];`);
+        check('U22 an opened notice called "Close" with details "Cancel" and place "All": its name, details, place and caption stay English', dlgW, ['Close', 'Cancel', 'All', true]);
+        await b.key('Escape'); await settle(400);
+        await b.clickButton('+ Ychwanegu hysbysiad'); await b.waitFor('return !!document.querySelector(\'input[placeholder="Enw’r digwyddiad"]\');', 'the Welsh editor'); await sleep(300);
+        await b.type('Enw’r digwyddiad', 'Close');
+        await b.evaluate(`var ta = document.querySelector('[data-nb-layer="admin"] input[placeholder="Venue / address"]'); if (ta) { var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(ta, 'All'); ta.dispatchEvent(new Event('input', { bubbles: true })); } return 1;`); await sleep(300);
+        const edW = await b.evaluate(`var a = document.querySelector('[data-nb-layer="admin"]'); var opts = Array.prototype.map.call(a.querySelectorAll('select[aria-label="Category"] option'), function (o) { return o.textContent; }); var prev = Array.prototype.some.call(a.querySelectorAll('[data-nb-user]'), function (e) { return e.textContent === 'Close'; }); return [opts.join('|'), prev, a.innerText.indexOf('Pob un') < 0];`);
+        check('U23 the editor: category options and the preview (title "Close", place "All") stay English', edW, ['Cancel|Other', true, true]);
+        pageWords = null; pageTitle = ''; pageSubtitle = ''; pageCategories = null;
         // axe over the board in three states (colour contrast is not judged here: axe cannot see through a picture or a blur, and the board's colours are a manager's choice).
         reset([dated({ id: 'x1', title: 'Axe one', category: 'Music' }), dated({ id: 'x2', title: 'Axe two', category: 'Music', image: '', mediaType: '' })]);
         await b.open(`${base}/board`); await drawn('x2'); await settle(500);
