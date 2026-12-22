@@ -118,6 +118,22 @@ function n(mysqli $db, string $sql): int
 }
 
 // ── The world ───────────────────────────────────────────────────────────────
+// 🧹 Rows this test makes (its five made-up people, two organisations, a local account) are removed at the START as
+// well as the end, so it can be run twice on one database (the second run used to stop on "Duplicate entry 'second'")
+// and after another test. Only these exact names are touched.
+$tidyWorld = static function () use ($db): void {
+    $people = "SELECT `userID` FROM `tblUsers` WHERE `emailAddress` IN ('alice@example.test','bob@example.test','carol@example.test','dave@example.test','ghost@example.test','eve@example.test')";
+    $db->query("DELETE FROM `tblRememberedSignIn` WHERE `userID` IN ({$people})");
+    $db->query("DELETE FROM `tblActivityLogs` WHERE `userID` IN ({$people})");
+    $db->query("DELETE FROM `tblLocalAccounts` WHERE `userID` IN ({$people})");
+    $db->query("DELETE FROM `tblUserSites` WHERE `userID` IN ({$people})");
+    $db->query("DELETE FROM `tblUsers` WHERE `emailAddress` IN ('alice@example.test','bob@example.test','carol@example.test','dave@example.test','ghost@example.test','eve@example.test')");
+    $db->query("DELETE FROM `tblSettings` WHERE `siteID` IN (SELECT `siteID` FROM `tblSites` WHERE `siteKey` IN ('second','closed'))");
+    $db->query("DELETE FROM `tblUserSites` WHERE `siteID` IN (SELECT `siteID` FROM `tblSites` WHERE `siteKey` IN ('second','closed'))");
+    $db->query("DELETE FROM `tblSites` WHERE `siteKey` IN ('second','closed')");    // The test changes the installation's own number; it ships as 0 (A1, A2 assert that), and a test database is its own.
+    $db->query("UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingKey` = 'auth.staySignedIn.days' AND `siteID` IS NULL");
+};
+$tidyWorld();
 $db->query("INSERT INTO `tblSites` (`siteName`, `siteKey`) VALUES ('Second', 'second')");
 $site2 = (int) $db->insert_id;
 $db->query("INSERT INTO `tblSites` (`siteName`, `siteKey`, `isActive`) VALUES ('Closed', 'closed', 0)");
@@ -430,12 +446,14 @@ check('D22 a cookie that is not the right shape is ignored before any query', (f
     return $before === 1;
 })());
 
-check('D23 the table is gone (an upgrade not yet run): signed out, no exception', (function () use ($db): bool {
+// Member number: Alice's own, never a literal 1. This used to say 1, which was Alice only on a database no other test
+// had made a person in first, so D23 failed after the race test ran (the issue answered "does not allow", not '').
+check('D23 the table is gone (an upgrade not yet run): signed out, no exception', (function () use ($db, $alice): bool {
     $db->query('RENAME TABLE `tblRememberedSignIn` TO `tblRememberedSignIn_away`');
     try {
         $res = R::tryRestore($db, str_repeat('a', 32) . '.' . str_repeat('b', 64));
-        $none = R::sweep($db, true) === 0 && R::endAllFor($db, 1) === 0 && R::browsersOf($db, 1) === [];
-        $issued = R::issue($db, 1, 'password', true);
+        $none = R::sweep($db, true) === 0 && R::endAllFor($db, $alice) === 0 && R::browsersOf($db, $alice) === [];
+        $issued = R::issue($db, $alice, 'password', true);
     } finally {
         $db->query('RENAME TABLE `tblRememberedSignIn_away` TO `tblRememberedSignIn`');
     }
@@ -641,6 +659,7 @@ check('G15 with the loop guard present no restore is tried (the browser is not k
 unset($_COOKIE[R::GUARD_COOKIE], $_COOKIE[R::COOKIE]);
 session_destroy();
 
+$tidyWorld();
 $out = ob_get_clean();
 echo $out;
 echo "\n" . $passes . ' passed, ' . $failures . " failed.\n";
