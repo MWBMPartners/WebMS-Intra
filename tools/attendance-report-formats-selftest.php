@@ -431,6 +431,7 @@ foreach (['Monthly summary', 'Year at a glance', 'Several years', 'By service ty
     check("B lists {$n}", str_contains($body, '>' . $n . '<') || str_contains($body, '<strong>' . $n . '</strong>'), true);
 }
 check('B "As on screen" starts switched off', (bool) preg_match('/As on screen<\/strong>.*?badge bg-secondary">Off</s', $body), true);
+check('B every switched-on ready-made format has a Try it link to the PDF address with its own word', [str_contains($body, 'attendance/report/pdf?format=monthly-summary'), str_contains($body, 'attendance/report/pdf?format=by-service-type'), preg_match('/format=as-screen/', $body)], [true, true, 0]);
 check('B ready-made formats have no Change link', str_contains($body, 'formats?edit=') === false, true);
 check('B no element handlers on the page (a tag carrying onclick, onchange, ...)', preg_match('/<[a-z][^>]*\son(click|change|submit|input)=/i', $body), 0);
 $r = $post(['action' => 'toggle-built-in', 'key' => F::AS_ON_SCREEN, 'active' => '1']);
@@ -439,6 +440,7 @@ check('B ... and recorded', (int) ($builtRow(F::AS_ON_SCREEN)['isActive'] ?? 0),
 check('B ... and listed as On', (bool) preg_match('/As on screen<\/strong>.*?badge bg-success">On</s', $http('GET', FORMATS_PAGE)['body']), true);
 $post(['action' => 'toggle-built-in', 'key' => 'monthly-summary', 'active' => '0']);
 check('B a ready-made format can be switched off', (int) ($builtRow('monthly-summary')['isActive'] ?? 1), 0);
+check('B ... and then has no Try it link, while the one just switched on has one', [str_contains($http('GET', FORMATS_PAGE)['body'], 'pdf?format=monthly-summary'), str_contains($http('GET', FORMATS_PAGE)['body'], 'pdf?format=as-screen')], [false, true]);
 $before = (int) $db->query('SELECT COUNT(*) FROM tblAttendanceReportFormats')->fetch_row()[0];
 $r = $post(['action' => 'toggle-built-in', 'key' => 'made-up-key', 'active' => '1']);
 check('B a made-up ready-made key is refused', [$builtRow('made-up-key'), (int) $db->query('SELECT COUNT(*) FROM tblAttendanceReportFormats')->fetch_row()[0]], [null, $before]);

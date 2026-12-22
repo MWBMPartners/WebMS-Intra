@@ -358,6 +358,9 @@ else:
             <span class="badge bg-<?php echo $f['isActive'] === true ? 'success' : 'secondary'; ?>"><?php echo $f['isActive'] === true ? 'On' : 'Off'; ?></span>
         </div>
         <div class="col-12 col-md-5 text-md-end d-flex gap-2 justify-content-md-end flex-wrap">
+            <?php if ($f['isActive'] === true): ?>
+            <a class="btn btn-sm btn-outline-secondary" data-try-it href="<?php echo $e(Site::url('attendance/report/pdf') . '?' . http_build_query(['format' => $f['key']])); ?>">Try it</a>
+            <?php endif; ?>
             <form method="post" action="<?php echo $e($saveUrl); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo $e($token); ?>">
                 <input type="hidden" name="action" value="toggle-built-in">
@@ -402,6 +405,9 @@ else:
         </div>
         <div class="col-12 col-md-4 text-md-end d-flex gap-2 justify-content-md-end flex-wrap">
             <a class="btn btn-sm btn-outline-primary" href="<?php echo $e($listUrl . '?edit=' . (int) $f['formatID']); ?>">Change</a>
+            <?php if ($f['isActive'] === true && $f['readable'] === true): ?>
+            <a class="btn btn-sm btn-outline-secondary" data-try-it href="<?php echo $e(Site::url('attendance/report/pdf') . '?' . http_build_query(['format' => (string) (int) $f['formatID']])); ?>">Try it</a>
+            <?php endif; ?>
             <form method="post" action="<?php echo $e($saveUrl); ?>" class="d-inline">
                 <input type="hidden" name="csrf_token" value="<?php echo $e($token); ?>">
                 <input type="hidden" name="action" value="toggle-own">

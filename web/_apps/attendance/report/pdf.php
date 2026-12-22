@@ -5,7 +5,8 @@
  * Attendance: the report as a PDF with charts 📄
  * -----------------------------------------------------------------------------
  * Address: /attendance/report/pdf?format=<ready-made key or own format number>
- *          plus the report page's own choices (from, to, group, split, who,
+ *          plus useDates=1 (the chosen dates replace the format's usual dates)
+ *          and the report page's own choices (from, to, group, split, who,
  *          compare, compareFrom, compareTo; the old year and month still work).
  *
  * The file is made here, sent straight to the browser and NEVER STORED: no
@@ -99,6 +100,15 @@ if ($format === null) {
     // Not found, not this organisation's, unreadable or switched off: all the same answer.
     $say(404, 'Report format', 'That report format is not available. Choose one on the attendance report page.');
     return;
+}
+
+// 📆 "Use the dates chosen on the page" (useDates=1): every format's sections are
+// worked out from a start and end day, so the chosen days can replace the format's
+// usual dates for ALL of them. Without it a format keeps its own usual dates
+// (Monthly summary = last month, Year at a glance = this year); formats set to
+// "as asked" already use the chosen days either way.
+if (($_GET['useDates'] ?? '') === '1') {
+    $format['definition']['dates'] = 'as-asked';
 }
 
 // 📅 What was asked. A problem is said in words; nothing is quietly shortened.

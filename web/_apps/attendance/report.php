@@ -45,6 +45,7 @@ use Portal\Core\Asset;
 use Portal\Core\Auth;
 use Portal\Core\AttendanceAccess;
 use Portal\Core\AttendanceReport;
+use Portal\Core\AttendanceReportFormats;
 use Portal\Core\I18n;
 use Portal\Core\Pdf;
 use Portal\Core\Router;
@@ -201,7 +202,14 @@ $shortcuts = [
     'Last 12 months' => [$first->modify('-11 months')->format('Y-m-d'), $today],
 ];
 
-$pdfUrl  = Site::url('attendance/report/pdf') . '?' . $query();
+// 📄 The formats this organisation may use for the PDF (ready-made, its own, and
+// "As on screen" only where an administrator switched it on). Others are hidden.
+$pdfFormats = [];
+foreach (AttendanceReportFormats::listFor($mysqli, Site::id()) as $f) {
+    if ($f['readable'] === true && $f['isActive'] === true) {
+        $pdfFormats[] = ['key' => (string) $f['key'], 'name' => (string) $f['name']];
+    }
+}
 $csvUrl  = Site::url('attendance/report/csv') . '?' . $query();
 $formats = Site::url('attendance/report/formats');
 
@@ -419,9 +427,28 @@ $nonce = App::cspNonce();
         <a href="<?php echo $e($csvUrl); ?>" class="btn btn-outline-secondary" data-testid="report-csv">
             <i class="fa-solid fa-file-csv me-1"></i> Spreadsheet (CSV)
         </a>
-        <a href="<?php echo $e($pdfUrl); ?>" class="btn btn-outline-secondary" data-chart-link="1" data-testid="report-pdf">
-            <i class="fa-solid fa-file-pdf me-1"></i> <?php echo Pdf::isInstalled() === true ? 'PDF report' : 'Print report'; ?>
-        </a>
+        <form method="get" action="<?php echo $e(Site::url('attendance/report/pdf')); ?>" class="d-flex flex-wrap gap-2 align-items-center" data-testid="report-pdf-form" data-chart-form="1">
+            <?php foreach (['from', 'to', 'group', 'split', 'who', 'compare'] as $k): ?>
+                <input type="hidden" name="<?php echo $e($k); ?>" value="<?php echo $e((string) $c[$k]); ?>">
+            <?php endforeach; ?>
+            <?php if ($c['compare'] === 'custom'): ?>
+                <input type="hidden" name="compareFrom" value="<?php echo $e((string) $c['compareFrom']); ?>">
+                <input type="hidden" name="compareTo" value="<?php echo $e((string) $c['compareTo']); ?>">
+            <?php endif; ?>
+            <label class="visually-hidden" for="report-pdf-format">PDF report format</label>
+            <select name="format" id="report-pdf-format" class="form-select w-auto" data-testid="report-pdf-format">
+                <?php foreach ($pdfFormats as $pf): ?>
+                    <option value="<?php echo $e($pf['key']); ?>"><?php echo $e($pf['name']); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <div class="form-check mb-0">
+                <input class="form-check-input" type="checkbox" name="useDates" value="1" id="report-pdf-dates" checked>
+                <label class="form-check-label" for="report-pdf-dates">Use the dates chosen above</label>
+            </div>
+            <button type="submit" class="btn btn-outline-secondary" data-testid="report-pdf">
+                <i class="fa-solid fa-file-pdf me-1"></i> <?php echo Pdf::isInstalled() === true ? 'Download PDF' : 'Print report'; ?>
+            </button>
+        </form>
         <?php if (App::isAdmin() === true): ?>
             <a href="<?php echo $e($formats); ?>" class="btn btn-outline-secondary" data-testid="report-formats">
                 <i class="fa-solid fa-sliders me-1"></i> Report formats

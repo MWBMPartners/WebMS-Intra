@@ -608,6 +608,14 @@ function runChecks(): void
     ok('A05 another organisation\'s type and its 1,000 people never appear', str_contains($r['body'], 'SECRETFOREIGN') === false && str_contains($r['body'], '1,000') === false);
     ok('A06 a deleted record\'s 99 people are not in the figures', card($r['body'], 'Total Headcount') === 284);
 
+    head('A2. The PDF control');
+    $rp = page($jarAdmin, 'from=2025-02-01&to=2025-04-30&group=week');
+    $form = preg_match('#<form[^>]*data-testid="report-pdf-form".*?</form>#s', $rp['body'], $fm) === 1 ? $fm[0] : '';
+    ok('A2a the page draws a plain GET form to the PDF address', $form !== '' && str_contains($form, 'method="get"') && str_contains($form, 'attendance/report/pdf"'), substr($form, 0, 200));
+    ok('A2b it carries the chosen dates and grouping as fields, so it works without JavaScript', str_contains($form, 'name="from" value="2025-02-01"') && str_contains($form, 'name="to" value="2025-04-30"') && str_contains($form, 'name="group" value="week"') && str_contains($form, 'name="useDates" value="1"') && str_contains($form, 'checked'), $form);
+    ok('A2c it offers the ready-made formats and not "As on screen" while that is off', str_contains($form, 'value="monthly-summary"') && str_contains($form, 'value="two-periods"') && str_contains($form, 'as-screen') === false, $form);
+    ok('A2d it holds no script and no element handler', preg_match('/<script|\son[a-z]+=/i', $form) === 0);
+
     head('B. The tree adds up');
     $rows = treeRows($r['body']);
     ok('B01 the tree has rows', count($rows) >= 10, (string) count($rows));

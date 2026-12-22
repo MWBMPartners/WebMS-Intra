@@ -152,9 +152,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         they are not interactive.
     </p>
     <p>
-        <strong>Be aware:</strong> the button on the report page makes the ready-made
-        <em>Monthly summary</em> format, which covers <em>last month</em> whatever dates are chosen on the
-        page. Choosing a different format from the page is not offered yet. If the PDF tool is not working on
+        On the report page, pick a format beside <strong>Download PDF</strong>. Tick
+        <em>Use the dates chosen above</em> (it is ticked to begin with) and the PDF covers the dates, grouping and
+        comparison you have on the page, whichever format you pick. Untick it and a format with usual dates, such as
+        <em>Monthly summary</em> (last month) or <em>Year at a glance</em> (this year), uses those instead. The
+        formats an administrator has switched off are not in the list, and <em>As on screen</em> appears only once
+        an administrator switches it on. Administrators can try each format on the Report formats page with
+        <em>Try it</em>, which uses that format's own dates. If the PDF tool is not working on
         your server, the button shows the same report as an ordinary page instead, with a note saying so; use
         your browser's Print button and choose &ldquo;Save as PDF&rdquo;. If only the charts cannot be drawn,
         the report is made without them.

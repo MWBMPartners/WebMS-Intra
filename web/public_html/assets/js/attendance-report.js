@@ -241,21 +241,32 @@
             b.setAttribute('aria-pressed', b.getAttribute('data-chart-type') === current ? 'true' : 'false');
             b.classList.toggle('active', b.getAttribute('data-chart-type') === current);
         });
-        // The "as on screen" links carry the chart type and the parts switched off.
+        // The "as on screen" PDF links and form carry the chart type and the parts switched off.
+        var off = Object.keys(hidden).filter(function (k) { return hidden[k] === true; });
         Array.prototype.forEach.call(document.querySelectorAll('a[data-chart-link]'), function (a) {
             try {
                 var u = new URL(a.getAttribute('href'), window.location.href);
                 u.searchParams.set('chart', current);
-                var off = Object.keys(hidden).filter(function (k) { return hidden[k] === true; });
-                if (off.length > 0) {
-                    u.searchParams.set('hide', off.join(','));
-                } else {
-                    u.searchParams.delete('hide');
-                }
+                u.searchParams.delete('hide');
+                u.searchParams.delete('hide[]');
+                off.forEach(function (name) { u.searchParams.append('hide[]', name); });
                 a.setAttribute('href', u.pathname + u.search);
             } catch (err) {
                 // leave the link as PHP wrote it
             }
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('form[data-chart-form]'), function (f) {
+            Array.prototype.forEach.call(f.querySelectorAll('input[data-js-added]'), function (i) { i.remove(); });
+            var add = function (name, value) {
+                var i = document.createElement('input');
+                i.type = 'hidden';
+                i.name = name;
+                i.value = value;
+                i.setAttribute('data-js-added', '1');
+                f.appendChild(i);
+            };
+            add('chart', current);
+            off.forEach(function (name) { add('hide[]', name); });
         });
     }
 

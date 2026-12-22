@@ -172,6 +172,7 @@ function html(scenario, nonce, tag) {
     const buttons = Object.entries(d.kinds).map(([k, v]) => `<button type="button" class="btn" data-chart-type="${k}" aria-pressed="false"${v.ok ? '' : ` disabled title="${v.why}"`}>${v.label}</button>`).join('');
     return `<!doctype html><html lang="en" data-bs-theme="light"><head><meta charset="utf-8"><title>fixture</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/fixture.css"></head><body>
 <a href="/attendance/report/pdf?from=2026-01-01&amp;to=2026-04-30" data-chart-link="1" id="pdf">PDF</a>
+<form action="/attendance/report/pdf" id="pdfform" data-chart-form="1"><input type="hidden" name="from" value="2026-01-01"></form>
 <div id="attendance-report-types" hidden>${buttons}</div>
 <p id="attendance-report-fallback">The chart needs JavaScript. Without it, the table below holds every figure.</p>
 <div id="attendance-report-chartbox" hidden>
@@ -329,6 +330,8 @@ async function main() {
         check('C6 and back to the light colours', await b.evaluate(`${CHART} return c.data.datasets[0].backgroundColor;`), PALETTE.light[0]);
         await b.evaluate(click('line')); await sleep(200);
         check('C7 the PDF link carries the chart type, as the page shows it', await b.evaluate('return new URL(document.getElementById("pdf").href).searchParams.get("chart");'), 'line');
+        check('C7b the PDF form carries the chart type and the dates as fields', await b.evaluate('var f = new FormData(document.getElementById("pdfform")); return [f.get("chart"), f.get("from")];'), ['line', '2026-01-01']);
+        check('C7c ... and no hide[] fields while nothing is switched off', await b.evaluate("return document.querySelectorAll('#pdfform input[name=\"hide[]\"]').length;"), 0);
 
         console.log('D. Words are words');
         await b.goto(`${base}/p?s=split`);

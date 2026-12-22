@@ -717,6 +717,23 @@ ok('C a series the page had switched off is left out of the chart but the table 
 F::setBuiltInActive($db, 1, U_ORGADM, 'as-screen', false);
 ok('C switched off again, it is refused again', req($adm, 'GET', $B . '?format=as-screen&' . $range)['status'] === 404);
 
+head('C. The chosen dates (useDates=1)');
+$a = req($adm, 'GET', $B . '?format=monthly-summary&' . $range);
+$t = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C without useDates, Monthly summary keeps its own dates (last month, not the 2019 range)', $isPdf($a) === true && str_contains($t, '1 March 2019') === false, substr($t, 0, 200));
+$a = req($adm, 'GET', $B . '?format=monthly-summary&useDates=1&' . $range);
+$t = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C with useDates=1, Monthly summary is made for the chosen dates and shows them', $isPdf($a) === true && str_contains($t, '1 March 2019') && str_contains($t, '31 May 2019'), substr($t, 0, 300));
+$a = req($adm, 'GET', $B . '?format=year-at-a-glance&useDates=1&' . $range);
+$t = $isPdf($a) === true ? pdfText($a['body']) : '';
+ok('C with useDates=1, Year at a glance uses them too', $isPdf($a) === true && str_contains($t, '1 March 2019') && str_contains($t, '31 May 2019'), substr($t, 0, 300));
+$a = req($adm, 'GET', $B . '?format=monthly-summary&useDates=1&from=2019-13-01&to=2019-05-31');
+ok('C useDates=1 with a bad date is still refused with 400', $a['status'] === 400 && str_contains($a['body'], '%PDF-') === false, said($a));
+$a = req($adm, 'GET', $B . '?format=monthly-summary&useDates=1&from=2000-01-01&to=2019-05-31');
+ok('C useDates=1 with a range over ten years is refused with 400', $a['status'] === 400, said($a));
+$a = req($adm, 'GET', $B . '?format=987654321&useDates=1&' . $range);
+ok('C useDates=1 does not open another organisation\'s or a made-up format', $a['status'] === 404);
+
 // =============================================================================
 // D. ISOLATION
 // =============================================================================

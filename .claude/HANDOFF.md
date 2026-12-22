@@ -6,7 +6,7 @@
 - **Stay signed in (D-286, D-289)** is built (P1-P4). **Linked files (D-253, D-254)** is built.
 
 ## Next, in this order
-1. Follow-up for the reports (not yet an issue): the page's PDF button always makes the Monthly summary for last month, and nothing on the page chooses another format; the formats page has no "Try it". Decide: a format picker beside the button, and let the page's own dates win for formats set to "as asked".
+1. Attendance report PDF control (format picker, chosen dates via `useDates=1`, Try it) is built; see .claude-work/notes-rep-pdfctl.md.
 2. Run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow with a database on every engine before building the zip (migration 510 was only replayed on MariaDB 10.11).
 3. When every check on #1244 is green: `gh pr ready 1244`, squash-merge with `--match-head-commit`. Alpha PRs stay draft until green. Build the pilot zip as a **live**-channel package (`bash tools/package/build.sh <commit> live <empty-dir>`).
 4. Open from earlier work: #1241, #1243, #1245, #1246 (high), #1195, #1194, #1224, #1226, #1227, deploy alignment #1230.
