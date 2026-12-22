@@ -68,6 +68,7 @@ EXEMPT = {
     '_core/MailRoutes.php': OWN_CLASS,
     '_core/Maintenance.php': OWN_CLASS,
     '_core/NoticeboardFoyer.php': OWN_CLASS,
+    '_core/OsKey.php': 'the one place the Ordnance Survey key is written: judged by its own rules (whyRefused) and sealed (D-290)',
     '_core/OutsideServices.php': OWN_CLASS,
     '_core/PublicWebsite.php': OWN_CLASS,
     '_core/PublicWebsiteSetup.php': OWN_CLASS,

@@ -269,6 +269,14 @@ if ($refused === true) {
 $canSeeFull = (int) $event['canSeeFull'] === 1;
 $isImported = $event['externalFeedID'] !== null;
 
+// 🎌 A public holiday copied in from an official list (D-288) takes no answers at all:
+//    nobody RSVPs to Christmas Day. Asked only of an imported event, and AFTER the
+//    visibility rule above has let the viewer see it. `HolidayEventFacts` answers null
+//    (not a holiday) until the holidays upgrade has run, so this page is unchanged then.
+$holiday = $isImported === true
+    ? \Portal\Core\HolidayEventFacts::forEvent($mysqli, (int) $event['eventID'], (int) $event['siteID'])
+    : null;
+
 // 🔧 #514 part P8 (chunk P8-3): a "Manage who sees this" link for an
 //    administrator OF THE EVENT'S OWN organisation — asked with
 //    `EventVisibility::isAdminOfSite()`, never `App::isAdmin()` (`$canManage`
@@ -495,7 +503,7 @@ $showMeetingCard = ($zoomMeeting !== null || $teamsMeeting !== null)
 // 📋 Fetch RSVP data (logged-in users only)
 $userRsvp   = null;
 $rsvpCounts = ['going' => 0, 'maybe' => 0, 'not_going' => 0];
-$rsvpEnabled = ($event['status'] !== 'cancelled');
+$rsvpEnabled = ($event['status'] !== 'cancelled') && $holiday === null; // a holiday takes no answers (D-288)
 
 if (Auth::check() === true) {
     // 🔍 Current user's RSVP — asked even at "title, date and time only":
@@ -550,7 +558,7 @@ $eventIsOver = \Portal\Core\Events::isOver(
 //    and only after the visibility rule (EventVisibility::where() above) has
 //    found the event. The form asks all of this again itself.
 $registrationOpen = false;
-if ($canSeeFull === true && $event['status'] === 'published' && $eventIsOver === false) {
+if ($canSeeFull === true && $holiday === null && $event['status'] === 'published' && $eventIsOver === false) {
     $regStmt = $mysqli->prepare(
         'SELECT `registrationEnabled`, `registrationOpensAt`, `registrationClosesAt` FROM `tblEvents` '
         . 'WHERE `eventID` = ? AND `siteID` = ? AND `isDeleted` = 0 LIMIT 1' // EventVisibility:: ran above
@@ -883,6 +891,9 @@ endif;
                             : 'Imported event';
                     ?></span>
                 <?php endif; ?>
+                <?php if ($holiday !== null): ?>
+                    <span class="badge bg-info text-dark" data-public-holiday><i class="fa-solid fa-calendar-day me-1" aria-hidden="true"></i>Public holiday</span>
+                <?php endif; ?>
                 <?php if ($event['typeName'] !== null): ?>
                     <span class="badge bg-secondary"><?php echo htmlspecialchars($event['typeName'], ENT_QUOTES, 'UTF-8'); ?></span>
                 <?php endif; ?>
@@ -1007,6 +1018,17 @@ endif;
                         <?php endif; ?>
                     </div>
                 </div>
+            <?php endif; ?>
+
+            <?php if ($holiday !== null): ?>
+                <!-- 🎌 Public holiday: no answer box, and where the date came from (D-288) -->
+                <p class="small text-muted mb-4" data-holiday-note>
+                    <?php echo htmlspecialchars(\Portal\Core\HolidayEventFacts::NO_ANSWERS_WORDS, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php if ($canSeeFull === true): ?>
+                        <?php echo htmlspecialchars($holiday['words'], ENT_QUOTES, 'UTF-8'); ?>
+                        Source: <?php echo htmlspecialchars($holiday['sourceName'], ENT_QUOTES, 'UTF-8'); ?>.
+                    <?php endif; ?>
+                </p>
             <?php endif; ?>
 
             <!-- 🎟️ RSVP -->

@@ -56,6 +56,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Public holidays copied into the Calendar (once an administrator switches them on) show a "Public holiday" label and say where the date came from, and they no longer offer an RSVP or accept one. Admin, Integrations, Geocoding now holds an optional Ordnance Survey key: each organisation can keep its own, or use the installation's; it is stored sealed and never shown again.
 - A church that chose Seventh-day Adventist is offered the missing Sabbath School classes on the Attendance Manage Types page, a New group template link, and a worship day it has set now shapes the New service plan form; an organisation that has chosen nothing sees no difference.
 - New page Admin, Settings, Denomination: a church can say whether it is Seventh-day Adventist, Roman Catholic or another church, then tick what it would like set up (day of worship, usual attendance and event types, the Sabbath School classes). Choosing alone changes nothing, only what is missing is ever added, and changing the choice later removes nothing.
 - Attendance, Record: a service recorded as one session with a count for each class now shows a box for every class (and three boxes - children, teachers or leaders, parents or helpers - for a class counted by who), adds them up as you type, and keeps every class count when a record is edited. Saving, and the attendance API, check classes with the same rules; the API can send and read classes, and refuses to wipe a record's class counts by accident.

@@ -1,0 +1,326 @@
+<?php
+// Path: tools/holiday-display-selftest.php
+/**
+ * -----------------------------------------------------------------------------
+ * How a public holiday shows on the calendar, and that it takes no answers 🎌 (D-288, package P4)
+ * -----------------------------------------------------------------------------
+ * A public holiday is an ordinary copied-in event whose calendar is a holiday
+ * source (`tblExternalFeeds.holidaySource`). This test DRIVES the real pages, over
+ * real HTTP, on a fresh database, to prove that for such an event:
+ *
+ *   A  the event page shows a "Public holiday" badge and a note saying where the
+ *      date came from (official or a general list), and NO answer box; an ordinary
+ *      copied-in event, a hand-made event, and a hand-made event that merely
+ *      happens to be called "Christmas Day" are all unchanged and keep their box.
+ *      A visitor who may see only the title, date and time is not shown the source.
+ *   B  a posted RSVP (going, and also "clear my answer") is refused with a plain
+ *      sentence and writes nothing, while the same post to an ordinary event works.
+ *   C  an invitation link to a holiday answers nothing and records nothing; to an
+ *      ordinary event it still works.
+ *   D  the year view lists the holiday (`views/year.php` needed no change).
+ *   E  with the holiday column missing (before the upgrade, or after an old
+ *      restore) every answer is "not a holiday" and nothing throws.
+ *   F  PLANTS: each fault is put into the SCRATCH copy, the named checks must go
+ *      red and the others must not, and the file is put back byte for byte.
+ *
+ * WHAT IT CANNOT PROVE. It does not run the import job or the administrator page
+ * for holidays (another test's work), so its holiday calendar and events are
+ * inserted directly, in the shape the importer writes. It cannot show how the
+ * page looks. Apache is imitated, not run.
+ *
+ * NEEDS the holiday column on `tblExternalFeeds` (added by the holidays upgrade).
+ * Without it this test REFUSES, loudly, and never passes: a pass would prove
+ * nothing about a feature that is not there.
+ *
+ * Usage:  SELFTEST_DB_NAME=selftest_… SELFTEST_DB_PORT=… SELFTEST_DB_PASS=… \
+ *             php tools/holiday-display-selftest.php
+ *         (SELFTEST_WEB_PORT default 9421; the database must hold full_schema.sql.)
+ * Exit:   0 only when every check ran and passed.
+ *
+ * @package   Portal\Tools
+ * @author    MWBM Partners Ltd (t/a MWservices)
+ * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
+ * @license   All Rights Reserved
+ * @version   1.0.0
+ * -----------------------------------------------------------------------------
+ */
+
+declare(strict_types=1);
+
+require __DIR__ . '/holiday-harness.php';
+
+const HD_FROM = 942001;
+const HD_TO   = 942099;
+const HD_NAME = 'Selftest HD';
+
+function hdRemoveWorld(): void
+{
+    q("DELETE FROM `tblEvents` WHERE `eventName` LIKE 'Selftest HD %'");
+    q("DELETE FROM `tblExternalFeeds` WHERE `name` LIKE 'Selftest HD %'");
+    hh_removePeople(HD_FROM, HD_TO);
+}
+
+hh_boot(['tag' => 'hdisp', 'port' => 9421, 'removeWorld' => 'hdRemoveWorld', 'settings' => ['multisite.enabled' => 'false', 'portal.maintenance.active' => '0']]);
+
+echo "How a public holiday shows on the calendar — self-test (D-288, package P4)\n";
+
+if (q("SHOW COLUMNS FROM `tblExternalFeeds` LIKE 'holidaySource'") === []) {
+    refuse('the holiday column tblExternalFeeds.holidaySource is not in this database (the holidays upgrade has not been applied); this test proves nothing without it');
+}
+
+// =============================================================================
+// 🏗️ The world
+// =============================================================================
+$memberName = hh_person('hdisp', 'member', 942001, 1, false, false);
+hh_start();
+
+$year = (int) gmdate('Y', time() + 60 * 86400);
+$day  = gmdate('Y-m-d', time() + 60 * 86400);
+
+/** One feed. holidaySource null makes an ordinary calendar. */
+function hdFeed(string $suffix, ?string $holidaySource): int
+{
+    q(
+        'INSERT INTO `tblExternalFeeds` (`siteID`, `name`, `url`, `audienceLevel`, `holidaySource`, `holidayCountry`, `isActive`) VALUES (1, ?, ?, \'members\', ?, ?, 1)',
+        'ssss',
+        [HD_NAME . ' ' . $suffix, 'https://example.invalid/' . strtolower($suffix) . '.json', $holidaySource, $holidaySource === null ? null : 'GB']
+    );
+
+    return (int) q('SELECT LAST_INSERT_ID() AS i')[0]['i'];
+}
+
+/** One event. $feed null makes a hand-made one. $level/$detail are the copied-in visibility words. */
+function hdEvent(string $title, ?int $feed, string $day, string $level = 'members', string $detail = 'full'): int
+{
+    $slug = 'selftest-hd-' . bin2hex(random_bytes(4));
+    q(
+        'INSERT INTO `tblEvents` (`siteID`, `eventName`, `eventSlug`, `startDateTime`, `endDateTime`, `timezone`, `isAllDay`, `status`, `isPublic`, '
+        . '`externalFeedID`, `externalUid`, `importLevel`, `importDetail`, `importApiOptOut`, `importSource`, `externalPrivate`) '
+        . 'VALUES (1, ?, ?, ?, ?, \'UTC\', 1, \'published\', 0, ?, ?, ?, ?, 0, ?, 0)',
+        'ssssissss',
+        [HD_NAME . ' ' . $title, $slug, $day . ' 00:00:00', $day . ' 23:59:59', $feed, $feed === null ? null : 'selftest-' . $slug . '@hd.invalid', $level, $detail, $feed === null ? null : 'calendar']
+    );
+
+    return (int) q('SELECT LAST_INSERT_ID() AS i')[0]['i'];
+}
+
+function hdSlug(int $eventId): string
+{
+    return (string) q('SELECT `eventSlug` FROM `tblEvents` WHERE `eventID` = ?', 'i', [$eventId])[0]['eventSlug'];
+}
+
+$feedHoliday  = hdFeed('Holidays', 'uk-official');
+$feedOrdinary = hdFeed('Ordinary', null);
+$evHoliday    = hdEvent('Bank holiday', $feedHoliday, $day);
+$evHolidayPub = hdEvent('Public basic holiday', $feedHoliday, $day, 'public', 'basic');
+$evOrdinary   = hdEvent('Copied event', $feedOrdinary, $day);
+$evHandMade   = hdEvent('Hand made', null, $day);
+$evXmas       = hdEvent('Christmas Day', null, $day);
+// Hand-made events need their level words ignored; make them visible to members.
+q('UPDATE `tblEvents` SET `isPublic` = 1 WHERE `eventID` IN (?, ?)', 'ii', [$evHandMade, $evXmas]);
+
+/** An invitation to an event; returns its token. */
+function hdInvite(int $eventId, string $label): string
+{
+    $token = bin2hex(random_bytes(32));
+    q('INSERT INTO `tblEventRSVPInvites` (`eventID`, `email`, `displayName`, `token`, `expiresAt`) VALUES (?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 DAY))', 'isss', [$eventId, $label . '@hd.invalid', 'Pat', $token]);
+
+    return $token;
+}
+
+/** Put the changeable state back to how it starts, so every run of the checks starts level. */
+function hdReset(): void
+{
+    global $evHoliday, $evOrdinary, $evHandMade, $evXmas, $feedHoliday;
+    q('DELETE FROM `tblEventRSVPs` WHERE `eventID` IN (?, ?, ?, ?)', 'iiii', [$evHoliday, $evOrdinary, $evHandMade, $evXmas]);
+    q('UPDATE `tblEventRSVPInvites` SET `response` = NULL, `usedAt` = NULL');
+    q('UPDATE `tblExternalFeeds` SET `holidaySource` = \'uk-official\' WHERE `feedID` = ?', 'i', [$feedHoliday]);
+}
+
+$invHoliday  = hdInvite($evHoliday, 'holiday');
+$invOrdinary = hdInvite($evOrdinary, 'ordinary');
+
+$member = hh_signIn($memberName);
+ok('S01 the made-up member signs in through the real sign-in page', $member['in'] === true, said($member['answer']));
+if ($member['in'] !== true) {
+    hh_finish();
+}
+
+/** Every check, as label => passed, so the plants can ask which went red. @return array<string,array{0:bool,1:string}> */
+function hdChecks(): array
+{
+    global $member, $evHoliday, $evHolidayPub, $evOrdinary, $evHandMade, $evXmas, $feedHoliday, $invHoliday, $invOrdinary, $year, $day;
+    hdReset();
+    $r  = [];
+    $on = static function (string $label, bool $passed, string $detail = '') use (&$r): void {
+        $r[$label] = [$passed, $detail];
+    };
+    $page = static fn (int $id): array => req($member['jar'], 'GET', '/calendar/event?slug=' . rawurlencode(hdSlug($id)));
+
+    // ---- A. the event page ----
+    $h = $page($evHoliday);
+    $on('A01 a holiday page answers 200', $h['status'] === 200, said($h));
+    $on('A02 a holiday shows the "Public holiday" badge', str_contains($h['body'], 'data-public-holiday') === true);
+    $on('A03 a holiday says it takes no answers', str_contains($h['body'], 'This is a public holiday, so it does not take answers.') === true);
+    $on('A04 a holiday has NO answer box and no RSVP form', str_contains($h['body'], 'data-rsvp-form') === false && str_contains($h['body'], 'calendar/rsvp') === false);
+    $on('A05 a holiday from the official list says the date comes from an official source, naming the calendar', str_contains($h['body'], 'The date comes from an official source.') === true && str_contains($h['body'], HD_NAME . ' Holidays') === true);
+    $o = $page($evOrdinary);
+    $on('A06 an ordinary copied-in event keeps its answer box and has no holiday badge', str_contains($o['body'], 'data-rsvp-form') === true && str_contains($o['body'], 'data-public-holiday') === false, said($o));
+    $m = $page($evHandMade);
+    $on('A07 a hand-made event keeps its answer box and has no holiday badge', str_contains($m['body'], 'data-rsvp-form') === true && str_contains($m['body'], 'data-public-holiday') === false, said($m));
+    $x = $page($evXmas);
+    $on('A08 a hand-made event CALLED "Christmas Day" is still an ordinary event with its answer box (the title decides nothing)', str_contains($x['body'], 'data-rsvp-form') === true && str_contains($x['body'], 'data-public-holiday') === false, said($x));
+    q('UPDATE `tblExternalFeeds` SET `holidaySource` = \'general-list\' WHERE `feedID` = ?', 'i', [$feedHoliday]);
+    $g = $page($evHoliday);
+    $on('A09 from a general list the note says so and does not claim an official source', str_contains($g['body'], 'general list of public holidays') === true && str_contains($g['body'], 'The date comes from an official source.') === false && str_contains($g['body'], 'data-rsvp-form') === false);
+    q('UPDATE `tblExternalFeeds` SET `holidaySource` = \'uk-official\' WHERE `feedID` = ?', 'i', [$feedHoliday]);
+    $v = req('', 'GET', '/calendar/event?slug=' . rawurlencode(hdSlug($evHolidayPub)));
+    $on('A10 a visitor who may see only the title, date and time still sees the badge, but not where the date came from or the calendar name', $v['status'] === 200 && str_contains($v['body'], 'data-public-holiday') === true && str_contains($v['body'], 'official source') === false && str_contains($v['body'], HD_NAME . ' Holidays') === false, said($v));
+
+    // ---- B. a posted RSVP ----
+    $token = hh_token($o['body']);
+    $on('B00 the ordinary event page carried a form token to post with', $token !== '');
+    $rsvpRows = static fn (int $id): int => (int) q('SELECT COUNT(*) AS c FROM `tblEventRSVPs` WHERE `eventID` = ?', 'i', [$id])[0]['c'];
+    $post = req($member['jar'], 'POST', '/calendar/rsvp', ['csrf_token' => $token, 'eventID' => (string) $evHoliday, 'slug' => hdSlug($evHoliday), 'response' => 'going']);
+    $on('B01 posting "going" to a holiday writes nothing', $rsvpRows($evHoliday) === 0, said($post));
+    $after = req($member['jar'], 'GET', '/calendar/event?slug=' . rawurlencode(hdSlug($evHoliday)));
+    $on('B02 …and the page afterwards says in plain words that a holiday takes no answers', str_contains($after['body'], 'does not take answers') === true, said($after));
+    // A row that should not exist (as if left from before it was a holiday) must survive a "clear my answer": the refusal covers every response.
+    q('INSERT IGNORE INTO `tblEventRSVPs` (`eventID`, `userID`, `siteID`, `response`, `status`) VALUES (?, 942001, 1, \'going\', \'confirmed\')', 'i', [$evHoliday]);
+    $token2 = hh_token($after['body']) !== '' ? hh_token($after['body']) : hh_token(req($member['jar'], 'GET', '/calendar/event?slug=' . rawurlencode(hdSlug($evOrdinary)))['body']);
+    req($member['jar'], 'POST', '/calendar/rsvp', ['csrf_token' => $token2, 'eventID' => (string) $evHoliday, 'slug' => hdSlug($evHoliday), 'response' => 'cancel']);
+    $on('B03 "clear my answer" for a holiday is refused as well (the row is left exactly as it was)', $rsvpRows($evHoliday) === 1);
+    $o2 = req($member['jar'], 'GET', '/calendar/event?slug=' . rawurlencode(hdSlug($evOrdinary)));
+    $post2 = req($member['jar'], 'POST', '/calendar/rsvp', ['csrf_token' => hh_token($o2['body']), 'eventID' => (string) $evOrdinary, 'slug' => hdSlug($evOrdinary), 'response' => 'going']);
+    $on('B04 the same post to an ordinary copied-in event still records the answer', $rsvpRows($evOrdinary) === 1, said($post2));
+    $m2 = req($member['jar'], 'GET', '/calendar/event?slug=' . rawurlencode(hdSlug($evXmas)));
+    $post3 = req($member['jar'], 'POST', '/calendar/rsvp', ['csrf_token' => hh_token($m2['body']), 'eventID' => (string) $evXmas, 'slug' => hdSlug($evXmas), 'response' => 'going']);
+    $on('B05 …and to the hand-made "Christmas Day"', $rsvpRows($evXmas) === 1, said($post3));
+
+    // ---- C. invitation links ----
+    $ih = req($member['jar'], 'GET', '/calendar/rsvp-by-link?t=' . $invHoliday);
+    $on('C01 the invitation page for a holiday offers no answer buttons and says it takes none', str_contains($ih['body'], 'does not take answers') === true && str_contains($ih['body'], 'name="response"') === false, said($ih));
+    $ihp = req($member['jar'], 'POST', '/calendar/rsvp-by-link', ['t' => $invHoliday, 'response' => 'going']);
+    $row = q('SELECT `response`, `usedAt` FROM `tblEventRSVPInvites` WHERE `token` = ?', 's', [$invHoliday])[0];
+    $on('C02 answering that invitation is refused (409) and records nothing', $ihp['status'] === 409 && $row['response'] === null && $row['usedAt'] === null, said($ihp));
+    $iop = req($member['jar'], 'POST', '/calendar/rsvp-by-link', ['t' => $invOrdinary, 'response' => 'going']);
+    $row2 = q('SELECT `response` FROM `tblEventRSVPInvites` WHERE `token` = ?', 's', [$invOrdinary])[0];
+    $on('C03 an invitation to an ordinary event still records the answer', $row2['response'] === 'going', said($iop));
+
+    // ---- D. the year view ----
+    $y = req($member['jar'], 'GET', '/calendar?view=year&date=' . $year . '-01-01');
+    $on('D01 the year view lists the holiday by name', $y['status'] === 200 && str_contains($y['body'], HD_NAME . ' Bank holiday') === true, said($y));
+
+    return $r;
+}
+
+// =============================================================================
+// ✅ The real run
+// =============================================================================
+head('A-D. The real pages');
+$base = hdChecks();
+foreach ($base as $label => [$passed, $detail]) {
+    ok($label, $passed, $detail);
+}
+
+// =============================================================================
+// E. the column missing
+// =============================================================================
+head('E. Before the upgrade: no holiday column');
+require_once dirname(__DIR__) . '/web/_core/HolidayEventFacts.php';
+use Portal\Core\HolidayEventFacts;
+
+/** A connection that answers the "is the column there?" question about a column that does not exist. */
+$withoutColumn = new class ($creds['db_host'], $creds['db_user'], $creds['db_pass'], $creds['db_name'], $creds['db_port']) extends mysqli {
+    public function query(string $query, int $result_mode = MYSQLI_STORE_RESULT): mysqli_result|bool
+    {
+        return parent::query(str_replace('holidaySource', 'holidaySourceNotThere', $query), $result_mode);
+    }
+};
+HolidayEventFacts::forgetColumnAnswer();
+$real = HolidayEventFacts::forEvent($db, $evHoliday, 1);
+ok('E01 with the column present the holiday is recognised, as an official source', $real !== null && $real['official'] === true && $real['source'] === 'uk-official');
+HolidayEventFacts::forgetColumnAnswer();
+$none = null;
+$threw = false;
+try {
+    $none = HolidayEventFacts::forEvent($withoutColumn, $evHoliday, 1);
+} catch (Throwable) {
+    $threw = true;
+}
+ok('E02 with the column missing the same event is "not a holiday", and nothing throws', $none === null && $threw === false);
+HolidayEventFacts::forgetColumnAnswer();
+ok('E03 an event with no outside calendar is never a holiday', HolidayEventFacts::forEvent($db, $evHandMade, 1) === null);
+ok('E04 another organisation\'s number never matches (the organisation is part of the question)', HolidayEventFacts::forEvent($db, $evHoliday, 2) === null);
+
+// =============================================================================
+// F. planted faults
+// =============================================================================
+head('F. Planted faults (scratch copy only)');
+/**
+ * Plant, run every check silently, say which went red, put back.
+ *
+ * @param list<string> $mustBeRed label prefixes that must fail
+ */
+function hdPlant(string $name, string $relative, string $find, string $replace, array $mustBeRed, array $mustStayGreen): void
+{
+    global $base;
+    $original = hh_plant($relative, $find, $replace);
+    $got      = hdChecks();
+    $red      = array_keys(array_filter($got, static fn (array $v): bool => $v[0] === false));
+    $back     = hh_unplant($relative, $original);
+    $redOk    = true;
+    foreach ($mustBeRed as $prefix) {
+        $hit = array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix));
+        $redOk = $redOk && $hit !== [];
+    }
+    $greenOk = true;
+    foreach ($mustStayGreen as $prefix) {
+        $hit = array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix));
+        $greenOk = $greenOk && $hit === [];
+    }
+    ok('F ' . $name . ': the named checks went red (' . implode(', ', $mustBeRed) . ') and ' . implode(', ', $mustStayGreen) . ' stayed green; red: ' . implode(' ', array_map(static fn (string $l): string => substr($l, 0, 3), $red)), $redOk && $greenOk);
+    ok('F ' . $name . ': the file was put back byte for byte', $back === true);
+}
+
+hdPlant(
+    'P1 the RSVP handler no longer refuses a holiday',
+    '_apps/calendar/rsvp.php',
+    'if (\\Portal\\Core\\HolidayEventFacts::forEvent($mysqli, $eventId, $siteId) !== null) {',
+    'if (false) {',
+    ['B01', 'B03'],
+    ['A0', 'C0']
+);
+hdPlant(
+    'P2 the event page forgets to hide the answer box',
+    '_apps/calendar/event.php',
+    "\$rsvpEnabled = (\$event['status'] !== 'cancelled') && \$holiday === null;",
+    "\$rsvpEnabled = (\$event['status'] !== 'cancelled');",
+    ['A04'],
+    ['B0', 'C0']
+);
+hdPlant(
+    'P3 the invitation page forgets to refuse a holiday',
+    '_apps/calendar/rsvp-by-link.php',
+    'if (\\Portal\\Core\\HolidayEventFacts::forEvent($mysqli, (int) $invite[\'eventID\'], (int) $invite[\'siteID\']) !== null) {',
+    'if (false) {',
+    ['C01', 'C02'],
+    ['A0', 'B0']
+);
+hdPlant(
+    'P4 the helper counts every copied-in event as a holiday (forgets to look at the calendar\'s holiday source)',
+    '_core/HolidayEventFacts.php',
+    "AND ef.holidaySource IS NOT NULL LIMIT 1",
+    "LIMIT 1",
+    ['A06'],
+    ['A01', 'A07', 'A08']
+);
+hdPlant(
+    'P5 the helper joins any calendar of the organisation instead of the event\'s own',
+    '_core/HolidayEventFacts.php',
+    "'JOIN tblExternalFeeds ef ON ef.feedID = e.externalFeedID AND ef.siteID = e.siteID '",
+    "'JOIN tblExternalFeeds ef ON ef.siteID = e.siteID '",
+    ['A06', 'B04'],
+    ['A01', 'A07', 'A08', 'B05']
+);
+hh_finish();

@@ -272,6 +272,7 @@ event-visibility|tools/event-visibility-selftest.php|selftest_visibility|
 event-venue-suggest|tools/event-venue-suggest-selftest.php||
 feed-resolver|tools/feed-resolver-selftest.php|selftest_resolver|
 import-notifier|tools/import-notifier-selftest.php|selftest_notifier|
+holiday-sources|tools/holiday-sources-selftest.php|selftest_holidays|
 feed-admin|tools/feed-admin-selftest.php|selftest_feedadmin|web:feed-admin
 calendar-import|tools/calendar-import-selftest.php|selftest_calimport|
 event-address|tools/event-address-selftest.php|selftest_eventaddress|
@@ -368,6 +369,8 @@ assets-deleted-writes|tools/assets-deleted-writes-selftest.php|selftest_assetsde
 money-amount|tools/money-amount-selftest.php|selftest_money|SELFTEST_WEB_PORT=9533
 uploads-and-media|tools/uploads-and-media-selftest.php|selftest_upmedia|
 geocoder|tools/geocoder-selftest.php|selftest_geocoder|SELFTEST_WEB_PORT=9871
+holiday-display|tools/holiday-display-selftest.php|selftest_hdisp|SELFTEST_WEB_PORT=9421
+integrations-os-key|tools/integrations-os-key-selftest.php|selftest_osk|SELFTEST_WEB_PORT=9431
 content-translation|tools/content-translation-selftest.php|selftest_cttrans|web:content-translation SELFTEST_WEB_PORT=9671
 erasure-pages|tools/erasure-pages-selftest.php|selftest_erasurepages|web:erasure-pages SELFTEST_WEB_PORT=9071
 activity-description|tools/activity-description-selftest.php|selftest_actdesc|web:activity-description SELFTEST_WEB_PORT=9933

@@ -1005,6 +1005,18 @@ $hubPages = [
             or there is no key. The portal waits about a second between its own calls to Nominatim, but
             two look-ups made at the same moment are not held apart. Usable answers are kept.
         </p>
+        <?php
+        // 🗝️ The Ordnance Survey key (D-290): said in words, from the same helper the Geocoding
+        //    page uses. Never the key, never part of it.
+        $osKeyWhose = \Portal\Core\OsKey::status(App::db(), Site::id())['whose'];
+        $osKeyWords = [
+            \Portal\Core\OsKey::WHOSE_OWN          => ['success', 'Ordnance Survey key: stored (this organisation\'s own)'],
+            \Portal\Core\OsKey::WHOSE_INSTALLATION => ['success', 'Ordnance Survey key: stored (the installation\'s)'],
+            \Portal\Core\OsKey::WHOSE_PROBLEM      => ['warning text-dark', 'Ordnance Survey key: stored but cannot be read'],
+            \Portal\Core\OsKey::WHOSE_NONE         => ['secondary', 'Ordnance Survey key: not set'],
+        ];
+        ?>
+        <p class="mb-3"><span class="badge bg-<?php echo $osKeyWords[$osKeyWhose][0]; ?>" data-os-key-card="<?php echo htmlspecialchars($osKeyWhose, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($osKeyWords[$osKeyWhose][1], ENT_QUOTES, 'UTF-8'); ?></span></p>
         <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Geocoding
         </a>

@@ -194,6 +194,17 @@ if ($event === null) {
 //    for one; this is the same rule at the handler, because a page left open
 //    or a post made by hand still arrives here. Taking an earlier answer BACK
 //    ('cancel') is still allowed, and a postponed event can still be answered.
+// 🎌 A public holiday copied in from an official list takes no answers (D-288). Asked
+//    only AFTER the visibility rule found the event, so a holiday the viewer may not
+//    see is still "Event not found." and this refusal tells nobody it exists. The page
+//    hides the box too, but a hidden box is not a rule.
+if (\Portal\Core\HolidayEventFacts::forEvent($mysqli, $eventId, $siteId) !== null) {
+    $_SESSION['flash_msg']  = \Portal\Core\HolidayEventFacts::NO_ANSWERS_WORDS;
+    $_SESSION['flash_type'] = 'warning';
+    header('Location: ' . $redirect);
+    exit();
+}
+
 if ($response !== 'cancel' && (string) $event['status'] === 'cancelled') {
     $_SESSION['flash_msg']  = 'This event has been cancelled, so it is not taking answers.';
     $_SESSION['flash_type'] = 'warning';
