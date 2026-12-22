@@ -10,7 +10,8 @@
  * every logged-in member). Re-compiles fresh from the STORED definition
  * JSON on every load — a DB-tampered row fails closed here, never at the
  * SQL layer. Paginated (LIMIT/OFFSET both bound 'i'). A grouped result set
- * additionally renders a bar/line chart via Asset::chartJs().
+ * additionally renders a bar/line chart via Asset::chartJs(), which is the
+ * portal's own copy of Chart.js (no outside website is asked for it).
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)

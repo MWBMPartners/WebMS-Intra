@@ -227,6 +227,10 @@ WHOLE_FILES: dict[str, str] = {
         "fonts-selfhost.css supplies the faces.",
     "public_html/assets/vendor/react/react-dom-18.3.1.production.min.js":
         "A copied library; its addresses are its own error-message links and namespace names.",
+    "public_html/assets/vendor/chartjs/chart-4.6.3.umd.min.js":
+        "A copied library; its addresses are its own header comment links (chartjs.org, github.com).",
+    "public_html/assets/vendor/chartjs/chartjs-LICENSE.txt": "A library's licence text.",
+    "public_html/assets/vendor/chartjs/chartjs-README.txt": "Where the copied library came from.",
     "public_html/assets/vendor/swagger-ui/swagger-ui-bundle-5.17.14.js":
         "A copied library; its addresses are examples and links. Its validator is switched off "
         "(validatorUrl: null in api-docs/index.php).",
@@ -428,7 +432,7 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/Zoom.php': 1,
     },
     'cdn.jsdelivr.net': {
-        '_core/Asset.php': 8,
+        '_core/Asset.php': 7,
         '_core/OutsideServices.php': 1,
         '_core/partials/location-map-assets.php': 2,
         '_core/templates/header.php': 2,

@@ -425,7 +425,7 @@ final class OutsideServices
             'companies' => 'jsDelivr, and cdnjs (which is run by Cloudflare): two services that hand out widely used code.',
             'from'      => 'browser',
             'when'      => 'On the portal\'s ordinary pages: your browser fetches the page\'s layout and icons from them, and on some '
-                         . 'pages its maps and charts. The API guide (the page describing how other programs can talk '
+                         . 'pages its maps. The API guide (the page describing how other programs can talk '
                          . 'to the portal) does too, unless this portal is set to use its own copy.',
             'sends'     => 'Your internet address, your browser, and this portal\'s web address. Nothing you type is sent.',
             'why'       => 'So that your browser can use a copy of the code it may already have, which makes pages faster.',

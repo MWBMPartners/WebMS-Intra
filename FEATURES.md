@@ -188,7 +188,7 @@ safely" for the extension guide.
   (`Asset::sortableJs()`), repeatable filter rows with a single AND/OR
   toggle (nested groups deferred), optional group-by + aggregates, an
   AJAX preview (first 25 rows), and a bar/line chart on grouped results
-  (`Asset::chartJs()`, SRI-pinned Chart.js via jsdelivr).
+  (`Asset::chartJs()`, the portal's own committed Chart.js 4.6.3, fingerprint-pinned).
 - **Saved reports** — name/description, an `isShared` flag (visible to
   this site's admins; still never member-visible), run count/last-run
   tracking, CSV export (`CsvExporter`, CWE-1236 formula-cell guard

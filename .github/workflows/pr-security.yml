@@ -1746,6 +1746,11 @@ jobs:
         if: always()
         run: node tools/attendance-label-browser-selftest.mjs
 
+      - name: 'The portal copy of Chart.js draws bar and line charts, in a browser (R-2)'
+        id: chartjs_browser
+        if: always()
+        run: node tools/chartjs-browser-selftest.mjs
+
       - name: 'The Display menu works and its labels follow each setting, in a browser (#1238)'
         id: display_menu_browser
         if: always()
